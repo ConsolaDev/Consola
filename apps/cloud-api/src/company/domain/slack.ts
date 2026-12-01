@@ -38,7 +38,27 @@ export type SlackInstall = {
   /** Who pressed "Add to Slack", by their id. */
   readonly installedBy: string;
   readonly installedAt: Date;
+  /**
+   * The bot's scopes, as Slack granted them (`oauth.v2.access`), or null for an app added before
+   * Consola kept them.
+   */
+  readonly scopes: readonly string[] | null;
 };
+
+/**
+ * The scope an app needs to show Slack's own working status in a thread
+ * (`agents.sessions.setStatus`): an app declared an agent (`features.agent_view`) gets it.
+ */
+export const SLACK_NATIVE_STATUS_SCOPE = 'assistant:write';
+
+/**
+ * Whether the bot may show Slack's own working status in its threads: Slack granted it
+ * `SLACK_NATIVE_STATUS_SCOPE`. An app added before Consola kept its scopes, or created from an
+ * older manifest, shows that it works with reactions only, until it is added to Slack again.
+ */
+export function hasNativeStatus(install: Pick<SlackInstall, 'scopes'> | null): boolean {
+  return install?.scopes?.includes(SLACK_NATIVE_STATUS_SCOPE) ?? false;
+}
 
 /** A factory's Slack app, as Consola holds it, without its secrets. */
 export type SlackApp = {
@@ -156,12 +176,15 @@ export type SlackPersonLink = {
 
 // Requests started from Slack.
 
-/** What Consola last posted in a request's Slack thread, so it posts once per state. */
+/** What Consola last posted for a turn of a request, so it posts once per state of each turn. */
 export type SlackPosted = 'waiting' | 'done' | 'stopped';
 
 /**
  * The Slack thread a request was started from, recorded with its cloud session: where Consola
- * answers, and who started it (the linked person's id).
+ * answers, and who started it (the linked person's id). A request has turns: the first is its own
+ * message's, and each follow-up after an answer opens the next. Consola answers each turn in the
+ * thread once per state (`posted`, for the turn `turn`), and keeps which messages it took that
+ * wait for the turn's answer (`taken`), to mark them when it comes.
  */
 export type SlackRequestThread = {
   readonly workspaceId: string;
@@ -174,8 +197,15 @@ export type SlackRequestThread = {
   /** The message that started it. */
   readonly messageTs: string;
   readonly startedBy: string;
-  /** What Consola last posted in the thread, or null before anything. */
+  /** The request's turn now: 0 for its own message's, one more for each that followed. */
+  readonly turn: number;
+  /** What Consola last posted for the turn `turn`, or null before anything. */
   readonly posted: SlackPosted | null;
+  /**
+   * The messages Consola took for the request (their `ts`) whose turn has not been answered yet:
+   * each has 👀, which the answer replaces.
+   */
+  readonly taken: readonly string[];
   readonly createdAt: Date;
 };
 
@@ -247,9 +277,14 @@ export const SLACK_HANDLE_MAX = 80;
 /** The handle of a factory whose name has no letter or digit to make one of. */
 const FALLBACK_HANDLE = 'factory';
 
-/** The bot's scopes. Release 1 reads mentions and DMs; the rest wait for release 2's events. */
+/**
+ * The bot's scopes: it reads mentions, direct messages and the threads it works in, posts and
+ * reacts there, and shows Slack's own working status (`assistant:write`, an agent's). The rest
+ * wait for later events.
+ */
 export const SLACK_BOT_SCOPES = [
   'app_mentions:read',
+  'assistant:write',
   'channels:history',
   'channels:read',
   'chat:write',
@@ -264,7 +299,13 @@ export const SLACK_BOT_SCOPES = [
   'users:read',
 ] as const;
 
-/** The bot events the app subscribes to, so that release 2 needs no reinstall. */
+/**
+ * The bot events the app subscribes to: mentions, direct messages, and channels' messages, for
+ * plain replies in a request's thread, and a press of Slack's Stop button in a thread the bot
+ * works in (`agent_session_stopped`, which turns that button on). `app_home_opened` is there
+ * because Slack asks it of an agent's app; Consola does nothing with it. Group direct messages
+ * (`message.mpim`) are not among them.
+ */
 export const SLACK_BOT_EVENTS = [
   'app_mention',
   'message.im',
@@ -272,18 +313,61 @@ export const SLACK_BOT_EVENTS = [
   'message.groups',
   'reaction_added',
   'member_joined_channel',
+  'agent_session_stopped',
+  'app_home_opened',
 ] as const;
+
+/** The longest description Slack takes for an agent (`features.agent_view.agent_description`). */
+export const SLACK_AGENT_DESCRIPTION_MAX = 300;
+
+/** The longest short description Slack takes for an app (`display_information.description`). */
+export const SLACK_APP_DESCRIPTION_MAX = 140;
+
+/** The shortest long description Slack takes for an app (`display_information.long_description`). */
+export const SLACK_APP_LONG_DESCRIPTION_MIN = 175;
+
+/** The longest long description Slack takes for an app. */
+export const SLACK_APP_LONG_DESCRIPTION_MAX = 4000;
+
+/**
+ * The colour behind the app's icon in Slack. Once an app has one it can be changed, never
+ * removed.
+ */
+export const SLACK_APP_BACKGROUND_COLOR = '#111111';
+
+/** The most prompts Slack suggests for an agent (`features.agent_view.suggested_prompts`). */
+export const SLACK_SUGGESTED_PROMPTS_MAX = 4;
+
+/**
+ * The prompts Slack offers in a direct message with the bot. Pressing one sends its message to
+ * the bot as the person's own, which starts a request like any other.
+ */
+export const SLACK_SUGGESTED_PROMPTS = [
+  { title: 'What can you do?', message: 'What can you help me with, and how should I ask?' },
+] as const;
+
+/** A prompt Slack suggests: its title on the button, and the message pressing it sends. */
+export type SlackSuggestedPrompt = { title: string; message: string };
 
 /** A factory's app manifest, as Slack reads one. */
 export type SlackManifest = {
-  display_information: { name: string };
+  display_information: {
+    name: string;
+    description: string;
+    long_description: string;
+    background_color: typeof SLACK_APP_BACKGROUND_COLOR;
+  };
   features: {
     app_home: {
       home_tab_enabled: false;
       messages_tab_enabled: true;
       messages_tab_read_only_enabled: false;
+      /** The app's Tasks tab, which Consola does not use, is off. */
+      agent_tasks_enabled: false;
     };
     bot_user: { display_name: string; always_online: false };
+    /** Declares the app an agent, so it may show Slack's own working status in its threads. */
+    agent_view: { agent_description: string; suggested_prompts: SlackSuggestedPrompt[] };
   };
   oauth_config: {
     redirect_urls: string[];
@@ -321,25 +405,82 @@ export function slackHandle(factoryName: string): string {
   return slug === '' ? FALLBACK_HANDLE : slug;
 }
 
+/** What the factory's bot says it is, as an agent in Slack: one sentence, cut to Slack's length. */
+export function slackAgentDescription(factoryName: string): string {
+  const name = slackAppName(factoryName);
+  const who = name === '' ? "This factory's bot" : `The ${name} factory's bot`;
+  const whole = `${who} in Consola. Mention it or message it with a request, and reply in its thread to carry on.`;
+  return [...whole].slice(0, SLACK_AGENT_DESCRIPTION_MAX).join('');
+}
+
 /**
- * The manifest a factory's app is created from: named after the factory, its bot's handle its
- * slug, with the scopes and bot events above, the Messages tab on, Slack's redirect to Consola's
- * callback and its events to the factory's own address, both on `slackPublicUrl` (the API's
- * public address). Socket Mode, org-wide deploy and token rotation are off.
+ * The app's short description in Slack: who it is and how to use it, in Slack's length. A long
+ * name is cut, with an ellipsis, so the sentence stays whole.
+ */
+export function slackAppDescription(factoryName: string): string {
+  const said = (who: string) =>
+    `${who} in Consola. Mention it or message it with a request: it works in a sandbox and answers in the thread.`;
+  const name = slackAppName(factoryName);
+  if (name === '') return said("This factory's bot");
+  const room = SLACK_APP_DESCRIPTION_MAX - [...said("The  factory's bot")].length;
+  const chars = [...name];
+  const fitted =
+    chars.length <= room
+      ? name
+      : `${chars
+          .slice(0, room - 1)
+          .join('')
+          .trimEnd()}…`;
+  return said(`The ${fitted} factory's bot`);
+}
+
+/**
+ * The app's long description in Slack, plain text: what the bot is, how to start a request and
+ * carry it on, how it works, and who may use it. The words alone are longer than Slack's
+ * shortest, and the name is no longer than an app's, so any factory's fits.
+ */
+export function slackAppLongDescription(factoryName: string): string {
+  const name = slackAppName(factoryName);
+  const who = name === '' ? "This factory's bot" : `The ${name} factory's bot`;
+  return [
+    `${who} in Consola.`,
+    'Mention it in a channel, or send it a direct message, to start a request. Reply in its thread to carry on: no mention is needed there. Start a message with (aside) to talk in the thread without it.',
+    "It works in a cloud sandbox with the factory's agents and posts the result in the thread, with a link to follow along in Consola.",
+    'Only people linked to Consola who can see the factory can use it.',
+  ].join('\n\n');
+}
+
+/**
+ * The manifest a factory's app is created from: named after the factory and described, its bot's
+ * handle its slug, with the scopes and bot events above, the Messages tab on and the Tasks tab
+ * off, declared an agent (`agent_view`, so it may show Slack's own working status and its Stop
+ * button) with the prompts it suggests, Slack's redirect to Consola's callback and its events to
+ * the factory's own address, both on `slackPublicUrl` (the API's public address). Socket Mode,
+ * org-wide deploy and token rotation are off.
  */
 export function slackManifest(
   factory: { id: string; name: string },
   slackPublicUrl: string,
 ): SlackManifest {
   return {
-    display_information: { name: slackAppName(factory.name) },
+    display_information: {
+      name: slackAppName(factory.name),
+      description: slackAppDescription(factory.name),
+      long_description: slackAppLongDescription(factory.name),
+      background_color: SLACK_APP_BACKGROUND_COLOR,
+    },
     features: {
       app_home: {
         home_tab_enabled: false,
         messages_tab_enabled: true,
         messages_tab_read_only_enabled: false,
+        agent_tasks_enabled: false,
       },
       bot_user: { display_name: slackHandle(factory.name), always_online: false },
+      agent_view: {
+        agent_description: slackAgentDescription(factory.name),
+        suggested_prompts: SLACK_SUGGESTED_PROMPTS.map((prompt) => ({ ...prompt })),
+      },
     },
     oauth_config: {
       redirect_urls: [`${slackPublicUrl}${SLACK_OAUTH_CALLBACK_PATH}`],

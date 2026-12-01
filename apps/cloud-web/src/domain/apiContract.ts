@@ -8537,7 +8537,7 @@ export interface components {
             /** @description The request that started it, on an automation run one did. */
             parentId: string | null;
             trigger: components["schemas"]["RunTrigger"];
-            /** @description What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention` or `slack_dm`), the cron schedule, or the poll's check. */
+            /** @description What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention`, `slack_dm` or `slack_reply`), the cron schedule, or the poll's check. */
             triggerDetail: string | null;
             /** @description The id of the person who started it, who may no longer be a member; null for a run no person started. */
             startedBy: string | null;
@@ -8903,10 +8903,10 @@ export interface components {
             /** @description The agent that takes the first turn: the orchestrator. */
             agent: string;
             /**
-             * @description `mention`: the bot was mentioned in a channel; `dm`: sent a direct message.
+             * @description `mention`: the bot was mentioned in a channel; `dm`: sent a direct message; `reply`: a plain reply in a channel’s thread where the bot answered before.
              * @enum {string}
              */
-            via: "mention" | "dm";
+            via: "mention" | "dm" | "reply";
             /** @description The Slack message the request came from. */
             message: {
                 /** @description The Slack workspace (`T…`). */
@@ -9132,6 +9132,8 @@ export interface components {
             appSettingsUrl: string | null;
             team: components["schemas"]["SlackTeam"] | null;
             installedAt: string | null;
+            /** @description Whether the bot shows Slack’s own working status in its threads: Slack granted it `assistant:write` when it was added. Without it, the bot shows that it works with reactions alone, until its app is updated from the manifest and added to Slack again. */
+            nativeStatus: boolean;
             setup: {
                 manifest: components["schemas"]["SlackManifest"];
                 /** @description Slack’s “create an app from a manifest” page, with the manifest filled in. */
@@ -9151,6 +9153,10 @@ export interface components {
         SlackManifest: {
             display_information: {
                 name: string;
+                description: string;
+                long_description: string;
+                /** @enum {string} */
+                background_color: "#111111";
             };
             features: {
                 app_home: {
@@ -9160,23 +9166,33 @@ export interface components {
                     messages_tab_enabled: true;
                     /** @enum {boolean} */
                     messages_tab_read_only_enabled: false;
+                    /** @enum {boolean} */
+                    agent_tasks_enabled: false;
                 };
                 bot_user: {
                     display_name: string;
                     /** @enum {boolean} */
                     always_online: false;
                 };
+                /** @description Declares the app an agent, so it may show Slack’s own working status and its Stop button in its threads, with the prompts it suggests in a direct message. */
+                agent_view: {
+                    agent_description: string;
+                    suggested_prompts: {
+                        title: string;
+                        message: string;
+                    }[];
+                };
             };
             oauth_config: {
                 redirect_urls: string[];
                 scopes: {
-                    bot: ("app_mentions:read" | "channels:history" | "channels:read" | "chat:write" | "groups:history" | "groups:read" | "im:history" | "im:read" | "im:write" | "mpim:history" | "reactions:read" | "reactions:write" | "users:read")[];
+                    bot: ("app_mentions:read" | "assistant:write" | "channels:history" | "channels:read" | "chat:write" | "groups:history" | "groups:read" | "im:history" | "im:read" | "im:write" | "mpim:history" | "reactions:read" | "reactions:write" | "users:read")[];
                 };
             };
             settings: {
                 event_subscriptions: {
                     request_url: string;
-                    bot_events: ("app_mention" | "message.im" | "message.channels" | "message.groups" | "reaction_added" | "member_joined_channel")[];
+                    bot_events: ("app_mention" | "message.im" | "message.channels" | "message.groups" | "reaction_added" | "member_joined_channel" | "agent_session_stopped" | "app_home_opened")[];
                 };
                 /** @enum {boolean} */
                 org_deploy_enabled: false;

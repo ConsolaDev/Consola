@@ -137,6 +137,9 @@ export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
   return { view, access, readNow, connect, showStopped };
 }
 
+/** One cloud session as a page holds it (`useCloudSession`), for the parts of the page that show it. */
+export type HeldSession = ReturnType<typeof useCloudSession>;
+
 /** How the page holds the chat now, as `chatOnRead` reads it. */
 function heldOf(access: ChatAccess): ChatHeld | 'refused' {
   return access.kind;

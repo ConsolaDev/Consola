@@ -73,6 +73,7 @@ async function installSlackApp() {
       botUserId: 'U0BOT',
       installedBy: owner.personId,
       installedAt: new Date(),
+      scopes: null,
     },
     botToken: sealer.seal('xoxb-sprocket'),
     handle: 'code-review',
@@ -359,7 +360,9 @@ describe('a mention in the thread of an open request, through the whole API', ()
       threadTs: '1795000000.000100',
       messageTs: '1795000000.000100',
       startedBy: owner.personId,
+      turn: 0,
       posted: null,
+      taken: ['1795000000.000100'],
       createdAt: new Date(),
     });
 

@@ -2,19 +2,19 @@ import type { Refusal } from './refusal';
 import type { components, paths } from './apiContract';
 import {
   AGENT_RUN_PHASE_WORDS,
+  automationRequestWords,
   failedWords,
   HARNESS_NAMES,
   NO_REPOSITORY_TITLE,
   NO_REPOSITORY_WORDS,
+  PROMPT_FOLD_WORDS,
   SESSION_STATUS_WORDS,
   STARTING_WORDS,
   STOPPED_WORDS,
   UNPUSHED_CHANGES_WARNING,
 } from './cloudSessionMessages';
 import { safeItemUrl } from './runs';
-import type { RunItem } from './runs';
-import { SLACK_VIA_WORDS, slackSourceOf } from './runWords';
-import type { SlackSource } from './runWords';
+import { SLACK_VIA_WORDS } from './runWords';
 
 /**
  * Cloud sessions as the web app sees them: each a sandbox the workspace's runner runs, with an
@@ -164,20 +164,26 @@ export function originFacts(origin: AgentRunOrigin): OriginFacts {
 }
 
 /**
- * Slack as the source of a request's conversation, or null for a request that did not come from
- * Slack. Its session's origin says it once the session is read (how it came, and its message);
- * until then, or for a session that names none, the run's own record does (`slackSourceOf`: its
- * `triggerDetail` and its Slack item).
+ * How an agent run's first message reads in its conversation. The host sends Consola's prompt to
+ * the orchestrator before anything else, and the thread records it as a user message, though no
+ * person wrote it; so it is introduced by what started the run (how it came from Slack, and the
+ * message's first line; or the automation, and its pull request), with the prompt itself folded
+ * under `PROMPT_FOLD_WORDS`, still there to read. Read from the origin by its `kind`, never from
+ * the prompt's words: the lead is the person's (or the pull request's) text, shown as text.
  */
-export function conversationSlackSource(
-  run: { triggerDetail: string | null; item: RunItem | null },
-  session: CloudSession | null,
-): SlackSource | null {
-  if (session !== null && isAgentRun(session)) {
-    const facts = originFacts(session.origin);
-    if (facts.kind === 'slack') return { words: facts.via, url: facts.url };
+export type RequestFraming = { sender: string; lead: string | null; fold: string };
+
+export function requestFramingOf(origin: AgentRunOrigin): RequestFraming {
+  const facts = originFacts(origin);
+  if (facts.kind === 'slack') {
+    const lead = facts.title.trim();
+    return { sender: facts.via, lead: lead === '' ? null : lead, fold: PROMPT_FOLD_WORDS };
   }
-  return slackSourceOf(run);
+  return {
+    sender: automationRequestWords(facts.automation),
+    lead: facts.pullRequest,
+    fold: PROMPT_FOLD_WORDS,
+  };
 }
 
 /** A commit as it is shown: its first seven characters. */

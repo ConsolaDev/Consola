@@ -1,4 +1,4 @@
-import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
 import type { AgentRunReport } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
@@ -7,7 +7,12 @@ import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
 import type { Factory } from '../domain/factory.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
-import { SLACK_MARKDOWN_MAX, SLACK_TEXT_MAX, SUMMARY_CUT } from '../domain/slackRequests.js';
+import {
+  SLACK_MARKDOWN_MAX,
+  SLACK_TEXT_MAX,
+  SUMMARY_CUT,
+  takenEntry,
+} from '../domain/slackRequests.js';
 import { keepingRunsInStep } from './agentRuns.js';
 import { applyRunnerUpdate, stopSession } from './cloudSessions.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
@@ -27,6 +32,8 @@ import type { FakeSlack } from './slack.test-helpers.js';
 import { answeringInSlack, answerInThread } from './slackAnswers.js';
 import type { SlackAnswerPorts } from './slackAnswers.js';
 import { handleSlackEvent } from './slackRequests.js';
+import { slackStatusMemory } from './slackStatus.js';
+import type { SlackStatusMemory } from './slackStatus.js';
 
 const NOW = 1_795_000_000;
 const PUBLIC_URL = 'http://localhost:5175';
@@ -43,6 +50,8 @@ let lines: string[];
 let tasks: Array<() => Promise<void>>;
 let sessions: CloudSessionStore;
 let answerPorts: SlackAnswerPorts;
+let clockNow: number;
+let statusMemory: SlackStatusMemory;
 
 const offer: Offer = {
   runnerId: 'runner-1',
@@ -62,6 +71,8 @@ beforeEach(async () => {
   slack = fakeSlackApi();
   lines = [];
   tasks = [];
+  clockNow = NOW;
+  statusMemory = slackStatusMemory();
   const stores = createDrizzleStores(db);
   const slackStores = createSlackStores(db);
   const report = (line: string) => {
@@ -74,6 +85,8 @@ beforeEach(async () => {
     requests: slackStores.requests,
     sealer: markingSealer,
     publicUrl: PUBLIC_URL,
+    clock: { nowSeconds: () => clockNow },
+    statusMemory,
     later: (task) => {
       tasks.push(task);
     },
@@ -101,6 +114,7 @@ beforeEach(async () => {
       passes: null,
       hosts: { sendFollowUp: async () => 'failed' },
       sessionSecrets: null,
+      gateway: null,
       teams: stores.teams,
       membership,
       apps: slackStores.apps,
@@ -110,6 +124,7 @@ beforeEach(async () => {
       slack: slack.api,
       sealer: markingSealer,
       publicUrl: PUBLIC_URL,
+      statusMemory,
       report,
     },
     app,
@@ -147,6 +162,7 @@ async function afterTheChanges() {
 async function runnerSays(update: {
   status?: 'running' | 'stopped' | 'failed';
   error?: string;
+  title?: string;
   agentRun?: AgentRunReport;
 }) {
   await applyRunnerUpdate(
@@ -192,8 +208,8 @@ describe('answering in the thread', () => {
     expect(posted()).toEqual([
       { text: `I need an answer to carry on: ${RUN_URL}` },
       {
-        text: `${summary}\n\n${RUN_URL}`,
-        blocks: [{ type: 'markdown', text: `${summary}\n\n[Open the run in Consola](${RUN_URL})` }],
+        text: summary,
+        blocks: [{ type: 'markdown', text: summary }],
       },
     ]);
     expect((await createSlackStores(db).requests.ofSession('session-1'))?.posted).toBe('done');
@@ -205,12 +221,10 @@ describe('answering in the thread', () => {
     const [done] = posted();
     const text = String(done?.text);
     expect([...text].length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
-    expect(text.endsWith(`${SUMMARY_CUT}\n\n${RUN_URL}`)).toBe(true);
+    expect(text.endsWith(`${SUMMARY_CUT}: ${RUN_URL}`)).toBe(true);
     const [block] = (done?.blocks ?? []) as Array<{ text: string }>;
     expect([...String(block?.text)].length).toBeLessThanOrEqual(SLACK_MARKDOWN_MAX);
-    expect(
-      String(block?.text).endsWith(`${SUMMARY_CUT}\n\n[Open the run in Consola](${RUN_URL})`),
-    ).toBe(true);
+    expect(String(block?.text).endsWith(`${SUMMARY_CUT}: ${RUN_URL}`)).toBe(true);
   });
 
   it('never lets a summary notify a whole channel', async () => {
@@ -221,9 +235,7 @@ describe('answering in the thread', () => {
         summary: 'Done <!channel>, <!here|here> and <!subteam^S0SALES>. Thanks <@U0FAY>.',
       },
     });
-    expect(posted()[0]?.text).toBe(
-      `Done @channel, @here and @group. Thanks <@U0FAY>.\n\n${RUN_URL}`,
-    );
+    expect(posted()[0]?.text).toBe('Done @channel, @here and @group. Thanks <@U0FAY>.');
   });
 
   it('says when the run failed, and why, in words', async () => {
@@ -283,8 +295,8 @@ describe('answering in the thread', () => {
     expect(said.filter((state) => state !== null)).toEqual(['done']);
     expect(posted()).toEqual([
       {
-        text: `Done.\n\n${RUN_URL}`,
-        blocks: [{ type: 'markdown', text: `Done.\n\n[Open the run in Consola](${RUN_URL})` }],
+        text: 'Done.',
+        blocks: [{ type: 'markdown', text: 'Done.' }],
       },
     ]);
   });
@@ -332,5 +344,298 @@ describe('answering in the thread', () => {
     expect(lines).toContain(
       `Slack refused chat.postMessage for factory ${factory.id}: channel_not_found.`,
     );
+  });
+});
+
+describe("a request's turns", () => {
+  const MESSAGE = '1795000000.000100';
+  const FOLLOW_UP = '1795000050.000100';
+  const requests = () => createSlackStores(db).requests;
+
+  it('answers each turn once: the run done, working again on a follow-up, then done again', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    // A follow-up reaches the host, which works on it after the turn ended.
+    await requests().take('session-1', FOLLOW_UP);
+    await runnerSays({ agentRun: { state: 'working', summary: 'Priced it in euros.' } });
+    expect(await requests().ofSession('session-1')).toMatchObject({
+      turn: 1,
+      posted: null,
+      taken: [FOLLOW_UP],
+    });
+    await runnerSays({ agentRun: { state: 'done', summary: 'And in pounds.' } });
+    // The host goes idle and stops: nothing more to say.
+    await runnerSays({ status: 'stopped' });
+    expect(posted()).toEqual([
+      { text: 'Priced it in euros.', blocks: [{ type: 'markdown', text: 'Priced it in euros.' }] },
+      { text: 'And in pounds.', blocks: [{ type: 'markdown', text: 'And in pounds.' }] },
+    ]);
+    expect(await requests().ofSession('session-1')).toMatchObject({
+      turn: 1,
+      posted: 'done',
+      taken: [],
+    });
+  });
+
+  it('never posts the answered report again for a follow-up the host has not reported on yet', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    // The follow-up is delivered; before the host reports on it, other changes land.
+    await requests().take('session-1', FOLLOW_UP);
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    await runnerSays({ title: 'Renamed' });
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.']);
+    expect(slack.of('reactions.add').map((call) => call.args.timestamp)).toEqual([MESSAGE]);
+    // Then the host works on it, and answers.
+    await runnerSays({ agentRun: { state: 'working', summary: 'Priced it in euros.' } });
+    await runnerSays({ agentRun: { state: 'done', summary: 'And in pounds.' } });
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.', 'And in pounds.']);
+    expect(slack.of('reactions.add').map((call) => call.args)).toEqual([
+      { channel: 'C0CATALOG', timestamp: MESSAGE, name: 'white_check_mark' },
+      { channel: 'C0CATALOG', timestamp: FOLLOW_UP, name: 'white_check_mark' },
+    ]);
+  });
+
+  it('posts a quick turn that worked and ended before either change was answered in Slack', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    await requests().take('session-1', FOLLOW_UP);
+    // Both reports land before what they call for runs.
+    for (const agentRun of [
+      { state: 'working', summary: 'Priced it in euros.' },
+      { state: 'done', summary: 'And in pounds.' },
+    ] as const) {
+      await applyRunnerUpdate(
+        { sessions, clock: { nowSeconds: () => NOW + 60 }, sessionSecrets: null },
+        RUNNER,
+        { type: 'session.update', sessionId: 'session-1', agentRun },
+      );
+    }
+    await afterTheChanges();
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.', 'And in pounds.']);
+    expect(await requests().ofSession('session-1')).toMatchObject({
+      turn: 1,
+      posted: 'done',
+      taken: [],
+    });
+  });
+
+  it('answers two follow-ups the run took during one turn with that turn, marking both', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'working' } });
+    await requests().take('session-1', FOLLOW_UP);
+    await requests().take('session-1', '1795000060.000100');
+    // The host keeps working while a message waits behind its turn, so one answer covers all.
+    await runnerSays({ agentRun: { state: 'working', summary: 'Looking.' } });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Both done.' } });
+    expect(posted().map((each) => each.text)).toEqual(['Both done.']);
+    expect(slack.of('reactions.add').map((call) => call.args.timestamp)).toEqual([
+      MESSAGE,
+      FOLLOW_UP,
+      '1795000060.000100',
+    ]);
+    expect((await requests().ofSession('session-1'))?.turn).toBe(0);
+  });
+
+  it('swallows no answer when a follow-up meets the end of a turn on its way', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'working' } });
+    // Taken while the app still reads the turn working; its end was already on its way.
+    await requests().take('session-1', FOLLOW_UP);
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    await runnerSays({ agentRun: { state: 'working', summary: 'Priced it in euros.' } });
+    await runnerSays({ agentRun: { state: 'done', summary: 'And in pounds.' } });
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.', 'And in pounds.']);
+  });
+
+  it('opens a turn and posts it once, however many changes call for it at once', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: 'First.' } });
+    const plain = createDrizzleStores(db).cloudSessions;
+    await plain.update('session-1', 'running', { agentRun: { state: 'working' } });
+    await Promise.all([
+      answerInThread(plain, answerPorts, 'session-1'),
+      answerInThread(plain, answerPorts, 'session-1'),
+    ]);
+    expect((await requests().ofSession('session-1'))?.turn).toBe(1);
+    await plain.update('session-1', 'running', { agentRun: { state: 'done', summary: 'Second.' } });
+    const said = await Promise.all([
+      answerInThread(plain, answerPorts, 'session-1'),
+      answerInThread(plain, answerPorts, 'session-1'),
+      answerInThread(plain, answerPorts, 'session-1'),
+    ]);
+    expect(said.filter((state) => state !== null)).toEqual(['done']);
+    expect(posted().map((each) => each.text)).toEqual(['First.', 'Second.']);
+  });
+
+  it('keeps a turn that waited on a person one turn', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'waiting' } });
+    await runnerSays({ agentRun: { state: 'working' } });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Done.' } });
+    expect(posted().map((each) => each.text)).toEqual([
+      `I need an answer to carry on: ${RUN_URL}`,
+      'Done.',
+    ]);
+    expect((await requests().ofSession('session-1'))?.turn).toBe(0);
+  });
+
+  it('replaces 👀 with ✅ on the messages a done turn took, and only then', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'waiting' } });
+    expect(slack.of('reactions.remove')).toEqual([]);
+    await runnerSays({ agentRun: { state: 'done', summary: 'Done.' } });
+    expect(
+      slack.calls
+        .filter((call) => call.method.startsWith('reactions.'))
+        .map((call) => [call.method, call.args]),
+    ).toEqual([
+      ['reactions.remove', { channel: 'C0CATALOG', timestamp: MESSAGE, name: 'eyes' }],
+      ['reactions.add', { channel: 'C0CATALOG', timestamp: MESSAGE, name: 'white_check_mark' }],
+    ]);
+  });
+
+  it('replaces 👀 with ❌ when the run stopped, and changes nothing when Slack refuses', async () => {
+    await runnerSays({ status: 'running' });
+    await requests().take('session-1', FOLLOW_UP);
+    slack.refuse('reactions.remove', 'no_permission');
+    await runnerSays({ status: 'failed', error: 'The sandbox ran out of disk.' });
+    expect(slack.of('reactions.add').map((call) => [call.args.timestamp, call.args.name])).toEqual([
+      [MESSAGE, 'x'],
+      [FOLLOW_UP, 'x'],
+    ]);
+    expect(lines).toContain(
+      `Slack refused reactions.remove for factory ${factory.id}: no_permission.`,
+    );
+    expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toMatchObject({
+      status: 'failed',
+    });
+  });
+
+  it('marks nothing when the answer could not be posted, and keeps the messages for the next', async () => {
+    await runnerSays({ status: 'running' });
+    slack.refuse('chat.postMessage', 'channel_not_found');
+    await runnerSays({ agentRun: { state: 'done', summary: 'Done.' } });
+    expect(slack.of('reactions.add')).toEqual([]);
+    expect((await requests().ofSession('session-1'))?.taken).toEqual([MESSAGE]);
+  });
+});
+
+describe('a quiet turn', () => {
+  const MESSAGE = '1795000000.000100';
+  const REPLY = '1795000050.000100';
+  const requests = () => createSlackStores(db).requests;
+
+  it("says nothing for a plain reply's turn the run found was not for it, and takes 👀 off", async () => {
+    // The request's turn is a plain reply's, as a new run a plain reply starts holds.
+    await requests().release('session-1', [MESSAGE]);
+    await requests().take('session-1', takenEntry(REPLY, 'reply'));
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: `${SLACK_NO_REPLY}\n` } });
+    expect(posted()).toEqual([]);
+    expect(slack.of('reactions.remove').map((call) => call.args)).toEqual([
+      { channel: 'C0CATALOG', timestamp: REPLY, name: 'eyes' },
+    ]);
+    expect(slack.of('reactions.add')).toEqual([]);
+    // It counts as answered: nothing posts it later, the host's stop included.
+    expect(await requests().ofSession('session-1')).toMatchObject({ posted: 'done', taken: [] });
+    await runnerSays({ status: 'stopped' });
+    expect(posted()).toEqual([]);
+  });
+
+  it('says nothing for a live run that found a plain reply after its answer was not for it', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Priced it in euros.' } });
+    await requests().take('session-1', takenEntry(REPLY, 'reply'));
+    await runnerSays({ agentRun: { state: 'working', summary: 'Priced it in euros.' } });
+    await runnerSays({ agentRun: { state: 'done', summary: SLACK_NO_REPLY } });
+    expect(posted().map((each) => each.text)).toEqual(['Priced it in euros.']);
+    expect(
+      slack.calls
+        .filter((call) => call.method.startsWith('reactions.'))
+        .map((call) => [call.method, call.args.timestamp, call.args.name]),
+    ).toEqual([
+      ['reactions.remove', MESSAGE, 'eyes'],
+      ['reactions.add', MESSAGE, 'white_check_mark'],
+      ['reactions.remove', REPLY, 'eyes'],
+    ]);
+    expect(await requests().ofSession('session-1')).toMatchObject({ turn: 1, posted: 'done' });
+  });
+
+  it('answers a mention that comes back with the marker anyway, as any answer', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'done', summary: SLACK_NO_REPLY } });
+    expect(posted()).toEqual([
+      { text: SLACK_NO_REPLY, blocks: [{ type: 'markdown', text: SLACK_NO_REPLY }] },
+    ]);
+    expect(slack.of('reactions.add').map((call) => call.args.name)).toEqual(['white_check_mark']);
+  });
+});
+
+describe("Slack's own working status", () => {
+  const statuses = () =>
+    slack.of('agents.sessions.setStatus').map(({ args }) => {
+      expect([args.channel, args.threadTs]).toEqual(['C0CATALOG', '1795000000.000100']);
+      return args.status;
+    });
+
+  it('shows nothing for an app Slack did not grant `assistant:write`', async () => {
+    await runnerSays({ status: 'running' });
+    await runnerSays({ agentRun: { state: 'waiting' } });
+    await runnerSays({ agentRun: { state: 'done', summary: 'Done.' } });
+    expect(slack.of('agents.sessions.setStatus')).toEqual([]);
+  });
+
+  describe('for an app declared an agent', () => {
+    beforeEach(async () => {
+      await installSlackApp(db, factory, SPROCKET_SLACK.appId, [
+        'app_mentions:read',
+        'assistant:write',
+        'chat:write',
+      ]);
+    });
+
+    it('is processing while the run works, suspended while it waits, active once answered', async () => {
+      await runnerSays({ status: 'running' });
+      await runnerSays({ agentRun: { state: 'waiting' } });
+      await runnerSays({ agentRun: { state: 'working' } });
+      await runnerSays({ agentRun: { state: 'done', summary: 'Done.' } });
+      expect(statuses()).toEqual(['processing', 'suspended', 'processing', 'active']);
+      // The next turn is processing again.
+      await runnerSays({ agentRun: { state: 'working' } });
+      expect(statuses().at(-1)).toBe('processing');
+    });
+
+    it('shows processing again only every half hour while the run keeps working', async () => {
+      await runnerSays({ status: 'running' });
+      clockNow = NOW + 29 * 60;
+      await runnerSays({ agentRun: { state: 'working', summary: 'Halfway.' } });
+      expect(statuses()).toEqual(['processing']);
+      clockNow = NOW + 31 * 60;
+      await runnerSays({ agentRun: { state: 'working', summary: 'Nearly.' } });
+      expect(statuses()).toEqual(['processing', 'processing']);
+    });
+
+    it('stops asking for an app Slack refuses it, logging why once, and changes nothing', async () => {
+      slack.refuse('agents.sessions.setStatus', 'feature_disabled');
+      await runnerSays({ status: 'running' });
+      await runnerSays({ agentRun: { state: 'waiting' } });
+      await runnerSays({ agentRun: { state: 'done', summary: 'Done.' } });
+      expect(slack.of('agents.sessions.setStatus')).toHaveLength(1);
+      expect(lines.filter((line) => line.startsWith("Slack's own status is off"))).toEqual([
+        `Slack's own status is off for the app of factory ${factory.id} until Consola restarts: Slack refused it (feature_disabled).`,
+      ]);
+      expect(posted().map((each) => each.text)).toEqual([
+        `I need an answer to carry on: ${RUN_URL}`,
+        'Done.',
+      ]);
+    });
+
+    it('asks again after a rate limit', async () => {
+      slack.refuse('agents.sessions.setStatus', 'ratelimited');
+      await runnerSays({ status: 'running' });
+      await runnerSays({ agentRun: { state: 'waiting' } });
+      expect(slack.of('agents.sessions.setStatus')).toHaveLength(2);
+    });
   });
 });

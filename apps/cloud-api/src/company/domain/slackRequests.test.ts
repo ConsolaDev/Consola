@@ -1,4 +1,4 @@
-import { CODE_REVIEW_TEAM_FILES, parseAgentTeam } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, parseAgentTeam, SLACK_NO_REPLY } from '@consola/factory-spec';
 import { readFollowUp } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
 import type { CloudSession } from './cloudSession.js';
@@ -6,11 +6,20 @@ import { followUpBody } from './followUp.js';
 import type { SlackMessage } from './slackEvents.js';
 import {
   factoryPageUrl,
-  isOpenRequest,
+  isQuietTurn,
+  readTaken,
+  slackFollowUpAuthor,
+  SLACK_REPLY_FOLLOW_UP_AUTHOR,
+  takenEntry,
+  opensTurn,
+  reportsRunActive,
   runPageUrl,
   shouldPost,
   SLACK_FOLLOW_UP_AUTHOR,
+  SLACK_TEXT_MAX,
   slackAnswerFor,
+  SUMMARY_CUT,
+  turnAnswered,
   slackFollowUpKey,
   slackRequestStart,
   slackRequestTitle,
@@ -91,15 +100,83 @@ const session = (over: Partial<CloudSession>): CloudSession => ({
   ...over,
 });
 
-describe('isOpenRequest', () => {
-  it('is open while it starts, works or waits on a person, and not once it ends', () => {
-    expect(isOpenRequest(session({ status: 'starting' }))).toBe(true);
-    expect(isOpenRequest(session({}))).toBe(true);
-    expect(isOpenRequest(session({ agentRun: { state: 'waiting' } }))).toBe(true);
-    expect(isOpenRequest(session({ agentRun: { state: 'done' } }))).toBe(false);
-    expect(isOpenRequest(session({ agentRun: { state: 'failed' } }))).toBe(false);
-    expect(isOpenRequest(session({ status: 'stopped', endedAt: 2 }))).toBe(false);
-    expect(isOpenRequest(session({ status: 'failed', endedAt: 2 }))).toBe(false);
+describe('a quiet turn', () => {
+  const done = (summary: string) => session({ agentRun: { state: 'done', summary } });
+
+  it("keeps which messages a plain reply took, beside each one's timestamp", () => {
+    expect(takenEntry('1795000050.000100', 'reply')).toBe('1795000050.000100:reply');
+    expect(takenEntry('1795000050.000100', 'mention')).toBe('1795000050.000100');
+    expect(readTaken('1795000050.000100:reply')).toEqual({ ts: '1795000050.000100', reply: true });
+    expect(readTaken('1795000050.000100')).toEqual({ ts: '1795000050.000100', reply: false });
+  });
+
+  it('is one whose answer is the marker and whose every message was a plain reply', () => {
+    const reply = takenEntry('1.1', 'reply');
+    expect(isQuietTurn(done(SLACK_NO_REPLY), [reply])).toBe(true);
+    expect(isQuietTurn(done(`  ${SLACK_NO_REPLY}\n`), [reply, takenEntry('2.2', 'reply')])).toBe(
+      true,
+    );
+    // A mention or a direct message always gets an answer, the marker as it came.
+    expect(isQuietTurn(done(SLACK_NO_REPLY), [reply, takenEntry('2.2', 'mention')])).toBe(false);
+    expect(isQuietTurn(done(SLACK_NO_REPLY), [takenEntry('2.2', 'dm')])).toBe(false);
+    expect(isQuietTurn(done(SLACK_NO_REPLY), [])).toBe(false);
+    expect(isQuietTurn(done(`${SLACK_NO_REPLY} Thanks!`), [reply])).toBe(false);
+  });
+
+  it("tells a live run of a plain reply in its author's label, which the host reads", () => {
+    expect(slackFollowUpAuthor('mention')).toBe(SLACK_FOLLOW_UP_AUTHOR);
+    expect(slackFollowUpAuthor('dm')).toBe(SLACK_FOLLOW_UP_AUTHOR);
+    expect(slackFollowUpAuthor('reply')).toBe(
+      'a teammate in Slack, in a plain reply: if not for you, end with exactly [no reply]',
+    );
+    expect(
+      followUpBody({
+        key: 'slack:C0CATALOG:1.1',
+        text: 'lunch?',
+        author: { personId: 'person-fay', label: SLACK_REPLY_FOLLOW_UP_AUTHOR },
+      }).ok,
+    ).toBe(true);
+  });
+});
+
+describe("a request's turns", () => {
+  it('are answered once done or stopped, never by a question', () => {
+    expect(turnAnswered(null)).toBe(false);
+    expect(turnAnswered('waiting')).toBe(false);
+    expect(turnAnswered('done')).toBe(true);
+    expect(turnAnswered('stopped')).toBe(true);
+  });
+
+  it('open the next when the run works again after the turn was answered', () => {
+    const working = session({ agentRun: { state: 'working' } });
+    expect(opensTurn(working, 'done')).toBe(true);
+    expect(opensTurn(working, 'stopped')).toBe(true);
+    // Working again after a question is the same turn, and so is working before any answer.
+    expect(opensTurn(working, 'waiting')).toBe(false);
+    expect(opensTurn(working, null)).toBe(false);
+    // A new turn that waits on a person at once is one too.
+    expect(opensTurn(session({ agentRun: { state: 'waiting' } }), 'done')).toBe(true);
+    // Queued, done or ended is no new turn: the session still holds what was answered.
+    expect(opensTurn(session({ status: 'starting' }), 'done')).toBe(false);
+    const answered = session({ agentRun: { state: 'done' } });
+    expect(opensTurn(answered, 'done')).toBe(false);
+    expect(opensTurn(session({ status: 'stopped', endedAt: 2 }), 'done')).toBe(false);
+    // Unless the change that called for this saw the run active: it worked and ended since.
+    expect(opensTurn(answered, 'done', true)).toBe(true);
+    expect(opensTurn(session({ status: 'stopped', endedAt: 2 }), 'done', true)).toBe(false);
+  });
+
+  it('read whether a change reports the run active from the change itself', () => {
+    expect(reportsRunActive('running', { agentRun: { state: 'working' } })).toBe(true);
+    expect(reportsRunActive('running', { agentRun: { state: 'waiting' } })).toBe(true);
+    expect(
+      reportsRunActive('starting', { status: 'running', agentRun: { state: 'working' } }),
+    ).toBe(true);
+    expect(reportsRunActive('running', { agentRun: { state: 'done' } })).toBe(false);
+    expect(reportsRunActive('running', { status: 'running' })).toBe(false);
+    expect(reportsRunActive('running', { status: 'stopped', agentRun: { state: 'working' } })).toBe(
+      false,
+    );
   });
 });
 
@@ -147,6 +224,33 @@ describe('what Consola says in the thread', () => {
     ).toEqual({
       text: `Done. The run left no summary: ${url}`,
     });
+  });
+
+  it('gives a summary that fits with no link, and links the run where one is cut', () => {
+    const summary = 'Priced the catalog in euros.';
+    expect(slackAnswerFor('done', session({ agentRun: { state: 'done', summary } }), url)).toEqual({
+      text: summary,
+      blocks: [{ type: 'markdown', text: summary }],
+    });
+    const long = 'a'.repeat(SLACK_TEXT_MAX + 1);
+    const cut = slackAnswerFor(
+      'done',
+      session({ agentRun: { state: 'done', summary: long } }),
+      url,
+    );
+    expect(cut.text).toHaveLength(SLACK_TEXT_MAX);
+    expect(cut.text.endsWith(`${SUMMARY_CUT}: ${url}`)).toBe(true);
+    // The markdown block holds more: this one fits it whole.
+    expect(cut.blocks).toEqual([{ type: 'markdown', text: long }]);
+  });
+
+  it('keeps the link where a question is answered, and on a stop', () => {
+    expect(slackAnswerFor('waiting', session({}), url).text).toBe(
+      `I need an answer to carry on: ${url}`,
+    );
+    expect(slackAnswerFor('stopped', session({ status: 'stopped', endedAt: 2 }), url).text).toBe(
+      `The run stopped: it was stopped before it finished. ${url}`,
+    );
   });
 
   it("makes Slack's broadcasts plain words, and keeps a mention of one person", () => {

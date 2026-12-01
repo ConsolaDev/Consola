@@ -241,11 +241,17 @@ describe("a factory's Slack app", () => {
       appSettingsUrl: null,
       team: null,
       installedAt: null,
+      nativeStatus: false,
     });
     const manifest = setup.manifest as SlackManifest;
     expect(manifest.display_information.name).toBe('Code review: the very long factory');
     expect(manifest.features.bot_user.display_name).toBe(status.handle);
     expect(manifest.features.app_home.messages_tab_enabled).toBe(true);
+    // Declared an agent, so it may show Slack's own working status.
+    expect(manifest.features.agent_view.agent_description).toBe(
+      "The Code review: the very long factory factory's bot in Consola. Mention it or message it with a request, and reply in its thread to carry on.",
+    );
+    expect(manifest.oauth_config.scopes.bot).toContain('assistant:write');
     expect(manifest.oauth_config.redirect_urls).toEqual([`${TUNNEL}/api/slack/oauth/callback`]);
     expect(manifest.settings.event_subscriptions.request_url).toBe(
       `${TUNNEL}/api/slack/events/${factory.id}`,
@@ -429,11 +435,14 @@ describe("a factory's Slack app", () => {
       appSettingsUrl: 'https://api.slack.com/apps/A0SPROCKET',
       team: { id: 'T0SPROCKET', name: 'Sprocket' },
       installedAt: expect.any(String),
+      // Slack granted no `assistant:write`: reactions alone show that the bot works.
+      nativeStatus: false,
     });
     const [row] = await harness.db.company
       .select()
       .from(slackApps)
       .where(eq(slackApps.factoryId, factory.id));
+    expect(row?.scopes).toEqual(['app_mentions:read', 'chat:write']);
     expect(row?.botToken).toMatch(/^v1\./);
     expect(JSON.stringify(row)).not.toContain(BOT_TOKEN);
     expect(read()).not.toContain(BOT_TOKEN);

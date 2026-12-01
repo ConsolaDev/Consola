@@ -10,6 +10,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -47,6 +48,8 @@ export const slackApps = pgTable(
     botToken: text('bot_token').$type<Sealed>(),
     installedBy: text('installed_by'),
     installedAt: at('installed_at'),
+    /** The bot's scopes as Slack granted them at the install; null for one made before they were kept. */
+    scopes: text('scopes').array(),
     needsReinstall: boolean('needs_reinstall').notNull().default(false),
   },
   (table) => [
@@ -144,8 +147,10 @@ export const slackEvents = pgTable(
 
 /**
  * The Slack thread each request from Slack was started from, one per cloud session: where
- * Consola answers, who started it (the linked person's id), and what Consola last posted there,
- * which a compare-and-set moves so each state is posted once.
+ * Consola answers, who started it (the linked person's id), the request's turn now and what
+ * Consola last posted for it, which a compare-and-set moves together so each state of each turn
+ * is posted once, and the messages taken whose turn has not been answered yet (`taken`, their
+ * timestamps).
  */
 export const slackRequests = pgTable(
   'slack_request',
@@ -158,7 +163,9 @@ export const slackRequests = pgTable(
     threadTs: text('thread_ts').notNull(),
     messageTs: text('message_ts').notNull(),
     startedBy: text('started_by').notNull(),
+    turn: integer('turn').notNull().default(0),
     posted: text('posted').$type<SlackPosted>(),
+    taken: text('taken').array().notNull().default(sql`'{}'::text[]`),
     createdAt: at('created_at').notNull(),
   },
   (table) => [

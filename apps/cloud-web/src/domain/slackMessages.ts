@@ -179,6 +179,26 @@ export const INVITE_HINT = 'Invite it to each channel it should listen in:';
 export const LINKING_HINT =
   'The first time someone mentions it, the bot sends them a link to connect their Slack account to Consola.';
 
+/**
+ * What an app added to Slack without `assistant:write` says to a member (`nativeStatus` false): it
+ * shows that it works with reactions only, until its manifest is updated in Slack and it is added
+ * again. Owners and admins see the steps instead (`NATIVE_STATUS_STEPS`).
+ */
+export const NATIVE_STATUS_HINT =
+  'The bot shows that it is working with reactions only. To show Slack’s own working status in its threads too, paste the manifest again on the app’s App Manifest page in Slack, then add it to Slack again.';
+
+/** What an owner or admin reads above the steps that update such an app. */
+export const NATIVE_STATUS_UPDATE_HINT =
+  'The bot shows that it is working with reactions only. To show Slack’s own working status and Stop button in its threads, update the app:';
+
+/** The steps that update an app made from an older manifest, in their order. */
+export const NATIVE_STATUS_STEPS = {
+  copy: 'Copy the manifest.',
+  replace:
+    'In Slack, open the app’s App Manifest page, replace the manifest with the copied one and press Save Changes. Verify the Request URL if Slack asks.',
+  install: 'Add it to Slack again: that is what records its new permissions.',
+} as const;
+
 /** What an app whose token Slack no longer accepts says. */
 export const NEEDS_REINSTALL =
   'Slack no longer accepts the app’s token: it was revoked, or the app was removed from the Slack workspace. Add it to Slack again.';

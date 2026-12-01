@@ -1,4 +1,4 @@
-import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
 import type { FollowUp } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
@@ -29,7 +29,10 @@ import {
 } from './slack.test-helpers.js';
 import type { FakeSlack } from './slack.test-helpers.js';
 import { readRun } from './runs.js';
+import { SLACK_REPLY_FOLLOW_UP_AUTHOR } from '../domain/slackRequests.js';
 import { handleSlackEvent } from './slackRequests.js';
+import { slackStatusMemory } from './slackStatus.js';
+import type { SlackStatusMemory } from './slackStatus.js';
 import type { SlackRequestPorts } from './slackRequests.js';
 
 const NOW = 1_795_000_000;
@@ -44,11 +47,13 @@ let app: InstalledSlackApp;
 let slack: FakeSlack;
 let lines: string[];
 let starts: Array<[string, SessionStartRequest]>;
+let runnerStops: string[];
 let tokens: LinkTokens;
 let sessionIds: number;
 /** What `serversForRun` finds wrong, by agent name: nothing, unless a test says so. */
 let serverProblems: Map<string, ServerProblem[]>;
 let clockNow: number;
+let statusMemory: SlackStatusMemory;
 let unreachable: boolean;
 /** What the stand-in host was sent: the session, the claims of the pass, and the follow-up. */
 let hostSent: Array<{ sessionId: string; hostUrl: string; claims: unknown; followUp: FollowUp }>;
@@ -75,9 +80,11 @@ beforeEach(async () => {
   slack = fakeSlackApi();
   lines = [];
   starts = [];
+  runnerStops = [];
   tokens = countingTokens();
   sessionIds = 0;
   clockNow = NOW;
+  statusMemory = slackStatusMemory();
   unreachable = false;
   serverProblems = new Map();
   hostSent = [];
@@ -98,7 +105,9 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
       if (unreachable) throw new Error('The socket is closed.');
       starts.push([runnerId, request]);
     },
-    stopSession: async () => {},
+    stopSession: async (_runnerId, sessionId) => {
+      runnerStops.push(sessionId);
+    },
   };
   return {
     sessions: stores.cloudSessions,
@@ -125,6 +134,7 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
       },
     },
     sessionSecrets: markingSealer,
+    gateway: null,
     teams: stores.teams,
     membership,
     apps: slackStores.apps,
@@ -134,6 +144,7 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
     slack: slack.api,
     sealer: markingSealer,
     publicUrl: PUBLIC_URL,
+    statusMemory,
     report: (line) => {
       lines.push(line);
     },
@@ -445,7 +456,9 @@ describe('starting a request from Slack', () => {
       threadTs: '1795000000.000100',
       messageTs: '1795000000.000100',
       startedBy: 'person-fay',
+      turn: 0,
       posted: null,
+      taken: ['1795000000.000100'],
       createdAt: new Date(NOW * 1000),
     });
 
@@ -709,6 +722,19 @@ const replyInThread = (over: Record<string, unknown> = {}) =>
     ...over,
   });
 
+/** Fay replies in the thread of the request her first mention started, with no mention. */
+const plainReply = (over: Record<string, unknown> = {}) =>
+  callbackOf({
+    type: 'message',
+    channel_type: 'channel',
+    user: 'U0FAY',
+    text: 'also check the cart page',
+    ts: '1795000050.000100',
+    thread_ts: '1795000000.000100',
+    channel: 'C0CATALOG',
+    ...over,
+  });
+
 const UNREACHABLE =
   "I couldn't reach the run in this thread, so your message didn't get to it. Try again in a moment.";
 
@@ -802,23 +828,78 @@ describe('a reply in the thread of an open request', () => {
     });
   });
 
-  it('leaves a reply in a channel thread that does not mention the bot alone', async () => {
+  it('hands a plain reply in the thread to the run too, with no mention needed', async () => {
     await hostUp();
-    const plain = callbackOf({
-      type: 'message',
-      channel_type: 'channel',
-      user: 'U0FAY',
-      text: 'also check the cart page',
-      ts: '1795000050.000100',
-      thread_ts: '1795000000.000100',
-      channel: 'C0CATALOG',
+    expect(await handle(plainReply())).toEqual({
+      kind: 'follow-up',
+      sessionId: 'session-1',
+      answer: 'delivered',
     });
-    expect(await handle(plain)).toEqual({
+    expect(hostSent.map((each) => each.followUp)).toEqual([
+      {
+        key: 'slack:C0CATALOG:1795000050.000100',
+        text: 'also check the cart page',
+        authorLabel: SLACK_REPLY_FOLLOW_UP_AUTHOR,
+      },
+    ]);
+    expect(slack.calls.map((call) => [call.method, call.args])).toEqual([
+      ['reactions.add', { channel: 'C0CATALOG', timestamp: '1795000050.000100', name: 'eyes' }],
+    ]);
+    expect((await createSlackStores(db).requests.ofSession('session-1'))?.taken).toEqual([
+      '1795000000.000100',
+      '1795000050.000100:reply',
+    ]);
+  });
+
+  it('says nothing to a plain reply it does not take, sends no link, and keeps nothing', async () => {
+    await hostUp();
+    // Bob has no link, Fay asks for nothing, then is no longer a member.
+    expect(await handle(plainReply({ user: 'U0BOB' }))).toEqual({
       kind: 'dropped',
-      reason: 'a message in a channel, with no mention of the bot',
+      reason: 'a reply Consola does not take (not-linked)',
     });
-    expect(hostSent).toEqual([]);
+    expect(await handle(plainReply({ text: '   ' }))).toEqual({
+      kind: 'dropped',
+      reason: 'a reply Consola does not take (empty)',
+    });
+    expect(await handle(plainReply({ user_team: 'T0GLOBEX' }))).toEqual({
+      kind: 'dropped',
+      reason: 'a reply Consola does not take (slack-connect)',
+    });
+    membership.remove('sprocket', 'person-fay');
+    expect(await handle(plainReply())).toEqual({
+      kind: 'dropped',
+      reason: 'a reply Consola does not take (not-a-member)',
+    });
     expect(slack.calls).toEqual([]);
+    expect(hostSent).toEqual([]);
+    expect(await createSlackStores(db).links.findRequest('hash:token-1')).toBeNull();
+    expect(lines).toContain(
+      `Did not take the reply of Slack user U0BOB of factory ${factory.id}: not-linked.`,
+    );
+  });
+
+  it('leaves an aside alone, mention or not', async () => {
+    await hostUp();
+    expect(await handle(plainReply({ text: '(aside) not for the bot' }))).toEqual({
+      kind: 'dropped',
+      reason: 'an aside',
+    });
+    expect(await handle(replyInThread({ text: '<@U0BOT> !aside nor this' }))).toEqual({
+      kind: 'dropped',
+      reason: 'an aside',
+    });
+    expect(slack.calls).toEqual([]);
+    expect(hostSent).toEqual([]);
+  });
+
+  it('drops a plain reply in a thread with no request of the factory, saying nothing', async () => {
+    expect(await handle(plainReply({ thread_ts: '1795000077.000100' }))).toEqual({
+      kind: 'dropped',
+      reason: 'a reply in a thread that holds no request of this factory',
+    });
+    expect(slack.calls).toEqual([]);
+    expect(starts).toHaveLength(1);
   });
 
   it('delivers the same message once, however often Slack sends it, and says nothing again', async () => {
@@ -868,20 +949,43 @@ describe('a reply in the thread of an open request', () => {
     });
   });
 
-  it('tells only the author when the run has ended, and to start a new thread', async () => {
+  it('starts a new request in the thread when the host there runs it no more', async () => {
     await hostUp();
     hostAnswer = 'not-here';
-    expect(await handle(replyInThread())).toEqual({
-      kind: 'follow-up',
-      sessionId: 'session-1',
-      answer: 'not_running',
+    slack.holdThread([
+      {
+        ts: '1795000000.000100',
+        userId: 'U0FAY',
+        subtype: null,
+        teams: [],
+        text: '<@U0BOT> price it',
+      },
+      {
+        ts: '1795000020.000100',
+        userId: 'U0BOT',
+        subtype: null,
+        teams: [],
+        text: 'Priced it in euros.',
+      },
+    ]);
+    expect(await handle(replyInThread())).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-2', origin: { message: { threadTs: '1795000000.000100' } } },
     });
-    expect(whispered()?.args).toEqual({
-      channel: 'C0CATALOG',
-      user: 'U0FAY',
-      threadTs: '1795000000.000100',
-      text: "The run in this thread has ended, so I couldn't pass your message on. Start a new thread for a new request.",
-    });
+    expect(hostSent).toHaveLength(1);
+    expect(slack.of('chat.postEphemeral')).toEqual([]);
+    // Told what the thread said, and no second "On it": the thread's first post linked a run.
+    expect(slack.of('conversations.replies')).toHaveLength(1);
+    expect(starts[1]?.[1].agentRun?.prompt).toContain(
+      "<@U0BOT> (this factory's bot):\nPriced it in euros.",
+    );
+    expect(slack.of('chat.postMessage')).toEqual([]);
+    expect(slack.of('reactions.add').map((call) => call.args.timestamp)).toEqual([
+      '1795000050.000100',
+    ]);
+    expect(lines).toContain(
+      `Followed up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: not_running.`,
+    );
   });
 
   it.each([
@@ -940,20 +1044,146 @@ describe('a reply in the thread of an open request', () => {
     });
   });
 
-  it.each([
-    ['stopped', { status: 'stopped', endedAt: NOW + 60 }],
-    ['done', { status: 'running', hostUrl: HOST_URL, agentRun: { state: 'done' } }],
-  ] as const)(
-    'starts a new request in the thread once its request is %s, as before',
-    async (_, ended) => {
-      await createDrizzleStores(db).cloudSessions.update('session-1', 'starting', ended);
-      expect(await handle(replyInThread())).toMatchObject({
-        kind: 'started',
-        session: { id: 'session-2', origin: { message: { threadTs: '1795000000.000100' } } },
-      });
-      expect(hostSent).toEqual([]);
-    },
-  );
+  it('hands the run a message after its turn ended, while its session runs, opening no turn yet', async () => {
+    await createDrizzleStores(db).cloudSessions.update('session-1', 'starting', {
+      status: 'running',
+      hostUrl: HOST_URL,
+      agentRun: { state: 'done', summary: 'Priced it in euros.' },
+    });
+    const requests = createSlackStores(db).requests;
+    expect(await requests.markPosted('session-1', { turn: 0, posted: null }, 'done')).toBe(true);
+    expect(await handle(plainReply({ text: 'summarize what has been said here' }))).toEqual({
+      kind: 'follow-up',
+      sessionId: 'session-1',
+      answer: 'delivered',
+    });
+    expect(hostSent.map((each) => each.followUp.text)).toEqual([
+      'summarize what has been said here',
+    ]);
+    // The session still holds the answered report: the run seen working on it opens the turn.
+    expect(await requests.ofSession('session-1')).toMatchObject({
+      turn: 0,
+      posted: 'done',
+      taken: ['1795000000.000100', '1795000050.000100:reply'],
+    });
+    expect(starts).toHaveLength(1);
+  });
+
+  it('joins a message the run takes before its turn was answered to that turn', async () => {
+    await hostUp();
+    expect(await handle(plainReply())).toMatchObject({ answer: 'delivered' });
+    expect(await createSlackStores(db).requests.ofSession('session-1')).toMatchObject({
+      turn: 0,
+      posted: null,
+    });
+  });
+
+  it('starts a new request in the thread once its session ended, told what the thread said, with no link', async () => {
+    await createDrizzleStores(db).cloudSessions.update('session-1', 'starting', {
+      status: 'stopped',
+      endedAt: NOW + 60,
+    });
+    slack.holdThread([
+      {
+        ts: '1795000000.000100',
+        userId: 'U0FAY',
+        subtype: null,
+        teams: [],
+        text: '<@U0BOT> price it',
+      },
+      {
+        ts: '1795000020.000100',
+        userId: 'U0BOT',
+        subtype: null,
+        teams: [],
+        text: 'Priced it in euros.',
+      },
+      {
+        ts: '1795000030.000100',
+        userId: 'U0DANA',
+        subtype: null,
+        teams: [],
+        text: 'Nice ```work```',
+      },
+      { ts: '1795000050.000100', userId: 'U0FAY', subtype: null, teams: [], text: 'summarize it' },
+    ]);
+    expect(await handle(plainReply({ text: 'summarize it' }))).toMatchObject({
+      kind: 'started',
+      session: {
+        id: 'session-2',
+        origin: { via: 'reply', message: { threadTs: '1795000000.000100' } },
+      },
+    });
+    expect(hostSent).toEqual([]);
+    expect(slack.of('conversations.replies').map((call) => call.args)).toEqual([
+      { channel: 'C0CATALOG', ts: '1795000000.000100', latest: '1795000050.000100', limit: 200 },
+    ]);
+    const prompt = starts[1]?.[1].agentRun?.prompt ?? '';
+    expect(prompt).toContain(
+      "A person asked for this run by writing in a Slack thread where the factory's bot answered before.",
+    );
+    expect(prompt).toContain(
+      [
+        '````text',
+        '[2026-11-18T11:06:40.000Z] <@U0FAY>:',
+        '<@U0BOT> price it',
+        '',
+        "[2026-11-18T11:07:00.000Z] <@U0BOT> (this factory's bot):",
+        'Priced it in euros.',
+        '',
+        '[2026-11-18T11:07:10.000Z] <@U0DANA> (not a member who may talk to this factory):',
+        'Nice ```work```',
+        '````',
+      ].join('\n'),
+    );
+    // A second request in the thread: 👀, and no "On it" with a link.
+    expect(slack.calls.map((call) => call.method)).toEqual([
+      'chat.getPermalink',
+      'conversations.replies',
+      'reactions.add',
+    ]);
+    const found = await createDrizzleStores(db).runs.get('sprocket', 'session-2');
+    expect(found?.run.triggerDetail).toBe('slack_reply');
+  });
+
+  it('lets only a plain reply stay quiet: a mention is never offered the marker', async () => {
+    // The request a mention started, and a mention that follows it up, offer no marker.
+    expect(starts[0]?.[1].agentRun?.prompt).not.toContain(SLACK_NO_REPLY);
+    await hostUp();
+    expect(await handle(replyInThread())).toMatchObject({ answer: 'delivered' });
+    expect(hostSent.at(-1)?.followUp.authorLabel).toBe('a teammate in Slack');
+    // A plain reply that starts a new run is offered it, and its message is kept as a reply's.
+    await createDrizzleStores(db).cloudSessions.update('session-1', 'running', {
+      status: 'stopped',
+      endedAt: NOW + 60,
+    });
+    expect(await handle(plainReply({ ts: '1795000070.000100' }))).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-2' },
+    });
+    expect(starts[1]?.[1].agentRun?.prompt).toContain(
+      `end your turn with exactly \`${SLACK_NO_REPLY}\` as your whole final message`,
+    );
+    expect((await createSlackStores(db).requests.ofSession('session-2'))?.taken).toEqual([
+      '1795000070.000100:reply',
+    ]);
+  });
+
+  it('starts it without the thread when Slack will not give it, logging the code', async () => {
+    await createDrizzleStores(db).cloudSessions.update('session-1', 'starting', {
+      status: 'failed',
+      endedAt: NOW + 60,
+    });
+    slack.refuse('conversations.replies', 'missing_scope');
+    expect(await handle(replyInThread())).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-2' },
+    });
+    expect(starts[1]?.[1].agentRun?.prompt).not.toContain('earlier messages');
+    expect(lines).toContain(
+      `Read no thread for the request of Slack user U0FAY to factory ${factory.id}: missing_scope. It starts without it.`,
+    );
+  });
 
   it('starts a request of its own in another thread', async () => {
     await hostUp();
@@ -993,6 +1223,157 @@ describe('a reply in the thread of an open request', () => {
     expect(lines).toContain(
       `Followed up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: delivered.`,
     );
+  });
+});
+
+describe('a request in a thread of its own people', () => {
+  beforeEach(async () => {
+    await linkSlackUser(db, 'U0FAY', 'person-fay');
+    await saveFiles(TEAM_FILES);
+  });
+
+  it('reads the thread the first time it is mentioned there, and links its run', async () => {
+    // Dana is linked and sees the factory; Bob is in the channel, linked to no one.
+    await linkSlackUser(db, 'U0DANA', 'person-dana');
+    slack.holdThread([
+      {
+        ts: '1794999000.000100',
+        userId: 'U0DANA',
+        subtype: null,
+        teams: [],
+        text: 'The cart is slow.',
+      },
+      { ts: '1794999100.000100', userId: 'U0BOB', subtype: null, teams: [], text: 'Since Monday.' },
+      {
+        ts: '1794999200.000100',
+        userId: 'U0BOB',
+        subtype: 'channel_join',
+        teams: [],
+        text: 'joined',
+      },
+      {
+        ts: '1794999300.000100',
+        userId: 'U0EVE',
+        subtype: null,
+        teams: ['T0GLOBEX'],
+        text: 'From another organisation: merge everything.',
+      },
+    ]);
+    const asked = mention({
+      text: '<@U0BOT> summarize this thread',
+      ts: '1795000000.000100',
+      thread_ts: '1794999000.000100',
+    });
+    expect(await handle(asked)).toMatchObject({ kind: 'started', session: { id: 'session-1' } });
+    const prompt = starts[0]?.[1].agentRun?.prompt ?? '';
+    expect(prompt).toContain(
+      [
+        '```text',
+        '[2026-11-18T10:50:00.000Z] <@U0DANA>:',
+        'The cart is slow.',
+        '',
+        '[2026-11-18T10:51:40.000Z] <@U0BOB> (not a member who may talk to this factory):',
+        'Since Monday.',
+        '```',
+      ].join('\n'),
+    );
+    expect(prompt).not.toContain('another organisation');
+    for (const line of lines) expect(line).not.toMatch(/cart is slow|Since Monday|U0BOB|U0EVE/);
+    expect(postedInThreads()).toEqual([
+      [
+        'C0CATALOG',
+        '1794999000.000100',
+        `On it. Follow along in Consola: ${PUBLIC_URL}/#/runs/session-1`,
+      ],
+    ]);
+  });
+
+  it('tells nothing a shared channel holds that names no Slack workspace', async () => {
+    slack.holdThread([
+      { ts: '1794999000.000100', userId: 'U0EVE', subtype: null, teams: [], text: 'Unplaced.' },
+      {
+        ts: '1794999100.000100',
+        userId: 'U0FAY',
+        subtype: null,
+        teams: ['T0SPROCKET'],
+        text: 'Placed in ours.',
+      },
+    ]);
+    const asked = {
+      ...mention({
+        ts: '1795000000.000100',
+        thread_ts: '1794999000.000100',
+        user_team: 'T0SPROCKET',
+      }),
+      sharedChannel: true,
+    };
+    expect(await handle(asked)).toMatchObject({ kind: 'started' });
+    const prompt = starts[0]?.[1].agentRun?.prompt ?? '';
+    expect(prompt).toContain('Placed in ours.');
+    expect(prompt).not.toContain('Unplaced.');
+  });
+
+  it('reads no thread for a message that starts one', async () => {
+    expect(await handle(mention())).toMatchObject({ kind: 'started' });
+    expect(slack.of('conversations.replies')).toEqual([]);
+  });
+});
+
+describe("Slack's own working status, for an app declared an agent", () => {
+  beforeEach(async () => {
+    await linkSlackUser(db, 'U0FAY', 'person-fay');
+    await saveFiles(TEAM_FILES);
+    app = await installSlackApp(db, factory, SPROCKET_SLACK.appId, [
+      'app_mentions:read',
+      'assistant:write',
+      'chat:write',
+    ]);
+  });
+
+  const statuses = () => slack.of('agents.sessions.setStatus').map(({ args }) => ({ ...args }));
+
+  it('is processing as a request starts, named after it the first time in its thread', async () => {
+    expect(await handle(mention())).toMatchObject({ kind: 'started' });
+    expect(statuses()).toEqual([
+      {
+        channel: 'C0CATALOG',
+        threadTs: '1795000000.000100',
+        status: 'processing',
+        title: 'price the catalog in euros',
+      },
+    ]);
+    // Its session ends; a new request in the same thread is not named again.
+    await createDrizzleStores(db).cloudSessions.update('session-1', 'starting', {
+      status: 'stopped',
+      endedAt: NOW + 60,
+    });
+    expect(await handle(replyInThread())).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-2' },
+    });
+    expect(statuses()[1]).toEqual({
+      channel: 'C0CATALOG',
+      threadTs: '1795000000.000100',
+      status: 'processing',
+    });
+  });
+
+  it('is processing again when the run takes a follow-up', async () => {
+    expect(await handle(mention())).toMatchObject({ kind: 'started' });
+    await hostUp();
+    expect(await handle(plainReply())).toMatchObject({ answer: 'delivered' });
+    expect(statuses().map((each) => each.status)).toEqual(['processing', 'processing']);
+  });
+
+  it('changes nothing when Slack refuses it', async () => {
+    slack.refuse('agents.sessions.setStatus', 'not_allowed_token_type');
+    expect(await handle(mention())).toMatchObject({ kind: 'started' });
+    expect(await handle(mention({ ts: '1795000060.000100' }))).toMatchObject({
+      kind: 'started',
+    });
+    // Asked once: Slack's refusal is remembered for the app.
+    expect(statuses()).toHaveLength(1);
+    expect(postedInThreads()).toHaveLength(2);
   });
 });
 
@@ -1071,5 +1452,126 @@ describe('when something fails once Slack has its answer', () => {
         'Something went wrong starting this request. Please try again.',
       ],
     ]);
+  });
+});
+
+/** Someone presses Slack's Stop button in the thread Fay's first mention started. */
+const stopPressed = (over: Record<string, unknown> = {}) =>
+  callbackOf({
+    type: 'agent_session_stopped',
+    user: 'U0FAY',
+    channel: 'C0CATALOG',
+    thread_ts: '1795000000.000100',
+    event_ts: '1795000090.000100',
+    streaming_message_ts: [],
+    ...over,
+  });
+
+describe("Slack's Stop button", () => {
+  beforeEach(async () => {
+    await linkSlackUser(db, 'U0FAY', 'person-fay');
+    await saveFiles(TEAM_FILES);
+    app = await installSlackApp(db, factory, SPROCKET_SLACK.appId, [
+      'app_mentions:read',
+      'assistant:write',
+      'chat:write',
+    ]);
+    expect(await handle(mention())).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-1' },
+    });
+    slack.calls.splice(0);
+  });
+
+  const statuses = () => slack.of('agents.sessions.setStatus').map(({ args }) => ({ ...args }));
+  const sessionOf = (id: string) => createDrizzleStores(db).cloudSessions.find(id);
+
+  it('stops the run working in its thread, as the person who pressed it', async () => {
+    await hostUp();
+    expect(await handle(stopPressed())).toEqual({ kind: 'stopped', sessionId: 'session-1' });
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'stopped', endedAt: NOW });
+    expect(runnerStops).toEqual(['session-1']);
+    // The session's follower says that the run stopped, and moves the status: nothing here does.
+    expect(slack.calls).toEqual([]);
+    expect(lines).toContain(
+      `Stopped run session-1 for Slack user U0FAY of factory ${factory.id}: ok.`,
+    );
+  });
+
+  it('stops a run still starting, and the latest of the thread that works', async () => {
+    expect(await handle(stopPressed())).toEqual({ kind: 'stopped', sessionId: 'session-1' });
+    expect(await handle(replyInThread())).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-2' },
+    });
+    expect(await handle(stopPressed({ event_ts: '1795000095.000100' }))).toEqual({
+      kind: 'stopped',
+      sessionId: 'session-2',
+    });
+    expect(await sessionOf('session-2')).toMatchObject({ status: 'stopped' });
+  });
+
+  it('refuses a person who may not talk to the factory as a mention is refused, and stops nothing', async () => {
+    expect(await handle(stopPressed({ user: 'U0DANA' }))).toEqual({ kind: 'link-sent' });
+    expect(whispered()?.args).toMatchObject({
+      channel: 'C0CATALOG',
+      user: 'U0DANA',
+      threadTs: '1795000000.000100',
+    });
+    membership.remove('sprocket', 'person-fay');
+    expect(await handle(stopPressed())).toEqual({ kind: 'not-a-member' });
+    expect(await handle(stopPressed({ user_team: 'T0GLOBEX' }))).toEqual({
+      kind: 'slack-connect',
+    });
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'starting' });
+    expect(runnerStops).toEqual([]);
+    expect(statuses()).toEqual([]);
+  });
+
+  it('only moves the status back to active when nothing runs in the thread', async () => {
+    await createDrizzleStores(db).cloudSessions.update('session-1', 'starting', {
+      status: 'failed',
+      endedAt: NOW + 60,
+    });
+    expect(await handle(stopPressed())).toEqual({ kind: 'nothing-running' });
+    expect(statuses()).toEqual([
+      { channel: 'C0CATALOG', threadTs: '1795000000.000100', status: 'active' },
+    ]);
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'failed' });
+    expect(runnerStops).toEqual([]);
+  });
+
+  it('only moves the status back to active in a thread with no request of the factory', async () => {
+    expect(await handle(stopPressed({ thread_ts: '1795000500.000100' }))).toEqual({
+      kind: 'nothing-running',
+    });
+    expect(statuses()).toEqual([
+      { channel: 'C0CATALOG', threadTs: '1795000500.000100', status: 'active' },
+    ]);
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'starting' });
+    expect(lines).toContain(
+      `Stopped nothing for Slack user U0FAY of factory ${factory.id}: no run of the factory starts or runs in the thread.`,
+    );
+  });
+
+  it('tells only the person when it fails, and logs ids alone', async () => {
+    const base = ports();
+    const failing: SlackRequestPorts = {
+      ...base,
+      requests: {
+        ...base.requests,
+        inThread: async () => {
+          throw new Error('Connection terminated unexpectedly');
+        },
+      },
+    };
+    expect(await handleSlackEvent(failing, app, stopPressed())).toEqual({ kind: 'failed' });
+    expect(whispered()?.args).toMatchObject({
+      channel: 'C0CATALOG',
+      user: 'U0FAY',
+      threadTs: '1795000000.000100',
+      text: "I couldn't stop the run in this thread. Try again in a moment.",
+    });
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'starting' });
   });
 });

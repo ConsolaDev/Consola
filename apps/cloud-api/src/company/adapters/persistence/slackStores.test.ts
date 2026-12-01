@@ -65,6 +65,7 @@ const install = (appId = 'A0SPROCKET'): SlackInstall => ({
   botUserId: 'U0BOT',
   installedBy: 'person-dana',
   installedAt: at('2026-11-27T10:05:00Z'),
+  scopes: ['app_mentions:read', 'assistant:write', 'chat:write'],
 });
 
 beforeEach(async () => {
@@ -150,6 +151,20 @@ describe("a factory's Slack app", () => {
       signingSecret: sealed('rotated'),
       botToken: sealed('xoxb'),
     });
+  });
+
+  it('keeps no scopes for an install that names none', async () => {
+    const factory = await factoryOf('sprocket', 'Code review');
+    await apps.saveCredentials(credentials(factory));
+    await apps.install({
+      workspaceId: 'sprocket',
+      factoryId: factory.id,
+      clientId: '1111.2222',
+      install: { ...install(), scopes: null },
+      botToken: sealed('xoxb'),
+      handle: 'code-review-bot',
+    });
+    expect((await apps.get('sprocket', factory.id))?.install?.scopes).toBeNull();
   });
 
   it('forgets the install when another app’s credentials are saved', async () => {
@@ -335,7 +350,9 @@ const thread = (overrides: Partial<SlackRequestThread> = {}): SlackRequestThread
   threadTs: '1795000000.000100',
   messageTs: '1795000000.000100',
   startedBy: 'person-dana',
+  turn: 0,
   posted: null,
+  taken: ['1795000000.000100'],
   createdAt: at('2026-11-27T10:00:00Z'),
   ...overrides,
 });
@@ -569,11 +586,58 @@ describe('the threads', () => {
       }),
     ).toEqual([]);
 
-    expect(await requests.markPosted('session-1', null, 'waiting')).toBe(true);
-    expect(await requests.markPosted('session-1', null, 'waiting')).toBe(false);
-    expect(await requests.markPosted('session-1', 'waiting', 'done')).toBe(true);
-    expect(await requests.markPosted('session-1', 'waiting', 'stopped')).toBe(false);
+    const first = { turn: 0, posted: null };
+    expect(await requests.markPosted('session-1', first, 'waiting')).toBe(true);
+    expect(await requests.markPosted('session-1', first, 'waiting')).toBe(false);
+    expect(await requests.markPosted('session-1', { turn: 0, posted: 'waiting' }, 'done')).toBe(
+      true,
+    );
+    expect(await requests.markPosted('session-1', { turn: 0, posted: 'waiting' }, 'stopped')).toBe(
+      false,
+    );
+    // Another turn's is not this one's.
+    expect(await requests.markPosted('session-1', { turn: 1, posted: null }, 'done')).toBe(false);
     expect((await requests.ofSession('session-1'))?.posted).toBe('done');
+  });
+
+  it('opens the next turn once, with nothing posted for it, and posts each of its states once', async () => {
+    const factory = await factoryOf('sprocket', 'Code review');
+    await session('session-1');
+    await requests.record(thread({ factoryId: factory.id, posted: 'done' }));
+    const answered = { turn: 0, posted: 'done' } as const;
+    const opened = await Promise.all([
+      requests.nextTurn('session-1', answered),
+      requests.nextTurn('session-1', answered),
+    ]);
+    expect(opened.filter(Boolean)).toHaveLength(1);
+    expect(await requests.ofSession('session-1')).toMatchObject({ turn: 1, posted: null });
+    expect(await requests.nextTurn('session-1', answered)).toBe(false);
+
+    const posted = await Promise.all([
+      requests.markPosted('session-1', { turn: 1, posted: null }, 'done'),
+      requests.markPosted('session-1', { turn: 1, posted: null }, 'done'),
+    ]);
+    expect(posted.filter(Boolean)).toHaveLength(1);
+    expect(await requests.ofSession('session-1')).toMatchObject({ turn: 1, posted: 'done' });
+  });
+
+  it('takes each message once, and lets go of only those it is told', async () => {
+    const factory = await factoryOf('sprocket', 'Code review');
+    await session('session-1');
+    await requests.record(thread({ factoryId: factory.id }));
+    await requests.take('session-1', '1795000050.000100');
+    await requests.take('session-1', '1795000050.000100');
+    await requests.take('session-1', '1795000060.000100');
+    expect((await requests.ofSession('session-1'))?.taken).toEqual([
+      '1795000000.000100',
+      '1795000050.000100',
+      '1795000060.000100',
+    ]);
+    await requests.release('session-1', ['1795000000.000100', '1795000050.000100']);
+    expect((await requests.ofSession('session-1'))?.taken).toEqual(['1795000060.000100']);
+    await requests.release('session-1', []);
+    await requests.release('session-1', ['1795000060.000100']);
+    expect((await requests.ofSession('session-1'))?.taken).toEqual([]);
   });
 
   it('refuses a thread whose session is not recorded', async () => {

@@ -1552,7 +1552,7 @@
               "string",
               "null"
             ],
-            "description": "What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention` or `slack_dm`), the cron schedule, or the poll's check."
+            "description": "What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention`, `slack_dm` or `slack_reply`), the cron schedule, or the poll's check."
           },
           "startedBy": {
             "type": [
@@ -2962,9 +2962,10 @@
             "type": "string",
             "enum": [
               "mention",
-              "dm"
+              "dm",
+              "reply"
             ],
-            "description": "`mention`: the bot was mentioned in a channel; `dm`: sent a direct message."
+            "description": "`mention`: the bot was mentioned in a channel; `dm`: sent a direct message; `reply`: a plain reply in a channel’s thread where the bot answered before."
           },
           "message": {
             "type": "object",
@@ -3714,6 +3715,10 @@
               }
             ]
           },
+          "nativeStatus": {
+            "type": "boolean",
+            "description": "Whether the bot shows Slack’s own working status in its threads: Slack granted it `assistant:write` when it was added. Without it, the bot shows that it works with reactions alone, until its app is updated from the manifest and added to Slack again."
+          },
           "setup": {
             "type": "object",
             "properties": {
@@ -3751,6 +3756,7 @@
           "appSettingsUrl",
           "team",
           "installedAt",
+          "nativeStatus",
           "setup"
         ],
         "additionalProperties": false,
@@ -3781,10 +3787,25 @@
             "properties": {
               "name": {
                 "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "long_description": {
+                "type": "string"
+              },
+              "background_color": {
+                "type": "string",
+                "enum": [
+                  "#111111"
+                ]
               }
             },
             "required": [
-              "name"
+              "name",
+              "description",
+              "long_description",
+              "background_color"
             ],
             "additionalProperties": false
           },
@@ -3811,12 +3832,19 @@
                     "enum": [
                       false
                     ]
+                  },
+                  "agent_tasks_enabled": {
+                    "type": "boolean",
+                    "enum": [
+                      false
+                    ]
                   }
                 },
                 "required": [
                   "home_tab_enabled",
                   "messages_tab_enabled",
-                  "messages_tab_read_only_enabled"
+                  "messages_tab_read_only_enabled",
+                  "agent_tasks_enabled"
                 ],
                 "additionalProperties": false
               },
@@ -3838,11 +3866,46 @@
                   "always_online"
                 ],
                 "additionalProperties": false
+              },
+              "agent_view": {
+                "type": "object",
+                "properties": {
+                  "agent_description": {
+                    "type": "string"
+                  },
+                  "suggested_prompts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 4
+                  }
+                },
+                "required": [
+                  "agent_description",
+                  "suggested_prompts"
+                ],
+                "additionalProperties": false,
+                "description": "Declares the app an agent, so it may show Slack’s own working status and its Stop button in its threads, with the prompts it suggests in a direct message."
               }
             },
             "required": [
               "app_home",
-              "bot_user"
+              "bot_user",
+              "agent_view"
             ],
             "additionalProperties": false
           },
@@ -3864,6 +3927,7 @@
                       "type": "string",
                       "enum": [
                         "app_mentions:read",
+                        "assistant:write",
                         "channels:history",
                         "channels:read",
                         "chat:write",
@@ -3911,7 +3975,9 @@
                         "message.channels",
                         "message.groups",
                         "reaction_added",
-                        "member_joined_channel"
+                        "member_joined_channel",
+                        "agent_session_stopped",
+                        "app_home_opened"
                       ]
                     }
                   }

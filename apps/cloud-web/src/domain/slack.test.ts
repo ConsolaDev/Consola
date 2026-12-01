@@ -12,6 +12,7 @@ import {
   readSlackResult,
   SLACK_APP_STATES,
   slackAppPageUrl,
+  slackAppSettingsLink,
   slackConnected,
   slackLinkTokenOfHash,
   slackSteps,
@@ -29,16 +30,27 @@ const app: SlackApp = {
   appSettingsUrl: null,
   team: null,
   installedAt: null,
+  nativeStatus: false,
   setup: {
     manifest: {
-      display_information: { name: 'Code review' },
+      display_information: {
+        name: 'Code review',
+        description: "The Code review factory's bot in Consola.",
+        long_description: "The Code review factory's bot in Consola, at length.",
+        background_color: '#111111',
+      },
       features: {
         app_home: {
           home_tab_enabled: false,
           messages_tab_enabled: true,
           messages_tab_read_only_enabled: false,
+          agent_tasks_enabled: false,
         },
         bot_user: { display_name: 'code-review', always_online: false },
+        agent_view: {
+          agent_description: "The Code review factory's bot in Consola.",
+          suggested_prompts: [{ title: 'What can you do?', message: 'What can you help me with?' }],
+        },
       },
       oauth_config: {
         redirect_urls: ['https://cloud.sprocket.example/api/slack/oauth/callback'],
@@ -165,6 +177,14 @@ describe('Slack’s addresses', () => {
     expect(slackAppPageUrl({ appSettingsUrl: 'https://example.com/apps/A1' })).toBe(
       'https://api.slack.com/apps',
     );
+  });
+
+  it('link the app’s App Manifest steps to its own page in Slack alone, or to nothing', () => {
+    const page = 'https://api.slack.com/apps/A0123456789';
+    expect(slackAppSettingsLink({ appSettingsUrl: page })).toBe(page);
+    expect(slackAppSettingsLink({ appSettingsUrl: null })).toBeNull();
+    expect(slackAppSettingsLink({ appSettingsUrl: 'https://example.com/apps/A1' })).toBeNull();
+    expect(slackAppSettingsLink({ appSettingsUrl: 'javascript:alert(1)' })).toBeNull();
   });
 });
 

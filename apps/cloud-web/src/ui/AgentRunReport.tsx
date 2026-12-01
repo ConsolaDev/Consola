@@ -53,7 +53,7 @@ function SlackFacts({ facts }: { facts: Extract<OriginFacts, { kind: 'slack' }> 
 }
 
 /** The Slack message a request came from, in a new tab. */
-export function OpenInSlack({ url }: { url: string }) {
+function OpenInSlack({ url }: { url: string }) {
   return (
     <a
       className="agent-run-link"

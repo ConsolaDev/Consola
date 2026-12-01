@@ -70,8 +70,8 @@ export type SlackOriginMessage = {
 };
 
 /**
- * What started a request from Slack: a person mentioned a factory's bot, or sent it a direct
- * message, and its orchestrator takes it.
+ * What started a request from Slack: a person mentioned a factory's bot, sent it a direct
+ * message, or wrote in a thread where it answered before, and its orchestrator takes it.
  */
 export type SlackOrigin = {
   kind: 'slack';
@@ -79,8 +79,11 @@ export type SlackOrigin = {
   factoryName: string;
   /** The agent that takes the first turn: the factory's orchestrator. */
   agent: string;
-  /** `mention`: the bot was mentioned in a channel; `dm`: sent a direct message. */
-  via: 'mention' | 'dm';
+  /**
+   * `mention`: the bot was mentioned in a channel; `dm`: sent a direct message; `reply`: a plain
+   * reply in a channel's thread where the bot answered before.
+   */
+  via: 'mention' | 'dm' | 'reply';
   message: SlackOriginMessage;
 };
 

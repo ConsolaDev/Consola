@@ -4,7 +4,7 @@
 // "Cloud · Design: Slack as a Connection (CON-144)",
 // https://linear.app/consola/document/cloud-design-slack-as-a-connection-con-144-b235f62bdf94
 
-import { planSlackRequest } from '@consola/factory-spec';
+import { planSlackRequest, SLACK_NO_REPLY } from '@consola/factory-spec';
 import type { AgentTeam, SlackRequest as PlannedSlackRequest } from '@consola/factory-spec';
 import {
   AGENT_RUN_FACTORY_DIR,
@@ -18,7 +18,7 @@ import { TITLE_MAX } from './run.js';
 import { SLACK_LINK_LIFETIME_SECONDS } from './slack.js';
 import type { SlackPosted } from './slack.js';
 import { firstLineOf } from './slackEvents.js';
-import type { SlackMessage } from './slackEvents.js';
+import type { SlackMessage, SlackVia } from './slackEvents.js';
 
 /** A run's page in the web app (`#/runs/<id>`), on the web app's address (`PUBLIC_URL`). */
 export function runPageUrl(publicUrl: string, runId: string): string {
@@ -58,7 +58,11 @@ export const START_WORDS = {
   /** Slack gave no permalink for the message, so the run could not name it. */
   noPermalink:
     "I couldn't read this message's link from Slack, so nothing started. Try again in a moment.",
-  /** Started: the run's page in Consola. */
+  /**
+   * Started, the first request of the factory in its thread: the run's page in Consola. A later
+   * request in the same thread says nothing (👀, and Slack's own status where the app shows it):
+   * only the first thing Consola posts in a thread links its run.
+   */
   onIt: (runUrl: string) => `On it. Follow along in Consola: ${runUrl}`,
   /** Something failed past the checks (the database did not answer). */
   somethingWentWrong: 'Something went wrong starting this request. Please try again.',
@@ -67,10 +71,66 @@ export const START_WORDS = {
 /** The emoji Consola reacts with on a message it took: 👀. */
 export const SEEN_REACTION = 'eyes';
 
-// Follow-ups: a message in the thread of a request still open goes to its orchestrator.
+/** The emoji that replaces 👀 on the messages a turn took once its answer is posted: ✅ or ❌. */
+export const ANSWERED_REACTION = { done: 'white_check_mark', stopped: 'x' } as const;
+
+/** The longest title Slack takes for an agent's session in a thread, in characters. */
+export const SLACK_STATUS_TITLE_MAX = 200;
+
+/** The title of the thread's agent session in Slack: the request's first line. */
+export function slackStatusTitle(text: string): string {
+  return firstLineOf(text, SLACK_STATUS_TITLE_MAX);
+}
+
+// Follow-ups: a message in the thread of a request whose session still runs goes to its
+// orchestrator.
 
 /** Who wrote a follow-up from Slack, as its orchestrator is told: a label, never a name. */
 export const SLACK_FOLLOW_UP_AUTHOR = 'a teammate in Slack';
+
+/**
+ * Who wrote a plain reply in the thread, as its orchestrator is told: the label, saying it may not
+ * be for the bot, and the one way to stay quiet (`SLACK_NO_REPLY`). It is all a live run is told
+ * of it beside the fenced text, so it holds the rule itself, within the protocol's 100 characters.
+ */
+export const SLACK_REPLY_FOLLOW_UP_AUTHOR = `${SLACK_FOLLOW_UP_AUTHOR}, in a plain reply: if not for you, end with exactly ${SLACK_NO_REPLY}`;
+
+/** The label a follow-up's author gets: a plain reply's says it may stay unanswered. */
+export function slackFollowUpAuthor(via: SlackVia): string {
+  return via === 'reply' ? SLACK_REPLY_FOLLOW_UP_AUTHOR : SLACK_FOLLOW_UP_AUTHOR;
+}
+
+/** What follows a message's timestamp in `slack_request.taken` when a plain reply took it. */
+const TAKEN_BY_REPLY = ':reply';
+
+/**
+ * A message a request took, as `slack_request.taken` keeps it: its timestamp, and whether a plain
+ * reply took it, which a turn's quiet answer needs (`isQuietTurn`).
+ */
+export function takenEntry(ts: string, via: SlackVia): string {
+  return via === 'reply' ? `${ts}${TAKEN_BY_REPLY}` : ts;
+}
+
+/** A taken message's timestamp, and whether a plain reply took it. */
+export function readTaken(entry: string): { ts: string; reply: boolean } {
+  return entry.endsWith(TAKEN_BY_REPLY)
+    ? { ts: entry.slice(0, -TAKEN_BY_REPLY.length), reply: true }
+    : { ts: entry, reply: false };
+}
+
+/**
+ * Whether a done turn is a quiet one, which Consola answers with nothing in the thread: its
+ * answer is exactly the marker (`SLACK_NO_REPLY`, trimmed), and every message it took was a plain
+ * reply, which alone is offered the marker. A mention or a direct message always gets an answer:
+ * a turn that took one posts the marker as it came.
+ */
+export function isQuietTurn(session: CloudSession, taken: readonly string[]): boolean {
+  return (
+    session.agentRun?.summary?.trim() === SLACK_NO_REPLY &&
+    taken.length > 0 &&
+    taken.every((entry) => readTaken(entry).reply)
+  );
+}
 
 /**
  * A follow-up's key for a message in a request's thread: the message's channel and timestamp,
@@ -88,18 +148,25 @@ export function slackFollowUpKey(message: SlackMessage): string {
 
 /**
  * What Consola tells only the author when their message in a request's thread did not reach its
- * orchestrator. A message that did gets 👀, and nothing more.
+ * orchestrator. A message that did gets 👀, and nothing more. One whose run has ended starts a new
+ * request in the thread instead, so it is never told the run ended.
  */
 export const FOLLOW_UP_WORDS = {
   /** The run is on its way up: no host to hand it to yet, or its first message not yet sent. */
   starting:
     "The run in this thread is still starting, so I couldn't pass your message on. Send it again in a moment.",
-  /** The run has ended (or the host there runs it no more). */
-  ended:
-    "The run in this thread has ended, so I couldn't pass your message on. Start a new thread for a new request.",
   /** The host could not be reached, or would not take it: sending it again is safe. */
   unreachable:
     "I couldn't reach the run in this thread, so your message didn't get to it. Try again in a moment.",
+} as const;
+
+/**
+ * What Consola tells only the person who pressed Slack's Stop button when the run could not be
+ * stopped. A stop that worked is answered in the thread as any stopped run is.
+ */
+export const STOP_WORDS = {
+  /** The run's record could not be read or changed. */
+  failed: "I couldn't stop the run in this thread. Try again in a moment.",
 } as const;
 
 /** A control character: a line break, a tab, an escape. */
@@ -176,21 +243,44 @@ export function slackRequestStart(
     : { ok: false, reason: `the protocol refuses the start: ${read.reason}` };
 }
 
-/**
- * Whether an agent run is still open: queued, working, or waiting on a person. A message in the
- * thread of an open request is a follow-up for it; one in a thread whose requests have all ended
- * starts a new request there.
- *
- * Accepted: the check that a thread holds no open request is not atomic. It reads the thread's
- * requests, then records a new one, so two messages in a thread with no open request, handled at
- * the same moment, can both start a run.
- */
-export function isOpenRequest(session: CloudSession): boolean {
-  const { status } = standingOf(session);
-  return status === 'queued' || status === 'running' || status === 'waiting';
+// Answering in the thread: once per state of each turn, as the session moves.
+
+/** Whether the turn's answer has been posted: it is done, or stopped. A question is not one. */
+export function turnAnswered(posted: SlackPosted | null): boolean {
+  return posted === 'done' || posted === 'stopped';
 }
 
-// Answering in the thread: once per state, as the session moves.
+/**
+ * Whether a change to a session reports its run active: it leaves the session running, with a
+ * report of the runner's that says the run works or waits on a person. Read from the change
+ * itself, not from the session read later, so a turn that works and ends between two reads still
+ * shows it worked.
+ */
+export function reportsRunActive(
+  expected: CloudSession['status'],
+  changes: { status?: CloudSession['status']; agentRun?: CloudSession['agentRun'] },
+): boolean {
+  const state = changes.agentRun?.state;
+  return (changes.status ?? expected) === 'running' && (state === 'working' || state === 'waiting');
+}
+
+/**
+ * Whether a new turn of a request began: its turn's answer was posted, and since then the run was
+ * seen active again, working or waiting on a person, in the change that called for this
+ * (`seenActive`, `reportsRunActive`) or in the session as read now. Only that opens one: a
+ * follow-up delivered after the answer does not, since until the host reports on it the session
+ * still holds the report that answer answered, and any change read then would post it again. A
+ * run that waited on a person and works again is still the same turn.
+ */
+export function opensTurn(
+  session: CloudSession,
+  posted: SlackPosted | null,
+  seenActive = false,
+): boolean {
+  if (!turnAnswered(posted) || session.status !== 'running') return false;
+  const { status } = standingOf(session);
+  return seenActive || status === 'running' || status === 'waiting';
+}
 
 /** What Consola says in a request's thread as its run moves. */
 export type SlackAnswer = {
@@ -206,14 +296,14 @@ export const SLACK_MARKDOWN_MAX = 12_000;
 /** The longest `text` Consola sends: Slack splits a longer one into several messages. */
 export const SLACK_TEXT_MAX = 4000;
 
-/** How a cut summary ends. */
+/** How a cut summary ends, before the run's page. */
 export const SUMMARY_CUT = '… the rest is in the run';
 
 /** The longest error Consola quotes in a thread, in characters. */
 const ERROR_MAX = 500;
 
 /**
- * What Consola has to say in a request's thread for where its run stands: the first time it
+ * What Consola has to say in a request's thread for where its run stands: the first time a turn
  * waits on a person (`waiting`), when it finished (`done`), or when it failed or was cancelled
  * (`stopped`). Null while it is queued or working.
  */
@@ -232,8 +322,8 @@ export function slackStateOf(session: CloudSession): SlackPosted | null {
 }
 
 /**
- * Whether Consola posts `state` in a thread where it last posted `posted`: each state once, a
- * question only before the run has ended, and nothing after an end.
+ * Whether Consola posts `state` for a turn it last posted `posted` for: each state once, a
+ * question only before the turn has ended, and nothing after its end.
  */
 export function shouldPost(posted: SlackPosted | null, state: SlackPosted | null): boolean {
   if (state === null) return false;
@@ -252,13 +342,12 @@ export function withoutBroadcasts(text: string): string {
     .replaceAll(/<!subteam\^[^>]*>/g, '@group');
 }
 
-/** `text` cut to `max` characters, at whole characters, ending `SUMMARY_CUT` when it is cut. */
-function cutSummary(text: string, max: number): string {
+/** `text` cut to `max` characters, at whole characters, ending `ending` when it is cut. */
+function cutSummary(text: string, max: number, ending: string): string {
   const characters = [...text];
   if (characters.length <= max) return text;
-  // `SUMMARY_CUT` is one UTF-16 unit per character, so its length counts its characters.
-  const kept = characters.slice(0, Math.max(0, max - SUMMARY_CUT.length)).join('');
-  return `${kept.trimEnd()}${SUMMARY_CUT}`;
+  const kept = characters.slice(0, Math.max(0, max - [...ending].length)).join('');
+  return `${kept.trimEnd()}${ending}`;
 }
 
 /** A sentence's words to follow a colon: its last full stop dropped, its first letter small. */
@@ -270,9 +359,10 @@ function afterColon(sentence: string): string {
 /**
  * What Consola says in a request's thread for `state`, with the run's page (`runUrl`):
  *
- * - the first time it waits: "I need an answer to carry on: <link>";
+ * - the first time a turn waits: "I need an answer to carry on: <link>", where it is answered;
  * - done: the orchestrator's summary in Slack's `markdown` block, and in plain text for
- *   notifications, each cut to Slack's limits and ending "… the rest is in the run", then the link;
+ *   notifications, with no link: the thread's first post linked the run. Cut to Slack's limits,
+ *   each ends "… the rest is in the run: <link>"; a run that left no summary says so, with it;
  * - failed or cancelled: "The run stopped: <why, in words>. <link>".
  */
 export function slackAnswerFor(
@@ -291,15 +381,9 @@ export function slackAnswerFor(
   }
   const summary = withoutBroadcasts(session.agentRun?.summary?.trim() ?? '');
   if (summary === '') return { text: `Done. The run left no summary: ${runUrl}` };
-  const link = `\n\n[Open the run in Consola](${runUrl})`;
-  const plainLink = `\n\n${runUrl}`;
+  const ending = `${SUMMARY_CUT}: ${runUrl}`;
   return {
-    text: `${cutSummary(summary, SLACK_TEXT_MAX - plainLink.length)}${plainLink}`,
-    blocks: [
-      {
-        type: 'markdown',
-        text: `${cutSummary(summary, SLACK_MARKDOWN_MAX - [...link].length)}${link}`,
-      },
-    ],
+    text: cutSummary(summary, SLACK_TEXT_MAX, ending),
+    blocks: [{ type: 'markdown', text: cutSummary(summary, SLACK_MARKDOWN_MAX, ending) }],
   };
 }

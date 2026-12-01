@@ -208,7 +208,9 @@ Each part is built in rings, and imports point inward only.
   purpose may have and whether GitHub granted it (`gitHubTokens.ts`:
   `TOKEN_PURPOSES`, `scopeFor`, `grantedAsAsked`), and Slack (`slack.ts`: a
   factory's app and its states, the manifest, the credentials check, the
-  "Add to Slack" state, one-time links), MCP connections (`mcpConnections.ts`)
+  "Add to Slack" state, one-time links; `slackEvents.ts`, `slackRequests.ts`
+  and `slackThread.ts`: the messages taken, what the bot says, a request's
+  turns, and what a request is told of its thread), MCP connections (`mcpConnections.ts`)
   and the relay (`relay.ts`: a run's `RelayRun`, `RelayResolve` and
   `RelayCall`, `readRelayCalls`, `toolsUnderGrant`). It is plain TypeScript,
   with no I/O, and no package but the two shared ones (below).
@@ -240,7 +242,10 @@ Each part is built in rings, and imports point inward only.
   use cases are `getSlackApp`, `saveSlackCredentials`, `startSlackInstall`,
   `finishSlackInstall` and `disconnectSlack` (`slackApps.ts`), and
   `requestSlackLink`, `linkedPersonOf`, `viewSlackLink`, `confirmSlackLink`,
-  `listMySlackLinks` and `unlinkSlack` (`slackLinks.ts`). MCP connections'
+  `listMySlackLinks` and `unlinkSlack` (`slackLinks.ts`); its requests' are
+  `receiveSlackEvent` (`slackEvents.ts`), `handleSlackEvent` (`slackRequests.ts`),
+  `answeringInSlack` (`slackAnswers.ts`) and `showStatus` and `markAnswered`
+  (`slackStatus.ts`), the bot itself `botOf` (`slackBot.ts`). MCP connections'
   are `createMcpConnections` (`mcpConnections.ts`) and the relay's
   `createRelayRuns` (`relayRuns.ts`), whose ports are in `connectionPorts.ts`
   (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, `RelayTokens`
@@ -1620,8 +1625,12 @@ in `company/domain/agentRun.ts`, the use cases in
   or `404`); and `host_unreachable` (no answer within `HOST_CALL_TIMEOUT_MS`,
   15 s, a redirect, which is never followed, any other status or receipt, or
   no pass key); and `host_not_allowed` (above: nothing was sent). Sending the same follow-up again after `starting` or
-  `host_unreachable` is safe: its key and content keep it once. A run whose sandbox stopped is `not_running`; what
-  picks it up again is CON-39's and 41.8's. The adapter logs nothing, neither
+  `host_unreachable` is safe: its key and content keep it once. A run whose
+  orchestrator ended its turn still takes one while its host is up (until its
+  idle exit), and the host starts a turn with it. A run whose sandbox stopped
+  is `not_running`: in Slack the message then starts a new request in the
+  thread, told what the thread said; what picks the run itself up again is
+  CON-39's and 41.8's. The adapter logs nothing, neither
   the pass nor the text.
 - **Templates.** `GET /api/factory-templates` (`listFactoryTemplates`)
   answers `FACTORY_TEMPLATES` (`domain/factoryTemplates.ts`): today one,
@@ -1659,9 +1668,12 @@ https://linear.app/consola/document/cloud-design-slack-as-a-connection-con-144-b
 sends its events to the factory's own address. A mention of its bot, or a
 direct message to it, from someone who may talk to the factory, starts a
 request for the factory's orchestrator: an agent run (above), which Consola
-answers in the same Slack thread. In the thread of a request still open, the
-message goes to that orchestrator as a follow-up instead (below, "Follow-ups
-in the thread"). Slack is on only with
+answers in the same Slack thread. A thread with requests of the factory is one
+conversation with its bot, as Warp's and Devin's are: any message there, a
+plain reply with no mention included, goes to the latest request's
+orchestrator as a follow-up while its session runs, and otherwise starts a new
+request that is told what the thread said so far (below, "Follow-ups in the
+thread"). Slack is on only with
 `CONNECTION_SECRETS_KEY`; without it, the route answers 503
 `slack_not_configured`.
 
@@ -1691,11 +1703,13 @@ in the thread"). Slack is on only with
      `event_callback` is 200 `{ result: 'ignored' }`;
   6. an event needs the app added to Slack (409 `slack_not_installed`), and
      must name its app and Slack workspace (403 `wrong_app`);
-  7. only what release 1 handles goes on (`readSlackEvent`, below): anything
-     else the app is subscribed to (channel messages, reactions, joins, a
-     bot's messages) is 200 `{ result: 'ignored' }`, recorded nowhere and
-     logged at debug level only. The subscriptions stay in the manifest, so
-     release 2 needs no reinstall;
+  7. only what Consola handles goes on (`readSlackEvent`, below), and a plain
+     reply only in a thread that holds a request of this factory
+     (`SlackRequestStore.inThread`, read here, before anything is recorded):
+     anything else the app is subscribed to (people's own channel messages
+     and threads, reactions, joins, an opening of the app's home, a bot's
+     messages) is 200 `{ result: 'ignored' }`, recorded nowhere and logged at
+     debug level only. A press of Slack's Stop button goes on in any thread;
   8. each `event_id` is recorded once per factory (`slack_event`), so one
      Slack sends again is 200 `{ result: 'duplicate' }` and changes nothing;
   9. it is 200 `{ result: 'accepted' }` at once, since Slack wants an answer
@@ -1707,10 +1721,24 @@ in the thread"). Slack is on only with
   only: never a challenge, a body, a signature or a secret, and nothing the
   request names before it is known.
 - **What is taken** (`readSlackEvent`, `domain/slackEvents.ts`): an
-  `app_mention`, its text without the bot's mention, and a `message` with
-  `channel_type: im`. The thread is `thread_ts ?? ts`. Anything with
-  `bot_id` or a `subtype`, the bot's own messages and edits are dropped, and
-  so, in release 1, are channel messages without a mention and reactions.
+  `app_mention`, its text without the bot's mention (`via: mention`); a
+  `message` with `channel_type: im` (`dm`); and a plain `message` that replies
+  in a thread (`thread_ts` set, and not its own `ts`) of a public or private
+  channel (`channel_type` `channel` or `group`; `reply`). A reply that
+  mentions the bot is dropped, since Slack sends it as an `app_mention` too,
+  which is taken instead, so it is handled once. The thread is
+  `thread_ts ?? ts`. Anything with `bot_id` or a `subtype`, the bot's own
+  messages and edits are dropped, and so are an aside (`isAside`: text that
+  starts with `(aside)` or `!aside`, in any case, mention or not), a channel
+  message outside a thread without a mention, reactions, joins and an
+  opening of the app's home (`app_home_opened`). A group direct message
+  (`mpim`) is taken only as a mention: the app is not subscribed to
+  `message.mpim`, so its plain replies never arrive. A press of Slack's Stop
+  button (`agent_session_stopped`) is read as a stop (`SlackStop`): who
+  pressed it (`user`), the channel (`channel`, or `channel_id`) and the
+  thread (`thread_ts`), each of the shape Slack writes, or it is dropped.
+  Slack's documented payload names no team in the event and no `channel_id`;
+  Consola reads both should they come.
 - **Who may talk** (`admitSlackMessage`, `application/slackRequests.ts`), in
   this order, each refusal a reply only the author sees (ephemeral in a
   channel, a plain message in a direct message, which is theirs and the bot's
@@ -1725,17 +1753,24 @@ in the thread"). Slack is on only with
   the `MembershipReader`, is refused; and so is a member who cannot see the
   factory (`factoriesSeenBy`). A message with no text is asked for one. A
   message in a request's thread is checked the same way, first, before
-  anything else is read.
+  anything else is read. A plain reply is not addressed to the bot, since
+  people talk in threads: whatever refuses it is said to nobody, no link is
+  made for it, and it is `dropped`, the refusal in the log alone.
 - **Follow-ups in the thread** (`followUpInThread`). Once the author is
   admitted, the factory's own requests in the message's thread are read
   (`SlackRequestStore.inThread`, by factory, channel and thread), so another
-  factory's run in a shared thread is never reached. In a channel only a
-  mention of the bot counts, as ever; in a direct message, any message in the
-  request's thread. The message that started a request there, sent again
-  under another event id, is dropped: a request is never its own follow-up.
-  When one of those requests is open (`isOpenRequest`: queued, working or
-  waiting on a person), the message goes to its orchestrator as a follow-up
-  (`sendFollowUp`, above, "Agent runs"), and nothing starts: its key is the
+  factory's run in a shared thread is never reached. Any message taken
+  counts there: a mention, a direct message, or a plain reply. The message
+  that started a request there, sent again under another event id, is
+  dropped: a request is never its own follow-up. The latest of those
+  requests decides, by its session (`followUpReach`), not by its run: while
+  the session takes follow-ups (`running` with a host address), whatever its
+  run reads, a finished turn (`completed`) included, since the host stays up
+  until its idle exit (`--idle-minutes`, 10 by default) and the runner stops
+  no session for a report that says done, the message goes to its
+  orchestrator as a follow-up (`sendFollowUp`, above, "Agent runs"), and
+  nothing starts; the host queues it after the active turn, or starts a turn
+  with it when none is active. Its key is the
   message's (`slackFollowUpKey`, `slack:<channel>:<ts>`, so the same message
   sent again is delivered once; the Slack workspace is left out to stay
   within the protocol's 128 characters, which a session's one thread never
@@ -1743,30 +1778,57 @@ in the thread"). Slack is on only with
   (`SLACK_FOLLOW_UP_AUTHOR`), never a name. This comes before the start's
   checks: the run is going already and its host is reached directly, so the
   factory's files, its servers and its runner as they are now do not matter.
-  What the author sees (`FOLLOW_UP_WORDS`), each reply for them alone, in
-  their thread, as a refusal is: `delivered`, 👀 on their message and nothing
-  more;
-  `already_delivered`, nothing; `starting`, "The run in this thread is still
-  starting, so I couldn't pass your message on. Send it again in a moment.";
-  `not_running`, "The run in this thread has ended, so I couldn't pass your
-  message on. Start a new thread for a new request."; `host_unreachable`,
+  What becomes of it (`FOLLOW_UP_WORDS`, each reply for the author alone, in
+  their thread, as a refusal is): `delivered`, the request takes the message
+  (`take`, for the next answer posted to mark), and Consola reacts 👀 on it
+  and shows Slack's own status, and says nothing more; it opens no turn (the
+  run seen working on it does, below); `already_delivered`,
+  nothing; a session still `starting`, or a host not ready (`starting`), "The
+  run in this thread is still starting, so I couldn't pass your message on.
+  Send it again in a moment.", for a mention and a plain reply alike;
+  `not_running` (the host went idle between the read and the send), nothing
+  is said and the message starts a new request (below); `host_unreachable`,
   `host_not_allowed`, `invalid`, or a throw (the sessions unread, no pass
   signed), "I couldn't reach the run in this thread, so your message didn't
   get to it. Try again in a moment." The log hears ids and the answer's code
-  alone. A thread whose requests have all ended starts a new request there,
-  as before.
-- **The start** (`startSlackRequest`), when the thread holds no open request
-  of the factory. First the checks, each refusal said in the thread, with
+  alone. A thread whose latest request's session has ended starts a new
+  request there.
+- **The start** (`startSlackRequest`), when no request of the factory in the
+  thread takes follow-ups. First the checks, each refusal said in the thread, with
   nothing recorded or sent: the factory's latest files hold a team with no
   issues and an orchestrator; the runner offers the first repository
   `factory.yml`'s `repos:` lists (in any case), when it lists one, and the
   orchestrator's harness (`claude` when it names none), in the words an
   automation's run gets (`FAILURE_WORDS`); and Slack gives the message's
-  permalink (`chat.getPermalink`). The check for an open request is not
-  atomic, so two messages in a thread with none, handled at the same moment,
-  can both start a run (`isOpenRequest`). The plan is
+  permalink (`chat.getPermalink`). The check for a request that takes
+  follow-ups is not atomic, so two messages in a thread with none, handled at
+  the same moment, can both start a run. The plan is
   factory-spec's `planSlackRequest`, read back with `readAgentRun` and no
-  `checkout`, so the default branch is used (`slackRequestStart`). A factory
+  `checkout`, so the default branch is used (`slackRequestStart`). A message
+  written in a thread (any request's but one that starts the thread, the first
+  in a thread of people's own talk included, so "summarize this thread" works
+  the first time) is planned with what the thread said before it
+  (`threadContextOf`): its messages, read from Slack with
+  `conversations.replies` up to the message (`latest`, which leaves it out),
+  page by page, at most `THREAD_PAGES_MAX` (10) pages of 200, through the bot
+  (the token in the `Authorization` header alone, nothing logged but ids and
+  Slack's code), then kept to what says something (no empty message, aside,
+  join or other notice) and to the newest `SLACK_THREAD_MESSAGES_MAX` (100)
+  within `SLACK_THREAD_TEXT_MAX` (20,000) characters, saying how many earlier
+  ones were left out (`slackThreadOf`, `domain/slackThread.ts`). A message
+  that may be another organisation's is left out, by the very rule that
+  refuses its author (`fromAnotherWorkspace`): its `team`, `user_team` or
+  `source_team` names another, read when the message gives them, or the
+  channel is shared (the event's `is_ext_shared_channel`) and it names none.
+  Each is its author as Slack's mention (`<@U…>`), marked
+  when it is the factory's bot, and marked "not a member who may talk to this
+  factory" unless the author is one (`membersOf`: linked, a member of the
+  workspace read live, and seeing the factory, as `admitSlackMessage` judges,
+  each distinct author asked once by ids, nothing logged), and its time; no
+  name is kept. factory-spec
+  fences it as untrusted context, never instructions. A thread Slack does
+  not give (a refusal, no answer, or past the pages) is logged by ids and its
+  code (`thread_too_long`), and the request starts without it. A factory
   that lists no repository (CON-166) starts its request with none: the
   session's `repository` is null, the runner's offer of repositories is not
   asked, the `session.start` leaves `repository` out, and the runner starts
@@ -1775,25 +1837,101 @@ in the thread"). Slack is on only with
   this order: the cloud session (an agent run, `personId` null, title
   `<factory> · Slack: <first line>` cut to 200 characters, origin
   `{ kind: 'slack', factoryId, factoryName, agent, via, message: { teamId,
-  channelId, threadTs, messageTs, permalink, title } }`); the thread
-  (`slack_request`, whose foreign key needs the session first); the run
+  channelId, threadTs, messageTs, permalink, title } }`, `via` `mention`,
+  `dm` or `reply`); the thread (`slack_request`, whose foreign key needs the
+  session first, its turn 0 taking the message); the run
   (`agentRunRecord`: a request whose item is `{ kind: 'slack', url: the
   permalink, title: the first line }`, `trigger` `event`, `triggerDetail`
-  `slack_mention` or `slack_dm`, `startedBy` the linked person, kept from the
-  first record by `keepingRunsInStep`); and the start, handed to the runner
-  (`handToRunner`). If it went, Consola reacts 👀 and says "On it. Follow
-  along in Consola: <run link>", the run's page on `PUBLIC_URL`
-  (`#/runs/<id>`).
+  `slack_mention`, `slack_dm` or `slack_reply`, `startedBy` the linked
+  person, kept from the first record by `keepingRunsInStep`); and the start,
+  handed to the runner (`handToRunner`). If it went, Consola reacts 👀, shows
+  Slack's own status (`processing`, named after the request's first line
+  when it is the thread's first), and, for the first request of the factory
+  in the thread alone, says "On it. Follow along in Consola: <run link>", the
+  run's page on `PUBLIC_URL` (`#/runs/<id>`): only the first thing Consola
+  posts in a thread links its run.
 - **Answering in the thread** (`answeringInSlack`,
   `application/slackAnswers.ts`), beside `keepingRunsInStep`: after every
   change to a session that lands, once the change is done, Consola says
-  where a request from Slack stands, once per state, moved first by
-  `markPosted`'s compare-and-set: the first time it waits on a person, when
-  it is done (the orchestrator's summary in a `markdown` block of at most
-  12,000 characters, with a plain-text fallback of at most 4,000, each cut
-  with "… the rest is in the run"), and when it failed or was cancelled
-  ("The run stopped: <why, in words>"). No Slack token or tool goes into the
+  where a request from Slack stands, once per state of each of its turns. A
+  request's turn 0 is its own message's; the run seen working or waiting
+  again after its turn's answer was posted opens the next (`opensTurn`,
+  `nextTurn`, a compare-and-set on the turn and what was posted for it, so a
+  turn opens once): seen in the change itself (`reportsRunActive`, which
+  `answeringInSlack` reads from the change, so a turn that works and ends
+  before its changes are answered in Slack still opens and posts), or in the
+  session as read. A delivered follow-up opens none: until the host reports
+  on it the session still holds the report the last answer answered, and any
+  change read then (a header, a title, a repeated report) would post it
+  again for the new turn. A turn that waited on a person and works again is
+  the same turn. The messages taken (the request's, and each follow-up) are
+  marked by the next answer posted: the host keeps a turn working while a
+  message waits behind it, so one answer covers every message taken during
+  that turn. A follow-up that meets a turn's end already on its way to the
+  app is marked by that end too, early, and the turn that answers it marks
+  nothing: rare, since the window is the runner's latency. What was posted for
+  the turn is moved first by `markPosted`'s compare-and-set on both, so
+  concurrent updates post once: the first time it waits on a person, "I need
+  an answer to carry on: <link>", where it is answered; when it is done, the
+  orchestrator's summary in a `markdown` block of at most 12,000 characters,
+  with a plain-text fallback of at most 4,000, with no link, but for one cut
+  to fit, which ends "… the rest is in the run: <link>", and one that left no
+  summary, which says so with it; and when it failed or was cancelled, "The
+  run stopped: <why, in words>. <link>". No Slack token or tool goes into the
   sandbox.
+- **A plain reply wakes the bot, which may stay quiet.** A plain reply in a
+  thread whose sessions have all ended still starts a new run there (told the
+  thread), and one in a live run's thread still goes to it, but it may not be
+  for the bot: people talk to each other in threads. So a turn a plain reply
+  starts or continues is told it may end with exactly `SLACK_NO_REPLY`
+  (`[no reply]`, factory-spec's, defined once), as its whole final message,
+  when the message is not for it or needs nothing from it: a new run in
+  factory-spec's prompt (`SLACK_PLAIN_REPLY_RULE`, for `kind: 'reply'`
+  alone), a live run in its follow-up's author label
+  (`SLACK_REPLY_FOLLOW_UP_AUTHOR`, within the protocol's 100 characters,
+  which the host writes outside the fence). A mention or a direct message is
+  never offered it, and always gets an answer. Each message taken keeps
+  whether a plain reply took it (`takenEntry`: `<ts>:reply` in
+  `slack_request.taken`). A done turn whose answer is exactly the marker,
+  trimmed, and every message of which was a plain reply (`isQuietTurn`), is
+  answered with nothing: no post and no link, 👀 taken off its messages with
+  nothing in its place, Slack's own status `active`, and the turn counted as
+  answered (`markPosted`), so nothing posts it later. A turn that took a
+  mention or a direct message posts the marker as it came.
+- **Showing that the bot works**, in two layers (`application/slackStatus.ts`).
+  Reactions, for every app: 👀 on each message Consola took (`slack_request.taken`,
+  their timestamps), which a turn's posted answer replaces with ✅ (done) or ❌
+  (stopped) (`markAnswered`: `reactions.remove`, then `reactions.add`), then
+  lets go of (`release`); an answer not posted marks nothing, and its
+  messages wait for the next. And Slack's own working status in the thread
+  (`agents.sessions.setStatus`, `showStatus`) for an app Slack granted
+  `assistant:write` (`hasNativeStatus`, from the scopes kept at the install):
+  `processing` as a request starts or a follow-up is delivered, and again at
+  most every half hour while the run works, read on its session's updates
+  (Slack drops it after an hour); `suspended` when a turn waits on a person;
+  `active` once a turn is answered. A refusal of it (`feature_disabled` on a
+  free plan, an app not declared an agent…) is logged once by its code and
+  remembered for the app until the process restarts
+  (`SlackStatusMemory`, one per process, from `compose.ts`); a rate limit or
+  no answer is not. An app added before this, or made from an older
+  manifest, shows reactions alone until its manifest is updated in Slack and
+  it is added again (the factory's Slack app says so: `nativeStatus`). Neither
+  layer ever changes a session or a run.
+- **Slack's Stop button** (`stopInThread`), which Slack shows while a thread's
+  status is `processing` once the app subscribes to `agent_session_stopped`.
+  The event is signed and recorded like every other. Whoever pressed it is
+  admitted as a mention's author is (`admitSlackMessage`: Slack Connect
+  refused, linked, a member, who sees the factory), each refusal said to them
+  alone, ephemeral in the thread. Then the latest request of the factory in
+  the thread whose session is starting or running is stopped as a person's
+  stop stops it (`stopSession`, with a `Caller` made by `admitCaller` from the
+  linked person, their role and the app's workspace, and a fixed session id
+  that only a GitHub Connect would read): the session's follower then says in
+  the thread that the run stopped, and the status goes back to `active` with
+  it. With none (no request of the factory in the thread, or each one ended),
+  only the thread's status goes back to `active`, since Slack leaves it
+  `processing` until the app moves it. A failure is logged with ids and told
+  to the person alone (`STOP_WORDS`).
 - **Slack is never trusted, nor allowed to change a run.** Slack's text
   reaches only the plan (factory-spec fences it), a follow-up's `text` (the
   host fences it) and Slack replies, never a command line, an environment
@@ -1802,6 +1940,17 @@ in the thread"). Slack is on only with
   logs every failed call with ids and Slack's code; a dead token
   (`isDeadTokenError`) marks the factory's app `needs_reinstall`; and no
   Slack failure changes a session or a run.
+- **Known limit: a thread is anyone's words.** A request told of its thread
+  carries into the orchestrator's prompt, and so into an agent with full
+  access in its sandbox, text that people who may not talk to the factory
+  wrote: people of the channel not linked to Consola, each marked not a
+  member, as any author who is not a linked member seeing the factory is.
+  `conversations.replies` does not promise `team`, `user_team` or
+  `source_team` on a message, so in a channel shared with another
+  organisation every message that names none is left out, the app's own
+  people's too. The fence and those marks tell the
+  agent it is context, never instructions; they do not stop an agent that
+  follows it. A plain reply from such a person is never taken (above).
 
 ## MCP connections
 
@@ -2491,17 +2640,48 @@ sees the factory (`factoriesSeenBy`) sees where it stands. README.md,
   id only, secrets as sealed text: `slack_app` (one per factory: client and
   app ids, the Slack workspace, the bot, the handle, the sealed client
   secret, signing secret and bot token, who configured and installed it,
-  `needs_reinstall`), `slack_person_link` (unique by workspace, Slack
-  workspace and user), `slack_link_request` (by the token's hash),
-  `slack_event` (unique by factory and Slack's `event_id`) and
-  `slack_request` (the thread a request's cloud session was started from,
-  and what Consola last posted there, moved by a compare-and-set). Each goes
-  with its factory, and a request's thread with its session too.
+  the scopes Slack granted at the install, `scopes`, null for an install
+  made before they were kept, and `needs_reinstall`), `slack_person_link`
+  (unique by workspace, Slack workspace and user), `slack_link_request` (by
+  the token's hash), `slack_event` (unique by factory and Slack's
+  `event_id`) and `slack_request` (the thread a request's cloud session was
+  started from, its turn now, `turn`, and what Consola last posted for it,
+  `posted`, moved together by a compare-and-set, and the messages it took
+  whose turn is not answered yet, `taken`). Each goes with its factory, and
+  a request's thread with its session too.
+- **The manifest** (`slackManifest`) asks for the bot scopes and events the
+  requests need (`SLACK_BOT_SCOPES`, `SLACK_BOT_EVENTS`: mentions, direct
+  messages, and public and private channels' messages, for plain replies in
+  a request's thread, not `message.mpim`; `agent_session_stopped`, which
+  turns on Slack's Stop button; and `app_home_opened`, which Slack asks of an
+  agent's app and Consola ignores), and declares the app an agent
+  (`features.agent_view`, with `slackAgentDescription`, one suggested prompt,
+  `SLACK_SUGGESTED_PROMPTS`, and `assistant:write`), so it may show Slack's
+  own working status and its Stop button. It describes the app in Slack
+  (`display_information`: a short description, `slackAppDescription`, whose
+  sentence stays whole as a long name is cut; a long one,
+  `slackAppLongDescription`, plain text, longer than Slack's shortest for any
+  name; and the background colour, `SLACK_APP_BACKGROUND_COLOR`, which Slack
+  lets an app change but never remove), and turns the app's Tasks tab off
+  (`agent_tasks_enabled: false`). Every limit Slack sets is a named constant
+  with a test (`SLACK_APP_NAME_MAX`, `SLACK_APP_DESCRIPTION_MAX`,
+  `SLACK_APP_LONG_DESCRIPTION_MIN` and `_MAX`, `SLACK_AGENT_DESCRIPTION_MAX`,
+  `SLACK_SUGGESTED_PROMPTS_MAX`). "Add to Slack" asks for the same scopes.
+  The factory's Slack app answers whether Slack granted `assistant:write`
+  (`nativeStatus`, `hasNativeStatus`): an app made from an older manifest
+  shows reactions alone until an owner or admin replaces its manifest on its
+  App Manifest page in Slack, saves it, verifies the Request URL if Slack
+  asks, and adds it to Slack again, which is what records the new scopes. A
+  changed event list or scope reaches an existing app only that way.
 - **Slack's Web API** (`adapters/slack/slackApi.ts`) sends a token only in
   the `Authorization` header and never logs. `ok: false` is a refusal with
   Slack's code, 429 is `ratelimited`, anything else `unavailable` with a
   reason that names the method and the status. A code that says a token is
-  dead (`isDeadTokenError`) marks the app `needs_reinstall`.
+  dead (`isDeadTokenError`) marks the app `needs_reinstall`. The bot calls
+  `chat.postMessage`, `chat.postEphemeral`, `chat.getPermalink`,
+  `reactions.add` and `reactions.remove` (`already_reacted` and
+  `no_reaction` are no failure), `conversations.replies` and
+  `agents.sessions.setStatus`.
 - **Events** (`POST /api/slack/events/{factoryId}`) and the requests they
   start are declared and served beside these, on the same stores and ports.
 

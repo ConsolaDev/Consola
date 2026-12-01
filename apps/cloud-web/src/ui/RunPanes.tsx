@@ -1,4 +1,4 @@
-import { FolderGit2, MessageCircleQuestion, MessagesSquare, Workflow } from 'lucide-react';
+import { ChevronRight, MessageCircleQuestion, MessagesSquare, Workflow } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import {
@@ -6,14 +6,8 @@ import {
   CONVERSATION_LATER_WORDS,
   questionOpenWords,
 } from '../domain/runMessages';
-import {
-  conversationSlackSource,
-  isEnded,
-  repositoryTitle,
-  repositoryWords,
-  sessionScreen,
-} from '../domain/cloudSession';
-import type { CloudSession } from '../domain/cloudSession';
+import { isAgentRun, isEnded, requestFramingOf, sessionScreen } from '../domain/cloudSession';
+import type { RequestFraming } from '../domain/cloudSession';
 import {
   CONNECTING_WORDS,
   messageForSessionAnswer,
@@ -26,13 +20,11 @@ import type { RunPlace } from '../domain/runsRoute';
 import { agoInWords, fullTime, triggerWords } from '../domain/runWords';
 import type { WorkspaceMember } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
-import { OpenInSlack } from './AgentRunReport';
 import { Avatar } from './Avatar';
 import { RequestAutomations } from './RequestAutomations';
-import { ServiceMark } from './serviceMarks';
 import { SessionConversation } from './SessionConversation';
 import { StepTrace } from './StepTrace';
-import { useCloudSession } from './useCloudSession';
+import type { HeldSession } from './useCloudSession';
 
 type RequestView = 'conversation' | 'automations';
 
@@ -44,6 +36,7 @@ type RequestView = 'conversation' | 'automations';
  */
 export function RequestPane({
   detail,
+  held,
   workspace,
   members,
   now,
@@ -53,6 +46,8 @@ export function RequestPane({
   lead,
 }: {
   detail: RunDetail;
+  /** The cloud session its conversation is held in, read for the page; none until it has one. */
+  held: HeldSession | null;
   workspace: MyWorkspace;
   members: WorkspaceMember[] | null;
   now: number;
@@ -130,7 +125,7 @@ export function RequestPane({
         className="request-panel"
       >
         {view === 'conversation' ? (
-          <Conversation detail={detail} workspace={workspace} members={members} now={now} />
+          <Conversation detail={detail} held={held} members={members} now={now} />
         ) : (
           <RequestAutomations
             detail={detail}
@@ -147,47 +142,38 @@ export function RequestPane({
 
 /**
  * A request's conversation with the orchestrator. A request that runs in a cloud session (an
- * agent run, `conversation` set) holds that session here (`SessionConversation`): its chat
- * (`SessionChat`), in a frame of its own, with the request as its first message and the runner's
- * report of the agents it dispatched above it, live while it runs and read from the session's
- * record once it has ended, under the session's words. Until the chat has a conversation to show
- * (its record not read yet, or never kept), the request as it was sent stands above it. Any other
- * request (`conversation === null`) shows
- * what the API holds, the request as the person gave it and its open question's time and
- * deadline, and says plainly what will join them.
+ * agent run, `conversation` set) holds that session here (`SessionConversation`): once its chat
+ * has a conversation to show, live or read from the session's record, the tab is that chat alone,
+ * filling the pane, its first message the request (Consola's prompt, introduced by what started
+ * the run and folded); the run's facts, where it works and the agents it dispatched are the info
+ * panel's. Until then, the request as it was sent stands first, with what the session says and
+ * how the run ended. Any other request (`conversation === null`) shows what the API holds, the
+ * request as the person gave it and its open question's time and deadline, and says plainly what
+ * will join them. Where a request came from (Slack, a pull request) is the info panel's and the
+ * header's, never said again here.
  *
  * The request's text is untrusted (it may be a pasted ticket): it is shown as plain text, never as
  * markup.
  */
 function Conversation({
   detail,
-  workspace,
+  held,
   members,
   now,
 }: {
   detail: RunDetail;
-  workspace: MyWorkspace;
+  held: HeldSession | null;
   members: WorkspaceMember[] | null;
   now: number;
 }) {
   const { run, request, conversation } = detail;
   if (!request) return null;
-  if (conversation) {
-    return (
-      <SessionHeld
-        key={conversation.sessionId}
-        detail={detail}
-        sessionId={conversation.sessionId}
-        workspace={workspace}
-        members={members}
-        now={now}
-      />
-    );
+  if (conversation && held) {
+    return <SessionHeld detail={detail} held={held} members={members} now={now} />;
   }
   return (
     <div className="run-conversation">
-      <SlackSourceLine detail={detail} session={null} />
-      <RequestMessage detail={detail} members={members} now={now} />
+      <RequestMessage detail={detail} framing={null} members={members} now={now} />
 
       {request.question && (
         <div className="run-callout" data-tone="warning" role="status">
@@ -208,26 +194,26 @@ function Conversation({
 }
 
 /**
- * A request's conversation held in its cloud session, read as its session page reads it
- * (`useCloudSession`). While there is a chat (the session runs, or has ended and is read from its
- * record), it fills a frame of its own (`.run-session[data-chat]`), the chat itself holding the
- * request as its first message; until it has a conversation to show, and while the session
- * starts, the request as it was sent comes first, then what the session says.
+ * A request's conversation held in its cloud session, as the page reads it (`held`). While there
+ * is a chat (the session runs, or has ended and is read from its record), it has a frame of its
+ * own (`.run-session[data-chat]`), which fills the pane (`.run-conversation[data-chat]`) while the
+ * session runs and once the chat shows the conversation; then nothing else is drawn
+ * around it, since its first message is the request and its last the orchestrator's answer. Until
+ * then, and while the session starts, the request as it was sent comes first, then what the
+ * session says, then how the run ended.
  */
 function SessionHeld({
   detail,
-  sessionId,
-  workspace,
+  held,
   members,
   now,
 }: {
   detail: RunDetail;
-  sessionId: string;
-  workspace: MyWorkspace;
+  held: HeldSession;
   members: WorkspaceMember[] | null;
   now: number;
 }) {
-  const { view, access, readNow, connect } = useCloudSession(workspace, sessionId);
+  const { view, access, readNow, connect } = held;
   // Whether the chat shows a conversation, which then holds the request as its first message.
   const [showsConversation, setShowsConversation] = useState(false);
   const session = view.kind === 'shown' ? view.session : null;
@@ -237,11 +223,14 @@ function SessionHeld({
     (session !== null &&
       isEnded(session.status) &&
       (access.kind === 'live' || access.kind === 'stored'));
+  const conversationShown = withChat && showsConversation;
+  const framing = session !== null && isAgentRun(session) ? requestFramingOf(session.origin) : null;
   return (
-    <div className="run-conversation">
-      <SlackSourceLine detail={detail} session={session} />
-      {!running && !(withChat && showsConversation) && (
-        <RequestMessage detail={detail} members={members} now={now} />
+    // The chat fills the pane while it runs and once it shows the conversation; an ended one whose
+    // record is still read, or was never kept, keeps a frame of its own height under the request.
+    <div className="run-conversation" data-chat={running || conversationShown ? '' : undefined}>
+      {!running && !conversationShown && (
+        <RequestMessage detail={detail} framing={framing} members={members} now={now} />
       )}
       {view.kind === 'loading' && (
         <p className="run-session-words" role="status">
@@ -271,46 +260,28 @@ function SessionHeld({
             connect={connect}
             onRetry={readNow}
             onShowsConversation={setShowsConversation}
+            inRun
           />
         </div>
       )}
-      {!running && <Outcome run={detail.run} />}
+      {!running && !conversationShown && <Outcome run={detail.run} />}
     </div>
   );
 }
 
 /**
- * Where a request came from in Slack, above its conversation: how (a mention, a direct message),
- * the repository it works in once its session is read ("No repository" for a factory that names
- * none), and Open in Slack, to its message. Read from its session's origin once that is read,
- * else from the run (`conversationSlackSource`); nothing for a request that did not come from
- * Slack.
+ * The request as it was given, from whoever started it: a member, someone who left, or a trigger.
+ * An agent run's request is Consola's prompt to its orchestrator, so it reads as its chat's first
+ * message does (`framing`): what started the run, and the prompt folded under it.
  */
-function SlackSourceLine({ detail, session }: { detail: RunDetail; session: CloudSession | null }) {
-  const source = conversationSlackSource(detail.run, session);
-  if (!source) return null;
-  return (
-    <p className="run-source">
-      <ServiceMark service="slack" size={14} />
-      <span>{source.words}</span>
-      {session && (
-        <span className="run-source-repository" title={repositoryTitle(session.repository)}>
-          <FolderGit2 size={14} aria-hidden="true" />
-          {repositoryWords(session.repository)}
-        </span>
-      )}
-      {source.url && <OpenInSlack url={source.url} />}
-    </p>
-  );
-}
-
-/** The request as it was given, from whoever started it: a member, someone who left, or a trigger. */
 function RequestMessage({
   detail,
+  framing,
   members,
   now,
 }: {
   detail: RunDetail;
+  framing: RequestFraming | null;
   members: WorkspaceMember[] | null;
   now: number;
 }) {
@@ -338,6 +309,7 @@ function RequestMessage({
             size={22}
           />
           <span className="run-message-who">{name}</span>
+          {framing && <span className="run-message-via">{framing.sender}</span>}
           <time
             className="run-message-when"
             dateTime={run.createdAt}
@@ -346,7 +318,20 @@ function RequestMessage({
             {agoInWords(run.createdAt, now)}
           </time>
         </div>
-        <p className="run-message-text">{request.text}</p>
+        {framing ? (
+          <div className="run-message-text">
+            {framing.lead && <p className="run-message-lead">{framing.lead}</p>}
+            <details className="run-message-fold">
+              <summary>
+                <ChevronRight className="run-message-chevron" size={14} aria-hidden="true" />
+                {framing.fold}
+              </summary>
+              <p className="run-message-prompt">{request.text}</p>
+            </details>
+          </div>
+        ) : (
+          <p className="run-message-text">{request.text}</p>
+        )}
       </li>
     </ol>
   );

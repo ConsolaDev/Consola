@@ -228,6 +228,10 @@ describe('Slack as a run’s source', () => {
       words: 'Mentioned in Slack',
       url: slackItem.url,
     });
+    expect(slackSourceOf({ triggerDetail: 'slack_reply', item: slackItem })).toEqual({
+      words: 'Reply in a Slack thread',
+      url: slackItem.url,
+    });
     expect(slackSourceOf({ triggerDetail: 'slack_dm', item: slackItem })).toEqual({
       words: 'Direct message in Slack',
       url: slackItem.url,
