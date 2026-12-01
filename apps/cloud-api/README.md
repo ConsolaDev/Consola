@@ -323,10 +323,19 @@ is answered.
 
 The manifest declares the app an agent (`features.agent_view`, scope
 `assistant:write`), so it also shows Slack's own working status in its
-threads, where the Slack workspace's plan allows it. An app made from an
-older manifest shows reactions alone: paste the factory's manifest again on
-the app's App Manifest page in Slack, then Add to Slack again, and the
-factory's settings stop saying so (`nativeStatus`).
+threads, where the Slack workspace's plan allows it, with Slack's Stop
+button (event `agent_session_stopped`), which stops the run working in the
+thread for a person who may talk to the factory. It also describes the app,
+suggests one prompt in a direct message, turns the Tasks tab off and
+subscribes to `app_home_opened`, which Slack asks of an agent's app.
+
+A change to the manifest reaches an app already made only by hand. An app
+made from an older manifest shows reactions alone, and the factory's
+settings show its owners and admins the steps: copy the manifest, replace
+the one on the app's App Manifest page in Slack and press Save Changes
+(verify the Request URL if Slack asks), then Add to Slack again, which is
+what records the new scopes. The settings stop saying so once Slack granted
+`assistant:write` (`nativeStatus`).
 
 Disconnect (`DELETE /api/factories/<id>/slack`) revokes the bot token and
 forgets everything kept for the app; the app itself stays in Slack until it

@@ -1707,8 +1707,9 @@ thread"). Slack is on only with
      reply only in a thread that holds a request of this factory
      (`SlackRequestStore.inThread`, read here, before anything is recorded):
      anything else the app is subscribed to (people's own channel messages
-     and threads, reactions, joins, a bot's messages) is 200
-     `{ result: 'ignored' }`, recorded nowhere and logged at debug level only;
+     and threads, reactions, joins, an opening of the app's home, a bot's
+     messages) is 200 `{ result: 'ignored' }`, recorded nowhere and logged at
+     debug level only. A press of Slack's Stop button goes on in any thread;
   8. each `event_id` is recorded once per factory (`slack_event`), so one
      Slack sends again is 200 `{ result: 'duplicate' }` and changes nothing;
   9. it is 200 `{ result: 'accepted' }` at once, since Slack wants an answer
@@ -1729,9 +1730,15 @@ thread"). Slack is on only with
   `thread_ts ?? ts`. Anything with `bot_id` or a `subtype`, the bot's own
   messages and edits are dropped, and so are an aside (`isAside`: text that
   starts with `(aside)` or `!aside`, in any case, mention or not), a channel
-  message outside a thread without a mention, and reactions. A group direct
-  message (`mpim`) is taken only as a mention: the app is not subscribed to
-  `message.mpim`, so its plain replies never arrive.
+  message outside a thread without a mention, reactions, joins and an
+  opening of the app's home (`app_home_opened`). A group direct message
+  (`mpim`) is taken only as a mention: the app is not subscribed to
+  `message.mpim`, so its plain replies never arrive. A press of Slack's Stop
+  button (`agent_session_stopped`) is read as a stop (`SlackStop`): who
+  pressed it (`user`), the channel (`channel`, or `channel_id`) and the
+  thread (`thread_ts`), each of the shape Slack writes, or it is dropped.
+  Slack's documented payload names no team in the event and no `channel_id`;
+  Consola reads both should they come.
 - **Who may talk** (`admitSlackMessage`, `application/slackRequests.ts`), in
   this order, each refusal a reply only the author sees (ephemeral in a
   channel, a plain message in a direct message, which is theirs and the bot's
@@ -1908,9 +1915,23 @@ thread"). Slack is on only with
   (`SlackStatusMemory`, one per process, from `compose.ts`); a rate limit or
   no answer is not. An app added before this, or made from an older
   manifest, shows reactions alone until its manifest is updated in Slack and
-  it is added again (the factory's Slack app says so: `nativeStatus`). Slack's
-  Stop button (`agent_session_stopped`) is not subscribed to yet. Neither
+  it is added again (the factory's Slack app says so: `nativeStatus`). Neither
   layer ever changes a session or a run.
+- **Slack's Stop button** (`stopInThread`), which Slack shows while a thread's
+  status is `processing` once the app subscribes to `agent_session_stopped`.
+  The event is signed and recorded like every other. Whoever pressed it is
+  admitted as a mention's author is (`admitSlackMessage`: Slack Connect
+  refused, linked, a member, who sees the factory), each refusal said to them
+  alone, ephemeral in the thread. Then the latest request of the factory in
+  the thread whose session is starting or running is stopped as a person's
+  stop stops it (`stopSession`, with a `Caller` made by `admitCaller` from the
+  linked person, their role and the app's workspace, and a fixed session id
+  that only a GitHub Connect would read): the session's follower then says in
+  the thread that the run stopped, and the status goes back to `active` with
+  it. With none (no request of the factory in the thread, or each one ended),
+  only the thread's status goes back to `active`, since Slack leaves it
+  `processing` until the app moves it. A failure is logged with ids and told
+  to the person alone (`STOP_WORDS`).
 - **Slack is never trusted, nor allowed to change a run.** Slack's text
   reaches only the plan (factory-spec fences it), a follow-up's `text` (the
   host fences it) and Slack replies, never a command line, an environment
@@ -2631,14 +2652,27 @@ sees the factory (`factoriesSeenBy`) sees where it stands. README.md,
 - **The manifest** (`slackManifest`) asks for the bot scopes and events the
   requests need (`SLACK_BOT_SCOPES`, `SLACK_BOT_EVENTS`: mentions, direct
   messages, and public and private channels' messages, for plain replies in
-  a request's thread; not `message.mpim`), and declares the app an agent
-  (`features.agent_view`, with `slackAgentDescription`, and
-  `assistant:write`), so it may show Slack's own working status. "Add to
-  Slack" asks for the same scopes. The factory's Slack app answers whether
-  Slack granted that scope (`nativeStatus`, `hasNativeStatus`): an app made
-  from an older manifest shows reactions alone until its admin pastes the
-  manifest again on its App Manifest page in Slack and adds it to Slack
-  again.
+  a request's thread, not `message.mpim`; `agent_session_stopped`, which
+  turns on Slack's Stop button; and `app_home_opened`, which Slack asks of an
+  agent's app and Consola ignores), and declares the app an agent
+  (`features.agent_view`, with `slackAgentDescription`, one suggested prompt,
+  `SLACK_SUGGESTED_PROMPTS`, and `assistant:write`), so it may show Slack's
+  own working status and its Stop button. It describes the app in Slack
+  (`display_information`: a short description, `slackAppDescription`, whose
+  sentence stays whole as a long name is cut; a long one,
+  `slackAppLongDescription`, plain text, longer than Slack's shortest for any
+  name; and the background colour, `SLACK_APP_BACKGROUND_COLOR`, which Slack
+  lets an app change but never remove), and turns the app's Tasks tab off
+  (`agent_tasks_enabled: false`). Every limit Slack sets is a named constant
+  with a test (`SLACK_APP_NAME_MAX`, `SLACK_APP_DESCRIPTION_MAX`,
+  `SLACK_APP_LONG_DESCRIPTION_MIN` and `_MAX`, `SLACK_AGENT_DESCRIPTION_MAX`,
+  `SLACK_SUGGESTED_PROMPTS_MAX`). "Add to Slack" asks for the same scopes.
+  The factory's Slack app answers whether Slack granted `assistant:write`
+  (`nativeStatus`, `hasNativeStatus`): an app made from an older manifest
+  shows reactions alone until an owner or admin replaces its manifest on its
+  App Manifest page in Slack, saves it, verifies the Request URL if Slack
+  asks, and adds it to Slack again, which is what records the new scopes. A
+  changed event list or scope reaches an existing app only that way.
 - **Slack's Web API** (`adapters/slack/slackApi.ts`) sends a token only in
   the `Authorization` header and never logs. `ok: false` is a refusal with
   Slack's code, 429 is `ratelimited`, anything else `unavailable` with a

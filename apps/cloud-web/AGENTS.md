@@ -1433,10 +1433,15 @@ plainly (`not-configured`).
   page in Slack, where it is deleted. An app Slack no longer accepts
   (`needs_reinstall`) says so, with Add to Slack again. An app Slack did not
   grant `assistant:write` (`nativeStatus` false: made from an older manifest)
-  says once that it shows it works with reactions alone, and how to update its
-  manifest in Slack and add it again (`NATIVE_STATUS_HINT`), with Copy the
-  manifest and Add to Slack again for owners and admins: only an install
-  through Consola records the scopes Slack granted. Only owners and admins
+  shows it works with reactions alone. Owners and admins see three numbered
+  steps that update it (`UpdateSteps`, words in `NATIVE_STATUS_UPDATE_HINT`
+  and `NATIVE_STATUS_STEPS`): Copy the manifest; in Slack, open the app's App
+  Manifest page (Open the app in Slack, the app's own page,
+  `slackAppSettingsLink`, linked in a new tab only on Slack's own address),
+  replace the manifest, Save Changes and verify the Request URL if Slack
+  asks; and Add to Slack again, which is what records the scopes Slack
+  granted, since only an install through Consola keeps them. A member sees
+  the one-line note (`NATIVE_STATUS_HINT`). Only owners and admins
   (`canManage`) see the controls; a member sees the state and who to ask.
 - **How "Add to Slack" ended** comes back as `?slack=<result>` before the
   factory's settings (or Connections, with no factory), from the API's
