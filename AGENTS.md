@@ -2240,9 +2240,11 @@ Two invariants are load-bearing:
   host has the composer's model picker (`ConversationPane`, conversation-ui's
   `ModelPicker`), which sends the person's pick with their next message, a
   model of the thread's own provider instance only (the host refuses any
-  other, `otherInstanceNamed`), with its thinking level. The host keeps it on
-  the thread, which a reopen follows as recorded; the record's `model` stays
-  the one it opened on, never written.
+  other, `otherInstanceNamed`), with its thinking level and, where the model
+  offers them, its speed and Ultracode (Claude's Fast mode and Ultracode, read
+  from the model's option descriptors, never a driver id). The host keeps it
+  on the thread, which a reopen follows as recorded; the record's `model`
+  stays the one it opened on, never written.
 - **Deleting a harness archives it.** The record has to outlive removal, or
   every conversation started under it would resume against the wrong profile.
 
