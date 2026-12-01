@@ -830,17 +830,21 @@
 
 /*
  * A usage limit: a strip attached to the top of the message box, as t3's chat draws one, a little
- * narrower than the box, its bottom tucked under the box's top edge, in a dim amber over the page.
- * The box is drawn after it and over it, so the box's own outline is the seam between them.
+ * narrower than the box, its bottom tucked under the box's top edge. Over a dark page it is a dim
+ * amber; over a light one, where that amber reads yellow, a warm grey, and the gauge keeps the
+ * amber. The box is drawn after it and over it, so the box's own outline is the seam between them.
+ *
+ * `light-dark()` follows the page's `color-scheme`, which Radix Themes sets on the root from its
+ * root theme's appearance, so the strip tells the two apart without naming an element outside.
  */
 .consola-conversation .cui-usage-limit {
   position: relative;
   margin: 0 var(--space-4) -1px;
   padding: var(--space-1) var(--space-2) calc(var(--space-1) + 1px) var(--space-3);
-  border: 1px solid var(--amber-a4);
+  border: 1px solid light-dark(var(--sand-a4), var(--amber-a4));
   border-bottom: 0;
   border-radius: var(--radius-5) var(--radius-5) 0 0;
-  background: var(--amber-a2);
+  background: light-dark(var(--sand-a2), var(--amber-a2));
   background-clip: padding-box;
   font-size: var(--font-size-1);
   line-height: var(--line-height-1);

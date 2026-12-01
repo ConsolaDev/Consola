@@ -881,9 +881,14 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - The usage-limit strip (`.cui-usage-limit`) is a tab on the card: inset
   `--space-4` on either side, its top corners `--radius-5`, no bottom border,
   tucked 1px under the card's top edge so the card's own outline is the seam,
-  on a dim amber (`--amber-a2`, a `--amber-a4` outline), its gauge
-  `--amber-11`, its title `--gray-12`, its words `--gray-11` and its countdown
-  `--gray-10` in tabular figures, all at `--font-size-1`.
+  on a dim amber over a dark page (`--amber-a2`, a `--amber-a4` outline) and a
+  warm grey over a light one (`--sand-a2`, a `--sand-a4` outline), where that
+  amber reads yellow, its gauge `--amber-11` in both, its title `--gray-12`,
+  its words `--gray-11` and its countdown `--gray-10` in tabular figures, all
+  at `--font-size-1`. It tells the appearances apart with `light-dark()`,
+  which follows the page's `color-scheme`: Radix Themes sets that on the root
+  from its root theme's appearance, so the rule names no element outside the
+  view (a theme nested in another appearance would get the page's tint).
 - Four `@keyframes` (`cui-pulse`, a streaming answer's dot, `cui-fade-in`,
   the lightbox opening, and `cui-limit-in` and `cui-gauge-settle`, the
   usage-limit strip coming in) are page-global, as every keyframe is; they are
@@ -1118,7 +1123,10 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   snooze and a wake through the app; a refusal in the app's words; no choice
   with no reset time or once it has come; the countdown reading "any moment
   now" in the last minute; the keyboard to the box when the strip goes with
-  it; none without a limit or once ended; a dim amber tint in both appearances.
+  it; none without a limit or once ended; a tint in both appearances, each
+  drawn alone (the page's `color-scheme` is its root theme's), a warm grey
+  with no yellow over a light page as the eye sees it, the dark page's very
+  `--amber-a2` and `--amber-a4`, the gauge amber in both.
   The menus (`composer/menus.browser.test.tsx`): the placeholder names the
   menus that open in t3's words, `@` only with a file search, none without
   `menus`, the queue's words first while a turn runs; `/` lists t3's own commands,

@@ -250,30 +250,72 @@ describe('light and dark', () => {
     return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
   };
 
+  const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
+
+  /** What the eye sees of a colour laid over the page's opaque fill, as `[r, g, b]`. */
+  const over = (color: string, page: string) => {
+    const [r = 0, g = 0, b = 0, a = 1] = channels(color);
+    const [pr = 255, pg = 255, pb = 255] = channels(page);
+    return [r * a + pr * (1 - a), g * a + pg * (1 - a), b * a + pb * (1 - a)];
+  };
+
+  /**
+   * The strip in one appearance, and what its theme names the dim ambers. One theme at a time: the
+   * page's `color-scheme`, which the strip's tint follows, is its root theme's.
+   */
   const drawnIn = async (appearance: Appearance) => {
     const { container } = await render(<App resetsAt={Date.now() + HOUR} />, { appearance });
     const strip = stripIn(container) as HTMLElement;
+    const theme = container.querySelector('.radix-themes') as HTMLElement;
+    const token = (name: string) => {
+      const probe = document.createElement('div');
+      probe.style.backgroundColor = `var(${name})`;
+      theme.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    };
     return {
       title: getComputedStyle(strip.querySelector('.cui-usage-limit-title') as HTMLElement).color,
       gauge: getComputedStyle(strip.querySelector('.cui-usage-limit-gauge') as HTMLElement).color,
       fill: getComputedStyle(strip).backgroundColor,
+      outline: getComputedStyle(strip).borderTopColor,
+      page: getComputedStyle(theme).backgroundColor,
+      amberFill: token('--amber-a2'),
+      amberOutline: token('--amber-a4'),
     };
   };
 
-  it("reads in both appearances, from the page's theme, in a dim amber", async () => {
-    const light = await drawnIn('light');
-    const dark = await drawnIn('dark');
-    expect(luminance(light.title)).toBeLessThan(0.2);
-    expect(luminance(dark.title)).toBeGreaterThan(0.6);
-    // The gauge is amber: more red than blue, in both.
-    for (const { gauge } of [light, dark]) {
-      const [r = 0, , b = 0] = (gauge.match(/[\d.]+/g) ?? []).map(Number);
-      expect(r).toBeGreaterThan(b);
-    }
+  /** The gauge is amber in both appearances (more red than blue), and the fill a tint. */
+  const expectAmberGaugeOnATint = ({ gauge, fill }: { gauge: string; fill: string }) => {
+    const [r = 0, , b = 0] = channels(gauge);
+    expect(r).toBeGreaterThan(b);
     // A tint, never a solid: the page shows through.
-    for (const { fill } of [light, dark]) {
-      const alpha = Number((fill.match(/[\d.]+/g) ?? [])[3] ?? '1');
-      expect(alpha).toBeLessThan(0.2);
+    expect(channels(fill)[3] ?? 1).toBeLessThan(0.2);
+  };
+
+  it("reads on a light page, from the page's theme, in a calm warm grey, the gauge amber", async () => {
+    const light = await drawnIn('light');
+    expect(luminance(light.title)).toBeLessThan(0.2);
+    expectAmberGaugeOnATint(light);
+    // As the eye sees them over the page, the fill and the outline are greys, a touch warm, never
+    // the yellow the dark page's amber reads as here.
+    for (const color of [light.fill, light.outline]) {
+      const [r = 0, g = 0, b = 0] = over(color, light.page);
+      expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(8);
+      expect(r).toBeGreaterThanOrEqual(b);
     }
+    for (const amber of [light.amberFill, light.amberOutline]) {
+      const [r = 0, g = 0, b = 0] = over(amber, light.page);
+      expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeGreaterThan(8);
+    }
+  });
+
+  it("reads on a dark page, from the page's theme, in the dim amber", async () => {
+    const dark = await drawnIn('dark');
+    expect(luminance(dark.title)).toBeGreaterThan(0.6);
+    expectAmberGaugeOnATint(dark);
+    expect(dark.fill).toBe(dark.amberFill);
+    expect(dark.outline).toBe(dark.amberOutline);
   });
 });

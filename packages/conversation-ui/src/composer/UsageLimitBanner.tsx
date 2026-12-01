@@ -1,9 +1,10 @@
 /**
  * The strip a conversation's composer wears while its harness is stopped on its usage limit, as
  * t3's chat drew it: attached to the top of the message box like a tab, a little narrower than
- * the box, in a dim amber over the page. A gauge read to the full, "Usage limit reached", when the
- * limit resets and how long until then, counted down by the minute; on the right, the app's
- * choices ("Resume at reset", "Snooze until reset"), each a quiet text button.
+ * the box, in a dim amber over a dark page and a warm grey over a light one, its gauge amber. A
+ * gauge read to the full, "Usage limit reached", when the limit resets and how long until then,
+ * counted down by the minute; on the right, the app's choices ("Resume at reset", "Snooze until
+ * reset"), each a quiet text button.
  *
  * - **The app's facts.** Whether the limit holds, when it resets and which choices there are come
  *   from the app (`ComposerUsageLimit`): the desktop asks the harness's own CLI. With no reset
