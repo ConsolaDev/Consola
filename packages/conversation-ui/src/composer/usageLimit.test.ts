@@ -77,9 +77,15 @@ describe('usageLimitLine', () => {
 });
 
 describe('nextTick', () => {
-  it('reads again as each whole minute of what is left passes, then at the reset', () => {
-    expect(nextTick(10 * MINUTE + 15_000, 0)).toBe(15_000);
-    expect(nextTick(10 * MINUTE, 0)).toBe(MINUTE);
+  it('reads again just past each whole minute of what is left, then at the reset', () => {
+    // A whole minute left still reads as that minute, so the words change a millisecond after it.
+    expect(nextTick(10 * MINUTE + 15_000, 0)).toBe(15_001);
+    expect(untilWords(10 * MINUTE, 0)).toBe(untilWords(10 * MINUTE + 15_000, 0));
+    expect(untilWords(10 * MINUTE - 1, 0)).not.toBe(untilWords(10 * MINUTE, 0));
+    expect(nextTick(10 * MINUTE, 0)).toBe(1);
+    // The last whole minute gives way to "any moment now", never holding "in 1m" to the reset.
+    expect(nextTick(MINUTE, 0)).toBe(1);
+    expect(untilWords(MINUTE - 1, 0)).toBe('any moment now');
     expect(nextTick(40_000, 0)).toBe(40_000);
     expect(nextTick(5, 10)).toBeNull();
     expect(nextTick(null, 0)).toBeNull();

@@ -130,13 +130,14 @@ export function usageLimitAnnouncement(
 }
 
 /**
- * When the countdown next reads differently (epoch ms): at the next whole minute of what is left,
- * and at the reset itself once under a minute. Null once the reset has come, or with none.
+ * When the countdown next reads differently (epoch ms): just past the next whole minute of what is
+ * left, since a whole minute still reads as that minute (`untilWords` counts whole minutes left, and
+ * "any moment now" only under one), and at the reset itself once under a minute. Null once the
+ * reset has come, or with none.
  */
 export function nextTick(resetsAt: number | null, now: number): number | null {
   if (resetsAt === null || resetsAt <= now) return null;
   const left = resetsAt - now;
   if (left < MINUTE_MS) return resetsAt;
-  const intoMinute = left % MINUTE_MS;
-  return now + (intoMinute === 0 ? MINUTE_MS : intoMinute);
+  return now + (left % MINUTE_MS) + 1;
 }

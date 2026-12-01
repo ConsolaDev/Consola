@@ -334,6 +334,20 @@ const TIERED_PI = {
   ],
 };
 
+/** Claude as the tests have it, less Ultracode: the column Ultracode's words must not widen. */
+const CLAUDE_WITHOUT_ULTRACODE = {
+  ...CLAUDE,
+  models: CLAUDE.models.map((model) => ({
+    ...model,
+    capabilities: {
+      ...model.capabilities,
+      optionDescriptors: (model.capabilities?.optionDescriptors ?? []).filter(
+        (descriptor) => descriptor.id !== 'ultracode',
+      ),
+    },
+  })),
+};
+
 /** A model that offers Ultracode alone. */
 const ULTRACODE_ONLY = {
   ...CLAUDE,
@@ -385,11 +399,22 @@ describe('Ultracode', () => {
     const words = wordsBox.getBoundingClientRect();
     expect(words.right).toBeLessThanOrEqual(column.getBoundingClientRect().right);
     expect(words.top).toBeGreaterThanOrEqual(toggle.getBoundingClientRect().bottom);
-    // The column keeps its own width (its least, 184px, for Opus 5.5's heading), never widened
-    // for Ultracode, and the words keep to two lines there with their link: two 16px lines and
-    // the 4px under them. Layout sizes, which the popover's opening scale does not change.
-    expect(column.offsetWidth).toBeLessThanOrEqual(185);
-    expect(wordsBox.offsetHeight).toBe(2 * 16 + 4);
+    // The words wrap to the column's own width, never widening it: as wide as the same model's
+    // column without Ultracode (its heading's, which the platform's font decides). Layout sizes,
+    // which the popover's opening scale does not change.
+    const withUltracode = column.offsetWidth;
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => panel()).toBeNull();
+    const { container } = await render(
+      <Held providers={[CLAUDE_WITHOUT_ULTRACODE]} told={newTold()} />,
+    );
+    await userEvent.click(trigger(container));
+    await expect.poll(() => levelsColumn()).not.toBeNull();
+    expect(ultracodeSwitch()).toBeNull();
+    expect(withUltracode).toBe((levelsColumn() as HTMLElement).offsetWidth);
+    // Two 16px lines with their link and the 4px under them on a Mac's system font; a wider
+    // fallback font (Linux's, in CI) can take a third.
+    expect(wordsBox.offsetHeight).toBeLessThanOrEqual(3 * 16 + 4);
   });
 
   it('shows only for a model that offers it', async () => {
