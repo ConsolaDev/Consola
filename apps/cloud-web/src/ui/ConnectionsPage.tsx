@@ -53,12 +53,12 @@ export function ConnectionsPage({ workspace }: SectionProps) {
   const title = useRef<HTMLHeadingElement>(null);
 
   // The address moves to the service's page with no new entry in the history, so back does not
-  // land on the overview only to be passed on again; the page stays as it is until it has.
+  // land on the overview only to be passed on again. Once it has moved, it names the page itself,
+  // and any later move of the address is the person's own.
   useEffect(() => {
-    if (forwardTo === null) return;
-    if (place === forwardTo) setForwardTo(null);
-    else replaceHash(hashOfConnectionPage(forwardTo));
+    if (forwardTo !== null && place !== forwardTo) replaceHash(hashOfConnectionPage(forwardTo));
   }, [forwardTo, place]);
+  useEffect(() => onHashChange(() => setForwardTo(null)), []);
 
   const workspaceId = workspace.id;
   // A quiet read is the page's own: it never shows the loading state, and one that does not
