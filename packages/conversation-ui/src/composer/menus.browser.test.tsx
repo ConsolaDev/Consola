@@ -13,7 +13,7 @@ import { userEvent } from 'vite-plus/test/browser';
 import { ConversationViewContext } from '../context.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { NO_IMAGES } from '../markdown/imagePolicy.ts';
-import { queuedMessage, recordingRunner, threadWith } from '../testing/composer.ts';
+import { queuedMessage, recordingRunner, runOf, threadWith } from '../testing/composer.ts';
 import { FIXTURE_THREAD, userMessage } from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import {
@@ -84,6 +84,27 @@ const highlighted = (container: HTMLElement) =>
   container.querySelector('[role="option"][aria-selected="true"] .cui-menu-label')?.textContent;
 const menuWords = (container: HTMLElement) =>
   container.querySelector('.cui-menu-empty')?.textContent ?? null;
+
+describe('the placeholder', () => {
+  it("names the menus in t3's words, only those that open, and keeps the queue's meaning", async () => {
+    const runCommand = recordingRunner().run;
+    const { container, rerender } = await render(composer({ runCommand }));
+    expect(boxIn(container).placeholder).toBe('Ask anything. @ files, $ skills, / commands');
+    // With no file search, `@` opens nothing, so it is not named.
+    await rerender(composer({ menus: source({ searchPaths: undefined }), runCommand }));
+    expect(boxIn(container).placeholder).toBe('Ask anything. $ skills, / commands');
+    // While a turn runs, a message waits for it, and the box says so first.
+    await rerender(
+      composer({ projection: threadWith([], { runs: [runOf('running')] }), runCommand }),
+    );
+    expect(boxIn(container).placeholder).toBe(
+      'Queue a message for after this turn. @ files, $ skills, / commands',
+    );
+    // No menus handed in (an ended session's, the website's demo): none named.
+    await rerender(composer({ menus: undefined, runCommand }));
+    expect(boxIn(container).placeholder).toBe('Ask anything');
+  });
+});
 
 describe('the / menu', () => {
   it("lists t3's own commands and the harness's, narrows as the person types, and picks with Enter", async () => {

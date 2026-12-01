@@ -100,6 +100,7 @@ import { ArrowUpIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
 import { newCommandId, newMessageId } from './ids.ts';
 import { ComposerMenu, ComposerModelPickerContext, useComposerMenus } from './menus.tsx';
 import type { ComposerMenusSource, ComposerModelPickerOpener } from './menus.tsx';
+import { composerPlaceholder } from './placeholder.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
@@ -734,9 +735,11 @@ export function ConversationComposer({
               onSelect={(event) => {
                 menus.caretMoved(event.currentTarget.value, event.currentTarget.selectionStart);
               }}
-              placeholder={
-                facts.running ? 'Queue a message for after this turn' : 'Write a message'
-              }
+              placeholder={composerPlaceholder({
+                running: facts.running,
+                menus: menusSource !== undefined,
+                files: menusSource?.searchPaths !== undefined,
+              })}
               readOnly={busy}
               ref={box}
               rows={2}

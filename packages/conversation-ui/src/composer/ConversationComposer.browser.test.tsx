@@ -450,6 +450,7 @@ describe('while a turn runs', () => {
       composer({ projection: running, runCommand: runner.run, allowAttachments: true }),
     );
     expect(rowButtons(container)).toEqual(['Attach', 'Stop']);
+    // No menus handed in: the box names none.
     expect(boxIn(container).placeholder).toBe('Queue a message for after this turn');
 
     await userEvent.fill(boxIn(container), 'And run the whole suite');
@@ -1056,8 +1057,8 @@ describe('the keyboard and the end', () => {
     const drawn = hint?.getBoundingClientRect();
     expect((drawn?.width ?? 0) <= 1 && (drawn?.height ?? 0) <= 1).toBe(true);
     expect(getComputedStyle(hint as HTMLElement).clipPath).toBe('inset(50%)');
-    // The box promises nothing it does not offer.
-    expect(box.placeholder).toBe('Write a message');
+    // The box promises nothing it does not offer: no menus handed in, none named.
+    expect(box.placeholder).toBe('Ask anything');
   });
 
   it("draws the app's own controls in the box's bottom row, before Send and Stop", async () => {

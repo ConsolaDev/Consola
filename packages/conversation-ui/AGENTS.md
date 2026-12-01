@@ -281,9 +281,12 @@ run that carries it (`QueuedMessage`).
   a tooltip, so the names stay "Attach", "Send", "Queue", "Send again" and
   "Stop". The keys are not drawn: they are the text's description
   (`KEYS_HINT`, `aria-describedby`), for a screen reader. Its placeholder
-  says only what the box does ("Write a message", "Queue a message for after
-  this turn"); the `/`, `$` and `@` menus open on their word ("The menus",
-  below).
+  is t3's (`composer/placeholder.ts`, `composerPlaceholder`): what the box is
+  for, then the words that open its menus, "Ask anything. @ files, $ skills,
+  / commands", and while a turn runs "Queue a message for after this turn"
+  before them. It names only a menu that opens: none where the app hands no
+  `menus` in (an ended session, the website's demo: "Ask anything"), and no
+  `@` without its `searchPaths` ("The menus", below).
 - **Commands are data.** The composer names each one as `conversation-client`'s
   `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
   `answer-questions`, `resume-queue`, `remove-queued-message`), imported as a
@@ -1039,7 +1042,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   appearances read; and under a timeline in a wide pane its card is
   twice `--space-8` wider than the timeline's items, both centred, and as wide in a
   narrow one.
-  The menus (`composer/menus.browser.test.tsx`): `/` lists t3's own commands,
+  The menus (`composer/menus.browser.test.tsx`): the placeholder names the
+  menus that open in t3's words, `@` only with a file search, none without
+  `menus`, the queue's words first while a turn runs; `/` lists t3's own commands,
   the harness's and skills, narrows, moves with the arrows, picks with Enter,
   lists skills alone past a message's start, closes with Escape until another
   word, opens for no path; t3's words while scanned and with none; `$` lists
