@@ -3,14 +3,17 @@
  * opens above it with the search box holding the keyboard, lists only the providers given (the
  * thread's own), filters as the person searches, moves with Up and Down and picks with Enter, and
  * picks with ⌘1 to ⌘9 without the chord reaching the page; thinking levels show only for a model
- * that offers them, and a level picked changes the selection; the speed and Ultracode show in the
- * foot only for a model that offers them, a press sets them on the selection with the panel left
- * open, the chip says them, and the next message carries them; the access mode is said, or the
- * permissions switcher where the app can change it, of the modes the thread's provider offers; a
- * star calls back with the favourites; Escape gives the keyboard back to the chip, or to the
- * composer's box, the caret where it was, when `/model` opened the panel; and both appearances
- * read. An agent run's label is said, not offered.
+ * that offers them, and a level picked changes the selection; the speed and Ultracode are a chip
+ * in the foot, only for a model that offers them, which opens the speed and mode switcher (a
+ * segmented control of speeds, Ultracode's switch, the words and page of the option looked at),
+ * where the arrows look and a press sets them on the selection with the panel left open, both
+ * chips say them, Escape gives the keyboard back to its chip, and the next message carries them;
+ * the access mode is said, or the permissions switcher where the app can change it, of the modes
+ * the thread's provider offers; a star calls back with the favourites; Escape gives the keyboard
+ * back to the chip, or to the composer's box, the caret where it was, when `/model` opened the
+ * panel; and both appearances read, the switcher's too. An agent run's label is said, not offered.
  */
+import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
 import type { ModelSelection, RuntimeMode } from '@consola/conversation';
 import { useState } from 'react';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
@@ -250,12 +253,26 @@ describe('thinking levels', () => {
   });
 });
 
-const speedGroup = () => document.querySelector<HTMLElement>('.cui-model-speed');
-const speeds = () => [...document.querySelectorAll<HTMLElement>('.cui-model-speed-choice')];
-const ultracode = () => document.querySelector<HTMLButtonElement>('.cui-model-ultracode');
+const modesChip = () => document.querySelector<HTMLButtonElement>('.cui-modes-chip');
+const switcher = () => document.querySelector<HTMLElement>('.cui-modes-popover');
+const speeds = () => [...document.querySelectorAll<HTMLElement>('.cui-modes-speed')];
+const ultracode = () => document.querySelector<HTMLButtonElement>('.cui-modes-ultracode');
 /** A segment's words: Radix draws them twice, the second copy hidden from a screen reader. */
 const speedName = (segment: HTMLElement) =>
-  segment.querySelector('.cui-model-speed-words')?.textContent ?? '';
+  segment.querySelector('.cui-modes-speed-words')?.textContent ?? '';
+/** The option whose words show, and its "Learn more" (only the shown one is visible). */
+const shownOption = () => document.querySelector<HTMLElement>('.cui-modes-option[data-shown]');
+const shownName = () => shownOption()?.querySelector('.cui-modes-name')?.textContent;
+/** The words alone, without the "Learn more" after them. */
+const shownWords = () =>
+  shownOption()?.querySelector('.cui-modes-description > [aria-hidden="true"]')?.textContent;
+const learnMore = () => shownOption()?.querySelector<HTMLAnchorElement>('.cui-modes-learn');
+const checked = () => speeds().map((segment) => segment.getAttribute('aria-checked'));
+
+const CLAUDE_FAST_DOCS = 'https://code.claude.com/docs/en/fast-mode';
+const CLAUDE_ULTRACODE_DOCS =
+  'https://code.claude.com/docs/en/workflows#let-claude-decide-with-ultracode';
+const CODEX_SPEED_DOCS = 'https://learn.chatgpt.com/docs/agent-configuration/speed';
 
 /** Codex's instance with a model that has service tiers, as `CodexProvider` lists one. */
 const TIERED_CODEX = {
@@ -283,124 +300,209 @@ const TIERED_CODEX = {
   ],
 };
 
-describe('the speed and Ultracode', () => {
-  it('show in the foot, left of the access mode, for a model that offers them', async () => {
-    await opened();
+/** Pi's instance with a model whose provider advertises tiers, each with its own words. */
+const TIERED_PI = {
+  instanceId: ProviderInstanceId.make('pi'),
+  driver: ProviderDriverKind.make('pi'),
+  displayName: 'Pi',
+  models: [
+    {
+      slug: 'relay-large',
+      name: 'Relay Large',
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: 'serviceTier',
+            label: 'Service Tier',
+            type: 'select' as const,
+            options: [
+              { id: 'standard', label: 'Standard', isDefault: true },
+              { id: 'priority', label: 'Priority', description: 'Served ahead of the queue.' },
+            ],
+            currentValue: 'standard',
+          },
+        ],
+      },
+    },
+  ],
+};
+
+/** A model that offers Ultracode alone. */
+const ULTRACODE_ONLY = {
+  ...CLAUDE,
+  models: [
+    {
+      slug: 'claude-opus-5-5-workflows',
+      name: 'Claude Opus 5.5 Workflows',
+      capabilities: {
+        optionDescriptors: [{ id: 'ultracode', label: 'Ultracode', type: 'boolean' as const }],
+      },
+    },
+  ],
+};
+
+/** Opens the picker, then its speed and mode switcher. */
+async function switcherOpened(props: Partial<ModelPickerProps> & { first?: ModelSelection } = {}) {
+  const opening = await opened(props);
+  await userEvent.click(modesChip() as HTMLButtonElement);
+  await expect.poll(switcher).not.toBeNull();
+  await frames();
+  return opening;
+}
+
+/**
+ * Presses an arrow and waits for the keyboard to land on `segment`: Radix's roving focus moves it
+ * a task after the key, so each key waits for its move (`PermissionsControl.browser.test.tsx`).
+ */
+async function arrowTo(
+  key: '{ArrowLeft}' | '{ArrowRight}',
+  segment: () => HTMLElement | undefined,
+) {
+  await userEvent.keyboard(key);
+  await expect.poll(() => document.activeElement).toBe(segment());
+}
+
+describe('the speed and mode switcher', () => {
+  it('is a chip in the foot, left of the access mode, naming the speed', async () => {
+    await opened({ onRuntimeModeChange: async () => {} });
     const foot = document.querySelector('.cui-model-foot') as HTMLElement;
-    const group = speedGroup() as HTMLElement;
-    expect(foot.contains(group)).toBe(true);
-    expect(group.getAttribute('role')).toBe('radiogroup');
-    expect(group.getAttribute('aria-label')).toBe('Fast Mode');
+    const chip = modesChip() as HTMLButtonElement;
+    expect(foot.contains(chip)).toBe(true);
+    expect(chip.textContent).toBe('Standard');
+    expect(chip.getAttribute('aria-label')).toBe('Speed and mode: Standard, Ultracode off');
+    // Standard's ring and the chevron; no bolt, and no workflow glyph while Ultracode is off.
+    expect(chip.querySelector('.cui-glyph-steady')).not.toBeNull();
+    expect(chip.querySelector('.cui-glyph-chevron')).not.toBeNull();
+    expect(chip.querySelector('.cui-glyph-bolt')).toBeNull();
+    expect(chip.querySelector('.cui-glyph-workflow')).toBeNull();
+    const access = document.querySelector('.cui-model-access') as HTMLElement;
+    expect(chip.getBoundingClientRect().right).toBeLessThan(access.getBoundingClientRect().left);
+    // No inline control is left in the foot.
+    expect(foot.querySelector('[role="radiogroup"], [role="switch"]')).toBeNull();
+    expect(switcher()).toBeNull();
+  });
+
+  it('opens a panel above the chip: the heading, the speeds, Ultracode’s switch, the words and when a change applies', async () => {
+    await switcherOpened();
+    const panel = switcher() as HTMLElement;
+    // A portal of its own, carrying the root class, as the permissions switcher's does.
+    expect(panel.classList.contains('consola-conversation')).toBe(true);
+    expect(panel.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      (modesChip() as HTMLElement).getBoundingClientRect().top,
+    );
+    const heading = panel.querySelector('.cui-modes-heading') as HTMLElement;
+    expect(heading.textContent).toBe('Speed & mode');
+    expect(panel.getAttribute('aria-labelledby')).toBe(heading.id);
+    const group = panel.querySelector('[role="radiogroup"]') as HTMLElement;
+    expect(document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent).toBe(
+      'Speed',
+    );
     expect(speeds().map(speedName)).toEqual(['Standard', 'Fast']);
-    expect(speeds().map((segment) => segment.getAttribute('role'))).toEqual(['radio', 'radio']);
-    expect(speeds().map((segment) => segment.getAttribute('aria-checked'))).toEqual([
-      'true',
-      'false',
+    expect(speeds().map((segment) => segment.getAttribute('aria-label'))).toEqual([
+      'Standard',
+      'Fast',
     ]);
-    // A bolt on Fast alone.
+    expect(checked()).toEqual(['true', 'false']);
     expect(speeds().map((segment) => segment.querySelector('.cui-glyph-bolt') !== null)).toEqual([
       false,
       true,
     ]);
-    // Named once: the copy that holds its width is hidden from a screen reader.
-    expect(page.getByRole('button', { name: 'Ultracode', exact: true }).element()).toBe(
-      ultracode(),
+    // Each speed is described for a screen reader by what it does.
+    expect(
+      document.getElementById(speeds()[1]?.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('Up to 2.5x faster at a higher cost per token. Subscriptions use usage credits.');
+    // Ultracode is a switch, named by its row, off.
+    const toggle = page.getByRole('switch', { name: 'Ultracode' }).element();
+    expect(toggle).toBe(ultracode());
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(
+      document.getElementById(toggle.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('Claude plans a workflow for each substantive task, using more tokens and time.');
+    // The chosen speed's words, and the page that says more.
+    expect(shownName()).toBe('Standard');
+    expect(shownWords()).toBe('Standard speed and pricing.');
+    expect(learnMore()?.getAttribute('href')).toBe(CLAUDE_FAST_DOCS);
+    expect(panel.textContent).toContain('A change applies from the next message.');
+  });
+
+  it('lands the keyboard on the chosen speed; the arrows show a speed’s words without changing it; Enter sets it and the panel stays', async () => {
+    const { told, container } = await switcherOpened();
+    await expect.poll(() => document.activeElement).toBe(speeds()[0]);
+    const before = (switcher() as HTMLElement).offsetHeight;
+    await arrowTo('{ArrowRight}', () => speeds()[1]);
+    expect(shownName()).toBe('Fast');
+    expect(shownWords()).toBe(
+      'Up to 2.5x faster at a higher cost per token. Subscriptions use usage credits.',
     );
-    expect(ultracode()?.getAttribute('aria-pressed')).toBe('false');
-    const access = document.querySelector('.cui-model-access') as HTMLElement;
-    expect(group.getBoundingClientRect().right).toBeLessThan(access.getBoundingClientRect().left);
-    expect(ultracode()?.getBoundingClientRect().right).toBeLessThan(
-      access.getBoundingClientRect().left,
-    );
-  });
-
-  it('do not show for a model that offers neither', async () => {
-    await opened({ first: { instanceId: CLAUDE.instanceId, model: SONNET.slug } });
-    expect(speedGroup()).toBeNull();
-    expect(ultracode()).toBeNull();
-    // The access mode stays in the foot.
-    expect(document.querySelector('.cui-model-foot .cui-model-access')).not.toBeNull();
-  });
-
-  it('go when a model without them is picked, and come with one that has them', async () => {
-    await opened();
-    await userEvent.click(document.querySelectorAll('.cui-model-row')[1] as HTMLElement);
-    await expect.poll(speedGroup).toBeNull();
-    expect(ultracode()).toBeNull();
-  });
-
-  it('leave the keyboard where it is as the panel opens', async () => {
-    await opened();
-    await expect.poll(() => document.activeElement).toBe(searchBox());
-  });
-
-  it('set Fast on the selection with a press, leave the panel open, and the chip says it', async () => {
-    const { told, container } = await opened();
-    await userEvent.click(speeds()[1] as HTMLElement);
+    expect(told.selections).toEqual([]);
+    expect(checked()).toEqual(['true', 'false']);
+    // The words change in place: the panel keeps its height.
+    expect((switcher() as HTMLElement).offsetHeight).toBe(before);
+    await userEvent.keyboard('{Enter}');
     expect(told.selections).toEqual([
       { ...OPUS_HIGH, options: [...(OPUS_HIGH.options ?? []), { id: 'fastMode', value: true }] },
     ]);
-    expect(panel()).not.toBeNull();
-    await expect
-      .poll(() => speeds().map((segment) => segment.getAttribute('aria-checked')))
-      .toEqual(['false', 'true']);
-    const chip = trigger(container);
-    expect(chip.querySelector('.cui-glyph-bolt')).not.toBeNull();
-    expect(chip.getAttribute('aria-label')).toBe('Model: Opus 5.5, Reasoning High, Fast mode on');
-    // Back to Standard: off is said, not left out, so a thread that ran fast stops.
+    await expect.poll(checked).toEqual(['false', 'true']);
+    expect(switcher()).not.toBeNull();
+    expect(document.activeElement).toBe(speeds()[1]);
+    // Both chips say it.
+    expect(modesChip()?.getAttribute('aria-label')).toBe('Speed and mode: Fast, Ultracode off');
+    expect(modesChip()?.querySelector('.cui-glyph-bolt')).not.toBeNull();
+    expect(trigger(container).getAttribute('aria-label')).toBe(
+      'Model: Opus 5.5, Reasoning High, Fast mode on',
+    );
+  });
+
+  it('sets a speed with a press, the panel left open, and Standard back as `false`', async () => {
+    const { told } = await switcherOpened();
+    await userEvent.click(speeds()[1] as HTMLElement);
+    expect(told.selections.at(-1)?.options).toEqual([
+      { id: 'effort', value: 'high' },
+      { id: 'fastMode', value: true },
+    ]);
+    await expect.poll(checked).toEqual(['false', 'true']);
+    expect(switcher()).not.toBeNull();
     await userEvent.click(speeds()[0] as HTMLElement);
+    // Off is said, not left out, so a thread that ran fast stops.
     expect(told.selections.at(-1)?.options).toEqual([
       { id: 'effort', value: 'high' },
       { id: 'fastMode', value: false },
     ]);
-    await expect.poll(() => chip.querySelector('.cui-glyph-bolt')).toBeNull();
-    expect(chip.getAttribute('aria-label')).toBe('Model: Opus 5.5, Reasoning High');
+    await expect.poll(() => modesChip()?.textContent).toBe('Standard');
   });
 
-  it('turn Ultracode on and off with a press, a toggle the chip says while on', async () => {
-    const { told, container } = await opened();
+  it('turns Ultracode on beside Fast, both kept, the keyboard on the switch, and off again with Space', async () => {
+    const { told, container } = await switcherOpened();
+    await userEvent.click(speeds()[1] as HTMLElement);
     await userEvent.click(ultracode() as HTMLButtonElement);
     expect(told.selections.at(-1)?.options).toEqual([
       { id: 'effort', value: 'high' },
+      { id: 'fastMode', value: true },
       { id: 'ultracode', value: true },
     ]);
-    await expect.poll(() => ultracode()?.getAttribute('aria-pressed')).toBe('true');
-    expect(panel()).not.toBeNull();
-    // The press keeps the keyboard on the toggle.
+    await expect.poll(() => ultracode()?.getAttribute('aria-checked')).toBe('true');
+    expect(checked()).toEqual(['false', 'true']);
+    expect(switcher()).not.toBeNull();
     expect(document.activeElement).toBe(ultracode());
-    const chip = trigger(container);
+    expect(shownName()).toBe('Ultracode');
+    const chip = modesChip() as HTMLButtonElement;
+    expect(chip.getAttribute('aria-label')).toBe('Speed and mode: Fast, Ultracode on');
+    expect(chip.querySelector('.cui-glyph-bolt')).not.toBeNull();
     expect(chip.querySelector('.cui-glyph-workflow')).not.toBeNull();
-    expect(chip.getAttribute('aria-label')).toBe('Model: Opus 5.5, Reasoning High, Ultracode on');
-    await userEvent.click(ultracode() as HTMLButtonElement);
+    expect(trigger(container).getAttribute('aria-label')).toBe(
+      'Model: Opus 5.5, Reasoning High, Fast mode on, Ultracode on',
+    );
+    await userEvent.keyboard(' ');
     expect(told.selections.at(-1)?.options).toEqual([
       { id: 'effort', value: 'high' },
+      { id: 'fastMode', value: true },
       { id: 'ultracode', value: false },
     ]);
-    await expect.poll(() => ultracode()?.getAttribute('aria-pressed')).toBe('false');
+    await expect.poll(() => ultracode()?.getAttribute('aria-checked')).toBe('false');
     expect(chip.querySelector('.cui-glyph-workflow')).toBeNull();
   });
 
-  it('keep their width as Ultracode turns on, so nothing beside it moves', async () => {
-    await opened();
-    // Its layout width: the panel scales in as it opens, which a bounding box would include.
-    const before = ultracode()?.offsetWidth;
-    await userEvent.click(ultracode() as HTMLButtonElement);
-    await expect.poll(() => ultracode()?.getAttribute('aria-pressed')).toBe('true');
-    expect(ultracode()?.offsetWidth).toBe(before);
-  });
-
-  it('move between speeds with the arrows, which change nothing until a press', async () => {
-    const { told } = await opened();
-    (speeds()[0] as HTMLElement).focus();
-    await userEvent.keyboard('{ArrowRight}');
-    await expect.poll(() => document.activeElement).toBe(speeds()[1]);
-    expect(told.selections).toEqual([]);
-    await userEvent.keyboard('{Enter}');
-    expect(told.selections.at(-1)?.options).toContainEqual({ id: 'fastMode', value: true });
-    expect(panel()).not.toBeNull();
-  });
-
-  it('show a thread that runs fast with Ultracode as it runs', async () => {
+  it('shows a thread that runs fast with Ultracode as it runs', async () => {
     const running = {
       ...OPUS_HIGH,
       options: [
@@ -409,50 +511,140 @@ describe('the speed and Ultracode', () => {
         { id: 'ultracode', value: true },
       ],
     };
-    const { container } = await opened({ first: running });
-    expect(speeds().map((segment) => segment.getAttribute('aria-checked'))).toEqual([
-      'false',
-      'true',
-    ]);
-    expect(ultracode()?.getAttribute('aria-pressed')).toBe('true');
-    expect(trigger(container).getAttribute('aria-label')).toBe(
-      'Model: Opus 5.5, Reasoning High, Fast mode on, Ultracode on',
-    );
+    await switcherOpened({ first: running });
+    expect(checked()).toEqual(['false', 'true']);
+    expect(ultracode()?.getAttribute('aria-checked')).toBe('true');
+    expect(shownName()).toBe('Fast');
   });
 
-  it('are a service tier’s choices for a harness that has tiers, each with its own words', async () => {
-    const { told, container } = await opened({
+  it('closes on Escape, the keyboard back on its chip, the picker still open and nothing changed', async () => {
+    const { told } = await switcherOpened();
+    await arrowTo('{ArrowRight}', () => speeds()[1]);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(switcher).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(modesChip());
+    expect(panel()).not.toBeNull();
+    expect(told.selections).toEqual([]);
+  });
+
+  it('closes on a press outside it, the picker still open', async () => {
+    await switcherOpened();
+    await userEvent.click(searchBox() as HTMLInputElement);
+    await expect.poll(switcher).toBeNull();
+    expect(panel()).not.toBeNull();
+  });
+
+  it('opens Learn more apart from the page, at the shown option’s page, its address its title', async () => {
+    await switcherOpened();
+    const link = learnMore() as HTMLAnchorElement;
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.getAttribute('title')).toBe(CLAUDE_FAST_DOCS);
+    expect(page.getByRole('link', { name: 'Learn more about Standard' }).element()).toBe(link);
+    // Only the shown option's link is there to press: the others are hidden.
+    expect(
+      [...document.querySelectorAll<HTMLElement>('.cui-modes-learn')].filter(
+        (each) => getComputedStyle(each).visibility === 'visible',
+      ),
+    ).toEqual([link]);
+  });
+
+  it('keeps an option’s words for its Learn more: the keyboard from the switch, the pointer from a speed', async () => {
+    await switcherOpened();
+    // The keyboard: from the switch to its link, which is Ultracode's page.
+    (ultracode() as HTMLButtonElement).focus();
+    await expect.poll(shownName).toBe('Ultracode');
+    await userEvent.keyboard('{Tab}');
+    await expect.poll(() => document.activeElement).toBe(learnMore());
+    expect(shownName()).toBe('Ultracode');
+    expect(learnMore()?.getAttribute('href')).toBe(CLAUDE_ULTRACODE_DOCS);
+    // The pointer: over Fast, then down to the link, which stays Fast's.
+    await userEvent.hover(speeds()[1] as HTMLElement);
+    await expect.poll(shownName).toBe('Fast');
+    await userEvent.hover(learnMore() as HTMLAnchorElement);
+    expect(shownName()).toBe('Fast');
+    expect(page.getByRole('link', { name: 'Learn more about Fast' }).element()).toBe(learnMore());
+  });
+
+  it('is a service tier’s choices for a harness that has tiers, with their words and pages', async () => {
+    const { told, container } = await switcherOpened({
       providers: [TIERED_CODEX],
       first: { instanceId: CODEX.instanceId, model: 'gpt-6-astra' },
     });
-    expect(speedGroup()?.getAttribute('aria-label')).toBe('Service Tier');
-    expect(speeds().map(speedName)).toEqual(['Standard', 'Fast', 'Ultrafast']);
-    expect(speeds().map((segment) => segment.getAttribute('title'))).toEqual([
-      null,
-      null,
-      'Even faster, more expensive',
-    ]);
+    // The speed alone: its heading says so, with no row of its own and no Ultracode.
+    expect(switcher()?.querySelector('.cui-modes-heading')?.textContent).toBe('Speed');
+    expect(switcher()?.querySelector('.cui-modes-label')).toBeNull();
     expect(ultracode()).toBeNull();
-    await userEvent.click(speeds()[2] as HTMLElement);
+    expect(modesChip()?.getAttribute('aria-label')).toBe('Speed: Standard');
+    expect(speeds().map(speedName)).toEqual(['Standard', 'Fast', 'Ultrafast']);
+    expect(speeds()[2]?.querySelector('.cui-glyph-bolt-ultra')).not.toBeNull();
+    expect(shownWords()).toBe('Default speed.');
+    expect(learnMore()?.getAttribute('href')).toBe(CODEX_SPEED_DOCS);
+    await arrowTo('{ArrowRight}', () => speeds()[1]);
+    expect(shownWords()).toBe('1.5x speed, more usage.');
+    expect(learnMore()?.getAttribute('href')).toBe(`${CODEX_SPEED_DOCS}#fast-mode`);
+    // The harness's own words come first.
+    await arrowTo('{ArrowRight}', () => speeds()[2]);
+    expect(shownWords()).toBe('Even faster, more expensive');
+    expect(learnMore()?.getAttribute('href')).toBe(`${CODEX_SPEED_DOCS}#ultrafast-mode`);
+    await userEvent.keyboard('{Enter}');
     expect(told.selections.at(-1)?.options).toEqual([{ id: 'serviceTier', value: 'ultrafast' }]);
-    await expect
-      .poll(() => trigger(container).querySelector('.cui-glyph-bolt-ultra'))
-      .not.toBeNull();
-    expect(trigger(container).getAttribute('aria-label')).toMatch(/^Model: .+, Ultrafast mode on$/);
+    await expect.poll(() => modesChip()?.textContent).toBe('Ultrafast');
+    expect(trigger(container).querySelector('.cui-glyph-bolt-ultra')).not.toBeNull();
   });
 
-  it('wrap above the access mode in a narrow panel, every one still in it', async () => {
+  it('says a Pi provider’s tiers in its own words, with no page', async () => {
+    await switcherOpened({
+      providers: [TIERED_PI],
+      first: { instanceId: TIERED_PI.instanceId, model: 'relay-large' },
+    });
+    expect(speeds().map(speedName)).toEqual(['Standard', 'Priority']);
+    await arrowTo('{ArrowRight}', () => speeds()[1]);
+    expect(shownWords()).toBe('Served ahead of the queue.');
+    expect(document.querySelector('.cui-modes-learn')).toBeNull();
+  });
+
+  it('has Ultracode’s row alone for a model that offers it alone', async () => {
+    const { told } = await switcherOpened({
+      providers: [ULTRACODE_ONLY],
+      first: { instanceId: CLAUDE.instanceId, model: 'claude-opus-5-5-workflows' },
+    });
+    expect(switcher()?.querySelector('.cui-modes-heading')?.textContent).toBe('Mode');
+    expect(speeds()).toEqual([]);
+    expect(modesChip()?.getAttribute('aria-label')).toBe('Mode: Ultracode off');
+    expect(modesChip()?.textContent).toBe('Ultracode off');
+    await expect.poll(() => document.activeElement).toBe(ultracode());
+    expect(shownName()).toBe('Ultracode');
+    await userEvent.keyboard('{Enter}');
+    expect(told.selections.at(-1)?.options).toEqual([{ id: 'ultracode', value: true }]);
+    await expect.poll(() => modesChip()?.textContent).toBe('Ultracode on');
+  });
+
+  it('has no chip for a model that offers neither, and goes when one is picked', async () => {
+    await opened({ first: { instanceId: CLAUDE.instanceId, model: SONNET.slug } });
+    expect(modesChip()).toBeNull();
+    // The access mode stays in the foot.
+    expect(document.querySelector('.cui-model-foot .cui-model-access')).not.toBeNull();
+    await userEvent.click(document.querySelectorAll('.cui-model-row')[0] as HTMLElement);
+    await expect.poll(modesChip).not.toBeNull();
+    await userEvent.click(document.querySelectorAll('.cui-model-row')[1] as HTMLElement);
+    await expect.poll(modesChip).toBeNull();
+  });
+
+  it('leaves the keyboard where it is as the picker opens', async () => {
+    await opened();
+    await expect.poll(() => document.activeElement).toBe(searchBox());
+    expect(switcher()).toBeNull();
+  });
+
+  it('keeps both chips inside the foot in a narrow panel', async () => {
     await page.viewport(414, 800);
     try {
       await opened({ onRuntimeModeChange: async () => {} });
       const foot = (
         document.querySelector('.cui-model-foot') as HTMLElement
       ).getBoundingClientRect();
-      for (const control of [
-        speedGroup(),
-        ultracode(),
-        document.querySelector('.cui-model-access'),
-      ]) {
+      for (const control of [modesChip(), document.querySelector('.cui-model-access')]) {
         const box = (control as HTMLElement).getBoundingClientRect();
         expect(box.left).toBeGreaterThanOrEqual(foot.left);
         expect(box.right).toBeLessThanOrEqual(foot.right);
@@ -490,8 +682,12 @@ describe('the next message', () => {
     const { container } = await render(<Composed runner={runner} />);
     await userEvent.click(trigger(container));
     await expect.poll(panel).not.toBeNull();
+    await userEvent.click(modesChip() as HTMLButtonElement);
+    await expect.poll(switcher).not.toBeNull();
     await userEvent.click(speeds()[1] as HTMLElement);
     await userEvent.click(ultracode() as HTMLButtonElement);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(switcher).toBeNull();
     await userEvent.keyboard('{Escape}');
     await expect.poll(panel).toBeNull();
     const box = container.querySelector('textarea') as HTMLTextAreaElement;
@@ -562,8 +758,8 @@ describe('the access mode', () => {
   it('is left out where the app names none', async () => {
     await opened({ runtimeMode: undefined });
     expect(document.querySelector('.cui-model-access')).toBeNull();
-    // Opus offers a speed and Ultracode, which keep the foot.
-    expect(document.querySelector('.cui-model-foot .cui-model-modes')).not.toBeNull();
+    // Opus offers a speed and Ultracode, whose chip keeps the foot.
+    expect(document.querySelector('.cui-model-foot .cui-modes-chip')).not.toBeNull();
   });
 
   it('leaves no foot where the app names none and the model offers no speed or Ultracode', async () => {
@@ -718,6 +914,44 @@ describe('light and dark', () => {
     expect(luminance(dark.chip)).toBeGreaterThan(0.6);
     expect(luminance(dark.text)).toBeGreaterThan(0.6);
     expect(luminance(dark.background)).toBeLessThan(0.1);
+  });
+
+  it("draws the speed and mode switcher in both appearances, from the page's theme", async () => {
+    const switcherIn = async (appearance: Appearance) => {
+      const { container } = await render(<Held told={newTold()} />, { appearance });
+      await userEvent.click(trigger(container));
+      await expect.poll(panel).not.toBeNull();
+      await userEvent.click(modesChip() as HTMLButtonElement);
+      await expect.poll(switcher).not.toBeNull();
+      await frames();
+      const drawn = {
+        name: getComputedStyle(shownOption()?.querySelector('.cui-modes-name') as HTMLElement)
+          .color,
+        link: getComputedStyle(learnMore() as HTMLElement).color,
+        background: getComputedStyle(switcher() as HTMLElement).backgroundColor,
+        filled: getComputedStyle(
+          (switcher() as HTMLElement).querySelector('.rt-SegmentedControlIndicator') as HTMLElement,
+          '::before',
+        ).backgroundColor,
+      };
+      await userEvent.keyboard('{Escape}');
+      await expect.poll(switcher).toBeNull();
+      await userEvent.keyboard('{Escape}');
+      await expect.poll(panel).toBeNull();
+      return drawn;
+    };
+    const light = await switcherIn('light');
+    const dark = await switcherIn('dark');
+    expect(luminance(light.name)).toBeLessThan(0.2);
+    expect(luminance(light.background)).toBeGreaterThan(0.8);
+    expect(luminance(dark.name)).toBeGreaterThan(0.6);
+    expect(luminance(dark.background)).toBeLessThan(0.1);
+    // The link is the accent's text, readable on each page.
+    expect(luminance(light.link)).toBeLessThan(0.3);
+    expect(luminance(dark.link)).toBeGreaterThan(0.2);
+    // The chosen speed is filled in both.
+    expect(light.filled).not.toBe('rgba(0, 0, 0, 0)');
+    expect(dark.filled).not.toBe('rgba(0, 0, 0, 0)');
   });
 });
 

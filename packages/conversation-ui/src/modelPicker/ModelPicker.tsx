@@ -15,10 +15,11 @@
  *   one chosen. Picking a model that has levels moves the keyboard to them; picking a level, or a
  *   model with none, closes the panel and gives the keyboard back to the chip, as Escape does;
  *   to the composer's box instead, the caret where it was, when its `/model` opened the panel.
- * - **The speed and Ultracode**, in the panel's foot on the left, for a model that offers them, as
- *   t3's has them (`ModelModeControls`): "Standard" or "Fast" (a service tier's choices, for a
- *   harness that has tiers) and an Ultracode toggle. A press sets the option on the selection and
- *   leaves the panel open. The chip says them after the level: a bolt while a fast speed is on, a
+ * - **The speed and Ultracode**, in the panel's foot on the left, for a model that offers them: a
+ *   chip naming the speed, which opens the speed and mode switcher (`ModesControl`), drawn as the
+ *   access mode's on the right is: "Standard" or "Fast" (a service tier's choices, for a harness
+ *   that has tiers) and an Ultracode switch, with what each does. A press sets the option on the
+ *   selection. The picker's chip says them after the level: a bolt while a fast speed is on, a
  *   workflow glyph while Ultracode is, and in its name for a screen reader.
  * - **The access mode**, in the panel's foot on the right, as t3's has it: what the thread may do
  *   unasked (`PermissionsControl`). Only when the app says it can change it
@@ -45,7 +46,6 @@ import {
   StarGlyph,
   WorkflowGlyph,
 } from './marks.tsx';
-import { ModelModeControls } from './ModelModes.tsx';
 import {
   currentLevel,
   currentSpeed,
@@ -71,6 +71,7 @@ import type {
   ThinkingLevel,
   ThinkingLevels,
 } from './models.ts';
+import { ModesControl } from './ModesControl.tsx';
 import { PermissionsControl } from './PermissionsControl.tsx';
 import { runtimeModesOffered } from './permissions.ts';
 
@@ -494,8 +495,9 @@ function ModelPickerPanel({
       </div>
       {runtimeMode === undefined && shownModes === null ? null : (
         <div className="cui-model-foot">
-          {shownModes === null ? null : (
-            <ModelModeControls
+          {shownModes === null || current === null ? null : (
+            <ModesControl
+              driver={current.provider.driver}
               modes={shownModes}
               onChange={(id, value) => onSelectionChange(withOption(selection, id, value))}
             />

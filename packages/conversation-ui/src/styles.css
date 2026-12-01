@@ -1573,7 +1573,12 @@
 }
 
 .consola-conversation
-  :is(.cui-model-trigger, .cui-model-access, .cui-model-rail-button):focus-visible {
+  :is(
+    .cui-model-trigger,
+    .cui-model-access,
+    .cui-modes-chip,
+    .cui-model-rail-button
+  ):focus-visible {
   outline: 2px solid var(--focus-8);
   outline-offset: -1px;
 }
@@ -1901,115 +1906,10 @@
 }
 
 /*
- * The speed and Ultracode (`ModelModeControls`), on the foot's left as t3's are, the access mode
- * on its right; on a narrow panel they wrap above it. Both are Radix's small segmented control:
- * the speed is one, and Ultracode a button drawn as one of a single segment.
+ * The foot's two chips: the speed and mode chip (`ModesControl`) on its left, the access mode
+ * (`PermissionsControl`) on its right, said or pressed alike. On a narrow panel the foot wraps.
  */
-.consola-conversation .cui-model-modes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-right: auto;
-  padding-left: var(--space-1);
-}
-
-.consola-conversation .cui-model-speed-choice {
-  color: var(--gray-11);
-}
-
-.consola-conversation .cui-model-speed-choice[data-state="on"] {
-  color: var(--gray-12);
-}
-
-/* A choice's bolt and words on one line (Radix draws its label inline). */
-.consola-conversation .cui-model-speed-words {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.consola-conversation :is(.cui-model-speed-choice, .cui-model-ultracode) .cui-glyph {
-  width: 12px;
-  height: 12px;
-}
-
-.consola-conversation :is(.cui-model-speed-choice, .cui-model-ultracode) .cui-glyph-bolt-ultra {
-  width: 14px;
-}
-
-.consola-conversation .cui-model-ultracode {
-  --cui-ultracode-radius: max(var(--radius-2), var(--radius-full));
-  position: relative;
-  isolation: isolate;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: var(--space-5);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--cui-ultracode-radius);
-  background-color: var(--color-surface);
-  background-image: linear-gradient(var(--gray-a3), var(--gray-a3));
-  color: var(--gray-11);
-  font-family: var(--default-font-family);
-  font-size: var(--font-size-1);
-  letter-spacing: var(--letter-spacing-1);
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-/* On, it is filled as a segmented control's chosen segment is. */
-.consola-conversation .cui-model-ultracode::before {
-  position: absolute;
-  z-index: -1;
-  inset: 1px;
-  border-radius: max(0.5px, calc(var(--cui-ultracode-radius) - 1px));
-  background-color: var(--segmented-control-indicator-background-color);
-  opacity: 0;
-  content: "";
-}
-
-.consola-conversation .cui-model-ultracode[aria-pressed="true"] {
-  color: var(--gray-12);
-  font-weight: var(--font-weight-medium);
-}
-
-.consola-conversation .cui-model-ultracode[aria-pressed="true"]::before {
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .consola-conversation .cui-model-ultracode[aria-pressed="false"]:hover::before {
-    background-color: var(--gray-a2);
-    opacity: 1;
-  }
-}
-
-.consola-conversation .cui-model-ultracode:focus-visible {
-  outline: 2px solid var(--focus-8);
-  outline-offset: -1px;
-}
-
-/*
- * Its words keep the width of their medium weight, so turning it on moves nothing beside it: a
- * copy in that weight shares their cell, unseen.
- */
-.consola-conversation .cui-model-ultracode-label {
-  display: inline-grid;
-}
-
-.consola-conversation .cui-model-ultracode-label > * {
-  grid-area: 1 / 1;
-}
-
-.consola-conversation .cui-model-ultracode-width {
-  font-weight: var(--font-weight-medium);
-  visibility: hidden;
-}
-
-.consola-conversation .cui-model-access {
+.consola-conversation :is(.cui-model-access, .cui-modes-chip) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2024,11 +1924,16 @@
   white-space: nowrap;
 }
 
-.consola-conversation button.cui-model-access {
+.consola-conversation .cui-modes-chip {
+  margin-right: auto;
+}
+
+.consola-conversation :is(button.cui-model-access, .cui-modes-chip) {
   cursor: pointer;
 }
 
-.consola-conversation button.cui-model-access:is(:hover, [data-state="open"]) {
+.consola-conversation
+  :is(button.cui-model-access, .cui-modes-chip):is(:hover, [data-state="open"]) {
   background: var(--gray-a3);
   color: var(--gray-12);
 }
@@ -2114,6 +2019,192 @@
 
 .consola-conversation .cui-permissions-error {
   color: var(--red-11);
+}
+
+/* The chip's glyphs: an Ultrafast bolt is wider than the rest, for its echo. */
+.consola-conversation .cui-modes-chip > .cui-glyph-bolt-ultra {
+  width: 16px;
+}
+
+/*
+ * The speed and mode switcher its chip opens (`ModesControl`), above it, as the permissions
+ * switcher is: a heading, the speeds as a segmented control, Ultracode's switch, and the words of
+ * the option shown. A portal of its own, so it carries the root class too. Pixels, as the panel's
+ * are. As wide as the permissions switcher, or as its speeds need where a harness has more.
+ */
+.consola-conversation.cui-modes-popover {
+  --popover-content-padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: max-content;
+  min-width: 288px;
+  max-width: calc(100vw - 20px);
+  height: auto;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-radius: var(--radius-4);
+}
+
+.consola-conversation .cui-modes-heading {
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-1);
+}
+
+/* "Speed" over its segments and "Ultracode" beside its switch. */
+.consola-conversation .cui-modes-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--gray-12);
+  font-size: var(--font-size-1);
+  line-height: 16px;
+}
+
+.consola-conversation .cui-modes-label > .cui-glyph {
+  width: 12px;
+  height: 12px;
+  color: var(--gray-11);
+}
+
+/*
+ * Equal segments across the panel. Where the window is too narrow for every tier, they narrow and
+ * their names are cut short, rather than the panel scrolling sideways.
+ */
+.consola-conversation .cui-modes-speeds {
+  grid-auto-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+}
+
+.consola-conversation .cui-modes-speed {
+  min-width: 0;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-modes-speed[data-state="on"] {
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-modes-speed:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -2px;
+}
+
+/* A speed's glyph and name on one line, the name cut short where many tiers share the width. */
+.consola-conversation .cui-modes-speed-words {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.consola-conversation .cui-modes-speed-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.consola-conversation .cui-modes-speed-words > .cui-glyph {
+  width: 12px;
+  height: 12px;
+}
+
+.consola-conversation .cui-modes-speed-words > .cui-glyph-bolt-ultra {
+  width: 14px;
+}
+
+.consola-conversation .cui-modes-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--space-5);
+}
+
+.consola-conversation .cui-modes-row > .cui-modes-label {
+  cursor: pointer;
+}
+
+/*
+ * Every option's words in one cell, the shown one alone visible: the cell is as tall as the
+ * longest, so nothing moves as the keyboard or the pointer goes from one option to another.
+ */
+.consola-conversation .cui-modes-shown {
+  display: grid;
+  margin-top: var(--space-1);
+}
+
+/* The words wrap within the width the controls need, and never widen the panel themselves. */
+.consola-conversation :is(.cui-modes-shown, .cui-modes-note) {
+  width: 0;
+  min-width: 100%;
+}
+
+.consola-conversation .cui-modes-option {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  visibility: hidden;
+}
+
+.consola-conversation .cui-modes-option[data-shown] {
+  visibility: visible;
+}
+
+.consola-conversation .cui-modes-name {
+  color: var(--gray-12);
+  font-size: var(--font-size-2);
+  line-height: var(--line-height-2);
+}
+
+.consola-conversation .cui-modes-name[data-previewing] {
+  color: var(--gray-11);
+}
+
+/* Two lines kept, as the permissions switcher keeps them, "Learn more" after the words. */
+.consola-conversation .cui-modes-description {
+  min-height: 32px;
+  margin: 0;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  line-height: 16px;
+}
+
+.consola-conversation .cui-modes-learn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  border-radius: var(--radius-1);
+  color: var(--accent-11);
+  font-size: var(--font-size-1);
+  line-height: 16px;
+  text-decoration: none;
+}
+
+.consola-conversation .cui-modes-learn:hover {
+  text-decoration: underline;
+}
+
+.consola-conversation .cui-modes-learn:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 1px;
+}
+
+.consola-conversation .cui-modes-learn > .cui-glyph {
+  width: 12px;
+  height: 12px;
+}
+
+.consola-conversation .cui-modes-note {
+  margin: 0;
+  color: var(--gray-a10);
+  font-size: var(--font-size-1);
+  line-height: 16px;
 }
 
 /* Said, not offered: the model an agent run's file sets, and where. */

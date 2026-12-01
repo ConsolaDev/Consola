@@ -1,7 +1,8 @@
 /**
  * The picker's small pictures, drawn here as SVG so the view loads no icon library: a provider's
  * mark, and the glyphs of its controls (a star, a check, chevrons, a magnifier, a fast speed's
- * bolt, Ultracode's workflow, the access modes' lock, pen and shields). Every one is decorative:
+ * bolt and a steady one's ring, Ultracode's workflow, the access modes' lock, pen and shields, a
+ * link's arrow out). Every one is decorative:
  * what it means is said in words beside it or in its control's label.
  */
 import type { ProviderDriverKind, RuntimeMode } from '@consola/conversation';
@@ -169,6 +170,24 @@ export function BoltGlyph({ ultra = false }: { readonly ultra?: boolean }) {
     </Svg>
   );
 }
+
+/** A plain ring, for a speed that is not a fast one (Standard, or a tier such as Flex). */
+export const SteadyGlyph = () => (
+  <Svg className="cui-glyph cui-glyph-steady" stroke>
+    <circle cx="12" cy="12" r="7" />
+  </Svg>
+);
+
+/** A speed's glyph: a bolt for Fast, a bolt and its echo for Ultrafast, else a ring. */
+export const SpeedGlyph = ({ bolt }: { readonly bolt: 'fast' | 'ultrafast' | null }) =>
+  bolt === null ? <SteadyGlyph /> : <BoltGlyph ultra={bolt === 'ultrafast'} />;
+
+/** An arrow up and out, after a link that opens apart from the page. */
+export const ExternalGlyph = () => (
+  <Svg className="cui-glyph cui-glyph-external" stroke>
+    <path d="M8 16L16 8M9.5 8H16v6.5" />
+  </Svg>
+);
 
 /** Two steps joined, for Ultracode, which runs a turn as a workflow (t3 draws a workflow icon). */
 export const WorkflowGlyph = () => (
