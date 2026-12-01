@@ -17,6 +17,11 @@ import type {
   StartRefusalCode,
   StopAnswer,
 } from '../domain/cloudSession';
+import type {
+  FactorySessionAnswer,
+  FactorySessionRefusal,
+  FactorySessionTextProblem,
+} from '../domain/factorySession';
 import type { ApiOptions } from './api';
 import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
 
@@ -233,6 +238,45 @@ const isNoRunner = (status: number, error: unknown): boolean =>
 const isNotFound = (status: number, error: unknown): boolean =>
   status === 404 && codeOf(error) === 'not_found';
 
+const TEXT_PROBLEMS: Readonly<Record<FactorySessionTextProblem, true>> = {
+  empty: true,
+  too_long: true,
+  invalid: true,
+};
+
+const isTextProblem = (value: unknown): value is FactorySessionTextProblem =>
+  typeof value === 'string' && Object.hasOwn(TEXT_PROBLEMS, value);
+
+/**
+ * The API's refusal of a start with a factory, by its status and body, if it is one: each code
+ * only with the status the contract gives it, and a refusal whose words the page shows only with
+ * those words. Anything else is no refusal the page can name.
+ */
+function factorySessionRefusalOf(status: number, error: unknown): FactorySessionRefusal | null {
+  const code = codeOf(error);
+  const body = isObject(error) ? error : {};
+  switch (code) {
+    case 'invalid_text':
+      return status === 400 && isTextProblem(body.problem) ? { code, problem: body.problem } : null;
+    case 'repository_not_offered':
+    case 'harness_not_offered':
+      return status === 400 ? { code } : null;
+    case 'factory_not_found':
+      return status === 404 ? { code } : null;
+    case 'no_orchestrator':
+    case 'agent_run_invalid':
+      return status === 409 ? { code } : null;
+    case 'connections_unresolved':
+      return status === 409 && isText(body.message) && body.message.trim() !== ''
+        ? { code, message: body.message }
+        : null;
+    case 'no_runner':
+      return status === 503 ? { code } : null;
+    default:
+      return null;
+  }
+}
+
 type Workspace = { id: string };
 
 export type CloudSessionsService = {
@@ -246,6 +290,17 @@ export type CloudSessionsService = {
     workspace: Workspace,
     asked: { repository: string; harness: Harness },
   ): Promise<StartAnswer>;
+  /**
+   * Starts a session with a factory, for its orchestrator, with the person's first message: the
+   * person's alone, and a request of theirs in Runs. The API records it and hands it to the
+   * runner (answered `started`, even when it ended `failed` at once because the runner could not
+   * be told), or refuses with a reason, recording nothing.
+   */
+  startFactorySession(
+    workspace: Workspace,
+    factoryId: string,
+    text: string,
+  ): Promise<FactorySessionAnswer>;
   /** Ends a session at once, whether or not its runner is connected. */
   stopSession(workspace: Workspace, sessionId: string): Promise<StopAnswer>;
   /**
@@ -374,6 +429,25 @@ export function createCloudSessionsService(options: ApiOptions = {}): CloudSessi
         if (session) return { kind: 'started', session };
         const code = startRefusalOf(response.status, error);
         return code ? { kind: 'refused', code } : UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async startFactorySession(workspace, factoryId, text) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.POST('/api/factories/{factoryId}/sessions', {
+            params: { path: { factoryId } },
+            body: { text },
+          }),
+        );
+        if ('kind' in answer) return answer;
+        const { data, error, response } = answer;
+        const session = response.status === 201 ? sessionOf(data) : null;
+        if (session) return { kind: 'started', session };
+        const refusal = factorySessionRefusalOf(response.status, error);
+        return refusal ? { kind: 'refused', refusal } : UNAVAILABLE;
       } catch {
         return UNAVAILABLE;
       }

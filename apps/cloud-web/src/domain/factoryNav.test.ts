@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Factory } from './factories';
 import { FACTORY_PAGE_LABELS, foldLabel } from './factoryMessages';
 import {
+  DEFAULT_FACTORY_PAGE,
   FACTORY_HUES,
   FACTORY_PAGES,
   factoryHue,
@@ -25,18 +26,24 @@ const factory = (id: string): Factory => ({
 });
 
 describe("a factory's pages", () => {
-  it('are its definition, then its settings, each with a label', () => {
-    expect(FACTORY_PAGES).toEqual(['definition', 'settings']);
+  it('are a new session with it, its definition, then its settings, each with a label', () => {
+    expect(FACTORY_PAGES).toEqual(['session', 'definition', 'settings']);
     expect(FACTORY_PAGES.map((page) => FACTORY_PAGE_LABELS[page])).toEqual([
+      'New session',
       'Factory definition',
       'Settings',
     ]);
   });
+
+  it('open on its definition when none is named', () => {
+    expect(DEFAULT_FACTORY_PAGE).toBe('definition');
+  });
 });
 
 describe('the address of a factory page', () => {
-  it('is #/factories/<id>/<page>, its first page when none is named', () => {
+  it('is #/factories/<id>/<page>, its definition when none is named', () => {
     expect(hashOfFactoryPage('f-1', 'settings')).toBe('#/factories/f-1/settings');
+    expect(hashOfFactoryPage('f-1', 'session')).toBe('#/factories/f-1/session');
     expect(hashOfFactoryPage('f-1')).toBe('#/factories/f-1/definition');
   });
 
@@ -52,8 +59,14 @@ describe('the address of a factory page', () => {
     }
   });
 
-  it("opens a factory's first page for no page, or one this build does not have", () => {
-    for (const hash of ['#/factories/f-1', '#/factories/f-1/', '#/factories/f-1/runs']) {
+  it("opens a factory's definition for no page, or one this build does not have", () => {
+    for (const hash of [
+      '#/factories/f-1',
+      '#/factories/f-1/',
+      '#/factories/f-1/runs',
+      '#/factories/f-1/sessions',
+      '#/factories/f-1/Session',
+    ]) {
       expect(factoryRouteOfHash(hash), hash).toEqual({
         kind: 'page',
         factoryId: 'f-1',
@@ -67,6 +80,16 @@ describe('the address of a factory page', () => {
       kind: 'page',
       factoryId: 'f-1',
       page: 'settings',
+    });
+    expect(factoryRouteOfHash('#/factories/f-1/session/')).toEqual({
+      kind: 'page',
+      factoryId: 'f-1',
+      page: 'session',
+    });
+    expect(factoryRouteOfHash('#/factories/a%20b%2Fc/session?x=1')).toEqual({
+      kind: 'page',
+      factoryId: 'a b/c',
+      page: 'session',
     });
     expect(factoryRouteOfHash('#/factories/f-1/settings?tab=team')).toMatchObject({
       page: 'settings',

@@ -1,0 +1,34 @@
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { paths } from './apiContract';
+import { isBlankMessage, opensStartedSession } from './factorySession';
+import type { FactorySessionTextProblem } from './factorySession';
+
+type Start = paths['/api/factories/{factoryId}/sessions']['post'];
+type Refused = Start['responses'][400]['content']['application/json'];
+
+describe("the API's contract", () => {
+  it('is what the page names: the problems with a message', () => {
+    expectTypeOf<FactorySessionTextProblem>().toEqualTypeOf<
+      Extract<Refused, { error: 'invalid_text' }>['problem']
+    >();
+    expectTypeOf<Start['requestBody']['content']['application/json']>().toEqualTypeOf<{
+      text: string;
+    }>();
+  });
+});
+
+describe('the box', () => {
+  it('holds nothing to send while it holds only blanks', () => {
+    expect(isBlankMessage('')).toBe(true);
+    expect(isBlankMessage(' \n\t ')).toBe(true);
+    expect(isBlankMessage(' Price it. ')).toBe(false);
+  });
+});
+
+describe('a session the API started', () => {
+  it('opens unless it ended at once, which the page says instead', () => {
+    expect(opensStartedSession({ status: 'starting' })).toBe(true);
+    expect(opensStartedSession({ status: 'running' })).toBe(true);
+    expect(opensStartedSession({ status: 'failed' })).toBe(false);
+  });
+});

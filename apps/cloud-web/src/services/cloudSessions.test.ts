@@ -411,6 +411,97 @@ describe('startSession', () => {
   });
 });
 
+const FACTORY_START = 'POST /api/factories/f%2F1/sessions';
+
+describe('startFactorySession', () => {
+  const web = {
+    ...session,
+    status: 'starting',
+    hostUrl: null,
+    title: 'Price the catalog.',
+    origin: {
+      kind: 'web',
+      factoryId: 'f/1',
+      factoryName: 'Code review',
+      agent: 'orchestrator',
+      title: 'Price the catalog.',
+    },
+  } satisfies CloudSession;
+
+  it('sends the message as it was typed, for the factory named, and answers the session', async () => {
+    const { service, seen } = harness({ [FACTORY_START]: { status: 201, body: web } });
+    expect(await service.startFactorySession(ACME, 'f/1', '  Price the catalog.\n')).toEqual({
+      kind: 'started',
+      session: web,
+    });
+    expect(seen[0]?.workspace).toBe('ws-acme');
+    expect(JSON.parse(seen[0]?.body ?? '')).toEqual({ text: '  Price the catalog.\n' });
+  });
+
+  it('answers a session that ended at once as started: the page says so', async () => {
+    const failed = { ...web, status: 'failed', errorCode: 'runner_unreachable', endedAt: 1 };
+    const { service } = harness({ [FACTORY_START]: { status: 201, body: failed } });
+    expect(await service.startFactorySession(ACME, 'f/1', 'Go.')).toEqual({
+      kind: 'started',
+      session: failed,
+    });
+  });
+
+  it.each([
+    [
+      400,
+      { error: 'invalid_text', problem: 'too_long' },
+      { code: 'invalid_text', problem: 'too_long' },
+    ],
+    [400, { error: 'repository_not_offered' }, { code: 'repository_not_offered' }],
+    [400, { error: 'harness_not_offered' }, { code: 'harness_not_offered' }],
+    [404, { error: 'factory_not_found' }, { code: 'factory_not_found' }],
+    [409, { error: 'no_orchestrator' }, { code: 'no_orchestrator' }],
+    [409, { error: 'agent_run_invalid' }, { code: 'agent_run_invalid' }],
+    [
+      409,
+      { error: 'connections_unresolved', message: 'Linear is not connected.' },
+      { code: 'connections_unresolved', message: 'Linear is not connected.' },
+    ],
+    [503, { error: 'no_runner' }, { code: 'no_runner' }],
+  ])('comes back refused for a %s %j', async (status, body, refusal) => {
+    const { service } = harness({ [FACTORY_START]: { status, body } });
+    expect(await service.startFactorySession(ACME, 'f/1', 'Go.')).toEqual({
+      kind: 'refused',
+      refusal,
+    });
+  });
+
+  it('is unavailable for a refusal it cannot read, or one with the wrong status', async () => {
+    for (const answer of [
+      { status: 400, body: { error: 'invalid_text', problem: 'rude' } },
+      { status: 400, body: { error: 'invalid_text' } },
+      { status: 409, body: { error: 'connections_unresolved' } },
+      { status: 409, body: { error: 'connections_unresolved', message: ' ' } },
+      { status: 400, body: { error: 'no_runner' } },
+      { status: 404, body: { error: 'not_found' } },
+      { status: 429, body: { error: 'too_many_sessions', limit: 5 } },
+      { status: 400, body: { error: 'invalid_request' } },
+      { status: 201, body: { id: 'cs-1' } },
+      { status: 404, html: '<h1>Not Found</h1>' },
+    ]) {
+      const { service } = harness({ [FACTORY_START]: answer });
+      expect(await service.startFactorySession(ACME, 'f/1', 'Go.'), JSON.stringify(answer)).toEqual(
+        {
+          kind: 'unavailable',
+        },
+      );
+    }
+  });
+
+  it('answers the caller’s refusals as every call does', async () => {
+    const { service } = harness({
+      [FACTORY_START]: { status: 409, body: { error: 'workspace_switched' } },
+    });
+    expect(await service.startFactorySession(ACME, 'f/1', 'Go.')).toEqual({ kind: 'switched' });
+  });
+});
+
 describe('stopSession', () => {
   it('answers the session, ended', async () => {
     const stopped = { ...session, status: 'stopped', endedAt: 1_795_000_600 };

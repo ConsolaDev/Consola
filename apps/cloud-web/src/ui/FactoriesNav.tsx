@@ -1,4 +1,4 @@
-import { ChevronDown, FileCode, Plus, Settings2 } from 'lucide-react';
+import { ChevronDown, FileCode, MessageSquarePlus, Plus, Settings2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import type { FactoriesState, Factory } from '../domain/factories';
@@ -19,6 +19,7 @@ import { useHasUnsavedEdits } from './factoryDrafts';
 
 /** Each page of a factory's icon in the panel, from the desktop's set. */
 const PAGE_ICONS: Record<FactoryPageId, LucideIcon> = {
+  session: MessageSquarePlus,
   definition: FileCode,
   settings: Settings2,
 };
@@ -27,7 +28,7 @@ const PAGE_ICONS: Record<FactoryPageId, LucideIcon> = {
  * The Agents panel's Factories group, drawn as the desktop's sidebar draws one: its heading,
  * with + for a new factory, over every factory the API lists for the person, exactly as it lists
  * them. A factory is a row (its tile and name)
- * that opens its first page and unfolds it, and a chevron that folds or unfolds it, the open one
+ * that opens its definition and unfolds it, and a chevron that folds or unfolds it, the open one
  * included; under it, its pages. Arriving at a factory, by its row, a link or the address,
  * unfolds it. Which factories are unfolded is kept per workspace (`foldStore`), so mount this
  * keyed by the workspace. A factory open but folded marks its own row, so the person still sees

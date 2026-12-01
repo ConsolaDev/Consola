@@ -1,0 +1,146 @@
+/* A factory's New session page (`FactorySessionPage`), a wide page that lays itself out: a centred
+   column of at most 760px, the factory's tile and name over the box a session starts from. Its
+   first row sits below the panel toggle's notch (`--notch-height`), so it needs no
+   `--notch-inset`. Every class here is `factory-session`. */
+
+.factory-session {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: max(calc(var(--notch-height, 32px) + 16px), clamp(40px, 14vh, 140px)) 20px 40px;
+}
+
+.factory-session-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.factory-session-name {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.factory-session-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.factory-session-box {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-pop);
+  transition: border-color 120ms ease;
+}
+
+.factory-session-box:focus-within {
+  border-color: var(--text-3);
+}
+
+.factory-session-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 76px;
+  padding: 14px 16px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+}
+
+.factory-session-input::placeholder {
+  color: var(--text-3);
+}
+
+.factory-session-box[data-sending] .factory-session-input {
+  color: var(--text-2);
+}
+
+.factory-session-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 8px 8px 12px;
+}
+
+/* A pill: a literal radius, since `--radius-full` is square inside Radix's theme. */
+.factory-session-private {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px 0 8px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+
+.factory-session-note {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.factory-session-send {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+.factory-session-send:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.factory-session-send:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.factory-session-problem {
+  font-size: var(--font-size-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .factory-session-box,
+  .factory-session-send {
+    transition: none;
+  }
+}
