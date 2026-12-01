@@ -20,12 +20,13 @@ export interface UsageLimitActions {
  * main's one answer: the limit as main learned it from the harness's own CLI (`usageLimitsStore`),
  * and the session's snooze as main derives it (`attentionStore`). Null while no limit holds.
  *
- * Resume at reset (Cancel resume once asked) is offered for a stop the conversation's thread
+ * Resume at reset (Cancel auto-resume once asked) is offered for a stop the conversation's thread
  * recorded, which main can resume, unless the session is settled: main resumes no settled
- * conversation, and t3's chat offered no resume for a settled thread. Snooze until reset is offered while the session is not
- * snoozed; Wake now while it is snoozed until its limit resets. A snooze the person chose for
- * another time is theirs: the strip offers nothing over it (the sidebar wakes it). Without a reset
- * time nothing is offered, as the strip itself offers nothing that waits for one.
+ * conversation, and t3's chat offered no resume for a settled thread. Snooze until reset is
+ * offered while the session is not snoozed; Wake now while it is snoozed until its limit resets. A
+ * snooze the person chose for another time is theirs: the strip offers nothing over it (the
+ * sidebar wakes it). Without a reset time nothing is offered, as the strip itself offers nothing
+ * that waits for one.
  */
 export function composerUsageLimitOf({
   limit,

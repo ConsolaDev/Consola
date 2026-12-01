@@ -188,9 +188,9 @@ export class UsageLimitService {
 
   /**
    * The person asked a conversation to carry on by itself once its limit resets, or no longer
-   * (the strip's "Resume at reset" and "Cancel resume"). Only a conversation main follows on the
-   * machine host, stopped by its thread, with a reset ahead the CLI gave; nothing is guessed. Not
-   * one that is settled, which would not be resumed: t3 refuses it the same way.
+   * (the strip's "Resume at reset" and "Cancel auto-resume"). Only a conversation main follows on
+   * the machine host, stopped by its thread, with a reset ahead the CLI gave; nothing is guessed.
+   * Not one that is settled, which would not be resumed: t3 refuses it the same way.
    */
   public resumeAtReset(sessionId: string, on: boolean): ResumeAtResetAnswer {
     const limit = this.sessions.get(sessionId);

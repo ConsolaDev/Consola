@@ -19,7 +19,7 @@ import { ConversationComposer } from './ConversationComposer.tsx';
 import type { ConversationComposerProps } from './ConversationComposer.tsx';
 import type { ComposerUsageLimit } from './usageLimit.ts';
 import {
-  CANCEL_RESUME,
+  CANCEL_AUTO_RESUME,
   NO_RESET_TIME_WORDS,
   RESUME_AT_RESET,
   SNOOZE_UNTIL_RESET,
@@ -162,13 +162,13 @@ describe('the usage-limit strip', () => {
     expect(resume.asked).toEqual([true]);
     resume.settle(0);
     await rerender(composer({ runCommand, usageLimit: limitOf(true) }));
-    expect(choicesIn(container)).toEqual([CANCEL_RESUME]);
+    expect(choicesIn(container)).toEqual([CANCEL_AUTO_RESUME]);
     expect(stripIn(container)?.querySelector('.cui-usage-limit-line')?.textContent).toMatch(
       /^Picks up where it left off at .+ · in (59m|1h)$/,
     );
     // The same button, its words changed: the keyboard stayed on it.
-    expect(document.activeElement).toBe(choiceNamed(container, CANCEL_RESUME));
-    expect(choiceNamed(container, CANCEL_RESUME).getAttribute('aria-disabled')).toBe('false');
+    expect(document.activeElement).toBe(choiceNamed(container, CANCEL_AUTO_RESUME));
+    expect(choiceNamed(container, CANCEL_AUTO_RESUME).getAttribute('aria-disabled')).toBe('false');
     await userEvent.keyboard('{Enter}');
     expect(resume.asked).toEqual([true, false]);
   });

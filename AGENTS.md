@@ -2483,13 +2483,13 @@ host composes no such worker, and reads no thread's time). The person's press
 asks main (`usage-limits:resume-at-reset`, `UsageLimitService.resumeAtReset`),
 which takes it only for a conversation main follows, stopped by its thread,
 with a reset ahead the CLI gave, and keeps it on the stop
-(`usage-limits.json`, `resumeAtReset`, shown back as Cancel resume). When the
-known reset comes, main asks the CLI again, as for any limit; once it no
-longer binds (or the CLI does not answer), the stop's run is resumed through
-main's follower (`deps.resume`, then `ConversationFollowers.resumeAfterLimit`,
-above), only while the follower reads that very stop as the thread's latest
-and the conversation at rest: no turn under way, no approval or question
-waiting. Not now (the conversation not open on the host, a side chat's turn
+(`usage-limits.json`, `resumeAtReset`, shown back as Cancel auto-resume, t3's
+words). When the known reset comes, main asks the CLI again, as for any
+limit; once it no longer binds (or the CLI does not answer), the stop's run is
+resumed through main's follower (`deps.resume`, then
+`ConversationFollowers.resumeAfterLimit`, above), only while the follower
+reads that very stop as the thread's latest and the conversation at rest: no
+turn under way, no approval or question waiting. Not now (the conversation not open on the host, a side chat's turn
 running, a question waiting), the limit stays, marked due, and main tries
 again each time it reads the conversation (`conversationRead`); a resume due
 over a day past its reset is let go (`MAX_OVERDUE_RESUME_MS`, as t3's

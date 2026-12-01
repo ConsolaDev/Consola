@@ -464,7 +464,7 @@ attached to the top of the message box says so, as t3's chat drew one
   snoozed, "Snoozed until it resets at 18:00". With no reset time, "The CLI gave
   no reset time" (`NO_RESET_TIME_WORDS`): nothing here guesses one.
 - **The choices** are the app's, each drawn only where handed in: "Resume at
-  reset" and "Cancel resume" (`resume`), "Snooze until reset" and "Wake now"
+  reset" and "Cancel auto-resume" (`resume`), "Snooze until reset" and "Wake now"
   (`snooze`), quiet grey text buttons on the right (Radix ghost buttons, size 1,
   wrapping below the words on a narrow pane). Neither shows with no reset time,
   or once the reset has come: each waits for it. A press calls `change` with

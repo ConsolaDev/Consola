@@ -36,9 +36,9 @@ export const USAGE_LIMIT_TITLE = 'Usage limit reached';
 /** What the banner says with no reset time: the harness gave none, and none is guessed. */
 export const NO_RESET_TIME_WORDS = 'The CLI gave no reset time';
 
-/** The choices' words, before and after each is chosen (t3's, its "Cancel auto-resume" shortened). */
+/** The choices' words, before and after each is chosen, as t3's chat words them. */
 export const RESUME_AT_RESET = 'Resume at reset';
-export const CANCEL_RESUME = 'Cancel resume';
+export const CANCEL_AUTO_RESUME = 'Cancel auto-resume';
 export const SNOOZE_UNTIL_RESET = 'Snooze until reset';
 export const WAKE_NOW = 'Wake now';
 

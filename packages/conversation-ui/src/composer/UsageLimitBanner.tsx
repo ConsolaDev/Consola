@@ -27,7 +27,7 @@ import { GaugeFullIcon } from './icons.tsx';
 import { unavailable } from './unavailable.ts';
 import type { ComposerUsageLimit, ComposerUsageLimitChoice } from './usageLimit.ts';
 import {
-  CANCEL_RESUME,
+  CANCEL_AUTO_RESUME,
   nextTick,
   RESUME_AT_RESET,
   SNOOZE_UNTIL_RESET,
@@ -111,7 +111,10 @@ export function UsageLimitBanner({
       </Button>
     );
 
-  const resume = choiceButton('resume', limit.resume, { off: RESUME_AT_RESET, on: CANCEL_RESUME });
+  const resume = choiceButton('resume', limit.resume, {
+    off: RESUME_AT_RESET,
+    on: CANCEL_AUTO_RESUME,
+  });
   const snooze = choiceButton('snooze', limit.snooze, { off: SNOOZE_UNTIL_RESET, on: WAKE_NOW });
 
   return (

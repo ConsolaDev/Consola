@@ -38,7 +38,7 @@ export {
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
 export { ASK_ANYTHING, composerPlaceholder, QUEUE_FOR_AFTER_TURN } from './composer/placeholder.ts';
 export {
-  CANCEL_RESUME,
+  CANCEL_AUTO_RESUME,
   type ComposerUsageLimit,
   type ComposerUsageLimitChoice,
   NO_RESET_TIME_WORDS,

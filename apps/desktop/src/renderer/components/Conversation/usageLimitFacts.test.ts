@@ -70,7 +70,7 @@ describe('composerUsageLimitOf', () => {
     expect(ownTime?.resume?.on).toBe(false);
   });
 
-  it('offers Resume at reset for a stop the thread recorded, and Cancel resume once asked', async () => {
+  it('offers Resume at reset for a stop the thread recorded, and Cancel auto-resume once asked', async () => {
     const actions = recording();
     const limit = composerUsageLimitOf({
       limit: stopped,
