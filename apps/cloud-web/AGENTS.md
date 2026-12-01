@@ -60,13 +60,18 @@ The app is built in layers, and imports point inward only.
   what Enter and Backspace do there, `listContinuation` and `listMarkerAt`,
   `toggledTaskBox` and `linkTarget`), how
   the panel and the address name them (`factoryNav.ts`:
-  `FACTORY_PAGES`, `factoryRouteOfHash`, `hashOfFactoryPage`,
-  `factoryLanding`, the fold rules `isUnfolded` and `withFold`, and a tile's
-  colour, `factoryHue`) and their sentences (`factoryMessages.ts`); runs
+  `FACTORY_PAGES`, `DEFAULT_FACTORY_PAGE`, `factoryRouteOfHash`,
+  `hashOfFactoryPage`, `factoryLanding`, the fold rules `isUnfolded` and
+  `withFold`, and a tile's colour, `factoryHue`) and their sentences
+  (`factoryMessages.ts`); a session a person starts with a factory from its
+  New session page (`factorySession.ts`: `FactorySessionRefusal`,
+  `FactorySessionAnswer`, `isBlankMessage`, `opensStartedSession`) and its
+  sentences (`factorySessionMessages.ts`); runs
   (`runs.ts`: the contract's run types, `PHASES`, `mergeRefresh`, the poll
   delays, `starterOf`, `safeItemUrl`, `RunsAnswer`, `RunAnswer`), the list's
   filters (`runFilters.ts`), where the section is (`runsRoute.ts`), how a run
-  is said (`runWords.ts`), how a step is traced (`stepTrace.ts`), the file
+  is said (`runWords.ts`, a request from the web app's `isWebRequest`
+  included), how a step is traced (`stepTrace.ts`), the file
   behind a run (`runFile.ts`, shaded by the desktop's YAML tokenizer,
   `yamlTokens.ts`), approving one (`runApproval.ts`) and the pages'
   sentences (`runMessages.ts`; see "Runs"); cloud sessions
@@ -198,7 +203,9 @@ The app is built in layers, and imports point inward only.
   agent run's session the same way), and its
   Factories group
   `FactoriesNav.tsx` with `FactoryTile`, `useFactories`, `NewFactoryDialog`
-  and a factory's pages, `FactoryView.tsx` with `FactoryDefinitionPage` (its
+  and a factory's pages, `FactoryView.tsx` with `FactorySessionPage` (and the
+  text it holds per factory while the person is away,
+  `factorySessionDrafts.ts`), `FactoryDefinitionPage` (its
   `FactoryFileTree`, `EditorTabs`, `CodeEditor` with its languages,
   `editorLanguages.ts`, and its rendered view of Markdown,
   `markdownRendered.ts`, `MarkdownViewToggle`, `ProblemsPanel` and the
@@ -405,7 +412,7 @@ sidebar.
 - **The panel's group** (`FactoriesNav`): the heading Factories, with +
   for New factory; under it every factory, a row of its tile (its initial on
   a square its id colours, `factoryHue`, so it keeps it when renamed), its
-  name and a chevron. The row opens the factory's first page and unfolds it;
+  name and a chevron. The row opens the factory's definition and unfolds it;
   the chevron folds or unfolds any factory, the open one included, labelled
   "Show/Hide <name>'s sections". Arriving at a factory (its row, a link, the
   address) unfolds it; folded, the factory open marks its own row. Which
@@ -415,17 +422,49 @@ sidebar.
   not answering, another workspace open, signed out), with
   Try again where it helps; no factory is "No factories yet", with + still
   there.
-- **A factory has two pages, and only those**, at
-  `#/factories/<id>/<page>` (`factoryRouteOfHash`, `hashOfFactoryPage`):
-  Factory definition and Settings (`FACTORY_PAGES`). A page comes with its
-  own epic; never list one that does nothing. A factory with no page named,
-  or one this build does not have, opens its definition. `#/factories` alone
-  lands, in place of itself (`replaceHash`), on the first factory's
-  definition, or Overview when there is none (`factoryLanding`).
+- **A factory has three pages, and only those**, at
+  `#/factories/<id>/<page>` (`factoryRouteOfHash`, `hashOfFactoryPage`), in
+  the panel's order (`FACTORY_PAGES`): New session (`session`), Factory
+  definition and Settings. A page comes with its own epic; never list one
+  that does nothing. A factory with no page named, or one this build does not
+  have, opens its definition (`DEFAULT_FACTORY_PAGE`), though New session is
+  listed first: it is where a person starts something with the factory, the
+  other two what it is made of. `#/factories` alone lands, in place of itself
+  (`replaceHash`), on the first factory's definition, or Overview when there
+  is none (`factoryLanding`).
 - **A factory's page** (`FactoryView`) sets its tile and name over a row of
-  its facts (its team, where its files come from), then the page. A factory
-  the list no longer holds is gone, or now another team's, and the page says
-  so.
+  its facts (its team, where its files come from), then the page; New session
+  and the definition lay themselves out on the whole sheet
+  (`factoryLayout`). A factory the list no longer holds is gone, or now
+  another team's, and the page says so.
+- **New session** (`FactorySessionPage`, `FactorySession.css`) starts a
+  session with the factory, for its orchestrator, with the person's first
+  message (`apps/cloud-api/AGENTS.md`, "Requests from the web"), as canvas
+  option G draws it: a centred column of at most 760px whose first row sits
+  below the panel toggle's notch, the factory's tile at 40px beside its name,
+  then a plain text area that grows with what is typed ("Message <name>…";
+  Enter sends, Shift+Enter breaks the line, and Enter while an input method
+  composes does neither), over a row with the "Private to you" chip (a lock;
+  a pill by a literal radius, since `--radius-full` is square inside Radix),
+  "A new session, its own run" and the send button (an arrow, named Send, off
+  while the box holds only blanks or a start is on its way). The box takes
+  the keyboard as the page opens. Sending is
+  `cloudSessionsService.startFactorySession`
+  (`POST /api/factories/{factoryId}/sessions`, through `workspaceCalls`,
+  every answer read strictly: a refusal only with the status and the fields
+  the contract gives it); once started, the session's page opens
+  (`openHash(hashOfSession(id))`) and the text goes. A refusal keeps the text
+  and says why under the box (`factorySessionRefusalWords`: the message
+  empty, too long or unsendable, the factory gone, no orchestrator in its
+  files, connections that do not resolve in the API's own words, files that
+  cannot be turned into a session, a repository or harness the runner does
+  not offer, no runner), and so does a start the API recorded but that ended
+  `failed` at once because its runner could not be told
+  (`opensStartedSession`, `START_NOT_HANDED_WORDS`), and the caller's
+  refusals every page shares. What is typed is held in the page's memory per
+  workspace and factory (`factorySessionDrafts.ts`, as `composerDrafts.ts`
+  holds a session's), never in storage, and let go once a session starts.
+  The page's words name the factory and say "session"; none says "agent".
 - **Factory definition** (`FactoryDefinitionPage`, CON-74, CON-133) is where
   a factory's files are made and kept, in the browser, with no clone: files
   are added, renamed, removed and edited here, all a draft until Save. It
@@ -764,15 +803,33 @@ the factory's orchestrator; the automations it starts are its children.
   (CON-166), and its chat opens on what the person asked (see "Agent runs").
   The run's record holds no repository for a Slack request (its item is the
   message), so the list's row names none.
+- **A request from the web app** (a session a person started from a
+  factory's New session page) is private: the API lists, counts and opens it
+  for its person alone, owners and admins included, so only they ever see it
+  here. It has no item and a `triggerDetail` of `web` (`isWebRequest`, which
+  no other detail, one this build does not know included, ever reads as);
+  `startedBy` is the person, and its title the first line of their message,
+  as the API gives it. Where Slack's way would be said, it says where it came
+  from: the row's tag is a lock and "Consola" ("Started in Consola, private to
+  you" for a pointer and a screen reader), the info panel's row "Started in
+  Consola" with "Private to you", and the request as it was sent, before the
+  chat has a conversation, is "From you, privately" over its first line, the
+  prompt folded under it (`requestFramingOf`). Its Conversation tab holds its
+  session as any agent run's does. Its trigger is `event`, as a Slack
+  request's is, so the Filter menu's Event and Background runs hold it with
+  them, and My runs holds it as the person's.
 - **A session's origin is read by its kind, never assumed.** An agent run is
   started by an automation on a pull request (`kind: 'automation'`, with an
-  `item`) or by a request from Slack (`kind: 'slack'`: its factory, its
+  `item`), by a request from Slack (`kind: 'slack'`: its factory, its
   orchestrator, `via` (`mention`, `dm` or `reply`) and its message, with no
-  `item`).
+  `item`), or by a person from a factory's New session page (`kind: 'web'`:
+  its factory, its orchestrator and its `title`, the first line of their
+  message).
   Every reader goes through `originFacts`, which branches on `kind`;
-  `AgentRunFacts` says an automation's run as before and a Slack request as
-  "Mentioned in Slack to <factory>" with Open in Slack. Only `agent` is read
-  directly, since both have it.
+  `AgentRunFacts` says an automation's run as before, a Slack request as
+  "Mentioned in Slack to <factory>" with Open in Slack, and a request from
+  the web app as "Your private session with <factory>". Only `agent` is read
+  directly, since all three have it.
 - **Text a run carries is untrusted** (a request may be a pasted ticket): it
   is shown as text, never markup, and an item's address is a link only on
   `https:` (`safeItemUrl`), which the API also holds it to.
@@ -799,8 +856,9 @@ sandbox the workspace's runner runs, with an agent CLI working in one of the
 runner's repositories (`apps/cloud-api/AGENTS.md`, "Cloud sessions"). It
 reaches the API through `cloudSessionsService` (`services/cloudSessions.ts`),
 naming the workspace as Runs does, and the API decides everything: the
-list holds a person's own sessions, every member opens an agent run's by its
-id, and every status is the API's.
+list holds a person's own sessions on a repository (never one they started
+with a factory, which is a request in Runs), every member opens an agent
+run's by its id but a person's own alone, and every status is the API's.
 
 - **The address holds the place** (`sessionsRoute.ts`): the list is
   `#/sessions`, the form `#/sessions/new`, a session `#/sessions/<id>` (the
@@ -825,8 +883,8 @@ id, and every status is the API's.
 - **A session** (`SessionPage`): the run page's header (Sessions / name, a
   status chip, and Stop while it starts or runs, which asks first, in place),
   a line of its facts, then what `sessionScreen` says. The facts name its
-  repository for a person's session and a request from Slack
-  (`showsRepository`), "No repository" for one with none, which works in an
+  repository for a person's session, a request from Slack and a session
+  with a factory (`showsRepository`), "No repository" for one with none, which works in an
   empty folder with no git credentials (the API's `repository: null`); an
   automation's run names it in its pull request. Starting: its words,
   read again every 2 s. Running: the chat under the warning that changes not
@@ -1074,13 +1132,18 @@ An agent run is a cloud session an automation of a factory's agent team
 started on a pull request, or a request from Slack started (`origin` set, by
 its `kind`: see "Runs"), which nobody types into: its first agent (the
 orchestrator) dispatches others and posts its answer (on the pull request, or
-in the Slack thread). Every member opens and may stop one.
+in the Slack thread). Every member opens and may stop one. A session a person
+started from a factory's New session page is an agent run too (`kind:
+'web'`), but theirs alone: only they open it, its run is private, and they
+write in it as in their own session, its answer in its conversation.
 
 - **It is in Runs, not in Sessions.** The API lists each agent run as a run,
   a request whose `conversation` is its session
   (`apps/cloud-api/AGENTS.md`, "Agent runs"), so it shows in the Runs list
   with every other run, and its run's Conversation tab holds the session (see
-  "Runs"). The Sessions list never holds one.
+  "Runs"). The Sessions list never holds one, a person's session with a
+  factory included: starting one opens its session's page, and Runs lists it
+  as a request of theirs.
 - **Its session** is shown as a person's is (`useCloudSession`,
   `SessionConversation`), with no warning about unpushed changes. Opened by
   its own address (`#/sessions/<id>`), its session page has no info panel, so
@@ -1319,7 +1382,7 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   panel's order. A section is `{ id, label, icon, rail, View }` (the icon from
   the desktop's set, `lucide-react`), with `layout: 'wide'` for a page that
   takes the whole sheet and lays itself out (Runs,
-  Sessions, and a factory's definition, `factoryLayout`), where any other
+  Sessions, and a factory's New session and definition, `factoryLayout`), where any other
   sits in the 880px reading column; its `View`
   gets `SectionProps`: the person (`Me`), the workspace open (never null)
   and `onWorkspaceChanged`, which a page calls once it has changed the
@@ -1403,7 +1466,7 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   the narrow page's `.switcher-trigger` and `.workspace-menu`) sit beside the
   shared ones (`.card`, `.heading`, `.muted`, `.error`, `.button`, `.avatar`,
   `.workspace-icon`). A page's own styles go in a stylesheet beside it
-  (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactoryDefinition.css`,
+  (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactorySession.css`, `ui/FactoryDefinition.css`,
   `ui/NewFactoryDialog.css`,
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
   `ui/McpConnections.css`,
@@ -1813,7 +1876,7 @@ descriptor read), and one opened from the record alone asks no pass at all; a ch
 against a real host is the cloud
 session end-to-end test's (`packages/cloud-session-e2e`), which drives
 `conversation-client` as these services do. `ui/composerDrafts.test.ts`
-reads the drafts' store, with no React; `ui/markdownRendered.test.ts` reads
+and `ui/factorySessionDrafts.test.ts` read the drafts' stores, with no React; `ui/markdownRendered.test.ts` reads
 the rendered view's decorations from an editor state, with no view;
 `sandboxLinks.test.ts` (the service's and the domain's) reads each answer
 strictly, an address on the page's host, `javascript:` or with credentials
