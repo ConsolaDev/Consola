@@ -9153,6 +9153,10 @@ export interface components {
         SlackManifest: {
             display_information: {
                 name: string;
+                description: string;
+                long_description: string;
+                /** @enum {string} */
+                background_color: "#111111";
             };
             features: {
                 app_home: {
@@ -9162,15 +9166,21 @@ export interface components {
                     messages_tab_enabled: true;
                     /** @enum {boolean} */
                     messages_tab_read_only_enabled: false;
+                    /** @enum {boolean} */
+                    agent_tasks_enabled: false;
                 };
                 bot_user: {
                     display_name: string;
                     /** @enum {boolean} */
                     always_online: false;
                 };
-                /** @description Declares the app an agent, so it may show Slack’s own working status in its threads. */
+                /** @description Declares the app an agent, so it may show Slack’s own working status and its Stop button in its threads, with the prompts it suggests in a direct message. */
                 agent_view: {
                     agent_description: string;
+                    suggested_prompts: {
+                        title: string;
+                        message: string;
+                    }[];
                 };
             };
             oauth_config: {
@@ -9182,7 +9192,7 @@ export interface components {
             settings: {
                 event_subscriptions: {
                     request_url: string;
-                    bot_events: ("app_mention" | "message.im" | "message.channels" | "message.groups" | "reaction_added" | "member_joined_channel")[];
+                    bot_events: ("app_mention" | "message.im" | "message.channels" | "message.groups" | "reaction_added" | "member_joined_channel" | "agent_session_stopped" | "app_home_opened")[];
                 };
                 /** @enum {boolean} */
                 org_deploy_enabled: false;

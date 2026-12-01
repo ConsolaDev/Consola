@@ -274,6 +274,11 @@ describe('readSlackEvent', () => {
       { type: 'member_joined_channel', user: 'U0ALICE' },
       'someone joined a channel',
     ],
+    [
+      "an opening of the app's home",
+      { type: 'app_home_opened', user: 'U0ALICE', channel: 'D0ALICE', tab: 'messages' },
+      "someone opened the app's home",
+    ],
     ['any other event', { type: 'team_join' }, 'an event Consola does not take'],
     [
       'no author',

@@ -193,8 +193,8 @@ export function isAside(text: string): boolean {
  *   (edits, deletions, joins and the like), and no edit (`edited`);
  * - no aside (`isAside`), mention or not;
  * - no message posted in a channel outside a thread without a mention, no message in a group
- *   direct message without one (`mpim`, whose messages the app is not subscribed to), and no
- *   reaction.
+ *   direct message without one (`mpim`, whose messages the app is not subscribed to), no
+ *   reaction, and no opening of the app's home (`app_home_opened`).
  *
  * The thread is `thread_ts ?? ts`. Never throws.
  */
@@ -207,6 +207,9 @@ export function readSlackEvent(
   if (type === 'member_joined_channel') {
     return { kind: 'dropped', reason: 'someone joined a channel' };
   }
+  // Slack asks an agent's app to subscribe to it; Consola has no home tab to show.
+  if (type === 'app_home_opened')
+    return { kind: 'dropped', reason: "someone opened the app's home" };
   if (type !== 'app_mention' && type !== 'message') {
     return { kind: 'dropped', reason: 'an event Consola does not take' };
   }

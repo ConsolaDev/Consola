@@ -281,6 +281,10 @@ describe('receiveSlackEvent, once the app is added to a Slack workspace', () => 
     for (const [event, reason] of [
       [{ type: 'reaction_added', user: 'U0ALICE', reaction: 'eyes' }, 'a reaction'],
       [{ type: 'member_joined_channel', user: 'U0ALICE' }, 'someone joined a channel'],
+      [
+        { type: 'app_home_opened', user: 'U0ALICE', tab: 'messages' },
+        "someone opened the app's home",
+      ],
       [posted, 'a message in a channel, with no mention of the bot'],
       [fromTheBot, 'a bot wrote it'],
     ] as const) {

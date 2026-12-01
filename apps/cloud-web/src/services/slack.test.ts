@@ -18,15 +18,24 @@ const app: SlackApp = {
   nativeStatus: false,
   setup: {
     manifest: {
-      display_information: { name: 'Code review' },
+      display_information: {
+        name: 'Code review',
+        description: "The Code review factory's bot in Consola.",
+        long_description: "The Code review factory's bot in Consola, at length.",
+        background_color: '#111111',
+      },
       features: {
         app_home: {
           home_tab_enabled: false,
           messages_tab_enabled: true,
           messages_tab_read_only_enabled: false,
+          agent_tasks_enabled: false,
         },
         bot_user: { display_name: 'code-review', always_online: false },
-        agent_view: { agent_description: "The Code review factory's bot in Consola." },
+        agent_view: {
+          agent_description: "The Code review factory's bot in Consola.",
+          suggested_prompts: [{ title: 'What can you do?', message: 'What can you help me with?' }],
+        },
       },
       oauth_config: {
         redirect_urls: ['https://cloud.sprocket.example/api/slack/oauth/callback'],

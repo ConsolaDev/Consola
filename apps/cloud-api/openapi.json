@@ -3787,10 +3787,25 @@
             "properties": {
               "name": {
                 "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "long_description": {
+                "type": "string"
+              },
+              "background_color": {
+                "type": "string",
+                "enum": [
+                  "#111111"
+                ]
               }
             },
             "required": [
-              "name"
+              "name",
+              "description",
+              "long_description",
+              "background_color"
             ],
             "additionalProperties": false
           },
@@ -3817,12 +3832,19 @@
                     "enum": [
                       false
                     ]
+                  },
+                  "agent_tasks_enabled": {
+                    "type": "boolean",
+                    "enum": [
+                      false
+                    ]
                   }
                 },
                 "required": [
                   "home_tab_enabled",
                   "messages_tab_enabled",
-                  "messages_tab_read_only_enabled"
+                  "messages_tab_read_only_enabled",
+                  "agent_tasks_enabled"
                 ],
                 "additionalProperties": false
               },
@@ -3850,13 +3872,34 @@
                 "properties": {
                   "agent_description": {
                     "type": "string"
+                  },
+                  "suggested_prompts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 4
                   }
                 },
                 "required": [
-                  "agent_description"
+                  "agent_description",
+                  "suggested_prompts"
                 ],
                 "additionalProperties": false,
-                "description": "Declares the app an agent, so it may show Slack’s own working status in its threads."
+                "description": "Declares the app an agent, so it may show Slack’s own working status and its Stop button in its threads, with the prompts it suggests in a direct message."
               }
             },
             "required": [
@@ -3932,7 +3975,9 @@
                         "message.channels",
                         "message.groups",
                         "reaction_added",
-                        "member_joined_channel"
+                        "member_joined_channel",
+                        "agent_session_stopped",
+                        "app_home_opened"
                       ]
                     }
                   }
