@@ -163,6 +163,20 @@ export type SlackRequest = {
   thread?: SlackThread;
 };
 
+/**
+ * A request a person made of a factory in Consola's web app: the first message of a session they
+ * started with it, as `planWebRequest` reads it. The caller has checked who wrote it and the text.
+ */
+export type WebRequest = {
+  /** The message as the person wrote it. */
+  text: string;
+  /**
+   * `owner/name`: the repository the run works in, checked out on its default branch. Null for a
+   * factory that names none: the run starts in an empty folder, with no git credentials.
+   */
+  repository: string | null;
+};
+
 export type AgentRunPlan = {
   /** Who takes the first turn. */
   agent: string;

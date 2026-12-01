@@ -236,6 +236,7 @@ export {
   parseAgentTeam,
   planAgentRun,
   planSlackRequest,
+  planWebRequest,
   SLACK_NO_REPLY,
   SLACK_PLAIN_REPLY_RULE,
   pullRequestEventOf,
@@ -255,4 +256,5 @@ export {
   type TeamSkill,
   type TeamTrigger,
   type TeamTriggerFilter,
+  type WebRequest,
 } from './team';
