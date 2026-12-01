@@ -794,7 +794,7 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - The composer's root is `.consola-conversation.cui-composer`, as tall as what
   it holds, on the page's own background (no fill, no border of its own: the
   app's wrapper adds neither). Its parts are wider than the timeline's
-  items (`--cui-composer-width`: the items' `--cui-content-width`, 48rem, plus
+  items (`--cui-composer-width`: the items' `--cui-content-width`, 52rem, plus
   twice `--space-8`, 96px at the apps' scaling) and centred under them, in the
   rows' own gutter (`--space-4`), so the box stands 48px out past the messages
   on either side. In a pane narrower than both caps, both fill it.
