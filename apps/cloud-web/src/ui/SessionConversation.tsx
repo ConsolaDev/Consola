@@ -68,7 +68,8 @@ export function SessionConversation({
   onShowsConversation?: (shows: boolean) => void;
   /**
    * Shown in its run's Conversation tab, whose info panel says what the run reported and the
-   * agents it dispatched: a chat stands alone there, with no report above it.
+   * agents it dispatched: a chat stands alone there, with no report above it, and a session that
+   * stopped as it should says so only in the chat's own ended line (a failure's words stay).
    */
   inRun?: boolean;
 }) {
@@ -104,7 +105,7 @@ export function SessionConversation({
       )}
       {screen.kind === 'running' ? (
         run === null && <p className="session-warning">{screen.warning}</p>
-      ) : (
+      ) : inRun && screen.kind === 'stopped' ? null : (
         <p className="session-ended" data-kind={screen.kind} role="status">
           {screen.words}
         </p>

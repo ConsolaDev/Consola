@@ -679,11 +679,14 @@ the factory's orchestrator; the automations it starts are its children.
     (`SessionChat`, see "Sessions"): no report above it (the orchestrator's
     result is its last message), no line of where the run came from (the
     info panel and the header say it), no warning about unpushed changes
-    (nobody types changes into an agent run), and no outcome under it (the
-    session's ended line says how it ended).
-  - **The chat fills the pane** (`.run-conversation[data-chat]`, while there
-    is a chat: the session runs, or has ended and is read from its record):
-    the page is the window's height (`.run-page:has(…)`), and the chat takes
+    (nobody types changes into an agent run), and no outcome under it: a
+    session that failed says why in its ended line, and one that stopped as
+    it should says nothing beside the chat's own ended line.
+  - **The chat fills the pane** (`.run-conversation[data-chat]`, while the
+    session runs and once the chat shows the conversation; an ended one whose
+    record is still read, or was never kept, keeps a frame of its own height
+    under the request): the page is the window's height
+    (`.run-page:has(…)`), and the chat takes
     what the header, the approval card and the tabs leave, with no box of its
     own, scrolling inside itself, its composer at its foot, opening at its
     latest message. At 960px and narrower, where the info panel stands above

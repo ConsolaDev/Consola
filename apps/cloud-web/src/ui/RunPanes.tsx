@@ -195,8 +195,9 @@ function Conversation({
 
 /**
  * A request's conversation held in its cloud session, as the page reads it (`held`). While there
- * is a chat (the session runs, or has ended and is read from its record), it fills the pane
- * (`.run-conversation[data-chat]`); once that chat shows the conversation, nothing else is drawn
+ * is a chat (the session runs, or has ended and is read from its record), it has a frame of its
+ * own (`.run-session[data-chat]`), which fills the pane (`.run-conversation[data-chat]`) while the
+ * session runs and once the chat shows the conversation; then nothing else is drawn
  * around it, since its first message is the request and its last the orchestrator's answer. Until
  * then, and while the session starts, the request as it was sent comes first, then what the
  * session says, then how the run ended.
@@ -225,7 +226,9 @@ function SessionHeld({
   const conversationShown = withChat && showsConversation;
   const framing = session !== null && isAgentRun(session) ? requestFramingOf(session.origin) : null;
   return (
-    <div className="run-conversation" data-chat={withChat ? '' : undefined}>
+    // The chat fills the pane while it runs and once it shows the conversation; an ended one whose
+    // record is still read, or was never kept, keeps a frame of its own height under the request.
+    <div className="run-conversation" data-chat={running || conversationShown ? '' : undefined}>
       {!running && !conversationShown && (
         <RequestMessage detail={detail} framing={framing} members={members} now={now} />
       )}
