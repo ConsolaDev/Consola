@@ -56,10 +56,6 @@ export const GITHUB_NOT_CONFIGURED =
 export const GITHUB_PURPOSE =
   'Pull requests, pushes and repository files, for automations and factories kept in a repository.';
 
-/** What the services that come later say, over their cards. */
-export const LATER_SERVICES_HINT =
-  'These can’t be connected yet. Each will connect here, the way GitHub does.';
-
 /** How many accounts a service has connected: "1 account", "3 accounts". */
 export function accountCount(count: number): string {
   return count === 1 ? '1 account' : `${count} accounts`;
@@ -144,9 +140,6 @@ export function messageForChoiceFailure(
 
 /** What the GitHub card says before anything is connected, to a member who may not. */
 export const GITHUB_ASK_HINT = 'Ask an owner or admin of this workspace to connect GitHub.';
-
-/** What the page says when the workspace's connections could not be loaded. */
-export const CONNECTIONS_UNAVAILABLE = 'The connections couldn’t be loaded. Try again in a moment.';
 
 /** What Disconnect asks before it removes the record. */
 export const DISCONNECT_QUESTION =

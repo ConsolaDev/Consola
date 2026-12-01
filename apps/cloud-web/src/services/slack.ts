@@ -126,7 +126,7 @@ export type SlackService = {
   startInstall(workspace: { id: string }, factoryId: string): Promise<SlackInstallAnswer>;
   /** Revokes the bot's token and forgets the app. The app stays in Slack. */
   disconnect(workspace: { id: string }, factoryId: string): Promise<SlackDisconnectAnswer>;
-  /** What Settings › Connections shows of Slack: the factories' apps and the person's links. */
+  /** What Connections shows of Slack (its status, and Slack's page): the factories' apps and the person's links. */
   loadConnections(workspace: { id: string }): Promise<SlackConnectionsAnswer>;
   /** The person's own Slack accounts, linked to them in the workspace. */
   loadLinks(workspace: { id: string }): Promise<SlackLinksAnswer>;

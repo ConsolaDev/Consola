@@ -4,8 +4,9 @@ import type { GitHubReturn } from '../domain/connections';
 /**
  * What the API's GitHub callback sent the page back with, read once: how the last Connect ended
  * (`?github=`), or the choice of installation it waits on (`?github=choose&choice=`). It removes
- * `github` and `choice` from the address and keeps the rest, the page's
- * `#/settings/connections` included, so a reload does not say it, or offer it, again.
+ * `github` and `choice` from the address and keeps the rest, the hash of GitHub's page on
+ * Connections (`#/settings/connections/github`) included, so a reload does not say it, or offer
+ * it, again.
  */
 export function takeGitHubReturn(): GitHubReturn | null {
   const url = new URL(window.location.href);

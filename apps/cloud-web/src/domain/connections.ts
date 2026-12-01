@@ -215,19 +215,6 @@ export function resultOfChoice(
   return answer.kind === 'connected' ? 'connected' : 'already_connected';
 }
 
-/** Another service, listed beside GitHub, that a workspace cannot connect yet. */
-export type LaterService = { id: string; name: string; purpose: string };
-
-/** The services that come after GitHub and Slack (Linear first). */
-export const LATER_SERVICES: readonly LaterService[] = [
-  {
-    id: 'linear',
-    name: 'Linear',
-    purpose: 'Start work from an issue, and keep its status in step.',
-  },
-  { id: 'jira', name: 'Jira', purpose: 'Start work from a ticket, and move it as the work moves.' },
-];
-
 /**
  * GitHub's picture of an account, by its id, at `size` pixels: the address GitHub serves every
  * account's avatar from. The page only shows it; an account with none, or a picture that does not
