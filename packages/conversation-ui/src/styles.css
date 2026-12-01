@@ -145,6 +145,12 @@
   background: var(--gray-a3);
 }
 
+/* What a host's message stands for, as the app says it: plain text, its lines kept. */
+.consola-conversation .cui-message-lead {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+}
+
 .consola-conversation .cui-streaming {
   display: inline-block;
   width: 0.5em;

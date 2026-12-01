@@ -41,6 +41,7 @@ import '@consola/conversation-ui/styles.css';
       error={null}
       imageOrigins={['https://assets.sprocket.test']}  // default: none
       sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
+      hostMessages={presentHostMessage}  // optional: how the host's own messages read ("What it draws")
     />
     <ConversationComposer
       threadId={state.threadId}
@@ -156,6 +157,20 @@ label, a question's answer).
 - **An app's message** (a user message whose `context.app` names one) says it
   was sent by the app ("Sent by the <server> app", `data-sender="mcp-app"`),
   never as the person's own.
+- **A host's message** (a user message whose id is one the host dispatched
+  itself, `HOST_MESSAGE_PREFIX`: an agent run's prompt to its first agent, its
+  reports of the agents that one dispatched, a person's follow-up it fenced)
+  is never drawn as the person's own either: it says "Sent by Consola"
+  (`HOST_SENDER`, `data-sender="host"`). The embedding app may say what it is
+  instead (`hostMessages`, a `HostMessagePresenter`, `items/hostMessages.ts`):
+  asked of each host's message, with whether it opens the thread (`first`, the
+  first user message of the rows, so an agent run's prompt is told by where it
+  is, never by its words), it answers a `sender` for over it, a `lead` drawn
+  above it as plain text (never markup), and a `fold` whose label keeps the
+  message's own text, closed. cloud-web introduces an agent run's prompt by
+  what started it (the Slack message, the pull request) and folds Consola's
+  instructions under "What the orchestrator was told"; the desktop hands none,
+  and its machine host dispatches no such message.
 - **A message's attachments** are drawn as the composer draws its own
   (`attachments/AttachmentStrip.tsx`), with no ×: an image the app has a
   preview of (`attachmentPreviewUrl`) is a thumbnail that opens the lightbox
