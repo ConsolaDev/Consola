@@ -116,7 +116,12 @@ const TIERED: ModelPickerModel = {
         options: [
           { id: 'default', label: 'Standard', isDefault: true },
           { id: 'priority', label: 'Fast' },
-          { id: 'ultrafast', label: 'Ultrafast', description: 'Even faster, more expensive' },
+          {
+            id: 'ultrafast',
+            label: 'Ultrafast',
+            description:
+              'The fastest available responses for latency-sensitive work, with more usage.',
+          },
         ],
         currentValue: 'default',
       },
@@ -164,7 +169,7 @@ describe('a model’s speed and Ultracode', () => {
         value: 'ultrafast',
         label: 'Ultrafast',
         bolt: 'ultrafast',
-        description: 'Even faster, more expensive',
+        description: 'The fastest available responses for latency-sensitive work, with more usage.',
       },
     ]);
     expect(

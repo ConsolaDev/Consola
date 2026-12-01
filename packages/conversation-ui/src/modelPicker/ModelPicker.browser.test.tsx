@@ -292,7 +292,12 @@ const TIERED_CODEX = {
             options: [
               { id: 'default', label: 'Standard', isDefault: true },
               { id: 'priority', label: 'Fast' },
-              { id: 'ultrafast', label: 'Ultrafast', description: 'Even faster, more expensive' },
+              {
+                id: 'ultrafast',
+                label: 'Ultrafast',
+                description:
+                  'The fastest available responses for latency-sensitive work, with more usage.',
+              },
             ],
             currentValue: 'default',
           },
@@ -717,7 +722,9 @@ describe('the speed switcher', () => {
     expect(learnMore()?.getAttribute('href')).toBe(`${CODEX_SPEED_DOCS}#fast-mode`);
     // The harness's own words come first.
     await arrowTo('{ArrowRight}', () => speeds()[2]);
-    expect(shownWords()).toBe('Even faster, more expensive');
+    expect(shownWords()).toBe(
+      'The fastest available responses for latency-sensitive work, with more usage.',
+    );
     expect(learnMore()?.getAttribute('href')).toBe(`${CODEX_SPEED_DOCS}#ultrafast-mode`);
     await userEvent.keyboard('{Enter}');
     expect(told.selections.at(-1)?.options).toEqual([{ id: 'serviceTier', value: 'ultrafast' }]);

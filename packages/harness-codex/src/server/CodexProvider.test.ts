@@ -259,7 +259,8 @@ it('uses standard routing when the catalog has no default service tier', () => {
         {
           id: 'ultrafast',
           label: 'Ultrafast',
-          description: 'Even faster, more expensive',
+          description:
+            'The fastest available responses for latency-sensitive work, with more usage.',
         },
       ],
       currentValue: 'default',

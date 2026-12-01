@@ -785,8 +785,12 @@ menu has it, with its words and page from the same `modes.ts`.
   that speed's: Tab goes from the speed the keyboard is on to its link; the
   pointer reaches any speed's.
 - **What it says** (`modes.ts`), as the Ultracode row under the levels does,
-  is a harness's own words first (each of Codex's tiers from Codex's catalog,
-  Pi's from the provider that advertises them), else its CLI's docs
+  is a harness's own words first (each of Codex's tiers as its harness lists
+  them, from Codex's catalog, Ultrafast's OpenAI's sentence with what it uses
+  in the speed page's word, "The fastest available responses for
+  latency-sensitive work, with more usage.", `@consola/harness-codex`'s
+  `SERVICE_TIER_DESCRIPTIONS`; Pi's from the provider that advertises them),
+  else its CLI's docs
   (`MODE_DOCS`), each sentence taken from the page "Learn more" opens, checked
   on 2026-12-01: Claude Code's fast mode page for
   Standard and Fast, its dynamic workflows page at "Let Claude decide with

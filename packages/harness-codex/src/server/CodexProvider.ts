@@ -192,8 +192,15 @@ const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
 
 const DEFAULT_SERVICE_TIER_ID = 'default';
 
+/**
+ * Words a tier shows in place of the catalog's. Ultrafast's is OpenAI's own sentence for it (the
+ * catalog's, and Codex's speed page's, `learn.chatgpt.com/docs/agent-configuration/speed`), with
+ * what it uses said in the page's word: "Both use more of your plan's allowance or credits", as
+ * the page's Fast is "1.5x speed, more usage". Checked on 2026-12-01; the page names no cost or
+ * multiplier for Ultrafast, so neither does this.
+ */
 const SERVICE_TIER_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  ultrafast: 'Even faster, more expensive',
+  ultrafast: 'The fastest available responses for latency-sensitive work, with more usage.',
 };
 
 const CYBER_ACCESS_PROGRAM_LABELS: Readonly<Record<string, string>> = {
