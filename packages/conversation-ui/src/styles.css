@@ -1589,6 +1589,17 @@
   color: var(--gray-11);
 }
 
+/* After the level: a bolt while a fast speed is on, a workflow glyph while Ultracode is. */
+.consola-conversation .cui-model-trigger > :is(.cui-glyph-bolt, .cui-glyph-workflow) {
+  width: 12px;
+  height: 12px;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-model-trigger > .cui-glyph-bolt-ultra {
+  width: 14px;
+}
+
 /*
  * The panel: a rail, the models and their thinking levels side by side, the access mode below.
  * Its sizes are pixels, as its text's are (Radix's), never rems: an app may set its own root size
@@ -1880,11 +1891,122 @@
 .consola-conversation .cui-model-foot {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
   /* With the access mode's own padding, its text ends where the heading's and the checks do. */
   padding: var(--space-1);
   border-top: 1px solid var(--gray-a4);
+}
+
+/*
+ * The speed and Ultracode (`ModelModeControls`), on the foot's left as t3's are, the access mode
+ * on its right; on a narrow panel they wrap above it. Both are Radix's small segmented control:
+ * the speed is one, and Ultracode a button drawn as one of a single segment.
+ */
+.consola-conversation .cui-model-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-right: auto;
+  padding-left: var(--space-1);
+}
+
+.consola-conversation .cui-model-speed-choice {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-model-speed-choice[data-state="on"] {
+  color: var(--gray-12);
+}
+
+/* A choice's bolt and words on one line (Radix draws its label inline). */
+.consola-conversation .cui-model-speed-words {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.consola-conversation :is(.cui-model-speed-choice, .cui-model-ultracode) .cui-glyph {
+  width: 12px;
+  height: 12px;
+}
+
+.consola-conversation :is(.cui-model-speed-choice, .cui-model-ultracode) .cui-glyph-bolt-ultra {
+  width: 14px;
+}
+
+.consola-conversation .cui-model-ultracode {
+  --cui-ultracode-radius: max(var(--radius-2), var(--radius-full));
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--space-5);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--cui-ultracode-radius);
+  background-color: var(--color-surface);
+  background-image: linear-gradient(var(--gray-a3), var(--gray-a3));
+  color: var(--gray-11);
+  font-family: var(--default-font-family);
+  font-size: var(--font-size-1);
+  letter-spacing: var(--letter-spacing-1);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* On, it is filled as a segmented control's chosen segment is. */
+.consola-conversation .cui-model-ultracode::before {
+  position: absolute;
+  z-index: -1;
+  inset: 1px;
+  border-radius: max(0.5px, calc(var(--cui-ultracode-radius) - 1px));
+  background-color: var(--segmented-control-indicator-background-color);
+  opacity: 0;
+  content: "";
+}
+
+.consola-conversation .cui-model-ultracode[aria-pressed="true"] {
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.consola-conversation .cui-model-ultracode[aria-pressed="true"]::before {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .consola-conversation .cui-model-ultracode[aria-pressed="false"]:hover::before {
+    background-color: var(--gray-a2);
+    opacity: 1;
+  }
+}
+
+.consola-conversation .cui-model-ultracode:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -1px;
+}
+
+/*
+ * Its words keep the width of their medium weight, so turning it on moves nothing beside it: a
+ * copy in that weight shares their cell, unseen.
+ */
+.consola-conversation .cui-model-ultracode-label {
+  display: inline-grid;
+}
+
+.consola-conversation .cui-model-ultracode-label > * {
+  grid-area: 1 / 1;
+}
+
+.consola-conversation .cui-model-ultracode-width {
+  font-weight: var(--font-weight-medium);
+  visibility: hidden;
 }
 
 .consola-conversation .cui-model-access {

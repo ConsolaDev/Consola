@@ -3,10 +3,13 @@
  * opens above it with the search box holding the keyboard, lists only the providers given (the
  * thread's own), filters as the person searches, moves with Up and Down and picks with Enter, and
  * picks with ⌘1 to ⌘9 without the chord reaching the page; thinking levels show only for a model
- * that offers them, and a level picked changes the selection; the access mode is said, or the
- * permissions switcher where the app can change it, of the modes the thread's provider offers; a star calls back with the favourites; Escape gives the keyboard
- * back to the chip, or to the composer's box, the caret where it was, when `/model` opened the
- * panel; and both appearances read. An agent run's label is said, not offered.
+ * that offers them, and a level picked changes the selection; the speed and Ultracode show in the
+ * foot only for a model that offers them, a press sets them on the selection with the panel left
+ * open, the chip says them, and the next message carries them; the access mode is said, or the
+ * permissions switcher where the app can change it, of the modes the thread's provider offers; a
+ * star calls back with the favourites; Escape gives the keyboard back to the chip, or to the
+ * composer's box, the caret where it was, when `/model` opened the panel; and both appearances
+ * read. An agent run's label is said, not offered.
  */
 import type { ModelSelection, RuntimeMode } from '@consola/conversation';
 import { useState } from 'react';
@@ -247,13 +250,275 @@ describe('thinking levels', () => {
   });
 });
 
+const speedGroup = () => document.querySelector<HTMLElement>('.cui-model-speed');
+const speeds = () => [...document.querySelectorAll<HTMLElement>('.cui-model-speed-choice')];
+const ultracode = () => document.querySelector<HTMLButtonElement>('.cui-model-ultracode');
+/** A segment's words: Radix draws them twice, the second copy hidden from a screen reader. */
+const speedName = (segment: HTMLElement) =>
+  segment.querySelector('.cui-model-speed-words')?.textContent ?? '';
+
+/** Codex's instance with a model that has service tiers, as `CodexProvider` lists one. */
+const TIERED_CODEX = {
+  ...CODEX,
+  models: [
+    {
+      slug: 'gpt-6-astra',
+      name: 'GPT-6 Astra',
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: 'serviceTier',
+            label: 'Service Tier',
+            type: 'select' as const,
+            options: [
+              { id: 'default', label: 'Standard', isDefault: true },
+              { id: 'priority', label: 'Fast' },
+              { id: 'ultrafast', label: 'Ultrafast', description: 'Even faster, more expensive' },
+            ],
+            currentValue: 'default',
+          },
+        ],
+      },
+    },
+  ],
+};
+
+describe('the speed and Ultracode', () => {
+  it('show in the foot, left of the access mode, for a model that offers them', async () => {
+    await opened();
+    const foot = document.querySelector('.cui-model-foot') as HTMLElement;
+    const group = speedGroup() as HTMLElement;
+    expect(foot.contains(group)).toBe(true);
+    expect(group.getAttribute('role')).toBe('radiogroup');
+    expect(group.getAttribute('aria-label')).toBe('Fast Mode');
+    expect(speeds().map(speedName)).toEqual(['Standard', 'Fast']);
+    expect(speeds().map((segment) => segment.getAttribute('role'))).toEqual(['radio', 'radio']);
+    expect(speeds().map((segment) => segment.getAttribute('aria-checked'))).toEqual([
+      'true',
+      'false',
+    ]);
+    // A bolt on Fast alone.
+    expect(speeds().map((segment) => segment.querySelector('.cui-glyph-bolt') !== null)).toEqual([
+      false,
+      true,
+    ]);
+    // Named once: the copy that holds its width is hidden from a screen reader.
+    expect(page.getByRole('button', { name: 'Ultracode', exact: true }).element()).toBe(
+      ultracode(),
+    );
+    expect(ultracode()?.getAttribute('aria-pressed')).toBe('false');
+    const access = document.querySelector('.cui-model-access') as HTMLElement;
+    expect(group.getBoundingClientRect().right).toBeLessThan(access.getBoundingClientRect().left);
+    expect(ultracode()?.getBoundingClientRect().right).toBeLessThan(
+      access.getBoundingClientRect().left,
+    );
+  });
+
+  it('do not show for a model that offers neither', async () => {
+    await opened({ first: { instanceId: CLAUDE.instanceId, model: SONNET.slug } });
+    expect(speedGroup()).toBeNull();
+    expect(ultracode()).toBeNull();
+    // The access mode stays in the foot.
+    expect(document.querySelector('.cui-model-foot .cui-model-access')).not.toBeNull();
+  });
+
+  it('go when a model without them is picked, and come with one that has them', async () => {
+    await opened();
+    await userEvent.click(document.querySelectorAll('.cui-model-row')[1] as HTMLElement);
+    await expect.poll(speedGroup).toBeNull();
+    expect(ultracode()).toBeNull();
+  });
+
+  it('leave the keyboard where it is as the panel opens', async () => {
+    await opened();
+    await expect.poll(() => document.activeElement).toBe(searchBox());
+  });
+
+  it('set Fast on the selection with a press, leave the panel open, and the chip says it', async () => {
+    const { told, container } = await opened();
+    await userEvent.click(speeds()[1] as HTMLElement);
+    expect(told.selections).toEqual([
+      { ...OPUS_HIGH, options: [...(OPUS_HIGH.options ?? []), { id: 'fastMode', value: true }] },
+    ]);
+    expect(panel()).not.toBeNull();
+    await expect
+      .poll(() => speeds().map((segment) => segment.getAttribute('aria-checked')))
+      .toEqual(['false', 'true']);
+    const chip = trigger(container);
+    expect(chip.querySelector('.cui-glyph-bolt')).not.toBeNull();
+    expect(chip.getAttribute('aria-label')).toBe('Model: Opus 5.5, Reasoning High, Fast mode on');
+    // Back to Standard: off is said, not left out, so a thread that ran fast stops.
+    await userEvent.click(speeds()[0] as HTMLElement);
+    expect(told.selections.at(-1)?.options).toEqual([
+      { id: 'effort', value: 'high' },
+      { id: 'fastMode', value: false },
+    ]);
+    await expect.poll(() => chip.querySelector('.cui-glyph-bolt')).toBeNull();
+    expect(chip.getAttribute('aria-label')).toBe('Model: Opus 5.5, Reasoning High');
+  });
+
+  it('turn Ultracode on and off with a press, a toggle the chip says while on', async () => {
+    const { told, container } = await opened();
+    await userEvent.click(ultracode() as HTMLButtonElement);
+    expect(told.selections.at(-1)?.options).toEqual([
+      { id: 'effort', value: 'high' },
+      { id: 'ultracode', value: true },
+    ]);
+    await expect.poll(() => ultracode()?.getAttribute('aria-pressed')).toBe('true');
+    expect(panel()).not.toBeNull();
+    // The press keeps the keyboard on the toggle.
+    expect(document.activeElement).toBe(ultracode());
+    const chip = trigger(container);
+    expect(chip.querySelector('.cui-glyph-workflow')).not.toBeNull();
+    expect(chip.getAttribute('aria-label')).toBe('Model: Opus 5.5, Reasoning High, Ultracode on');
+    await userEvent.click(ultracode() as HTMLButtonElement);
+    expect(told.selections.at(-1)?.options).toEqual([
+      { id: 'effort', value: 'high' },
+      { id: 'ultracode', value: false },
+    ]);
+    await expect.poll(() => ultracode()?.getAttribute('aria-pressed')).toBe('false');
+    expect(chip.querySelector('.cui-glyph-workflow')).toBeNull();
+  });
+
+  it('keep their width as Ultracode turns on, so nothing beside it moves', async () => {
+    await opened();
+    // Its layout width: the panel scales in as it opens, which a bounding box would include.
+    const before = ultracode()?.offsetWidth;
+    await userEvent.click(ultracode() as HTMLButtonElement);
+    await expect.poll(() => ultracode()?.getAttribute('aria-pressed')).toBe('true');
+    expect(ultracode()?.offsetWidth).toBe(before);
+  });
+
+  it('move between speeds with the arrows, which change nothing until a press', async () => {
+    const { told } = await opened();
+    (speeds()[0] as HTMLElement).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.poll(() => document.activeElement).toBe(speeds()[1]);
+    expect(told.selections).toEqual([]);
+    await userEvent.keyboard('{Enter}');
+    expect(told.selections.at(-1)?.options).toContainEqual({ id: 'fastMode', value: true });
+    expect(panel()).not.toBeNull();
+  });
+
+  it('show a thread that runs fast with Ultracode as it runs', async () => {
+    const running = {
+      ...OPUS_HIGH,
+      options: [
+        ...(OPUS_HIGH.options ?? []),
+        { id: 'fastMode', value: true },
+        { id: 'ultracode', value: true },
+      ],
+    };
+    const { container } = await opened({ first: running });
+    expect(speeds().map((segment) => segment.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'true',
+    ]);
+    expect(ultracode()?.getAttribute('aria-pressed')).toBe('true');
+    expect(trigger(container).getAttribute('aria-label')).toBe(
+      'Model: Opus 5.5, Reasoning High, Fast mode on, Ultracode on',
+    );
+  });
+
+  it('are a service tier’s choices for a harness that has tiers, each with its own words', async () => {
+    const { told, container } = await opened({
+      providers: [TIERED_CODEX],
+      first: { instanceId: CODEX.instanceId, model: 'gpt-6-astra' },
+    });
+    expect(speedGroup()?.getAttribute('aria-label')).toBe('Service Tier');
+    expect(speeds().map(speedName)).toEqual(['Standard', 'Fast', 'Ultrafast']);
+    expect(speeds().map((segment) => segment.getAttribute('title'))).toEqual([
+      null,
+      null,
+      'Even faster, more expensive',
+    ]);
+    expect(ultracode()).toBeNull();
+    await userEvent.click(speeds()[2] as HTMLElement);
+    expect(told.selections.at(-1)?.options).toEqual([{ id: 'serviceTier', value: 'ultrafast' }]);
+    await expect
+      .poll(() => trigger(container).querySelector('.cui-glyph-bolt-ultra'))
+      .not.toBeNull();
+    expect(trigger(container).getAttribute('aria-label')).toMatch(/^Model: .+, Ultrafast mode on$/);
+  });
+
+  it('wrap above the access mode in a narrow panel, every one still in it', async () => {
+    await page.viewport(414, 800);
+    try {
+      await opened({ onRuntimeModeChange: async () => {} });
+      const foot = (
+        document.querySelector('.cui-model-foot') as HTMLElement
+      ).getBoundingClientRect();
+      for (const control of [
+        speedGroup(),
+        ultracode(),
+        document.querySelector('.cui-model-access'),
+      ]) {
+        const box = (control as HTMLElement).getBoundingClientRect();
+        expect(box.left).toBeGreaterThanOrEqual(foot.left);
+        expect(box.right).toBeLessThanOrEqual(foot.right);
+      }
+    } finally {
+      await page.viewport(1100, 800);
+    }
+  });
+});
+
+/** The picker and the composer as an app wires them: the picked selection is the next message's. */
+function Composed({ runner }: { readonly runner: ReturnType<typeof recordingRunner> }) {
+  const [selection, setSelection] = useState(OPUS_HIGH);
+  return (
+    <ConversationComposer
+      controls={
+        <ModelPicker
+          onSelectionChange={setSelection}
+          providers={[CLAUDE]}
+          runtimeMode="approval-required"
+          selection={selection}
+        />
+      }
+      modelSelection={selection}
+      projection={threadWith([])}
+      runCommand={runner.run}
+      threadId={FIXTURE_THREAD}
+    />
+  );
+}
+
+describe('the next message', () => {
+  it('carries the speed and Ultracode the person set, with the level', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(<Composed runner={runner} />);
+    await userEvent.click(trigger(container));
+    await expect.poll(panel).not.toBeNull();
+    await userEvent.click(speeds()[1] as HTMLElement);
+    await userEvent.click(ultracode() as HTMLButtonElement);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(panel).toBeNull();
+    const box = container.querySelector('textarea') as HTMLTextAreaElement;
+    await userEvent.fill(box, 'Make it quick');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const command = runner.commands[0];
+    if (command?.type !== 'send-message') throw new Error(`Not a message: ${command?.type}`);
+    expect(command.input.modelSelection).toEqual({
+      instanceId: CLAUDE.instanceId,
+      model: OPUS.slug,
+      options: [
+        { id: 'effort', value: 'high' },
+        { id: 'fastMode', value: true },
+        { id: 'ultracode', value: true },
+      ],
+    });
+  });
+});
+
 describe('the access mode', () => {
   it('is said, not offered, where the app cannot change it', async () => {
     await opened();
     const access = document.querySelector('.cui-model-access');
     expect(access?.tagName).toBe('SPAN');
     expect(access?.textContent).toContain('Supervised');
-    expect(document.querySelector('.cui-model-foot button')).toBeNull();
+    expect(document.querySelector('.cui-model-foot button.cui-model-access')).toBeNull();
   });
 
   it('is the permissions switcher where the app can change it, of every mode the provider offers', async () => {
@@ -296,6 +561,16 @@ describe('the access mode', () => {
 
   it('is left out where the app names none', async () => {
     await opened({ runtimeMode: undefined });
+    expect(document.querySelector('.cui-model-access')).toBeNull();
+    // Opus offers a speed and Ultracode, which keep the foot.
+    expect(document.querySelector('.cui-model-foot .cui-model-modes')).not.toBeNull();
+  });
+
+  it('leaves no foot where the app names none and the model offers no speed or Ultracode', async () => {
+    await opened({
+      runtimeMode: undefined,
+      first: { instanceId: CLAUDE.instanceId, model: SONNET.slug },
+    });
     expect(document.querySelector('.cui-model-foot')).toBeNull();
   });
 });

@@ -1,8 +1,8 @@
 /**
- * What the model picker reads and makes, with no view: the models it offers, a model's short name
- * and thinking levels, the selection a pick makes, a search and the person's favourites (the
- * access mode's words are `permissions.ts`'). The picker (`ModelPicker.tsx`) draws over these, and an app may call them
- * too (to say which model runs, or to check what it keeps).
+ * What the model picker reads and makes, with no view: the models it offers, a model's short name,
+ * thinking levels, speed and Ultracode, the selection a pick makes, a search and the person's
+ * favourites (the access mode's words are `permissions.ts`'). The picker (`ModelPicker.tsx`) draws
+ * over these, and an app may call them too (to say which model runs, or to check what it keeps).
  */
 import type {
   ModelSelection,
@@ -229,6 +229,158 @@ export function thinkingLevelsOf(
 /** The level of `levels` that is chosen, or undefined. */
 export const currentLevel = (levels: ThinkingLevels): ThinkingLevel | undefined =>
   levels.levels.find((level) => level.value === levels.current);
+
+/**
+ * The ids of the options t3's chat draws in the model picker's foot rather than its column, as its
+ * `splitSpeed` reads them: a service tier (Codex's), a fast toggle (Claude's Fast mode) and
+ * Ultracode (Claude's). Any harness that declares one gets the control.
+ */
+export const SERVICE_TIER_OPTION_ID = 'serviceTier';
+export const FAST_MODE_OPTION_ID = 'fastMode';
+export const ULTRACODE_OPTION_ID = 'ultracode';
+
+/** The words of a fast toggle's two speeds, as t3's foot names them. */
+export const STANDARD_SPEED_WORD = 'Standard';
+export const FAST_SPEED_WORD = 'Fast';
+
+/** How a speed is drawn: a bolt for Fast, a bolt and its echo for Ultrafast, none otherwise. */
+export type SpeedBolt = 'fast' | 'ultrafast' | null;
+
+/** One speed a model can run at: a service tier's choice, or one side of a fast toggle. */
+export interface SpeedChoice {
+  /** What the selection names: the choice's id, or the toggle's value. */
+  readonly value: string | boolean;
+  readonly label: string;
+  /** The choice's own words, where its harness gives some (Codex's Ultrafast: what it costs). */
+  readonly description?: string;
+  readonly bolt: SpeedBolt;
+}
+
+/** A model's speed: the option that holds it, its choices, and the one chosen. */
+export interface ModelSpeed {
+  /** The option's id, which the selection names (`serviceTier` or `fastMode`). */
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly choices: readonly SpeedChoice[];
+  /** The speed the selection says, else the model's default; undefined when neither does. */
+  readonly current: string | boolean | undefined;
+}
+
+/** A two-state option drawn as a toggle (Ultracode). */
+export interface ModelToggle {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly on: boolean;
+}
+
+/** What the model picker's foot offers besides the access mode: a speed and Ultracode. */
+export interface ModelModes {
+  readonly speed: ModelSpeed | null;
+  readonly ultracode: ModelToggle | null;
+}
+
+type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: 'select' }>;
+type BooleanDescriptor = Extract<ProviderOptionDescriptor, { type: 'boolean' }>;
+
+const isSelect =
+  (id: string) =>
+  (descriptor: ProviderOptionDescriptor): descriptor is SelectDescriptor =>
+    descriptor.id === id && descriptor.type === 'select';
+const isBoolean =
+  (id: string) =>
+  (descriptor: ProviderOptionDescriptor): descriptor is BooleanDescriptor =>
+    descriptor.id === id && descriptor.type === 'boolean';
+
+/** t3 draws a bolt on a tier its harness labels Fast, and an echoed one on Ultrafast. */
+const boltOf = (label: string): SpeedBolt =>
+  label === 'Fast' ? 'fast' : label === 'Ultrafast' ? 'ultrafast' : null;
+
+const withDescription = <T extends object>(value: T, description: string | undefined) =>
+  description === undefined ? value : { ...value, description };
+
+function tierSpeed(tier: SelectDescriptor): ModelSpeed | null {
+  const choices = tier.options
+    .filter((option) => tier.promptInjectedValues?.includes(option.id) !== true)
+    .map(
+      (option): SpeedChoice =>
+        withDescription(
+          { value: option.id, label: option.label, bolt: boltOf(option.label) },
+          option.description,
+        ),
+    );
+  if (choices.length < 2) return null;
+  return withDescription(
+    { id: tier.id, label: tier.label, choices, current: getProviderOptionCurrentValue(tier) },
+    tier.description,
+  );
+}
+
+function toggleSpeed(fast: BooleanDescriptor): ModelSpeed {
+  return withDescription(
+    {
+      id: fast.id,
+      label: fast.label,
+      choices: [
+        { value: false, label: STANDARD_SPEED_WORD, bolt: null },
+        { value: true, label: FAST_SPEED_WORD, bolt: 'fast' },
+      ],
+      current: fast.currentValue === true,
+    },
+    fast.description,
+  );
+}
+
+/**
+ * The speed and Ultracode `model` offers, as t3's foot draws them, with what `selection` chose
+ * (its options, when it names this model), else the model's defaults; null for a model that
+ * offers neither. A service tier is the speed where a model has both it and a fast toggle, as in
+ * t3's.
+ */
+export function modelModesOf(
+  model: ModelPickerModel,
+  selection: Pick<ModelSelection, 'model' | 'options'> | null,
+): ModelModes | null {
+  const caps = model.capabilities;
+  if (caps === null || caps === undefined) return null;
+  const descriptors = getProviderOptionDescriptors({
+    caps,
+    selections: selection?.model === model.slug ? selection.options : undefined,
+  });
+  const tier = descriptors.find(isSelect(SERVICE_TIER_OPTION_ID));
+  const fast = descriptors.find(isBoolean(FAST_MODE_OPTION_ID));
+  const ultracode = descriptors.find(isBoolean(ULTRACODE_OPTION_ID));
+  const speed =
+    (tier === undefined ? null : tierSpeed(tier)) ??
+    (fast === undefined ? null : toggleSpeed(fast));
+  const toggle =
+    ultracode === undefined
+      ? null
+      : withDescription(
+          { id: ultracode.id, label: ultracode.label, on: ultracode.currentValue === true },
+          ultracode.description,
+        );
+  return speed === null && toggle === null ? null : { speed, ultracode: toggle };
+}
+
+/** The speed of `speed` that is chosen, or undefined. */
+export const currentSpeed = (speed: ModelSpeed): SpeedChoice | undefined =>
+  speed.choices.find((choice) => choice.value === speed.current);
+
+/**
+ * What the chip says of `modes` after the model and its level, for a screen reader: a fast speed
+ * on ("Fast mode on", as t3 says it) and Ultracode on. Its glyphs say the same for the eye.
+ */
+export function modesWords(modes: ModelModes | null): string[] {
+  if (modes === null) return [];
+  const words: string[] = [];
+  const speed = modes.speed === null ? undefined : currentSpeed(modes.speed);
+  if (speed?.bolt === 'fast') words.push('Fast mode on');
+  if (speed?.bolt === 'ultrafast') words.push('Ultrafast mode on');
+  if (modes.ultracode?.on === true) words.push(`${modes.ultracode.label} on`);
+  return words;
+}
 
 /** The options of `options` that `model` offers, each with a value it takes. */
 function optionsFor(

@@ -595,7 +595,8 @@ view's tabs, numbering and keys).
 
 `modelPicker/ModelPicker.tsx`, which an app puts in the composer's bottom row
 (`controls`): a chip naming the model the next message runs on (its provider's
-mark, its short name and its thinking level, "Opus 5.5 High"), which opens a
+mark, its short name and its thinking level, "Opus 5.5 High", then a bolt
+while it runs fast and a workflow glyph while Ultracode is on), which opens a
 panel above it, laid out as t3's chat has it. It does no I/O and keeps nothing:
 the app hands in what the host offers and what the thread runs on, and is told
 what the person picks.
@@ -642,6 +643,35 @@ what the person picks.
   them; a level, or a model with none, closes the panel and gives it back to
   the chip, as Escape does. Each opening starts from the picked model, its
   search empty.
+- **The speed and Ultracode** (`modelPicker/ModelModes.tsx`,
+  `ModelModeControls`) sit in the panel's foot on the left, the access mode on
+  its right, where t3's chat puts them (its `ComposerPickerFooter`:
+  `SpeedControl`, `UltracodeControl`, then `PermissionsMenu`). t3 never draws
+  them in the composer's row, at any width: the row has the chip, which says
+  them with a bolt (an echoed one for Ultrafast) and a workflow glyph, and in
+  its name for a screen reader ("Fast mode on", "Ultracode on", as t3 words
+  them). They are read from the model's option descriptors by id, as t3's
+  `splitSpeed` reads them, never from a driver (`modelModesOf`): a
+  `serviceTier` select (Codex's tiers) or else a `fastMode` boolean
+  (Claude's Fast mode, as "Standard" and "Fast") is the speed, a Radix Themes
+  `SegmentedControl` named by its option ("Service Tier", "Fast Mode") with
+  `role="radiogroup"`, a bolt on a choice labelled Fast and an echoed one on
+  Ultrafast; an `ultracode` boolean is a toggle button (`aria-pressed`, a
+  workflow glyph) drawn as one segment of the same control, filled while on,
+  its words keeping the width of their medium weight. Any harness that
+  declares one of those ids gets the control; a model that declares none has
+  none, and a foot with neither them nor an access mode is not drawn. A
+  choice's own words (Codex's Ultrafast, "Even faster, more expensive") are
+  its tooltip and description, as t3 shows them; t3 says nothing of Claude's
+  Fast mode's cost, and neither does this. A press sets the option on the
+  selection (`withOption`, off as `false`, never left out, so a thread that
+  ran fast stops) and leaves the panel open and the keyboard where it was, as
+  t3's does; the arrows only move between a speed's choices (Radix's roving
+  focus). The options go out with the next message's `modelSelection`, as the
+  level does, and stay on the thread with it; `withModel` keeps them across a
+  model that offers them too. Ultracode a thread still holds as a Claude level
+  (`effort: ultracode`, the catalog before `withUltracodeToggle`) reads as on,
+  through harness-core's `withLegacyUltracodeEffort`.
 - **The access mode** (`RuntimeMode`) is in the panel's foot, as t3's chat has
   it ("The access mode" below).
 - **Favourites** are the app's to keep (`favourites`, `onFavouritesChange`),
@@ -657,8 +687,8 @@ what the person picks.
 - **Where the model is not the person's** (a factory's agent run, whose agents
   run on the models their files set) the app puts `ModelLabel` in `controls`
   instead: the mark, the short name and where it is set ("set in
-  agents/orchestrator/agent.md"), with nothing to press, and sends no
-  `modelSelection`.
+  agents/orchestrator/agent.md"), with nothing to press, no speed or
+  Ultracode, and sends no `modelSelection`.
 - The panel is a Radix Themes `Popover`, drawn in a portal, outside the
   conversation: its content carries the root class itself
   (`.consola-conversation.cui-model-popover`), and Radix Themes puts the page's
@@ -910,6 +940,12 @@ follows the page's theme. Status chips are Radix `Badge`s.
   app draws in it. Its outline is 2px dashed in `--accent-9`, inset
   `--space-1`, `--radius-5`; the composer's pill is a 9999px pill on the card's
   own fill, veiling what the card holds.
+- The model picker's foot wraps on a narrow panel, the speed and Ultracode
+  (`.cui-model-modes`) above the access mode; both are Radix's small
+  segmented control (`size="1"`), Ultracode a button drawn as one segment of
+  it (`--color-surface` under `--gray-a3`, filled on with Radix's
+  `--segmented-control-indicator-background-color`). The chip's bolt and
+  workflow glyph are 12px in `--gray-11`, as its level's words.
 - The model picker's panel, and the permissions switcher's, are drawn in a
   portal, so each carries `.consola-conversation` itself (`.cui-model-popover`,
   `.cui-permissions-popover`, `height: auto`). Its
@@ -1021,8 +1057,11 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   when a draft's message is on its way (from its send until it is taken or
   refused, not again as the person retypes it), and the model picker's logic
   (`modelPicker/models.test.ts`: a model's thinking levels, under the ids
-  `conversation-client` reads as reasoning, a pick that keeps the level where
-  the new model offers it, the list without older models, the search, the
+  `conversation-client` reads as reasoning, its speed and Ultracode (Claude's
+  Fast mode and Ultracode, off by default, as the selection chose them, a
+  legacy Ultracode level, a service tier's choices with their bolts and words,
+  none for a model without them), a pick that keeps the level and Fast mode
+  where the new model offers them, the list without older models, the search, the
   favourites read back defensively, the shortcut's key).
 - **Browser** (`*.browser.test.tsx`, Vitest's browser mode with Playwright's
   Chromium, inside Radix Themes, `testing/render.tsx`): every kind's fixture
@@ -1146,7 +1185,16 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   with Enter, and picks with ⌘ and a digit without the key reaching the page's
   `window`, the keyboard then on the new model's level, or back on the chip for
   a model with none; thinking levels show only for a model that offers them,
-  and a level picked changes the selection and closes the panel; the access
+  and a level picked changes the selection and closes the panel; the speed
+  and Ultracode show in the foot, left of the access mode, only for a model
+  that offers them, a radio group and a toggle button, and go with a model
+  that has none; a press sets Fast, Standard (as `false`) or Ultracode on the
+  selection with the panel left open and the keyboard kept, the chip's glyphs
+  and name following; the arrows move between speeds without changing one;
+  a thread that runs fast with Ultracode shows so; a service tier's choices,
+  with Ultrafast's words; Ultracode keeps its width as it turns on; in a
+  narrow panel they wrap and stay inside it; and a message sent from a
+  composer the picker sits in carries them with the level; the access
   mode is said with no button, or the permissions switcher where the app can
   change it, of every mode a provider that lists none offers or of the modes
   its provider lists; a star

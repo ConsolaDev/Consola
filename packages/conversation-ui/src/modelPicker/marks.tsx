@@ -1,8 +1,8 @@
 /**
  * The picker's small pictures, drawn here as SVG so the view loads no icon library: a provider's
- * mark, and the glyphs of its controls (a star, a check, chevrons, a magnifier, the access modes'
- * lock, pen and shields). Every one is decorative: what it means is said in words beside it or in
- * its control's label.
+ * mark, and the glyphs of its controls (a star, a check, chevrons, a magnifier, a fast speed's
+ * bolt, Ultracode's workflow, the access modes' lock, pen and shields). Every one is decorative:
+ * what it means is said in words beside it or in its control's label.
  */
 import type { ProviderDriverKind, RuntimeMode } from '@consola/conversation';
 import { getProviderClient } from '@consola/conversation-client/provider-clients';
@@ -145,6 +145,37 @@ export const SearchGlyph = () => (
   <Svg className="cui-glyph" stroke>
     <circle cx="11" cy="11" r="6.5" />
     <path d="M16 16l4.5 4.5" />
+  </Svg>
+);
+
+const BOLT = 'M13.5 2.5L4.5 13.5h6.5l-1 8 9-11h-6.5z';
+
+/**
+ * A bolt, filled, for a fast speed, as t3 draws Fast; Ultrafast adds an outlined echo behind it,
+ * as t3's does.
+ */
+export function BoltGlyph({ ultra = false }: { readonly ultra?: boolean }) {
+  if (!ultra) {
+    return (
+      <Svg className="cui-glyph cui-glyph-bolt">
+        <path d={BOLT} />
+      </Svg>
+    );
+  }
+  return (
+    <Svg className="cui-glyph cui-glyph-bolt cui-glyph-bolt-ultra" viewBox="0 0 28 24">
+      <path d={BOLT} fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth={1.6} />
+      <path d={BOLT} transform="translate(5 0)" />
+    </Svg>
+  );
+}
+
+/** Two steps joined, for Ultracode, which runs a turn as a workflow (t3 draws a workflow icon). */
+export const WorkflowGlyph = () => (
+  <Svg className="cui-glyph cui-glyph-workflow" stroke>
+    <rect height="8" rx="1.5" width="8" x="3" y="3" />
+    <rect height="8" rx="1.5" width="8" x="13" y="13" />
+    <path d="M7 11v2.5a3.5 3.5 0 0 0 3.5 3.5H13" />
   </Svg>
 );
 

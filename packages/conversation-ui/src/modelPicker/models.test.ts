@@ -1,7 +1,8 @@
 /**
- * What the model picker reads and makes, with no view: a model's thinking levels and the
- * selection a pick makes (the level kept where the new model offers it), the list a tab shows, a
- * search, favourites as an app reads them back, and the shortcut's key.
+ * What the model picker reads and makes, with no view: a model's thinking levels, its speed and
+ * Ultracode, and the selection a pick makes (the level and modes kept where the new model offers
+ * them), the list a tab shows, a search, favourites as an app reads them back, and the shortcut's
+ * key.
  */
 import { REASONING_EFFORT_OPTION_IDS } from '@consola/conversation-client/state/thread-execution';
 import { describe, expect, it } from 'vite-plus/test';
@@ -16,14 +17,18 @@ import {
   OPUS_HIGH,
   SONNET,
 } from '../testing/models.ts';
+import type { ModelPickerModel } from './models.ts';
 import {
   currentLevel,
+  currentSpeed,
   FAVOURITES_KEPT,
   isFavourite,
   jumpIndexOf,
   listedModels,
   matchesSearch,
   modelFavouritesOf,
+  modelModesOf,
+  modesWords,
   REASONING_OPTION_IDS,
   rowOf,
   shortNameOf,
@@ -98,6 +103,88 @@ describe('a model’s thinking levels', () => {
   });
 });
 
+/** Codex's model with service tiers, as `CodexProvider` lists one. */
+const TIERED: ModelPickerModel = {
+  slug: 'gpt-6-astra',
+  name: 'GPT-6 Astra',
+  capabilities: {
+    optionDescriptors: [
+      {
+        id: 'serviceTier',
+        label: 'Service Tier',
+        type: 'select',
+        options: [
+          { id: 'default', label: 'Standard', isDefault: true },
+          { id: 'priority', label: 'Fast' },
+          { id: 'ultrafast', label: 'Ultrafast', description: 'Even faster, more expensive' },
+        ],
+        currentValue: 'default',
+      },
+    ],
+  },
+};
+
+describe('a model’s speed and Ultracode', () => {
+  it('are Claude’s Fast mode as Standard or Fast, and its Ultracode, off by default', () => {
+    const modes = modelModesOf(OPUS, OPUS_HIGH);
+    expect(modes?.speed).toEqual({
+      id: 'fastMode',
+      label: 'Fast Mode',
+      choices: [
+        { value: false, label: 'Standard', bolt: null },
+        { value: true, label: 'Fast', bolt: 'fast' },
+      ],
+      current: false,
+    });
+    expect(modes?.ultracode).toEqual({ id: 'ultracode', label: 'Ultracode', on: false });
+    expect(modesWords(modes ?? null)).toEqual([]);
+  });
+
+  it('follow what the selection chose', () => {
+    const chosen = withOption(withOption(OPUS_HIGH, 'fastMode', true), 'ultracode', true);
+    const modes = modelModesOf(OPUS, chosen);
+    expect(modes?.speed && currentSpeed(modes.speed)?.label).toBe('Fast');
+    expect(modes?.ultracode?.on).toBe(true);
+    expect(modesWords(modes ?? null)).toEqual(['Fast mode on', 'Ultracode on']);
+  });
+
+  it('read Ultracode on from a thread that kept it as a level, as Claude’s older catalog had it', () => {
+    const legacy = { model: OPUS.slug, options: [{ id: 'effort', value: 'ultracode' }] };
+    expect(modelModesOf(OPUS, legacy)?.ultracode?.on).toBe(true);
+  });
+
+  it('are a service tier’s choices, with a bolt on Fast and Ultrafast and their words', () => {
+    const speed = modelModesOf(TIERED, null)?.speed;
+    expect(speed?.id).toBe('serviceTier');
+    expect(speed?.current).toBe('default');
+    expect(speed?.choices).toEqual([
+      { value: 'default', label: 'Standard', bolt: null },
+      { value: 'priority', label: 'Fast', bolt: 'fast' },
+      {
+        value: 'ultrafast',
+        label: 'Ultrafast',
+        bolt: 'ultrafast',
+        description: 'Even faster, more expensive',
+      },
+    ]);
+    expect(
+      modesWords(
+        modelModesOf(TIERED, {
+          model: TIERED.slug,
+          options: [{ id: 'serviceTier', value: 'ultrafast' }],
+        }),
+      ),
+    ).toEqual(['Ultrafast mode on']);
+  });
+
+  it('are none for a model that offers neither, nor for the selection of another model', () => {
+    expect(modelModesOf(SONNET, OPUS_HIGH)).toBeNull();
+    expect(modelModesOf(HAIKU, OPUS_HIGH)).toBeNull();
+    const fast = withOption(OPUS_HIGH, 'fastMode', true);
+    expect(modelModesOf(OPUS, { ...fast, model: SONNET.slug })?.speed?.current).toBe(false);
+  });
+});
+
 describe('a pick', () => {
   it('of another model keeps the thinking level where the new model offers it', () => {
     expect(withModel(CLAUDE, OPUS_HIGH, SONNET.slug)).toEqual({
@@ -117,6 +204,14 @@ describe('a pick', () => {
       instanceId: CLAUDE_INSTANCE,
       model: HAIKU.slug,
     });
+  });
+
+  it('of another model keeps Fast mode where the new model offers it, and drops it where not', () => {
+    const fast = withOption(OPUS_HIGH, 'fastMode', true);
+    const opusFive = { ...OPUS, slug: 'claude-opus-5' };
+    const both = { ...CLAUDE, models: [...CLAUDE.models, opusFive] };
+    expect(withModel(both, fast, opusFive.slug).options).toEqual(fast.options);
+    expect(withModel(CLAUDE, fast, SONNET.slug).options).toEqual([{ id: 'effort', value: 'high' }]);
   });
 
   it('of the model already picked changes nothing', () => {

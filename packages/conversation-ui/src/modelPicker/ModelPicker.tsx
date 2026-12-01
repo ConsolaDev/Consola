@@ -15,14 +15,20 @@
  *   one chosen. Picking a model that has levels moves the keyboard to them; picking a level, or a
  *   model with none, closes the panel and gives the keyboard back to the chip, as Escape does;
  *   to the composer's box instead, the caret where it was, when its `/model` opened the panel.
- * - **The access mode**, in the panel's foot, as t3's has it: what the thread may do unasked
- *   (`PermissionsControl`). Only when the app says it can change it (`onRuntimeModeChange`) is it
- *   a chip that opens the permissions switcher; otherwise it is said, not offered.
+ * - **The speed and Ultracode**, in the panel's foot on the left, for a model that offers them, as
+ *   t3's has them (`ModelModeControls`): "Standard" or "Fast" (a service tier's choices, for a
+ *   harness that has tiers) and an Ultracode toggle. A press sets the option on the selection and
+ *   leaves the panel open. The chip says them after the level: a bolt while a fast speed is on, a
+ *   workflow glyph while Ultracode is, and in its name for a screen reader.
+ * - **The access mode**, in the panel's foot on the right, as t3's has it: what the thread may do
+ *   unasked (`PermissionsControl`). Only when the app says it can change it
+ *   (`onRuntimeModeChange`) is it a chip that opens the permissions switcher; otherwise it is
+ *   said, not offered.
  *
  * It does no I/O and keeps nothing: what the person picks goes to the app
- * (`onSelectionChange`, a whole `ModelSelection` on the provider offered, the thinking level as
- * its options), which hands it to the composer as `modelSelection`; the favourites are the app's
- * to keep (`favourites`, `onFavouritesChange`).
+ * (`onSelectionChange`, a whole `ModelSelection` on the provider offered, the thinking level,
+ * speed and Ultracode as its options), which hands it to the composer as `modelSelection`; the
+ * favourites are the app's to keep (`favourites`, `onFavouritesChange`).
  */
 import type { ModelSelection, RuntimeMode } from '@consola/conversation';
 import { Popover } from '@radix-ui/themes';
@@ -30,14 +36,26 @@ import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 
 import { ComposerModelPickerContext } from '../composer/menus.tsx';
-import { CheckGlyph, ChevronGlyph, ProviderMark, SearchGlyph, StarGlyph } from './marks.tsx';
+import {
+  BoltGlyph,
+  CheckGlyph,
+  ChevronGlyph,
+  ProviderMark,
+  SearchGlyph,
+  StarGlyph,
+  WorkflowGlyph,
+} from './marks.tsx';
+import { ModelModeControls } from './ModelModes.tsx';
 import {
   currentLevel,
+  currentSpeed,
   isFavourite,
   JUMP_KEYS,
   jumpIndexOf,
   listedModels,
   matchesSearch,
+  modelModesOf,
+  modesWords,
   rowKey,
   rowOf,
   shortNameOf,
@@ -139,8 +157,16 @@ export function ModelPicker({
     current?.provider ?? providers.find((each) => each.instanceId === selection.instanceId);
   const levels = current === null ? null : thinkingLevelsOf(current.model, selection);
   const level = shownLevel(levels);
+  const modes = current === null ? null : modelModesOf(current.model, selection);
+  const speed = modes?.speed ?? null;
+  const bolt = speed === null ? null : (currentSpeed(speed)?.bolt ?? null);
   const name =
     current === null ? selection.model : shortNameOf(current.model, current.provider.driver);
+  const chipName = [
+    `Model: ${name}`,
+    ...(level === undefined ? [] : [`${levels?.label ?? THINKING_LEVEL_HEADING} ${level.label}`]),
+    ...modesWords(modes),
+  ].join(', ');
 
   return (
     <Popover.Root
@@ -152,11 +178,7 @@ export function ModelPicker({
       open={panelOpen}
     >
       <Popover.Trigger>
-        <button
-          aria-label={`Model: ${name}${level === undefined ? '' : `, ${levels?.label ?? THINKING_LEVEL_HEADING} ${level.label}`}`}
-          className="cui-model-trigger"
-          type="button"
-        >
+        <button aria-label={chipName} className="cui-model-trigger" type="button">
           {provider === undefined ? null : (
             <ProviderMark driver={provider.driver} name={providerName(provider)} />
           )}
@@ -164,6 +186,8 @@ export function ModelPicker({
           {level === undefined ? null : (
             <span className="cui-model-trigger-level">{level.label}</span>
           )}
+          {bolt === null ? null : <BoltGlyph ultra={bolt === 'ultrafast'} />}
+          {modes?.ultracode?.on === true ? <WorkflowGlyph /> : null}
           <ChevronGlyph />
         </button>
       </Popover.Trigger>
@@ -315,6 +339,7 @@ function ModelPickerPanel({
   };
 
   const shownLevels = current === null ? null : thinkingLevelsOf(current.model, selection);
+  const shownModes = current === null ? null : modelModesOf(current.model, selection);
   // The thread's mode is its own provider's: the one the selection runs on.
   const threadProvider =
     current?.provider ?? providers.find((each) => each.instanceId === selection.instanceId);
@@ -467,13 +492,21 @@ function ModelPickerPanel({
           />
         )}
       </div>
-      {runtimeMode === undefined ? null : (
+      {runtimeMode === undefined && shownModes === null ? null : (
         <div className="cui-model-foot">
-          <PermissionsControl
-            onRuntimeModeChange={onRuntimeModeChange}
-            runtimeMode={runtimeMode}
-            runtimeModes={runtimeModesOffered(threadProvider?.supportedRuntimeModes)}
-          />
+          {shownModes === null ? null : (
+            <ModelModeControls
+              modes={shownModes}
+              onChange={(id, value) => onSelectionChange(withOption(selection, id, value))}
+            />
+          )}
+          {runtimeMode === undefined ? null : (
+            <PermissionsControl
+              onRuntimeModeChange={onRuntimeModeChange}
+              runtimeMode={runtimeMode}
+              runtimeModes={runtimeModesOffered(threadProvider?.supportedRuntimeModes)}
+            />
+          )}
         </div>
       )}
     </Popover.Content>
