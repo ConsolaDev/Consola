@@ -19,7 +19,7 @@ function landingOf(rail: RailSection): string {
  * sections under it (`RAIL_SECTIONS`), each a link to its first page whose name shows beside it on
  * hover or focus, the open one marked by its fill and a bar at the rail's edge, never by colour;
  * and at its foot `foot`, the workspace and account menu. The panel beside it is the open
- * section's, and the top nav hides and shows it, never the rail.
+ * section's, and its toggle (`PanelToggle`) hides and shows it, never the rail.
  */
 export function Rail({ active, foot }: { active: RailSectionId; foot: ReactNode }) {
   return (

@@ -180,8 +180,9 @@ The app is built in layers, and imports point inward only.
   `SignOutButton`, and its workspace menu, `WorkspaceSwitcher`), the
   dashboard (`Dashboard.tsx` in its shell: the rail, `Rail.tsx`, with its
   sections, `railSections.tsx`, and the workspace and account menu at its
-  foot, `WorkspaceAccountMenu.tsx`; the top nav with the panel's toggle,
-  `TopNav.tsx`; and the open rail section's panel, `SectionPanel.tsx`; with
+  foot, `WorkspaceAccountMenu.tsx`; the panel's toggle and the notch the
+  sheet makes around it, `PanelToggle.tsx`; and the open rail section's
+  panel, `SectionPanel.tsx`; with
   the switch and the invites' answers both workspace menus share,
   `useWorkspaceSwitch.ts` and `useInviteAnswers.ts`), its list
   of sections `sections.tsx` with each section's page, such as
@@ -429,7 +430,7 @@ sidebar.
   a factory's files are made and kept, in the browser, with no clone: files
   are added, renamed, removed and edited here, all a draft until Save. It
   stays at the level of files; forms over a file come later, on pages beside
-  it. It takes the whole width beside the sidebar
+  it. It takes the whole width of the page's sheet
   (`factoryLayout`) and loads only when it opens (`React.lazy`), since it
   carries the editor. A bar (the factory, "Version N, saved <when>", "by
   you" when it was the person, `savedWords`; what Save will do,
@@ -1225,7 +1226,8 @@ region or a problem out of step, but not a rule such as a length.
 ## The dashboard
 
 A person with a workspace open sees its dashboard, which has the whole window
-(`.shell`), in four parts. The chrome is one surface, the desktop sidebar's:
+(`.shell`), in four parts. The chrome is one surface, the desktop sidebar's,
+and the page sits on a sheet beside it:
 
 - **The rail** (`Rail`) runs down the window's left edge: Consola's C at its
   top, then the rail's sections, each an icon whose name shows beside it on
@@ -1237,23 +1239,32 @@ A person with a workspace open sees its dashboard, which has the whole window
   panel's divider, so everything in it centres there.
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
   section's pages, laid out as the desktop's sidebar: for Agents, Overview,
-  Runs and Sessions, then the Factories group (see "Factories"). A hairline
-  parts it from the rail while it shows, fading at its ends (`.panel::before`,
-  in `--line`); hidden, the sheet's own edge does. The rail's sections and the
+  Runs and Sessions, then the Factories group (see "Factories"), under a head
+  row that holds the toggle's place and the section's name. A hairline parts
+  it from the rail while it shows, fading at its ends (`.panel::before`, in
+  `--line`); hidden, the sheet's own edge does. The C and the toggle share the
+  head row (`--head-height`, 40px); under it the rail's sections and the
   panel's rows keep one rhythm (`--shell-rows-top`, `--shell-row-height`,
-  `--shell-row-gap`: 2px under the top nav, 30px tall, 2px apart), so a rail
+  `--shell-row-gap`: 2px under the head row, 30px tall, 2px apart), so a rail
   section sits level with the panel's row at its index, Agents with Overview.
-- **The top nav** (`TopNav`) runs over the panel and the page. At its left is
-  the panel's toggle, as Amp keeps its sidebar's toggle in the title bar, so
-  it stays put whether the panel shows or not; after it, the open rail
-  section's name, which heads the panel while it shows and says which section
-  is open while it hides. Each page names itself in its own header, so the
-  bar does not repeat it.
-- **The page** sits on a sheet of its own beside the panel (`.content`), its
-  corners rounded and its edge a hairline. The sheet scrolls on its own, so a
-  page's own header sticks to its top while the chrome stays put; a page as
-  tall as the sheet takes `--page-height` (a run with its chat, a session,
-  a factory's definition), never the window's height.
+- **The toggle** (`PanelToggle`) is one button in one place, at the top just
+  right of the rail, as Amp keeps its sidebar's toggle: it heads the panel
+  while the panel shows, and the sheet wraps around it while it hides. It
+  never moves or remounts, so focus, its tip and ⌘\ always find it.
+- **The page** sits on a sheet of its own (`.content`), the same gap from the
+  window's top, right and bottom, its corners rounded and its edge a hairline
+  (`--sheet-edge`, the hairline as one solid colour). While the panel hides,
+  the sheet reaches the rail and gives its top-left corner back to the chrome
+  around the toggle: the notch (`SheetNotch`, an SVG of the shape and its
+  edge, drawn over the sheet's corner and clipped to where the sheet is, so
+  its edge meets the sheet's with no seam). A page's first row makes room for
+  it with `--notch-inset` (44px while the panel hides, none while it shows),
+  added to its left padding: a run's and a session's header, the
+  definition's bar, the Runs and Sessions lists and the factory's waiting
+  frame; the reading column starts under it. The sheet scrolls on its own, so
+  a page's own header sticks to its top while the chrome stays put; a page as
+  tall as the sheet takes `--page-height` (a run with its chat, a session, a
+  factory's definition), never the window's height.
 
 Sign-in, the create form and the notices stay in the narrow column (`.page`,
 `.main`), under a topbar of their own, whose workspace menu is
@@ -1274,11 +1285,21 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   browser remembers which (`panelStore`). Hidden, the sheet slides over to the
   rail and the panel stays on the page, `inert`, so the keyboard never lands
   in it; hiding it with the keyboard inside hands the keyboard to the toggle.
+- **Hiding and showing it is one motion** (`--shell-duration`, 240ms, and
+  `--shell-ease`, the quartic ease-out, which every part uses): the panel's
+  track moves the sheet's edge, the notch (`--notch-reveal`, a registered
+  property on the notch alone) shows only where the sheet has reached and
+  only once the sheet's edge has passed its right side, so it forms as the
+  sheet arrives, the panel's rows slide 12px and fade, the pages' first rows
+  make room for the notch, and the toggle's pane fills or drains. Only the
+  track is layout; the page under it is memoised (`SheetPage`), so a heavy
+  page (the definition's editor, a chat) is not rendered again. Under
+  `prefers-reduced-motion` the duration is none and it lands at once.
 - **A narrow window** (760px and under, `viewport.ts`) keeps the rail and
-  gives the page the rest. The panel starts hidden and opens over the page,
-  under the top nav so its toggle can close it, with a shade over the page;
-  a page chosen in it, Escape or the shade closes it. None of it touches what
-  is kept for a wide window.
+  gives the page the rest. The sheet keeps its notch, and the panel starts
+  hidden and opens over the page, under the toggle, which stays to close it,
+  with a shade over the page; a page chosen in it, Escape or the shade closes
+  it. None of it touches what is kept for a wide window.
 - **The workspace and account menu** (`WorkspaceAccountMenu`) opens beside
   the rail's foot, as Notion's workspace menu holds its accounts: who the
   workspace is (its icon, name, region and the person's role); Settings…
@@ -1376,8 +1397,9 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   its initial's square (`.factory-tile`). Type is Geist for the interface
   and JetBrains Mono (the desktop's) for what a person would type, both
   bundled (`@fontsource-variable/*`), so every system shows the same type.
-  The shell's classes (`.shell`, `.rail-*`, `.topnav-*`, `.panel`,
-  `.sidebar`, `.nav-row`, `.sidebar-group`, `.factory-row`, `.content`, and
+  The shell's classes (`.shell`, `.rail-*`, `.panel-toggle`, `.sheet-notch`,
+  `.panel`, `.panel-head`, `.sidebar`, `.nav-row`, `.sidebar-group`,
+  `.factory-row`, `.content`, and
   the narrow page's `.switcher-trigger` and `.workspace-menu`) sit beside the
   shared ones (`.card`, `.heading`, `.muted`, `.error`, `.button`, `.avatar`,
   `.workspace-icon`). A page's own styles go in a stylesheet beside it
@@ -1393,7 +1415,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   imported by the page.
 - **Motion plays once, or answers the person.** The map's region ripples on as
   the page opens, the panel slides shut or open as the toggle is pressed (the
-  sheet gliding with it, and the toggle's pane filling or draining in step),
+  sheet gliding with it, the notch forming around the toggle as the sheet
+  arrives, and the toggle's pane filling or draining in step),
   a rail section's bar stands up as it opens, a factory's chevron turns as it
   folds, a new icon pops into its tile, the slug's icon
   turns to a check when copied, and the sign-in screen's C blinks its cursor

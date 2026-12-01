@@ -36,9 +36,10 @@
   /* The desktop's scrollbars (its themes' `--color-scrollbar-*`): a thin thumb on no track. */
   --scrollbar-thumb: rgba(17, 17, 17, 0.15);
   --scrollbar-thumb-hover: rgba(17, 17, 17, 0.2);
-  /* The page's sheet lifts off the chrome by a hair; what floats over the page (the panel on a
-     narrow window, a notice) by more. */
-  --sheet-shadow: 0 1px 3px rgba(17, 17, 17, 0.05);
+  /* The page's sheet's edge: the hairline (`--line`) over the sheet, as one solid colour, so
+     the notch's edge drawn over it joins it without a seam. What floats over the page (the
+     panel on a narrow window, a notice) lifts off it by a shadow. */
+  --sheet-edge: #e7e7e7;
   --float-shadow: 0 12px 32px rgba(17, 17, 17, 0.14), 0 2px 6px rgba(17, 17, 17, 0.06);
 
   /* The desktop's type (`styles/themes/tokens.css`), by the same names: 14px for what a page
@@ -94,7 +95,7 @@
     --warning: rgb(223, 171, 77);
     --scrollbar-thumb: rgba(255, 255, 255, 0.15);
     --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
-    --sheet-shadow: none;
+    --sheet-edge: #1e1e1e;
     --float-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
   }
 }
@@ -330,41 +331,57 @@ code {
   }
 }
 
-/* ---- The dashboard's shell: the rail, the top nav, the panel and the page's sheet ---- */
+/* ---- The dashboard's shell: the rail, the panel and the page's sheet ---- */
 
-/* The chrome (the rail down the left edge, the top nav over the rest, the open section's panel)
-   is one surface, the desktop sidebar's; the page sits on a sheet of its own beside the panel,
-   its corners rounded, its edge a hairline. Hiding the panel slides the sheet over to the rail,
-   leaving the same gap the sheet keeps at the window's right and bottom.
+/* The chrome (the rail down the left edge and the open section's panel) is one surface, the
+   desktop sidebar's; the page sits on a sheet of its own beside the panel, the same gap from the
+   window's top, right and bottom, its corners rounded, its edge a hairline. The panel's toggle
+   stays in one place at the top, just right of the rail: it heads the panel while the panel
+   shows, and the sheet wraps around it while it hides (`.sheet-notch`), as Amp's does.
 
    The eye reads the rail as running from the window's edge to the sheet, or to the divider
    before the panel while the panel shows. So the rail's column takes the sheet's gap too
    (`--rail-column`), and its items centre in what is seen, with the panel's divider at the
    column's edge.
 
-   The rail's sections and the panel's rows keep one rhythm (`--shell-row-*`): the same top, the
-   same height and the same gap, so a rail section sits level with the panel's row at its index,
-   Agents with Overview. */
+   The C and the toggle share the head row (`--head-height`). Under it, the rail's sections and
+   the panel's rows keep one rhythm (`--shell-row-*`): the same top, the same height and the same
+   gap, so a rail section sits level with the panel's row at its index, Agents with Overview.
+
+   Hiding or showing the panel is one motion (`--shell-motion`, one curve): the panel's track
+   and the notch's reveal move the sheet's edge, the panel's rows slide and fade, the pages'
+   headers make room for the notch, and the toggle's pane fills or drains, all on it. */
 .shell {
   --rail-width: 52px;
   --panel-width: 240px;
-  --topnav-height: 40px;
+  --head-height: 40px;
   --sheet-gap: 8px;
   --sheet-radius: 10px;
-  --shell-motion: 240ms var(--ease-out-quart);
+  /* The shell's one motion: one duration and one curve, which every part of it uses. */
+  --shell-duration: 240ms;
+  --shell-ease: var(--ease-out-quart);
+  --shell-motion: var(--shell-duration) var(--shell-ease);
   --rail-column: calc(var(--rail-width) + var(--sheet-gap));
   --panel-track: var(--panel-width);
-  /* The desktop sidebar's rows you start from: 30px, 2px apart, 2px under the top nav. */
+  /* The desktop sidebar's rows you start from: 30px, 2px apart, 2px under the head row. */
   --shell-rows-top: 2px;
   --shell-row-height: 30px;
   --shell-row-gap: 2px;
+  /* The toggle, a 28px square in the head row, 8px in from the rail's column. */
+  --toggle-size: 28px;
+  --toggle-left: calc(var(--rail-column) + 8px);
+  /* How far the notch reaches into the sheet's top row, which a page's first row adds to its
+     left padding (`--notch-inset`): none while the panel shows. `.sheet-notch` draws it at
+     this size: 44px wide, 32px tall. */
+  --notch-width: 44px;
+  --notch-height: 32px;
+  --notch-inset: 0px;
 
+  position: relative;
   display: grid;
   grid-template-columns: var(--rail-column) var(--panel-track) minmax(0, 1fr);
-  grid-template-rows: var(--topnav-height) minmax(0, 1fr);
-  grid-template-areas:
-    "rail top top"
-    "rail panel content";
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "rail panel content";
   height: 100dvh;
   overflow: hidden;
   background: var(--bg-sidebar);
@@ -373,6 +390,7 @@ code {
 
 .shell[data-panel="hidden"] {
   --panel-track: 0px;
+  --notch-inset: var(--notch-width);
 }
 
 /* ---- The rail: Consola's C, the sections, and the workspace and account at its foot ---- */
@@ -388,7 +406,7 @@ code {
 
 .rail-brand {
   justify-content: center;
-  height: var(--topnav-height);
+  height: var(--head-height);
 }
 
 .rail-brand .brand-mark {
@@ -673,24 +691,20 @@ code {
   font-size: var(--font-size-xs);
 }
 
-/* ---- The top nav: the panel's toggle and the panel's name ---- */
+/* ---- The panel's toggle, and the notch the sheet makes around it ---- */
 
-.topnav {
-  grid-area: top;
+/* One button in one place, above everything in the shell: it never moves, so the hand finds it
+   whether the panel shows or not. */
+.panel-toggle {
+  position: absolute;
+  z-index: 35;
+  top: calc((var(--head-height) - var(--toggle-size)) / 2);
+  left: var(--toggle-left);
   display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 0 var(--sheet-gap);
-}
-
-.topnav-toggle {
-  display: flex;
-  flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: var(--toggle-size);
+  height: var(--toggle-size);
   padding: 0;
   border: 0;
   border-radius: var(--radius-md);
@@ -702,7 +716,7 @@ code {
     color 140ms var(--ease-out-quart);
 }
 
-.topnav-toggle:hover {
+.panel-toggle:hover {
   background: var(--hover);
   color: var(--text);
 }
@@ -721,19 +735,116 @@ code {
   transform: none;
 }
 
-.topnav-tip {
+.panel-toggle-tip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
 
-.topnav-tip kbd {
+.panel-toggle-tip kbd {
   font: inherit;
   opacity: 0.65;
 }
 
-/* The open rail section's name, the panel's heading. */
-.topnav-title {
+/* How far the sheet's left edge is from where it rests beside the rail: the panel's width while
+   the panel shows, none while it hides. Registered, so it moves frame by frame on the shell's
+   curve, in step with the panel's track, on the notch alone (it is not inherited). */
+@property --notch-reveal {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* The notch: the sheet's top-left corner given back to the chrome around the toggle, its edge
+   the sheet's own hairline, rounded where it turns. It is drawn over the sheet's corner, fixed
+   at the toggle, and shown only where the sheet is: from the sheet's left edge
+   (`--notch-reveal`, and a pixel more, so the sheet's own edge never shows through mid-way),
+   inside the sheet's rounded corner, and only once that edge has passed the notch's right
+   side, so the sheet's own corner and the notch's never show together. It forms as the sheet
+   arrives and goes as it leaves. */
+.sheet-notch {
+  --notch-reveal: var(--panel-width);
+
+  position: absolute;
+  z-index: 5;
+  top: var(--sheet-gap);
+  left: var(--rail-column);
+  display: block;
+  overflow: visible;
+  clip-path: inset(
+    0 clamp(0px, calc((var(--notch-reveal) - var(--notch-width)) * 100), 100px) 0
+      calc(var(--notch-reveal) - 1px) round var(--sheet-radius) 0 0 0
+  );
+  pointer-events: none;
+  transition: --notch-reveal var(--shell-motion);
+}
+
+.shell[data-panel="hidden"] .sheet-notch {
+  --notch-reveal: 0px;
+}
+
+.sheet-notch-fill {
+  fill: var(--bg-sidebar);
+}
+
+.sheet-notch-edge {
+  fill: none;
+  stroke: var(--sheet-edge);
+  stroke-width: 1px;
+}
+
+/* ---- The panel beside the rail: the open section's pages ---- */
+
+/* Hidden, it fades and its rows slide toward the rail as the sheet closes over it, then it
+   leaves the page's way (`visibility`), so nothing in it takes the keyboard or a pointer;
+   shown, its rows slide back as the sheet opens. Its head row holds the toggle's place and the
+   section's name. */
+.panel {
+  position: relative;
+  grid-area: panel;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity calc(var(--shell-duration) * 0.6) var(--shell-ease),
+    visibility 0s linear var(--shell-duration);
+}
+
+.panel[data-shown] {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity calc(var(--shell-duration) * 0.6) var(--shell-ease),
+    visibility 0s;
+}
+
+.panel > .panel-head,
+.panel > .sidebar {
+  transform: translateX(-12px);
+  transition: transform var(--shell-motion);
+}
+
+.panel[data-shown] > .panel-head,
+.panel[data-shown] > .sidebar {
+  transform: none;
+}
+
+.panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: var(--panel-width);
+  height: var(--head-height);
+  box-sizing: border-box;
+  padding: 0 8px 0 calc(var(--toggle-left) - var(--rail-column) + var(--toggle-size) + 8px);
+}
+
+/* The open rail section's name, beside the toggle. */
+.panel-title {
   min-width: 0;
   margin: 0;
   overflow: hidden;
@@ -744,31 +855,6 @@ code {
   white-space: nowrap;
 }
 
-/* ---- The panel beside the rail: the open section's pages ---- */
-
-/* Hidden, it fades as the shell closes over it, then leaves the page's way (`visibility`), so
-   nothing in it takes the keyboard or a pointer; shown, it fades back in as the shell opens. */
-.panel {
-  position: relative;
-  grid-area: panel;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  opacity: 0;
-  transition:
-    opacity 140ms var(--ease-out-quart),
-    visibility 0s linear 240ms;
-}
-
-.panel[data-shown] {
-  visibility: visible;
-  opacity: 1;
-  transition:
-    opacity 200ms var(--ease-out-quart) 40ms,
-    visibility 0s;
-}
-
 /* The divider between the rail and the panel: a hairline that fades in at its ends, so it reads
    as a pause rather than a wall. It belongs to the panel, so it shows only while the panel does;
    hidden, the sheet's own edge parts the rail from the page. */
@@ -776,7 +862,7 @@ code {
   content: "";
   position: absolute;
   z-index: 1;
-  top: var(--shell-rows-top);
+  top: calc(var(--head-height) + var(--shell-rows-top));
   bottom: 12px;
   left: 0;
   width: 1px;
@@ -806,9 +892,10 @@ code {
   --sidebar-tile-gap: 8px;
 
   display: flex;
+  flex: 1;
   flex-direction: column;
   width: var(--panel-width);
-  height: 100%;
+  min-height: 0;
   box-sizing: border-box;
   padding: var(--shell-rows-top) 8px 12px;
   overflow-x: hidden;
@@ -1206,21 +1293,22 @@ button.factory-row-toggle:hover {
 /* ---- The open section, on its sheet ---- */
 
 /* The sheet scrolls on its own, so a page's own header sticks to its top and the chrome stays
-   put. A page as tall as the sheet takes `--page-height`, the sheet's height inside its edge. */
+   put. A page as tall as the sheet takes `--page-height`, the sheet's height inside its edge.
+   Its edge is `--sheet-edge`, the hairline as one solid colour, so the notch's edge, drawn over
+   it, meets it without a seam. A page's first row makes room for the notch (`--notch-inset`). */
 .content {
-  --page-height: calc(100dvh - var(--topnav-height) - var(--sheet-gap) - 2px);
+  --page-height: calc(100dvh - 2 * var(--sheet-gap) - 2px);
 
   grid-area: content;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin: 0 var(--sheet-gap) var(--sheet-gap) 0;
+  margin: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
   overflow: auto;
-  border: 1px solid var(--line);
+  border: 1px solid var(--sheet-edge);
   border-radius: var(--sheet-radius);
   background: var(--bg);
-  box-shadow: var(--sheet-shadow);
 }
 
 .content-inner {
@@ -1268,64 +1356,69 @@ button.factory-row-toggle:hover {
   background: var(--gray-2);
 }
 
-/* A narrow window keeps the rail and gives the page the rest: the panel opens over the page,
-   beside the rail and under the top nav, so the toggle that opened it is still there to close
-   it, with a shade over the page that closes it too. */
+/* A narrow window keeps the rail and gives the page the rest: the sheet keeps its notch, and the
+   panel opens over the page, beside the rail and under the toggle, which stays where it is to
+   close it, with a shade over the page that closes it too. */
 @media (max-width: 760px) {
   .shell {
     --rail-width: 48px;
-    --sheet-gap: 6px;
   }
 
   .shell[data-panel] {
     --panel-track: 0px;
+    --notch-inset: var(--notch-width);
   }
 
-  /* Its top edge sits on the top nav's last pixel, so its rows keep the rail's rhythm. */
+  .shell[data-panel] .sheet-notch {
+    --notch-reveal: 0px;
+  }
+
   .panel {
     position: fixed;
     z-index: 30;
-    top: calc(var(--topnav-height) - 1px);
+    top: 0;
     bottom: 0;
     left: var(--rail-column);
     width: min(280px, calc(100vw - var(--rail-column) - 40px));
-    border-top: 1px solid var(--line-strong);
     border-right: 1px solid var(--line-strong);
-    border-top-right-radius: var(--sheet-radius);
     background: var(--bg-sidebar);
     box-shadow: var(--float-shadow);
     transform: translateX(-16px);
     transition:
-      opacity 140ms var(--ease-out-quart),
-      transform 200ms var(--ease-out-quart),
-      visibility 0s linear 200ms;
+      opacity calc(var(--shell-duration) * 0.6) var(--shell-ease),
+      transform var(--shell-motion),
+      visibility 0s linear var(--shell-duration);
   }
 
   .panel[data-shown] {
     transform: none;
     transition:
-      opacity 180ms var(--ease-out-quart),
-      transform 240ms var(--ease-out-expo),
+      opacity calc(var(--shell-duration) * 0.75) var(--shell-ease),
+      transform var(--shell-motion),
       visibility 0s;
   }
 
+  /* The drawer slides as one; its rows ride with it. */
+  .panel > .panel-head,
   .panel > .sidebar {
     width: 100%;
+    transform: none;
   }
 
   .panel-shade {
     position: fixed;
     z-index: 29;
-    inset: var(--topnav-height) 0 0 var(--rail-column);
+    inset: 0 0 0 var(--rail-column);
     padding: 0;
     border: 0;
     background: rgba(0, 0, 0, 0.32);
     cursor: default;
-    animation: shade-in 180ms var(--ease-out-quart);
+    animation: shade-in calc(var(--shell-duration) * 0.75) var(--shell-ease);
   }
 
+  /* The reading column starts under the notch. */
   .content-inner {
-    padding-block: 24px 36px;
+    padding-block: calc(var(--notch-height) + 8px) 36px;
   }
 }
 
@@ -1548,6 +1641,11 @@ button.factory-row-toggle:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* The shell's one motion, and everything on it, lands at once. */
+  .shell {
+    --shell-duration: 0s;
+  }
+
   .nav-row,
   .fold-chevron,
   .shell,
@@ -1557,7 +1655,7 @@ button.factory-row-toggle:hover {
   .rail-item,
   .rail-item::before,
   .rail-identity,
-  .topnav-toggle {
+  .panel-toggle {
     transition: none;
   }
 

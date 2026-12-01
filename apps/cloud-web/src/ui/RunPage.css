@@ -21,9 +21,12 @@
   min-width: 0;
   min-height: 40px;
   padding: 6px 16px;
+  /* Room for the shell's notch while the panel hides (`--notch-inset`), made as it forms. */
+  padding-left: calc(16px + var(--notch-inset, 0px));
   box-sizing: border-box;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
+  transition: padding-left var(--shell-motion, 0s);
 }
 
 /* The name gives way first, then the parent's; the way back and the status stay whole. */

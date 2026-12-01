@@ -1,9 +1,19 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  memo,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { FACTORY_PAGE_LABELS } from '../domain/factoryMessages';
 import { factoryLanding, factoryRouteOfHash, hashOfFactoryPage } from '../domain/factoryNav';
 import { chooseSection, hashOfSection, sectionIdOfHash } from '../domain/sections';
 import { SETTINGS_SECTION_ID } from '../domain/settings';
 import { pagesOf, panelToggleWords, railSectionOf } from '../domain/shell';
+import type { FactoriesState } from '../domain/factories';
+import type { FactoryPageId } from '../domain/factoryNav';
 import type { MyInvitation } from '../domain/invites';
 import type { MyWorkspace } from '../domain/workspace';
 import { currentHash, onHashChange, openHash, replaceHash } from '../services/address';
@@ -13,13 +23,13 @@ import { isNarrowWindow, onNarrowWindowChange } from '../services/viewport';
 import { FactoriesNav } from './FactoriesNav';
 import { FactoryView, factoryLayout } from './FactoryView';
 import { NewFactoryDialog } from './NewFactoryDialog';
+import { PanelToggle, SheetNotch } from './PanelToggle';
 import { Rail } from './Rail';
 import { RAIL_SECTIONS } from './railSections';
 import { SectionPanel } from './SectionPanel';
 import { SECTIONS } from './sections';
-import type { SectionProps } from './sections';
+import type { Section, SectionProps } from './sections';
 import { SettingsDialog } from './SettingsDialog';
-import { TopNav } from './TopNav';
 import { useFactories } from './useFactories';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 
@@ -35,8 +45,9 @@ function useNarrowWindow(): boolean {
 
 /**
  * The open workspace's pages, in the shell: the rail down the window's left edge (`Rail`), the
- * open rail section's panel beside it (`SectionPanel`), the top nav over both with the panel's
- * toggle (`TopNav`), and the page the address names on a sheet of its own beside the panel.
+ * open rail section's panel beside it (`SectionPanel`), the panel's toggle in one place at the
+ * top just right of the rail (`PanelToggle`), and the page the address names on a sheet of its
+ * own beside the panel, which wraps around the toggle while the panel hides (`SheetNotch`).
  *
  * The rail holds the sections (`RAIL_SECTIONS`), Agents alone for now, and at its foot the
  * workspace's tile over the person's picture, which open the workspace and account menu
@@ -48,7 +59,7 @@ function useNarrowWindow(): boolean {
  * pages, never a rail section: the page says which section is open (`railSectionOf`).
  * `workspaces` is null when they could not be listed.
  *
- * The panel shows unless the person hid it, with the top nav's toggle or ⌘\ (Ctrl+\), and this
+ * The panel shows unless the person hid it, with its toggle or ⌘\ (Ctrl+\), and this
  * browser remembers which (`panelStore`). On a narrow window it never takes the page's room: it
  * starts hidden and opens over the page, and a page chosen in it, Escape or the shade over the
  * page closes it again, without touching what is remembered for a wide window.
@@ -87,7 +98,6 @@ export function Dashboard({
   const shown = settingsOpen ? behind.current : hash;
   const factoryRoute = factoryRouteOfHash(shown);
   const section = chooseSection(SECTIONS, factoryRoute ? null : sectionIdOfHash(shown));
-  const { View } = section;
   const rail = railSectionOf(
     RAIL_SECTIONS,
     factoryRoute ? { kind: 'factory' } : { kind: 'page', rail: section.rail },
@@ -157,7 +167,7 @@ export function Dashboard({
           />
         }
       />
-      <TopNav
+      <PanelToggle
         panelId={panelId}
         panelLabel={rail.label}
         shown={panelShown}
@@ -193,33 +203,23 @@ export function Dashboard({
           onClick={() => showPanel(false)}
         />
       )}
+      <SheetNotch />
       <div className="content">
         <main
           className="content-inner"
           data-layout={openFactory ? factoryLayout(openFactory.page) : section.layout}
         >
-          {openFactory ? (
-            <FactoryView
-              key={`${workspace.id} ${openFactory.factoryId}`}
-              factoryId={openFactory.factoryId}
-              page={openFactory.page}
-              state={factories.state}
-              personId={me.user.id}
-              workspace={workspace}
-              onChanged={factories.reload}
-            />
-          ) : factoryRoute?.kind === 'landing' ? (
-            <p className="muted" role="status">
-              Opening your factories…
-            </p>
-          ) : (
-            <View
-              key={`${workspace.id} ${section.id}`}
-              me={me}
-              workspace={workspace}
-              onWorkspaceChanged={onSwitched}
-            />
-          )}
+          <SheetPage
+            me={me}
+            workspace={workspace}
+            onWorkspaceChanged={onSwitched}
+            section={section}
+            factoryId={openFactory?.factoryId ?? null}
+            factoryPage={openFactory?.page ?? null}
+            landing={factoryRoute?.kind === 'landing'}
+            factories={factories.state}
+            onFactoriesChanged={factories.reload}
+          />
         </main>
       </div>
       {settingsOpen && (
@@ -252,3 +252,57 @@ export function Dashboard({
     </div>
   );
 }
+
+/**
+ * The page the address names, on the sheet: a factory's page, the factories' landing, or a
+ * section's page. Memoised on what it shows, so showing or hiding the panel, which renders the
+ * dashboard again, does not render a heavy page (the definition's editor, a chat) again with it.
+ */
+const SheetPage = memo(function SheetPage({
+  me,
+  workspace,
+  onWorkspaceChanged,
+  section,
+  factoryId,
+  factoryPage,
+  landing,
+  factories,
+  onFactoriesChanged,
+}: SectionProps & {
+  section: Section;
+  factoryId: string | null;
+  factoryPage: FactoryPageId | null;
+  landing: boolean;
+  factories: FactoriesState | null;
+  onFactoriesChanged: () => Promise<void>;
+}) {
+  if (factoryId !== null && factoryPage !== null) {
+    return (
+      <FactoryView
+        key={`${workspace.id} ${factoryId}`}
+        factoryId={factoryId}
+        page={factoryPage}
+        state={factories}
+        personId={me.user.id}
+        workspace={workspace}
+        onChanged={onFactoriesChanged}
+      />
+    );
+  }
+  if (landing) {
+    return (
+      <p className="muted" role="status">
+        Opening your factories…
+      </p>
+    );
+  }
+  const { View } = section;
+  return (
+    <View
+      key={`${workspace.id} ${section.id}`}
+      me={me}
+      workspace={workspace}
+      onWorkspaceChanged={onWorkspaceChanged}
+    />
+  );
+});

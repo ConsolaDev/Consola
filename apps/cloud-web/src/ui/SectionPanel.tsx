@@ -4,9 +4,11 @@ import type { RailSection } from './railSections';
 import type { Section } from './sections';
 
 /**
- * The panel beside the rail: the open rail section's pages, laid out and drawn as the desktop's
- * sidebar (`.sidebar`), then whatever else the section lists under them (`children`: the
- * Factories group, for Agents). Every row is a link and the address picks the page.
+ * The panel beside the rail: a head row holding the toggle's place and the section's name, then
+ * the open rail section's pages, laid out and drawn as the desktop's sidebar (`.sidebar`), then
+ * whatever else the section lists under them (`children`: the Factories group, for Agents).
+ * Every row is a link and the address picks the page. The toggle itself is not in it
+ * (`PanelToggle`): it stays where it is, above the panel, when the panel hides.
  *
  * Hidden, it stays on the page, so the toggle still names it (`aria-controls`), but it is
  * `inert`: out of the keyboard's way and unseen by a screen reader, while the shell slides it
@@ -41,6 +43,9 @@ export function SectionPanel({
       data-shown={shown || undefined}
       inert={!shown}
     >
+      <div className="panel-head">
+        <p className="panel-title">{rail.label}</p>
+      </div>
       <div className="sidebar">
         {pages.length > 0 && (
           <ul className="nav-list">
