@@ -11,6 +11,7 @@ import {
   manifestText,
   SLACK_STEPS,
   slackAppPageUrl,
+  slackAppSettingsLink,
   slackSteps,
 } from '../domain/slack';
 import type {
@@ -39,6 +40,8 @@ import {
   messagesForCredentialsAnswer,
   messagesForCredentialsProblems,
   NATIVE_STATUS_HINT,
+  NATIVE_STATUS_STEPS,
+  NATIVE_STATUS_UPDATE_HINT,
   NEEDS_REINSTALL,
   SLACK_APP_UNAVAILABLE,
   SLACK_ASK_HINT,
@@ -586,17 +589,17 @@ function Installed({
             <CopyButton text={inviteCommand(app.handle)} label="Copy" />
           </div>
           <p className="factory-slack-quiet">{LINKING_HINT}</p>
-          {!app.nativeStatus && (
-            <div className="factory-slack-row">
-              <span className="factory-slack-quiet">{NATIVE_STATUS_HINT}</span>
-              {app.canManage && <CopyButton text={manifestText(app)} label="Copy the manifest" />}
-            </div>
-          )}
+          {!app.nativeStatus &&
+            (app.canManage ? (
+              <UpdateSteps app={app} workspaceId={workspaceId} factoryId={factoryId} />
+            ) : (
+              <p className="factory-slack-quiet">{NATIVE_STATUS_HINT}</p>
+            ))}
         </>
       )}
       {app.canManage && (
         <>
-          {(needsReinstall || !app.nativeStatus) && (
+          {needsReinstall && (
             <InstallStep
               waiting={false}
               workspaceId={workspaceId}
@@ -612,6 +615,57 @@ function Installed({
           />
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * For owners and admins, the three steps that update an app made from an older manifest, so it
+ * shows Slack's own working status: copy the manifest, replace it on the app's App Manifest page
+ * in Slack, and add the app to Slack again, which is what records the scopes Slack granted.
+ */
+function UpdateSteps({
+  app,
+  workspaceId,
+  factoryId,
+}: {
+  app: SlackApp;
+  workspaceId: string;
+  factoryId: string;
+}) {
+  const settings = slackAppSettingsLink(app);
+  return (
+    <div className="factory-slack-update">
+      <p className="factory-slack-quiet">{NATIVE_STATUS_UPDATE_HINT}</p>
+      <ol className="factory-slack-update-steps" aria-label="Update the Slack app">
+        <li>
+          <span>{NATIVE_STATUS_STEPS.copy}</span>
+          <div className="factory-slack-row">
+            <CopyButton text={manifestText(app)} label="Copy the manifest" />
+          </div>
+        </li>
+        <li>
+          <span>{NATIVE_STATUS_STEPS.replace}</span>
+          {settings !== null && (
+            <div className="factory-slack-row">
+              <a className="button" href={settings} target="_blank" rel="noreferrer noopener">
+                {APP_IN_SLACK}
+                <ArrowUpRight size={14} aria-hidden="true" />
+                <span className="sr-only"> (opens Slack in a new tab)</span>
+              </a>
+            </div>
+          )}
+        </li>
+        <li>
+          <span>{NATIVE_STATUS_STEPS.install}</span>
+          <InstallStep
+            waiting={false}
+            workspaceId={workspaceId}
+            factoryId={factoryId}
+            label="Add to Slack again"
+          />
+        </li>
+      </ol>
     </div>
   );
 }

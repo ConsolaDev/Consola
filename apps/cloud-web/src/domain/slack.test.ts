@@ -12,6 +12,7 @@ import {
   readSlackResult,
   SLACK_APP_STATES,
   slackAppPageUrl,
+  slackAppSettingsLink,
   slackConnected,
   slackLinkTokenOfHash,
   slackSteps,
@@ -176,6 +177,14 @@ describe('Slack’s addresses', () => {
     expect(slackAppPageUrl({ appSettingsUrl: 'https://example.com/apps/A1' })).toBe(
       'https://api.slack.com/apps',
     );
+  });
+
+  it('link the app’s App Manifest steps to its own page in Slack alone, or to nothing', () => {
+    const page = 'https://api.slack.com/apps/A0123456789';
+    expect(slackAppSettingsLink({ appSettingsUrl: page })).toBe(page);
+    expect(slackAppSettingsLink({ appSettingsUrl: null })).toBeNull();
+    expect(slackAppSettingsLink({ appSettingsUrl: 'https://example.com/apps/A1' })).toBeNull();
+    expect(slackAppSettingsLink({ appSettingsUrl: 'javascript:alert(1)' })).toBeNull();
   });
 });
 

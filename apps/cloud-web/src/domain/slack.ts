@@ -167,6 +167,15 @@ export function slackAppPageUrl(app: Pick<SlackApp, 'appSettingsUrl'>): string {
   return url !== null && isSlackAddress(url) ? url : SLACK_APPS_URL;
 }
 
+/**
+ * The app's own page in Slack, from which its App Manifest page is opened, once the API knows it
+ * (`appSettingsUrl`) and it is on Slack's own address; else null, and nothing is linked.
+ */
+export function slackAppSettingsLink(app: Pick<SlackApp, 'appSettingsUrl'>): string | null {
+  const url = app.appSettingsUrl;
+  return url !== null && isSlackAddress(url) ? url : null;
+}
+
 /** The manifest as a person pastes it into Slack's "From a manifest", indented. */
 export function manifestText(app: Pick<SlackApp, 'setup'>): string {
   return JSON.stringify(app.setup.manifest, null, 2);
