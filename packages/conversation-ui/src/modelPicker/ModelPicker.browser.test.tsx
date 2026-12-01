@@ -694,7 +694,11 @@ describe('the speed switcher', () => {
     // Fast draws a bolt on the model's chip, which sits at its row's end and so grows leftwards.
     await expect.poll(() => trigger(document.body).querySelector('.cui-glyph-bolt')).not.toBeNull();
     const fast = (panel() as HTMLElement).getBoundingClientRect();
-    expect([fast.left, fast.right, fast.bottom]).toEqual([before.left, before.right, before.bottom]);
+    expect([fast.left, fast.right, fast.bottom]).toEqual([
+      before.left,
+      before.right,
+      before.bottom,
+    ]);
     await userEvent.click(speedChip() as HTMLButtonElement);
     await expect.poll(switcher).not.toBeNull();
     await userEvent.click(speeds()[0] as HTMLElement);
