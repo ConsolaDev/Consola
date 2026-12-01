@@ -55,6 +55,7 @@ import '@consola/conversation-ui/styles.css';
       allowAttachments                  // default false: only where the host stores uploads
       controls={<ModelPicker … />}      // optional: in the box's bottom row ("The model picker")
       menus={menus}                     // optional: the `/`, `$` and `@` menus ("The menus")
+      usageLimit={limit}                // optional: the harness stopped on its limit ("The usage limit")
       autoFocus={personAskedForIt}      // default false
     />
   </ConversationDropArea>
@@ -434,6 +435,58 @@ run that carries it (`QueuedMessage`).
   app's to pick, with `ModelPicker` in `controls`, and to hand in as
   `modelSelection`; `@` lists the session folder's files), t3's `#` pull
   requests, and steering a running turn.
+
+## The usage limit
+
+`composer/UsageLimitBanner.tsx`, with its words and data in `composer/usageLimit.ts`:
+while the conversation's harness is stopped on its usage limit, a strip
+attached to the top of the message box says so, as t3's chat drew one
+(`UsageLimitRecoveryBanner`). The app hands the facts in (`usageLimit`,
+`ComposerUsageLimit`); the view decides nothing about the limit itself.
+
+```tsx
+<ConversationComposer
+  usageLimit={{
+    resetsAt,                                   // epoch ms, or null: the harness gave no time
+    resume: { on: armed, change: setArmed },    // optional: carry on by itself at the reset
+    snooze: { on: snoozed, change: setSnoozed }, // optional: out of the way until the reset
+  }}
+  …
+/>
+```
+
+- **What it says.** A gauge read to the full, "Usage limit reached"
+  (`USAGE_LIMIT_TITLE`), then "Resets at 18:00 · in 2h 14m": the time in the
+  page's own words (the clock alone today, the weekday within the week, else
+  the date, `resetClockWords`) as a `<time>`, and how long until then in whole
+  minutes, hours and days (`untilWords`), "any moment now" in the last minute.
+  Once the person chose to carry on, "Picks up where it left off at 18:00";
+  snoozed, "Snoozed until it resets at 18:00". With no reset time, "The CLI gave
+  no reset time" (`NO_RESET_TIME_WORDS`): nothing here guesses one.
+- **The choices** are the app's, each drawn only where handed in: "Resume at
+  reset" and "Cancel resume" (`resume`), "Snooze until reset" and "Wake now"
+  (`snooze`), quiet grey text buttons on the right (Radix ghost buttons, size 1,
+  wrapping below the words on a narrow pane). Neither shows with no reset time,
+  or once the reset has come: each waits for it. A press calls `change` with
+  the other state; one at a time, the pressed button `aria-disabled` until it
+  settles (never `disabled`), its words following the app's next facts. A
+  rejection is said in the app's words under the strip (`role="alert"`).
+- **Calm.** The countdown reads again only as each minute passes (`nextTick`,
+  one timer), never by the second. It comes in once, rising 4px from behind the
+  box as it fades in (`cui-limit-in`, 220 ms), and the needle settles against
+  the end of its dial (`cui-gauge-settle`); with `prefers-reduced-motion` it is
+  simply there.
+- **For a screen reader** the composer keeps a polite status region of its own
+  on the page while live, empty until a limit comes, so the strip's words are
+  announced as it comes (`usageLimitAnnouncement`: the title and when it
+  resets, never the countdown, which is `aria-hidden`); the strip itself is a
+  labelled `section` ("Usage limit"), no live region.
+- **The keyboard.** The strip takes none as it comes. Drawn before the box,
+  its choices come before the box in the keyboard's order. A pressed choice
+  keeps the keyboard as its words change, and when the strip goes with the
+  keyboard in it, the keyboard goes to the box (its layout cleanup, as the
+  composer's other parts that go).
+- An ended or stored conversation draws no strip.
 
 ## The menus
 
@@ -822,8 +875,15 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - The elements the allowlist lets through have styles here (`details`, `kbd`,
   `sub`/`sup`, `picture`, tables, task lists): the guide of the chat this
   replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.
-- Two `@keyframes` (`cui-pulse`, a streaming answer's dot, and `cui-fade-in`,
-  the lightbox opening) are page-global, as every keyframe is; they are
+- The usage-limit strip (`.cui-usage-limit`) is a tab on the card: inset
+  `--space-4` on either side, its top corners `--radius-5`, no bottom border,
+  tucked 1px under the card's top edge so the card's own outline is the seam,
+  on a dim amber (`--amber-a2`, a `--amber-a4` outline), its gauge
+  `--amber-11`, its title `--gray-12`, its words `--gray-11` and its countdown
+  `--gray-10` in tabular figures, all at `--font-size-1`.
+- Four `@keyframes` (`cui-pulse`, a streaming answer's dot, `cui-fade-in`,
+  the lightbox opening, and `cui-limit-in` and `cui-gauge-settle`, the
+  usage-limit strip coming in) are page-global, as every keyframe is; they are
   prefixed so no page's own collides.
 - Attachments, in the composer's card and in a message, are 64px tall
   (`--cui-attachment-size`), in pixels, never rems: a thumbnail cover-fitted
@@ -943,7 +1003,10 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image
   policy (origins, addresses not written out in full, only a simple `srcset`,
   with parenthesis tricks, commas in URLs and odd spaces refused, attachment
-  previews), a link's host, the rows and the composer's facts (a running turn,
+  previews), a link's host, the usage limit's words (`composer/usageLimit.test.ts`:
+  how long until a reset, when it is in the page's words, the line once a
+  choice is on, what a screen reader is told, when the countdown reads again),
+  the rows and the composer's facts (a running turn,
   the queue by its runs and in their order, without what is not the person's,
   requests once each, dropped once answered, and how a request the
   provider cannot take live is answered, a recovered question included), and
@@ -1042,6 +1105,17 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   appearances read; and under a timeline in a wide pane its card is
   twice `--space-8` wider than the timeline's items, both centred, and as wide in a
   narrow one.
+  The usage-limit strip (`composer/UsageLimitBanner.browser.test.tsx`): on
+  the card like a tab (its bottom on the card's top edge, inset, its top
+  corners round), after its entrance; the title, when it resets as a `<time>`
+  and how long until then, hidden from a screen reader; announced once,
+  politely, through a status region there before it, without the countdown,
+  and taking no keyboard; a choice pressed once at a time, `aria-disabled`
+  while the app has it, its words changed with the keyboard still on it; a
+  snooze and a wake through the app; a refusal in the app's words; no choice
+  with no reset time or once it has come; the countdown reading "any moment
+  now" in the last minute; the keyboard to the box when the strip goes with
+  it; none without a limit or once ended; a dim amber tint in both appearances.
   The menus (`composer/menus.browser.test.tsx`): the placeholder names the
   menus that open in t3's words, `@` only with a file search, none without
   `menus`, the queue's words first while a turn runs; `/` lists t3's own commands,

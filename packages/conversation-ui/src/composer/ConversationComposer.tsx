@@ -44,6 +44,9 @@
  *   and that message carries `freshContext: true`. `/side` and `/btw` (where the app starts side
  *   chats, `menus.sideChat`) start a side chat with the text after them, before anything else the
  *   text could be: the draft clears as it starts and comes back, with the reason, if it does not.
+ * - **A usage limit** (`usageLimit`, the app's facts): a strip attached to the top of the box says
+ *   the harness stopped on its limit, when it resets and how long until then, with the app's
+ *   choices (`UsageLimitBanner.tsx`), announced politely through a status region of its own.
  * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
  *   thread, and a model picker is the app's), attachments in an answer to a question, steering a
  *   running turn, and editing a queued message or making it a steer (the host offers neither:
@@ -101,6 +104,9 @@ import { newCommandId, newMessageId } from './ids.ts';
 import { ComposerMenu, ComposerModelPickerContext, useComposerMenus } from './menus.tsx';
 import type { ComposerMenusSource, ComposerModelPickerOpener } from './menus.tsx';
 import { composerPlaceholder } from './placeholder.ts';
+import { UsageLimitBanner } from './UsageLimitBanner.tsx';
+import { usageLimitAnnouncement } from './usageLimit.ts';
+import type { ComposerUsageLimit } from './usageLimit.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
@@ -165,6 +171,12 @@ export interface ConversationComposerProps {
    * which the app reads through `conversation-client`. Without it, no menu opens.
    */
   readonly menus?: ComposerMenusSource | undefined;
+  /**
+   * The conversation's harness stopped on its usage limit, as the app knows it (when it resets,
+   * and the choices it offers): a strip attached to the top of the box says so
+   * (`UsageLimitBanner.tsx`). Null or left out, none.
+   */
+  readonly usageLimit?: ComposerUsageLimit | null | undefined;
   /** The message box's name for a screen reader. */
   readonly 'aria-label'?: string | undefined;
 }
@@ -331,6 +343,7 @@ export function ConversationComposer({
   allowAttachments = false,
   controls,
   menus: menusSource,
+  usageLimit = null,
   'aria-label': ariaLabel = 'Message',
 }: ConversationComposerProps) {
   const facts = useMemo(() => composerFacts(projection), [projection]);
@@ -360,6 +373,9 @@ export function ConversationComposer({
   const focusBox = useCallback(() => box.current?.focus(), []);
   // Read as it mounts only: a later change of `autoFocus` takes nothing.
   const focusOnMount = useRef(autoFocus);
+  // What a usage limit's announcement reads "today" from: an older time only names a reset's day
+  // where today's clock would do, never a wrong one (the reset is always ahead of it).
+  const [mountedAt] = useState(() => Date.now());
   const chipsScroller = useRef<HTMLDivElement>(null);
   // Where the caret goes once a pick's text is drawn.
   const caretAfter = useRef<number | null>(null);
@@ -689,6 +705,9 @@ export function ConversationComposer({
         onSubmit={onSubmit}
         ref={form}
       >
+        {usageLimit === null ? null : (
+          <UsageLimitBanner limit={usageLimit} onGoneWithFocus={focusBox} />
+        )}
         <div className="cui-composer-card" data-dragging-files={filesOver ? '' : undefined}>
           {filesOver ? (
             <div aria-hidden="true" className="cui-composer-drop">
@@ -748,6 +767,10 @@ export function ConversationComposer({
           </div>
           <span className="cui-visually-hidden" id={hintId}>
             {KEYS_HINT}
+          </span>
+          {/* Always on the page while live, so what the usage-limit strip says is announced. */}
+          <span className="cui-visually-hidden" role="status">
+            {usageLimit === null ? '' : usageLimitAnnouncement(usageLimit, mountedAt)}
           </span>
           {refusal === null && lengthProblem === null ? null : (
             <div className="cui-composer-error" role="alert">

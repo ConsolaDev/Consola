@@ -828,6 +828,115 @@
   outline: 1px solid transparent;
 }
 
+/*
+ * A usage limit: a strip attached to the top of the message box, as t3's chat draws one, a little
+ * narrower than the box, its bottom tucked under the box's top edge, in a dim amber over the page.
+ * The box is drawn after it and over it, so the box's own outline is the seam between them.
+ */
+.consola-conversation .cui-usage-limit {
+  position: relative;
+  margin: 0 var(--space-4) -1px;
+  padding: var(--space-1) var(--space-2) calc(var(--space-1) + 1px) var(--space-3);
+  border: 1px solid var(--amber-a4);
+  border-bottom: 0;
+  border-radius: var(--radius-5) var(--radius-5) 0 0;
+  background: var(--amber-a2);
+  background-clip: padding-box;
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+/* The gauge, the words, then the choices on the right; on a narrow pane the choices wrap below. */
+.consola-conversation .cui-usage-limit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--space-6);
+}
+
+.consola-conversation .cui-usage-limit-gauge {
+  display: inline-flex;
+  flex: none;
+  color: var(--amber-11);
+}
+
+.consola-conversation .cui-usage-limit-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.consola-conversation .cui-usage-limit-title {
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.consola-conversation .cui-usage-limit-line {
+  color: var(--gray-11);
+}
+
+/* How long is left, counted by the minute: a shade quieter, its digits keeping their width. */
+.consola-conversation .cui-usage-limit-until {
+  color: var(--gray-10);
+  font-variant-numeric: tabular-nums;
+}
+
+.consola-conversation .cui-usage-limit-choices {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+/* Radix's ghost button reaches past its box by its padding; here it keeps to the strip. */
+.consola-conversation .cui-usage-limit-choice {
+  margin: 0;
+}
+
+.consola-conversation .cui-usage-limit-refusal {
+  padding: var(--space-1) 0 0 calc(16px + var(--space-2));
+  color: var(--red-11);
+}
+
+/* It comes in once: rising a few pixels from behind the box, its needle settling at the full. */
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-usage-limit {
+    animation: cui-limit-in 220ms ease-out both;
+  }
+
+  .consola-conversation .cui-usage-limit .cui-gauge-needle {
+    transform-box: view-box;
+    transform-origin: 8px 11.5px;
+    animation: cui-gauge-settle 640ms cubic-bezier(0.2, 0.8, 0.2, 1) 120ms both;
+  }
+}
+
+@keyframes cui-limit-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cui-gauge-settle {
+  from {
+    transform: rotate(-70deg);
+  }
+  to {
+    transform: none;
+  }
+}
+
 /* The files attached to a message, at the card's top, above the text. */
 .consola-conversation .cui-composer-attachments {
   margin: 0;

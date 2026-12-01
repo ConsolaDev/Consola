@@ -36,6 +36,19 @@ export {
   SIDE_CHAT_NOT_STARTED,
 } from './composer/ConversationComposer.tsx';
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
+export { ASK_ANYTHING, composerPlaceholder, QUEUE_FOR_AFTER_TURN } from './composer/placeholder.ts';
+export {
+  CANCEL_RESUME,
+  type ComposerUsageLimit,
+  type ComposerUsageLimitChoice,
+  NO_RESET_TIME_WORDS,
+  RESUME_AT_RESET,
+  SNOOZE_UNTIL_RESET,
+  untilWords,
+  USAGE_LIMIT_TITLE,
+  usageLimitAnnouncement,
+  WAKE_NOW,
+} from './composer/usageLimit.ts';
 export {
   ComposerMenu,
   ComposerModelPickerContext,
