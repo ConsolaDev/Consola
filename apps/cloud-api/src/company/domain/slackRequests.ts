@@ -160,6 +160,15 @@ export const FOLLOW_UP_WORDS = {
     "I couldn't reach the run in this thread, so your message didn't get to it. Try again in a moment.",
 } as const;
 
+/**
+ * What Consola tells only the person who pressed Slack's Stop button when the run could not be
+ * stopped. A stop that worked is answered in the thread as any stopped run is.
+ */
+export const STOP_WORDS = {
+  /** The run's record could not be read or changed. */
+  failed: "I couldn't stop the run in this thread. Try again in a moment.",
+} as const;
+
 /** A control character: a line break, a tab, an escape. */
 const CONTROL = /\p{Cc}+/gu;
 

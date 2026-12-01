@@ -114,6 +114,7 @@ beforeEach(async () => {
       passes: null,
       hosts: { sendFollowUp: async () => 'failed' },
       sessionSecrets: null,
+      gateway: null,
       teams: stores.teams,
       membership,
       apps: slackStores.apps,

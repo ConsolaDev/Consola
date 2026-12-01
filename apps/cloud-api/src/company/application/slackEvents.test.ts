@@ -268,6 +268,26 @@ describe('receiveSlackEvent, once the app is added to a Slack workspace', () => 
     });
   });
 
+  it("records a press of Slack's Stop button and hands it on, in any thread, as it records every event", async () => {
+    const event = {
+      type: 'agent_session_stopped',
+      user: 'U0ALICE',
+      channel: 'C0CATALOG',
+      thread_ts: '1795000500.000100',
+      event_ts: '1795000590.000100',
+    };
+    const sent = request(callback({ event_id: 'Ev0STOP', event }));
+    expect(await receiveSlackEvent(ports(), sent)).toEqual({
+      kind: 'accepted',
+      factoryId: factory.id,
+      eventId: 'Ev0STOP',
+      eventType: 'agent_session_stopped',
+    });
+    await afterTheAnswer();
+    expect(handled.map(([, each]) => each.eventId)).toEqual(['Ev0STOP']);
+    expect(await receiveSlackEvent(ports(), sent)).toMatchObject({ kind: 'duplicate' });
+  });
+
   it('ignores what Consola does not handle before recording anything, and hands nothing on', async () => {
     const posted = {
       type: 'message',

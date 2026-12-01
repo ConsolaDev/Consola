@@ -113,8 +113,8 @@ export function readSlackEnvelope(
 
 // The messages Consola takes: a mention of the factory's bot, a direct message to it, and a plain
 // reply in a channel's thread, which counts only in a thread that holds a request of the factory
-// (`receiveSlackEvent` checks that). It takes no other event, though the app is subscribed to
-// more.
+// (`receiveSlackEvent` checks that); and a press of Slack's Stop button in a thread. It takes no
+// other event, though the app is subscribed to more.
 
 /** A message's timestamp as Slack writes one: its id in the channel (`1795000000.000100`). */
 const SLACK_TS = /^[0-9]{1,12}\.[0-9]{1,12}$/;
@@ -157,12 +157,54 @@ export type SlackMessage = {
   readonly text: string;
 };
 
-/** What reading one event found: a message to take, or why it is dropped. */
+/**
+ * A press of Slack's Stop button in a thread where the bot shows its working status
+ * (`agent_session_stopped`), as Consola takes it.
+ */
+export type SlackStop = {
+  /** Who pressed it: their Slack user id. */
+  readonly userId: string;
+  /** The Slack workspaces the event names for them, as a message's `teams`; usually none. */
+  readonly teams: readonly string[];
+  readonly channelId: string;
+  /** The event's own timestamp (`event_ts`), or the thread's when it names none. */
+  readonly ts: string;
+  /** The thread whose work was stopped. */
+  readonly threadTs: string;
+};
+
+/** What reading one event found: a message to take, a stop, or why it is dropped. */
 export type ReadSlackEvent =
   | { readonly kind: 'message'; readonly message: SlackMessage }
+  | { readonly kind: 'stop'; readonly stop: SlackStop }
   | { readonly kind: 'dropped'; readonly reason: string };
 
 const tsOf = (value: unknown): string | null => (isSlackTs(value) ? value : null);
+
+/** The Slack workspaces an event names for its author and itself, each one it names. */
+const teamsOf = (event: Readonly<Record<string, unknown>>): string[] =>
+  [event.user_team, event.source_team, event.team].filter(
+    (team): team is string => typeof team === 'string' && team !== '',
+  );
+
+/**
+ * A press of Slack's Stop button, as Slack documents `agent_session_stopped`: who pressed it
+ * (`user`), the channel (`channel`, or `channel_id` should Slack write that instead) and the
+ * thread (`thread_ts`), each of the shape Slack writes, or it is dropped.
+ */
+function readStop(event: Readonly<Record<string, unknown>>): ReadSlackEvent {
+  const userId = idOf(event.user);
+  const channelId = idOf(event.channel ?? event.channel_id);
+  const threadTs = tsOf(event.thread_ts);
+  if (userId === null || channelId === null || threadTs === null) {
+    return {
+      kind: 'dropped',
+      reason: 'a stop that names no person, channel or thread Slack writes',
+    };
+  }
+  const ts = tsOf(event.event_ts) ?? threadTs;
+  return { kind: 'stop', stop: { userId, teams: teamsOf(event), channelId, ts, threadTs } };
+}
 
 /** `<@U0BOT>` and `<@U0BOT|name>`, how Slack writes a mention of the bot, with a space after it. */
 function mentionOf(botUserId: string): RegExp {
@@ -181,7 +223,8 @@ export function isAside(text: string): boolean {
 }
 
 /**
- * The message an event of a factory's app holds, as Consola takes it, or why it is dropped:
+ * The message an event of a factory's app holds, as Consola takes it, a press of Slack's Stop
+ * button (`agent_session_stopped`, `readStop`), or why it is dropped:
  *
  * - an `app_mention` (a mention of the bot in a channel), its text without the bot's mention;
  * - a `message` in a direct message to the bot (`channel_type: im`);
@@ -208,8 +251,10 @@ export function readSlackEvent(
     return { kind: 'dropped', reason: 'someone joined a channel' };
   }
   // Slack asks an agent's app to subscribe to it; Consola has no home tab to show.
-  if (type === 'app_home_opened')
+  if (type === 'app_home_opened') {
     return { kind: 'dropped', reason: "someone opened the app's home" };
+  }
+  if (type === 'agent_session_stopped') return readStop(event);
   if (type !== 'app_mention' && type !== 'message') {
     return { kind: 'dropped', reason: 'an event Consola does not take' };
   }
@@ -250,12 +295,9 @@ export function readSlackEvent(
   const said = text.replace(mentionOf(botUserId), '').trim();
   if (isAside(said)) return { kind: 'dropped', reason: 'an aside' };
 
-  const teams = [event.user_team, event.source_team, event.team].filter(
-    (team): team is string => typeof team === 'string' && team !== '',
-  );
   return {
     kind: 'message',
-    message: { via, userId, teams, channelId, ts, threadTs, text: said },
+    message: { via, userId, teams: teamsOf(event), channelId, ts, threadTs, text: said },
   };
 }
 

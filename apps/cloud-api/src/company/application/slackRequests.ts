@@ -3,12 +3,18 @@ import { FAILURE_WORDS } from '../domain/agentRun.js';
 import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
+import { admitCaller } from '../domain/caller.js';
 import { factoriesSeenBy } from '../domain/factory.js';
 import type { Factory } from '../domain/factory.js';
 import { followUpReach } from '../domain/followUp.js';
 import type { SlackRequestThread } from '../domain/slack.js';
 import { fromAnotherWorkspace, inThread, readSlackEvent } from '../domain/slackEvents.js';
-import type { InstalledSlackApp, SlackEventCallback, SlackMessage } from '../domain/slackEvents.js';
+import type {
+  InstalledSlackApp,
+  SlackEventCallback,
+  SlackMessage,
+  SlackStop,
+} from '../domain/slackEvents.js';
 import {
   factoryPageUrl,
   FOLLOW_UP_WORDS,
@@ -21,12 +27,13 @@ import {
   slackRequestTitle,
   slackStatusTitle,
   START_WORDS,
+  STOP_WORDS,
   takenEntry,
   WHO_MAY_TALK_WORDS,
 } from '../domain/slackRequests.js';
 import { slackThreadAuthors, slackThreadOf } from '../domain/slackThread.js';
 import { recordAgentRun } from './agentRuns.js';
-import { handToRunner } from './cloudSessions.js';
+import { handToRunner, stopSession } from './cloudSessions.js';
 import { sendFollowUp } from './followUps.js';
 import type { FollowUpAnswer } from './followUps.js';
 import { botOf } from './slackBot.js';
@@ -36,7 +43,14 @@ import { linkedPersonOf, requestSlackLink } from './slackLinks.js';
 import type { LinkTokens, SlackAppStore, SlackLinkStore, SlackRequestStore } from './slackPorts.js';
 import { showStatus } from './slackStatus.js';
 import type { SlackStatusPorts } from './slackStatus.js';
-import type { AgentRunPorts, FollowUpPorts, MembershipReader, TeamStore } from './ports.js';
+import type {
+  AgentRunPorts,
+  CloudSessionPorts,
+  FollowUpPorts,
+  MembershipReader,
+  TeamStore,
+} from './ports.js';
+import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 
 /*
  * Requests from Slack (CON-144). A person mentions a factory's bot, or sends it a direct message,
@@ -48,11 +62,12 @@ import type { AgentRunPorts, FollowUpPorts, MembershipReader, TeamStore } from '
  * only that person sees, but for a plain reply, which is ignored.
  */
 
-/** What handling Slack's events needs: starting a request, and following one up. */
+/** What handling Slack's events needs: starting a request, following one up, and stopping one. */
 export type SlackRequestPorts = AgentRunPorts &
   FollowUpPorts &
   BotPorts &
-  SlackStatusPorts & {
+  SlackStatusPorts &
+  Pick<CloudSessionPorts, 'gateway'> & {
     apps: Pick<SlackAppStore, 'markNeedsReinstall'>;
     links: SlackLinkStore;
     requests: SlackRequestStore;
@@ -80,7 +95,7 @@ export type SlackMessageOutcome =
   /** The factory is gone. */
   | { kind: 'factory-gone' }
   /** The author may talk to the factory, and asked for something. */
-  | { kind: 'admitted'; personId: string; factory: Factory }
+  | { kind: 'admitted'; personId: string; role: WorkspaceRole; factory: Factory }
   /**
    * A message in the thread of a request whose session runs, handed to its orchestrator as a
    * follow-up: what `sendFollowUp` answered (`not_running` never: that starts a new request), or
@@ -103,7 +118,11 @@ export type SlackMessageOutcome =
    * The session was recorded, but what had to follow failed (the database did not answer): the
    * session ended `failed`, so it is never left `starting`, and its run says why.
    */
-  | { kind: 'start-failed'; session: CloudSession };
+  | { kind: 'start-failed'; session: CloudSession }
+  /** Slack's Stop button stopped the latest request in its thread that was starting or running. */
+  | { kind: 'stopped'; sessionId: string }
+  /** Slack's Stop button, in a thread with no request of the factory starting or running. */
+  | { kind: 'nothing-running' };
 
 /**
  * A reply only the author sees. In a direct message the channel is theirs and the bot's alone, so
@@ -196,7 +215,7 @@ export async function admitSlackMessage(
     return refuse('not-seen', WHO_MAY_TALK_WORDS.notSeen);
   }
   if (message.text === '') return refuse('empty', WHO_MAY_TALK_WORDS.empty);
-  return { kind: 'admitted', personId, factory };
+  return { kind: 'admitted', personId, role, factory };
 }
 
 /**
@@ -587,14 +606,95 @@ async function failStart(
 }
 
 /**
+ * The session id of the caller a stop from Slack is made as (`Caller.sessionId`). Only a GitHub
+ * Connect reads a caller's session id, to bind it to the browser it began in, and a stop never
+ * reaches one, so a fixed id that names no session serves.
+ */
+const SLACK_STOP_SESSION_ID = 'slack-stop';
+
+/**
+ * The latest request in the thread (`threads`, oldest first) whose session, in the app's
+ * workspace, is starting or running; null when none is.
+ */
+async function latestRunningOf(
+  ports: SlackRequestPorts,
+  workspaceId: string,
+  threads: readonly SlackRequestThread[],
+): Promise<CloudSession | null> {
+  for (const thread of threads.toReversed()) {
+    const session = await ports.sessions.find(thread.sessionId);
+    if (session === null || session.workspaceId !== workspaceId) continue;
+    if (session.status === 'starting' || session.status === 'running') return session;
+  }
+  return null;
+}
+
+/**
+ * Stops the work in a thread where someone pressed Slack's Stop button (`agent_session_stopped`).
+ * The person is admitted as a mention's author is (`admitSlackMessage`: Slack Connect refused,
+ * linked, a member, who sees the factory), each refusal said to them alone. Then the latest
+ * request of the factory in the thread whose session is starting or running is stopped as a
+ * person's stop stops it (`stopSession`), as that person: the session's follower then says in the
+ * thread that the run stopped, and the thread's status goes back to `active` with it. With no
+ * such request (none in the thread, or each one ended), the thread's status alone goes back to
+ * `active`: Slack leaves it `processing` until the app moves it.
+ */
+export async function stopInThread(
+  ports: SlackRequestPorts,
+  app: InstalledSlackApp,
+  bot: Bot,
+  stop: SlackStop,
+  where: { sharedChannel: boolean },
+): Promise<SlackMessageOutcome> {
+  // Admitted as a mention is. Its text is never read: it only must not be empty, which a mention's
+  // refusal would ask the person to fix.
+  const asMention: SlackMessage = { ...stop, via: 'mention', text: 'stop' };
+  const admitted = await admitSlackMessage(ports, app, bot, asMention, where);
+  if (admitted.kind !== 'admitted') return admitted;
+  const { personId, role, factory } = admitted;
+  const place = { channel: stop.channelId, threadTs: stop.threadTs };
+  const about = `Slack user ${stop.userId} of factory ${factory.id}`;
+
+  const threads = await ports.requests.inThread({
+    factoryId: factory.id,
+    channelId: stop.channelId,
+    threadTs: stop.threadTs,
+  });
+  const running = await latestRunningOf(ports, app.workspaceId, threads);
+  if (running !== null) {
+    const admission = admitCaller({
+      signedIn: {
+        personId,
+        sessionId: SLACK_STOP_SESSION_ID,
+        activeWorkspaceId: app.workspaceId,
+      },
+      shownWorkspaceId: app.workspaceId,
+      role,
+    });
+    // Always admitted: the person is signed in as themselves, in the app's workspace, with a role.
+    if (admission.ok) {
+      const stopped = await stopSession(ports, admission.caller, running.id);
+      ports.report(`Stopped run ${running.id} for ${about}: ${stopped.kind}.`);
+      if (stopped.kind === 'ok') return { kind: 'stopped', sessionId: running.id };
+    }
+  }
+  ports.report(`Stopped nothing for ${about}: no run of the factory starts or runs in the thread.`);
+  // No session shows `processing` here, so the one named is only forgotten, if remembered at all.
+  const sessionId = threads.at(-1)?.sessionId ?? '';
+  await showStatus(ports, app, bot, { sessionId, ...place }, 'active');
+  return { kind: 'nothing-running' };
+}
+
+/**
  * Handles one event a factory's app received, after Slack had its answer: a mention of the bot, a
  * direct message to it, or a plain reply in a thread with a request of the factory
  * (`readSlackEvent`), whose author may talk to the factory (`admitSlackMessage`, always first), is
  * a follow-up for the latest request in its thread while its session runs (`followUpInThread`),
- * and otherwise starts a request for its orchestrator (`startSlackRequest`). Anything else is
- * dropped, and said in the log. Whatever fails is logged with ids, never thrown, and the person is
- * told in the thread, as far as Slack answers: Slack has had its answer, and will not send the
- * event again.
+ * and otherwise starts a request for its orchestrator (`startSlackRequest`). A press of Slack's
+ * Stop button stops the request working in its thread (`stopInThread`). Anything else is dropped,
+ * and said in the log. Whatever fails is logged with ids, never thrown, and the person is told,
+ * in the thread or, for a stop, to them alone, as far as Slack answers: Slack has had its answer,
+ * and will not send the event again.
  */
 export async function handleSlackEvent(
   ports: SlackRequestPorts,
@@ -609,6 +709,21 @@ export async function handleSlackEvent(
   }
   const bot = botOf(ports, app);
   if (bot === null) return { kind: 'no-bot' };
+  if (read.kind === 'stop') {
+    const { stop } = read;
+    try {
+      return await stopInThread(ports, app, bot, stop, { sharedChannel: callback.sharedChannel });
+    } catch (error) {
+      ports.report(`Could not handle ${about}: ${whatFailed(error)}.`);
+      await bot.whisper({
+        channel: stop.channelId,
+        user: stop.userId,
+        threadTs: stop.threadTs,
+        text: STOP_WORDS.failed,
+      });
+      return { kind: 'failed' };
+    }
+  }
   const { message } = read;
   try {
     const admitted = await admitSlackMessage(ports, app, bot, message, {

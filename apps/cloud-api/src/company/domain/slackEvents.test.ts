@@ -327,6 +327,58 @@ describe('readSlackEvent', () => {
   });
 });
 
+describe("readSlackEvent, for Slack's Stop button", () => {
+  const BOT = 'U0BOT';
+  /** `agent_session_stopped` as Slack documents it: no `channel_id`, no team in the event. */
+  const stopped = {
+    type: 'agent_session_stopped',
+    user: 'U0FAY',
+    channel: 'C0CATALOG',
+    thread_ts: '1795000000.000100',
+    event_ts: '1795000090.000200',
+    streaming_message_ts: [],
+  };
+
+  it('reads who pressed it, in which channel and thread', () => {
+    expect(readSlackEvent(stopped, BOT)).toEqual({
+      kind: 'stop',
+      stop: {
+        userId: 'U0FAY',
+        teams: [],
+        channelId: 'C0CATALOG',
+        ts: '1795000090.000200',
+        threadTs: '1795000000.000100',
+      },
+    });
+  });
+
+  it("reads the channel from `channel_id` too, the thread's timestamp with no `event_ts`, and the teams it names", () => {
+    const { channel: _channel, event_ts: _at, ...rest } = stopped;
+    expect(readSlackEvent({ ...rest, channel_id: 'D0FAY', user_team: 'T0SPROCKET' }, BOT)).toEqual({
+      kind: 'stop',
+      stop: {
+        userId: 'U0FAY',
+        teams: ['T0SPROCKET'],
+        channelId: 'D0FAY',
+        ts: '1795000000.000100',
+        threadTs: '1795000000.000100',
+      },
+    });
+  });
+
+  it.each([
+    ['no person', { ...stopped, user: undefined }],
+    ['no channel', { ...stopped, channel: 7 }],
+    ['no thread', { ...stopped, thread_ts: undefined }],
+    ['a thread of no shape', { ...stopped, thread_ts: 'now' }],
+  ])('drops a stop with %s', (_kind, event) => {
+    expect(readSlackEvent(event, BOT)).toEqual({
+      kind: 'dropped',
+      reason: 'a stop that names no person, channel or thread Slack writes',
+    });
+  });
+});
+
 describe('firstLineOf', () => {
   it('is the first line that says something, on one line', () => {
     expect(firstLineOf('\n  \n  Price the\tcatalog  \nin euros', 200)).toBe('Price the catalog');

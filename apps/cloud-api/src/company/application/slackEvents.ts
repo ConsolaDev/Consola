@@ -109,9 +109,9 @@ export function whatFailed(error: unknown): string {
  * 5. Slack's check of the URL, answered;
  * 6. an event (`event_callback`) must name the app and the Slack workspace it was added to;
  * 7. only an event Consola handles (`readSlackEvent`: a mention of the bot, a direct message to
- *    it, a plain reply in a channel's thread) goes on, and a plain reply only in a thread that
- *    holds a request of the factory (`SlackRequestStore.inThread`); any other is `ignored`, and
- *    not recorded;
+ *    it, a plain reply in a channel's thread, a press of Slack's Stop button) goes on, and a plain
+ *    reply only in a thread that holds a request of the factory (`SlackRequestStore.inThread`);
+ *    any other is `ignored`, and not recorded;
  * 8. it is recorded once by its `event_id`, so one Slack sends again changes nothing;
  * 9. it is accepted at once, and handled after the answer (`later`).
  *
@@ -174,7 +174,7 @@ export async function receiveSlackEvent(
   }
   // A plain reply counts only in a thread that holds a request of this factory: people's own
   // threads are theirs, and nothing of them is kept.
-  if (taken.message.via === 'reply') {
+  if (taken.kind === 'message' && taken.message.via === 'reply') {
     const { channelId, threadTs } = taken.message;
     let held: Awaited<ReturnType<SlackRequestStore['inThread']>>;
     try {

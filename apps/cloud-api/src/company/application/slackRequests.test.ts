@@ -47,6 +47,7 @@ let app: InstalledSlackApp;
 let slack: FakeSlack;
 let lines: string[];
 let starts: Array<[string, SessionStartRequest]>;
+let runnerStops: string[];
 let tokens: LinkTokens;
 let sessionIds: number;
 /** What `serversForRun` finds wrong, by agent name: nothing, unless a test says so. */
@@ -79,6 +80,7 @@ beforeEach(async () => {
   slack = fakeSlackApi();
   lines = [];
   starts = [];
+  runnerStops = [];
   tokens = countingTokens();
   sessionIds = 0;
   clockNow = NOW;
@@ -103,7 +105,9 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
       if (unreachable) throw new Error('The socket is closed.');
       starts.push([runnerId, request]);
     },
-    stopSession: async () => {},
+    stopSession: async (_runnerId, sessionId) => {
+      runnerStops.push(sessionId);
+    },
   };
   return {
     sessions: stores.cloudSessions,
@@ -130,6 +134,7 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
       },
     },
     sessionSecrets: markingSealer,
+    gateway: null,
     teams: stores.teams,
     membership,
     apps: slackStores.apps,
@@ -1447,5 +1452,126 @@ describe('when something fails once Slack has its answer', () => {
         'Something went wrong starting this request. Please try again.',
       ],
     ]);
+  });
+});
+
+/** Someone presses Slack's Stop button in the thread Fay's first mention started. */
+const stopPressed = (over: Record<string, unknown> = {}) =>
+  callbackOf({
+    type: 'agent_session_stopped',
+    user: 'U0FAY',
+    channel: 'C0CATALOG',
+    thread_ts: '1795000000.000100',
+    event_ts: '1795000090.000100',
+    streaming_message_ts: [],
+    ...over,
+  });
+
+describe("Slack's Stop button", () => {
+  beforeEach(async () => {
+    await linkSlackUser(db, 'U0FAY', 'person-fay');
+    await saveFiles(TEAM_FILES);
+    app = await installSlackApp(db, factory, SPROCKET_SLACK.appId, [
+      'app_mentions:read',
+      'assistant:write',
+      'chat:write',
+    ]);
+    expect(await handle(mention())).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-1' },
+    });
+    slack.calls.splice(0);
+  });
+
+  const statuses = () => slack.of('agents.sessions.setStatus').map(({ args }) => ({ ...args }));
+  const sessionOf = (id: string) => createDrizzleStores(db).cloudSessions.find(id);
+
+  it('stops the run working in its thread, as the person who pressed it', async () => {
+    await hostUp();
+    expect(await handle(stopPressed())).toEqual({ kind: 'stopped', sessionId: 'session-1' });
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'stopped', endedAt: NOW });
+    expect(runnerStops).toEqual(['session-1']);
+    // The session's follower says that the run stopped, and moves the status: nothing here does.
+    expect(slack.calls).toEqual([]);
+    expect(lines).toContain(
+      `Stopped run session-1 for Slack user U0FAY of factory ${factory.id}: ok.`,
+    );
+  });
+
+  it('stops a run still starting, and the latest of the thread that works', async () => {
+    expect(await handle(stopPressed())).toEqual({ kind: 'stopped', sessionId: 'session-1' });
+    expect(await handle(replyInThread())).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-2' },
+    });
+    expect(await handle(stopPressed({ event_ts: '1795000095.000100' }))).toEqual({
+      kind: 'stopped',
+      sessionId: 'session-2',
+    });
+    expect(await sessionOf('session-2')).toMatchObject({ status: 'stopped' });
+  });
+
+  it('refuses a person who may not talk to the factory as a mention is refused, and stops nothing', async () => {
+    expect(await handle(stopPressed({ user: 'U0DANA' }))).toEqual({ kind: 'link-sent' });
+    expect(whispered()?.args).toMatchObject({
+      channel: 'C0CATALOG',
+      user: 'U0DANA',
+      threadTs: '1795000000.000100',
+    });
+    membership.remove('sprocket', 'person-fay');
+    expect(await handle(stopPressed())).toEqual({ kind: 'not-a-member' });
+    expect(await handle(stopPressed({ user_team: 'T0GLOBEX' }))).toEqual({
+      kind: 'slack-connect',
+    });
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'starting' });
+    expect(runnerStops).toEqual([]);
+    expect(statuses()).toEqual([]);
+  });
+
+  it('only moves the status back to active when nothing runs in the thread', async () => {
+    await createDrizzleStores(db).cloudSessions.update('session-1', 'starting', {
+      status: 'failed',
+      endedAt: NOW + 60,
+    });
+    expect(await handle(stopPressed())).toEqual({ kind: 'nothing-running' });
+    expect(statuses()).toEqual([
+      { channel: 'C0CATALOG', threadTs: '1795000000.000100', status: 'active' },
+    ]);
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'failed' });
+    expect(runnerStops).toEqual([]);
+  });
+
+  it('only moves the status back to active in a thread with no request of the factory', async () => {
+    expect(await handle(stopPressed({ thread_ts: '1795000500.000100' }))).toEqual({
+      kind: 'nothing-running',
+    });
+    expect(statuses()).toEqual([
+      { channel: 'C0CATALOG', threadTs: '1795000500.000100', status: 'active' },
+    ]);
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'starting' });
+    expect(lines).toContain(
+      `Stopped nothing for Slack user U0FAY of factory ${factory.id}: no run of the factory starts or runs in the thread.`,
+    );
+  });
+
+  it('tells only the person when it fails, and logs ids alone', async () => {
+    const base = ports();
+    const failing: SlackRequestPorts = {
+      ...base,
+      requests: {
+        ...base.requests,
+        inThread: async () => {
+          throw new Error('Connection terminated unexpectedly');
+        },
+      },
+    };
+    expect(await handleSlackEvent(failing, app, stopPressed())).toEqual({ kind: 'failed' });
+    expect(whispered()?.args).toMatchObject({
+      channel: 'C0CATALOG',
+      user: 'U0FAY',
+      threadTs: '1795000000.000100',
+      text: "I couldn't stop the run in this thread. Try again in a moment.",
+    });
+    expect(await sessionOf('session-1')).toMatchObject({ status: 'starting' });
   });
 });
