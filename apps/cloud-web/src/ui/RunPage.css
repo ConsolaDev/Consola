@@ -8,7 +8,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 100vh;
+  min-height: var(--page-height, 100vh);
 }
 
 .run-header {
@@ -21,9 +21,12 @@
   min-width: 0;
   min-height: 40px;
   padding: 6px 16px;
+  /* Room for the shell's notch while the panel hides (`--notch-inset`), made as it forms. */
+  padding-left: calc(16px + var(--notch-inset, 0px));
   box-sizing: border-box;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
+  transition: padding-left var(--shell-motion, 0s);
 }
 
 /* The name gives way first, then the parent's; the way back and the status stay whole. */
@@ -197,7 +200,7 @@
 .run-info > .info-panel {
   position: sticky;
   top: 40px;
-  max-height: calc(100vh - 40px);
+  max-height: calc(var(--page-height, 100vh) - 40px);
   overflow-y: auto;
 }
 
@@ -694,12 +697,8 @@
   }
 }
 
-/* Narrower, the sidebar is a bar above the page, so the header no longer sticks under it. */
+/* Narrower, the crumbs keep the run's name alone. */
 @media (max-width: 760px) {
-  .run-header {
-    position: static;
-  }
-
   .run-crumb-parent {
     display: none;
   }
@@ -731,13 +730,13 @@
 
 /* ---- A request held in its cloud session: an agent run's conversation ---- */
 
-/* A chat on screen, laid out as the desktop's session: the page is the window's height, the pane
+/* A chat on screen, laid out as the desktop's session: the page is the sheet's height, the pane
    has no gutter of its own, and the chat spans it whole, so its scrollbar sits at the pane's edge
    beside the info panel, while conversation-ui centres the items in the conversation's measure
    (52rem) and the composer under them, 96px wider. The tabs, the approval card and a stale read's
    line keep the items' column above it. On a narrow window the page scrolls again (below). */
 .run-page:has(.run-conversation[data-chat]) {
-  height: 100dvh;
+  height: var(--page-height, 100dvh);
   min-height: 0;
 }
 
@@ -815,11 +814,11 @@
 }
 
 /* Narrow, the info panel stands above the pane, so the page scrolls again: the chat keeps a
-   window's height less the header and the tabs, and scrolls inside itself. */
+   sheet's height less the header and the tabs, and scrolls inside itself. */
 @media (max-width: 960px) {
   .run-page:has(.run-conversation[data-chat]) {
     height: auto;
-    min-height: 100vh;
+    min-height: var(--page-height, 100vh);
   }
 
   .run-page:has(.run-conversation[data-chat]) .run-pane {
@@ -828,7 +827,7 @@
 
   .run-session[data-chat] {
     flex: none;
-    height: calc(100dvh - 110px);
+    height: calc(var(--page-height, 100dvh) - 110px);
     min-height: 420px;
   }
 }

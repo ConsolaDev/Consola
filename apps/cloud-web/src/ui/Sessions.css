@@ -14,6 +14,9 @@
   max-width: 1080px;
   margin: 0 auto;
   padding: 28px clamp(16px, 4vw, 48px) 48px;
+  /* Clear of the shell's notch (`--notch-inset`) where the column comes near it. */
+  padding-left: max(clamp(16px, 4vw, 48px), calc(var(--notch-inset, 0px) + 8px));
+  transition: padding-left var(--shell-motion, 0s);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -277,7 +280,7 @@
 .session-page {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: var(--page-height, 100dvh);
   min-height: 480px;
 }
 
@@ -288,7 +291,10 @@
   min-width: 0;
   min-height: 40px;
   padding: 6px 16px;
+  /* Room for the shell's notch while the panel hides (`--notch-inset`), made as it forms. */
+  padding-left: calc(16px + var(--notch-inset, 0px));
   box-sizing: border-box;
+  transition: padding-left var(--shell-motion, 0s);
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }

@@ -7,7 +7,8 @@ import { acceptInvitation, declineInvitation } from '../services/invites';
  * Join and Decline for the invites in a person's own list (the workspace menu and the empty
  * page). Either one loads the page again (`reload`): after Join the server has made the
  * workspace the session's active one, so the dashboard opens on it; after Decline, or an invite
- * that is no longer open, the list is read again. `failure` says why an answer did not go through.
+ * that is no longer open, the list is read again. `failure` says why an answer did not go through,
+ * until the next answer or `dismiss`.
  */
 export function useInviteAnswers(reload: () => Promise<void>) {
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -34,5 +35,5 @@ export function useInviteAnswers(reload: () => Promise<void>) {
     setPendingId(null);
   }
 
-  return { answer, pendingId, failure };
+  return { answer, pendingId, failure, dismiss: () => setFailure(null) };
 }

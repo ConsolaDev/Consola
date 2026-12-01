@@ -53,6 +53,8 @@ export function closedWords(
 export const INVITES_LABEL = 'Invites';
 export const INVITES_HEADING = 'You’ve been invited';
 export const JOIN = 'Join';
+/** The tag on an invite among the person's workspaces in the rail's menu. */
+export const INVITED_TAG = 'Invited';
 
 /** One invite in a list: who invited the person, and to what part. */
 export function inviteRowWords(senderName: string | null, role: InvitationPreview['role']): string {

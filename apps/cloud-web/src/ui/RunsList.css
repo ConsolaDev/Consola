@@ -12,6 +12,9 @@
   max-width: 1080px;
   margin: 0 auto;
   padding: 28px clamp(16px, 4vw, 48px) 48px;
+  /* Clear of the shell's notch (`--notch-inset`) where the column comes near it. */
+  padding-left: max(clamp(16px, 4vw, 48px), calc(var(--notch-inset, 0px) + 8px));
+  transition: padding-left var(--shell-motion, 0s);
 }
 
 .runs-head {

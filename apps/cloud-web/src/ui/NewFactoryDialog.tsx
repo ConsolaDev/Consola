@@ -19,7 +19,7 @@ import { SourceChoice } from './SourceChoice';
 import './NewFactoryDialog.css';
 
 /**
- * New factory, a modal dialog over the dashboard, opened from the sidebar's +: a name, the team
+ * New factory, a modal dialog over the dashboard, opened from the Factories group's +: a name, the team
  * that owns it, and where its files come from. The teams offered are the ones the API lists for
  * the person, exactly the teams it lets them make a factory for; someone it lists in no team is
  * told to ask to be added to one. Its files are stored by Consola; a GitHub repository is shown

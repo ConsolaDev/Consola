@@ -49,7 +49,7 @@ const FOLDER_KINDS: Record<string, NewKind> = {
  *
  * Each file says what Save will do to it: a dot once its text changed, "new" for one the saved
  * version lacks, "renamed" with its old path in the title; and how many problems it has of its
- * own. The one in front is marked as the sidebar marks the open row. Choosing a file opens it in a
+ * own. The one in front is marked as the panel marks the open row. Choosing a file opens it in a
  * tab.
  */
 export const FactoryFileTree = forwardRef<

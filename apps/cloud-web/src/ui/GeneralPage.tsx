@@ -37,7 +37,7 @@ export function GeneralPage({ workspace, onWorkspaceChanged }: SectionProps) {
         <div className="settings-option-info">
           <p className="settings-option-label">Icon</p>
           <p className="settings-option-description">
-            Shown beside the workspace’s name in the sidebar and its menu.{' '}
+            Shown at the foot of the rail and beside the workspace’s name in its menu.{' '}
             {workspace.canManage
               ? 'Choose it from the tile above.'
               : 'Only owners and admins can change it.'}

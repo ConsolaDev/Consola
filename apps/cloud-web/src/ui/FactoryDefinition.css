@@ -1,6 +1,6 @@
 /* A factory's definition, laid out as an editor is and drawn as the desktop draws a session: a
    bar (the run page's header: 44px, a hairline under it), the banner, then the files beside the
-   editor, which fill what is left of the window. The file list sits on the sidebar's surface and
+   editor, which fill what is left of the page's sheet. The file list sits on the sidebar's surface and
    draws its rows as the sidebar does (28px, 3px corners, the open one on the active fill); the
    tabs sit on that surface too, the one in front on the editor's. Colour means something here
    and nowhere else: the accent for focus and what is lit, red for a problem, green once, for a
@@ -10,13 +10,16 @@
 .definition {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: var(--page-height, 100dvh);
   min-height: 460px;
 }
 
 .definition-state,
 .factory-wide-frame {
   padding: 28px clamp(20px, 4vw, 64px);
+  /* Clear of the shell's notch (`--notch-inset`) where the frame comes near it. */
+  padding-left: max(clamp(20px, 4vw, 64px), calc(var(--notch-inset, 0px) + 8px));
+  transition: padding-left var(--shell-motion, 0s);
 }
 
 /* ---- The bar ---- */
@@ -29,8 +32,11 @@
   gap: 6px 12px;
   min-height: 44px;
   padding: 6px 12px 6px 16px;
+  /* Room for the shell's notch while the panel hides (`--notch-inset`), made as it forms. */
+  padding-left: calc(16px + var(--notch-inset, 0px));
   box-sizing: border-box;
   border-bottom: 1px solid var(--line);
+  transition: padding-left var(--shell-motion, 0s);
 }
 
 .definition-crumbs {

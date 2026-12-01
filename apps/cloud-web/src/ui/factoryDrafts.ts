@@ -66,7 +66,7 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Whether `factoryId` has unsaved edits in this tab, for the sidebar's mark. */
+/** Whether `factoryId` has unsaved edits in this tab, for the panel's mark. */
 export function useHasUnsavedEdits(workspaceId: string, factoryId: string): boolean {
   return useSyncExternalStore(subscribe, () => {
     const entry = kept.get(keyOf(workspaceId, factoryId));

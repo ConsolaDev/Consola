@@ -1,25 +1,20 @@
 import { DropdownMenu } from '@radix-ui/themes';
-import { ChevronDown, Plus, Settings } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { ChevronDown, Plus } from 'lucide-react';
 import { DECLINE, INVITES_LABEL, inviteRowWords, JOIN } from '../domain/inviteMessages';
 import type { MyInvitation } from '../domain/invites';
-import { messageForSwitchFailure, WORKSPACES_UNAVAILABLE } from '../domain/messages';
+import { WORKSPACES_UNAVAILABLE } from '../domain/messages';
 import { regionName, roleName } from '../domain/workspace';
 import type { MyWorkspace } from '../domain/workspace';
-import { switchWorkspace } from '../services/api';
-import { openSettingsPage } from '../services/settingsAddress';
 import { useInviteAnswers } from './useInviteAnswers';
+import { useWorkspaceSwitch } from './useWorkspaceSwitch';
 import { WorkspaceIcon } from './WorkspaceIcon';
 
-/** The settings page "Workspace settings…" opens: the workspace's own, General. */
-const WORKSPACE_SETTINGS_PAGE = 'general';
-
 /**
- * The workspace's menu, as the desktop app's (`Layout/WorkspaceMenu.tsx`): its trigger is the
- * workspace's icon and name, and it opens on who the workspace is, then Workspace settings…
- * (`withSettings`, only where Settings can open), then the person's other workspaces to switch
- * to, and Create workspace…. `workspaces` is null when they could not be listed. After a switch
- * the page loads again (`onSwitched`), since what it shows belongs to the workspace.
+ * The workspace's menu on the narrow page's topbar (the create form, a Slack link), where there is
+ * no dashboard and so no rail: its trigger is the workspace's icon and name, and it opens on who
+ * the workspace is, then the person's workspaces to switch to, their invites, and Create
+ * workspace…. `workspaces` is null when they could not be listed. The dashboard's own menu, at
+ * the rail's foot, is `WorkspaceAccountMenu`, which holds the same and the person's account.
  */
 export function WorkspaceSwitcher({
   active,
@@ -27,7 +22,6 @@ export function WorkspaceSwitcher({
   onSwitched,
   onCreate,
   invites = null,
-  withSettings = false,
 }: {
   active: MyWorkspace | null;
   workspaces: MyWorkspace[] | null;
@@ -35,35 +29,15 @@ export function WorkspaceSwitcher({
   onCreate: () => void;
   /** The invites the person may accept now; null when they could not be read. */
   invites?: MyInvitation[] | null;
-  withSettings?: boolean;
 }) {
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const switching = useWorkspaceSwitch(active?.id ?? null, onSwitched);
   const inviteAnswers = useInviteAnswers(onSwitched);
-  // Settings takes the keyboard as it opens, so the menu must not hand it back to its trigger.
-  const openingSettings = useRef(false);
-
-  async function open(workspaceId: string) {
-    if (workspaceId === active?.id) return;
-    setPending(true);
-    setFailure(null);
-    const answer = await switchWorkspace(workspaceId);
-    if (answer.kind === 'not-found' || answer.kind === 'unavailable') {
-      setFailure(messageForSwitchFailure(answer));
-    }
-    // A workspace not found may have left the list, and signed out shows the sign-in card.
-    if (answer.kind !== 'unavailable') await onSwitched();
-    setPending(false);
-  }
+  const failure = switching.failure ?? inviteAnswers.failure;
 
   return (
     <>
-      <DropdownMenu.Root
-        onOpenChange={(isOpen) => {
-          if (isOpen) openingSettings.current = false;
-        }}
-      >
-        <DropdownMenu.Trigger disabled={pending}>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger disabled={switching.pending}>
           <button
             type="button"
             className="switcher-trigger"
@@ -78,15 +52,7 @@ export function WorkspaceSwitcher({
             <ChevronDown size={14} aria-hidden="true" />
           </button>
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content
-          align="start"
-          variant="soft"
-          color="gray"
-          className="workspace-menu"
-          onCloseAutoFocus={(event) => {
-            if (openingSettings.current) event.preventDefault();
-          }}
-        >
+        <DropdownMenu.Content align="start" variant="soft" color="gray" className="workspace-menu">
           {active && (
             <>
               <div className="workspace-menu-identity">
@@ -100,17 +66,6 @@ export function WorkspaceSwitcher({
                   </span>
                 </span>
               </div>
-              {withSettings && (
-                <DropdownMenu.Item
-                  onSelect={() => {
-                    openingSettings.current = true;
-                    openSettingsPage(WORKSPACE_SETTINGS_PAGE);
-                  }}
-                >
-                  <Settings size={16} aria-hidden="true" />
-                  Workspace settings…
-                </DropdownMenu.Item>
-              )}
               <DropdownMenu.Separator />
             </>
           )}
@@ -121,7 +76,7 @@ export function WorkspaceSwitcher({
               <DropdownMenu.Label>Switch workspace</DropdownMenu.Label>
               <DropdownMenu.RadioGroup
                 value={active?.id ?? ''}
-                onValueChange={(workspaceId) => void open(workspaceId)}
+                onValueChange={(workspaceId) => void switching.open(workspaceId)}
               >
                 {workspaces.map((workspace) => (
                   <DropdownMenu.RadioItem key={workspace.id} value={workspace.id}>
@@ -175,9 +130,9 @@ export function WorkspaceSwitcher({
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Root>
-      {(failure ?? inviteAnswers.failure) && (
+      {failure && (
         <p className="error" role="alert">
-          {failure ?? inviteAnswers.failure}
+          {failure}
         </p>
       )}
     </>
