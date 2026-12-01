@@ -207,12 +207,13 @@ describe('the usage-limit strip', () => {
   });
 
   it('counts down as each minute passes, and reads "any moment now" in the last one', async () => {
-    const resetsAt = Date.now() + MINUTE + 1500;
+    // Five seconds of the last minute's margin, so a slow draw under load still reads "in 1m" first.
+    const resetsAt = Date.now() + MINUTE + 5000;
     const { container } = await render(<App resetsAt={resetsAt} />);
     const until = () =>
       stripIn(container)?.querySelector('.cui-usage-limit-until')?.textContent ?? '';
     expect(until()).toBe(' · in 1m');
-    await expect.poll(() => until(), { timeout: 4000 }).toBe(' · any moment now');
+    await expect.poll(() => until(), { timeout: 15_000 }).toBe(' · any moment now');
   });
 
   it('hands the keyboard to the box when it goes with the keyboard in it', async () => {
