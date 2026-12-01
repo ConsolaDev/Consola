@@ -358,7 +358,9 @@ function ModelPickerPanel({
 
   return (
     <Popover.Content
-      align="start"
+      // Held by the chip's right edge, which its row's end holds still: the chip grows and shrinks
+      // leftwards as a pick changes what it says (a level, Fast's bolt, Ultracode's glyph).
+      align="end"
       aria-label="Model for the next message"
       className="consola-conversation cui-model-popover"
       onKeyDown={onPanelKeyDown}

@@ -675,6 +675,39 @@ describe('the speed switcher', () => {
     expect(told.selections).toEqual([]);
   });
 
+  it('leaves the picker where it is as a speed changes the width of its chip', async () => {
+    // At its row's end, before Send, as a composer lays it out (the chip grows leftwards), with room
+    // to its right, as a wide window has: the panel never meets the page's edge, which would hold it.
+    const { container } = await render(
+      <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '520px 560px 0 0' }}>
+        <Held told={newTold()} />
+      </div>,
+    );
+    await userEvent.click(trigger(container));
+    await expect.poll(() => panel()).not.toBeNull();
+    await userEvent.click(speedChip() as HTMLButtonElement);
+    await expect.poll(switcher).not.toBeNull();
+    await frames();
+    const before = (panel() as HTMLElement).getBoundingClientRect();
+    await userEvent.click(speeds()[1] as HTMLElement);
+    await expect.poll(switcher).toBeNull();
+    // Fast draws a bolt on the model's chip, which sits at its row's end and so grows leftwards.
+    await expect.poll(() => trigger(document.body).querySelector('.cui-glyph-bolt')).not.toBeNull();
+    const fast = (panel() as HTMLElement).getBoundingClientRect();
+    expect([fast.left, fast.right, fast.bottom]).toEqual([before.left, before.right, before.bottom]);
+    await userEvent.click(speedChip() as HTMLButtonElement);
+    await expect.poll(switcher).not.toBeNull();
+    await userEvent.click(speeds()[0] as HTMLElement);
+    await expect.poll(switcher).toBeNull();
+    await expect.poll(() => trigger(document.body).querySelector('.cui-glyph-bolt')).toBeNull();
+    const standard = (panel() as HTMLElement).getBoundingClientRect();
+    expect([standard.left, standard.right, standard.bottom]).toEqual([
+      before.left,
+      before.right,
+      before.bottom,
+    ]);
+  });
+
   it('closes on a press of the chosen speed, the keyboard on its chip and nothing changed', async () => {
     const { told } = await switcherOpened();
     await userEvent.click(speeds()[0] as HTMLElement);

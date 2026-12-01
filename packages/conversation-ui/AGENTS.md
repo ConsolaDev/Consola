@@ -597,7 +597,9 @@ view's tabs, numbering and keys).
 (`controls`): a chip naming the model the next message runs on (its provider's
 mark, its short name and its thinking level, "Opus 5.5 High", then a bolt
 while it runs fast and a workflow glyph while Ultracode is on), which opens a
-panel above it, laid out as t3's chat has it. It does no I/O and keeps nothing:
+panel above it, laid out as t3's chat has it, held by the chip's right edge
+(`align="end"`): the chip sits at its row's end and grows leftwards as a pick
+changes what it says, so the panel stays where it is. It does no I/O and keeps nothing:
 the app hands in what the host offers and what the thread runs on, and is told
 what the person picks.
 
