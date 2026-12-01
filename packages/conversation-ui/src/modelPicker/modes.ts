@@ -63,7 +63,9 @@ const choiceKey = (optionId: string, value: string | boolean): string =>
  *   users on subscription plans … fast mode is available via usage credits only"; Standard, "You
  *   continue working at standard speed and pricing".
  * - Claude's Ultracode (`ultracode`): "With it on, Claude plans a workflow for each substantive
- *   task", and "each request uses more tokens and takes longer".
+ *   task", and "each request uses more tokens and takes longer", cut to what keeps two lines with
+ *   its "Learn more" in the Thinking Level column at the column's own width (184px for Opus 5.5,
+ *   its least): it plans workflows and uses more tokens. The page's "takes longer" does not fit.
  * - Codex's tiers (`serviceTier`), in the words Codex's own picker shows on its page: Standard,
  *   "Default speed"; Fast, "1.5x speed, more usage"; Ultrafast, "The fastest available responses
  *   for latency-sensitive work." Codex names its Fast tier `priority`, or `fast` in its older
@@ -80,7 +82,7 @@ export const MODE_DOCS = {
       href: CLAUDE_FAST_MODE_DOCS,
     },
     ultracode: {
-      description: 'Claude plans a workflow for each substantive task, using more tokens and time.',
+      description: 'Plans workflows; uses more tokens.',
       href: CLAUDE_ULTRACODE_DOCS,
     },
   },

@@ -1900,17 +1900,9 @@
 
 /*
  * Ultracode, under the levels after a divider, as the Claude app's Effort menu has it: its name
- * and a switch on a level's row, then what it does in a muted line with "Learn more". The column
- * is wider for it, so Claude's words and their link keep to two lines; they wrap within it and
- * never widen it. In a narrow window it gives way with the models' list, down to its least width.
+ * and a switch on a level's row, then what it does in a muted line with "Learn more", which wraps
+ * within the column and never widens it. The divider is inset as a level's row is.
  */
-.consola-conversation .cui-model-levels:has(.cui-model-ultracode) {
-  flex: 0 1 auto;
-  width: 304px;
-  max-width: none;
-}
-
-/* Inset as a level's row is. */
 .consola-conversation .cui-model-levels-rule {
   flex: none;
   width: auto;

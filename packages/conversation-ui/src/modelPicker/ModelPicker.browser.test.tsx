@@ -373,7 +373,7 @@ describe('Ultracode', () => {
     expect(levels()).toHaveLength(5);
     expect(
       document.getElementById(toggle.getAttribute('aria-describedby') ?? '')?.textContent,
-    ).toBe('Claude plans a workflow for each substantive task, using more tokens and time.');
+    ).toBe('Plans workflows; uses more tokens.');
     const link = page.getByRole('link', { name: 'Learn more about Ultracode' }).element();
     expect(link.getAttribute('href')).toBe(CLAUDE_ULTRACODE_DOCS);
     expect(link.getAttribute('target')).toBe('_blank');
@@ -381,11 +381,15 @@ describe('Ultracode', () => {
     expect(link.getAttribute('title')).toBe(CLAUDE_ULTRACODE_DOCS);
     expect(link.textContent).toBe('Learn more');
     // The words wrap inside the column, under the switch.
-    const words = (
-      column.querySelector('.cui-model-ultracode-words') as HTMLElement
-    ).getBoundingClientRect();
+    const wordsBox = column.querySelector('.cui-model-ultracode-words') as HTMLElement;
+    const words = wordsBox.getBoundingClientRect();
     expect(words.right).toBeLessThanOrEqual(column.getBoundingClientRect().right);
     expect(words.top).toBeGreaterThanOrEqual(toggle.getBoundingClientRect().bottom);
+    // The column keeps its own width (its least, 184px, for Opus 5.5's heading), never widened
+    // for Ultracode, and the words keep to two lines there with their link: two 16px lines and
+    // the 4px under them. Layout sizes, which the popover's opening scale does not change.
+    expect(column.offsetWidth).toBeLessThanOrEqual(185);
+    expect(wordsBox.offsetHeight).toBe(2 * 16 + 4);
   });
 
   it('shows only for a model that offers it', async () => {

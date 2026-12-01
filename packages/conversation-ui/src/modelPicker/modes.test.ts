@@ -100,7 +100,7 @@ describe('Claude’s words', () => {
     if (toggle === null) throw new Error('Opus offers Ultracode');
     expect(ultracodeWords(CLAUDE_DRIVER, toggle)).toEqual({
       name: 'Ultracode',
-      description: 'Claude plans a workflow for each substantive task, using more tokens and time.',
+      description: 'Plans workflows; uses more tokens.',
       href: 'https://code.claude.com/docs/en/workflows#let-claude-decide-with-ultracode',
     });
   });

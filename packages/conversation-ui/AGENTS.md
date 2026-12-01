@@ -1033,10 +1033,10 @@ follows the page's theme. Status chips are Radix `Badge`s.
   workflow glyph at 12px in `--gray-11`, Radix's small `Switch` on the right;
   its words `--gray-11` at `--font-size-1`, "Learn more" `--accent-11`. The
   levels take the height they need (a long list scrolls), so it sits right
-  under them. The column is 304px wide with it, so Claude's words and their
-  link keep to two lines (they wrap within it and never widen it); in a
-  narrow window it gives way with the models' list, down to its least width
-  (184px), where the words take more lines.
+  under them. The column keeps its own width with it (as wide as its heading,
+  its least, 184px, for Opus 5.5): the words wrap within it and never widen
+  it, and Claude's ("Plans workflows; uses more tokens.") keep to two lines
+  there with their link.
 - The speed switcher's speeds are Radix's small segmented control
   (`size="1"`), equal segments that narrow and cut their names short rather
   than scroll sideways in a narrow window; "Learn more" is `--accent-11`. Its
@@ -1291,7 +1291,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a model with none; thinking levels show only for a model that offers them,
   and a level picked changes the selection and closes the panel; Ultracode
   sits in their column after the divider, a switch named and described, with
-  its words and Claude Code's page opening apart, only for a model that
+  its words and Claude Code's page opening apart, the words and their link on
+  two lines at the column's own width, never widened, only for a model that
   offers it, and alone (under the model's name, no heading) for a model with
   no levels; a press, or one on its name, turns it on with the level kept,
   the picker open and the keyboard on the switch, the model's chip saying it,
