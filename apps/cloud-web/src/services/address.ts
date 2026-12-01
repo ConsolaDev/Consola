@@ -42,3 +42,11 @@ export function onHashChange(listener: () => void): () => void {
   window.addEventListener('hashchange', listener);
   return () => window.removeEventListener('hashchange', listener);
 }
+
+/**
+ * Opens `url`, a page that is not this app's (the running source), in a new tab, with no way back
+ * to this one (`noopener`) and no address sent along (`noreferrer`).
+ */
+export function openInNewTab(url: string): void {
+  window.open(url, '_blank', 'noopener,noreferrer');
+}

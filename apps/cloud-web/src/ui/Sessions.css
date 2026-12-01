@@ -277,7 +277,7 @@
 .session-page {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: var(--page-height, 100dvh);
   min-height: 480px;
 }
 

@@ -1,47 +1,69 @@
-import { Settings } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { FACTORY_PAGE_LABELS } from '../domain/factoryMessages';
 import { factoryLanding, factoryRouteOfHash, hashOfFactoryPage } from '../domain/factoryNav';
 import { chooseSection, hashOfSection, sectionIdOfHash } from '../domain/sections';
 import { SETTINGS_SECTION_ID } from '../domain/settings';
+import { pagesOf, panelToggleWords, railSectionOf } from '../domain/shell';
 import type { MyInvitation } from '../domain/invites';
 import type { MyWorkspace } from '../domain/workspace';
 import { currentHash, onHashChange, openHash, replaceHash } from '../services/address';
-import { AccountMenu } from './AccountMenu';
+import { onEscape, onPanelShortcut } from '../services/keyboard';
+import { readPanelShown, writePanelShown } from '../services/panelStore';
+import { isNarrowWindow, onNarrowWindowChange } from '../services/viewport';
 import { FactoriesNav } from './FactoriesNav';
 import { FactoryView, factoryLayout } from './FactoryView';
 import { NewFactoryDialog } from './NewFactoryDialog';
+import { Rail } from './Rail';
+import { RAIL_SECTIONS } from './railSections';
+import { SectionPanel } from './SectionPanel';
 import { SECTIONS } from './sections';
 import type { SectionProps } from './sections';
 import { SettingsDialog } from './SettingsDialog';
+import { TopNav } from './TopNav';
 import { useFactories } from './useFactories';
-import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 
 /** The address's hash, kept in step with it. */
 function useHash(): string {
   return useSyncExternalStore(onHashChange, currentHash);
 }
 
+/** Whether the window is narrow, kept in step with it. */
+function useNarrowWindow(): boolean {
+  return useSyncExternalStore(onNarrowWindowChange, isNarrowWindow);
+}
+
 /**
- * The open workspace's pages: a sidebar beside the page the address names, laid out and drawn
- * as the desktop app's sidebar. At its top the workspace's menu; then Overview (`SECTIONS`);
- * then the Factories group, every factory the person sees with its pages under it
- * (`FactoriesNav`, `#/factories/<id>/<page>`); Settings at the nav's foot; and the account.
- * Every row is a link and the address picks the page, so a reload, a shared link and the
- * browser's back and forward all land where they point. `workspaces` is null when they could not
- * be listed.
+ * The open workspace's pages, in the shell: the rail down the window's left edge (`Rail`), the
+ * open rail section's panel beside it (`SectionPanel`), the top nav over both with the panel's
+ * toggle (`TopNav`), and the page the address names on a sheet of its own beside the panel.
  *
- * The factories are read once here (`useFactories`) for the sidebar and a factory's page alike,
- * so the two always agree, and read again after any create, rename or move. `#/factories` alone
+ * The rail holds the sections (`RAIL_SECTIONS`), Agents alone for now, and at its foot the
+ * workspace's tile over the person's picture, which open the workspace and account menu
+ * (`WorkspaceAccountMenu`: Settings, Members, switching workspaces, invites, a new workspace,
+ * Sign out). The Agents panel lists Overview, Runs and Sessions (`SECTIONS`), then the Factories
+ * group, every factory the person sees with its pages under it (`FactoriesNav`,
+ * `#/factories/<id>/<page>`). Every row is a link and the address picks the page, so a reload, a
+ * shared link and the browser's back and forward all land where they point. The address names
+ * pages, never a rail section: the page says which section is open (`railSectionOf`).
+ * `workspaces` is null when they could not be listed.
+ *
+ * The panel shows unless the person hid it, with the top nav's toggle or ⌘\ (Ctrl+\), and this
+ * browser remembers which (`panelStore`). On a narrow window it never takes the page's room: it
+ * starts hidden and opens over the page, and a page chosen in it, Escape or the shade over the
+ * page closes it again, without touching what is remembered for a wide window.
+ *
+ * The factories are read once here (`useFactories`) for the panel and a factory's page alike, so
+ * the two always agree, and read again after any create, rename or move. `#/factories` alone
  * lands on the first factory's definition, or Overview when there is none. New factory is a
  * dialog over the dashboard, opened from the group's +.
  *
  * A page is keyed by the workspace too, so switching workspaces starts it again rather than
  * showing what it loaded for the last one.
  *
- * Settings is no page of its own: the nav's last link opens it as a dialog over the page that
- * was open (`#/settings/<page>`), as in the desktop app, and closing it goes back to that page.
- * An address that opens Settings directly (the API's GitHub callback) has the first
+ * Settings is no page of its own: the menu's Settings… and Members… open it as a dialog over the
+ * page that was open (`#/settings/<page>`), as in the desktop app, and closing it goes back to
+ * that page. An address that opens Settings directly (the API's GitHub callback) has the first
  * section behind it.
  */
 export function Dashboard({
@@ -66,6 +88,10 @@ export function Dashboard({
   const factoryRoute = factoryRouteOfHash(shown);
   const section = chooseSection(SECTIONS, factoryRoute ? null : sectionIdOfHash(shown));
   const { View } = section;
+  const rail = railSectionOf(
+    RAIL_SECTIONS,
+    factoryRoute ? { kind: 'factory' } : { kind: 'page', rail: section.rail },
+  );
   const factories = useFactories(workspace.id);
   const [creating, setCreating] = useState(false);
   const listed = factories.state?.kind === 'listed' ? factories.state : null;
@@ -85,38 +111,74 @@ export function Dashboard({
   const label = openFactory
     ? `${openName ?? 'Factory'} · ${FACTORY_PAGE_LABELS[openFactory.page]}`
     : section.label;
+  const crumbs = openFactory
+    ? [openName ?? 'Factory', FACTORY_PAGE_LABELS[openFactory.page]]
+    : factoryRoute
+      ? ['Factories']
+      : [section.label];
+
+  // The panel: kept shown or hidden on a wide window; on a narrow one, open over the page only
+  // from the moment it was asked for until the address moves on.
+  const panelId = useId();
+  const panel = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const narrow = useNarrowWindow();
+  const [kept, setKept] = useState(readPanelShown);
+  const [openedAt, setOpenedAt] = useState<string | null>(null);
+  const panelShown = narrow ? openedAt === hash : kept;
+
+  function showPanel(show: boolean) {
+    // Hiding the panel with the keyboard in it hands the keyboard to the toggle, not the page.
+    if (!show && panel.current?.contains(document.activeElement)) toggle.current?.focus();
+    if (narrow) {
+      setOpenedAt(show ? hash : null);
+    } else {
+      setKept(show);
+      writePanelShown(show);
+    }
+  }
+
+  const togglePanel = useEffectEvent(() => showPanel(!panelShown));
+  useEffect(() => onPanelShortcut(togglePanel), []);
+
+  const closeOverPage = useEffectEvent(() => {
+    if (narrow && panelShown) showPanel(false);
+  });
+  useEffect(() => onEscape(closeOverPage), []);
 
   return (
-    <div className="shell">
+    <div className="shell" data-panel={panelShown ? 'shown' : 'hidden'}>
       <title>{`${settingsOpen ? 'Settings' : label} · ${workspace.name} · Consola Cloud`}</title>
-      <aside className="sidebar">
-        <div className="sidebar-head">
-          <WorkspaceSwitcher
-            active={workspace}
+      <Rail
+        active={rail.id}
+        foot={
+          <WorkspaceAccountMenu
+            me={me}
+            workspace={workspace}
             workspaces={workspaces}
+            invites={invites}
             onSwitched={onSwitched}
             onCreate={onCreate}
-            invites={invites}
-            withSettings
           />
-        </div>
-        <nav className="sidebar-nav" aria-label="Workspace">
-          <ul className="nav-list">
-            {SECTIONS.map(({ id, label, icon: Icon }) => (
-              <li key={id}>
-                <a
-                  className="nav-row nav-row-front"
-                  href={hashOfSection(id)}
-                  aria-current={
-                    id === section.id && !factoryRoute && !settingsOpen ? 'page' : undefined
-                  }
-                >
-                  <Icon size={14} aria-hidden="true" />
-                  <span className="nav-row-label">{label}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
+        }
+      />
+      <TopNav
+        panelId={panelId}
+        panelLabel={rail.label}
+        shown={panelShown}
+        onToggle={() => showPanel(!panelShown)}
+        toggleRef={toggle}
+        crumbs={crumbs}
+      />
+      <SectionPanel
+        id={panelId}
+        rail={rail}
+        pages={pagesOf(SECTIONS, rail.id)}
+        current={!factoryRoute && !settingsOpen ? section.id : null}
+        shown={panelShown}
+        panelRef={panel}
+      >
+        {rail.factories && (
           <FactoriesNav
             key={workspace.id}
             workspace={workspace}
@@ -126,23 +188,17 @@ export function Dashboard({
             onNew={() => setCreating(true)}
             onRetry={() => void factories.reload()}
           />
-          <ul className="nav-list nav-foot">
-            <li>
-              <a
-                className="nav-row nav-row-settings"
-                href={hashOfSection(SETTINGS_SECTION_ID)}
-                aria-current={settingsOpen ? 'page' : undefined}
-              >
-                <Settings size={14} aria-hidden="true" />
-                <span className="nav-row-label">Settings</span>
-              </a>
-            </li>
-          </ul>
-        </nav>
-        <div className="sidebar-foot">
-          <AccountMenu user={me.user} />
-        </div>
-      </aside>
+        )}
+      </SectionPanel>
+      {narrow && panelShown && (
+        <button
+          type="button"
+          className="panel-shade"
+          aria-label={panelToggleWords(true)}
+          tabIndex={-1}
+          onClick={() => showPanel(false)}
+        />
+      )}
       <div className="content">
         <main
           className="content-inner"

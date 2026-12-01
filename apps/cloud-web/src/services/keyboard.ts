@@ -38,3 +38,16 @@ export function onPanelShortcut(listener: () => void): () => void {
   window.addEventListener('keydown', heard);
   return () => window.removeEventListener('keydown', heard);
 }
+
+/**
+ * Hears Escape anywhere on the page, unless something on it already took the key (an open menu,
+ * a dialog). Returns what stops it.
+ */
+export function onEscape(listener: () => void): () => void {
+  const heard = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.key !== 'Escape') return;
+    listener();
+  };
+  window.addEventListener('keydown', heard);
+  return () => window.removeEventListener('keydown', heard);
+}

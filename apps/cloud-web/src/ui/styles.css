@@ -36,6 +36,10 @@
   /* The desktop's scrollbars (its themes' `--color-scrollbar-*`): a thin thumb on no track. */
   --scrollbar-thumb: rgba(17, 17, 17, 0.15);
   --scrollbar-thumb-hover: rgba(17, 17, 17, 0.2);
+  /* The page's sheet lifts off the chrome by a hair; what floats over the page (the panel on a
+     narrow window, a notice) by more. */
+  --sheet-shadow: 0 1px 3px rgba(17, 17, 17, 0.05);
+  --float-shadow: 0 12px 32px rgba(17, 17, 17, 0.14), 0 2px 6px rgba(17, 17, 17, 0.06);
 
   /* The desktop's type (`styles/themes/tokens.css`), by the same names: 14px for what a page
      says and for every field and button, 12px for what supports it, 11px only for uppercase
@@ -90,6 +94,8 @@
     --warning: rgb(223, 171, 77);
     --scrollbar-thumb: rgba(255, 255, 255, 0.15);
     --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
+    --sheet-shadow: none;
+    --float-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
   }
 }
 
@@ -324,19 +330,457 @@ code {
   }
 }
 
-/* ---- The dashboard: the desktop's sidebar beside the open section ---- */
+/* ---- The dashboard's shell: the rail, the top nav, the panel and the page's sheet ---- */
 
+/* The chrome (the rail down the left edge, the top nav over the rest, the open section's panel)
+   is one surface, the desktop sidebar's; the page sits on a sheet of its own beside the panel,
+   its corners rounded, its edge a hairline. Hiding the panel slides the sheet over to the rail,
+   leaving the same gap the sheet keeps at the window's right and bottom. */
 .shell {
+  --rail-width: 52px;
+  --panel-width: 240px;
+  --topnav-height: 40px;
+  --sheet-gap: 8px;
+  --sheet-radius: 10px;
+  --shell-motion: 240ms var(--ease-out-quart);
+  --panel-track: var(--panel-width);
+
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  min-height: 100vh;
+  grid-template-columns: var(--rail-width) var(--panel-track) minmax(0, 1fr);
+  grid-template-rows: var(--topnav-height) minmax(0, 1fr);
+  grid-template-areas:
+    "rail top top"
+    "rail panel content";
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg-sidebar);
+  transition: grid-template-columns var(--shell-motion);
+}
+
+.shell[data-panel="hidden"] {
+  --panel-track: var(--sheet-gap);
+}
+
+/* ---- The rail: Consola's C, the sections, and the workspace and account at its foot ---- */
+
+.rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  padding-bottom: 10px;
+}
+
+.rail-brand {
+  justify-content: center;
+  height: var(--topnav-height);
+}
+
+.rail-brand .brand-mark {
+  width: 20px;
+  height: 20px;
+}
+
+.rail-nav {
+  padding-top: 4px;
+}
+
+.rail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A section's button: its icon in the secondary colour, the text's colour when pointed at or
+   open, never coloured. The open one is filled, and a bar stands at the rail's edge beside it. */
+.rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-lg);
+  color: var(--text-2);
+  transition:
+    background 140ms var(--ease-out-quart),
+    color 140ms var(--ease-out-quart);
+}
+
+.rail-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.rail-item[aria-current] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.rail-item::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: calc((36px - var(--rail-width)) / 2);
+  width: 3px;
+  height: 18px;
+  border-radius: 0 3px 3px 0;
+  background: var(--text);
+  transform: translateY(-50%) scaleY(0);
+  transition: transform 220ms var(--ease-out-expo);
+}
+
+.rail-item[aria-current]::before {
+  transform: translateY(-50%) scaleY(1);
+}
+
+.rail-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: auto;
+}
+
+/* The workspace's tile over the person's picture: one button, one fill when pointed at. */
+.rail-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background 140ms var(--ease-out-quart);
+}
+
+/* Open is read from `aria-expanded`: the tooltip and the menu both write `data-state` here. */
+.rail-identity:hover:not(:disabled),
+.rail-identity[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.rail-identity:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.rail-workspace {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+/* An initial is the tile's letter, not a tile in a tile. */
+.rail-workspace > .workspace-icon[data-kind="initial"] {
+  --workspace-icon-tile: 22px;
+  background: none;
+}
+
+.rail-identity > .avatar {
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.rail-tip-lines {
+  display: flex;
+  flex-direction: column;
+}
+
+.rail-tip-quiet {
+  opacity: 0.7;
+}
+
+/* What failed in the menu, beside the rail's foot until it is closed or the menu opens again. */
+.rail-notice {
+  position: fixed;
+  z-index: 40;
+  bottom: 12px;
+  left: calc(var(--rail-width) + 8px);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(340px, calc(100vw - var(--rail-width) - 24px));
+  box-sizing: border-box;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-pop);
+  box-shadow: var(--float-shadow);
+  font-size: var(--font-size-sm);
+  animation: rail-notice-in 200ms var(--ease-out-quart);
+}
+
+.rail-notice > p {
+  margin: 0;
+  padding-top: 1px;
+  color: var(--danger);
+}
+
+.rail-notice-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.rail-notice-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+@keyframes rail-notice-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+
+/* ---- The workspace and account menu, opened from the rail's foot ---- */
+
+.rail-menu {
+  min-width: 272px;
+  max-width: 320px;
+}
+
+.rail-menu .rt-BaseMenuItem > svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+/* A menu's row shows the keyboard where it is by its highlight, as the pointer's, not a ring. */
+.rail-menu .rt-BaseMenuItem:focus-visible,
+.workspace-menu .rt-BaseMenuItem:focus-visible {
+  outline: none;
+}
+
+.rail-menu-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 8px;
+}
+
+.rail-menu-tile {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text-2);
+}
+
+.rail-menu-details {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rail-menu-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-menu-summary {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.rail-menu-email {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-menu-note {
+  margin: 0;
+  padding: 2px 12px 8px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+/* An invite among the workspaces: a quiet tag before the arrow to its Join and Decline. */
+.rail-menu-tag {
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+}
+
+.rail-menu-tag + .rt-BaseMenuShortcut {
+  margin-left: 0;
+  padding-left: 6px;
+}
+
+.rail-menu .rail-menu-quiet {
+  color: var(--text-2);
+}
+
+.rail-menu .rail-menu-quiet[data-highlighted] {
+  color: var(--text);
+}
+
+/* The source's commit, where a shortcut would sit: what is running, in the monospace. */
+.rail-menu-source .rt-BaseMenuShortcut {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+/* ---- The top nav: the panel's toggle, then where the person is ---- */
+
+.topnav {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 var(--sheet-gap) 0 6px;
+}
+
+.topnav-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background 140ms var(--ease-out-quart),
+    color 140ms var(--ease-out-quart);
+}
+
+.topnav-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* The toggle's pane fills while the panel shows and drains as it hides, in step with it. */
+.panel-glyph-pane {
+  fill: currentColor;
+  opacity: 0.4;
+  transform: scaleX(0);
+  transform-box: fill-box;
+  transform-origin: left center;
+  transition: transform var(--shell-motion);
+}
+
+.panel-glyph[data-shown] .panel-glyph-pane {
+  transform: none;
+}
+
+.topnav-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topnav-tip kbd {
+  font: inherit;
+  opacity: 0.65;
+}
+
+.topnav-crumbs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--sidebar-font-size);
+  white-space: nowrap;
+}
+
+.topnav-section {
+  flex: none;
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.topnav-crumb {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.topnav-slash {
+  margin: 0 6px;
+  color: var(--text-3);
+}
+
+.topnav-crumb-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- The panel beside the rail: the open section's pages ---- */
+
+/* Hidden, it fades as the shell closes over it, then leaves the page's way (`visibility`), so
+   nothing in it takes the keyboard or a pointer; shown, it fades back in as the shell opens. */
+.panel {
+  grid-area: panel;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 140ms var(--ease-out-quart),
+    visibility 0s linear 240ms;
+}
+
+.panel[data-shown] {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity 200ms var(--ease-out-quart) 40ms,
+    visibility 0s;
 }
 
 /* The desktop's sidebar (`Sidebar/styles.css`), measure for measure: rows 28px tall and 13px,
    the rows you start from (Overview) a step taller at 30px and 14px, group headings 11px over
    them, 4px by 8px inside every row, 3px corners, 14px icons in the secondary text colour, a
    hover fill at 10% and the open row's at 15%, and focus drawn inside the row. Nothing slides
-   between rows: the open row is told by its fill alone, as on the desktop. */
+   between rows: the open row is told by its fill alone, as on the desktop. It keeps its width
+   while the panel closes, so its rows are covered rather than squeezed. */
 .sidebar {
   --sidebar-row-padding-y: 4px;
   --sidebar-row-padding-x: 8px;
@@ -346,34 +790,12 @@ code {
   --sidebar-tile-size: 18px;
   --sidebar-tile-gap: 8px;
 
-  position: sticky;
-  top: 0;
   display: flex;
   flex-direction: column;
+  width: var(--panel-width);
+  height: 100%;
   box-sizing: border-box;
-  height: 100vh;
-  border-right: 1px solid var(--line);
-  background: var(--bg-sidebar);
-}
-
-.sidebar-head {
-  display: flex;
-  flex-direction: column;
-  padding: 8px 8px 4px;
-}
-
-/* A failed switch says so on a line of its own, under the menu. */
-.sidebar-head > .error {
-  margin: 4px 8px 0;
-  font-size: var(--font-size-sm);
-}
-
-.sidebar-nav {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  padding: 4px 8px;
+  padding: 2px 8px 12px;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -387,13 +809,7 @@ code {
   list-style: none;
 }
 
-/* Settings sits at the foot of the nav, apart from everything above it. */
-.nav-foot {
-  margin-top: auto;
-  padding-top: 8px;
-}
-
-/* A row of the nav, as the desktop's: primary text, a grey icon, its fill on hover and when
+/* A row of the panel, as the desktop's: primary text, a grey icon, its fill on hover and when
    open. */
 .nav-row {
   display: flex;
@@ -447,10 +863,6 @@ code {
   font-weight: var(--font-weight-medium);
 }
 
-/* Settings, as the desktop's settings button: a control's corners. */
-.nav-row-settings {
-  border-radius: var(--radius-md);
-}
 
 /* ---- A group of the nav: its heading over its rows (the desktop's `.sidebar-section`) ---- */
 
@@ -651,17 +1063,8 @@ button.factory-row-toggle:hover {
   margin-right: 18px;
 }
 
-.sidebar-foot {
-  padding: 4px;
-  border-top: 1px solid var(--line);
-}
 
-.sidebar-foot > .error {
-  margin: 4px 8px;
-  font-size: var(--font-size-sm);
-}
-
-/* ---- The workspace's menu, after the desktop's (`Layout/WorkspaceMenu.tsx`) ---- */
+/* ---- The narrow page's workspace menu, after the desktop's (`Layout/WorkspaceMenu.tsx`) ---- */
 
 .switcher-trigger {
   display: flex;
@@ -678,10 +1081,6 @@ button.factory-row-toggle:hover {
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
-}
-
-.sidebar-head .switcher-trigger {
-  width: 100%;
 }
 
 .switcher-trigger:hover:not(:disabled),
@@ -726,14 +1125,15 @@ button.factory-row-toggle:hover {
 
 /* The desktop's menu rows: 30px, a row's radius, primary text. */
 .workspace-menu .rt-BaseMenuItem,
-.account-menu .rt-BaseMenuItem {
+.rail-menu .rt-BaseMenuItem {
   gap: 8px;
   min-height: 32px;
   border-radius: var(--radius-sm);
   font-size: var(--font-size-md);
 }
 
-.workspace-menu .rt-BaseMenuLabel {
+.workspace-menu .rt-BaseMenuLabel,
+.rail-menu .rt-BaseMenuLabel {
   font-size: var(--font-size-sm);
 }
 
@@ -790,81 +1190,24 @@ button.factory-row-toggle:hover {
   opacity: 0.6;
 }
 
-/* ---- The account, at the sidebar's foot ---- */
+/* ---- The open section, on its sheet ---- */
 
-.account-trigger {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.account-trigger:hover:not(:disabled),
-.account-trigger[data-state="open"] {
-  background: var(--hover);
-}
-
-.account-trigger:focus-visible {
-  outline: 1px solid var(--cyan);
-  outline-offset: -1px;
-}
-
-.account-trigger > svg {
-  flex-shrink: 0;
-  margin-left: auto;
-  color: var(--text-2);
-}
-
-.account-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.account-name,
-.account-email {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account-name {
-  font-size: var(--sidebar-font-size);
-  font-weight: var(--font-weight-medium);
-  line-height: 18px;
-}
-
-.account-email {
-  color: var(--text-3);
-  font-size: var(--font-size-sm);
-  line-height: 16px;
-}
-
-.account-menu {
-  min-width: 220px;
-}
-
-.account-menu-email {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ---- The open section ---- */
-
+/* The sheet scrolls on its own, so a page's own header sticks to its top and the chrome stays
+   put. A page as tall as the sheet takes `--page-height`, the sheet's height inside its edge. */
 .content {
+  --page-height: calc(100dvh - var(--topnav-height) - var(--sheet-gap) - 2px);
+
+  grid-area: content;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  margin: 0 var(--sheet-gap) var(--sheet-gap) 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--sheet-radius);
+  background: var(--bg);
+  box-shadow: var(--sheet-shadow);
 }
 
 .content-inner {
@@ -883,7 +1226,7 @@ button.factory-row-toggle:hover {
   padding-block: 32px 48px;
 }
 
-/* A wide section (`Section.layout`) has the whole space beside the sidebar and lays itself out. */
+/* A wide section (`Section.layout`) has the whole sheet and lays itself out. */
 .content-inner[data-layout="wide"] {
   max-width: none;
   padding: 0;
@@ -912,54 +1255,70 @@ button.factory-row-toggle:hover {
   background: var(--gray-2);
 }
 
-/* Narrow screens put the sidebar above the section: the menu and the account on one row, the
-   nav under them as a list that scrolls in a third of the screen, so the factories' tree keeps
-   its shape. */
+/* A narrow window keeps the rail and gives the page the rest: the panel opens over the page,
+   beside the rail and under the top nav, so the toggle that opened it is still there to close
+   it, with a shade over the page that closes it too. */
 @media (max-width: 760px) {
   .shell {
-    display: block;
+    --rail-width: 48px;
+    --sheet-gap: 6px;
   }
 
-  .sidebar {
-    z-index: 2;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    height: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
+  .shell[data-panel] {
+    --panel-track: var(--sheet-gap);
   }
 
-  .sidebar-head {
-    flex: 1;
-    min-width: 0;
-    padding: 6px 4px 2px 6px;
+  .panel {
+    position: fixed;
+    z-index: 30;
+    top: var(--topnav-height);
+    bottom: 0;
+    left: var(--rail-width);
+    width: min(280px, calc(100vw - var(--rail-width) - 40px));
+    border-top: 1px solid var(--line-strong);
+    border-right: 1px solid var(--line-strong);
+    border-top-right-radius: var(--sheet-radius);
+    background: var(--bg-sidebar);
+    box-shadow: var(--float-shadow);
+    transform: translateX(-16px);
+    transition:
+      opacity 140ms var(--ease-out-quart),
+      transform 200ms var(--ease-out-quart),
+      visibility 0s linear 200ms;
   }
 
-  .sidebar-foot {
-    padding: 6px 6px 2px 0;
-    border-top: 0;
+  .panel[data-shown] {
+    transform: none;
+    transition:
+      opacity 180ms var(--ease-out-quart),
+      transform 240ms var(--ease-out-expo),
+      visibility 0s;
   }
 
-  .account-text,
-  .account-trigger > svg {
-    display: none;
+  .panel > .sidebar {
+    width: 100%;
+    padding-top: 8px;
   }
 
-  .sidebar-nav {
-    order: 1;
-    flex-basis: 100%;
-    max-height: 34vh;
-    padding: 2px 8px 8px;
-  }
-
-  .nav-foot {
-    margin-top: 8px;
-    padding-top: 0;
+  .panel-shade {
+    position: fixed;
+    z-index: 29;
+    inset: var(--topnav-height) 0 0 var(--rail-width);
+    padding: 0;
+    border: 0;
+    background: rgba(0, 0, 0, 0.32);
+    cursor: default;
+    animation: shade-in 180ms var(--ease-out-quart);
   }
 
   .content-inner {
     padding-block: 24px 36px;
+  }
+}
+
+@keyframes shade-in {
+  from {
+    opacity: 0;
   }
 }
 
@@ -1177,8 +1536,21 @@ button.factory-row-toggle:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .nav-row,
-  .fold-chevron {
+  .fold-chevron,
+  .shell,
+  .panel,
+  .panel[data-shown],
+  .panel-glyph-pane,
+  .rail-item,
+  .rail-item::before,
+  .rail-identity,
+  .topnav-toggle {
     transition: none;
+  }
+
+  .rail-notice,
+  .panel-shade {
+    animation: none;
   }
 
   .brand:hover .brand-cursor {
