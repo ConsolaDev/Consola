@@ -216,6 +216,50 @@
   color: inherit;
 }
 
+/* A dispatched agent in the info panel: a row that opens on its last report, as text. */
+.info-agent > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.info-agent > summary::-webkit-details-marker {
+  display: none;
+}
+
+.info-agent > summary:hover {
+  background: var(--hover);
+}
+
+.info-agent > summary:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: -2px;
+}
+
+.info-agent-name {
+  font-family: var(--font-mono);
+}
+
+.info-agent-chevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 200ms ease;
+}
+
+.info-agent[open] .info-agent-chevron {
+  transform: rotate(90deg);
+}
+
+.info-agent-report {
+  max-height: 240px;
+  margin: 2px 8px 8px 32px;
+  overflow-y: auto;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* A budget's meter, under its row, lined up with the row's label. It fills once, as it shows. */
 .run-budget {
   display: flex;
@@ -477,6 +521,60 @@
   overflow-wrap: anywhere;
 }
 
+/* An agent run's request, as its chat's first message reads: how it came, beside who; what
+   was asked; and Consola's prompt to the orchestrator, folded under it. */
+.run-message-via {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.run-message-lead {
+  margin: 0 0 6px;
+}
+
+.run-message-fold > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  list-style: none;
+  white-space: normal;
+}
+
+.run-message-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.run-message-fold > summary:hover {
+  color: var(--text);
+}
+
+.run-message-fold > summary:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.run-message-chevron {
+  flex: none;
+  transition: transform 200ms ease;
+}
+
+.run-message-fold[open] .run-message-chevron {
+  transform: rotate(90deg);
+}
+
+.run-message-prompt {
+  max-height: 360px;
+  margin: 8px 0 0;
+  overflow-y: auto;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
 /* Where the conversation will go on: drawn as an outline of the space it will take. */
 .run-later {
   display: flex;
@@ -618,28 +716,66 @@
   }
 
   .run-control,
-  .request-tab {
+  .request-tab,
+  .run-message-chevron,
+  .info-agent-chevron {
     transition: none;
   }
 }
 
 /* ---- A request held in its cloud session: an agent run's conversation ---- */
 
-/* While the session runs, its chat fills a frame of its own height: the chat's root is 100% of
-   it (`.session-chat-frame`), the runner's report above it at most two fifths. */
+/* A chat on screen: the page is the window's height, and the chat fills what the header, the
+   approval card and the tabs leave it, scrolling inside itself with its composer at its foot, so
+   no band of the window is left empty under it. The chat's root is 100% of its frame
+   (`.session-chat-frame`). On a narrow window the page scrolls again (below). */
+.run-page:has(.run-conversation[data-chat]) {
+  height: 100dvh;
+  min-height: 0;
+}
+
+.run-page:has(.run-conversation[data-chat]) .run-body {
+  min-height: 0;
+}
+
+.run-page:has(.run-conversation[data-chat]) .run-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 12px;
+  overflow-y: auto;
+}
+
+.run-page:has(.run-conversation[data-chat]) .run-request-pane {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.run-page:has(.run-conversation[data-chat]) .request-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.run-conversation[data-chat] {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
 .run-session {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-/* A frame of its own while there is a chat: the session runs, or is read from its record. */
+/* The chat itself: no box of its own, so it reads as the tab's conversation, not a widget in it. */
 .run-session[data-chat] {
-  height: min(78dvh, 860px);
-  min-height: 440px;
+  flex: 1;
+  min-height: 360px;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
 }
 
 .run-session .session-words {
@@ -655,4 +791,23 @@
 
 .run-session-words .button {
   margin-top: 8px;
+}
+
+/* Narrow, the info panel stands above the pane, so the page scrolls again: the chat keeps a
+   window's height less the header and the tabs, and scrolls inside itself. */
+@media (max-width: 960px) {
+  .run-page:has(.run-conversation[data-chat]) {
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .run-page:has(.run-conversation[data-chat]) .run-pane {
+    overflow-y: visible;
+  }
+
+  .run-session[data-chat] {
+    flex: none;
+    height: calc(100dvh - 110px);
+    min-height: 420px;
+  }
 }

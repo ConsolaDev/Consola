@@ -75,7 +75,8 @@ The app is built in layers, and imports point inward only.
   `pollIntervalMs`, `listPollIntervalMs`, `ChatHeld`, `hadConversation`,
   `chatOnRead`, `shouldRenewPass`,
   `keepsShownOn`, `sessionScreen`, an agent run's reading, `isAgentRun`,
-  `agentRunPhase`, `pullRequestLabel`, `pullRequestUrl`, `shortSha`, and the
+  `agentRunPhase`, `pullRequestLabel`, `pullRequestUrl`, `shortSha`, how its
+  first message reads, `requestFramingOf`, and the
   answers), where the section is
   (`sessionsRoute.ts`) and their sentences (`cloudSessionMessages.ts`; see
   "Sessions"); Slack as a connection (`slack.ts`: a factory's app, its states
@@ -604,7 +605,9 @@ the factory's orchestrator; the automations it starts are its children.
   name", the name in the accent, a status chip, the item's link and the info
   panel's toggle), the main pane, and the info panel (`ui/InfoPanel.tsx`, the
   desktop's sections, rows and folds, redrawn; `ui/RunInfoPanel.tsx`). A
-  request's sections are Request, Automations (each live; a row opens that
+  request's sections are Request (with the repository its session works in,
+  or "No repository", once the session is read and `showsRepository`),
+  Agents for an agent run (below), Automations (each live; a row opens that
   automation in the request's Automations tab, scrolled to, and a
   modifier-click its own page) and Budget; an automation run's is Run,
   linking its request. It
@@ -666,21 +669,46 @@ the factory's orchestrator; the automations it starts are its children.
   replaces the address's entry (`showRunPlace`).
 - **A request's conversation is its cloud session's, once it has one.** An
   agent run is a request whose `conversation` names its session (see
-  "Sessions", "Agent runs"): its Conversation tab holds that session as the
-  session's page does (`useCloudSession` and `SessionConversation`, shared by
-  both), the chat (`SessionChat`, see "Sessions"), in a frame of its own
-  while there is one (`.run-session[data-chat]`: the session runs, or has
-  ended and is read from its record), the chat holding the request as its
-  first message, and the runner's report of the agents it dispatched above
-  it, under the session's words once it has ended. Until the chat has a
-  conversation to show (its record not read yet, or never kept), while the
-  session starts, and for a session that never ran (its start failed), the
-  request as it was sent stands above it, with no chat's frame. A request
-  no person started
-  says who handed it over by its trigger ("Event"). Any other request
-  (`conversation === null`) shows the request as the person gave it and says
-  what will join it. An open question's words are not in the API, so the
-  page says when it was asked and its deadline.
+  "Sessions", "Agent runs"). The page reads that session for itself
+  (`useCloudSession`, from `RunPage`'s `WithHeldSession`, keyed by the
+  session), whichever tab is in front, so the info panel follows it and a tab
+  switch reads nothing again; its Conversation tab shows it as the session's
+  page does (`SessionConversation`, `inRun`).
+  - **One conversation.** Once the chat has a conversation to show, live or
+    read from the session's record, the tab is the chat alone
+    (`SessionChat`, see "Sessions"): no report above it (the orchestrator's
+    result is its last message), no line of where the run came from (the
+    info panel and the header say it), no warning about unpushed changes
+    (nobody types changes into an agent run), and no outcome under it (the
+    session's ended line says how it ended).
+  - **The chat fills the pane** (`.run-conversation[data-chat]`, while there
+    is a chat: the session runs, or has ended and is read from its record):
+    the page is the window's height (`.run-page:has(…)`), and the chat takes
+    what the header, the approval card and the tabs leave, with no box of its
+    own, scrolling inside itself, its composer at its foot, opening at its
+    latest message. At 960px and narrower, where the info panel stands above
+    the pane, the page scrolls again and the chat keeps a window's height less
+    the header and the tabs.
+  - **Its first message is the request** (`requestFramingOf`, see "Agent
+    runs").
+  - **The agents it dispatched** are the info panel's Agents section, after
+    Request (`AgentsSection`): each a row of its status (drawn as a run's),
+    its name and "Working", "Done" or "Failed", live with the page's reads of
+    the session, that opens on its last report, as text with its line breaks
+    kept; an agent run that dispatched none says so (`noAgentsWords`). Each
+    report also reaches the conversation as Consola's message once its agent
+    ends (`conversation-ui`'s host's messages).
+  - **Before the chat has a conversation to show** (its record not read yet,
+    or never kept), while the session starts, and for a session that never ran
+    (its start failed), the request as it was sent stands first, introduced
+    as the chat's first message would be (`RequestMessage` with the framing),
+    then what the session says, the runner's report under its words, and how
+    the run ended.
+
+  A request no person started says who handed it over by its trigger
+  ("Event"). Any other request (`conversation === null`) shows the request as
+  the person gave it and says what will join it. An open question's words are
+  not in the API, so the page says when it was asked and its deadline.
 - **The automations a request started** (`ui/RequestAutomations.tsx`, the
   Automations tab): `RunDetail.children` in the order the orchestrator
   started them, numbered so, each a row of its status, its automation, where
@@ -702,12 +730,12 @@ the factory's orchestrator; the automations it starts are its children.
   finds Slack by either sign: the row's tag is Slack's mark and "Slack", the
   info panel's row "Mentioned in Slack", "Direct message in Slack" or "Reply in
   a Slack thread" with Open in Slack,
-  and the header's link opens the message. Its Conversation tab opens with the
-  same line (`conversationSlackSource`: the session's origin once read, else
-  the run's record), which names the repository it works in once the session
-  is read, or "No repository" for a factory that names none (CON-166). The
-  run's record holds no repository for a Slack request (its item is the
-  message), so the list's row and the info panel name none.
+  and the header's link opens the message. Its Conversation tab says none of
+  it again: the info panel's Request section names the repository it works in
+  once the session is read, or "No repository" for a factory that names none
+  (CON-166), and its chat opens on what the person asked (see "Agent runs").
+  The run's record holds no repository for a Slack request (its item is the
+  message), so the list's row names none.
 - **A session's origin is read by its kind, never assumed.** An agent run is
   started by an automation on a pull request (`kind: 'automation'`, with an
   `item`) or by a request from Slack (`kind: 'slack'`: its factory, its
@@ -774,7 +802,8 @@ id, and every status is the API's.
   empty folder with no git credentials (the API's `repository: null`); an
   automation's run names it in its pull request. Starting: its words,
   read again every 2 s. Running: the chat under the warning that changes not
-  pushed to a branch are lost, read again every 10 s. Stopped or failed: the
+  pushed to a branch are lost (a person's own session's: an agent run has
+  none), read again every 10 s. Stopped or failed: the
   words in a line where the warning was (`.session-ended`), above the
   conversation read from the session's record, with no composer (the
   composer's own ended line), and no more reads of the session; for a session
@@ -1009,18 +1038,34 @@ in the Slack thread). Every member opens and may stop one.
   with every other run, and its run's Conversation tab holds the session (see
   "Runs"). The Sessions list never holds one.
 - **Its session** is shown as a person's is (`useCloudSession`,
-  `SessionConversation`): `AgentRunReport` shows the runner's last report,
-  the orchestrator's result (`agentRun.summary`, as text with its line breaks
-  kept: no Markdown renderer) and each dispatched agent, folded, opening on
-  its report. That sits above its conversation (at most two fifths of its
-  frame, `.agent-run-pane[data-with-chat]`), live or read from its record,
-  and while it runs it is read every 5 s (`sessionPollIntervalMs`); with no
-  conversation to read (starting, never ran, or its pass refused), it stays
-  alone under the session's words. Opened by its own address (`#/sessions/<id>`),
-  its session
-  page also says what it is (the automation in its factory, linking the
-  factory's definition; the pull request; the head commit's first seven
-  characters) and its phase beside its status.
+  `SessionConversation`), with no warning about unpushed changes. Opened by
+  its own address (`#/sessions/<id>`), its session page has no info panel, so
+  `AgentRunReport` shows the runner's last report there: the orchestrator's
+  result (`agentRun.summary`, as text with its line breaks kept: no Markdown
+  renderer) and each dispatched agent, folded, opening on its report, above
+  its conversation (at most two fifths of its frame,
+  `.agent-run-pane[data-with-chat]`), live or read from its record; while it
+  runs it is read every 5 s (`sessionPollIntervalMs`); with no conversation to
+  read (starting, never ran, or its pass refused), it stays alone under the
+  session's words. In its run's Conversation tab the info panel says the
+  agents instead, and the chat stands alone (see "Runs"). Its session page
+  also says what it is (the automation in its factory, linking the factory's
+  definition; the pull request; the head commit's first seven characters) and
+  its phase beside its status.
+- **Its first message is its request, not Consola's prompt.** The host sends
+  the orchestrator Consola's prompt before anything else (its role, the
+  factory, how it runs, then the request), and the thread records it as a
+  user message. The chat introduces it by what started the run
+  (`requestFramingOf`, from `origin` by its `kind`, never from the prompt's
+  words): over it, how it came ("Mentioned in Slack", "Direct message in
+  Slack", "Reply in a Slack thread") or the automation ("The
+  review-pull-requests automation, on a pull request"); as its text, the
+  message's first line or the pull request, as text; and the prompt itself
+  folded under "What the orchestrator was told" (`PROMPT_FOLD_WORDS`). It is
+  told by being the thread's first message (`conversation-ui`'s
+  `hostMessages`, whose `first` the timeline sets), and every other message
+  the host sent (an agent's report, a person's follow-up passed on) says
+  "Sent by Consola", never the person's.
 - The service reads `origin` strictly (the page links what it names) and the
   report leniently: one it cannot read is none, and the session still shows.
 - **Its model is its file's, said and not offered.** Its agents run on the

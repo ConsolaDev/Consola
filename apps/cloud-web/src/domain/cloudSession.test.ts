@@ -6,7 +6,6 @@ import {
   agentRunSummary,
   chatOnRead,
   hadConversation,
-  conversationSlackSource,
   dispatchedAgents,
   isAgentRun,
   isPassVia,
@@ -15,6 +14,7 @@ import {
   listPollIntervalMs,
   pollIntervalMs,
   pullRequestLabel,
+  requestFramingOf,
   pullRequestUrl,
   repositoryTitle,
   repositoryWords,
@@ -458,29 +458,23 @@ describe('an agent run', () => {
     expect(originFacts(newer)).toMatchObject({ kind: 'slack', via: 'From Slack' });
   });
 
-  it('names Slack as a request’s source: its session’s origin first, else the run’s record', () => {
-    const fromSlack = {
-      triggerDetail: 'slack_mention',
-      item: {
-        url: slack.message.permalink,
-        title: slack.message.title,
-        kind: 'slack' as const,
-        repo: null,
-        number: null,
-      },
-    };
-    expect(conversationSlackSource(fromSlack, { ...run, origin: { ...slack, via: 'dm' } })).toEqual(
-      { words: 'Direct message in Slack', url: slack.message.permalink },
-    );
-    // While the session is unread, the run's own record says it.
-    expect(conversationSlackSource(fromSlack, null)).toEqual({
-      words: 'Mentioned in Slack',
-      url: slack.message.permalink,
+  it('introduces its first message by what started it, never by the prompt’s words', () => {
+    expect(requestFramingOf({ ...slack, via: 'dm' })).toEqual({
+      sender: 'Direct message in Slack',
+      lead: slack.message.title,
+      fold: 'What the orchestrator was told',
     });
-    // An automation's run on a pull request did not come from Slack.
-    expect(
-      conversationSlackSource({ triggerDetail: 'pull_request.opened', item: null }, run),
-    ).toBeNull();
+    // A message with no first line to show leads with nothing; the prompt is still folded there.
+    expect(requestFramingOf({ ...slack, message: { ...slack.message, title: '  ' } })).toEqual({
+      sender: 'Mentioned in Slack',
+      lead: null,
+      fold: 'What the orchestrator was told',
+    });
+    expect(requestFramingOf(origin)).toEqual({
+      sender: 'The review-pull-requests automation, on a pull request',
+      lead: 'sprocket/catalog-portal#12 Fix the flaky login test',
+      fold: 'What the orchestrator was told',
+    });
   });
 
   it('stands where the runner last reported, while the sandbox runs', () => {

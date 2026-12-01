@@ -1,11 +1,13 @@
 import {
   CalendarClock,
+  ChevronRight,
   CircleDot,
   Cloud,
   Coins,
   CornerLeftUp,
   Factory,
   FileCode,
+  FolderGit2,
   GitCommitVertical,
   GitPullRequest,
   Link2,
@@ -19,6 +21,20 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import {
+  agentRunPhase,
+  dispatchedAgents,
+  isAgentRun,
+  repositoryTitle,
+  repositoryWords,
+  showsRepository,
+} from '../domain/cloudSession';
+import type { AgentRun, CloudSession, DispatchedAgentStatus } from '../domain/cloudSession';
+import {
+  DISPATCHED_STATUS_WORDS,
+  NO_AGENT_REPORT,
+  noAgentsWords,
+} from '../domain/cloudSessionMessages';
 import {
   appliesToWords,
   fileVersionWords,
@@ -46,6 +62,7 @@ import {
   versionWords,
   workedFor,
 } from '../domain/runWords';
+import type { RunLook } from '../domain/runWords';
 import type { WorkspaceMember } from '../domain/teams';
 import { Avatar } from './Avatar';
 import { InfoPanel, InfoQuiet, InfoRow, InfoSection } from './InfoPanel';
@@ -55,18 +72,28 @@ import { ServiceMark } from './serviceMarks';
 const ICON = 14;
 
 /** The info panel's sections, by id: what the page keeps folded. */
-export type RunInfoSectionId = 'request' | 'automations' | 'budget' | 'run' | 'definition';
+export type RunInfoSectionId =
+  | 'request'
+  | 'agents'
+  | 'automations'
+  | 'budget'
+  | 'run'
+  | 'definition';
 
 /**
  * A run's facts beside it, as the desktop's info panel states a session's. A request has three
- * sections: the request itself, the automations it started (each live, each opening in the
- * request's Automations tab) and its budget. An automation run has what it is, what started it (its request, when one
+ * sections: the request itself (with the repository its session works in, once read), the
+ * automations it started (each live, each opening in the request's Automations tab) and its
+ * budget; an agent run adds, after the request, the agents its orchestrator dispatched, each with
+ * its status, opening on its last report (its result is the conversation's last message, and each
+ * agent's report reaches the conversation as Consola's message once it ends). An automation run has what it is, what started it (its request, when one
  * did, which it links to) and what it cost; then, when the API holds the file it ran, its
  * Definition: the file (a link to its File view), the version against the latest, the trigger,
  * the mode and what it applies to.
  */
 export function RunInfoPanel({
   detail,
+  session,
   onShowChild,
   members,
   latestVersion,
@@ -75,6 +102,8 @@ export function RunInfoPanel({
   onToggle,
 }: {
   detail: RunDetail;
+  /** The cloud session a request's conversation is held in, once read; null for any other run. */
+  session: CloudSession | null;
   /** Shows an automation the request started in its Automations tab, open and scrolled to. */
   onShowChild: (childId: string) => void;
   members: WorkspaceMember[] | null;
@@ -89,6 +118,7 @@ export function RunInfoPanel({
 
   if (request) {
     const ended = detail.children.filter((child) => !isLive(child)).length;
+    const agentRun = session !== null && isAgentRun(session) ? session : null;
     return (
       <InfoPanel label="Request info">
         <InfoSection title="Request" {...fold('request')}>
@@ -96,6 +126,13 @@ export function RunInfoPanel({
           <StarterRow run={run} starter={starter} parent={null} now={now} />
           <FactoryRow run={run} latestVersion={latestVersion} />
           <ItemRow run={run} />
+          {session && showsRepository(session) && (
+            <InfoRow
+              icon={<FolderGit2 size={ICON} />}
+              label={repositoryWords(session.repository)}
+              title={repositoryTitle(session.repository)}
+            />
+          )}
           {request.question && (
             <InfoRow
               icon={<MessageCircleQuestion size={ICON} />}
@@ -106,6 +143,8 @@ export function RunInfoPanel({
           )}
           <InfoRow icon={<Cloud size={ICON} />} label={`Runs on ${runnerWords(run.runner)}`} />
         </InfoSection>
+
+        {agentRun && <AgentsSection run={agentRun} fold={fold('agents')} />}
 
         <InfoSection
           title="Automations"
@@ -166,6 +205,71 @@ export function RunInfoPanel({
         </InfoSection>
       )}
     </InfoPanel>
+  );
+}
+
+/** A dispatched agent's status, drawn as a run's would be. */
+const AGENT_LOOKS: Record<DispatchedAgentStatus, RunLook> = {
+  working: 'running',
+  done: 'completed',
+  failed: 'failed',
+};
+
+/**
+ * The agents an agent run's orchestrator dispatched, as the runner last reported them, live with
+ * the page's reads of the session: each a row of its status and name that opens on its last
+ * report, kept as written with its line breaks (as text: anyone who can reach an agent can put
+ * anything in it). Uncontrolled, so a row the person opened stays open through the reads.
+ */
+function AgentsSection({
+  run,
+  fold,
+}: {
+  run: AgentRun;
+  fold: { open: boolean; onToggle: () => void };
+}) {
+  const agents = dispatchedAgents(run);
+  const ended = agents.filter((agent) => agent.status !== 'working').length;
+  return (
+    <InfoSection
+      title="Agents"
+      {...fold}
+      actions={
+        agents.length > 0 ? (
+          <span title={`${ended} of ${agents.length} ended`}>
+            {ended}/{agents.length}
+          </span>
+        ) : undefined
+      }
+    >
+      {agents.length === 0 ? (
+        <InfoQuiet>{noAgentsWords(agentRunPhase(run), run.origin.agent)}</InfoQuiet>
+      ) : (
+        agents.map((agent) => {
+          const look = AGENT_LOOKS[agent.status];
+          return (
+            <details key={agent.id} className="info-agent">
+              <summary
+                className="info-row"
+                data-tone={agent.status === 'failed' ? 'error' : undefined}
+              >
+                <span className="info-row-icon" aria-hidden="true">
+                  <span className="run-status run-status-small" data-look={look}>
+                    <StatusGlyph look={look} size={ICON} />
+                  </span>
+                </span>
+                <span className="info-row-label info-agent-name">{agent.agent}</span>
+                <span className="info-row-value">{DISPATCHED_STATUS_WORDS[agent.status]}</span>
+                <ChevronRight className="info-agent-chevron" size={12} aria-hidden="true" />
+              </summary>
+              <p className="info-agent-report">
+                {agent.summary?.trim() ? agent.summary : NO_AGENT_REPORT}
+              </p>
+            </details>
+          );
+        })
+      )}
+    </InfoSection>
   );
 }
 
