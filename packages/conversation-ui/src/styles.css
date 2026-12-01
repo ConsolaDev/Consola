@@ -2009,7 +2009,7 @@
 }
 
 /*
- * The foot's two chips: the speed and mode chip (`ModesControl`) on its left, the access mode
+ * The foot's two chips: the speed's chip (`ModesControl`) on its left, the access mode
  * (`PermissionsControl`) on its right, said or pressed alike. On a narrow panel the foot wraps.
  */
 .consola-conversation :is(.cui-model-access, .cui-modes-chip) {
@@ -2130,10 +2130,10 @@
 }
 
 /*
- * The speed and mode switcher its chip opens (`ModesControl`), above it, as the permissions
- * switcher is: a heading, the speeds as a segmented control, Ultracode's switch, and the words of
- * the option shown. A portal of its own, so it carries the root class too. Pixels, as the panel's
- * are. As wide as the permissions switcher, or as its speeds need where a harness has more.
+ * The speed switcher its chip opens (`ModesControl`), above it, as the permissions switcher is: a
+ * heading, the speeds as a segmented control, and the words of the speed shown. A portal of its
+ * own, so it carries the root class too. Pixels, as the panel's are. As wide as the permissions
+ * switcher, or as its speeds need where a harness has more.
  */
 .consola-conversation.cui-modes-popover {
   --popover-content-padding: 0;
@@ -2153,22 +2153,6 @@
   font-size: var(--font-size-1);
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-1);
-}
-
-/* "Speed" over its segments and "Ultracode" beside its switch. */
-.consola-conversation .cui-modes-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--gray-12);
-  font-size: var(--font-size-1);
-  line-height: 16px;
-}
-
-.consola-conversation .cui-modes-label > .cui-glyph {
-  width: 12px;
-  height: 12px;
-  color: var(--gray-11);
 }
 
 /*
@@ -2218,21 +2202,9 @@
   width: 14px;
 }
 
-.consola-conversation .cui-modes-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: var(--space-5);
-}
-
-.consola-conversation .cui-modes-row > .cui-modes-label {
-  cursor: pointer;
-}
-
 /*
- * Every option's words in one cell, the shown one alone visible: the cell is as tall as the
- * longest, so nothing moves as the keyboard or the pointer goes from one option to another.
+ * Every speed's words in one cell, the shown one alone visible: the cell is as tall as the
+ * longest, so nothing moves as the keyboard or the pointer goes from one speed to another.
  */
 .consola-conversation .cui-modes-shown {
   display: grid;

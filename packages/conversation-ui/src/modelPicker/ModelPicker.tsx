@@ -20,12 +20,12 @@
  *   more" on its CLI's page (`modes.ts`). It is independent of the level: a press sets it on the
  *   selection and the panel stays open. Tab reaches it from the levels (one stop, whose arrows move
  *   between them alone). A model with Ultracode and no levels has a column of it alone.
- * - **The speed and Ultracode**, in the panel's foot on the left, for a model that offers them: a
- *   chip naming the speed, which opens the speed and mode switcher (`ModesControl`), drawn as the
- *   access mode's on the right is: "Standard" or "Fast" (a service tier's choices, for a harness
- *   that has tiers) and an Ultracode switch, with what each does. A press sets the option on the
- *   selection. The picker's chip says them after the level: a bolt while a fast speed is on, a
- *   workflow glyph while Ultracode is, and in its name for a screen reader.
+ * - **The speed**, in the panel's foot on the left, for a model that offers one: a chip naming
+ *   it, which opens the speed switcher (`ModesControl`), drawn as the access mode's on the right
+ *   is: "Standard" or "Fast" (a service tier's choices, for a harness that has tiers), with what
+ *   each does. A press sets the option on the selection. The picker's chip says the speed and
+ *   Ultracode after the level: a bolt while a fast speed is on, a workflow glyph while Ultracode
+ *   is, and in its name for a screen reader.
  * - **The access mode**, in the panel's foot on the right, as t3's has it: what the thread may do
  *   unasked (`PermissionsControl`). Only when the app says it can change it
  *   (`onRuntimeModeChange`) is it a chip that opens the permissions switcher; otherwise it is
@@ -349,6 +349,7 @@ function ModelPickerPanel({
 
   const shownLevels = current === null ? null : thinkingLevelsOf(current.model, selection);
   const shownModes = current === null ? null : modelModesOf(current.model, selection);
+  const shownSpeed = shownModes?.speed ?? null;
   const shownUltracode = shownModes?.ultracode ?? null;
   // The thread's mode is its own provider's: the one the selection runs on.
   const threadProvider =
@@ -511,13 +512,13 @@ function ModelPickerPanel({
           />
         )}
       </div>
-      {runtimeMode === undefined && shownModes === null ? null : (
+      {runtimeMode === undefined && shownSpeed === null ? null : (
         <div className="cui-model-foot">
-          {shownModes === null || current === null ? null : (
+          {shownSpeed === null || current === null ? null : (
             <ModesControl
               driver={current.provider.driver}
-              modes={shownModes}
               onChange={(id, value) => onSelectionChange(withOption(selection, id, value))}
+              speed={shownSpeed}
             />
           )}
           {runtimeMode === undefined ? null : (

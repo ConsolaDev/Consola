@@ -1,7 +1,8 @@
 /**
- * The speed and mode switcher's words: its heading for what a model offers, its chip's name, and
- * what it says of each speed and of Ultracode, from the harness's own words first, else its CLI's
- * docs (with their page), and nothing of another product's docs for a harness they are not about.
+ * The words of the speed switcher and the Ultracode row: the switcher's heading and its chip's
+ * name, and what each says of each speed and of Ultracode, from the harness's own words first,
+ * else its CLI's docs (with their page), and nothing of another product's docs for a harness they
+ * are not about.
  */
 import { ProviderDriverKind } from '@consola/conversation';
 import { describe, expect, it } from 'vite-plus/test';
@@ -10,8 +11,8 @@ import { OPUS, OPUS_HIGH } from '../testing/models.ts';
 import {
   MODE_DOCS,
   MODES_TIMING,
-  modesChipName,
-  modesHeading,
+  SPEED_LABEL,
+  speedChipName,
   speedWords,
   ultracodeWords,
 } from './modes.ts';
@@ -50,35 +51,30 @@ const choice = (value: string) => {
   return found;
 };
 
-describe('the heading', () => {
-  it('names what the model offers: both, the speed alone, or Ultracode alone', () => {
-    const both = opusModes();
-    expect(modesHeading(both)).toBe('Speed & mode');
-    expect(modesHeading({ ...both, ultracode: null })).toBe('Speed');
-    expect(modesHeading({ ...both, speed: null })).toBe('Mode');
-  });
-});
+describe('the speed switcher’s chip', () => {
+  /** Opus's speed, with the options given set on its selection. */
+  const opusSpeed = (options: ReadonlyArray<{ id: string; value: boolean }> = []): ModelSpeed => {
+    const { speed } = opusModes(options);
+    if (speed === null) throw new Error('Opus offers a speed');
+    return speed;
+  };
 
-describe('the chip’s name', () => {
-  it('says the speed chosen and whether Ultracode is on', () => {
-    expect(modesChipName(opusModes())).toBe('Speed and mode: Standard, Ultracode off');
+  it('is named by the heading and the speed chosen, and never by Ultracode', () => {
+    expect(SPEED_LABEL).toBe('Speed');
+    expect(speedChipName(opusSpeed())).toBe('Speed: Standard');
     expect(
-      modesChipName(
-        opusModes([
+      speedChipName(
+        opusSpeed([
           { id: 'fastMode', value: true },
           { id: 'ultracode', value: true },
         ]),
       ),
-    ).toBe('Speed and mode: Fast, Ultracode on');
+    ).toBe('Speed: Fast');
   });
 
-  it('says only what the model offers', () => {
-    expect(modesChipName({ speed: { ...TIERS, current: 'ultrafast' }, ultracode: null })).toBe(
-      'Speed: Ultrafast',
-    );
-    expect(modesChipName({ ...opusModes([{ id: 'ultracode', value: true }]), speed: null })).toBe(
-      'Mode: Ultracode on',
-    );
+  it('names a service tier’s choice, or says none is chosen', () => {
+    expect(speedChipName({ ...TIERS, current: 'ultrafast' })).toBe('Speed: Ultrafast');
+    expect(speedChipName({ ...TIERS, current: undefined })).toBe('Speed: none chosen');
   });
 });
 

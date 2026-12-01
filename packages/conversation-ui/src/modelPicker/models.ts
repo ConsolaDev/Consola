@@ -231,9 +231,10 @@ export const currentLevel = (levels: ThinkingLevels): ThinkingLevel | undefined 
   levels.levels.find((level) => level.value === levels.current);
 
 /**
- * The ids of the options t3's chat draws in the model picker's foot rather than its column, as its
- * `splitSpeed` reads them: a service tier (Codex's), a fast toggle (Claude's Fast mode) and
- * Ultracode (Claude's). Any harness that declares one gets the control.
+ * The ids of the options drawn apart from the thinking levels, as t3's `splitSpeed` reads them: a
+ * service tier (Codex's) and a fast toggle (Claude's Fast mode), the speed, in the picker's foot;
+ * and Ultracode (Claude's), under the levels, as the Claude app's Effort menu has it. Any harness
+ * that declares one gets the control.
  */
 export const SERVICE_TIER_OPTION_ID = 'serviceTier';
 export const FAST_MODE_OPTION_ID = 'fastMode';
@@ -275,7 +276,7 @@ export interface ModelToggle {
   readonly on: boolean;
 }
 
-/** What the model picker's foot offers besides the access mode: a speed and Ultracode. */
+/** What the model picker offers besides a model's level: a speed (its foot) and Ultracode. */
 export interface ModelModes {
   readonly speed: ModelSpeed | null;
   readonly ultracode: ModelToggle | null;
@@ -333,7 +334,7 @@ function toggleSpeed(fast: BooleanDescriptor): ModelSpeed {
 }
 
 /**
- * The speed and Ultracode `model` offers, as t3's foot draws them, with what `selection` chose
+ * The speed and Ultracode `model` offers, as t3's picker reads them, with what `selection` chose
  * (its options, when it names this model), else the model's defaults; null for a model that
  * offers neither. A service tier is the speed where a model has both it and a fast toggle, as in
  * t3's.

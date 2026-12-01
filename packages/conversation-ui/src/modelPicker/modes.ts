@@ -1,8 +1,9 @@
 /**
- * What the speed and mode switcher reads, with no view: its heading, the words for each speed and
- * for Ultracode (a name, a sentence of what it does, and the page that says more), what its chip
- * is named, and when a change applies. `ModesControl.tsx` draws over these, as
- * `PermissionsControl.tsx` draws over `permissions.ts`.
+ * What the speed switcher and the Ultracode row read, with no view: the switcher's heading, the
+ * words for each speed and for Ultracode (a name, a sentence of what it does, and the page that
+ * says more), what the switcher's chip is named, and when a change applies. `ModesControl.tsx`
+ * (the speed, in the picker's foot) draws over these, as `PermissionsControl.tsx` draws over
+ * `permissions.ts`, and so does the Ultracode row under the thinking levels (`ModelPicker.tsx`).
  *
  * - **A harness's own words come first**: a speed's description where its harness gives one (each
  *   of Codex's tiers, from Codex's catalog, and Pi's, from the provider that advertises them).
@@ -14,19 +15,14 @@
  */
 import type { ProviderDriverKind } from '@consola/conversation';
 
-import type { ModelModes, ModelSpeed, ModelToggle, SpeedChoice } from './models.ts';
+import { currentSpeed } from './models.ts';
+import type { ModelSpeed, ModelToggle, SpeedChoice } from './models.ts';
 
 /** When a change reaches the agent: the options go with the next message's model selection. */
 export const MODES_TIMING = 'A change applies from the next message.';
 
-/** The words above the speed's segments, where Ultracode is offered beside them. */
+/** The speed switcher's heading, which names its segments too. */
 export const SPEED_LABEL = 'Speed';
-
-/** What the switcher's heading says of what the model offers. */
-export function modesHeading(modes: ModelModes): string {
-  if (modes.speed !== null && modes.ultracode !== null) return 'Speed & mode';
-  return modes.speed === null ? 'Mode' : SPEED_LABEL;
-}
 
 /** A speed or Ultracode as the switcher says it: its name, what it does, and where to read more. */
 export interface ModeWords {
@@ -136,22 +132,12 @@ export function speedWords(
   );
 }
 
-/** What the switcher says of Ultracode, on `driver`'s harness. */
+/** What the Ultracode row under the thinking levels says of Ultracode, on `driver`'s harness. */
 export function ultracodeWords(driver: ProviderDriverKind, toggle: ModelToggle): ModeWords {
   return wordsOf(toggle.label, toggle.description, docOf(driver, toggle.id));
 }
 
-/**
- * The chip's name for a screen reader: the heading's words, then the speed chosen and whether
- * Ultracode is on ("Speed and mode: Fast, Ultracode on").
- */
-export function modesChipName(modes: ModelModes): string {
-  const speed = modes.speed?.choices.find((choice) => choice.value === modes.speed?.current);
-  const parts = [
-    ...(modes.speed === null ? [] : [speed?.label ?? 'none chosen']),
-    ...(modes.ultracode === null
-      ? []
-      : [`${modes.ultracode.label} ${modes.ultracode.on ? 'on' : 'off'}`]),
-  ];
-  return `${modesHeading(modes).replace(' & ', ' and ')}: ${parts.join(', ')}`;
+/** The speed switcher's chip's name for a screen reader: its heading and the speed chosen. */
+export function speedChipName(speed: ModelSpeed): string {
+  return `${SPEED_LABEL}: ${currentSpeed(speed)?.label ?? 'none chosen'}`;
 }

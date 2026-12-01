@@ -6,15 +6,15 @@
  * that offers them, and a level picked changes the selection; Ultracode sits under the levels
  * after a divider, only for a model that offers it, a switch Tab reaches from the levels, with
  * what it does and its page, which a press sets with the picker left open, beside a level and a
- * speed; the speed and Ultracode are a chip
- * in the foot, only for a model that offers them, which opens the speed and mode switcher (a
- * segmented control of speeds, Ultracode's switch, the words and page of the option looked at),
- * where the arrows look and a press sets them on the selection with the panel left open, both
- * chips say them, Escape gives the keyboard back to its chip, and the next message carries them;
- * the access mode is said, or the permissions switcher where the app can change it, of the modes
- * the thread's provider offers; a star calls back with the favourites; Escape gives the keyboard
- * back to the chip, or to the composer's box, the caret where it was, when `/model` opened the
- * panel; and both appearances read, the switcher's too. An agent run's label is said, not offered.
+ * speed; the speed is a chip in the foot, only for a model that offers one, which opens the speed
+ * switcher (a segmented control of speeds, the words and page of the speed looked at, and no
+ * Ultracode), where the arrows look and a press sets it on the selection with the panel left open,
+ * both chips say it, Escape gives the keyboard back to its chip, and the next message carries the
+ * speed, Ultracode and the level; the access mode is said, or the permissions switcher where the
+ * app can change it, of the modes the thread's provider offers; a star calls back with the
+ * favourites; Escape gives the keyboard back to the chip, or to the composer's box, the caret
+ * where it was, when `/model` opened the panel; and both appearances read, the Ultracode row's
+ * and the switcher's too. An agent run's label is said, not offered.
  */
 import { ProviderDriverKind, ProviderInstanceId } from '@consola/conversation';
 import type { ModelSelection, RuntimeMode } from '@consola/conversation';
@@ -259,11 +259,10 @@ describe('thinking levels', () => {
 const modesChip = () => document.querySelector<HTMLButtonElement>('.cui-modes-chip');
 const switcher = () => document.querySelector<HTMLElement>('.cui-modes-popover');
 const speeds = () => [...document.querySelectorAll<HTMLElement>('.cui-modes-speed')];
-const ultracode = () => document.querySelector<HTMLButtonElement>('.cui-modes-ultracode');
 /** A segment's words: Radix draws them twice, the second copy hidden from a screen reader. */
 const speedName = (segment: HTMLElement) =>
   segment.querySelector('.cui-modes-speed-words')?.textContent ?? '';
-/** The option whose words show, and its "Learn more" (only the shown one is visible). */
+/** The speed whose words show, and its "Learn more" (only the shown one is visible). */
 const shownOption = () => document.querySelector<HTMLElement>('.cui-modes-option[data-shown]');
 const shownName = () => shownOption()?.querySelector('.cui-modes-name')?.textContent;
 /** The words alone, without the "Learn more" after them. */
@@ -503,7 +502,7 @@ describe('Ultracode', () => {
   });
 });
 
-/** Opens the picker, then its speed and mode switcher. */
+/** Opens the picker, then its speed switcher. */
 async function switcherOpened(props: Partial<ModelPickerProps> & { first?: ModelSelection } = {}) {
   const opening = await opened(props);
   await userEvent.click(modesChip() as HTMLButtonElement);
@@ -524,15 +523,15 @@ async function arrowTo(
   await expect.poll(() => document.activeElement).toBe(segment());
 }
 
-describe('the speed and mode switcher', () => {
+describe('the speed switcher', () => {
   it('is a chip in the foot, left of the access mode, naming the speed', async () => {
     await opened({ onRuntimeModeChange: async () => {} });
     const foot = document.querySelector('.cui-model-foot') as HTMLElement;
     const chip = modesChip() as HTMLButtonElement;
     expect(foot.contains(chip)).toBe(true);
     expect(chip.textContent).toBe('Standard');
-    expect(chip.getAttribute('aria-label')).toBe('Speed and mode: Standard, Ultracode off');
-    // Standard's ring and the chevron; no bolt, and no workflow glyph while Ultracode is off.
+    expect(chip.getAttribute('aria-label')).toBe('Speed: Standard');
+    // Standard's ring and the chevron; no bolt, and no workflow glyph: Ultracode is not its own.
     expect(chip.querySelector('.cui-glyph-steady')).not.toBeNull();
     expect(chip.querySelector('.cui-glyph-chevron')).not.toBeNull();
     expect(chip.querySelector('.cui-glyph-bolt')).toBeNull();
@@ -544,7 +543,7 @@ describe('the speed and mode switcher', () => {
     expect(switcher()).toBeNull();
   });
 
-  it('opens a panel above the chip: the heading, the speeds, Ultracode’s switch, the words and when a change applies', async () => {
+  it('opens a panel above the chip: the heading, the speeds, the words and when a change applies', async () => {
     await switcherOpened();
     const panel = switcher() as HTMLElement;
     // A portal of its own, carrying the root class, as the permissions switcher's does.
@@ -553,12 +552,11 @@ describe('the speed and mode switcher', () => {
       (modesChip() as HTMLElement).getBoundingClientRect().top,
     );
     const heading = panel.querySelector('.cui-modes-heading') as HTMLElement;
-    expect(heading.textContent).toBe('Speed & mode');
+    expect(heading.textContent).toBe('Speed');
     expect(panel.getAttribute('aria-labelledby')).toBe(heading.id);
+    // The heading names the speeds too.
     const group = panel.querySelector('[role="radiogroup"]') as HTMLElement;
-    expect(document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent).toBe(
-      'Speed',
-    );
+    expect(group.getAttribute('aria-labelledby')).toBe(heading.id);
     expect(speeds().map(speedName)).toEqual(['Standard', 'Fast']);
     expect(speeds().map((segment) => segment.getAttribute('aria-label'))).toEqual([
       'Standard',
@@ -573,13 +571,9 @@ describe('the speed and mode switcher', () => {
     expect(
       document.getElementById(speeds()[1]?.getAttribute('aria-describedby') ?? '')?.textContent,
     ).toBe('Up to 2.5x faster at a higher cost per token. Subscriptions use usage credits.');
-    // Ultracode is a switch, named by its row, off.
-    const toggle = page.getByRole('switch', { name: 'Ultracode' }).nth(1).element();
-    expect(toggle).toBe(ultracode());
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(
-      document.getElementById(toggle.getAttribute('aria-describedby') ?? '')?.textContent,
-    ).toBe('Claude plans a workflow for each substantive task, using more tokens and time.');
+    // No Ultracode: it is under the thinking levels.
+    expect(panel.querySelector('[role="switch"]')).toBeNull();
+    expect(panel.textContent).not.toContain('Ultracode');
     // The chosen speed's words, and the page that says more.
     expect(shownName()).toBe('Standard');
     expect(shownWords()).toBe('Standard speed and pricing.');
@@ -608,7 +602,7 @@ describe('the speed and mode switcher', () => {
     expect(switcher()).not.toBeNull();
     expect(document.activeElement).toBe(speeds()[1]);
     // Both chips say it.
-    expect(modesChip()?.getAttribute('aria-label')).toBe('Speed and mode: Fast, Ultracode off');
+    expect(modesChip()?.getAttribute('aria-label')).toBe('Speed: Fast');
     expect(modesChip()?.querySelector('.cui-glyph-bolt')).not.toBeNull();
     expect(trigger(container).getAttribute('aria-label')).toBe(
       'Model: Opus 5.5, Reasoning High, Fast mode on',
@@ -633,38 +627,7 @@ describe('the speed and mode switcher', () => {
     await expect.poll(() => modesChip()?.textContent).toBe('Standard');
   });
 
-  it('turns Ultracode on beside Fast, both kept, the keyboard on the switch, and off again with Space', async () => {
-    const { told, container } = await switcherOpened();
-    await userEvent.click(speeds()[1] as HTMLElement);
-    await userEvent.click(ultracode() as HTMLButtonElement);
-    expect(told.selections.at(-1)?.options).toEqual([
-      { id: 'effort', value: 'high' },
-      { id: 'fastMode', value: true },
-      { id: 'ultracode', value: true },
-    ]);
-    await expect.poll(() => ultracode()?.getAttribute('aria-checked')).toBe('true');
-    expect(checked()).toEqual(['false', 'true']);
-    expect(switcher()).not.toBeNull();
-    expect(document.activeElement).toBe(ultracode());
-    expect(shownName()).toBe('Ultracode');
-    const chip = modesChip() as HTMLButtonElement;
-    expect(chip.getAttribute('aria-label')).toBe('Speed and mode: Fast, Ultracode on');
-    expect(chip.querySelector('.cui-glyph-bolt')).not.toBeNull();
-    expect(chip.querySelector('.cui-glyph-workflow')).not.toBeNull();
-    expect(trigger(container).getAttribute('aria-label')).toBe(
-      'Model: Opus 5.5, Reasoning High, Fast mode on, Ultracode on',
-    );
-    await userEvent.keyboard(' ');
-    expect(told.selections.at(-1)?.options).toEqual([
-      { id: 'effort', value: 'high' },
-      { id: 'fastMode', value: true },
-      { id: 'ultracode', value: false },
-    ]);
-    await expect.poll(() => ultracode()?.getAttribute('aria-checked')).toBe('false');
-    expect(chip.querySelector('.cui-glyph-workflow')).toBeNull();
-  });
-
-  it('shows a thread that runs fast with Ultracode as it runs', async () => {
+  it('shows a thread that runs fast as it runs, and says nothing of its Ultracode, which the model’s chip says', async () => {
     const running = {
       ...OPUS_HIGH,
       options: [
@@ -673,10 +636,19 @@ describe('the speed and mode switcher', () => {
         { id: 'ultracode', value: true },
       ],
     };
-    await switcherOpened({ first: running });
+    const { container } = await switcherOpened({ first: running });
     expect(checked()).toEqual(['false', 'true']);
-    expect(ultracode()?.getAttribute('aria-checked')).toBe('true');
     expect(shownName()).toBe('Fast');
+    expect(switcher()?.querySelector('[role="switch"]')).toBeNull();
+    const chip = modesChip() as HTMLButtonElement;
+    expect(chip.textContent).toBe('Fast');
+    expect(chip.getAttribute('aria-label')).toBe('Speed: Fast');
+    expect(chip.querySelector('.cui-glyph-bolt')).not.toBeNull();
+    expect(chip.querySelector('.cui-glyph-workflow')).toBeNull();
+    expect(workflowOn(container)).toBe(true);
+    expect(trigger(container).getAttribute('aria-label')).toBe(
+      'Model: Opus 5.5, Reasoning High, Fast mode on, Ultracode on',
+    );
   });
 
   it('closes on Escape, the keyboard back on its chip, the picker still open and nothing changed', async () => {
@@ -711,21 +683,22 @@ describe('the speed and mode switcher', () => {
     ).toEqual([link]);
   });
 
-  it('keeps an option’s words for its Learn more: the keyboard from the switch, the pointer from a speed', async () => {
+  it('keeps a speed’s words for its Learn more: the keyboard from a speed, the pointer from another', async () => {
     await switcherOpened();
-    // The keyboard: from the switch to its link, which is Ultracode's page.
-    (ultracode() as HTMLButtonElement).focus();
-    await expect.poll(shownName).toBe('Ultracode');
+    // The keyboard: to Fast, then Tab to its link, which is Fast's.
+    await arrowTo('{ArrowRight}', () => speeds()[1]);
     await userEvent.keyboard('{Tab}');
     await expect.poll(() => document.activeElement).toBe(learnMore());
-    expect(shownName()).toBe('Ultracode');
-    expect(learnMore()?.getAttribute('href')).toBe(CLAUDE_ULTRACODE_DOCS);
-    // The pointer: over Fast, then down to the link, which stays Fast's.
-    await userEvent.hover(speeds()[1] as HTMLElement);
-    await expect.poll(shownName).toBe('Fast');
-    await userEvent.hover(learnMore() as HTMLAnchorElement);
     expect(shownName()).toBe('Fast');
     expect(page.getByRole('link', { name: 'Learn more about Fast' }).element()).toBe(learnMore());
+    // The pointer: over Standard, then down to the link, which stays Standard's.
+    await userEvent.hover(speeds()[0] as HTMLElement);
+    await expect.poll(shownName).toBe('Standard');
+    await userEvent.hover(learnMore() as HTMLAnchorElement);
+    expect(shownName()).toBe('Standard');
+    expect(page.getByRole('link', { name: 'Learn more about Standard' }).element()).toBe(
+      learnMore(),
+    );
   });
 
   it('is a service tier’s choices for a harness that has tiers, with their words and pages', async () => {
@@ -733,10 +706,7 @@ describe('the speed and mode switcher', () => {
       providers: [TIERED_CODEX],
       first: { instanceId: CODEX.instanceId, model: 'gpt-6-astra' },
     });
-    // The speed alone: its heading says so, with no row of its own and no Ultracode.
     expect(switcher()?.querySelector('.cui-modes-heading')?.textContent).toBe('Speed');
-    expect(switcher()?.querySelector('.cui-modes-label')).toBeNull();
-    expect(ultracode()).toBeNull();
     expect(modesChip()?.getAttribute('aria-label')).toBe('Speed: Standard');
     expect(speeds().map(speedName)).toEqual(['Standard', 'Fast', 'Ultrafast']);
     expect(speeds()[2]?.querySelector('.cui-glyph-bolt-ultra')).not.toBeNull();
@@ -766,20 +736,15 @@ describe('the speed and mode switcher', () => {
     expect(document.querySelector('.cui-modes-learn')).toBeNull();
   });
 
-  it('has Ultracode’s row alone for a model that offers it alone', async () => {
-    const { told } = await switcherOpened({
+  it('has no chip for a model that offers Ultracode and no speed: Ultracode is under the levels', async () => {
+    await opened({
       providers: [ULTRACODE_ONLY],
       first: { instanceId: CLAUDE.instanceId, model: 'claude-opus-5-5-workflows' },
     });
-    expect(switcher()?.querySelector('.cui-modes-heading')?.textContent).toBe('Mode');
-    expect(speeds()).toEqual([]);
-    expect(modesChip()?.getAttribute('aria-label')).toBe('Mode: Ultracode off');
-    expect(modesChip()?.textContent).toBe('Ultracode off');
-    await expect.poll(() => document.activeElement).toBe(ultracode());
-    expect(shownName()).toBe('Ultracode');
-    await userEvent.keyboard('{Enter}');
-    expect(told.selections.at(-1)?.options).toEqual([{ id: 'ultracode', value: true }]);
-    await expect.poll(() => modesChip()?.textContent).toBe('Ultracode on');
+    expect(modesChip()).toBeNull();
+    // The access mode stays in the foot.
+    expect(document.querySelector('.cui-model-foot .cui-model-access')).not.toBeNull();
+    expect(levelsColumn()?.contains(ultracodeSwitch())).toBe(true);
   });
 
   it('has no chip for a model that offers neither, and goes when one is picked', async () => {
@@ -920,16 +885,26 @@ describe('the access mode', () => {
   it('is left out where the app names none', async () => {
     await opened({ runtimeMode: undefined });
     expect(document.querySelector('.cui-model-access')).toBeNull();
-    // Opus offers a speed and Ultracode, whose chip keeps the foot.
+    // Opus offers a speed, whose chip keeps the foot.
     expect(document.querySelector('.cui-model-foot .cui-modes-chip')).not.toBeNull();
   });
 
-  it('leaves no foot where the app names none and the model offers no speed or Ultracode', async () => {
+  it('leaves no foot where the app names none and the model offers no speed', async () => {
     await opened({
       runtimeMode: undefined,
       first: { instanceId: CLAUDE.instanceId, model: SONNET.slug },
     });
     expect(document.querySelector('.cui-model-foot')).toBeNull();
+  });
+
+  it('leaves no foot where the app names none and the model offers Ultracode alone', async () => {
+    await opened({
+      runtimeMode: undefined,
+      providers: [ULTRACODE_ONLY],
+      first: { instanceId: CLAUDE.instanceId, model: 'claude-opus-5-5-workflows' },
+    });
+    expect(document.querySelector('.cui-model-foot')).toBeNull();
+    expect(ultracodeSwitch()).not.toBeNull();
   });
 });
 
@@ -1120,7 +1095,7 @@ describe('light and dark', () => {
     expect(dark.rule).not.toBe('rgba(0, 0, 0, 0)');
   });
 
-  it("draws the speed and mode switcher in both appearances, from the page's theme", async () => {
+  it("draws the speed switcher in both appearances, from the page's theme", async () => {
     const switcherIn = async (appearance: Appearance) => {
       const { container } = await render(<Held told={newTold()} />, { appearance });
       await userEvent.click(trigger(container));
