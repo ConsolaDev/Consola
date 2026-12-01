@@ -12,7 +12,7 @@
  * controls sit in the box's bottom row; the keys are the box's description, never drawn. Files are
  * attached by picking, pasting or dropping them, where the app offers it: each is checked as it is
  * attached, an image is previewed from a `blob:` URL, and the message carries each to upload,
- * read a chunk at a time. Under a timeline in a wide pane, the box is a little narrower than the
+ * read a chunk at a time. Under a timeline in a wide pane, the box is a little wider than the
  * timeline's items, both centred.
  */
 import {
@@ -1134,7 +1134,7 @@ describe('light and dark', () => {
 });
 
 describe('under the timeline', () => {
-  it("is a little narrower than the timeline's items, both centred, and as wide in a narrow pane", async () => {
+  it("is a little wider than the timeline's items, both centred, and as wide in a narrow pane", async () => {
     const answer = assistantMessage(
       'assistant-1',
       1,
@@ -1163,8 +1163,8 @@ describe('under the timeline', () => {
     try {
       await page.viewport(1400, 900);
       const wide = await measure();
-      // `--space-7` wider: 20 pixels past the box on either side, at the apps' scaling.
-      expect(Math.round(wide.item.width - wide.card.width)).toBe(40);
+      // `--space-7` wider: the box stands 20 pixels past the items on either side, at the apps' scaling.
+      expect(Math.round(wide.card.width - wide.item.width)).toBe(40);
       expect(Math.round(wide.item.left + wide.item.width / 2)).toBe(
         Math.round(wide.card.left + wide.card.width / 2),
       );
