@@ -33,6 +33,9 @@
   /* The desktop's status colours: done, and waiting for a person (the only yellow). */
   --success: rgb(68, 131, 97);
   --warning: rgb(203, 145, 47);
+  /* The desktop's scrollbars (its themes' `--color-scrollbar-*`): a thin thumb on no track. */
+  --scrollbar-thumb: rgba(17, 17, 17, 0.15);
+  --scrollbar-thumb-hover: rgba(17, 17, 17, 0.2);
 
   /* The desktop's type (`styles/themes/tokens.css`), by the same names: 14px for what a page
      says and for every field and button, 12px for what supports it, 11px only for uppercase
@@ -85,6 +88,37 @@
     --danger: #eb5757;
     --success: rgb(77, 171, 117);
     --warning: rgb(223, 171, 77);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.15);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
+  }
+}
+
+/* Scrollbars, as the desktop draws them (its `global.css`): 8px, a square thumb, no track, so a
+   pane's scrollbar sits quietly at its edge instead of the browser's own bar and gutter. Chrome
+   and Safari only: setting the standard `scrollbar-width` or `scrollbar-color` would make Chrome
+   ignore these, so Firefox gets them alone, where it has no `::-webkit-scrollbar`. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
   }
 }
 

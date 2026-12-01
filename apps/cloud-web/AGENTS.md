@@ -1261,7 +1261,11 @@ under a topbar of their own.
   and the status colours `--success`, `--warning` and `--danger`, yellow
   only for what waits on a person),
   and points Radix's surfaces and fonts at them, so its menus and Settings
-  match. Its type is the desktop's scale (`styles/themes/tokens.css`), by
+  match. Its scrollbars are the desktop's too (`global.css`): 8px, a square
+  thumb (`--scrollbar-thumb`) on no track, through `::-webkit-scrollbar`
+  alone, since the standard `scrollbar-width` or `scrollbar-color` would make
+  Chrome ignore those rules (Firefox gets them, as it has no
+  `::-webkit-scrollbar`). Its type is the desktop's scale (`styles/themes/tokens.css`), by
   the same names (`--font-size-xs` to `--font-size-xl`, the weights and
   line heights), and every stylesheet sizes text by them, never in pixels:
   14px (`md`) for what a page says and for every field, button and menu
