@@ -351,7 +351,6 @@ code {
   grid-template-areas:
     "rail top top"
     "rail panel content";
-  height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background: var(--bg-sidebar);
@@ -660,7 +659,7 @@ code {
   font-size: var(--font-size-xs);
 }
 
-/* ---- The top nav: the panel's toggle, then where the person is ---- */
+/* ---- The top nav: the panel's toggle and the panel's name ---- */
 
 .topnav {
   grid-area: top;
@@ -719,36 +718,16 @@ code {
   opacity: 0.65;
 }
 
-.topnav-crumbs {
-  display: flex;
-  align-items: center;
+/* The open rail section's name, the panel's heading. */
+.topnav-title {
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--text-2);
-  font-size: var(--sidebar-font-size);
-  white-space: nowrap;
-}
-
-.topnav-section {
-  flex: none;
   color: var(--text);
+  font-size: var(--sidebar-font-size);
   font-weight: var(--font-weight-medium);
-}
-
-.topnav-crumb {
-  display: inline-flex;
-  min-width: 0;
-}
-
-.topnav-slash {
-  margin: 0 6px;
-  color: var(--text-3);
-}
-
-.topnav-crumb-text {
-  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---- The panel beside the rail: the open section's pages ---- */
@@ -862,7 +841,6 @@ code {
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-medium);
 }
-
 
 /* ---- A group of the nav: its heading over its rows (the desktop's `.sidebar-section`) ---- */
 
@@ -1062,7 +1040,6 @@ button.factory-row-toggle:hover {
 .factory-row-link .nav-unsaved {
   margin-right: 18px;
 }
-
 
 /* ---- The narrow page's workspace menu, after the desktop's (`Layout/WorkspaceMenu.tsx`) ---- */
 

@@ -111,11 +111,6 @@ export function Dashboard({
   const label = openFactory
     ? `${openName ?? 'Factory'} · ${FACTORY_PAGE_LABELS[openFactory.page]}`
     : section.label;
-  const crumbs = openFactory
-    ? [openName ?? 'Factory', FACTORY_PAGE_LABELS[openFactory.page]]
-    : factoryRoute
-      ? ['Factories']
-      : [section.label];
 
   // The panel: kept shown or hidden on a wide window; on a narrow one, open over the page only
   // from the moment it was asked for until the address moves on.
@@ -168,7 +163,6 @@ export function Dashboard({
         shown={panelShown}
         onToggle={() => showPanel(!panelShown)}
         toggleRef={toggle}
-        crumbs={crumbs}
       />
       <SectionPanel
         id={panelId}

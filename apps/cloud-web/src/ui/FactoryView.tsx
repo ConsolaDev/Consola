@@ -18,7 +18,7 @@ import './FactoryView.css';
 /**
  * A factory's page, as the address names it (`#/factories/<id>/<page>`): its definition, which
  * has the whole width and a bar of its own, or its settings, under the factory's tile and name
- * and a row of its facts (its team, where its files come from). The factory is the one the sidebar's list holds (`useFactories`),
+ * and a row of its facts (its team, where its files come from). The factory is the one the panel's list holds (`useFactories`),
  * so the two always agree: one missing from it is gone, or now belongs to a team the person is
  * not in, and the page says so. `onChanged` reads the list again.
  */
@@ -149,7 +149,7 @@ function WideFrame({ children }: { children: ReactNode }) {
 }
 
 /**
- * How a factory's page sits beside the sidebar: the definition takes the whole width, as Runs
+ * How a factory's page sits on the page's sheet: the definition takes the whole width, as Runs
  * does, and Settings the reading column.
  */
 export function factoryLayout(page: FactoryPageId): 'wide' | undefined {

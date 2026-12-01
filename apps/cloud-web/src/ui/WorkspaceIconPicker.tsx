@@ -17,7 +17,7 @@ const tabFor = (icon: Icon | null): Tab => (icon?.startsWith('emoji-') ? 'emoji'
  * The workspace's icon, and the picker that changes it, as the desktop app's
  * (`WorkspaceSettings/WorkspaceIconPicker.tsx`): a tile that opens a search over Emojis and Icons,
  * and Reset to default, which takes the icon off. Picking one sets it at once
- * (`setWorkspaceIcon`), then `onChanged` loads the page again so the sidebar wears it too. Only
+ * (`setWorkspaceIcon`), then `onChanged` loads the page again so the rail wears it too. Only
  * someone the server says may manage the workspace gets the picker; anyone else sees the tile.
  */
 export function WorkspaceIconPicker({

@@ -24,7 +24,7 @@ import { SourceChoice } from './SourceChoice';
  * who sees the factory; and Files, where they come from, shown and not changeable yet. Whoever
  * sees a factory may rename and move it, so there is no `canManage` to read.
  *
- * Every change reads the list again (`onChanged`), so the sidebar and this page show what the
+ * Every change reads the list again (`onChanged`), so the panel and this page show what the
  * API holds. Under it, the factory's Slack app (`FactorySlackSection`), which only owners and
  * admins set up, and its MCP servers (`FactoryMcpSection`), with what its agents' files ask of them.
  */

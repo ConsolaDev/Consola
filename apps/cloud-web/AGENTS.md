@@ -59,7 +59,7 @@ The app is built in layers, and imports point inward only.
   `MARKDOWN_VIEWS`, `isMarkdownPath`, a list item's line, `listLineOf`, with
   what Enter and Backspace do there, `listContinuation` and `listMarkerAt`,
   `toggledTaskBox` and `linkTarget`), how
-  the sidebar and the address name them (`factoryNav.ts`:
+  the panel and the address name them (`factoryNav.ts`:
   `FACTORY_PAGES`, `factoryRouteOfHash`, `hashOfFactoryPage`,
   `factoryLanding`, the fold rules `isUnfolded` and `withFold`, and a tile's
   colour, `factoryHue`) and their sentences (`factoryMessages.ts`); runs
@@ -110,10 +110,14 @@ The app is built in layers, and imports point inward only.
   built page, whose configuration this repository does not hold: a sandbox
   link's page, which an agent writes, must never draw the signed-in app under
   it and time a person's press on its "Share with your workspace"); where the
-  running source is (`source.ts`); and how the address names a dashboard
+  running source is (`source.ts`); how the address names a dashboard
   section (`sections.ts`: `sectionIdOfHash`, `hashOfSection`, `chooseSection`)
   and a settings page
-  (`settings.ts`: `settingsPageIdOfHash`, `hashOfSettingsPage`). It is plain
+  (`settings.ts`: `settingsPageIdOfHash`, `hashOfSettingsPage`); and the
+  dashboard's shell (`shell.ts`: the rail's sections, `RAIL_SECTION_IDS`,
+  `railSectionOf` and `pagesOf`, and the panel beside the rail, shown or
+  hidden as storage keeps it, `readPanelText` and `panelText`, its shortcut,
+  `isPanelShortcut`, and its toggle's words, `panelToggleWords`). It is plain
   TypeScript, with no browser I/O and no package but `@consola/factory-spec`
   (`factoryCheck.ts` alone). `apiContract.ts` holds the API's types,
   generated from `apps/cloud-api/openapi.json` (see "The API's contract").
@@ -141,8 +145,10 @@ The app is built in layers, and imports point inward only.
   `signInWithAnotherAccount`), the
   clipboard (`clipboard.ts`: `copyText`) and the address bar
   (`signInRedirect.ts`: `takeSignInErrorCode`; `address.ts`: `currentHash`,
-  `openHash`, `replaceHash`, `onHashChange`, and `pageOrigin`, the page's own
-  origin, which an MCP app's frame may never be; `settingsAddress.ts`:
+  `openHash`, `replaceHash`, `onHashChange`, `pageOrigin`, the page's own
+  origin, which an MCP app's frame may never be, and `openInNewTab`, for a
+  page that is not this app's, such as the running source;
+  `settingsAddress.ts`:
   `currentSettingsPageId`, `openSettingsPage`, `onSettingsPageChange`;
   `gitHubRedirect.ts`: `takeGitHubReturn`, `goToGitHub`; `runsAddress.ts`:
   `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`,
@@ -150,10 +156,15 @@ The app is built in layers, and imports point inward only.
   `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
   `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`;
   `linkAddress.ts`: `currentLinkRoute`, `onLinkRouteChange`, `goToLink`), whether the
-  page is in view (`pageVisibility.ts`), how this browser's platform writes a
-  shortcut's modifier (`keyboard.ts`: `shortcutModifier`, `⌘` or `Ctrl+`),
-  and the browser's storage, for a
+  page is in view (`pageVisibility.ts`), whether the window is narrow
+  (`viewport.ts`: `isNarrowWindow`, `onNarrowWindowChange`), the keyboard
+  (`keyboard.ts`: how this browser's platform writes a shortcut's modifier,
+  `shortcutModifier`, `⌘` or `Ctrl+`, the panel's shortcut as it is said,
+  `panelShortcutWords` and `panelShortcutAria`, and the page's own keys,
+  `onPanelShortcut` and `onEscape`), and the browser's storage, for a
   convenience only (`foldStore.ts`: `readUnfolded`, `writeUnfolded`;
+  `panelStore.ts`: `readPanelShown`, `writePanelShown`, whether the panel
+  beside the rail is shown;
   `runPagePrefs.ts`, what this browser keeps of a run's page;
   `definitionBanner.ts`, whether the definition's banner was hidden;
   `markdownView.ts`, the view Markdown files open in;
@@ -166,8 +177,13 @@ The app is built in layers, and imports point inward only.
   `SignInScreen` with `SignInMethods`, `CodeField` and `useSignInMethods`
   (see "Signing in"), `ProfileCard`, `CreateWorkspaceCard`, the one-time link from
   Slack's `SlackLinkPage`, a sandbox link's `SandboxLinkPage`, an invite's `InvitePage` and `InvitesCard`, and the narrow page's topbar with
-  `SignOutButton`), the dashboard (`Dashboard.tsx` with its
-  sidebar's workspace menu, `WorkspaceSwitcher`, and `AccountMenu`, its list
+  `SignOutButton`, and its workspace menu, `WorkspaceSwitcher`), the
+  dashboard (`Dashboard.tsx` in its shell: the rail, `Rail.tsx`, with its
+  sections, `railSections.tsx`, and the workspace and account menu at its
+  foot, `WorkspaceAccountMenu.tsx`; the top nav with the panel's toggle,
+  `TopNav.tsx`; and the open rail section's panel, `SectionPanel.tsx`; with
+  the switch and the invites' answers both workspace menus share,
+  `useWorkspaceSwitch.ts` and `useInviteAnswers.ts`), its list
   of sections `sections.tsx` with each section's page, such as
   `OverviewPage.tsx` with `RegionMap` and `CopySlug`, `RunsSection.tsx`
   with the list and a run's page (see "Runs"), and `SessionsSection.tsx` with
@@ -240,7 +256,7 @@ The app is built in layers, and imports point inward only.
 - Services are called from `ui`. A screen calls the service behind what it
   shows or does: `App.tsx` loads the page's state, and a card calls the
   service behind its own button (`SignInMethods.tsx`, `SignOutButton.tsx`,
-  `AccountMenu.tsx`, `CopySlug.tsx`, `CreateWorkspaceCard.tsx`,
+  `WorkspaceAccountMenu.tsx`, `CopySlug.tsx`, `CreateWorkspaceCard.tsx`,
   `WorkspaceSwitcher.tsx`).
   `domain` and `main.tsx` call none.
 - No file imports another app or a workspace package (`@consola/*`), but
@@ -367,13 +383,14 @@ The section needs the API running (`pnpm dev:cloud`).
 The workspace's factories live in the API with their files
 (`apps/cloud-api/AGENTS.md`, "Factories"), and the dashboard reaches them
 as Teams does (above, and "What a workspace holds": the workspace named on
-every call, the states the API answers). They are no section: the sidebar
-lists them in a group of their own, each with its pages under it, as Warp
-lists its factories, drawn as the desktop app draws its sidebar.
+every call, the states the API answers). They are no section: the Agents
+panel lists them in a group of their own under its pages, each with its pages
+under it, as Warp lists its factories, drawn as the desktop app draws its
+sidebar.
 
-- **Read once, for the sidebar and the page alike.** `useFactories`
+- **Read once, for the panel and the page alike.** `useFactories`
   (`Dashboard`) reads `GET /api/factories` and `GET /api/teams` together, so
-  the sidebar's names and the factory page open always agree, and reads them
+  the panel's names and the factory page open always agree, and reads them
   again after any create, rename or move.
 - **The API decides who sees which factory**: owners and admins every
   factory, a member the factories of the teams they are in. The page shows
@@ -384,7 +401,7 @@ lists its factories, drawn as the desktop app draws its sidebar.
   it is made and when it moves: exactly the teams the API lets the person
   make a factory for, or move one to. A team the list does not hold (read
   between a change and the next load) is "Another team", never an id.
-- **The sidebar's group** (`FactoriesNav`): the heading Factories, with +
+- **The panel's group** (`FactoriesNav`): the heading Factories, with +
   for New factory; under it every factory, a row of its tile (its initial on
   a square its id colours, `factoryHue`, so it keeps it when renamed), its
   name and a chevron. The row opens the factory's first page and unfolds it;
@@ -1196,45 +1213,98 @@ region or a problem out of step, but not a rule such as a length.
   again (`App.tsx`'s `load`); no reload. Only the latest load's answer is
   shown.
 - A person with no workspace open sees the create form under their profile.
-  One with a workspace reaches the switcher, and the form, from the sidebar.
+  One with a workspace reaches the switch, and the form, from the menu at
+  the rail's foot.
 - No region is asked for. Every new workspace takes the deployment's region
   (the API's `REGION`), which can never change, so the form has a name and a
   slug alone, and `POST /api/workspaces` sends no region. A workspace's
   region still shows where it is named (the Overview, Settings → General,
-  the switcher). The slug follows the name until the person types their own.
+  the workspace menus). The slug follows the name until the person types their
+  own.
 
 ## The dashboard
 
 A person with a workspace open sees its dashboard, which has the whole window
-(`.shell`): a sidebar, laid out as the desktop app's, beside the page open.
-At its top is the workspace's menu, as the desktop's (`Layout/WorkspaceMenu`):
-its trigger is the workspace's icon and name, and it opens on who the
-workspace is, Workspace settings… (Settings' General page), the person's
-workspaces to switch to and Create workspace…. Under it, the nav: the
-workspace's sections (Overview), the Factories group (see "Factories") and
-Settings at its foot; then the person's account, which signs them out. On a
-narrow screen the sidebar becomes a bar above the page, its nav a list that
-scrolls in a third of the screen. Sign-in, the
-create form and the notices stay in the narrow column (`.page`, `.main`),
-under a topbar of their own.
+(`.shell`), in four parts. The chrome is one surface, the desktop sidebar's:
 
-- **One list of sections.** `ui/sections.tsx` holds `SECTIONS`, in the nav's
-  order. A section is `{ id, label, icon, View }` (the icon from the
-  desktop's set, `lucide-react`), with `layout: 'wide'` for a page that
-  takes the whole space beside the sidebar and lays itself out (Runs,
+- **The rail** (`Rail`) runs down the window's left edge, 52px wide:
+  Consola's C at its top, then the rail's sections, each an icon whose name
+  shows beside it on hover or focus, the open one filled and marked by a bar
+  at the rail's edge. Agents is the only one for now. At its foot the
+  workspace's tile stands over the person's picture, as Amp's does, and both
+  are one button for one menu (below).
+- **The panel** (`SectionPanel`) beside the rail lists the open rail
+  section's pages, laid out as the desktop's sidebar: for Agents, Overview,
+  Runs and Sessions, then the Factories group (see "Factories").
+- **The top nav** (`TopNav`) runs over the panel and the page. At its left is
+  the panel's toggle, as Amp keeps its sidebar's toggle in the title bar, so
+  it stays put whether the panel shows or not; after it, the open rail
+  section's name, which heads the panel while it shows and says which section
+  is open while it hides. Each page names itself in its own header, so the
+  bar does not repeat it.
+- **The page** sits on a sheet of its own beside the panel (`.content`), its
+  corners rounded and its edge a hairline. The sheet scrolls on its own, so a
+  page's own header sticks to its top while the chrome stays put; a page as
+  tall as the sheet takes `--page-height` (a run with its chat, a session,
+  a factory's definition), never the window's height.
+
+Sign-in, the create form and the notices stay in the narrow column (`.page`,
+`.main`), under a topbar of their own, whose workspace menu is
+`WorkspaceSwitcher`.
+
+- **The rail's sections are one list.** `ui/railSections.tsx` holds
+  `RAIL_SECTIONS` (`{ id, label, icon, factories? }`), their ids in
+  `domain/shell.ts`'s `RAIL_SECTION_IDS`. Each page of the dashboard names
+  the rail section that lists it (`Section.rail`), and one section lists the
+  factories (`factories`). The address never names a rail section: the page
+  open says which is open (`railSectionOf`), so every link made before the
+  rail still lands. A new rail section is one id, one entry and its pages.
+- **The panel shows unless the person hid it.** The toggle (`aria-expanded`,
+  `aria-controls` on the panel, and a tip that says what it does) or ⌘\ and
+  Ctrl+\ (`isPanelShortcut`, heard on the window, `onPanelShortcut`, which
+  clashes with nothing: the definition's editor binds ⌘\ only with Shift or
+  Alt, its Markdown ⌘B, and the composer ⌘1 to ⌘9) hide and show it, and this
+  browser remembers which (`panelStore`). Hidden, the sheet slides over to the
+  rail and the panel stays on the page, `inert`, so the keyboard never lands
+  in it; hiding it with the keyboard inside hands the keyboard to the toggle.
+- **A narrow window** (760px and under, `viewport.ts`) keeps the rail and
+  gives the page the rest. The panel starts hidden and opens over the page,
+  under the top nav so its toggle can close it, with a shade over the page;
+  a page chosen in it, Escape or the shade closes it. None of it touches what
+  is kept for a wide window.
+- **The workspace and account menu** (`WorkspaceAccountMenu`) opens beside
+  the rail's foot, as Notion's workspace menu holds its accounts: who the
+  workspace is (its icon, name, region and the person's role); Settings…
+  and Members… (Settings' General and Members pages, which every member
+  has: whether Invite shows there is the server's `canInvite`); then, under
+  the person's email, their workspaces to switch to (✓ on the open one, each
+  with its region), their invites (tagged Invited, each with Join and
+  Decline) and Create workspace…; then the running source with its commit
+  (AGPL §13) and Sign out. Settings takes the keyboard as it opens, so the
+  menu does not hand it back to its button. What fails (a switch, an invite's
+  answer, a sign-out) says so beside the rail's foot until the person closes
+  it or opens the menu again, and the button waits while a switch or a
+  sign-out is on its way. There is no "Sign in with another account": with
+  one session per browser it would only sign out.
+
+- **One list of sections.** `ui/sections.tsx` holds `SECTIONS`, in the
+  panel's order. A section is `{ id, label, icon, rail, View }` (the icon from
+  the desktop's set, `lucide-react`), with `layout: 'wide'` for a page that
+  takes the whole sheet and lays itself out (Runs,
   Sessions, and a factory's definition, `factoryLayout`), where any other
   sits in the 880px reading column; its `View`
   gets `SectionProps`: the person (`Me`), the workspace open (never null)
   and `onWorkspaceChanged`, which a page calls once it has changed the
-  workspace, so the page loads again and the sidebar and the menu catch up.
+  workspace, so the page loads again and the rail, its menu and the panel
+  catch up.
   A new
   page is one entry there and files of its own; nothing else in the shell
   changes. The first entry, Overview, is what an address naming no section
   opens.
 - **The address picks the page.** A section is `#/<id>` (`hashOfSection`),
   and a factory's page `#/factories/<id>/<page>`, so a reload, a shared link
-  and the browser's back and forward land where they point. The nav is plain
-  links, and `Dashboard` follows the hash (`onHashChange`). An id never
+  and the browser's back and forward land where they point. The rail and the
+  panel are plain links, and `Dashboard` follows the hash (`onHashChange`). An id never
   changes once a link may hold it: the API's GitHub callback sends a person back to
   `#/settings/connections`. Whatever follows an id in the hash (`/…` or
   `?…`) is the section's own, and an id this build does not list opens the
@@ -1254,13 +1324,13 @@ under a topbar of their own.
 - **A workspace wears an icon** (`WorkspaceIcon`): one of the desktop's
   symbols or emoji (`MyWorkspace.icon`), or, with none, its initial on a
   tile, drawn as the desktop draws it. It is changed in Settings → General,
-  and shown in the sidebar, the menu and the Overview.
+  and shown at the rail's foot, in its menu and on the Overview.
 - **The Overview** sets the workspace's icon and name over a monospace row of
   its facts, its slug copying itself (`CopySlug`, through `copyText`, saying
   so when the browser refuses); then its region on a map of dots
   (`RegionMap`, from the hand-editable mask in `ui/worldDots.ts`), the
   region's own lit in the accent; then the person, with their role.
-- **The sidebar is the desktop's** (`Sidebar/styles.css`), measure for
+- **The panel is the desktop's sidebar** (`Sidebar/styles.css`), measure for
   measure, in `.sidebar`'s own variables: rows 28px tall (`.nav-row`), the
   rows you start from 30px (`.nav-row-front`, as the desktop's Automations
   row), 4px by 8px inside, 13px text (14px and medium for Overview), group
@@ -1294,13 +1364,14 @@ under a topbar of their own.
   The one size outside the scale is the Overview's region code, 24px. Its
   shapes too: 3px rows, 6px controls, 12px groups drawn as
   Connections draws them (`.group`, `.group-label`, `.group-box`). A
-  sidebar icon is never coloured, the open row's included: it is marked by
+  rail or sidebar icon is never coloured, the open one's included: it is marked by
   `--active` alone. A factory's tile is the one colour in the sidebar, as
   its initial's square (`.factory-tile`). Type is Geist for the interface
   and JetBrains Mono (the desktop's) for what a person would type, both
   bundled (`@fontsource-variable/*`), so every system shows the same type.
-  The shell's classes (`.shell`, `.sidebar`, `.nav-row`, `.sidebar-group`,
-  `.factory-row`, `.switcher-trigger`, `.workspace-menu`) sit beside the
+  The shell's classes (`.shell`, `.rail-*`, `.topnav-*`, `.panel`,
+  `.sidebar`, `.nav-row`, `.sidebar-group`, `.factory-row`, `.content`, and
+  the narrow page's `.switcher-trigger` and `.workspace-menu`) sit beside the
   shared ones (`.card`, `.heading`, `.muted`, `.error`, `.button`, `.avatar`,
   `.workspace-icon`). A page's own styles go in a stylesheet beside it
   (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactoryDefinition.css`,
@@ -1314,10 +1385,13 @@ under a topbar of their own.
   `ui/SignIn.css`),
   imported by the page.
 - **Motion plays once, or answers the person.** The map's region ripples on as
-  the page opens, a factory's chevron turns as it folds, a new icon pops
-  into its tile, the slug's icon
+  the page opens, the panel slides shut or open as the toggle is pressed (the
+  sheet gliding with it, and the toggle's pane filling or draining in step),
+  a rail section's bar stands up as it opens, a factory's chevron turns as it
+  folds, a new icon pops into its tile, the slug's icon
   turns to a check when copied, and the sign-in screen's C blinks its cursor
-  three times as the screen opens. On the sign-in screen, "Last used" pops
+  three times as the screen opens (the rail's C blinks it when pointed at). On
+  the sign-in screen, "Last used" pops
   onto its button, an emailed code's next box holds the same blinking cursor
   (a text field's caret, the one thing that blinks for as long as it waits),
   a refused code shakes its boxes once, and a code taken turns them green
@@ -1339,9 +1413,10 @@ Its layout and spacing are the desktop's, its type a step larger, on the
 scale above (a page's title 16px, its labels and buttons 14px, its
 descriptions 12px); colours are this app's Radix tokens.
 
-- **It is no section.** The dashboard nav's last link opens it
-  (`#/settings`), as does the workspace menu's Workspace settings…
-  (`#/settings/general`, through `openSettingsPage`), and `Dashboard` shows
+- **It is no section.** The rail's menu opens it, Settings… on General
+  (`#/settings/general`) and Members… on Members (`#/settings/members`),
+  through `openSettingsPage`, as does an address (`#/settings` alone opens
+  the first page), and `Dashboard` shows
   it over the section that was open, or the first section when the address
   opened Settings directly (the API's GitHub callback). Escape and its
   close button go back to that section. It is
@@ -1643,7 +1718,8 @@ not meet the sign-in card without knowing why. What it shows is
   account never sees the create form in between. Leaving replaces the entry,
   so back does not return to a finished invite.
 - **Invites in the person's own list** (`loadMyInvitations`) show in the
-  workspace switcher (`WorkspaceSwitcher`, each with Join and Decline) and, on
+  rail's menu (`WorkspaceAccountMenu`) and the narrow page's workspace menu
+  (`WorkspaceSwitcher`), each with Join and Decline, and, on
   the narrow page, in `InvitesCard`, which shows even when the person is in no
   workspace. Both answer through `useInviteAnswers`, which loads the page
   again, because a join made the joined workspace the session's active one.

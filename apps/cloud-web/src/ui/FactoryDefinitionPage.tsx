@@ -99,7 +99,7 @@ import './FactoryDefinition.css';
 
 /**
  * A factory's definition (`#/factories/<id>/definition`): the whole factory as files, where they
- * are made and kept. It takes the whole width beside the sidebar: a bar with the factory, its
+ * are made and kept. It takes the whole width of the page's sheet: a bar with the factory, its
  * version, what Save will do, "Add a template" and Save; the banner, until hidden; then the files
  * beside the editor, its tabs and the problems under it. A Markdown file opens rendered, edited
  * as it reads, or as source, as this browser last chose (`MarkdownViewToggle`). Files are added by kind (an automation,
@@ -108,7 +108,7 @@ import './FactoryDefinition.css';
  * the next version. A factory with no files offers the first ones where the editor would be.
  *
  * The files are read from the API as the page opens (`GET /api/factories/{factoryId}`). A
- * factory the API no longer shows the person reads the sidebar's list again (`onChanged`), which
+ * factory the API no longer shows the person reads the panel's list again (`onChanged`), which
  * then says it is gone.
  */
 export function FactoryDefinitionPage({
@@ -357,7 +357,7 @@ function Workbench({
     return () => window.clearTimeout(timer);
   }, [saving]);
 
-  // The sidebar's list read a newer version than this one: someone else saved.
+  // The panel's list read a newer version than this one: someone else saved.
   const listed = factory.latestVersion;
   useEffect(() => {
     if (listed <= version.version || saving === 'saving') return;

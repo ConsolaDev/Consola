@@ -183,7 +183,9 @@ export function WorkspaceAccountMenu({
                 <span className="rail-menu-tag">{INVITED_TAG}</span>
               </DropdownMenu.SubTrigger>
               <DropdownMenu.SubContent className="rail-menu">
-                <DropdownMenu.Label>{inviteRowWords(invite.senderName, invite.role)}</DropdownMenu.Label>
+                <DropdownMenu.Label>
+                  {inviteRowWords(invite.senderName, invite.role)}
+                </DropdownMenu.Label>
                 <DropdownMenu.Item onSelect={() => void inviteAnswers.answer(invite, 'join')}>
                   {JOIN}
                 </DropdownMenu.Item>
