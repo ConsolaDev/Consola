@@ -7,6 +7,10 @@ import type {
   DisconnectAnswer,
   GitHubResult,
 } from './connections';
+import type { ConnectionPageId } from './connectionsCatalogue';
+import { messageForRefusal } from './refusal';
+import type { Refusal } from './refusal';
+import { factoryCount, SLACK_CONNECTIONS_UNAVAILABLE } from './slackMessages';
 
 const ON_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const AT_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' });
@@ -215,4 +219,35 @@ export function messageForDisconnectFailure(
   answer: Extract<DisconnectAnswer, { kind: 'not-allowed' | 'unavailable' }>,
 ): string {
   return answer.kind === 'not-allowed' ? ONLY_MANAGERS : NOT_ANSWERING;
+}
+
+// ---- The catalogue (`connectionsCatalogue.ts`) ----
+
+/** What the Connections overview says under its title. */
+export function connectionsIntro(workspaceName: string): string {
+  return `The services ${workspaceName} works with. Automations and factories reach them through these connections.`;
+}
+
+/** Where a service stands, in a word or two, as its row and its page say it. */
+export const STATUS_WORDS = {
+  connected: 'Connected',
+  'not-connected': 'Not connected',
+  'not-set-up': 'Not set up',
+  'coming-later': 'Coming later',
+} as const;
+
+/** What a connected service's row offers: its page, where it is configured. */
+export const CONFIGURE = 'Configure';
+
+/** How much a connected service holds: accounts for GitHub, factories with an app for Slack. */
+export function connectedCount(page: ConnectionPageId, count: number): string {
+  return page === 'github' ? accountCount(count) : factoryCount(count);
+}
+
+/** Why a service's row or page could not be read, said for that service. */
+export function unreadWords(page: ConnectionPageId, refusal: Refusal['kind']): string {
+  if (refusal !== 'unavailable') return messageForRefusal({ kind: refusal });
+  return page === 'github'
+    ? 'GitHub couldn’t be read. Try again in a moment.'
+    : SLACK_CONNECTIONS_UNAVAILABLE;
 }
