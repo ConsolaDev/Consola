@@ -21,7 +21,7 @@
  *   selection and the panel stays open. Tab reaches it from the levels (one stop, whose arrows move
  *   between them alone). A model with Ultracode and no levels has a column of it alone.
  * - **The speed**, in the panel's foot on the left, for a model that offers one: a chip naming
- *   it, which opens the speed switcher (`ModesControl`), drawn as the access mode's on the right
+ *   it, which opens the speed switcher (`SpeedControl`), drawn as the access mode's on the right
  *   is: "Standard" or "Fast" (a service tier's choices, for a harness that has tiers), with what
  *   each does. A press sets the option on the selection and closes the switcher, the keyboard
  *   back on its chip and this panel open. The picker's chip says the speed and Ultracode after
@@ -80,9 +80,9 @@ import type {
   ThinkingLevels,
 } from './models.ts';
 import { ultracodeWords } from './modes.ts';
-import { ModesControl } from './ModesControl.tsx';
 import { PermissionsControl } from './PermissionsControl.tsx';
 import { runtimeModesOffered } from './permissions.ts';
+import { SpeedControl } from './SpeedControl.tsx';
 
 /** The heading of the column of a model's thinking levels. */
 export const THINKING_LEVEL_HEADING = 'Thinking Level';
@@ -516,7 +516,7 @@ function ModelPickerPanel({
       {runtimeMode === undefined && shownSpeed === null ? null : (
         <div className="cui-model-foot">
           {shownSpeed === null || current === null ? null : (
-            <ModesControl
+            <SpeedControl
               driver={current.provider.driver}
               onChange={(id, value) => onSelectionChange(withOption(selection, id, value))}
               speed={shownSpeed}

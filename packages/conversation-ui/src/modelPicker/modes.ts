@@ -1,7 +1,7 @@
 /**
  * What the speed switcher and the Ultracode row read, with no view: the switcher's heading, the
  * words for each speed and for Ultracode (a name, a sentence of what it does, and the page that
- * says more), what the switcher's chip is named, and when a change applies. `ModesControl.tsx`
+ * says more), what the switcher's chip is named, and when a change applies. `SpeedControl.tsx`
  * (the speed, in the picker's foot) draws over these, as `PermissionsControl.tsx` draws over
  * `permissions.ts`, and so does the Ultracode row under the thinking levels (`ModelPicker.tsx`).
  *

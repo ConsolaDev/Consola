@@ -1576,7 +1576,7 @@
   :is(
     .cui-model-trigger,
     .cui-model-access,
-    .cui-modes-chip,
+    .cui-speed-chip,
     .cui-model-rail-button
   ):focus-visible {
   outline: 2px solid var(--focus-8);
@@ -2009,10 +2009,10 @@
 }
 
 /*
- * The foot's two chips: the speed's chip (`ModesControl`) on its left, the access mode
+ * The foot's two chips: the speed's chip (`SpeedControl`) on its left, the access mode
  * (`PermissionsControl`) on its right, said or pressed alike. On a narrow panel the foot wraps.
  */
-.consola-conversation :is(.cui-model-access, .cui-modes-chip) {
+.consola-conversation :is(.cui-model-access, .cui-speed-chip) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2027,16 +2027,16 @@
   white-space: nowrap;
 }
 
-.consola-conversation .cui-modes-chip {
+.consola-conversation .cui-speed-chip {
   margin-right: auto;
 }
 
-.consola-conversation :is(button.cui-model-access, .cui-modes-chip) {
+.consola-conversation :is(button.cui-model-access, .cui-speed-chip) {
   cursor: pointer;
 }
 
 .consola-conversation
-  :is(button.cui-model-access, .cui-modes-chip):is(:hover, [data-state="open"]) {
+  :is(button.cui-model-access, .cui-speed-chip):is(:hover, [data-state="open"]) {
   background: var(--gray-a3);
   color: var(--gray-12);
 }
@@ -2125,17 +2125,17 @@
 }
 
 /* The chip's glyphs: an Ultrafast bolt is wider than the rest, for its echo. */
-.consola-conversation .cui-modes-chip > .cui-glyph-bolt-ultra {
+.consola-conversation .cui-speed-chip > .cui-glyph-bolt-ultra {
   width: 16px;
 }
 
 /*
- * The speed switcher its chip opens (`ModesControl`), above it, as the permissions switcher is: a
+ * The speed switcher its chip opens (`SpeedControl`), above it, as the permissions switcher is: a
  * heading, the speeds as a segmented control, and the words of the speed shown. A portal of its
  * own, so it carries the root class too. Pixels, as the panel's are. As wide as the permissions
  * switcher, or as its speeds need where a harness has more.
  */
-.consola-conversation.cui-modes-popover {
+.consola-conversation.cui-speed-popover {
   --popover-content-padding: 0;
   display: flex;
   flex-direction: column;
@@ -2148,7 +2148,7 @@
   border-radius: var(--radius-4);
 }
 
-.consola-conversation .cui-modes-heading {
+.consola-conversation .cui-speed-heading {
   color: var(--gray-11);
   font-size: var(--font-size-1);
   font-weight: var(--font-weight-medium);
@@ -2159,46 +2159,46 @@
  * Equal segments across the panel. Where the window is too narrow for every tier, they narrow and
  * their names are cut short, rather than the panel scrolling sideways.
  */
-.consola-conversation .cui-modes-speeds {
+.consola-conversation .cui-speed-choices {
   grid-auto-columns: minmax(0, 1fr);
   width: 100%;
   min-width: 0;
 }
 
-.consola-conversation .cui-modes-speed {
+.consola-conversation .cui-speed-choice {
   min-width: 0;
   color: var(--gray-11);
 }
 
-.consola-conversation .cui-modes-speed[data-state="on"] {
+.consola-conversation .cui-speed-choice[data-state="on"] {
   color: var(--gray-12);
 }
 
-.consola-conversation .cui-modes-speed:focus-visible {
+.consola-conversation .cui-speed-choice:focus-visible {
   outline: 2px solid var(--focus-8);
   outline-offset: -2px;
 }
 
 /* A speed's glyph and name on one line, the name cut short where many tiers share the width. */
-.consola-conversation .cui-modes-speed-words {
+.consola-conversation .cui-speed-choice-words {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
 }
 
-.consola-conversation .cui-modes-speed-name {
+.consola-conversation .cui-speed-choice-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.consola-conversation .cui-modes-speed-words > .cui-glyph {
+.consola-conversation .cui-speed-choice-words > .cui-glyph {
   width: 12px;
   height: 12px;
 }
 
-.consola-conversation .cui-modes-speed-words > .cui-glyph-bolt-ultra {
+.consola-conversation .cui-speed-choice-words > .cui-glyph-bolt-ultra {
   width: 14px;
 }
 
@@ -2206,18 +2206,18 @@
  * Every speed's words in one cell, the shown one alone visible: the cell is as tall as the
  * longest, so nothing moves as the keyboard or the pointer goes from one speed to another.
  */
-.consola-conversation .cui-modes-shown {
+.consola-conversation .cui-speed-shown {
   display: grid;
   margin-top: var(--space-1);
 }
 
 /* The words wrap within the width the controls need, and never widen the panel themselves. */
-.consola-conversation :is(.cui-modes-shown, .cui-modes-note) {
+.consola-conversation :is(.cui-speed-shown, .cui-speed-note) {
   width: 0;
   min-width: 100%;
 }
 
-.consola-conversation .cui-modes-option {
+.consola-conversation .cui-speed-option {
   display: flex;
   grid-area: 1 / 1;
   flex-direction: column;
@@ -2226,22 +2226,22 @@
   visibility: hidden;
 }
 
-.consola-conversation .cui-modes-option[data-shown] {
+.consola-conversation .cui-speed-option[data-shown] {
   visibility: visible;
 }
 
-.consola-conversation .cui-modes-name {
+.consola-conversation .cui-speed-name {
   color: var(--gray-12);
   font-size: var(--font-size-2);
   line-height: var(--line-height-2);
 }
 
-.consola-conversation .cui-modes-name[data-previewing] {
+.consola-conversation .cui-speed-name[data-previewing] {
   color: var(--gray-11);
 }
 
 /* Two lines kept, as the permissions switcher keeps them, "Learn more" after the words. */
-.consola-conversation .cui-modes-description {
+.consola-conversation .cui-speed-description {
   min-height: 32px;
   margin: 0;
   color: var(--gray-11);
@@ -2249,7 +2249,7 @@
   line-height: 16px;
 }
 
-.consola-conversation .cui-modes-learn {
+.consola-conversation .cui-speed-learn {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -2261,21 +2261,21 @@
   text-decoration: none;
 }
 
-.consola-conversation .cui-modes-learn:hover {
+.consola-conversation .cui-speed-learn:hover {
   text-decoration: underline;
 }
 
-.consola-conversation .cui-modes-learn:focus-visible {
+.consola-conversation .cui-speed-learn:focus-visible {
   outline: 2px solid var(--focus-8);
   outline-offset: 1px;
 }
 
-.consola-conversation .cui-modes-learn > .cui-glyph {
+.consola-conversation .cui-speed-learn > .cui-glyph {
   width: 12px;
   height: 12px;
 }
 
-.consola-conversation .cui-modes-note {
+.consola-conversation .cui-speed-note {
   margin: 0;
   color: var(--gray-a10);
   font-size: var(--font-size-1);

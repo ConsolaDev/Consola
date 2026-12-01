@@ -256,19 +256,19 @@ describe('thinking levels', () => {
   });
 });
 
-const modesChip = () => document.querySelector<HTMLButtonElement>('.cui-modes-chip');
-const switcher = () => document.querySelector<HTMLElement>('.cui-modes-popover');
-const speeds = () => [...document.querySelectorAll<HTMLElement>('.cui-modes-speed')];
+const speedChip = () => document.querySelector<HTMLButtonElement>('.cui-speed-chip');
+const switcher = () => document.querySelector<HTMLElement>('.cui-speed-popover');
+const speeds = () => [...document.querySelectorAll<HTMLElement>('.cui-speed-choice')];
 /** A segment's words: Radix draws them twice, the second copy hidden from a screen reader. */
 const speedName = (segment: HTMLElement) =>
-  segment.querySelector('.cui-modes-speed-words')?.textContent ?? '';
+  segment.querySelector('.cui-speed-choice-words')?.textContent ?? '';
 /** The speed whose words show, and its "Learn more" (only the shown one is visible). */
-const shownOption = () => document.querySelector<HTMLElement>('.cui-modes-option[data-shown]');
-const shownName = () => shownOption()?.querySelector('.cui-modes-name')?.textContent;
+const shownOption = () => document.querySelector<HTMLElement>('.cui-speed-option[data-shown]');
+const shownName = () => shownOption()?.querySelector('.cui-speed-name')?.textContent;
 /** The words alone, without the "Learn more" after them. */
 const shownWords = () =>
-  shownOption()?.querySelector('.cui-modes-description > [aria-hidden="true"]')?.textContent;
-const learnMore = () => shownOption()?.querySelector<HTMLAnchorElement>('.cui-modes-learn');
+  shownOption()?.querySelector('.cui-speed-description > [aria-hidden="true"]')?.textContent;
+const learnMore = () => shownOption()?.querySelector<HTMLAnchorElement>('.cui-speed-learn');
 const checked = () => speeds().map((segment) => segment.getAttribute('aria-checked'));
 
 const CLAUDE_FAST_DOCS = 'https://code.claude.com/docs/en/fast-mode';
@@ -477,7 +477,7 @@ describe('Ultracode', () => {
   it('works with a level and with Fast: each sets its own option', async () => {
     const { told, container } = await opened();
     await userEvent.click(ultracodeSwitch() as HTMLButtonElement);
-    await userEvent.click(modesChip() as HTMLButtonElement);
+    await userEvent.click(speedChip() as HTMLButtonElement);
     await expect.poll(switcher).not.toBeNull();
     await userEvent.click(speeds()[1] as HTMLElement);
     await expect.poll(switcher).toBeNull();
@@ -509,7 +509,7 @@ describe('Ultracode', () => {
 /** Opens the picker, then its speed switcher. */
 async function switcherOpened(props: Partial<ModelPickerProps> & { first?: ModelSelection } = {}) {
   const opening = await opened(props);
-  await userEvent.click(modesChip() as HTMLButtonElement);
+  await userEvent.click(speedChip() as HTMLButtonElement);
   await expect.poll(switcher).not.toBeNull();
   await frames();
   return opening;
@@ -531,7 +531,7 @@ describe('the speed switcher', () => {
   it('is a chip in the foot, left of the access mode, naming the speed', async () => {
     await opened({ onRuntimeModeChange: async () => {} });
     const foot = document.querySelector('.cui-model-foot') as HTMLElement;
-    const chip = modesChip() as HTMLButtonElement;
+    const chip = speedChip() as HTMLButtonElement;
     expect(foot.contains(chip)).toBe(true);
     expect(chip.textContent).toBe('Standard');
     expect(chip.getAttribute('aria-label')).toBe('Speed: Standard');
@@ -553,9 +553,9 @@ describe('the speed switcher', () => {
     // A portal of its own, carrying the root class, as the permissions switcher's does.
     expect(panel.classList.contains('consola-conversation')).toBe(true);
     expect(panel.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      (modesChip() as HTMLElement).getBoundingClientRect().top,
+      (speedChip() as HTMLElement).getBoundingClientRect().top,
     );
-    const heading = panel.querySelector('.cui-modes-heading') as HTMLElement;
+    const heading = panel.querySelector('.cui-speed-heading') as HTMLElement;
     expect(heading.textContent).toBe('Speed');
     expect(panel.getAttribute('aria-labelledby')).toBe(heading.id);
     // The heading names the speeds too.
@@ -604,11 +604,11 @@ describe('the speed switcher', () => {
     ]);
     // The switcher closes, the keyboard back on its chip, and the picker stays open.
     await expect.poll(switcher).toBeNull();
-    await expect.poll(() => document.activeElement).toBe(modesChip());
+    await expect.poll(() => document.activeElement).toBe(speedChip());
     expect(panel()).not.toBeNull();
     // Both chips say it.
-    expect(modesChip()?.getAttribute('aria-label')).toBe('Speed: Fast');
-    expect(modesChip()?.querySelector('.cui-glyph-bolt')).not.toBeNull();
+    expect(speedChip()?.getAttribute('aria-label')).toBe('Speed: Fast');
+    expect(speedChip()?.querySelector('.cui-glyph-bolt')).not.toBeNull();
     expect(trigger(container).getAttribute('aria-label')).toBe(
       'Model: Opus 5.5, Reasoning High, Fast mode on',
     );
@@ -622,10 +622,10 @@ describe('the speed switcher', () => {
       { id: 'fastMode', value: true },
     ]);
     await expect.poll(switcher).toBeNull();
-    await expect.poll(() => document.activeElement).toBe(modesChip());
+    await expect.poll(() => document.activeElement).toBe(speedChip());
     expect(panel()).not.toBeNull();
     // Opened again, it is on the speed set.
-    await userEvent.click(modesChip() as HTMLButtonElement);
+    await userEvent.click(speedChip() as HTMLButtonElement);
     await expect.poll(switcher).not.toBeNull();
     expect(checked()).toEqual(['false', 'true']);
     await userEvent.click(speeds()[0] as HTMLElement);
@@ -634,7 +634,7 @@ describe('the speed switcher', () => {
       { id: 'effort', value: 'high' },
       { id: 'fastMode', value: false },
     ]);
-    await expect.poll(() => modesChip()?.textContent).toBe('Standard');
+    await expect.poll(() => speedChip()?.textContent).toBe('Standard');
   });
 
   it('shows a thread that runs fast as it runs, and says nothing of its Ultracode, which the model’s chip says', async () => {
@@ -650,7 +650,7 @@ describe('the speed switcher', () => {
     expect(checked()).toEqual(['false', 'true']);
     expect(shownName()).toBe('Fast');
     expect(switcher()?.querySelector('[role="switch"]')).toBeNull();
-    const chip = modesChip() as HTMLButtonElement;
+    const chip = speedChip() as HTMLButtonElement;
     expect(chip.textContent).toBe('Fast');
     expect(chip.getAttribute('aria-label')).toBe('Speed: Fast');
     expect(chip.querySelector('.cui-glyph-bolt')).not.toBeNull();
@@ -666,7 +666,7 @@ describe('the speed switcher', () => {
     await arrowTo('{ArrowRight}', () => speeds()[1]);
     await userEvent.keyboard('{Escape}');
     await expect.poll(switcher).toBeNull();
-    await expect.poll(() => document.activeElement).toBe(modesChip());
+    await expect.poll(() => document.activeElement).toBe(speedChip());
     expect(panel()).not.toBeNull();
     expect(told.selections).toEqual([]);
   });
@@ -675,7 +675,7 @@ describe('the speed switcher', () => {
     const { told } = await switcherOpened();
     await userEvent.click(speeds()[0] as HTMLElement);
     await expect.poll(switcher).toBeNull();
-    await expect.poll(() => document.activeElement).toBe(modesChip());
+    await expect.poll(() => document.activeElement).toBe(speedChip());
     expect(panel()).not.toBeNull();
     expect(told.selections).toEqual([]);
   });
@@ -696,7 +696,7 @@ describe('the speed switcher', () => {
     expect(page.getByRole('link', { name: 'Learn more about Standard' }).element()).toBe(link);
     // Only the shown option's link is there to press: the others are hidden.
     expect(
-      [...document.querySelectorAll<HTMLElement>('.cui-modes-learn')].filter(
+      [...document.querySelectorAll<HTMLElement>('.cui-speed-learn')].filter(
         (each) => getComputedStyle(each).visibility === 'visible',
       ),
     ).toEqual([link]);
@@ -725,8 +725,8 @@ describe('the speed switcher', () => {
       providers: [TIERED_CODEX],
       first: { instanceId: CODEX.instanceId, model: 'gpt-6-astra' },
     });
-    expect(switcher()?.querySelector('.cui-modes-heading')?.textContent).toBe('Speed');
-    expect(modesChip()?.getAttribute('aria-label')).toBe('Speed: Standard');
+    expect(switcher()?.querySelector('.cui-speed-heading')?.textContent).toBe('Speed');
+    expect(speedChip()?.getAttribute('aria-label')).toBe('Speed: Standard');
     expect(speeds().map(speedName)).toEqual(['Standard', 'Fast', 'Ultrafast']);
     expect(speeds()[2]?.querySelector('.cui-glyph-bolt-ultra')).not.toBeNull();
     expect(shownWords()).toBe('Default speed.');
@@ -742,7 +742,7 @@ describe('the speed switcher', () => {
     expect(learnMore()?.getAttribute('href')).toBe(`${CODEX_SPEED_DOCS}#ultrafast-mode`);
     await userEvent.keyboard('{Enter}');
     expect(told.selections.at(-1)?.options).toEqual([{ id: 'serviceTier', value: 'ultrafast' }]);
-    await expect.poll(() => modesChip()?.textContent).toBe('Ultrafast');
+    await expect.poll(() => speedChip()?.textContent).toBe('Ultrafast');
     expect(trigger(container).querySelector('.cui-glyph-bolt-ultra')).not.toBeNull();
   });
 
@@ -754,7 +754,7 @@ describe('the speed switcher', () => {
     expect(speeds().map(speedName)).toEqual(['Standard', 'Priority']);
     await arrowTo('{ArrowRight}', () => speeds()[1]);
     expect(shownWords()).toBe('Served ahead of the queue.');
-    expect(document.querySelector('.cui-modes-learn')).toBeNull();
+    expect(document.querySelector('.cui-speed-learn')).toBeNull();
   });
 
   it('has no chip for a model that offers Ultracode and no speed: Ultracode is under the levels', async () => {
@@ -762,7 +762,7 @@ describe('the speed switcher', () => {
       providers: [ULTRACODE_ONLY],
       first: { instanceId: CLAUDE.instanceId, model: 'claude-opus-5-5-workflows' },
     });
-    expect(modesChip()).toBeNull();
+    expect(speedChip()).toBeNull();
     // The access mode stays in the foot.
     expect(document.querySelector('.cui-model-foot .cui-model-access')).not.toBeNull();
     expect(levelsColumn()?.contains(ultracodeSwitch())).toBe(true);
@@ -770,13 +770,13 @@ describe('the speed switcher', () => {
 
   it('has no chip for a model that offers neither, and goes when one is picked', async () => {
     await opened({ first: { instanceId: CLAUDE.instanceId, model: SONNET.slug } });
-    expect(modesChip()).toBeNull();
+    expect(speedChip()).toBeNull();
     // The access mode stays in the foot.
     expect(document.querySelector('.cui-model-foot .cui-model-access')).not.toBeNull();
     await userEvent.click(document.querySelectorAll('.cui-model-row')[0] as HTMLElement);
-    await expect.poll(modesChip).not.toBeNull();
+    await expect.poll(speedChip).not.toBeNull();
     await userEvent.click(document.querySelectorAll('.cui-model-row')[1] as HTMLElement);
-    await expect.poll(modesChip).toBeNull();
+    await expect.poll(speedChip).toBeNull();
   });
 
   it('leaves the keyboard where it is as the picker opens', async () => {
@@ -792,7 +792,7 @@ describe('the speed switcher', () => {
       const foot = (
         document.querySelector('.cui-model-foot') as HTMLElement
       ).getBoundingClientRect();
-      for (const control of [modesChip(), document.querySelector('.cui-model-access')]) {
+      for (const control of [speedChip(), document.querySelector('.cui-model-access')]) {
         const box = (control as HTMLElement).getBoundingClientRect();
         expect(box.left).toBeGreaterThanOrEqual(foot.left);
         expect(box.right).toBeLessThanOrEqual(foot.right);
@@ -831,7 +831,7 @@ describe('the next message', () => {
     await userEvent.click(trigger(container));
     await expect.poll(panel).not.toBeNull();
     await userEvent.click(ultracodeSwitch() as HTMLButtonElement);
-    await userEvent.click(modesChip() as HTMLButtonElement);
+    await userEvent.click(speedChip() as HTMLButtonElement);
     await expect.poll(switcher).not.toBeNull();
     await userEvent.click(speeds()[1] as HTMLElement);
     await expect.poll(switcher).toBeNull();
@@ -906,7 +906,7 @@ describe('the access mode', () => {
     await opened({ runtimeMode: undefined });
     expect(document.querySelector('.cui-model-access')).toBeNull();
     // Opus offers a speed, whose chip keeps the foot.
-    expect(document.querySelector('.cui-model-foot .cui-modes-chip')).not.toBeNull();
+    expect(document.querySelector('.cui-model-foot .cui-speed-chip')).not.toBeNull();
   });
 
   it('leaves no foot where the app names none and the model offers no speed', async () => {
@@ -1120,11 +1120,11 @@ describe('light and dark', () => {
       const { container } = await render(<Held told={newTold()} />, { appearance });
       await userEvent.click(trigger(container));
       await expect.poll(panel).not.toBeNull();
-      await userEvent.click(modesChip() as HTMLButtonElement);
+      await userEvent.click(speedChip() as HTMLButtonElement);
       await expect.poll(switcher).not.toBeNull();
       await frames();
       const drawn = {
-        name: getComputedStyle(shownOption()?.querySelector('.cui-modes-name') as HTMLElement)
+        name: getComputedStyle(shownOption()?.querySelector('.cui-speed-name') as HTMLElement)
           .color,
         link: getComputedStyle(learnMore() as HTMLElement).color,
         background: getComputedStyle(switcher() as HTMLElement).backgroundColor,

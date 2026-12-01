@@ -43,7 +43,7 @@ import type { ModelSpeed, SpeedChoice } from './models.ts';
 /** Sets option `id` to `value` on the selection. */
 type OptionChange = (id: string, value: string | boolean) => void;
 
-export interface ModesControlProps {
+export interface SpeedControlProps {
   /** The harness the model runs on, whose docs say what each speed does. */
   readonly driver: ProviderDriverKind;
   /** The speeds the model offers, with the one the selection chose (`modelModesOf`). */
@@ -52,20 +52,20 @@ export interface ModesControlProps {
   readonly onChange: OptionChange;
 }
 
-export function ModesControl({ driver, speed, onChange }: ModesControlProps) {
+export function SpeedControl({ driver, speed, onChange }: SpeedControlProps) {
   const [panelOpen, setPanelOpen] = useState(false);
   const chosen = currentSpeed(speed);
   return (
     <Popover.Root onOpenChange={setPanelOpen} open={panelOpen}>
       <Popover.Trigger>
-        <button aria-label={speedChipName(speed)} className="cui-modes-chip" type="button">
+        <button aria-label={speedChipName(speed)} className="cui-speed-chip" type="button">
           <SpeedGlyph bolt={chosen?.bolt ?? null} />
           <span>{chosen?.label ?? speed.label}</span>
           <ChevronUpGlyph />
         </button>
       </Popover.Trigger>
       {panelOpen ? (
-        <ModesPanel
+        <SpeedPanel
           close={() => setPanelOpen(false)}
           driver={driver}
           onChange={onChange}
@@ -77,12 +77,12 @@ export function ModesControl({ driver, speed, onChange }: ModesControlProps) {
 }
 
 /** The open panel: mounted only while open, so each opening starts on the chosen speed's words. */
-function ModesPanel({
+function SpeedPanel({
   driver,
   speed,
   onChange,
   close,
-}: ModesControlProps & {
+}: SpeedControlProps & {
   /** Closes the panel: Radix's popover gives the keyboard back to the chip. */
   readonly close: () => void;
 }) {
@@ -142,17 +142,17 @@ function ModesPanel({
     <Popover.Content
       align="start"
       aria-labelledby={headingId}
-      className="consola-conversation cui-modes-popover"
+      className="consola-conversation cui-speed-popover"
       onPointerLeave={onPointerLeave}
       side="top"
       sideOffset={6}
     >
-      <div className="cui-modes-heading" id={headingId}>
+      <div className="cui-speed-heading" id={headingId}>
         {SPEED_LABEL}
       </div>
       <SegmentedControl.Root
         aria-labelledby={headingId}
-        className="cui-modes-speeds"
+        className="cui-speed-choices"
         // Radix's single toggle group is a group of radios: name it a radio group.
         role="radiogroup"
         size="1"
@@ -163,15 +163,15 @@ function ModesPanel({
           <SegmentedControl.Item
             aria-describedby={words.description === undefined ? undefined : wordsId}
             aria-label={choice.label}
-            className="cui-modes-speed"
+            className="cui-speed-choice"
             key={key}
             onClick={() => choose(choice)}
             value={key}
             {...lookingAt(key)}
           >
-            <span className="cui-modes-speed-words">
+            <span className="cui-speed-choice-words">
               <SpeedGlyph bolt={choice.bolt} />
-              <span className="cui-modes-speed-name">{choice.label}</span>
+              <span className="cui-speed-choice-name">{choice.label}</span>
             </span>
           </SegmentedControl.Item>
         ))}
@@ -188,17 +188,17 @@ function ModesPanel({
         Every speed's words share one cell, the shown one alone visible, so the cell is as tall as
         the longest and the panel never moves as the keyboard or the pointer goes from one to another.
       */}
-      <div className="cui-modes-shown" ref={wordsArea}>
+      <div className="cui-speed-shown" ref={wordsArea}>
         {entries.map(({ key, words }) => (
-          <div className="cui-modes-option" data-shown={key === shown ? '' : undefined} key={key}>
+          <div className="cui-speed-option" data-shown={key === shown ? '' : undefined} key={key}>
             <span
               aria-hidden="true"
-              className="cui-modes-name"
+              className="cui-speed-name"
               data-previewing={key === current ? undefined : ''}
             >
               {words.name}
             </span>
-            <p className="cui-modes-description">
+            <p className="cui-speed-description">
               {/* Said to a screen reader by the segment it describes. */}
               {words.description === undefined ? null : (
                 <span aria-hidden="true">{words.description}</span>
@@ -208,7 +208,7 @@ function ModesPanel({
                 // biome-ignore lint/a11y/noAmbiguousAnchorText: its name is its words and the speed's ("Learn more about Fast"), from a template the rule cannot read.
                 <a
                   aria-label={`Learn more about ${words.name}`}
-                  className="cui-modes-learn"
+                  className="cui-speed-learn"
                   href={words.href}
                   onBlur={() => {
                     linkHasKeyboard.current = false;
@@ -229,7 +229,7 @@ function ModesPanel({
           </div>
         ))}
       </div>
-      <p className="cui-modes-note">{MODES_TIMING}</p>
+      <p className="cui-speed-note">{MODES_TIMING}</p>
     </Popover.Content>
   );
 }

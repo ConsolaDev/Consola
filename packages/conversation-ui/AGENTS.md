@@ -747,7 +747,7 @@ check) and Full access (a shield struck through).
 
 ## The speed
 
-`modelPicker/ModesControl.tsx`, in the model picker's foot on the left, with
+`modelPicker/SpeedControl.tsx`, in the model picker's foot on the left, with
 its words and pages in `modelPicker/modes.ts` (CON-262): a model's speed,
 drawn the way the access mode is ("The access mode" above), so the foot holds
 two chips alike. t3's chat drew it as a control in its foot; this puts it
@@ -815,7 +815,7 @@ menu has it, with its words and page from the same `modes.ts`.
   in cloud-web the browser opens a tab.
 - The panel is a Radix Themes `Popover` of its own, nested in the picker's,
   drawn in a portal: its content carries the root class
-  (`.consola-conversation.cui-modes-popover`).
+  (`.consola-conversation.cui-speed-popover`).
 
 ## MCP apps
 
@@ -1023,7 +1023,7 @@ follows the page's theme. Status chips are Radix `Badge`s.
   `--space-1`, `--radius-5`; the composer's pill is a 9999px pill on the card's
   own fill, veiling what the card holds.
 - The model picker's foot holds two chips alike, the speed's
-  (`.cui-modes-chip`) on its left and the access mode's on its right (ghost,
+  (`.cui-speed-chip`) on its left and the access mode's on its right (ghost,
   26px, `--gray-11`, on `--gray-a3` under the pointer or while open), and
   wraps on a narrow panel. The picker's own chip draws its bolt and workflow
   glyph at 12px in `--gray-11`, as its level's words.
@@ -1045,7 +1045,7 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - The model picker's panel, the permissions switcher's and the speed
   switcher's are drawn in a portal, so each carries `.consola-conversation`
   itself (`.cui-model-popover`, `.cui-permissions-popover`,
-  `.cui-modes-popover`, `height: auto`). Its
+  `.cui-speed-popover`, `height: auto`). Its
   sizes are pixels, as Radix's text sizes are, never rems: the desktop sets
   its root to 14px, which would narrow the columns and leave the text as
   wide. One rule runs across it under the search row (the rail's under
