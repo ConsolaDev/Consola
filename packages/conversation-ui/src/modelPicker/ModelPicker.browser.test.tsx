@@ -5,13 +5,17 @@
  * picks with ⌘1 to ⌘9 without the chord reaching the page; thinking levels show only for a model
  * that offers them, and a level picked changes the selection; the access mode is said, or the
  * permissions switcher where the app can change it, of the modes the thread's provider offers; a star calls back with the favourites; Escape gives the keyboard
- * back to the chip; and both appearances read. An agent run's label is said, not offered.
+ * back to the chip, or to the composer's box, the caret where it was, when `/model` opened the
+ * panel; and both appearances read. An agent run's label is said, not offered.
  */
 import type { ModelSelection, RuntimeMode } from '@consola/conversation';
 import { useState } from 'react';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
+import { ConversationComposer } from '../composer/ConversationComposer.tsx';
+import { queuedMessage, recordingRunner, threadWith } from '../testing/composer.ts';
+import { FIXTURE_THREAD } from '../testing/items.ts';
 import { CLAUDE, CODEX, HAIKU, OPUS, OPUS_HIGH, SONNET } from '../testing/models.ts';
 import { frames, render } from '../testing/render.tsx';
 import type { Appearance } from '../testing/render.tsx';
@@ -330,6 +334,77 @@ describe('the keyboard', () => {
     await expect.poll(panel).toBeNull();
     await expect.poll(() => document.activeElement).toBe(trigger(container));
     expect(told.selections).toEqual([]);
+  });
+});
+
+/** The picker in a composer's row, as an app puts it there, which `/model` opens (CON-262). */
+async function inComposer() {
+  const told = newTold();
+  const thread = {
+    ...threadWith([]),
+    messages: [queuedMessage('run-earlier', 1, 'Earlier').message],
+  };
+  const { container } = await render(
+    <ConversationComposer
+      controls={<Held told={told} first={{ instanceId: CLAUDE.instanceId, model: HAIKU.slug }} />}
+      menus={{
+        provider: 'claudeAgent',
+        catalog: { slashCommands: [], skills: [], scanning: false },
+      }}
+      projection={thread}
+      runCommand={recordingRunner().run}
+      threadId={FIXTURE_THREAD}
+    />,
+  );
+  const box = container.querySelector('textarea') as HTMLTextAreaElement;
+  const before = 'Fix the parser ';
+  await userEvent.type(box, `${before}/mod`);
+  await expect
+    .poll(() => document.querySelector('[role="option"] .cui-menu-label')?.textContent)
+    .toBe('/model');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(panel).not.toBeNull();
+  await expect.poll(() => document.activeElement).toBe(searchBox());
+  return { told, container, box, before };
+}
+
+describe('the picker /model opened', () => {
+  it('gives the keyboard back to the box on Escape, the caret where it was', async () => {
+    const { told, box, before } = await inComposer();
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(panel).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(box);
+    expect(box.value).toBe(before);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([before.length, before.length]);
+    expect(told.selections).toEqual([]);
+    // The person goes on typing where they were.
+    await userEvent.keyboard('now');
+    expect(box.value).toBe(`${before}now`);
+  });
+
+  it('gives it back once a model is picked', async () => {
+    const { told, box, before } = await inComposer();
+    await userEvent.keyboard('sonnet');
+    await expect.poll(rowNames).toEqual(['Claude Sonnet 5.5']);
+    await userEvent.keyboard('{Enter}');
+    // Sonnet has thinking levels: the keyboard goes to them, and a level closes the panel.
+    await expect.poll(() => document.activeElement?.getAttribute('role')).toBe('radio');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(panel).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(box);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([before.length, before.length]);
+    expect(told.selections.at(-1)?.model).toBe(SONNET.slug);
+  });
+
+  it('leaves the chip its own: opened from the chip after, Escape goes back to the chip', async () => {
+    const { container, box } = await inComposer();
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => document.activeElement).toBe(box);
+    await userEvent.click(trigger(container));
+    await expect.poll(panel).not.toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(panel).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(trigger(container));
   });
 });
 

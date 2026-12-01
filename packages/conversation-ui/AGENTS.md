@@ -477,7 +477,11 @@ const menus: ComposerMenusSource = {
   (`[name](relative/path) `), swallowing one space already after the word, and
   leaves the caret after it. `/model` removes its word and opens the model
   picker drawn in `controls` (`ModelPicker` registers with
-  `ComposerModelPickerContext`). `/clear`, chosen or sent alone, arms a fresh
+  `ComposerModelPickerContext`). No chip was pressed then, so as the panel
+  closes (Escape, a model or a level picked) the keyboard goes back to the box,
+  the caret where it was (`returnFocusRef`), where Radix would focus the chip; a
+  press outside the panel leaves the keyboard where it went, and a panel the
+  chip opened still gives it back to the chip. `/clear`, chosen or sent alone, arms a fresh
   context (`ComposerDraft.freshContext`, so it outlives a remount with the
   draft): a banner says "Your next message starts a fresh session", with "Keep
   the current session" to undo it, and the next message carries
@@ -1051,7 +1055,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   change it, of every mode a provider that lists none offers or of the modes
   its provider lists; a star
   calls back with the favourites and fills the Favourites tab; Escape gives
-  the keyboard back to the chip; both appearances read; and an agent run's
+  the keyboard back to the chip, and, in a composer's row where `/model`
+  opened it, Escape or a pick gives it back to the box with the caret where it
+  was; both appearances read; and an agent run's
   label says the model and where it is set, with nothing to press.
   Attachments (`attachments/AttachmentStrip.browser.test.tsx`): an image in
   the composer's draft is a thumbnail with no text, named by its buttons and

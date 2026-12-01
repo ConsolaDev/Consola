@@ -369,7 +369,16 @@ export function ConversationComposer({
     box.current.setSelectionRange(caret, caret);
   });
   // `/model` opens the model picker the app put in the box's row, which registers here.
-  const openModelPicker = useRef<(() => void) | null>(null);
+  const openModelPicker = useRef<((returnFocus: () => void) => void) | null>(null);
+  // The picker `/model` opened hands the keyboard back here as it closes. A box keeps its
+  // selection while blurred, so the caret goes back where the pick left it.
+  const focusBoxAgain = () => {
+    const element = box.current;
+    if (element === null) return;
+    const { selectionStart, selectionEnd } = element;
+    element.focus();
+    element.setSelectionRange(selectionStart, selectionEnd);
+  };
   const modelPickerOpener = useMemo<ComposerModelPickerOpener>(
     () => ({
       register(opensPicker) {
@@ -398,7 +407,7 @@ export function ConversationComposer({
       box.current?.focus();
     },
     onCommand: (command) => {
-      if (command === 'model') openModelPicker.current?.();
+      if (command === 'model') openModelPicker.current?.(focusBoxAgain);
       else changeDraft(armedFresh);
     },
   });

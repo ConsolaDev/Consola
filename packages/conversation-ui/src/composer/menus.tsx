@@ -92,7 +92,12 @@ export interface ComposerSideChats {
  * open (`ModelPicker` does), and the composer calls it.
  */
 export interface ComposerModelPickerOpener {
-  readonly register: (opensPicker: () => void) => () => void;
+  /**
+   * The picker registers what opens it. `/model` calls that with `returnFocus`, which gives the
+   * keyboard back to the composer's box, the caret where it was: no chip was pressed, so the
+   * picker calls it as it closes rather than focusing its own chip.
+   */
+  readonly register: (opensPicker: (returnFocus: () => void) => void) => () => void;
 }
 
 export const ComposerModelPickerContext = createContext<ComposerModelPickerOpener | null>(null);

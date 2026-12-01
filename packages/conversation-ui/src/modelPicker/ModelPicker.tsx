@@ -13,7 +13,8 @@
  *   it does not fire too.
  * - **Thinking Level**, beside them, for a model that offers levels: its levels, a check on the
  *   one chosen. Picking a model that has levels moves the keyboard to them; picking a level, or a
- *   model with none, closes the panel and gives the keyboard back to the chip, as Escape does.
+ *   model with none, closes the panel and gives the keyboard back to the chip, as Escape does;
+ *   to the composer's box instead, the caret where it was, when its `/model` opened the panel.
  * - **The access mode**, in the panel's foot, as t3's has it: what the thread may do unasked
  *   (`PermissionsControl`). Only when the app says it can change it (`onRuntimeModeChange`) is it
  *   a chip that opens the permissions switcher; otherwise it is said, not offered.
@@ -120,9 +121,19 @@ export function ModelPicker({
   shortcutModifier = '⌘',
 }: ModelPickerProps) {
   const [panelOpen, setPanelOpen] = useState(false);
-  // The composer's `/model` opens the panel (CON-262), when the picker is in its row.
+  // The composer's `/model` opens the panel (CON-262), when the picker is in its row. No chip was
+  // pressed then, so the panel gives the keyboard back to the composer's box as it closes
+  // (`returnFocusRef`), where Radix would focus the chip. Opened from the chip, it is the chip's.
   const composer = useContext(ComposerModelPickerContext);
-  useEffect(() => composer?.register(() => setPanelOpen(true)), [composer]);
+  const returnFocusRef = useRef<(() => void) | null>(null);
+  useEffect(
+    () =>
+      composer?.register((giveBack) => {
+        returnFocusRef.current = giveBack;
+        setPanelOpen(true);
+      }),
+    [composer],
+  );
   const current = rowOf(providers, selection);
   const provider =
     current?.provider ?? providers.find((each) => each.instanceId === selection.instanceId);
@@ -132,7 +143,14 @@ export function ModelPicker({
     current === null ? selection.model : shortNameOf(current.model, current.provider.driver);
 
   return (
-    <Popover.Root onOpenChange={setPanelOpen} open={panelOpen}>
+    <Popover.Root
+      onOpenChange={(open) => {
+        // Only the chip opens it through here: the panel is then the chip's to close.
+        if (open) returnFocusRef.current = null;
+        setPanelOpen(open);
+      }}
+      open={panelOpen}
+    >
       <Popover.Trigger>
         <button
           aria-label={`Model: ${name}${level === undefined ? '' : `, ${levels?.label ?? THINKING_LEVEL_HEADING} ${level.label}`}`}
@@ -157,6 +175,7 @@ export function ModelPicker({
           onRuntimeModeChange={onRuntimeModeChange}
           onSelectionChange={onSelectionChange}
           providers={providers}
+          returnFocusRef={returnFocusRef}
           runtimeMode={runtimeMode}
           selection={selection}
           shortcutModifier={shortcutModifier}
@@ -177,9 +196,12 @@ function ModelPickerPanel({
   onRuntimeModeChange,
   shortcutModifier,
   close,
+  returnFocusRef,
 }: Omit<ModelPickerProps, 'shortcutModifier'> & {
   readonly shortcutModifier: string;
   readonly close: () => void;
+  /** Where the keyboard goes as the panel closes, when `/model` opened it; else the chip. */
+  readonly returnFocusRef: RefObject<(() => void) | null>;
 }) {
   const ids = useId();
   const listId = `${ids}-models`;
@@ -303,6 +325,17 @@ function ModelPickerPanel({
       aria-label="Model for the next message"
       className="consola-conversation cui-model-popover"
       onKeyDown={onPanelKeyDown}
+      onCloseAutoFocus={(event) => {
+        const giveBack = returnFocusRef.current;
+        returnFocusRef.current = null;
+        if (giveBack === null) return;
+        event.preventDefault();
+        giveBack();
+      }}
+      // A press or focus outside the panel is the person going there: the keyboard stays.
+      onInteractOutside={() => {
+        returnFocusRef.current = null;
+      }}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         search.current?.focus();
