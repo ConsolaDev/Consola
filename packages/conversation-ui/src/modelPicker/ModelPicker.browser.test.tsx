@@ -3,7 +3,10 @@
  * opens above it with the search box holding the keyboard, lists only the providers given (the
  * thread's own), filters as the person searches, moves with Up and Down and picks with Enter, and
  * picks with ⌘1 to ⌘9 without the chord reaching the page; thinking levels show only for a model
- * that offers them, and a level picked changes the selection; the speed and Ultracode are a chip
+ * that offers them, and a level picked changes the selection; Ultracode sits under the levels
+ * after a divider, only for a model that offers it, a switch Tab reaches from the levels, with
+ * what it does and its page, which a press sets with the picker left open, beside a level and a
+ * speed; the speed and Ultracode are a chip
  * in the foot, only for a model that offers them, which opens the speed and mode switcher (a
  * segmented control of speeds, Ultracode's switch, the words and page of the option looked at),
  * where the arrows look and a press sets them on the selection with the panel left open, both
@@ -341,6 +344,165 @@ const ULTRACODE_ONLY = {
   ],
 };
 
+const ultracodeSwitch = () =>
+  document.querySelector<HTMLButtonElement>('.cui-model-ultracode-switch');
+const levelsColumn = () => document.querySelector<HTMLElement>('.cui-model-levels');
+const workflowOn = (container: HTMLElement) =>
+  trigger(container).querySelector('.cui-glyph-workflow') !== null;
+
+describe('Ultracode', () => {
+  it('sits in the Thinking Level column after a divider: a switch named Ultracode, what it does and its page', async () => {
+    await opened();
+    const column = levelsColumn() as HTMLElement;
+    // The levels, the divider, then Ultracode, as the Claude app's Effort menu lays them out.
+    expect([...column.children].map((part) => part.className)).toEqual([
+      'cui-model-levels-head',
+      'cui-model-levels-list',
+      'cui-model-levels-rule',
+      'cui-model-ultracode',
+    ]);
+    const toggle = page.getByRole('switch', { name: 'Ultracode' }).element();
+    expect(toggle).toBe(ultracodeSwitch());
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    // Not one of the levels: they stay a group of their own.
+    expect(column.querySelector('[role="radiogroup"]')?.contains(toggle)).toBe(false);
+    expect(levels()).toHaveLength(5);
+    expect(
+      document.getElementById(toggle.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('Claude plans a workflow for each substantive task, using more tokens and time.');
+    const link = page.getByRole('link', { name: 'Learn more about Ultracode' }).element();
+    expect(link.getAttribute('href')).toBe(CLAUDE_ULTRACODE_DOCS);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.getAttribute('title')).toBe(CLAUDE_ULTRACODE_DOCS);
+    expect(link.textContent).toBe('Learn more');
+    // The words wrap inside the column, under the switch.
+    const words = (
+      column.querySelector('.cui-model-ultracode-words') as HTMLElement
+    ).getBoundingClientRect();
+    expect(words.right).toBeLessThanOrEqual(column.getBoundingClientRect().right);
+    expect(words.top).toBeGreaterThanOrEqual(toggle.getBoundingClientRect().bottom);
+  });
+
+  it('shows only for a model that offers it', async () => {
+    await opened({ first: { instanceId: CLAUDE.instanceId, model: SONNET.slug } });
+    expect(levels()).toHaveLength(4);
+    expect(ultracodeSwitch()).toBeNull();
+    expect(document.querySelector('.cui-model-levels-rule')).toBeNull();
+    expect(document.querySelector('[role="switch"]')).toBeNull();
+  });
+
+  it('is the column alone for a model that offers it and no levels', async () => {
+    await opened({
+      providers: [ULTRACODE_ONLY],
+      first: { instanceId: CLAUDE.instanceId, model: 'claude-opus-5-5-workflows' },
+    });
+    const column = levelsColumn() as HTMLElement;
+    expect(column.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(column.querySelector('.cui-model-levels-rule')).toBeNull();
+    // Under the model's name, with no Thinking Level heading over levels it does not have.
+    expect(column.textContent).not.toContain(THINKING_LEVEL_HEADING);
+    expect(column.querySelector('.cui-model-levels-head')?.textContent).toBe('Opus 5.5 Workflows');
+    expect(page.getByRole('switch', { name: 'Ultracode' }).element()).toBe(ultracodeSwitch());
+  });
+
+  it('turns on with a press, the level kept and the picker open, and off with Space, sent as `false`', async () => {
+    const { told, container } = await opened();
+    await userEvent.click(ultracodeSwitch() as HTMLButtonElement);
+    expect(told.selections).toEqual([
+      {
+        ...OPUS_HIGH,
+        options: [
+          { id: 'effort', value: 'high' },
+          { id: 'ultracode', value: true },
+        ],
+      },
+    ]);
+    await expect.poll(() => ultracodeSwitch()?.getAttribute('aria-checked')).toBe('true');
+    expect(panel()).not.toBeNull();
+    expect(document.activeElement).toBe(ultracodeSwitch());
+    expect(levels().map((level) => level.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'false',
+      'false',
+      'true',
+      'false',
+    ]);
+    // The model's chip says it, with its glyph.
+    expect(workflowOn(container)).toBe(true);
+    expect(trigger(container).getAttribute('aria-label')).toBe(
+      'Model: Opus 5.5, Reasoning High, Ultracode on',
+    );
+    await userEvent.keyboard(' ');
+    // Off is said, not left out, so a thread that ran with it stops.
+    expect(told.selections.at(-1)?.options).toEqual([
+      { id: 'effort', value: 'high' },
+      { id: 'ultracode', value: false },
+    ]);
+    await expect.poll(() => ultracodeSwitch()?.getAttribute('aria-checked')).toBe('false');
+    expect(workflowOn(container)).toBe(false);
+    expect(panel()).not.toBeNull();
+  });
+
+  it('turns on with a press on its name', async () => {
+    const { told } = await opened();
+    await userEvent.click(document.querySelector('.cui-model-ultracode-label') as HTMLElement);
+    expect(told.selections.at(-1)?.options).toEqual([
+      { id: 'effort', value: 'high' },
+      { id: 'ultracode', value: true },
+    ]);
+    expect(panel()).not.toBeNull();
+  });
+
+  it('is reached by Tab from the levels, then its Learn more; the arrows stay among the levels', async () => {
+    await opened();
+    (levels()[3] as HTMLElement).focus();
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+    expect(document.activeElement).toBe(levels()[4]);
+    await userEvent.keyboard('{Tab}');
+    expect(document.activeElement).toBe(ultracodeSwitch());
+    await userEvent.keyboard('{Tab}');
+    expect(document.activeElement).toBe(
+      page.getByRole('link', { name: 'Learn more about Ultracode' }).element(),
+    );
+    // Back to the levels, on the one chosen: they are one stop.
+    await userEvent.keyboard('{Shift>}{Tab}{Tab}{/Shift}');
+    expect(document.activeElement).toBe(levels()[3]);
+  });
+
+  it('works with a level and with Fast: each sets its own option', async () => {
+    const { told, container } = await opened();
+    await userEvent.click(ultracodeSwitch() as HTMLButtonElement);
+    await userEvent.click(modesChip() as HTMLButtonElement);
+    await expect.poll(switcher).not.toBeNull();
+    await userEvent.click(speeds()[1] as HTMLElement);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(switcher).toBeNull();
+    expect(ultracodeSwitch()?.getAttribute('aria-checked')).toBe('true');
+    // A level closes the panel; Ultracode and Fast stay as they were set.
+    await userEvent.click(levels()[1] as HTMLElement);
+    await expect.poll(panel).toBeNull();
+    expect(told.selections.at(-1)).toEqual({
+      ...OPUS_HIGH,
+      options: [
+        { id: 'ultracode', value: true },
+        { id: 'fastMode', value: true },
+        { id: 'effort', value: 'low' },
+      ],
+    });
+    expect(trigger(container).getAttribute('aria-label')).toBe(
+      'Model: Opus 5.5, Reasoning Low, Fast mode on, Ultracode on',
+    );
+    expect(trigger(container).querySelector('.cui-glyph-bolt')).not.toBeNull();
+    expect(workflowOn(container)).toBe(true);
+    // Opened again, the column shows both as they are.
+    await userEvent.click(trigger(container));
+    await expect.poll(panel).not.toBeNull();
+    expect(ultracodeSwitch()?.getAttribute('aria-checked')).toBe('true');
+    expect(levels()[1]?.getAttribute('aria-checked')).toBe('true');
+  });
+});
+
 /** Opens the picker, then its speed and mode switcher. */
 async function switcherOpened(props: Partial<ModelPickerProps> & { first?: ModelSelection } = {}) {
   const opening = await opened(props);
@@ -412,7 +574,7 @@ describe('the speed and mode switcher', () => {
       document.getElementById(speeds()[1]?.getAttribute('aria-describedby') ?? '')?.textContent,
     ).toBe('Up to 2.5x faster at a higher cost per token. Subscriptions use usage credits.');
     // Ultracode is a switch, named by its row, off.
-    const toggle = page.getByRole('switch', { name: 'Ultracode' }).element();
+    const toggle = page.getByRole('switch', { name: 'Ultracode' }).nth(1).element();
     expect(toggle).toBe(ultracode());
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(
@@ -682,10 +844,10 @@ describe('the next message', () => {
     const { container } = await render(<Composed runner={runner} />);
     await userEvent.click(trigger(container));
     await expect.poll(panel).not.toBeNull();
+    await userEvent.click(ultracodeSwitch() as HTMLButtonElement);
     await userEvent.click(modesChip() as HTMLButtonElement);
     await expect.poll(switcher).not.toBeNull();
     await userEvent.click(speeds()[1] as HTMLElement);
-    await userEvent.click(ultracode() as HTMLButtonElement);
     await userEvent.keyboard('{Escape}');
     await expect.poll(switcher).toBeNull();
     await userEvent.keyboard('{Escape}');
@@ -701,8 +863,8 @@ describe('the next message', () => {
       model: OPUS.slug,
       options: [
         { id: 'effort', value: 'high' },
-        { id: 'fastMode', value: true },
         { id: 'ultracode', value: true },
+        { id: 'fastMode', value: true },
       ],
     });
   });
@@ -914,6 +1076,48 @@ describe('light and dark', () => {
     expect(luminance(dark.chip)).toBeGreaterThan(0.6);
     expect(luminance(dark.text)).toBeGreaterThan(0.6);
     expect(luminance(dark.background)).toBeLessThan(0.1);
+  });
+
+  it("draws Ultracode in the Thinking Level column in both appearances, from the page's theme", async () => {
+    const ultracodeIn = async (appearance: Appearance) => {
+      const first = {
+        ...OPUS_HIGH,
+        options: [...(OPUS_HIGH.options ?? []), { id: 'ultracode', value: true }],
+      };
+      const { container } = await render(<Held first={first} told={newTold()} />, { appearance });
+      await userEvent.click(trigger(container));
+      await expect.poll(panel).not.toBeNull();
+      await frames();
+      const colorOf = (selector: string, property: 'color' | 'borderTopColor' = 'color') =>
+        getComputedStyle(document.querySelector(selector) as HTMLElement)[property];
+      const drawn = {
+        label: colorOf('.cui-model-ultracode-label'),
+        words: colorOf('.cui-model-ultracode-words'),
+        link: colorOf('.cui-model-ultracode-learn'),
+        rule: colorOf('.cui-model-levels-rule', 'borderTopColor'),
+        background: getComputedStyle(panel() as HTMLElement).backgroundColor,
+      };
+      await userEvent.keyboard('{Escape}');
+      await expect.poll(panel).toBeNull();
+      return drawn;
+    };
+    const light = await ultracodeIn('light');
+    const dark = await ultracodeIn('dark');
+    expect(luminance(light.background)).toBeGreaterThan(0.8);
+    expect(luminance(dark.background)).toBeLessThan(0.1);
+    expect(luminance(light.label)).toBeLessThan(0.2);
+    expect(luminance(dark.label)).toBeGreaterThan(0.6);
+    // The words are muted: between the label and the page, and still readable.
+    expect(luminance(light.words)).toBeGreaterThan(luminance(light.label));
+    expect(luminance(light.words)).toBeLessThan(0.3);
+    expect(luminance(dark.words)).toBeLessThan(luminance(dark.label));
+    expect(luminance(dark.words)).toBeGreaterThan(0.2);
+    // The link is the accent's text, readable on each page.
+    expect(luminance(light.link)).toBeLessThan(0.3);
+    expect(luminance(dark.link)).toBeGreaterThan(0.2);
+    // The divider is drawn in both.
+    expect(light.rule).not.toBe('rgba(0, 0, 0, 0)');
+    expect(dark.rule).not.toBe('rgba(0, 0, 0, 0)');
   });
 
   it("draws the speed and mode switcher in both appearances, from the page's theme", async () => {

@@ -1893,6 +1893,109 @@
   outline-offset: -2px;
 }
 
+/* The levels take the height they need, so Ultracode sits right under them; a long list scrolls. */
+.consola-conversation .cui-model-levels-list {
+  flex: 0 1 auto;
+}
+
+/*
+ * Ultracode, under the levels after a divider, as the Claude app's Effort menu has it: its name
+ * and a switch on a level's row, then what it does in a muted line with "Learn more". The column
+ * is wider for it, so Claude's words and their link keep to two lines; they wrap within it and
+ * never widen it. In a narrow window it gives way with the models' list, down to its least width.
+ */
+.consola-conversation .cui-model-levels:has(.cui-model-ultracode) {
+  flex: 0 1 auto;
+  width: 304px;
+  max-width: none;
+}
+
+/* Inset as a level's row is. */
+.consola-conversation .cui-model-levels-rule {
+  flex: none;
+  width: auto;
+  margin: 0 var(--space-1);
+  border: 0;
+  border-top: 1px solid var(--gray-a4);
+}
+
+.consola-conversation .cui-model-ultracode {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1);
+}
+
+.consola-conversation .cui-model-ultracode-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-2);
+}
+
+.consola-conversation .cui-model-ultracode-row:hover {
+  background: var(--gray-a3);
+}
+
+/* The whole row but the switch is its label, so a press anywhere on it toggles it. */
+.consola-conversation .cui-model-ultracode-label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: 6px;
+  min-width: 0;
+  color: var(--gray-12);
+  cursor: pointer;
+  user-select: none;
+}
+
+.consola-conversation .cui-model-ultracode-label > .cui-glyph {
+  width: 12px;
+  height: 12px;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-model-ultracode-words {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-1);
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  line-height: 16px;
+}
+
+.consola-conversation .cui-model-ultracode-learn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  border-radius: var(--radius-1);
+  color: var(--accent-11);
+  text-decoration: none;
+  vertical-align: top;
+}
+
+.consola-conversation .cui-model-ultracode-learn:hover {
+  text-decoration: underline;
+}
+
+.consola-conversation .cui-model-ultracode-learn:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 1px;
+}
+
+.consola-conversation .cui-model-ultracode-learn > .cui-glyph {
+  width: 12px;
+  height: 12px;
+}
+
 .consola-conversation .cui-model-foot {
   display: flex;
   flex: none;
