@@ -97,7 +97,12 @@ export function isPathWord(
  * one (`$10k.`, `($5)`).
  */
 export function isCurrencyAmountQuery(query: string): boolean {
-  return /^\.?[0-9][0-9,._]*(?:[kKmMbBtT]|[eE][0-9]+)?[.,;:!?)]*$/.test(query);
+  // t3's `[0-9,._]*(?:…)?[.,;:!?)]*` let the amount and the punctuation after it both take `,`
+  // and `.`, which backtracks in polynomial time on a long run of them (CodeQL
+  // js/polynomial-redos). The same amounts, with the punctuation starting where the amount cannot.
+  return /^\.?[0-9][0-9,._]*(?:(?:[kKmMbBtT]|[eE][0-9]+)[.,;:!?)]*|[;:!?)][.,;:!?)]*)?$/.test(
+    query,
+  );
 }
 
 export function detectComposerPullRequestTrigger(token: string, cursor: number) {

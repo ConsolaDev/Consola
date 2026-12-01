@@ -350,3 +350,17 @@ describe('composerFileLinksToPlainText', () => {
     );
   });
 });
+
+describe('a scoped package reference', () => {
+  it('is no mention, and a long one is read at once', () => {
+    expect(
+      collectComposerInlineTokens('see @sprocket/catalog-portal/lib/index.ts here').filter(
+        (token) => token.type === 'mention',
+      ),
+    ).toEqual([]);
+    const started = performance.now();
+    const tokens = collectComposerInlineTokens(`@a/b${'/!'.repeat(20_000)} `);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(tokens.filter((token) => token.type === 'mention')).toEqual([]);
+  });
+});

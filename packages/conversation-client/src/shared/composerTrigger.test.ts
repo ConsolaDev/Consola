@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { collectComposerInlineTokens } from './composerInlineTokens.ts';
 import {
   detectComposerTrigger,
+  isCurrencyAmountQuery,
   parseSideChatCommand,
   serializeComposerFileLink,
 } from './composerTrigger.ts';
@@ -209,5 +210,28 @@ describe('parseSideChatCommand', () => {
     expect(parseSideChatCommand('/sidebar')).toBeNull();
     expect(parseSideChatCommand('/btwx')).toBeNull();
     expect(parseSideChatCommand('ask /side later')).toBeNull();
+  });
+});
+
+describe('isCurrencyAmountQuery', () => {
+  /** t3's own expression, which backtracked on a long run of commas or dots. */
+  const t3Amount = /^\.?[0-9][0-9,._]*(?:[kKmMbBtT]|[eE][0-9]+)?[.,;:!?)]*$/;
+
+  it('reads the amounts t3 read, and nothing else', () => {
+    const queries = [
+      ...['5', '9.99', '10k', '10k.', '5)', '5.)', '1e5', '1.5e10,', '1,000', '1_000', '.5'],
+      ...['5;', '10k!?', '5,', '5.', '7m', '3T)', '2e', '1e5e', 'skill', '5x', '1.0.0', 'a5'],
+      ...['5)k', '5!.', '5!5', '', '.', '1,,,', '1..', '9_.,;:!?)', '1e10.)', '1k1'],
+    ];
+    for (const query of queries) {
+      expect(isCurrencyAmountQuery(query), query).toBe(t3Amount.test(query));
+    }
+  });
+
+  it('answers a long run of commas or dots at once', () => {
+    const started = performance.now();
+    expect(isCurrencyAmountQuery(`0${','.repeat(50_000)}x`)).toBe(false);
+    expect(isCurrencyAmountQuery(`0${'.'.repeat(50_000)}x`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
