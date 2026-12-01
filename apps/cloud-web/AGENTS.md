@@ -1227,15 +1227,22 @@ region or a problem out of step, but not a rule such as a length.
 A person with a workspace open sees its dashboard, which has the whole window
 (`.shell`), in four parts. The chrome is one surface, the desktop sidebar's:
 
-- **The rail** (`Rail`) runs down the window's left edge, 52px wide:
-  Consola's C at its top, then the rail's sections, each an icon whose name
-  shows beside it on hover or focus, the open one filled and marked by a bar
-  at the rail's edge. Agents is the only one for now. At its foot the
-  workspace's tile stands over the person's picture, as Amp's does, and both
-  are one button for one menu (below).
+- **The rail** (`Rail`) runs down the window's left edge: Consola's C at its
+  top, then the rail's sections, each an icon whose name shows beside it on
+  hover or focus, the open one filled and marked by a bar at the rail's edge.
+  Agents is the only one for now. At its foot the workspace's tile stands
+  over the person's picture, as Amp's does, and both are one button for one
+  menu (below). Its column (`--rail-column`, 52px and the sheet's gap) is the
+  rail as the eye reads it, from the window's edge to the sheet or to the
+  panel's divider, so everything in it centres there.
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
   section's pages, laid out as the desktop's sidebar: for Agents, Overview,
-  Runs and Sessions, then the Factories group (see "Factories").
+  Runs and Sessions, then the Factories group (see "Factories"). A hairline
+  parts it from the rail while it shows, fading at its ends (`.panel::before`,
+  in `--line`); hidden, the sheet's own edge does. The rail's sections and the
+  panel's rows keep one rhythm (`--shell-rows-top`, `--shell-row-height`,
+  `--shell-row-gap`: 2px under the top nav, 30px tall, 2px apart), so a rail
+  section sits level with the panel's row at its index, Agents with Overview.
 - **The top nav** (`TopNav`) runs over the panel and the page. At its left is
   the panel's toggle, as Amp keeps its sidebar's toggle in the title bar, so
   it stays put whether the panel shows or not; after it, the open rail

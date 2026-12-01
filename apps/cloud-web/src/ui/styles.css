@@ -335,7 +335,16 @@ code {
 /* The chrome (the rail down the left edge, the top nav over the rest, the open section's panel)
    is one surface, the desktop sidebar's; the page sits on a sheet of its own beside the panel,
    its corners rounded, its edge a hairline. Hiding the panel slides the sheet over to the rail,
-   leaving the same gap the sheet keeps at the window's right and bottom. */
+   leaving the same gap the sheet keeps at the window's right and bottom.
+
+   The eye reads the rail as running from the window's edge to the sheet, or to the divider
+   before the panel while the panel shows. So the rail's column takes the sheet's gap too
+   (`--rail-column`), and its items centre in what is seen, with the panel's divider at the
+   column's edge.
+
+   The rail's sections and the panel's rows keep one rhythm (`--shell-row-*`): the same top, the
+   same height and the same gap, so a rail section sits level with the panel's row at its index,
+   Agents with Overview. */
 .shell {
   --rail-width: 52px;
   --panel-width: 240px;
@@ -343,10 +352,15 @@ code {
   --sheet-gap: 8px;
   --sheet-radius: 10px;
   --shell-motion: 240ms var(--ease-out-quart);
+  --rail-column: calc(var(--rail-width) + var(--sheet-gap));
   --panel-track: var(--panel-width);
+  /* The desktop sidebar's rows you start from: 30px, 2px apart, 2px under the top nav. */
+  --shell-rows-top: 2px;
+  --shell-row-height: 30px;
+  --shell-row-gap: 2px;
 
   display: grid;
-  grid-template-columns: var(--rail-width) var(--panel-track) minmax(0, 1fr);
+  grid-template-columns: var(--rail-column) var(--panel-track) minmax(0, 1fr);
   grid-template-rows: var(--topnav-height) minmax(0, 1fr);
   grid-template-areas:
     "rail top top"
@@ -358,7 +372,7 @@ code {
 }
 
 .shell[data-panel="hidden"] {
-  --panel-track: var(--sheet-gap);
+  --panel-track: 0px;
 }
 
 /* ---- The rail: Consola's C, the sections, and the workspace and account at its foot ---- */
@@ -383,13 +397,13 @@ code {
 }
 
 .rail-nav {
-  padding-top: 4px;
+  padding-top: var(--shell-rows-top);
 }
 
 .rail-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--shell-row-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -403,7 +417,7 @@ code {
   align-items: center;
   justify-content: center;
   width: 36px;
-  height: 36px;
+  height: var(--shell-row-height);
   border-radius: var(--radius-lg);
   color: var(--text-2);
   transition:
@@ -425,9 +439,9 @@ code {
   content: "";
   position: absolute;
   top: 50%;
-  left: calc((36px - var(--rail-width)) / 2);
+  left: calc((36px - var(--rail-column)) / 2);
   width: 3px;
-  height: 18px;
+  height: 16px;
   border-radius: 0 3px 3px 0;
   background: var(--text);
   transform: translateY(-50%) scaleY(0);
@@ -508,11 +522,11 @@ code {
   position: fixed;
   z-index: 40;
   bottom: 12px;
-  left: calc(var(--rail-width) + 8px);
+  left: calc(var(--rail-column) + 4px);
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  max-width: min(340px, calc(100vw - var(--rail-width) - 24px));
+  max-width: min(340px, calc(100vw - var(--rail-column) - 16px));
   box-sizing: border-box;
   padding: 8px 8px 8px 12px;
   border: 1px solid var(--line-strong);
@@ -667,7 +681,7 @@ code {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 0 var(--sheet-gap) 0 6px;
+  padding: 0 var(--sheet-gap);
 }
 
 .topnav-toggle {
@@ -735,6 +749,7 @@ code {
 /* Hidden, it fades as the shell closes over it, then leaves the page's way (`visibility`), so
    nothing in it takes the keyboard or a pointer; shown, it fades back in as the shell opens. */
 .panel {
+  position: relative;
   grid-area: panel;
   min-width: 0;
   min-height: 0;
@@ -754,6 +769,27 @@ code {
     visibility 0s;
 }
 
+/* The divider between the rail and the panel: a hairline that fades in at its ends, so it reads
+   as a pause rather than a wall. It belongs to the panel, so it shows only while the panel does;
+   hidden, the sheet's own edge parts the rail from the page. */
+.panel::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: var(--shell-rows-top);
+  bottom: 12px;
+  left: 0;
+  width: 1px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--line) 24px,
+    var(--line) calc(100% - 24px),
+    transparent
+  );
+  pointer-events: none;
+}
+
 /* The desktop's sidebar (`Sidebar/styles.css`), measure for measure: rows 28px tall and 13px,
    the rows you start from (Overview) a step taller at 30px and 14px, group headings 11px over
    them, 4px by 8px inside every row, 3px corners, 14px icons in the secondary text colour, a
@@ -764,7 +800,7 @@ code {
   --sidebar-row-padding-y: 4px;
   --sidebar-row-padding-x: 8px;
   --sidebar-row-height: 28px;
-  --sidebar-nav-height: 30px;
+  --sidebar-nav-height: var(--shell-row-height);
   /* A factory's tile, and the gap after it: where its pages' icons line up. */
   --sidebar-tile-size: 18px;
   --sidebar-tile-gap: 8px;
@@ -774,7 +810,7 @@ code {
   width: var(--panel-width);
   height: 100%;
   box-sizing: border-box;
-  padding: 2px 8px 12px;
+  padding: var(--shell-rows-top) 8px 12px;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -782,7 +818,7 @@ code {
 .nav-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--shell-row-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1242,16 +1278,17 @@ button.factory-row-toggle:hover {
   }
 
   .shell[data-panel] {
-    --panel-track: var(--sheet-gap);
+    --panel-track: 0px;
   }
 
+  /* Its top edge sits on the top nav's last pixel, so its rows keep the rail's rhythm. */
   .panel {
     position: fixed;
     z-index: 30;
-    top: var(--topnav-height);
+    top: calc(var(--topnav-height) - 1px);
     bottom: 0;
-    left: var(--rail-width);
-    width: min(280px, calc(100vw - var(--rail-width) - 40px));
+    left: var(--rail-column);
+    width: min(280px, calc(100vw - var(--rail-column) - 40px));
     border-top: 1px solid var(--line-strong);
     border-right: 1px solid var(--line-strong);
     border-top-right-radius: var(--sheet-radius);
@@ -1274,13 +1311,12 @@ button.factory-row-toggle:hover {
 
   .panel > .sidebar {
     width: 100%;
-    padding-top: 8px;
   }
 
   .panel-shade {
     position: fixed;
     z-index: 29;
-    inset: var(--topnav-height) 0 0 var(--rail-width);
+    inset: var(--topnav-height) 0 0 var(--rail-column);
     padding: 0;
     border: 0;
     background: rgba(0, 0, 0, 0.32);
