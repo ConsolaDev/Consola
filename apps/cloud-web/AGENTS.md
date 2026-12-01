@@ -87,8 +87,9 @@ The app is built in layers, and imports point inward only.
   and the dialog's form, `newMcpDraft`, `draftOf`, `suggestMcpName`,
   `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`, and how the
   dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
-  `mcpDialogClosed`) and their
-  sentences (`mcpConnectionMessages.ts`; see "MCP connections"); a
+  `mcpDialogClosed`, and the MCP servers page's id, `MCP_SERVERS_SECTION_ID`)
+  and their sentences (`mcpConnectionMessages.ts`, the page's name in them
+  `MCP_SERVERS_PLACE`; see "MCP connections"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
   `throughGateway`, `ChatConnection`, and an
   ended session's record as the page words it, `RecordStanding`,
@@ -195,8 +196,10 @@ The app is built in layers, and imports point inward only.
   loads only once there is a conversation to show (live, or from an ended
   session's record), and whose agent run
   shows `AgentRunReport` (see "Sessions"; a run's Conversation tab holds an
-  agent run's session the same way), and its
-  Factories group
+  agent run's session the same way), Customize's `McpServersPage.tsx` with
+  `McpConnections.tsx` and `McpConnectionDialog.tsx` (see "MCP connections"),
+  whose loading shape it shares with Connections (`ConnectionParts.tsx`), and
+  its Factories group
   `FactoriesNav.tsx` with `FactoryTile`, `useFactories`, `NewFactoryDialog`
   and a factory's pages, `FactoryView.tsx` with `FactoryDefinitionPage` (its
   `FactoryFileTree`, `EditorTabs`, `CodeEditor` with its languages,
@@ -206,8 +209,8 @@ The app is built in layers, and imports point inward only.
   `FactorySettingsPage` with `FactorySlackSection` and `FactoryMcpSection`, and
   `SourceChoice`), Settings
   (`SettingsDialog.tsx`, its pages in `settingsPages.tsx`: `GeneralPage.tsx`
-  with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with `McpConnections.tsx`
-  and `McpConnectionDialog.tsx`, `MembersPage.tsx`, and `TeamsPage.tsx` with
+  with `WorkspaceIconPicker`, `ConnectionsPage.tsx`, `MembersPage.tsx`, and
+  `TeamsPage.tsx` with
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
   `WorkspaceIcon`, `BrandMark` on the sign-in screen) and `styles.css`. A hook
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`; `useSandboxLinks.ts`,
@@ -1231,15 +1234,17 @@ and the page sits on a sheet beside it:
 
 - **The rail** (`Rail`) runs down the window's left edge: Consola's C at its
   top, then the rail's sections, each an icon whose name shows beside it on
-  hover or focus, the open one filled and marked by a bar at the rail's edge.
-  Agents is the only one for now. At its foot the workspace's tile stands
-  over the person's picture, as Amp's does, and both are one button for one
-  menu (below). Its column (`--rail-column`, 52px and the sheet's gap) is the
+  hover or focus, the open one filled and marked by a bar at the rail's edge:
+  Agents under the C, and Customize at the rail's foot. Under Customize the
+  workspace's tile stands over the person's picture, as Amp's does, and both
+  are one button for one menu (below). Its column (`--rail-column`, 52px and the sheet's gap) is the
   rail as the eye reads it, from the window's edge to the sheet or to the
   panel's divider, so everything in it centres there.
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
   section's pages, laid out as the desktop's sidebar: for Agents, Overview,
-  Runs and Sessions, then the Factories group (see "Factories"), under a head
+  Runs and Sessions, then the Factories group (see "Factories"); for
+  Customize, MCP servers (see "MCP connections"), where its skills, plugins
+  and hooks will join as pages of their own; under a head
   row that holds the toggle's place and the section's name. A hairline parts
   it from the rail while it shows, fading at its ends (`.panel::before`, in
   `--line`); hidden, the sheet's own edge does. The C and the toggle share the
@@ -1271,10 +1276,14 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
 `WorkspaceSwitcher`.
 
 - **The rail's sections are one list.** `ui/railSections.tsx` holds
-  `RAIL_SECTIONS` (`{ id, label, icon, factories? }`), their ids in
+  `RAIL_SECTIONS` (`{ id, label, icon, factories?, foot? }`), their ids in
   `domain/shell.ts`'s `RAIL_SECTION_IDS`. Each page of the dashboard names
   the rail section that lists it (`Section.rail`), and one section lists the
-  factories (`factories`). The address never names a rail section: the page
+  factories (`factories`). A `foot` section's button (Customize) sits at the
+  rail's foot, directly above the workspace and account menu: the rail's one
+  navigation runs its height and holds two lists, the top one and the foot
+  one (`.rail-list-foot`, pushed down by its own margin). Agents keeps the
+  rhythm with its panel's rows; Customize, at the foot, does not. The address never names a rail section: the page
   open says which is open (`railSectionOf`), so every link made before the
   rail still lands. A new rail section is one id, one entry and its pages.
 - **The panel shows unless the person hid it.** The toggle (`aria-expanded`,
@@ -1660,7 +1669,11 @@ everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
 `mcpConnectionsService`, which names the workspace as every service does. No
 answer holds a key, and the page never keeps one.
 
-- **On Settings › Connections** (`ui/McpConnections.tsx`) each connection the
+- **On Customize › MCP servers** (`#/mcp-servers`, `MCP_SERVERS_SECTION_ID`,
+  `ui/McpServersPage.tsx`, a page of the dashboard in the reading column,
+  listed by Customize's panel; its rows in `ui/McpConnections.tsx`, drawn with
+  Connections' lists, `ConnectionsPage.css`, and Settings' buttons and chips,
+  `SettingsDialog.css`, which the page imports) each connection the
   person sees is a row in Connected: its name and the name files use, whose it
   is and its tools (`connectionMeta`, `toolsSummary`), its address, who it is
   granted to (`grantsWords`), its health in words, "The server’s tools changed
@@ -1682,7 +1695,8 @@ answer holds a key, and the page never keeps one.
   edit sends only what changed (`changesOf`), then the grants when they did,
   so the API reads the server again only when its address, header or key
   changed. Once saved it shows the tools the relay read, which are read-only,
-  or the health that says why not. Escape closes it alone, never Settings.
+  or the health that says why not. Escape closes it alone, never what is
+  under it.
   The page's state follows the dialog's `close` event only while the dialog
   is still closed as it arrives (`mcpDialogClosed`): `close()` queues the
   event, so the one its own effect's cleanup sends under StrictMode arrives
@@ -1691,9 +1705,11 @@ answer holds a key, and the page never keeps one.
   connections it may use, with the access its grant gives, a workspace one its
   own of the same name overrides listed as not used (`shadowed`); then each
   agent that names a server, what each server gives it and its problems in
-  the API's words. Add there makes the factory's own; the rest is done in
-  Settings › Connections, and the section reads itself again as Settings
-  closes.
+  the API's words. Add there makes the factory's own; the rest is done on
+  Customize › MCP servers, which its link opens (`CHECK_EDIT_GRANT`), and the
+  section reads itself afresh when the person comes back to the factory.
+  The API's own sentences in an agent's problems still name Settings ›
+  Connections until the API's are changed.
 
 ## Members and invites
 

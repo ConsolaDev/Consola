@@ -1,0 +1,109 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { factoryNamer, mcpServersIntro } from '../domain/mcpConnectionMessages';
+import { mcpDialogKey } from '../domain/mcpConnections';
+import { ConnectionsLoading } from './ConnectionParts';
+// The page is drawn with the connection pages' lists, and Settings' buttons and chips.
+import './ConnectionsPage.css';
+import './SettingsDialog.css';
+import { McpConnectionDialog } from './McpConnectionDialog';
+import type { McpDialogMode } from './McpConnectionDialog';
+import { McpAvailable, McpConnected, useMcpConnections } from './McpConnections';
+import type { SectionProps } from './sections';
+
+/**
+ * Customize › MCP servers (`#/mcp-servers`, CON-228, CON-266): the remote MCP servers the
+ * workspace connects by address and API key, for itself or for one factory, and grants to the
+ * factories that may use them. Each connection is a row in Connected (`McpConnected`), and the MCP
+ * server row with Add sits in Available whatever is connected (`McpAvailable`). Every member sees
+ * the page; only owners and admins add, check, edit, grant and remove, as the server says
+ * (`canManage`). The dialog (`McpConnectionDialog`) sits at the page's root, so it stays open
+ * while the list behind it is read again.
+ */
+export function McpServersPage({ workspace }: SectionProps) {
+  const mcp = useMcpConnections(workspace.id);
+  const [dialog, setDialog] = useState<McpDialogMode | null>(null);
+  const connectedHeading = useRef<HTMLHeadingElement>(null);
+  const availableHeading = useRef<HTMLHeadingElement>(null);
+
+  const listed = mcp.state?.answer.kind === 'loaded' ? mcp.state.answer.connections : null;
+  const connected = listed !== null && listed.connections.length > 0;
+  const factories = mcp.state?.factories ?? null;
+
+  // A removed connection leaves with the button that had the keyboard, and the dialog closing on
+  // an Edit whose row went meanwhile (removed in another tab) has nothing to hand it back to: the
+  // keyboard goes to the heading of the group that holds the rows now, rather than to the page's
+  // body. Otherwise the dialog hands it back to what opened it.
+  const count = listed?.connections.length ?? null;
+  const lastCount = useRef(count);
+  const giveFocus = useEffectEvent(() => {
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (lost) (connected ? connectedHeading : availableHeading).current?.focus();
+  });
+  useEffect(() => {
+    const before = lastCount.current;
+    lastCount.current = count;
+    if (count !== null && before !== null && count < before) giveFocus();
+  }, [count]);
+  const dialogOpen = dialog !== null;
+  const wasDialogOpen = useRef(false);
+  useEffect(() => {
+    if (wasDialogOpen.current && !dialogOpen) giveFocus();
+    wasDialogOpen.current = dialogOpen;
+  }, [dialogOpen]);
+
+  return (
+    <div className="connections mcp-page">
+      <header className="mcp-page-head">
+        <h1 className="mcp-page-title">MCP servers</h1>
+        <p className="mcp-page-intro">{mcpServersIntro(workspace.name)}</p>
+      </header>
+
+      {mcp.state === null ? (
+        <ConnectionsLoading label="Loading the MCP servers…" rows={1} />
+      ) : (
+        <>
+          {listed !== null && connected && (
+            <div className="connections-group">
+              <h2 ref={connectedHeading} tabIndex={-1} className="connections-group-label">
+                Connected
+              </h2>
+              <McpConnected
+                workspaceId={workspace.id}
+                connections={listed}
+                stale={mcp.state.stale}
+                nameOf={factoryNamer(factories)}
+                onEdit={(connection) => setDialog({ kind: 'edit', connection })}
+                onShow={mcp.show}
+                onChanged={() => mcp.reload(true)}
+              />
+            </div>
+          )}
+          <div className="connections-group">
+            <h2 ref={availableHeading} tabIndex={-1} className="connections-group-label">
+              Available
+            </h2>
+            <McpAvailable
+              load={mcp.state}
+              onAdd={() => setDialog({ kind: 'add' })}
+              onRetry={() => mcp.reload()}
+              onQuietRetry={() => mcp.reload(true)}
+            />
+          </div>
+        </>
+      )}
+
+      {dialog !== null && (
+        <McpConnectionDialog
+          key={mcpDialogKey(dialog)}
+          workspace={{ id: workspace.id }}
+          mode={dialog}
+          factories={factories}
+          relayConfigured={listed?.relayConfigured}
+          place={listed?.relayConfigured === false ? 'servers-no-relay' : 'servers'}
+          onSaved={() => mcp.reload(true)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </div>
+  );
+}

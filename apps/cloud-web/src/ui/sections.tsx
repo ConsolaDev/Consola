@@ -1,10 +1,12 @@
-import { LayoutGrid, MessagesSquare, Zap } from 'lucide-react';
+import { LayoutGrid, MessagesSquare, Server, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { MCP_SERVERS_SECTION_ID } from '../domain/mcpConnections';
 import type { Me } from '../domain/me';
 import { SESSIONS_SECTION_ID } from '../domain/sessionsRoute';
 import type { RailSectionId } from '../domain/shell';
 import type { MyWorkspace } from '../domain/workspace';
+import { McpServersPage } from './McpServersPage';
 import { OverviewPage } from './OverviewPage';
 import { RunsSection } from './RunsSection';
 import { SessionsSection } from './SessionsSection';
@@ -41,6 +43,8 @@ export type Section = {
  * workspace's own is one entry here, naming the rail section it belongs to. The first is the one
  * an address naming no section opens. The factories are no section: the Agents panel lists them
  * in a group of their own, each with its pages (`FactoriesNav`, `#/factories/<id>/<page>`).
+ * Customize lists MCP servers, where the workspace's remote MCP servers are connected and granted
+ * to its factories; its skills, plugins and hooks join it later as pages of their own.
  *
  * Every member of the workspace sees every section. What a person may do on a page is the
  * page's to show or hide, by what the server answers. Settings is no section: it is a dialog
@@ -56,5 +60,12 @@ export const SECTIONS: readonly [Section, ...Section[]] = [
     rail: 'agents',
     View: SessionsSection,
     layout: 'wide',
+  },
+  {
+    id: MCP_SERVERS_SECTION_ID,
+    label: 'MCP servers',
+    icon: Server,
+    rail: 'customize',
+    View: McpServersPage,
   },
 ];

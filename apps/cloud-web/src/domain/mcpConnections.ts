@@ -10,6 +10,13 @@ import type { Refusal } from './refusal';
  * loopback address is allowed on this server).
  */
 
+/**
+ * The MCP servers page, a page of the dashboard listed by Customize (`#/mcp-servers`): where
+ * connections are added, checked, edited, granted and removed. An id never changes once a link may
+ * hold it.
+ */
+export const MCP_SERVERS_SECTION_ID = 'mcp-servers';
+
 export type McpConnection = components['schemas']['McpConnection'];
 export type McpConnections = components['schemas']['McpConnections'];
 export type FactoryMcpConnections = components['schemas']['FactoryMcpConnections'];
@@ -289,7 +296,7 @@ export function editChanges(connection: McpConnection, draft: McpDraft): boolean
   );
 }
 
-/** What a read of Settings › Connections' MCP part answers: the connections, and the factories. */
+/** What a read of the MCP servers page answers: the connections, and the factories. */
 export type McpRead = {
   answer:
     | { kind: 'loaded'; connections: McpConnections }

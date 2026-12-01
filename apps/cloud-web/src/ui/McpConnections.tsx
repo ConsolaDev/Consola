@@ -43,7 +43,7 @@ function rise(index: number): CSSProperties {
 }
 
 /**
- * What Settings › Connections shows of MCP connections (CON-228): the API's answer, the factories
+ * What the MCP servers page shows of MCP connections (CON-228): the API's answer, the factories
  * the person sees (which name a factory's own connection and a grant, and are offered as owners
  * and grants; null when they could not be read), and whether a quiet read since could not
  * refresh it (`stale`).
@@ -51,7 +51,7 @@ function rise(index: number): CSSProperties {
 export type McpLoad = NonNullable<McpList['shown']>;
 
 /**
- * Reads the workspace's MCP connections and the factories beside them, for the Connections page.
+ * Reads the workspace's MCP connections and the factories beside them, for the MCP servers page.
  * `reload` reads both again: loud for the person's Try again, quiet (`true`) for the page's own
  * read after a change, which keeps the list when Consola Cloud does not answer. `show` puts a
  * connection a Check answered in its place and reads again, since a read in flight may predate
@@ -338,8 +338,8 @@ function McpRow({
   const place: McpHealthPlace = !canManage
     ? 'member'
     : noRelayId === null
-      ? 'settings'
-      : 'settings-no-relay';
+      ? 'servers'
+      : 'servers-no-relay';
   const [pending, setPending] = useState<'check' | 'remove' | null>(null);
   const [asking, setAsking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
@@ -479,7 +479,7 @@ function McpRow({
             </p>
           )}
           {asking && (
-            // Escape here answers Keep, rather than closing Settings.
+            // Escape here answers Keep, and goes no further.
             <fieldset
               className="connections-confirm"
               onKeyDown={(event) => {

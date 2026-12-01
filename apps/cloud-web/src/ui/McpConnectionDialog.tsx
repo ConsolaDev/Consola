@@ -269,7 +269,7 @@ export function McpConnectionDialog({
       className="factory-dialog mcp-dialog"
       aria-labelledby={`${id}-title`}
       onCancel={(event) => {
-        // Escape closes this dialog alone, never Settings under it, and never mid-save.
+        // Escape closes this dialog alone, never what is under it, and never mid-save.
         event.preventDefault();
         event.stopPropagation();
         if (!pending) onClose();

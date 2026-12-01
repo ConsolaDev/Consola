@@ -9,12 +9,20 @@ import {
 } from './shell';
 import type { KeyPress } from './shell';
 
-const agents = { id: 'agents' as const, factories: true };
+type Rail = { id: 'agents' | 'customize'; factories?: boolean };
+const agents: Rail = { id: 'agents', factories: true };
+const customize: Rail = { id: 'customize' };
 
 describe('railSectionOf', () => {
   it('finds the section a page names, and the one that lists the factories', () => {
     expect(railSectionOf([agents], { kind: 'page', rail: 'agents' })).toBe(agents);
     expect(railSectionOf([agents], { kind: 'factory' })).toBe(agents);
+  });
+
+  it('finds Customize for the pages it lists, and never for a factory', () => {
+    expect(railSectionOf([agents, customize], { kind: 'page', rail: 'customize' })).toBe(customize);
+    expect(railSectionOf([agents, customize], { kind: 'page', rail: 'agents' })).toBe(agents);
+    expect(railSectionOf([agents, customize], { kind: 'factory' })).toBe(agents);
   });
 
   it('falls back to the first section when none holds the place', () => {
@@ -30,6 +38,15 @@ describe('pagesOf', () => {
       { id: 'runs', rail: 'agents' as const },
     ];
     expect(pagesOf(pages, 'agents').map((page) => page.id)).toEqual(['overview', 'runs']);
+  });
+
+  it('keeps each section to its own pages', () => {
+    const pages = [
+      { id: 'overview', rail: 'agents' as const },
+      { id: 'mcp-servers', rail: 'customize' as const },
+    ];
+    expect(pagesOf(pages, 'customize').map((page) => page.id)).toEqual(['mcp-servers']);
+    expect(pagesOf(pages, 'agents').map((page) => page.id)).toEqual(['overview']);
   });
 });
 
