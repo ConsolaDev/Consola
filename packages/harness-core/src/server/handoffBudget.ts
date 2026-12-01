@@ -282,6 +282,15 @@ export function selectHistory(input: {
   };
 }
 
+/**
+ * What a handoff tells the agent of the items it leaves out. t3's text sent it to `t3_thread_read`
+ * for them, which no Consola session has: a conversation's MCP server serves Consola's app tools
+ * alone, and an agent run's its dispatch tools (`packages/host/AGENTS.md`, "Consola's MCP server
+ * and its apps"). So it says what is true: what was left out cannot be read back.
+ */
+export const OMITTED_HISTORY_NOTE =
+  'Omitted items cannot be read back here: work from the items included below.';
+
 export function handoffCoverage(input: {
   readonly threadId: string;
   readonly coveredRunOrdinals: OrchestrationV2ContextHandoff['coveredRunOrdinals'];
@@ -290,6 +299,6 @@ export function handoffCoverage(input: {
   return [
     `Provider context handoff. Thread: ${input.threadId}. Covered app runs: ${input.coveredRunOrdinals.from}-${input.coveredRunOrdinals.to}.`,
     `Source item range: ${input.items.at(0)?.id ?? 'none'} through ${input.items.at(-1)?.id ?? 'none'}.`,
-    `Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Items included below need no read. Run/item IDs identify historical activity; no foreign tool calls are replayed.`,
+    `${OMITTED_HISTORY_NOTE} Run/item IDs identify historical activity; no foreign tool calls are replayed.`,
   ].join('\n');
 }

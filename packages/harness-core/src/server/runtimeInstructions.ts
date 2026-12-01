@@ -21,7 +21,10 @@ export function buildRuntimeInstructions(runtime: {
   readonly model?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
-  /** False when the session's system prompt already carries the linking instructions. */
+  /**
+   * False when the session's system prompt already carries the linking instructions, or when its
+   * MCP server serves none of the tools they name (a Consola conversation's).
+   */
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, 'cwd' | 'workspace'> | undefined;

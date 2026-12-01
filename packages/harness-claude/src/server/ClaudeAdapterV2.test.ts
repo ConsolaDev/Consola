@@ -103,7 +103,10 @@ import {
 } from './ClaudeCodeModelRoutes.ts';
 import { resolveProviderCatalog } from '@consola/harness-core/server/modelManifest';
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
-import { AGENT_FEEDBACK_INSTRUCTIONS } from '@consola/harness-core/server/runtimeInstructions';
+import {
+  AGENT_FEEDBACK_INSTRUCTIONS,
+  PULL_REQUEST_LINKING_INSTRUCTIONS as PULL_REQUEST_LINKING,
+} from '@consola/harness-core/server/runtimeInstructions';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
 import type * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import {
@@ -1015,7 +1018,15 @@ describe('ClaudeAdapterV2 Consola tool instructions', () => {
     assert.notInclude(appsOnly ?? '', 'delegate_task');
     assert.notInclude(appsOnly ?? '', 't3_background_wait');
     assert.notInclude(appsOnly ?? '', 't3_feedback');
+    // Nor the pull request tools t3's server serves and Consola's apps server does not.
+    assert.notInclude(appsOnly ?? '', 'link_pull_request');
+    assert.notInclude(appsOnly ?? '', 'watch_pull_request');
+    assert.notInclude(appsOnly ?? '', '<pull_request_linking>');
+    // What is true of every Claude session stays.
+    assert.include(appsOnly ?? '', '<runtime_info>');
     assert.include(append({ mcp: true, deviceToolsAvailable: false }), 'Use `delegate_task`');
+    assert.include(append({ mcp: true, deviceToolsAvailable: false }), PULL_REQUEST_LINKING);
+    assert.notInclude(append({ mcp: false, deviceToolsAvailable: false }), PULL_REQUEST_LINKING);
   });
 
   it('leaves the device block out without device access or without Consola tools', () => {

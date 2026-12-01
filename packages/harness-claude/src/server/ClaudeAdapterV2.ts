@@ -2758,11 +2758,11 @@ export function makeClaudeQueryOptions(input: {
           },
         } as ClaudeSdkSettings);
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
-  // `t3_feedback` is one of t3's tools, which a server of Consola's apps alone does not serve.
-  const agentFeedback =
-    input.mcpServers === undefined || input.orchestrationToolsAvailable === false
-      ? 'off'
-      : (input.agentFeedback ?? 'off');
+  // `t3_feedback` and the pull request tools (`link_pull_request`, `watch_pull_request`, ...) are
+  // t3's, which a server of Consola's apps alone does not serve: a conversation is told of neither.
+  const t3ToolsServed =
+    input.mcpServers !== undefined && input.orchestrationToolsAvailable !== false;
+  const agentFeedback = t3ToolsServed ? (input.agentFeedback ?? 'off') : 'off';
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // Consola names threads; a supplied title skips Claude's redundant naming request.
@@ -2821,9 +2821,10 @@ export function makeClaudeQueryOptions(input: {
         buildRuntimeInstructions({
           harness: 'Claude Code',
           agentFeedback,
+          pullRequestLinking: t3ToolsServed,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
         }) +
-          (input.mcpServers === undefined || input.orchestrationToolsAvailable === false
+          (!t3ToolsServed
             ? ''
             : CONSOLA_ORCHESTRATION_INSTRUCTIONS +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +

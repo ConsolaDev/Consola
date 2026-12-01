@@ -9372,7 +9372,6 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         : yield* contextHandoffService
             .prepareSideChatContext({
               threadId: command.threadId,
-              parentThreadId: sourceProjection.thread.id,
               targetRunId: runId,
               transferId: pendingForkTransfer.id,
               toProviderThreadId: ensuredProviderThread.id,
