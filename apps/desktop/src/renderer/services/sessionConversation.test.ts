@@ -232,6 +232,9 @@ describe('the models on offer, the thread’s own provider’s alone', () => {
           { id: 'high', label: 'High', isDefault: true },
         ],
       },
+      // Claude's Fast mode and Ultracode, as its catalog lists them for Opus.
+      { id: 'ultracode', label: 'Ultracode', type: 'boolean' },
+      { id: 'fastMode', label: 'Fast Mode', type: 'boolean' },
     ],
   };
   const model = (slug: string, capabilities: unknown = null) => ({
@@ -249,7 +252,7 @@ describe('the models on offer, the thread’s own provider’s alone', () => {
   const pick = (
     instanceId: string,
     model: string,
-    options?: Array<{ id: string; value: string }>,
+    options?: Array<{ id: string; value: string | boolean }>,
   ) =>
     ({ instanceId, model, ...(options ? { options } : {}) }) as unknown as Parameters<
       typeof selectionToSend
@@ -279,6 +282,26 @@ describe('the models on offer, the thread’s own provider’s alone', () => {
       instanceId: 'claude',
       model: 'claude-opus',
     });
+  });
+
+  it('sends the speed and Ultracode the person set where the model offers them, as booleans', () => {
+    const modes = [
+      { id: 'effort', value: 'high' },
+      { id: 'fastMode', value: true },
+      { id: 'ultracode', value: false },
+    ];
+    expect(selectionToSend(claude, pick('claude', 'claude-opus', modes))).toEqual({
+      instanceId: 'claude',
+      model: 'claude-opus',
+      options: modes,
+    });
+    expect(selectionToSend(claude, pick('claude', 'claude-haiku', modes))).toEqual({
+      instanceId: 'claude',
+      model: 'claude-haiku',
+    });
+    expect(
+      selectionToSend(claude, pick('claude', 'claude-opus', [{ id: 'fastMode', value: 'yes' }])),
+    ).toEqual({ instanceId: 'claude', model: 'claude-opus' });
   });
 
   it('sends nothing for another instance’s model, one not listed, or before the provider is known', () => {
