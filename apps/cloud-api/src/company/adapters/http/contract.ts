@@ -25,6 +25,7 @@ import { APPROVAL_DECISIONS } from '../../domain/runApproval.js';
 import { HOST_VIAS } from '../../domain/sessionGateway.js';
 import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import { TEAM_NAME_MAX, TEAM_PROBLEMS } from '../../domain/team.js';
+import { REQUEST_TEXT_PROBLEMS, WEB_REQUEST_TEXT_MAX } from '../../domain/webRequests.js';
 import { callerFailures, changeFailures } from './caller.js';
 
 /**
@@ -1126,6 +1127,24 @@ export const SlackSessionOrigin = z
       "What started a request from Slack: a person mentioned a factory's bot, or sent it a direct message, and its orchestrator takes it.",
   });
 
+export const WebSessionOrigin = z
+  .strictObject({
+    kind: z.literal('web'),
+    factoryId: z.string(),
+    factoryName: z.string(),
+    agent: z
+      .string()
+      .openapi({ description: 'The agent that takes the first turn: the orchestrator.' }),
+    title: z.string().openapi({
+      description:
+        "The first line of the person's first message, cut: written by the person, shown as text.",
+    }),
+  })
+  .openapi('WebSessionOrigin', {
+    description:
+      "What started a person's session with a factory, from the web app, with their first message: its orchestrator takes it. The session and its run are the person's alone.",
+  });
+
 export const AgentRunReport = z
   .strictObject({
     state: z.enum(AGENT_RUN_STATES),
@@ -1155,7 +1174,7 @@ export const CloudSession = z
     workspaceId: z.string(),
     personId: z.string().nullable().openapi({
       description:
-        'The id of the person who started it, the only one who sees it; null for an agent run, which every member of the workspace sees.',
+        "The id of the person who started it, the only one who sees it (a session with a factory, started from the web app, included); null for an agent run no person owns (an automation's, a request from Slack's), which every member of the workspace sees.",
     }),
     repository: z.string().nullable().openapi({
       description:
@@ -1191,9 +1210,9 @@ export const CloudSession = z
       .int()
       .nullable()
       .openapi({ description: 'When it ended, in epoch seconds; null while it lives.' }),
-    origin: z.union([CloudSessionOrigin, SlackSessionOrigin, z.null()]).openapi({
+    origin: z.union([CloudSessionOrigin, SlackSessionOrigin, WebSessionOrigin, z.null()]).openapi({
       description:
-        "What started an agent run: an automation (`CloudSessionOrigin`) or a request from Slack (`SlackSessionOrigin`); null for a person's session.",
+        "What started an agent run: an automation (`CloudSessionOrigin`), a request from Slack (`SlackSessionOrigin`), or a person's session with a factory from the web app (`WebSessionOrigin`); null for a person's session on a repository.",
     }),
     agentRun: z.union([AgentRunReport, z.null()]).openapi({
       description: "The runner's last report of an agent run; null until it sent one.",
@@ -1612,5 +1631,48 @@ export const postCloudSessionLinkAddress = createRoute({
       headers: noStore,
     },
     503: noLinkOrigin,
+  },
+});
+
+// Sessions with factories: a person starts one from the web app with their first message, for the
+// factory's orchestrator (`application/webSessions.ts`).
+
+export const NewFactorySession = z.object({ text: z.string() }).openapi('NewFactorySession', {
+  description: `The person's first message (trimmed, not empty, at most ${WEB_REQUEST_TEXT_MAX} characters, no NUL or lone surrogate), for the factory's orchestrator.`,
+});
+
+export const postFactorySession = createRoute({
+  method: 'post',
+  path: '/api/factories/{factoryId}/sessions',
+  summary: 'Start a session with a factory, for its orchestrator, private to the caller',
+  description:
+    "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and the runner's offer of its repository and harness. The session and its run are the caller's alone. A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`).",
+  request: { params: factoryParams, ...body(NewFactorySession) },
+  responses: {
+    ...changeFailures,
+    201: json(CloudSession, 'The session, recorded and handed to the runner.'),
+    400: badRequest(
+      z.union([
+        z.strictObject({
+          error: z.literal('invalid_text'),
+          problem: z.enum(REQUEST_TEXT_PROBLEMS),
+        }),
+        failure('repository_not_offered'),
+        failure('harness_not_offered'),
+        failure('invalid_request'),
+      ]),
+      "The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the runner does not offer the factory's repository (`repository_not_offered`) or its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`.",
+    ),
+    404: factoryNotFound,
+    409: conflict(
+      "The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), or Consola could not compose a start the runner reads from its files (`agent_run_invalid`). Nothing was recorded.",
+      failure('no_orchestrator'),
+      z.strictObject({ error: z.literal('connections_unresolved'), message: z.string() }),
+      failure('agent_run_invalid'),
+    ),
+    415: unsupportedMediaType,
+    503: noRunner(
+      'No runner is configured or connected for the workspace (`no_runner`): nothing was recorded.',
+    ),
   },
 });

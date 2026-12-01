@@ -76,6 +76,15 @@ describe('who keeps, opens and shares a link', () => {
   it("keeps the links of a person's running session alone", () => {
     expect(keepsSandboxLinks(session())).toBe(true);
     expect(keepsSandboxLinks(session({ personId: null }))).toBe(false);
+    // A person's session with a factory is an agent run: its host offers no link tool.
+    const web = {
+      kind: 'web' as const,
+      factoryId: 'factory-1',
+      factoryName: 'Code review',
+      agent: 'orchestrator',
+      title: 'Price it',
+    };
+    expect(keepsSandboxLinks(session({ origin: web }))).toBe(false);
     expect(keepsSandboxLinks(session({ status: 'starting' }))).toBe(false);
     expect(keepsSandboxLinks(session({ status: 'stopped' }))).toBe(false);
   });

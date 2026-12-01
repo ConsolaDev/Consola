@@ -297,7 +297,7 @@ describe('seedEveryWorkspace', () => {
         agentRun: 'created',
       },
     ]);
-    expect((await runs.get('sprocket', 'demo-agent-run-sprocket'))?.run.kind).toBe('request');
+    expect((await runs.get('sprocket', 'demo-agent-run-sprocket', null))?.run.kind).toBe('request');
 
     const again = await seedEveryWorkspace(all, NOW + 60_000);
     expect(again.map(({ template, agentRun }) => [template.kind, agentRun])).toEqual([

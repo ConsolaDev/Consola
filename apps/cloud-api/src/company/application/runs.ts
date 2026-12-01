@@ -32,8 +32,10 @@ import type {
  * caller's workspace alone (`caller.workspaceId`), and a caller sees the runs of the factories
  * they see (`factoriesSeenBy`, by their role there, `caller.role`, read for this request), as
  * factories' use cases judge it: owners and admins every run, a member the runs of their teams'
- * factories. A run the caller does not see is never listed, counted or offered as a facet, and
- * its id is not found.
+ * factories. A private run (a request a person made from the web app, `isPrivateRun`) is seen by
+ * its starter alone, owners and admins included: the store reads every run for the caller
+ * (`viewerId`). A run the caller does not see is never listed, counted or offered as a facet, and
+ * its id is not found, its approval included.
  *
  * The order of the checks: what was sent (the cursor), then what the caller sees, then what the
  * store finds.
@@ -118,6 +120,7 @@ export async function listRuns(
         : await runs.automations(
             workspaceId,
             seen.factories.map((factory) => factory.id),
+            caller.personId,
           ),
   };
 
@@ -131,6 +134,7 @@ export async function listRuns(
 
   const filter: RunFilter = {
     factoryIds,
+    viewerId: caller.personId,
     triggers: query.triggers,
     automation: query.automation,
     startedBy: query.mine ? caller.personId : null,
@@ -172,7 +176,7 @@ async function seenRun(
   caller: Caller,
   runId: string,
 ): Promise<Seen | null> {
-  const found = await runs.get(caller.workspaceId, runId);
+  const found = await runs.get(caller.workspaceId, runId, caller.personId);
   if (!found) return null;
   const seen = await seenBy(teams, factories, caller);
   const factory = seen.factories.find((candidate) => candidate.id === found.run.factory.id);

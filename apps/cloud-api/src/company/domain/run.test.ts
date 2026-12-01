@@ -5,6 +5,8 @@ import {
   childCountsOf,
   decodeCursor,
   encodeCursor,
+  isPrivateRun,
+  mayViewRun,
   PHASES,
   phaseOf,
   progressOf,
@@ -575,5 +577,33 @@ steps:
     // or a command step, the two a definition describes.
     expect(stepDefinitionOf(ship, 'polish', 4)).toBeNull();
     expect(stepDefinitionOf(ship, 'decide', 4)).toBeNull();
+  });
+});
+
+describe('a private run', () => {
+  it('is a request a person made from the web app, which only its starter sees', () => {
+    const web = request({ triggerDetail: 'web', startedBy: 'person-dana' });
+    expect(isPrivateRun(web)).toBe(true);
+    expect(mayViewRun(web, 'person-dana')).toBe(true);
+    expect(mayViewRun(web, 'person-fay')).toBe(false);
+    for (const triggerDetail of [null, 'slack_mention', 'pull_request', 'webhook']) {
+      const other = request({ triggerDetail, startedBy: 'person-dana' });
+      expect(isPrivateRun(other)).toBe(false);
+      expect(mayViewRun(other, 'person-fay')).toBe(true);
+    }
+  });
+});
+
+describe('a title of its own', () => {
+  it("names a request in place of its text's first line, on one line", () => {
+    const checked = checkRun(request({ title: '  Price the\ncatalog  ' }));
+    expect(checked).toMatchObject({ ok: true, run: { title: 'Price the catalog' } });
+    // An empty one says nothing: the text names it, as it would without one.
+    const blank = checkRun(request({ title: ' \n ' }));
+    expect(blank).toMatchObject({ ok: true, run: { title: titleOf(request()) } });
+  });
+
+  it('is a request’s alone', () => {
+    expect(problemsOf(automationRun({ title: 'Nightly' }))).toContain('title');
   });
 });

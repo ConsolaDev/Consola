@@ -1,0 +1,280 @@
+import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Database } from '../adapters/persistence/database.js';
+import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
+import { createDrizzleStores } from '../adapters/persistence/stores.js';
+import type { Factory } from '../domain/factory.js';
+import type { ServerProblem } from '../domain/mcpConnections.js';
+import { WEB_REQUEST_TEXT_MAX } from '../domain/webRequests.js';
+import { keepingRunsInStep } from './agentRuns.js';
+import { endSessionsOfFormerMember } from './cloudSessions.js';
+import { callerAs, fakeMembership } from './membership.test-helpers.js';
+import type { FakeMembership } from './membership.test-helpers.js';
+import type { Offer, RunnerChannel, SessionStartRequest } from './ports.js';
+import { listRuns, readRun } from './runs.js';
+import { holdSprocket } from './slack.test-helpers.js';
+import { startWebSession } from './webSessions.js';
+import type { WebSessionPorts } from './webSessions.js';
+
+const NOW = 1_795_000_000;
+const TEAM_IN_A_REPOSITORY = [
+  ...CODE_REVIEW_TEAM_FILES,
+  { path: 'factory.yml', content: 'version: 1\nrepos: [Sprocket/Catalog-Portal]\n' },
+];
+
+let db: Database;
+let close: () => Promise<void>;
+let membership: FakeMembership;
+let factory: Factory;
+let hidden: Factory;
+let starts: Array<[string, SessionStartRequest]>;
+let stops: string[];
+let lines: string[];
+let unreachable: boolean;
+let serverProblems: Map<string, ServerProblem[]>;
+let sessionIds: number;
+
+const offer: Offer = {
+  runnerId: 'runner-1',
+  repositories: ['sprocket/catalog-portal'],
+  harnesses: ['claude'],
+};
+
+beforeEach(async () => {
+  ({ db, close } = await openTestDatabase());
+  membership = fakeMembership();
+  ({ factory, hidden } = await holdSprocket(db, membership, TEAM_IN_A_REPOSITORY));
+  starts = [];
+  stops = [];
+  lines = [];
+  unreachable = false;
+  serverProblems = new Map();
+  sessionIds = 0;
+});
+afterEach(async () => {
+  await close();
+});
+
+function ports(connected: Offer | null = offer): WebSessionPorts {
+  const stores = createDrizzleStores(db);
+  const runners: RunnerChannel = {
+    connected: () => connected,
+    startSession: async (runnerId, request) => {
+      if (unreachable) throw new Error('The socket is closed.');
+      starts.push([runnerId, request]);
+    },
+    stopSession: async (_runnerId, sessionId) => {
+      stops.push(sessionId);
+    },
+  };
+  const clock = { nowSeconds: () => NOW };
+  const report = (line: string) => lines.push(line);
+  return {
+    // Every writer of a session moves its run with it, as the composition wires the store.
+    sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
+    runners,
+    ids: { newId: () => `session-${++sessionIds}` },
+    clock,
+    factories: stores.factories,
+    runs: stores.runs,
+    serversForRun: async () => ({ problems: serverProblems }),
+    teams: stores.teams,
+    gateway: null,
+    report,
+  };
+}
+
+const dana = () => callerAs('person-dana', 'owner', 'sprocket');
+const fay = () => callerAs('person-fay', 'member', 'sprocket');
+const TEXT = 'Why does the checkout test flake?\nIt failed twice today.';
+
+/** How many sessions the workspace holds, whoever's: a refused start leaves none. */
+async function heldSessions(): Promise<number> {
+  return (
+    await createDrizzleStores(db).cloudSessions.listLive({
+      workspaceId: 'sprocket',
+      runnerId: 'runner-1',
+    })
+  ).length;
+}
+
+describe('startWebSession', () => {
+  it("starts the factory's orchestrator for the person, as their own session, and its run", async () => {
+    const answer = await startWebSession(ports(), fay(), factory.id, `  ${TEXT}  `);
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    const { session } = answer;
+    expect(session).toMatchObject({
+      id: 'session-1',
+      workspaceId: 'sprocket',
+      personId: 'person-fay',
+      repository: 'sprocket/catalog-portal',
+      harness: 'claude',
+      status: 'starting',
+      title: 'Why does the checkout test flake?',
+      runnerId: 'runner-1',
+      origin: {
+        kind: 'web',
+        factoryId: factory.id,
+        factoryName: 'Code review',
+        agent: 'orchestrator',
+        title: 'Why does the checkout test flake?',
+      },
+    });
+    // The start names the repository as the runner offers it, and the orchestrator's plan.
+    expect(starts).toHaveLength(1);
+    const [runnerId, start] = starts[0] ?? [];
+    expect(runnerId).toBe('runner-1');
+    expect(start?.repository).toBe('sprocket/catalog-portal');
+    expect(start?.agentRun?.agent).toBe('orchestrator');
+    expect(start?.agentRun?.prompt).toContain('# Request from Consola');
+    expect(start?.agentRun?.prompt).toContain(TEXT);
+    // Its run is a private request the person started.
+    const stores = createDrizzleStores(db);
+    const run = await stores.runs.get('sprocket', 'session-1', 'person-fay');
+    expect(run?.run).toMatchObject({
+      kind: 'request',
+      title: 'Why does the checkout test flake?',
+      trigger: 'event',
+      triggerDetail: 'web',
+      startedBy: 'person-fay',
+      item: null,
+      status: 'queued',
+    });
+    expect(run?.conversation).toBe('session-1');
+    expect(run?.request?.text).toContain('# Request from Consola');
+    // The log hears ids, never the text or the title.
+    expect(lines.join('\n')).not.toContain('checkout');
+    expect(lines.join('\n')).toContain('session-1');
+  });
+
+  it('refuses a message that is empty, too long or holds a NUL, recording nothing', async () => {
+    for (const [text, problem] of [
+      [' \n ', 'empty'],
+      ['a'.repeat(WEB_REQUEST_TEXT_MAX + 1), 'too_long'],
+      ['a\u0000b', 'invalid'],
+    ] as const) {
+      expect(await startWebSession(ports(), fay(), factory.id, text)).toEqual({
+        kind: 'invalid_text',
+        problem,
+      });
+    }
+    expect(await heldSessions()).toBe(0);
+    expect(starts).toEqual([]);
+  });
+
+  it('refuses a factory the person does not see as one that does not exist', async () => {
+    expect(await startWebSession(ports(), fay(), hidden.id, TEXT)).toEqual({
+      kind: 'factory_not_found',
+    });
+    expect(await startWebSession(ports(), fay(), 'nothing', TEXT)).toEqual({
+      kind: 'factory_not_found',
+    });
+    expect(await heldSessions()).toBe(0);
+  });
+
+  it('refuses a factory with no orchestrator, recording nothing', async () => {
+    const bare = await createDrizzleStores(db).factories.create('sprocket', {
+      name: 'Bare',
+      teamId: factory.teamId,
+      personId: 'person-dana',
+    });
+    if (typeof bare === 'string') throw new Error(bare);
+    expect(await startWebSession(ports(), fay(), bare.id, TEXT)).toEqual({
+      kind: 'no_orchestrator',
+    });
+    expect(await heldSessions()).toBe(0);
+  });
+
+  it("refuses when an agent's server does not resolve, with the first problem", async () => {
+    serverProblems.set('orchestrator', [
+      { server: 'linear', code: 'not_connected', message: 'Linear is not connected.' },
+    ]);
+    expect(await startWebSession(ports(), fay(), factory.id, TEXT)).toEqual({
+      kind: 'connections_unresolved',
+      message: 'Linear is not connected.',
+    });
+    expect(await heldSessions()).toBe(0);
+  });
+
+  it('refuses with no runner, or one that does not offer the repository or the harness', async () => {
+    expect(await startWebSession(ports(null), fay(), factory.id, TEXT)).toEqual({
+      kind: 'no_runner',
+    });
+    expect(
+      await startWebSession(
+        ports({ ...offer, repositories: ['sprocket/other'] }),
+        fay(),
+        factory.id,
+        TEXT,
+      ),
+    ).toEqual({ kind: 'repository_not_offered' });
+    expect(
+      await startWebSession(ports({ ...offer, harnesses: ['codex'] }), fay(), factory.id, TEXT),
+    ).toEqual({ kind: 'harness_not_offered' });
+    expect(starts).toEqual([]);
+    expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
+  });
+
+  it('ends the session failed when its runner cannot be told, and still answers it', async () => {
+    unreachable = true;
+    const answer = await startWebSession(ports(), fay(), factory.id, TEXT);
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    expect(answer.session).toMatchObject({ status: 'failed', errorCode: 'runner_unreachable' });
+    const run = await createDrizzleStores(db).runs.get('sprocket', 'session-1', 'person-fay');
+    expect(run?.run.status).toBe('failed');
+  });
+});
+
+describe('a session with a factory is its person’s alone', () => {
+  it('is neither listed, counted nor read in Runs by anyone else, an owner included', async () => {
+    const answer = await startWebSession(ports(), fay(), factory.id, TEXT);
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    const stores = createDrizzleStores(db);
+    const query = {
+      phases: [],
+      triggers: [],
+      factoryId: null,
+      teamId: null,
+      automation: null,
+      mine: false,
+      q: null,
+      cursor: null,
+      limit: 50,
+    };
+    const listed = async (caller: ReturnType<typeof dana>, factoryId: string | null = null) => {
+      const listing = await listRuns(stores.teams, stores.factories, stores.runs, caller, {
+        ...query,
+        factoryId,
+      });
+      if (listing.kind !== 'listed') throw new Error(listing.kind);
+      return listing;
+    };
+    const mine = await listed(fay());
+    expect(mine.runs.map((run) => run.id)).toEqual(['session-1']);
+    expect(mine.counts.active).toBe(1);
+    const theirs = await listed(dana());
+    expect(theirs.runs).toEqual([]);
+    expect(Object.values(theirs.counts).every((count) => count === 0)).toBe(true);
+    expect((await listed(dana(), factory.id)).runs).toEqual([]);
+    expect(await readRun(stores.teams, stores.factories, stores.runs, dana(), 'session-1')).toEqual(
+      { kind: 'not-found' },
+    );
+    expect(
+      (await readRun(stores.teams, stores.factories, stores.runs, fay(), 'session-1')).kind,
+    ).toBe('found');
+    // Nor found as a session by anyone else.
+    expect(await stores.cloudSessions.findSeen('sprocket', 'person-dana', 'session-1')).toBeNull();
+  });
+
+  it('ends when its person leaves the workspace, and no one else’s does', async () => {
+    await startWebSession(ports(), fay(), factory.id, TEXT);
+    await startWebSession(ports(), dana(), factory.id, 'Ship the prices.');
+    // Neither is one of its person's sessions on a repository.
+    const stores = createDrizzleStores(db);
+    expect(await stores.cloudSessions.listOwn('sprocket', 'person-fay')).toEqual([]);
+
+    await endSessionsOfFormerMember(ports(), { workspaceId: 'sprocket', personId: 'person-fay' });
+    expect((await stores.cloudSessions.find('session-1'))?.status).toBe('stopped');
+    expect((await stores.cloudSessions.find('session-2'))?.status).toBe('starting');
+  });
+});

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { agentRunError, agentRunRecord } from './agentRun.js';
+import { CODE_REVIEW_TEAM_FILES, parseAgentTeam } from '@consola/factory-spec';
+import {
+  AGENT_RUN_TITLE_MAX,
+  agentRunError,
+  agentRunRecord,
+  webOrigin,
+  webRequestStart,
+  webSessionTitle,
+} from './agentRun.js';
 import type { CloudSession } from './cloudSession.js';
-import { checkRun } from './run.js';
+import { checkRun, isPrivateRun } from './run.js';
 
 const PERMALINK = 'https://sprocket.slack.com/archives/C0CATALOG/p1795000000000100';
 
@@ -86,6 +94,77 @@ describe('agentRunRecord, for a request from Slack', () => {
   it('is started by nobody when the facts name no one, as an automation’s is', () => {
     const { startedBy: _, ...none } = facts;
     expect(agentRunRecord(slackSession(), none, '2026-11-27T10:00:01.000Z')?.startedBy).toBeNull();
+  });
+});
+
+/** A person's session with a factory, started from the web app, as its session holds it. */
+const webSession = (over: Partial<CloudSession> = {}): CloudSession => ({
+  ...slackSession(),
+  personId: 'person-alice',
+  title: 'Price the catalog in euros',
+  origin: webOrigin(
+    { id: 'factory-1', name: 'Code review' },
+    'orchestrator',
+    '\n  Price the catalog in euros\nand round to cents.',
+  ),
+  ...over,
+});
+
+describe('a session with a factory, from the web app', () => {
+  it('is titled by the first line of the message that says anything, on one line', () => {
+    expect(webSessionTitle('\n \t\n  Price the\tcatalog  \r\nin euros')).toBe('Price the catalog');
+    expect(webSessionTitle('One\u2028Two')).toBe('One');
+    expect(webSessionTitle('   \n\n')).toBe('New session');
+    const long = 'a'.repeat(AGENT_RUN_TITLE_MAX + 20);
+    const title = webSessionTitle(long);
+    expect([...title]).toHaveLength(AGENT_RUN_TITLE_MAX);
+    expect(title.endsWith('…')).toBe(true);
+  });
+
+  it('comes from the factory, for its orchestrator, with that title', () => {
+    expect(webSession().origin).toEqual({
+      kind: 'web',
+      factoryId: 'factory-1',
+      factoryName: 'Code review',
+      agent: 'orchestrator',
+      title: 'Price the catalog in euros',
+    });
+  });
+
+  it('is a private request on no item, started by the person, named by its title', () => {
+    const record = agentRunRecord(webSession(), facts, '2026-11-27T10:00:01.000Z');
+    expect(record).toMatchObject({
+      id: 'session-1',
+      automation: null,
+      trigger: 'event',
+      triggerDetail: 'web',
+      startedBy: 'person-alice',
+      item: null,
+      title: 'Price the catalog in euros',
+      conversation: 'session-1',
+      request: { text: facts.text },
+    });
+    if (record === null) throw new Error('no record');
+    expect(isPrivateRun(record)).toBe(true);
+    // Its text is the prompt Consola composed: the title is the person's line, not the prompt's.
+    expect(checkRun(record)).toMatchObject({
+      ok: true,
+      run: { kind: 'request', title: 'Price the catalog in euros' },
+    });
+  });
+
+  it("plans the orchestrator's start for the message, on the default branch", () => {
+    const { team } = parseAgentTeam(CODE_REVIEW_TEAM_FILES);
+    const start = webRequestStart(team, { text: 'Price it.', repository: null }, 'session-1');
+    if (!start.ok) throw new Error(start.reason);
+    expect(start.value.agent).toBe('orchestrator');
+    expect(start.value.prompt).toContain('# Request from Consola');
+    expect(start.value.checkout).toBeUndefined();
+    const none = parseAgentTeam([]).team;
+    expect(webRequestStart(none, { text: 'Price it.', repository: null }, 'session-1')).toEqual({
+      ok: false,
+      reason: expect.stringContaining('no orchestrator'),
+    });
   });
 });
 
