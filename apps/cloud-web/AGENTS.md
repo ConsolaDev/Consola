@@ -1624,9 +1624,10 @@ the server refuses anyone else whatever the page shows.
   GitHub's list once that delivery has arrived.
 - **Its look is Devin's in Consola's colours.** Rounded cards of rows; a
   service is known by its mark (`ui/serviceMarks.tsx`: each owner's
-  trademark, shown only to name the service; GitHub's in the text colour), a
-  connected one's tile with a green dot, and an account by GitHub's picture of
-  it (`avatarUrl`), round for a person and square-cornered for an
+  trademark, shown only to name the service; GitHub's in the text colour),
+  whose status line alone says it is connected (no dot on the tile), and an
+  account by GitHub's picture of it (`avatarUrl`), round for a person and
+  square-cornered for an
   organisation, with an icon under it if it never loads.
 - A Connect that GitHub sends back as `connected` marks the account it added
   ("Just connected", `justConnectedId`): the newest installation, only if it
