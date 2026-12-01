@@ -788,10 +788,13 @@ menu has it, with its words and page from the same `modes.ts`.
   pointer reaches any speed's.
 - **What it says** (`modes.ts`), as the Ultracode row under the levels does,
   is a harness's own words first (each of Codex's tiers as its harness lists
-  them, from Codex's catalog, Ultrafast's OpenAI's sentence with what it uses
-  in the speed page's word, "The fastest available responses for
-  latency-sensitive work, with more usage.", `@consola/harness-codex`'s
-  `SERVICE_TIER_DESCRIPTIONS`; Pi's from the provider that advertises them),
+  them, from Codex's catalog, but Fast and Ultrafast in
+  `@consola/harness-codex`'s `SERVICE_TIER_DESCRIPTIONS`, so both say what
+  they use in the speed page's word: Fast the page's own "1.5x speed, more
+  usage." where the catalog says "increased usage", Ultrafast OpenAI's
+  sentence with that word, "The fastest available responses for
+  latency-sensitive work, with more usage."; Pi's from the provider that
+  advertises them),
   else its CLI's docs
   (`MODE_DOCS`), each sentence taken from the page "Learn more" opens, checked
   on 2026-12-01: Claude Code's fast mode page for
@@ -1162,8 +1165,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   favourites read back defensively, the shortcut's key), and the words of the
   speed switcher and the Ultracode row (`modelPicker/modes.test.ts`: the
   switcher's heading and its chip's name, never Ultracode's, Claude's words
-  and pages, Codex's own words first,
-  else its page's, at their sections, and no page for its Flex, a Pi
+  and pages, Codex's harness's own words first (its Fast and Ultrafast each
+  with "more usage"), else its page's, at their sections, and no page for its Flex, a Pi
   provider's own words alone with none of Codex's for the same ids, nothing a
   record's prototype answers, and every page on its CLI's docs host over
   https).

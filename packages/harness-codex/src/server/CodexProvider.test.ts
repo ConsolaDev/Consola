@@ -191,10 +191,11 @@ it('maps current Codex model capability fields', () => {
       type: 'select',
       options: [
         { id: 'default', label: 'Standard' },
+        // Fast says the speed page's words, whatever the catalog's; Flex keeps the catalog's.
         {
           id: 'priority',
           label: 'Fast',
-          description: 'Lower latency responses.',
+          description: '1.5x speed, more usage.',
         },
         {
           id: 'flex',
@@ -254,7 +255,7 @@ it('uses standard routing when the catalog has no default service tier', () => {
         {
           id: 'priority',
           label: 'Fast',
-          description: '1.5x speed, increased usage',
+          description: '1.5x speed, more usage.',
         },
         {
           id: 'ultrafast',
@@ -262,6 +263,34 @@ it('uses standard routing when the catalog has no default service tier', () => {
           description:
             'The fastest available responses for latency-sensitive work, with more usage.',
         },
+      ],
+      currentValue: 'default',
+    },
+  ]);
+});
+
+it('says Fast in the speed page’s words for an older catalog’s `fast` tier too', () => {
+  const capabilities = mapCodexModelCapabilities({
+    additionalSpeedTiers: ['fast'],
+    defaultReasoningEffort: 'medium',
+    defaultServiceTier: null,
+    description: 'Test model',
+    displayName: 'GPT Test',
+    hidden: false,
+    id: 'gpt-test',
+    isDefault: true,
+    model: 'gpt-test',
+    supportedReasoningEfforts: [],
+  });
+
+  assert.deepStrictEqual(capabilities.optionDescriptors, [
+    {
+      id: 'serviceTier',
+      label: 'Service Tier',
+      type: 'select',
+      options: [
+        { id: 'default', label: 'Standard', isDefault: true },
+        { id: 'fast', label: 'Fast', description: '1.5x speed, more usage.' },
       ],
       currentValue: 'default',
     },

@@ -291,7 +291,7 @@ const TIERED_CODEX = {
             type: 'select' as const,
             options: [
               { id: 'default', label: 'Standard', isDefault: true },
-              { id: 'priority', label: 'Fast' },
+              { id: 'priority', label: 'Fast', description: '1.5x speed, more usage.' },
               {
                 id: 'ultrafast',
                 label: 'Ultrafast',

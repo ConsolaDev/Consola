@@ -17,7 +17,7 @@ import {
   ultracodeWords,
 } from './modes.ts';
 import { modelModesOf, withOption } from './models.ts';
-import type { ModelModes, ModelSpeed } from './models.ts';
+import type { ModelModes, ModelSpeed, SpeedChoice } from './models.ts';
 
 const CLAUDE_DRIVER = ProviderDriverKind.make('claudeAgent');
 const CODEX_DRIVER = ProviderDriverKind.make('codex');
@@ -33,18 +33,28 @@ const opusModes = (options: ReadonlyArray<{ id: string; value: boolean }> = []):
   return modes;
 };
 
-/** A service tier as Codex's catalog lists one, or as a Pi provider advertises one. */
+/**
+ * A service tier as Codex's harness lists one (`@consola/harness-codex`'s `CodexProvider`, its
+ * Fast and Ultrafast in the words it gives them), or as a Pi provider advertises one.
+ */
 const TIERS: ModelSpeed = {
   id: 'serviceTier',
   label: 'Service Tier',
   choices: [
     { value: 'default', label: 'Standard', bolt: null },
-    { value: 'priority', label: 'Fast', bolt: 'fast', description: '1.5x speed, increased usage' },
-    { value: 'ultrafast', label: 'Ultrafast', bolt: 'ultrafast' },
+    { value: 'priority', label: 'Fast', bolt: 'fast', description: '1.5x speed, more usage.' },
+    {
+      value: 'ultrafast',
+      label: 'Ultrafast',
+      bolt: 'ultrafast',
+      description: 'The fastest available responses for latency-sensitive work, with more usage.',
+    },
     { value: 'flex', label: 'Flex', bolt: null, description: 'Lower-cost asynchronous routing.' },
   ],
   current: 'default',
 };
+/** Ultrafast as a harness that gives it no words lists it. */
+const BARE_ULTRAFAST: SpeedChoice = { value: 'ultrafast', label: 'Ultrafast', bolt: 'ultrafast' };
 const choice = (value: string) => {
   const found = TIERS.choices.find((each) => each.value === value);
   if (found === undefined) throw new Error(`No tier ${value}`);
@@ -109,21 +119,27 @@ describe('Claude’s words', () => {
 describe('Codex’s words', () => {
   const speed = 'https://learn.chatgpt.com/docs/agent-configuration/speed';
 
-  it('are its catalog’s own where it gives some, with the speed page’s section', () => {
+  it('are its harness’s own where it gives some, with the speed page’s section', () => {
+    // Fast and Ultrafast say what they use in one word: "more usage".
     expect(speedWords(CODEX_DRIVER, TIERS, choice('priority'))).toEqual({
       name: 'Fast',
-      description: '1.5x speed, increased usage',
+      description: '1.5x speed, more usage.',
       href: `${speed}#fast-mode`,
+    });
+    expect(speedWords(CODEX_DRIVER, TIERS, choice('ultrafast'))).toEqual({
+      name: 'Ultrafast',
+      description: 'The fastest available responses for latency-sensitive work, with more usage.',
+      href: `${speed}#ultrafast-mode`,
     });
   });
 
-  it('are the speed page’s where the catalog gives none', () => {
+  it('are the speed page’s where the harness gives none', () => {
     expect(speedWords(CODEX_DRIVER, TIERS, choice('default'))).toEqual({
       name: 'Standard',
       description: 'Default speed.',
       href: speed,
     });
-    expect(speedWords(CODEX_DRIVER, TIERS, choice('ultrafast'))).toEqual({
+    expect(speedWords(CODEX_DRIVER, TIERS, BARE_ULTRAFAST)).toEqual({
       name: 'Ultrafast',
       description: 'The fastest available responses for latency-sensitive work.',
       href: `${speed}#ultrafast-mode`,
@@ -142,9 +158,9 @@ describe('another harness’s words', () => {
   it('are its provider’s own alone: no other product’s docs or link, for the same ids', () => {
     expect(speedWords(PI_DRIVER, TIERS, choice('priority'))).toEqual({
       name: 'Fast',
-      description: '1.5x speed, increased usage',
+      description: '1.5x speed, more usage.',
     });
-    expect(speedWords(PI_DRIVER, TIERS, choice('ultrafast'))).toEqual({ name: 'Ultrafast' });
+    expect(speedWords(PI_DRIVER, TIERS, BARE_ULTRAFAST)).toEqual({ name: 'Ultrafast' });
     const toggle = opusModes().ultracode;
     if (toggle === null) throw new Error('Opus offers Ultracode');
     expect(ultracodeWords(PI_DRIVER, toggle)).toEqual({ name: 'Ultracode' });
