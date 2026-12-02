@@ -1085,6 +1085,10 @@
     gap: 6px;
   }
 
+  .plugins-row.flat > .plugins-row-text {
+    width: 100%;
+  }
+
   .plugins-change {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
