@@ -673,6 +673,9 @@ export const MCP_GONE = 'It was removed, or it isn’t shared with you.';
 /** Said when the connections could not be read. */
 export const MCPS_UNREAD_TITLE = 'The connections couldn’t be read';
 
+/** How a connection stands just after its server refused the person's new sign-in. */
+export const REFUSED_JUST_NOW = 'Refused by the server';
+
 /** How a sign-in the API sent the person back from ended, as its notice's title. */
 export function signInResultTitle(
   result: McpSignInResult | 'unknown',

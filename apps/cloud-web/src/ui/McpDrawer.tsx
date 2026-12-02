@@ -30,6 +30,7 @@ import {
   NOT_CONNECTED_TITLE,
   otherSiteWarning,
   pluginSaysWords,
+  REFUSED_JUST_NOW,
   REMOVE_FAILED,
   removeQuestion,
   SHARED_TITLE,
@@ -512,7 +513,9 @@ export function ConnectionDrawer({
   const held = pending !== null || asking || signingIn;
   const state = connectionState(connection, canManage);
   const otherSite = to === null ? null : otherSiteWarning(to);
-  const worked = signedIn === 'connected' && !isRefusedSignIn(connection);
+  // Just signed in, and the server refused it: signing in again would end the same.
+  const refusedNow = signedIn === 'connected' && isRefusedSignIn(connection);
+  const worked = signedIn === 'connected' && !refusedNow;
   const unwell = health !== 'ok' || (signsIn && connection.actsAs === null);
   const granted = grantedTo(connection, nameOf);
   const about = aboutMcp(service, rows, plugins);
@@ -543,7 +546,7 @@ export function ConnectionDrawer({
       tile={<BrandTile brand={brandOfMcp(url)} name={displayName} size={44} />}
       title={displayName}
       line={connectionLine(connection, nameOf)}
-      state={<StateDot tone={state.tone}>{state.words}</StateDot>}
+      state={<StateDot tone={state.tone}>{refusedNow ? REFUSED_JUST_NOW : state.words}</StateDot>}
       actions={
         canManage ? (
           <>
@@ -551,7 +554,7 @@ export function ConnectionDrawer({
               <button
                 ref={signInButton}
                 type="button"
-                className="item-button primary"
+                className={refusedNow ? 'item-button' : 'item-button primary'}
                 disabled={held}
                 onClick={() => void askToSignIn()}
               >
@@ -714,7 +717,7 @@ export function ConnectionDrawer({
           note={
             <>
               {tools === null
-                ? need === 'sign-in'
+                ? signsIn && connection.actsAs === null
                   ? TOOLS_AFTER_SIGN_IN
                   : TOOLS_NOT_READ
                 : toolsReadAt(agoWords(tools.checkedAt, new Date(now)))}
