@@ -205,6 +205,7 @@ const plugin: PluginDetail = {
   path: 'plugins/review-kit',
   marketplaceRepository: REPOSITORY,
   uncheckedCommit: null,
+  given: 'given',
   notGiven: null,
   dependencies: [],
   neededBy: [],
@@ -549,12 +550,14 @@ describe('what the page is handed', () => {
         }).service.previewUpdate(SPROCKET, 'i-1'),
       ).toEqual({ kind: 'unavailable' });
     }
-    expect(
-      await harness({
-        status: 200,
-        body: { ...plugin, notGiven: undefined },
-      }).service.loadPlugin(SPROCKET, 'i-1'),
-    ).toEqual({ kind: 'unavailable' });
+    for (const other of [{ notGiven: undefined }, { given: undefined }, { given: 'perhaps' }]) {
+      expect(
+        await harness({
+          status: 200,
+          body: { ...plugin, ...other },
+        }).service.loadPlugin(SPROCKET, 'i-1'),
+      ).toEqual({ kind: 'unavailable' });
+    }
     expect(
       await harness({
         status: 200,

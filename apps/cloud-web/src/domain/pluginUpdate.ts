@@ -10,11 +10,29 @@ import type { CarriedChanges, PluginCarried } from './plugins';
 export type UpdateStanding =
   | { kind: 'same' }
   | { kind: 'changes' }
-  | { kind: 'new'; reasons: string[] };
+  /** `toApprove`: there is something to approve, whether or not the commit is another one. */
+  | { kind: 'new'; reasons: string[]; toApprove: boolean };
+
+/**
+ * What an installed plugin gives agents: its files (`given`), nothing since it has no skill for them
+ * (`nothing`), nothing though it was approved that way (`refused`), or nothing until an admin
+ * approves it again (`again`).
+ */
+export type InstalledGiven =
+  | { kind: 'given' }
+  | { kind: 'nothing' }
+  | { kind: 'refused'; reason: string }
+  | { kind: 'again'; reason: string };
 
 /** Said of an answer that does not say what changed, in a way this build can read. */
 export const CANNOT_COMPARE =
   'Consola can’t tell what changed since this was approved, so every file is shown as new.';
+
+/** Said when what an installed plugin gives agents is not known. */
+export const NOT_KNOWN_GIVEN = 'Consola can’t tell whether agents are given what was approved.';
+
+/** Said when the installed version gives agents nothing, and an update may. */
+export const GAVE_NOTHING = 'The installed version gives agents nothing: it has no skill for them.';
 
 /** Said when agents get nothing from the plugin, so there is nothing to compare. */
 export const GIVES_NOTHING = 'Agents get nothing from this plugin: it has no skill for them.';
@@ -24,8 +42,8 @@ export const GIVES_NOTHING = 'Agents get nothing from this plugin: it has no ski
  * knows: an answer is someone else's, and what it does not say is never taken as "nothing changed".
  */
 export type UpdateFacts = {
-  /** Why agents are given nothing of the installed plugin, null when they are given it. */
-  notGiven: unknown;
+  /** What the installed plugin gives agents (`installedGiven`). */
+  installed: InstalledGiven;
   /** What agents would get of it. */
   carried: unknown;
   /** What the API says changes. */
@@ -36,9 +54,28 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
 /** A reason in the API's words, or this page's when it gave none. */
-function reasonOf(value: unknown): string {
+function reasonOf(value: unknown, none = CANNOT_COMPARE): string {
   const said = typeof value === 'string' ? describe(value) : '';
-  return said === '' ? CANNOT_COMPARE : said;
+  return said === '' ? none : said;
+}
+
+/**
+ * What an installed plugin gives agents, from the API's word for it and its reason. A word this
+ * build does not know, none, or one that does not go with the reason is one to approve again.
+ */
+export function installedGiven({
+  given,
+  notGiven,
+}: {
+  given: unknown;
+  notGiven: unknown;
+}): InstalledGiven {
+  if (given === 'given' && notGiven === null) return { kind: 'given' };
+  if (given === 'nothing' && notGiven === null) return { kind: 'nothing' };
+  const reason = reasonOf(notGiven, NOT_KNOWN_GIVEN);
+  return given === 'refused' && reason !== NOT_KNOWN_GIVEN
+    ? { kind: 'refused', reason }
+    : { kind: 'again', reason };
 }
 
 /** The lists of what changes, or null when one did not come as a list. */
@@ -68,23 +105,30 @@ function nothingGiven(carried: unknown): string | null {
 }
 
 /** How an update stands. Whatever is not known stands as `new`. */
-export function updateStanding({ notGiven, carried, changes }: UpdateFacts): UpdateStanding {
+export function updateStanding({ installed, carried, changes }: UpdateFacts): UpdateStanding {
   const reasons = new Set<string>();
-  if (notGiven !== null) reasons.add(reasonOf(notGiven));
+  if (installed.kind === 'again' || installed.kind === 'refused') reasons.add(installed.reason);
   const nothing = nothingGiven(carried);
   if (nothing !== null) reasons.add(nothing);
+  else if (installed.kind === 'nothing') reasons.add(GAVE_NOTHING);
+
   const lists = isObject(changes) ? listsOf(changes) : null;
+  const unchanged = isObject(changes) ? changes.unchanged : false;
+  const isListed = lists?.some((list) => list.length > 0) ?? false;
+  // Nothing is listed: the same only when the API says it is, or is one that does not say either way.
+  const isSame = lists !== null && !isListed && (unchanged === true || unchanged === undefined);
+  const isKnown = isObject(changes) && lists !== null && changes.beforeUnknown === null;
   if (!isObject(changes) || lists === null) reasons.add(CANNOT_COMPARE);
   else if (changes.beforeUnknown !== null) reasons.add(reasonOf(changes.beforeUnknown));
+  else if (!isListed && !isSame) reasons.add(CANNOT_COMPARE);
+
   // The page's own words add nothing beside a reason that says more.
   if (reasons.size > 1) reasons.delete(CANNOT_COMPARE);
-  if (reasons.size > 0) return { kind: 'new', reasons: [...reasons] };
-  if (lists?.some((list) => list.length > 0)) return { kind: 'changes' };
-  // Nothing is listed: the same only when the API says it is, or is one that does not say either way.
-  const unchanged = isObject(changes) ? changes.unchanged : false;
-  return unchanged === true || unchanged === undefined
-    ? { kind: 'same' }
-    : { kind: 'new', reasons: [CANNOT_COMPARE] };
+  if (reasons.size > 0) {
+    const toApprove = installed.kind === 'again' || !isKnown || !isSame;
+    return { kind: 'new', reasons: [...reasons], toApprove };
+  }
+  return isListed ? { kind: 'changes' } : { kind: 'same' };
 }
 
 /** The same, of a preview as it was read. */
@@ -93,10 +137,10 @@ export function standingOf(
     plugins: ReadonlyArray<{ carried: PluginCarried }>;
     changes: { carried: CarriedChanges };
   },
-  notGiven: string | null,
+  installed: InstalledGiven,
 ): UpdateStanding {
   return updateStanding({
-    notGiven,
+    installed,
     carried: preview.plugins[0]?.carried,
     changes: preview.changes.carried,
   });

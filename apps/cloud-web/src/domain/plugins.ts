@@ -425,7 +425,7 @@ export function previewOffers(
 
 /**
  * Whether there is an update to approve: another commit, a plugin it now needs, a part that changes,
- * or anything but the very same for agents that they are given now (`standing`).
+ * or something to approve of what agents get (`standing`).
  */
 export function updateOffers(
   preview: Pick<PluginUpdatePreview, 'from' | 'to' | 'plugins' | 'changes'>,
@@ -433,7 +433,8 @@ export function updateOffers(
 ): boolean {
   const { added, removed, changed } = preview.changes;
   return (
-    standing.kind !== 'same' ||
+    standing.kind === 'changes' ||
+    (standing.kind === 'new' && standing.toApprove) ||
     preview.from !== preview.to ||
     preview.plugins.length > 1 ||
     added.length + removed.length + changed.length > 0

@@ -7,11 +7,11 @@ import {
   CLOUD_SERVERS_LATER,
   CONNECT_ELSEWHERE,
   dependencyWords,
+  installedGivenWords,
   LOADING_PLUGIN,
   messageForPluginFailure,
   neededByWords,
   NEEDS_TITLE,
-  notGivenWords,
   NOT_RUN_TITLE,
   notRunWords,
   OPENS_TAB,
@@ -32,6 +32,7 @@ import { bringsNothing, describe, oneLine } from '../domain/plugins';
 import type { GitHubStanding, PluginDetail, PluginFailure } from '../domain/plugins';
 import { hashOfMarketplace, hashOfPlugin, PLUGINS_HASH_LIST } from '../domain/pluginsRoute';
 import { hashOfSection } from '../domain/sections';
+import { installedGiven } from '../domain/pluginUpdate';
 import { pluginsService } from '../services/plugins';
 import { ConnectionsLoading, ReadFailed } from './ConnectionParts';
 import { PluginDialog, pluginDialogKey } from './PluginDialog';
@@ -115,17 +116,12 @@ export function PluginPage({
         onRemoved={onRemoved}
       />
       {state.stale && <StaleNote onRetry={() => reload(true)} />}
-      {plugin.notGiven !== null && (
-        <p className="plugins-moved">
-          <TriangleAlert size={14} aria-hidden="true" />
-          <span>{notGivenWords(plugin.notGiven)}</span>
-        </p>
-      )}
+      <GivenNow plugin={plugin} />
       <About plugin={plugin} />
       <PartSections
         held={plugin}
         level={2}
-        withheld={plugin.notGiven !== null}
+        withheld={installedGiven(plugin).kind !== 'given'}
         notes={{
           mcpServers: (
             <p className="connections-group-purpose">
@@ -139,6 +135,26 @@ export function PluginPage({
       />
       {bringsNothing(plugin.counts) && <p className="plugins-quiet">{BRINGS_NOTHING}</p>}
     </>
+  );
+}
+
+/**
+ * When agents get nothing from the plugin: in amber where it was meant to give them something, as
+ * plain words where it has no skill for them.
+ */
+function GivenNow({ plugin }: { plugin: PluginDetail }) {
+  const installed = installedGiven(plugin);
+  const words = installedGivenWords(installed);
+  if (words === null) return null;
+  if (installed.kind === 'nothing') {
+    // One that brings nothing at all says so below.
+    return bringsNothing(plugin.counts) ? null : <p className="plugins-quiet">{words}</p>;
+  }
+  return (
+    <p className="plugins-moved">
+      <TriangleAlert size={14} aria-hidden="true" />
+      <span>{words}</span>
+    </p>
   );
 }
 
@@ -181,6 +197,7 @@ function PluginHead({
   }, [dialogOpen]);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<PluginFailure | null>(null);
+  const installed = installedGiven(plugin);
   const title = oneLine(plugin.title);
   const description = describe(plugin.description);
   const facts = pluginFacts(plugin, personId, new Date());
@@ -234,7 +251,7 @@ function PluginHead({
       </div>
       {plugin.canManage && (
         <div className="plugins-detail-actions">
-          {(plugin.updateAvailable !== null || plugin.notGiven !== null) && (
+          {(plugin.updateAvailable !== null || installed.kind === 'again') && (
             <button
               type="button"
               className="settings-button accent"
@@ -244,7 +261,7 @@ function PluginHead({
                   kind: 'update',
                   installId: plugin.installId,
                   title: plugin.title,
-                  notGiven: plugin.notGiven,
+                  installed,
                 })
               }
             >

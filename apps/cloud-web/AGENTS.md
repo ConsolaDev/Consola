@@ -1988,15 +1988,19 @@ strictly. Six pages under Customize, in this order:
   added and removed. How it stands against what was approved is decided once,
   by `updateStanding` (`domain/pluginUpdate.ts`), for the whole dialog. "Nothing
   agents get changes" shows only for `same`: the API says `unchanged`, the
-  before is known, every list came and is empty, agents get something from the
-  plugin, and its page has no `notGiven`. Anything missing or not known stands
-  as `new`: its reason, and every file open as new.
+  before is known, every list came and is empty, and agents get something from
+  the plugin, installed and updated. Anything missing or not known stands as
+  `new`: its reason, and every file open as new.
 - **An approval is exactly what was shown** (`approvalOf`): each plugin's
   commit and the digest of what agents get of it. A 409 `plugin_moved` reads
   the preview again and says what moved (`movesBetween`, `previewMovedWords`),
   and nothing was installed; a 409 `plugin_not_synced` says it is ready after
-  the marketplace's next sync. An installed plugin agents are given nothing of
-  (`notGiven`) says so on its page, with Review and update. A repository GitHub
+  the marketplace's next sync. What an installed plugin gives agents is the
+  API's `given`, read in one place (`installedGiven`): `nothing` is said
+  plainly, `refused` with why, and `not_approved`, `missing` or a word this
+  build does not know with Review and update, which approves it again at the
+  same commit too; the first two offer an update only when there is one. A
+  repository GitHub
   would not show says why with what would fix it: connect GitHub, or have the
   connection cover it, linked to Settings › Connections' GitHub page, which
   closes the dialog on the way.
