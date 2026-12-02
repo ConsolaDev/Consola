@@ -528,6 +528,17 @@ a.connections-entry:hover .connections-entry-go svg {
   color: var(--red-11);
 }
 
+/* Busy with its own press (Unlink), a ghost keeps the keyboard (`aria-disabled`, not `disabled`)
+   and takes no hover. */
+.connections-ghost[aria-disabled="true"] {
+  cursor: default;
+}
+
+.connections-ghost[aria-disabled="true"]:hover {
+  background: none;
+  color: var(--gray-a10);
+}
+
 .connections-ghost:focus-visible,
 .connections-notice-close:focus-visible {
   outline: 2px solid var(--accent-8);

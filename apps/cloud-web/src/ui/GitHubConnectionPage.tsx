@@ -609,8 +609,12 @@ function Installation({
                 <button
                   type="button"
                   className="settings-button danger"
-                  disabled={pending}
-                  onClick={() => void disconnect()}
+                  // Busy, it keeps the keyboard: `disabled` would drop it to the page's body for
+                  // as long as GitHub takes, and leave it there when the disconnect fails.
+                  aria-disabled={pending || undefined}
+                  onClick={() => {
+                    if (!pending) void disconnect();
+                  }}
                 >
                   {pending && (
                     <LoaderCircle className="connections-spin" size={16} aria-hidden="true" />

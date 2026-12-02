@@ -262,7 +262,7 @@
     border-color 120ms ease;
 }
 
-.settings-button:hover:not(:disabled) {
+.settings-button:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: var(--gray-a8);
   background: var(--gray-a3);
   color: var(--gray-12);
@@ -274,7 +274,7 @@
   color: var(--accent-11);
 }
 
-.settings-button.accent:hover:not(:disabled) {
+.settings-button.accent:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent-a5);
   color: var(--accent-11);
 }
@@ -284,12 +284,15 @@
   color: var(--red-11);
 }
 
-.settings-button.danger:hover:not(:disabled) {
+.settings-button.danger:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--red-a3);
   color: var(--red-11);
 }
 
-.settings-button:disabled {
+/* A button busy with its own press is `aria-disabled` rather than `disabled`, so it keeps the
+   keyboard, and looks the same. */
+.settings-button:disabled,
+.settings-button[aria-disabled="true"] {
   opacity: 0.6;
   cursor: default;
 }

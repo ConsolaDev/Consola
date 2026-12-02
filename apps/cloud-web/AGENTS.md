@@ -1553,7 +1553,9 @@ the server refuses anyone else whatever the page shows.
   when the person goes back, but not as Settings opens, which puts it on its
   list. A row that leaves (an account disconnected, a Slack account unlinked)
   hands it to its group's heading, or to the page's when the group goes, and a
-  notice or a choice dismissed hands it to the page's heading.
+  notice or a choice dismissed hands it to the page's heading. A Disconnect
+  or Unlink on its way keeps it (`aria-disabled`, never `disabled`, which
+  drops it to the page's body), so a failure leaves it where it was.
 - **Every call names the workspace the page shows** (`loadConnections`,
   `startGitHubConnect`, `loadGitHubChoice`, `connectChosenGitHub` and
   `disconnectGitHub` take it), as every call about what a workspace holds

@@ -249,9 +249,13 @@ function Account({
         <button
           type="button"
           className="connections-ghost danger"
-          disabled={pending}
+          // Busy, it keeps the keyboard: `disabled` would drop it to the page's body while Consola
+          // Cloud answers, and leave it there when the unlink fails.
+          aria-disabled={pending || undefined}
           aria-label={`Unlink your Slack account in ${team}`}
-          onClick={() => void unlink()}
+          onClick={() => {
+            if (!pending) void unlink();
+          }}
         >
           {pending ? 'Unlinking…' : 'Unlink'}
         </button>
