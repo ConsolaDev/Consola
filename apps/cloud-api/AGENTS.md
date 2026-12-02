@@ -210,7 +210,9 @@ Each part is built in rings, and imports point inward only.
   factory's app and its states, the manifest, the credentials check, the
   "Add to Slack" state, one-time links; `slackEvents.ts`, `slackRequests.ts`
   and `slackThread.ts`: the messages taken, what the bot says, a request's
-  turns, and what a request is told of its thread), MCP connections (`mcpConnections.ts`)
+  turns, and what a request is told of its thread), MCP connections (`mcpConnections.ts`,
+  and signing in to one, `mcpSignIn.ts`: the client chosen, the sign-in page's
+  address, `iss`, the state, when a token is refreshed)
   and the relay (`relay.ts`: a run's `RelayRun`, `RelayResolve` and
   `RelayCall`, `readRelayCalls`, `toolsUnderGrant`). It is plain TypeScript,
   with no I/O, and no package but the two shared ones (below).
@@ -246,9 +248,12 @@ Each part is built in rings, and imports point inward only.
   `receiveSlackEvent` (`slackEvents.ts`), `handleSlackEvent` (`slackRequests.ts`),
   `answeringInSlack` (`slackAnswers.ts`) and `showStatus` and `markAnswered`
   (`slackStatus.ts`), the bot itself `botOf` (`slackBot.ts`). MCP connections'
-  are `createMcpConnections` (`mcpConnections.ts`) and the relay's
+  are `createMcpConnections` (`mcpConnections.ts`), signing in to one
+  `createMcpSignIn` (`mcpSignIn.ts`), what a connection's calls carry
+  `createMcpCredentials` (`mcpCredentials.ts`), and the relay's
   `createRelayRuns` (`relayRuns.ts`), whose ports are in `connectionPorts.ts`
-  (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, `RelayTokens`
+  (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, the
+  `RelaySignIn`, the `SignInStateSigner`, `SignInRandom`, `RelayTokens`
   and the `RelayTokenStore`). A use case is a plain function that takes its
   ports first.
 - `company/adapters/` implements the ports with a library, one folder each:
@@ -300,9 +305,11 @@ Each part is built in rings, and imports point inward only.
     host, over `fetch`, at the address its runner reported, with the headers
     its sandbox needs (`hostChannel.ts`), to an address the deployment calls
     (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`; below, "Agent runs");
-  - `relay/` is the `RelayProbe`, the relay's internal door over `fetch`, at
-    `RELAY_INTERNAL_URL` alone (`relayProbe.ts`), and a run's relay tokens
-    with `node:crypto` (`relayTokens.ts`; below, "The relay").
+  - `relay/` is the `RelayProbe` and the `RelaySignIn`, the relay's internal
+    door over `fetch`, at `RELAY_INTERNAL_URL` alone (`relayProbe.ts`,
+    `relaySignIn.ts`), and, with `node:crypto`, a run's relay tokens
+    (`relayTokens.ts`; below, "The relay") and an MCP sign-in's state and PKCE
+    (`signInSecrets.ts`; below, "Signing in to an MCP server").
 
 ### The composition ring
 
@@ -354,7 +361,8 @@ Each part is built in rings, and imports point inward only.
   configuration holds hidden: `BETTER_AUTH_SECRET`, the Google and GitHub
   client secrets, the webhook secret, the database's address and any password
   in it, `RUNNER_SECRET`, `PASS_PRIVATE_KEY`, `CONNECTION_SECRETS_KEY`,
-  `SESSION_SECRETS_KEY`, `GATEWAY_SECRET` and `RELAY_SECRET`.
+  `SESSION_SECRETS_KEY`, `GATEWAY_SECRET`, `RELAY_SECRET` and the client
+  secrets of `MCP_OAUTH_CLIENTS`.
 - `src/config.ts` parses the environment, `REGION` included (one of
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
@@ -526,6 +534,11 @@ header. The workspace is the session's active one, and the role is read from
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
   session gateway"), the relay's (`POST /api/relay/resolve` and
   `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
+  an MCP sign-in's callback (`GET /api/mcp-connections/oauth/callback`, a
+  redirect that reads the session itself, and whose signed state says who
+  began it) and Consola's Client ID Metadata Document
+  (`GET /api/mcp-connections/oauth/client-metadata.json`, which services
+  fetch; below, "Signing in to an MCP server"),
   and an invite's preview (`GET /api/invitations/{token}`, the token is the
   secret, below, "Invites") take no `requireCaller` and no
   `x-consola-workspace`,
@@ -1997,6 +2010,12 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   The relay reads them when a connection is saved and on Check, with a relay
   configured (below, "The relay"). With no relay, a check is 503
   `relay_not_configured` and a connection stays `unchecked`.
+- **A connection proves who it is with an API key, or a person's sign-in**
+  (`settings.auth`: `api_key`, or `oauth`, below). A row from before sign-ins
+  names no `auth` and reads as an API key's. What its calls carry is
+  `McpCredentials.secretFor`'s, which the Check and the relay's resolve both
+  ask: the key, opened, or the access token, refreshed first when it is close
+  to its end.
 - **A run is refused while `MCP_IN_CLOUD_RUNS` is off.** The constant stays
   `false` until cloud runs reach MCP servers, so `agentServerProblems` adds
   `not_in_cloud_runs_yet` for every agent that names any server. A run starts
@@ -2004,6 +2023,108 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   that names no server is in neither map). The agent-run and Slack-request use
   cases take `serversForRun` as a port (`AgentRunPorts`), never the use cases
   themselves; `compose.ts` passes it.
+
+### Signing in to an MCP server
+
+An owner or admin connects a remote MCP server by signing in to it (CON-270,
+"Cloud · Plan: MCP connections by signing in (step 6)",
+https://linear.app/consola/document/cloud-plan-mcp-connections-by-signing-in-step-6-b286a580a306),
+as MCP's authorization spec (revision 2026-07-28) says, with RFC 9728, 8414,
+7591, 8707 and 9207 and the Client ID Metadata Document draft. The connection
+then acts as that person in the service, for every run of the agents granted
+it, and its view names them (`actsAs`, their id; the page asks accounts for
+the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
+`company/application/mcpSignIn.ts` and `mcpCredentials.ts`, the routes in
+`company/adapters/http/mcpSignIn.ts` (declared in `mcpConnectionsContract.ts`).
+
+- **The app never connects to the service.** Every request of a sign-in
+  (discovery, registration, the code's exchange, each refresh, revocation)
+  goes out through the relay's internal door (`RelaySignIn`,
+  `adapters/relay/relaySignIn.ts`: `POST <RELAY_INTERNAL_URL>/internal/oauth/
+  {discover,register,exchange,refresh,revoke}`), behind its guard, each
+  answer read strictly. The relay reads and checks the metadata (the resource
+  covers the connection's address, the issuer is the one asked, S256 is
+  promised, the sign-in page's host is public, and a sign-in page off the
+  issuer's origin needs `iss` promised: `apps/relay/AGENTS.md`, "Signing in").
+  With no relay or no `CONNECTION_SECRETS_KEY`, sign-in is off.
+- **Added with no key.** `POST /api/mcp-connections` with `auth: 'oauth'`
+  keeps the connection `unchecked`, with no secret, its header
+  `authorization` and scheme `bearer`. `POST /api/mcp-connections/sign-in-options`
+  `{ url }` (an owner's or admin's: it has the relay connect to an address
+  they type) says whether the server offers a sign-in Consola can use, and
+  why not (`NO_SIGN_IN_REASONS`, with the app's own `no_client`).
+- **The start** (`POST /api/mcp-connections/{connectionId}/sign-in`, owners
+  and admins, behind the origin check). The relay discovers the server's
+  sign-in afresh; the client is chosen (`chooseClient`) in the plan's order:
+  Consola's Client ID Metadata Document where the issuer takes one and
+  `PUBLIC_URL` is https at a public host (`metadataDocumentAddress`); then a
+  client registered by hand for that very issuer (`MCP_OAUTH_CLIENTS`, the
+  issuer compared as text, its secret kept in the configuration alone, never
+  stored); then one the issuer registers now (dynamic registration, public
+  where the issuer takes `none`, its secret sealed with the pending sign-in).
+  A PKCE verifier (32 random bytes) is sealed with the pending sign-in
+  (`connection_sign_in`, `signInBinding`), a state is signed (HMAC-SHA256
+  under a key derived from `BETTER_AUTH_SECRET` for this purpose alone,
+  `signInSecrets.ts`) for the session, the workspace, the person, the
+  connection and the pending sign-in, for `SIGN_IN_LIFETIME_SECONDS` (ten
+  minutes), and the answer is the sign-in page's address with `response_type`,
+  `client_id`, `redirect_uri` (`<PUBLIC_URL>/api/mcp-connections/oauth/callback`),
+  `state`, `code_challenge` (S256), `resource` and `scope` set by the app over
+  whatever the page's own query named (`authorizationAddress`), refused
+  unless the page is https at a host name (`isSafeAddress`; loopback only
+  with `RELAY_ALLOW_LOOPBACK`). Signing in again (Reconnect) replaces the
+  sign-in once the new one finishes, as whoever does it.
+- **The callback** (`GET /api/mcp-connections/oauth/callback`, `finish`)
+  checks, in this order, each before anything trusts the response: the state
+  is one the app signed and in time; the session is the state's (another
+  session, another person's above all, is `bad_state`, and leaves the pending
+  sign-in for its own); the pending sign-in is taken once (deleted as it is
+  read, so a replayed response, or its code, finds nothing); `iss` names the
+  issuer the sign-in began with, compared as text, as MCP's table says, before
+  the code or an `error` is used; the person is still an owner or admin
+  (`member`, read live); the connection still signs in at the address it had.
+  Then the relay exchanges the code (with the verifier, the redirect URI and
+  the resource), and the tokens are sealed and saved in one transaction, only
+  while the connection is still at that address (`saveSignIn`), before the
+  server's tools are read with them. It always redirects to
+  `<PUBLIC_URL>/?mcp=<result>#/mcps` (`MCPS_PAGE`), a result from
+  `MCP_SIGN_IN_RESULTS`, and nowhere else: nothing of the request goes into the
+  address.
+- **What is kept**: `connection_secret` rows of the connection, role `bot`,
+  purposes `access_token` (with `expires_at`, and `granted_by` the person it
+  acts as), `refresh_token` and, for a client the issuer registered,
+  `client_secret`, each sealed for its row (`sealBinding`), so a token moved
+  to another row or purpose opens to nothing. The connection's settings keep
+  the sign-in (`oauth`: the issuer, its endpoints, the resource, the scope,
+  whether `iss` is promised, and the client's kind, id and method), no secret.
+  `connection_sign_in` (migration 0013) keeps a pending sign-in until its
+  callback takes it; expired ones of the workspace go as another begins.
+- **Refresh is single-flight, and saved before use** (the integrations
+  design §4.7). `secretFor` refreshes a token within `REFRESH_BEFORE_SECONDS`
+  (two minutes, past the relay's minute of keeping an answer) of its end:
+  `refreshing` takes the connection's row and its secrets' `for update`, so
+  every other refresh waits; if another refreshed meanwhile, its token is
+  used; else the relay refreshes once, the new access token (and the new
+  refresh token, when the issuer rotated it) is written and committed, and
+  only then used. A refresh the service refuses leaves the connection
+  `needs_reconnect`; one the relay or the service did not answer changes
+  nothing (`unavailable`). A token whose end the service never said is used
+  until a call fails.
+- **Forgotten and revoked.** Removing a connection forgets its tokens with
+  it, then revokes them (RFC 7009, refresh token first) as far as the service
+  answers; changing a signed-in connection's address forgets its sign-in,
+  tools and tokens (revoked alike), and it acts nowhere until someone signs in
+  again. A connection that signs in takes no key or other header in an edit.
+- **No secret in an answer or a line.** No route answers a token, a code, a
+  verifier or a client secret; a report line names ids, a route, a status or
+  an OAuth error's code from RFC 6749's list.
+- **Tests.** `src/mcpSignInApp.test.ts` drives the routes through
+  `composeApi` with the relay's internal door stood in for on loopback (CSRF,
+  open redirect, confused deputy, the metadata document, revocation);
+  `application/mcpSignIn.test.ts` the use cases on the real stores (mix-up,
+  CSRF, token substitution, confused deputy, refreshes asked together);
+  `domain/mcpSignIn.test.ts` the rules; `adapters/relay/relaySignIn.test.ts`
+  the relay's answers read strictly, the state's signer and PKCE.
 
 ## The runner's socket
 
@@ -2569,6 +2690,10 @@ call out for MCP is the relay's internal door.
     (`frontDoor.ts`). A database that does not answer is 503 (the report line
     names the error's class and SQLSTATE, nothing else), and the relay reports
     them again.
+- **Sign-in.** The internal door also makes every request of an MCP
+  sign-in (above, "Signing in to an MCP server"): `relaySignIn.ts` asks it,
+  with the same secret, waiting at most `RELAY_SIGN_IN_TIMEOUT_MS` (25 s),
+  past the relay's own bound on one ask (20 s).
 - **Tests.** `src/relayApp.test.ts` drives both routes through `composeApi`,
   with the internal door stood in for by a `node:http` server on loopback;
   `application/relayRuns.test.ts` the use cases on the real stores;
@@ -2746,6 +2871,8 @@ against the contract:
   with Slack behind `fetch`;
 - `src/relayApp.test.ts`: the relay's resolve and calls, with its internal
   door stood in for on loopback;
+- `src/mcpSignInApp.test.ts`: signing in to an MCP server, with the relay's
+  internal door stood in for on loopback;
 - `src/companyApp.test.ts`: teams, factories, runs, approvals and cloud
   sessions. Its "every route" test asks every route the app has without a
   session and expects 401 from all but the ones that need none

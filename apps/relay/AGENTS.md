@@ -34,8 +34,10 @@ API's database, keys or tenants.
 - **The internal door** (`INTERNAL_PORT`, 3301), for the API alone, never
   exposed to the internet: `POST /internal/probe` with
   `Authorization: Bearer <RELAY_SECRET>`, which connects to a server with the
-  credential the API sends and answers its tools, so the API itself never
-  connects to a customer's address.
+  credential the API sends and answers its tools, and the requests of an MCP
+  sign-in (`POST /internal/oauth/{discover,register,exchange,refresh,revoke}`,
+  "Signing in"), so the API itself never connects to a customer's address or
+  a service's authorization server.
 
 What it asks the API, with `RELAY_SECRET` (`apps/cloud-api/AGENTS.md`, "The
 relay"): `POST /api/relay/resolve` (what a run's token reaches on one server,
@@ -454,6 +456,73 @@ Not done here, and why:
   calls will need a `kind` column (and the field in `RelayCall`) to tell
   them apart.
 
+## Signing in
+
+An owner or admin may connect a server by signing in to it (CON-270; the API's
+`AGENTS.md`, "Signing in to an MCP server"). The API keeps the state, PKCE's
+verifier and the tokens, sealed; the relay makes every request of it, through
+the guard, so the API never connects to a server or its authorization server.
+The rules are `domain/oauth.ts`, the requests `application/oauth.ts`, as MCP's
+authorization spec (revision 2026-07-28) says, with RFC 9728, 8414, 7591,
+8707 and 9207. Each route answers a small shape of its own, never a server's
+body, an error's description or any text a server chose but the addresses,
+ids, scopes and tokens named, and nothing of it logs.
+
+- **`discover` `{ url }`**: one `POST` of MCP's `initialize` with no
+  credential, whose 401 is what a protected server answers (anything else is
+  `no_sign_in`); its `WWW-Authenticate` Bearer challenge's `resource_metadata`
+  (`bearerChallenge`: only the Bearer challenge's parameters, nothing inside a
+  quoted value), else RFC 9728's well-known addresses, path first; then the
+  metadata of the first of at most three authorization servers it lists that
+  can be read, at RFC 8414's and OpenID Connect's addresses in MCP's order.
+  Checked: the `resource` the server names covers its address (the same
+  origin, the address or a parent path of it, `resourceCovers`), so a token is
+  never asked for another server; the issuer's metadata names the very issuer
+  asked (mix-up); it offers the authorization code and says it takes PKCE's
+  S256 (`no_pkce` otherwise); every endpoint is https (or loopback with
+  `RELAY_ALLOW_LOOPBACK`); the sign-in page is at a host name, not an
+  address, and every address that name resolves to is public (`publicHost`,
+  the guard's own rules: the relay never connects to that page, a person's
+  browser does); and an issuer that does not promise `iss` (RFC 9207) has its
+  sign-in page on its own origin, a rule stricter than MCP's, against mix-up.
+  The scope asked for is the challenge's, else the server's `scopes_supported`,
+  with `offline_access` beside it when the issuer lists it. The answer is the
+  offer (`SignInOffer`) or `none` with a reason (`NO_SIGN_IN_REASONS`).
+- **`register`**: dynamic client registration (RFC 7591), the API's last
+  resort, for the app's callback alone, `application_type` `web` (`native`
+  for an `http` loopback callback in development); the client it answers, or
+  `refused` with an OAuth error's code (never the server's words), or
+  `unavailable`.
+- **`exchange` and `refresh`**: the code with PKCE's verifier, the redirect
+  URI and the resource; a refresh token for the same resource. The client
+  says who it is as its method says (RFC 6749 §2.3.1: Basic with both parts
+  form-encoded, or in the form, or its id alone). The answer is a Bearer
+  access token a header can carry, its lifetime and a refresh token
+  (`readTokens`), or `refused` (a status in the 400s, or an answer that is
+  none) or `unavailable` (no answer, a 408, 425, 429 or 5xx). Asked once:
+  never repeated, since a refresh token may rotate.
+- **`revoke`**: RFC 7009, `revoked` on a 2xx, `not_revoked` otherwise.
+- **The guard, a sign-in's size and time.** Every request goes through the
+  relay's one guard (`adapters/net/oauthHttp.ts`: https, public addresses, no
+  redirect), held to `LIMITS.oauthBytes` (64 KiB) of answer and
+  `LIMITS.oauthRequestMs` (8 s) each, and the internal door bounds a whole ask
+  by `LIMITS.oauthMs` (20 s), within the API's wait (25 s). A redirect, a
+  private address, `http` and an answer past its size are refused before or as
+  they are read, and said only as a reason.
+- **Bodies read exactly** (`readDiscoverInput` and the others in
+  `application/oauth.ts`): the fields named, each a text of the letters and
+  length it may have (a verifier as PKCE allows, a token as a header can
+  carry), or a 400.
+- **Tests**: `domain/oauth.test.ts` (every rule), `application/oauth.test.ts`
+  (each request with a fake for every port: mix-up, a resource for another
+  server, an unsafe sign-in page, a metadata address off https, the guard's
+  refusals), `adapters/net/oauthHttp.test.ts` (through the real guard on
+  loopback: a private address, the metadata address, `http`, a redirect, an
+  answer past its size, a timeout, a host that resolves private),
+  `adapters/node/node.test.ts` (the door's routes) and `relay.test.ts` (the
+  whole, against `testing/stubAuthServer.ts`, a stub MCP server and its
+  authorization server on loopback).
+
 ## The internal door
 
 `adapters/node/internalDoor.ts`, on its own listener, for the API alone:
@@ -462,8 +531,11 @@ as two SHA-256 digests in constant time (`bearerCheck`) before the body is
 read, and exactly `{ url, headers }` (an address of at most 2048 characters,
 a credential's headers: `isCredentialHeaders`). It answers 200 with `probe`'s
 answer, which the API's `readProbeAnswer` reads strictly, within
-`LIMITS.connectMs` whatever the server does, never cached. Only the run door
-is routed by the development tunnel.
+`LIMITS.connectMs` whatever the server does, never cached. Beside it, the
+sign-in's five routes (above, "Signing in"), behind the same secret, each
+body read exactly, answered 200 within `LIMITS.oauthMs`; a use case that
+throws is a 500 whose log line names the route and the error's kind alone.
+Only the run door is routed by the development tunnel.
 
 ## The rings
 
@@ -474,9 +546,9 @@ that speaks it:
 - `src/domain/` holds the rules and the values they speak of (`refused.ts`:
   why the guard refuses a connection; `limits.ts`, `tools.ts`, `words.ts`
   and `calls.ts`: the numbers, a server's tools, what the relay says and how
-  a run's calls are held and recorded), and `src/application/` the use cases
-  and their ports (`ports.ts`, `probe.ts`, `runDoor.ts`, `resolveCache.ts`,
-  `reporter.ts`). Both are pure: no package, no `node:` builtin, and no
+  a run's calls are held and recorded; `oauth.ts`: a sign-in's rules), and
+  `src/application/` the use cases and their ports (`ports.ts`, `probe.ts`,
+  `runDoor.ts`, `resolveCache.ts`, `reporter.ts`, `oauth.ts`). Both are pure: no package, no `node:` builtin, and no
   global that reaches the machine, the network or the clock
   (`MACHINE_GLOBALS`: `fetch`, timers, `Date`, `crypto`, `console`,
   `process`…); the time and the timers are a port (`Clock`).
@@ -484,7 +556,9 @@ that speaks it:
   which calls it with the global `fetch`: the one connection out that is not
   the guard's.
 - `src/adapters/net` is every connection out: `node:dns`, `node:net` and
-  `undici`, and only there.
+  `undici`, and only there: the guard, a sign-in's requests over it
+  (`oauthHttp.ts`), and whether a host is public (`publicHost`, the guard's
+  rules for a sign-in page the relay never connects to).
 - `src/adapters/mcp` is MCP, both ways, over `@modelcontextprotocol/sdk`
   alone (`upstream.ts`, `runServer.ts`): it is handed the guard's `fetch`,
   never builds one.

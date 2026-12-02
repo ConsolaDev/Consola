@@ -511,6 +511,33 @@ from starting. The key is never logged. A sealed secret opens only with the
 key that sealed it, so a new key means setting each factory's Slack app up
 again.
 
+## Connect an MCP server by signing in
+
+An owner or admin can connect a remote MCP server by signing in to it (OAuth) rather than with an
+API key (Customize › MCPs, "Sign in at …"). The connection then acts as that person in the service,
+for every run of the agents granted it, and the page says so before they leave. It needs:
+
+1. **The relay and the key.** Every request of a sign-in (discovery, registration, the code's
+   exchange, each refresh, revocation) goes out through the relay's internal door, so the relay's
+   three settings and `CONNECTION_SECRETS_KEY` must be set (above, and "The relay" in
+   `AGENTS.md`). With either missing, sign-in is off and only API keys work.
+2. **The callback.** The service sends the person back to
+   `<PUBLIC_URL>/api/mcp-connections/oauth/callback`, on the web app's own origin, which passes
+   `/api` to the API. A service that keeps a list of redirect URIs for a client needs that one.
+3. **A client.** Consola tells the service who it is in this order:
+   - its Client ID Metadata Document, `<PUBLIC_URL>/api/mcp-connections/oauth/client-metadata.json`,
+     where the service takes one, served only where `PUBLIC_URL` is https at a public host (never in
+     local development, which no service can fetch);
+   - a client registered by hand at that service's authorization server, in `MCP_OAUTH_CLIENTS`
+     (`.env.example`), bound to the issuer its metadata names, so its secret goes to that issuer and
+     no other;
+   - a client the service registers on the spot (dynamic client registration), one per sign-in.
+
+   A service that takes none of them offers no sign-in, and the dialog says why.
+
+In development, a stub authorization server on loopback needs `RELAY_ALLOW_LOOPBACK=true` in both
+the API's and the relay's environment. No test reaches a real service.
+
 ## The shared packages
 
 The API imports two of the workspace's packages from their builds:

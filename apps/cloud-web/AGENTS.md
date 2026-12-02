@@ -90,9 +90,14 @@ The app is built in layers, and imports point inward only.
   and the dialog's form, `newMcpDraft`, `draftOf`, `suggestMcpName`,
   `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`, and how the
   dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
-  `mcpDialogClosed`, and the MCPs page's id, `MCPS_SECTION_ID`) and their
-  sentences (`mcpConnectionMessages.ts`, the page's name in them
-  `MCPS_PLACE`; see "MCP connections"); a
+  `mcpDialogClosed`, and the MCPs page's id, `MCPS_SECTION_ID`; signing in
+  to one: `withAuth`, `asksForSignIn`, `offerFor`, `SignInOffer`,
+  `readMcpSignInResult`, `isSignInAddress`), the catalogue of servers
+  (`mcpCatalogue.ts`: `MCP_CATALOGUE`, `catalogueAddress`,
+  `draftFromCatalogue`) and their sentences (`mcpConnectionMessages.ts`, the
+  page's name in them `MCPS_PLACE`, and a sign-in's: `actsAsWarning`,
+  `actsAsWords`, `signInResultWords`, `noSignInWords`; see "MCP
+  connections"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
   `throughGateway`, `ChatConnection`, and an
   ended session's record as the page words it, `RecordStanding`,
@@ -160,7 +165,8 @@ The app is built in layers, and imports point inward only.
   `showRunPlace`; `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`,
   `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
   `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`;
-  `linkAddress.ts`: `currentLinkRoute`, `onLinkRouteChange`, `goToLink`), whether the
+  `linkAddress.ts`: `currentLinkRoute`, `onLinkRouteChange`, `goToLink`;
+  `mcpSignInAddress.ts`: `takeMcpSignInResult`, `goToSignIn`), whether the
   page is in view (`pageVisibility.ts`), whether the window is narrow
   (`viewport.ts`: `isNarrowWindow`, `onNarrowWindowChange`), the keyboard
   (`keyboard.ts`: how this browser's platform writes a shortcut's modifier,
@@ -1719,9 +1725,10 @@ plainly (`not-configured`).
 
 ## MCP connections
 
-Remote MCP servers an owner or admin connects by address and API key, for
-the workspace or one factory (CON-228, the Linear design "Cloud · Design: MCP
-connections for agents in sandboxes", §5.5). The API is the authority on
+Remote MCP servers an owner or admin connects by address and API key, or by
+signing in to them (below), for the workspace or one factory (CON-228, the
+Linear design "Cloud · Design: MCP connections for agents in sandboxes",
+§5.5). The API is the authority on
 everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
 `mcpConnectionsService`, which names the workspace as every service does. No
 answer holds a key, and the page never keeps one.
@@ -1760,6 +1767,37 @@ answer holds a key, and the page never keeps one.
   is still closed as it arrives (`mcpDialogClosed`): `close()` queues the
   event, so the one its own effect's cleanup sends under StrictMode arrives
   after the effect opened it again, and must not unmount it.
+- **Signing in** (CON-270; `apps/cloud-api/AGENTS.md`, "Signing in to an
+  MCP server"). The Add dialog asks the API, once typing settles on a whole
+  address (`asksForSignIn`), whether the server offers a sign-in Consola can
+  use (`signInOptions`: the relay asks it), and offers "Sign in at <host>"
+  where it does, chosen for the person until they choose, with API key beside
+  it; where it does not, API key alone, with why (`noSignInWords`). An answer
+  counts only for the address it was asked for (`offerFor`). Choosing a
+  sign-in drops a key typed and its header (`withAuth`), so none is sent.
+  Before the person leaves, the dialog says whose account the connection will
+  use, in the plan's words (`actsAsWarning`: "Every run of the agents granted
+  this connection will act as you in <service>. A service account is better
+  for something several people use."); Connect and sign in adds the
+  connection, starts the sign-in (`startSignIn`) and sends the browser to the
+  service's page (`goToSignIn`, only an https page, or loopback in
+  development: `isSignInAddress`). One that cannot start leaves the
+  connection listed, saying why. A row that signs in says who it acts as
+  (`actsAsWords`, the members' names read beside the list, someone no longer
+  in the workspace said so), with Sign in or Reconnect for owners and admins,
+  which asks first, in place, with the same sentence; its health says what
+  its sign-in needs (`connectionHealthWords`). The API sends the person back
+  to `/?mcp=<result>#/mcps`, which the page reads once and clears
+  (`takeMcpSignInResult`) and says in words (`signInResultWords`), a result
+  this build does not know as `unknown`, never shown raw. `MCP_SIGN_IN_RESULTS`
+  is a copy of the API's list (the callback answers no body, so the contract
+  has no type of it): keep the two in step. No token reaches the page.
+- **The catalogue** (`domain/mcpCatalogue.ts`, `MCP_CATALOGUE`): Atlassian,
+  Notion, Miro and Coralogix (with its regions), each its name, address, the
+  ways it takes and one line, read on each vendor's documentation and public
+  metadata on 2026-12-02. "Start from" in the Add dialog fills the form from
+  one (`draftFromCatalogue`); nothing else about them is special: the API
+  asks each server how it is signed in to, as for any address.
 - **A factory's section** (`ui/FactoryMcpSection.tsx`, under its Slack): the
   connections it may use, with the access its grant gives, a workspace one its
   own of the same name overrides listed as not used (`shadowed`); then each
