@@ -15,6 +15,7 @@ import { sealBinding } from '../domain/mcpConnections.js';
 import type { McpTool } from '../domain/mcpConnections.js';
 import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayProbe } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
+import { createMcpCredentials } from './mcpCredentials.js';
 import type { McpConnectionPorts, McpConnectionView } from './mcpConnections.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
@@ -78,9 +79,19 @@ function fakeProbe(first: ProbeAnswer = LISTED) {
 
 function connectionsWith(overrides: Partial<McpConnectionPorts> = {}) {
   let made = 0;
+  const key = overrides.sealer === undefined ? sealer : overrides.sealer;
   return createMcpConnections({
     store,
     sealer,
+    // API keys alone: no relay refreshes a sign-in here (`mcpSignIn.test.ts` signs in).
+    credentials: createMcpCredentials({
+      store,
+      sealer: key,
+      relay: null,
+      configured: [],
+      clock: { nowSeconds: () => NOW },
+      report: (line) => reported.push(line),
+    }),
     probe: null,
     teams,
     factories,
@@ -174,6 +185,8 @@ describe('add', () => {
         url: URL,
         header: 'authorization',
         scheme: 'bearer',
+        auth: 'api_key',
+        actsAs: null,
         owner: { kind: 'workspace' },
         health: 'ok',
         tools: {

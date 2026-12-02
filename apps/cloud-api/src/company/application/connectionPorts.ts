@@ -108,6 +108,8 @@ export type ConnectionStore = {
   setHealth(workspaceId: string, connectionId: string, health: ConnectionHealth): Promise<void>;
   /** The connection with its secret, grants, tools and calls. */
   remove(workspaceId: string, connectionId: string): Promise<'removed' | 'not_found'>;
+  /** Who each of the workspace's signed-in connections acts as: its access token's `granted_by`. */
+  signedInAs(workspaceId: string): Promise<Map<string, string>>;
   /** A signed-in connection's sealed tokens and client secret, as they are now. */
   signInSecrets(workspaceId: string, connectionId: string): Promise<SignInSecrets>;
   /**

@@ -190,6 +190,49 @@ export function issuerAnswered(
   return iss === undefined ? !promised : iss === recorded;
 }
 
+/** Where the service sends a person back after signing in: the app's own callback. */
+export const MCP_SIGN_IN_CALLBACK_PATH = '/api/mcp-connections/oauth/callback';
+/** Where Consola's Client ID Metadata Document is served: its address is the client's id. */
+export const MCP_CLIENT_METADATA_PATH = '/api/mcp-connections/oauth/client-metadata.json';
+/** The name a service shows on its sign-in page, for a client Consola registers or describes. */
+export const MCP_CLIENT_NAME = 'Consola';
+
+/**
+ * Consola's Client ID Metadata Document's address at `publicUrl`, or null when no issuer could
+ * fetch it: only an https origin on a host name that is not this machine's.
+ */
+export function metadataDocumentAddress(publicUrl: string): string | null {
+  const url = new URL(publicUrl);
+  if (url.protocol !== 'https:' || LOOPBACK_HOSTS.has(url.hostname)) return null;
+  return `${url.origin}${MCP_CLIENT_METADATA_PATH}`;
+}
+
+/**
+ * Consola's Client ID Metadata Document (draft-ietf-oauth-client-id-metadata-document): its
+ * `client_id` is its own address, and its one redirect the app's callback. A public client: it
+ * proves itself with PKCE, and holds no secret.
+ */
+export function clientMetadataDocument(publicUrl: string): {
+  client_id: string;
+  client_name: string;
+  client_uri: string;
+  redirect_uris: string[];
+  grant_types: string[];
+  response_types: string[];
+  token_endpoint_auth_method: 'none';
+} {
+  const { origin } = new URL(publicUrl);
+  return {
+    client_id: `${origin}${MCP_CLIENT_METADATA_PATH}`,
+    client_name: MCP_CLIENT_NAME,
+    client_uri: origin,
+    redirect_uris: [`${origin}${MCP_SIGN_IN_CALLBACK_PATH}`],
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+  };
+}
+
 /** How long a sign-in may take, from its start to its callback. */
 export const SIGN_IN_LIFETIME_SECONDS = 600;
 

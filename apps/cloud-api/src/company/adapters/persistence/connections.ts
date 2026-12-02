@@ -4,7 +4,6 @@ import type {
   LiveHashNote,
   SignInSecrets,
   StoredSecret,
-  TokensToSave,
 } from '../../application/connectionPorts.js';
 import { MCP_PROVIDER } from '../../domain/mcpConnections.js';
 import { readOAuthSettings } from '../../domain/mcpSignIn.js';
@@ -503,6 +502,23 @@ export function createConnectionStore(db: Database): ConnectionStore {
         .where(here(workspaceId, connectionId))
         .returning({ id: connections.connectionId });
       return removed.length > 0 ? 'removed' : 'not_found';
+    },
+
+    async signedInAs(workspaceId) {
+      const rows = await db
+        .select({
+          connectionId: connectionSecrets.connectionId,
+          grantedBy: connectionSecrets.grantedBy,
+        })
+        .from(connectionSecrets)
+        .where(
+          and(
+            eq(connectionSecrets.workspaceId, workspaceId),
+            eq(connectionSecrets.role, SECRET_ROLE),
+            eq(connectionSecrets.purpose, 'access_token'),
+          ),
+        );
+      return new Map(rows.map((row) => [row.connectionId, row.grantedBy]));
     },
 
     async signInSecrets(workspaceId, connectionId) {

@@ -145,6 +145,10 @@ const SIGNS_IN_HEADER_WORDS =
   'A connection that signs in sends its token as `Authorization: Bearer`: leave the header out.';
 const CONSOLA_WORDS = "`consola` is Consola's own tools; name this server something else.";
 
+/** What is wrong with a server's address, in words, or null: the rule a draft's `url` is held to. */
+export const mcpUrlProblem = (url: string, policy: { loopback: boolean }): string | null =>
+  urlProblem(url, policy.loopback);
+
 function urlProblem(url: string, loopback: boolean): string | null {
   if (url.length > MAX_URL_CHARS) return `Use an address of at most ${MAX_URL_CHARS} characters.`;
   let parsed: URL;

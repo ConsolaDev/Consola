@@ -16,6 +16,7 @@ import type { McpTool } from '../domain/mcpConnections.js';
 import type { RelayCall } from '../domain/relay.js';
 import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayTokens } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
+import { createMcpCredentials } from './mcpCredentials.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { CloudSessionStore } from './ports.js';
 import { createRelayRuns } from './relayRuns.js';
@@ -55,10 +56,22 @@ const LISTED: ProbeAnswer = {
 
 /** A stand-in for the relay's internal door, answering `next`. */
 let next: ProbeAnswer = LISTED;
+/** What a connection's calls carry, with `with` as the key: API keys alone, no relay to refresh. */
+const credentialsWith = (with_: BoundSealer | null) =>
+  createMcpCredentials({
+    store,
+    sealer: with_,
+    relay: null,
+    configured: [],
+    clock: { nowSeconds: () => NOW },
+    report: (line) => reported.push(line),
+  });
+
 const connections = () =>
   createMcpConnections({
     store,
     sealer,
+    credentials: credentialsWith(sealer),
     probe: { probe: async () => next },
     ...createDrizzleStores(db),
     clock: { nowSeconds: () => NOW },
@@ -83,18 +96,21 @@ function testTokens(): RelayTokens {
 
 let tokens: RelayTokens;
 
-function runsWith(overrides: Partial<RelayRunPorts> = {}) {
+function runsWith(
+  overrides: Partial<Omit<RelayRunPorts, 'credentials'>> & { sealer?: BoundSealer | null } = {},
+) {
   let calls = 0;
+  const { sealer: key = sealer, ...rest } = overrides;
   return createRelayRuns({
     store,
     tokens: createRelayTokenStore(db),
     tokenMaker: tokens,
     sessions,
-    sealer,
+    credentials: credentialsWith(key),
     clock: { nowSeconds: () => NOW },
     ids: { newId: () => `call-${++calls}` },
     report: (line) => reported.push(line),
-    ...overrides,
+    ...rest,
   });
 }
 
