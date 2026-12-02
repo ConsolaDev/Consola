@@ -215,9 +215,10 @@ export function PluginsPage({ me, workspace }: SectionProps) {
   const drawn = dialog === null ? facts : dialog.over;
   const openDialog = (mode: PluginDialogMode) => setDialog({ mode, over: facts });
 
-  function removed(name: string) {
+  function removed(name: string, stillOpen: boolean) {
     setNotice(removedNotice(name));
-    replaceHash(hashUnder(route));
+    // A drawer closed meanwhile leaves the person where they went.
+    if (stillOpen) replaceHash(hashUnder(route));
     void reload();
   }
 
@@ -235,9 +236,9 @@ export function PluginsPage({ me, workspace }: SectionProps) {
           onDismiss={() => setNotice(null)}
           onInstall={openDialog}
           onChanged={() => void reload()}
-          onRemoved={(name) => {
+          onRemoved={(name, stillOpen) => {
             setNotice(removedNotice(name));
-            openHash(hashUnder({ kind: 'list' }));
+            if (stillOpen) openHash(hashUnder({ kind: 'list' }));
             void reload();
           }}
         />

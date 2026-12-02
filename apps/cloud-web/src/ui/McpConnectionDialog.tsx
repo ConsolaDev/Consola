@@ -87,6 +87,7 @@ import { BrandTile } from './BrandTile';
 import { Words } from './McpConnections';
 import { ToolChips } from './McpTools';
 import { NoticeCard } from './NoticeCard';
+import { useStillOpen } from './useStillOpen';
 import './NewFactoryDialog.css';
 import './McpConnections.css';
 import './Mcps.css';
@@ -167,6 +168,7 @@ export function McpConnectionDialog({
   onClose: () => void;
 }) {
   const id = useId();
+  const stillOpen = useStillOpen();
   const dialog = useRef<HTMLDialogElement>(null);
   const editing = mode.kind === 'edit';
   const start = mode.kind === 'add' ? mode.start : undefined;
@@ -311,12 +313,14 @@ export function McpConnectionDialog({
     if (answer.kind === 'added' && to !== null) {
       void onSaved();
       // Added: now the sign-in, which leaves the page. One that cannot start leaves the connection
-      // listed, with Sign in on it.
+      // listed, with Sign in on it, and so does a dialog closed meanwhile.
+      if (!stillOpen()) return;
       const started = await mcpConnectionsService.startSignIn(
         workspace,
         answer.connection.connectionId,
         to,
       );
+      if (!stillOpen()) return;
       if (started.kind === 'started' && goToSignIn(started.url)) return;
       setPending(false);
       setSignInError(

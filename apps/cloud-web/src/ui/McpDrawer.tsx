@@ -82,6 +82,7 @@ import { ToolChips } from './McpTools';
 import { NoticeCard } from './NoticeCard';
 import { StateDot } from './StateDot';
 import { useNow } from './usePoll';
+import { useStillOpen } from './useStillOpen';
 import './McpDrawer.css';
 
 /** The plugins that name a server, each a link to its page, once. */
@@ -368,6 +369,7 @@ export function ConnectionDrawer({
   onClose: () => void;
 }) {
   const id = useId();
+  const stillOpen = useStillOpen();
   const now = useNow(60_000);
   const { name, url, health, tools } = connection;
   const displayName = oneLine(connection.displayName, 100);
@@ -457,7 +459,10 @@ export function ConnectionDrawer({
     setTo(null);
   }
 
-  /** Starts a sign-in as the person, and leaves for the service's page; says why when it cannot. */
+  /**
+   * Starts a sign-in as the person, and leaves for the service's page; says why when it cannot. A
+   * person who closed the drawer meanwhile is sent nowhere.
+   */
   async function signIn(shown: SignInTo) {
     setPending('sign-in');
     setFailure(null);
@@ -466,6 +471,7 @@ export function ConnectionDrawer({
       connection.connectionId,
       shown,
     );
+    if (!stillOpen()) return;
     if (answer.kind === 'started') {
       if (goToSignIn(answer.url)) return;
       setFailure({ title: SIGN_IN_FAILED, words: signInStartWords({ kind: 'unsafe-address' }) });
@@ -484,7 +490,8 @@ export function ConnectionDrawer({
     const answer = await mcpConnectionsService.remove({ id: workspaceId }, connection.connectionId);
     if (answer.kind === 'removed' || answer.kind === 'not-found') {
       // Gone on the server, by this press or another: the drawer closes and the list loads without it.
-      await onRemoved();
+      // Closed already, it leaves the person where they went.
+      await (stillOpen() ? onRemoved() : onChanged());
       return;
     }
     setFailure({ title: REMOVE_FAILED, words: messagesForMcpAnswer(answer) });

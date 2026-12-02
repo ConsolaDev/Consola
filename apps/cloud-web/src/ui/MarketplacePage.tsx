@@ -60,6 +60,7 @@ import {
 } from './PluginParts';
 import { ListedRow } from './PluginRows';
 import { useReading } from './useReading';
+import { useStillOpen } from './useStillOpen';
 
 type Answer = { kind: 'loaded'; marketplace: MarketplaceDetail } | PluginFailure;
 
@@ -78,7 +79,8 @@ type Shared = {
   onInstall: (mode: PluginDialogMode) => void;
   /** Something of it changed: the workspace's lists are read again. */
   onChanged: () => void;
-  onRemoved: (title: string) => void;
+  /** It was removed, its page still open or left meanwhile. */
+  onRemoved: (title: string, stillOpen: boolean) => void;
 };
 
 /**
@@ -88,7 +90,8 @@ type Shared = {
  * once nothing from it is installed. A member looks, but not inside the plugins of a private one.
  */
 export function MarketplacePage({ marketplaceId, ...shared }: Shared & { marketplaceId: string }) {
-  const { workspace, available, gitHub, onChanged } = shared;
+  const { workspace, available, gitHub, onChanged, onRemoved } = shared;
+  const stillOpen = useStillOpen();
   const read = useCallback(
     (): Promise<Answer> => pluginsService.loadMarketplace({ id: workspace.id }, marketplaceId),
     [workspace.id, marketplaceId],
@@ -145,6 +148,7 @@ export function MarketplacePage({ marketplaceId, ...shared }: Shared & { marketp
         replace({ kind: 'loaded', marketplace: next });
         onChanged();
       }}
+      onRemoved={(title) => onRemoved(title, stillOpen())}
     />
   );
 }
@@ -162,8 +166,9 @@ function Loaded({
   onRemoved,
   onRetry,
   onSynced,
-}: Omit<Shared, 'onChanged'> & {
+}: Omit<Shared, 'onChanged' | 'onRemoved'> & {
   marketplace: MarketplaceDetail;
+  onRemoved: (title: string) => void;
   stale: boolean;
   onRetry: () => Promise<void>;
   onSynced: (marketplace: MarketplaceDetail) => void;

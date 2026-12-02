@@ -92,6 +92,7 @@ import {
 import { StateDot } from './StateDot';
 import type { AvailableAnswer } from './usePlugins';
 import { useReading } from './useReading';
+import { useStillOpen } from './useStillOpen';
 
 type Shared = {
   workspace: { id: string };
@@ -130,7 +131,8 @@ export function PluginDrawer({
   personId: string;
   /** Reads the plugins the marketplaces list again, as the person asked. */
   onReadAvailable: () => Promise<void>;
-  onRemoved: (title: string) => void;
+  /** A plugin was removed, whose drawer is still open or was closed meanwhile. */
+  onRemoved: (title: string, stillOpen: boolean) => void;
 }) {
   if (route.kind === 'list' || (route.kind === 'marketplace' && route.name === null)) return null;
   const installed = (installId: string) => (
@@ -221,8 +223,9 @@ function InstalledDrawer({
   view: PluginsView | null;
   connections: readonly McpConnection[] | null;
   changes: number;
-  onRemoved: (title: string) => void;
+  onRemoved: (title: string, stillOpen: boolean) => void;
 }) {
+  const stillOpen = useStillOpen();
   const summary = view?.plugins.find((each) => each.installId === installId) ?? null;
   const read = useCallback(
     (): Promise<Answer> => pluginsService.loadPlugin({ id: workspace.id }, installId),
@@ -266,7 +269,7 @@ function InstalledDrawer({
     setFailure(null);
     const removal = await pluginsService.remove(workspace, installId);
     if (removal.kind === 'removed' || removal.kind === 'plugin-not-found') {
-      onRemoved(title);
+      onRemoved(title, stillOpen());
       return;
     }
     setFailure(removal);

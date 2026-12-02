@@ -2104,7 +2104,9 @@ strictly. Six pages under Customize, in this order:
   where the address alone chooses someone else's tools.
 - **The shared pieces** of Customize's pages are each a file with its own CSS: `CustomizeHeader`
   (with `SearchBox`), `ItemRow` (with `ItemGroup`, `ItemGrid`, `NothingFound`, `ItemsLoading`),
-  `BrandTile`, `StateDot`, `DetailDrawer` (with `DrawerSection`), `FactsList` and `NoticeCard`.
+  `BrandTile`, `StateDot`, `DetailDrawer` (with `DrawerSection`), `FactsList` and `NoticeCard`. What a
+  drawer or a dialog of theirs started may end after it closed: it asks `useStillOpen` before it
+  changes the address or leaves for a sign-in.
 - **An install shows everything first** (`PluginDialog`, a native modal
   dialog drawn as New factory's, its head and foot fixed and its body
   scrolled): its facts (what it brings, its version, its folder at its commit),
