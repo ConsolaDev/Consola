@@ -211,6 +211,19 @@ export function commitUrl(repository: string, commit: string): string | null {
   return url !== null && /^[0-9a-f]{40}$/i.test(commit) ? `${url}/commit/${commit}` : null;
 }
 
+/**
+ * Where a plugin's files are on GitHub: its folder at its commit, or the commit itself for a plugin
+ * at the repository's root. Null for a repository or a commit that is not one, and a folder with a
+ * step up (`..`) or a blank step leads to the commit alone.
+ */
+export function sourceUrl(repository: string, commit: string, path: string): string | null {
+  const url = commitUrl(repository, commit);
+  if (url === null || path === '') return url;
+  const steps = path.split('/');
+  if (steps.some((step) => step === '' || step === '.' || step === '..')) return url;
+  return `https://github.com/${repository}/tree/${commit}/${steps.map(encodeURIComponent).join('/')}`;
+}
+
 /** Whether two names are the same repository's, which GitHub reads in any case. */
 export function sameRepository(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();

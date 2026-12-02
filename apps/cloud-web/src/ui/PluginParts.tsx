@@ -28,12 +28,13 @@ import {
   searchLabel,
   serverReach,
   serverWords,
+  sourceWords,
   TEXT_EMPTY,
   TEXT_HOLDS_UNSEEN,
   TEXT_LOADING,
 } from '../domain/pluginMessages';
 import type { MarkdownView } from '../domain/markdownView';
-import { describe, oneLine, PLUGIN_PARTS, textPath } from '../domain/plugins';
+import { describe, oneLine, PLUGIN_PARTS, sourceUrl, textPath } from '../domain/plugins';
 import { pluginServerState } from '../domain/pluginServers';
 import { holdsDeceiving } from '../domain/unseen';
 import type {
@@ -98,6 +99,8 @@ export function GitHubLink({ href, children }: { href: string | null; children: 
   return (
     <a className="plugins-link plugins-mono" href={href} target="_blank" rel="noopener noreferrer">
       {children}
+      {/* A word joiner, so the mark never wraps onto a line of its own. */}
+      {'\u{2060}'}
       <ExternalLink size={12} aria-hidden="true" />
       <span className="connections-sr"> (opens GitHub in a new tab)</span>
     </a>
@@ -126,13 +129,19 @@ export function StaleNote({ onRetry }: { onRetry: () => Promise<void> }) {
   );
 }
 
-/** Why a call came to nothing, with a link to GitHub's page when that is what would fix it. */
+/**
+ * Why a call came to nothing, with a link to Settings › Connections' GitHub page when that is what
+ * would fix it. A dialog it sits in closes as the link is followed (`onLeave`), so Settings opens
+ * over the page rather than under the dialog.
+ */
 export function FailureWords({
   failure,
   gitHub,
+  onLeave,
 }: {
   failure: PluginFailure;
   gitHub: GitHubStanding;
+  onLeave?: () => void;
 }) {
   const link = pointsAtGitHub(failure) ? gitHubLink(gitHub) : null;
   return (
@@ -141,12 +150,30 @@ export function FailureWords({
       {link !== null && (
         <>
           {' '}
-          <a className="plugins-link" href={hashOfConnectionPage('github')}>
+          <a className="plugins-link" href={hashOfConnectionPage('github')} onClick={onLeave}>
             {link}
           </a>
         </>
       )}
     </>
+  );
+}
+
+/**
+ * Where a plugin's files are, as a link to its folder at its commit on GitHub: the commit it is
+ * pinned to, which an install or an update approves.
+ */
+export function SourceLink({
+  plugin,
+}: {
+  plugin: { repository: string; path: string; commit: string };
+}) {
+  return (
+    <p className="plugins-source">
+      <GitHubLink href={sourceUrl(plugin.repository, plugin.commit, plugin.path)}>
+        {sourceWords(plugin)}
+      </GitHubLink>
+    </p>
   );
 }
 
@@ -446,10 +473,21 @@ export function SkillMark({ personOnly }: { personOnly: boolean }) {
   );
 }
 
-/** The plugin a row came from, as a link to its page. */
-export function FromPlugin({ href, plugin }: { href: string; plugin: string }) {
+/**
+ * The plugin a row came from, as a link to its page: at a row's right, or `inline` in a line of
+ * words.
+ */
+export function FromPlugin({
+  href,
+  plugin,
+  inline = false,
+}: {
+  href: string;
+  plugin: string;
+  inline?: boolean;
+}) {
   return (
-    <a className="plugins-from" href={href}>
+    <a className={inline ? 'plugins-from inline' : 'plugins-from'} href={href}>
       <span className="connections-sr">From the plugin </span>
       {oneLine(plugin, 60)}
     </a>

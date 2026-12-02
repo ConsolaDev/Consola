@@ -229,7 +229,12 @@ function InstalledRow({ plugin }: { plugin: PluginSummary }) {
         <Puzzle size={17} />
       </span>
       <div className="connections-text">
-        <span className="connections-name">{oneLine(plugin.title)}</span>
+        <span className="plugins-row-name">
+          <span className="connections-name">{oneLine(plugin.title)}</span>
+          {plugin.updateAvailable !== null && (
+            <span className="settings-chip plugins-update-chip">{UPDATE_AVAILABLE}</span>
+          )}
+        </span>
         {description !== '' && (
           <span className="connections-meta plugins-clamp">{description}</span>
         )}
@@ -242,9 +247,6 @@ function InstalledRow({ plugin }: { plugin: PluginSummary }) {
         )}
       </div>
       <span className="connections-entry-go">
-        {plugin.updateAvailable !== null && (
-          <span className="settings-chip plugins-update-chip">{UPDATE_AVAILABLE}</span>
-        )}
         <ChevronRight size={16} aria-hidden="true" />
       </span>
     </a>

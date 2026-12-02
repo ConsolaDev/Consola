@@ -130,9 +130,9 @@ function PluginServerRow({
         <ServiceMark service="mcp" />
       </span>
       <div className="connections-text">
-        <span className="connections-account-name">
-          <span className="connections-name">{name}</span>
-          <FromPlugin href={hashOfPlugin(row.installId)} plugin={row.plugin} />
+        <span className="connections-name">{name}</span>
+        <span className="connections-meta">
+          From <FromPlugin inline href={hashOfPlugin(row.installId)} plugin={row.plugin} />
         </span>
         {reach !== null && (
           <span className="connections-meta mcp-url" title={reach}>

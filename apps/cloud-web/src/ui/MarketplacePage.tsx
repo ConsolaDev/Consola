@@ -197,16 +197,11 @@ function MarketplaceHead({
           {title}
         </h1>
         {description !== '' && <p className="mcp-page-intro">{description}</p>}
-        <p className="plugins-facts">
-          <span>{marketplaceMeta(marketplace)}</span>
-          {marketplace.owner !== undefined && <span>By {oneLine(marketplace.owner, 80)}</span>}
-        </p>
-        <p className="plugins-facts">
-          <span>
-            <GitHubLink href={commitUrl(marketplace.repository, marketplace.commit)}>
-              {readWords(marketplace, new Date())}
-            </GitHubLink>
-          </span>
+        <p className="plugins-facts">{marketplaceMeta(marketplace)}</p>
+        <p className="plugins-source">
+          <GitHubLink href={commitUrl(marketplace.repository, marketplace.commit)}>
+            {readWords(marketplace, new Date())}
+          </GitHubLink>
         </p>
       </div>
       {marketplace.canManage && (

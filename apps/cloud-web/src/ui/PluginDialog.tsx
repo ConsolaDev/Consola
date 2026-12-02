@@ -10,18 +10,17 @@ import {
   CLOUD_SERVERS_LATER,
   changedPart,
   countsWords,
-  folderWords,
   installedNotice,
   installTitle,
   missingWords,
   movesWords,
-  neededWords,
   NO_CHANGES,
   NOT_INSTALLED_TITLE,
   NOT_RUN_TITLE,
   NOTHING_TO_UPDATE,
   notRunWords,
   PINNED,
+  previewFacts,
   previewMovedWords,
   problemsWords,
   trustUpdateWords,
@@ -29,16 +28,13 @@ import {
   unusedWords,
   updatedNotice,
   updateTitle,
-  versionWords,
 } from '../domain/pluginMessages';
 import {
   approvalOf,
-  commitUrl,
   describe,
   movesBetween,
   oneLine,
   previewOffers,
-  shortCommit,
   updateOffers,
 } from '../domain/plugins';
 import type {
@@ -53,7 +49,8 @@ import { hashOfPlugin } from '../domain/pluginsRoute';
 import { pluginsService } from '../services/plugins';
 import { ConnectionsLoading, TryAgain } from './ConnectionParts';
 import './NewFactoryDialog.css';
-import { FailureWords, GitHubLink, PartSections, Problems } from './PluginParts';
+import { Words } from './McpConnections';
+import { FailureWords, PartSections, Problems, SourceLink } from './PluginParts';
 import { useReading } from './useReading';
 
 /** What the dialog is for: a marketplace's plugin to look at and install, or one to update. */
@@ -114,6 +111,7 @@ export function PluginDialog({
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const done = useRef<HTMLButtonElement>(null);
   const read = useCallback(async (): Promise<Answer> => {
     const at = { id: workspace.id };
@@ -182,7 +180,7 @@ export function PluginDialog({
       if (now.kind === 'loaded') {
         preview.replace(now);
         setMoved(previewMovedWords(movesBetween(seen.preview, now.shown.preview)));
-        dialog.current?.scrollTo({ top: 0 });
+        body.current?.scrollTo({ top: 0 });
       } else {
         setFailure(now);
       }
@@ -230,7 +228,7 @@ export function PluginDialog({
           <NotInstalled missing={finished.missing} />
         </div>
       ) : shown !== null ? (
-        <div className="plugins-dialog-body">
+        <div ref={body} className="plugins-dialog-body">
           {moved !== null && (
             <p className="plugins-moved" role="alert">
               <TriangleAlert size={14} aria-hidden="true" />
@@ -246,7 +244,7 @@ export function PluginDialog({
       ) : (
         <div className="plugins-dialog-body">
           <p className="connections-error" role="alert">
-            <FailureWords failure={answer} gitHub={gitHub} />
+            <FailureWords failure={answer} gitHub={gitHub} onLeave={onClose} />
           </p>
           <TryAgain
             pending={retrying}
@@ -261,7 +259,7 @@ export function PluginDialog({
       <div className="plugins-dialog-foot">
         {failure !== null && (
           <p className="connections-error" role="alert">
-            <FailureWords failure={failure} gitHub={gitHub} />
+            <FailureWords failure={failure} gitHub={gitHub} onLeave={onClose} />
           </p>
         )}
         <div className="actions">
@@ -358,7 +356,9 @@ function Changes({ preview }: { preview: PluginUpdatePreview }) {
           <ul>
             {changes[kind].map((part, at) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: two hooks may read alike; the list is read once.
-              <li key={at}>{changedPart(part)}</li>
+              <li key={at}>
+                <Words text={changedPart(part)} />
+              </li>
             ))}
           </ul>
         </div>
@@ -388,8 +388,7 @@ function NotInstalled({ missing }: { missing: readonly MissingPlugin[] }) {
  * it needs folds them.
  */
 function PluginBlock({ plugin, main = false }: { plugin: PreviewedPlugin; main?: boolean }) {
-  const version = versionWords(plugin.version);
-  const folder = folderWords(plugin.path);
+  const facts = previewFacts(plugin);
   const description = describe(plugin.description);
   const notRun = notRunWords(plugin);
   const parts: ReactNode = (
@@ -405,17 +404,8 @@ function PluginBlock({ plugin, main = false }: { plugin: PreviewedPlugin; main?:
       <div className="plugins-block-head">
         {!main && <h4 className="plugins-block-title">{oneLine(plugin.title)}</h4>}
         {description !== '' && <p className="plugins-block-about">{description}</p>}
-        <p className="plugins-facts">
-          {plugin.neededBy !== null && <span>{neededWords(plugin.neededBy)}</span>}
-          {version !== null && <span>{version}</span>}
-          <span>
-            <GitHubLink href={commitUrl(plugin.repository, plugin.commit)}>
-              {plugin.repository} at {shortCommit(plugin.commit)}
-            </GitHubLink>
-          </span>
-          {folder !== null && <span className="plugins-mono">{folder}</span>}
-          {plugin.visibility === 'private' && <span>Private</span>}
-        </p>
+        {facts !== '' && <p className="plugins-facts">{facts}</p>}
+        <SourceLink plugin={plugin} />
         <p className="plugins-counts">{countsWords(plugin.counts)}</p>
       </div>
       {notRun.length > 0 && (

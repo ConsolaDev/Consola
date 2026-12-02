@@ -262,8 +262,8 @@ function listDepth(node: SyntaxNode): number {
 }
 
 /**
- * Whether a link's or an image's `](…)` stays in sight with its marks hidden: only in a read-only
- * state, and only when hiding it would hide something a person should see, a title or a target
+ * Whether a link or an image keeps its marks and target in sight, as written: only in a read-only
+ * state, and only when hiding them would hide something a person should see, a title or a target
  * that is no `http(s)` address written out in full (a reference, a relative path, `javascript:`).
  */
 function keepsTarget(state: EditorState, node: SyntaxNode, address: string): boolean {
@@ -356,9 +356,9 @@ function visit(draw: Drawing, node: SyntaxNode): boolean {
           attributes: address ? { title: address } : {},
         });
       }
-      if (!draw.shows(node.from, node.to)) {
+      if (!draw.shows(node.from, node.to) && !keepsTarget(draw.state, node, address)) {
         draw.hide(open.from, open.to, name === 'Image' ? IMAGE_MARK : undefined);
-        if (!keepsTarget(draw.state, node, address)) draw.hide(close.from, node.to);
+        draw.hide(close.from, node.to);
       }
       return false;
     }

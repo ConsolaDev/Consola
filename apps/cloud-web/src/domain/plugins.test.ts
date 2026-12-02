@@ -17,6 +17,7 @@ import {
   refProblem,
   repositoryOf,
   repositoryUrl,
+  sourceUrl,
   rowKey,
   searchEntries,
   shortCommit,
@@ -160,6 +161,19 @@ describe('links to GitHub', () => {
       `https://github.com/sprocket/marketplace/commit/${COMMIT}`,
     );
     expect(commitUrl('sprocket/marketplace', 'main')).toBeNull();
+  });
+
+  it('lead to a plugin’s folder at its commit, or to the commit when there is no folder to go to', () => {
+    expect(sourceUrl('sprocket/marketplace', COMMIT, 'plugins/review kit')).toBe(
+      `https://github.com/sprocket/marketplace/tree/${COMMIT}/plugins/review%20kit`,
+    );
+    const commit = `https://github.com/sprocket/marketplace/commit/${COMMIT}`;
+    expect(sourceUrl('sprocket/marketplace', COMMIT, '')).toBe(commit);
+    for (const path of ['plugins/../..', 'plugins//x', './x', 'x/']) {
+      expect(sourceUrl('sprocket/marketplace', COMMIT, path)).toBe(commit);
+    }
+    expect(sourceUrl('sprocket/marketplace', 'main', 'plugins/x')).toBeNull();
+    expect(sourceUrl('not a repository', COMMIT, 'plugins/x')).toBeNull();
   });
 });
 

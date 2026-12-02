@@ -174,6 +174,46 @@ export function folderWords(path: string): string | null {
   return path === '' ? null : `in ${oneLine(path, 200)}`;
 }
 
+/** "sprocket/claude-code-marketplace/plugins/review-kit at 4f1c2d3": where its files are. */
+export function sourceWords(plugin: { repository: string; path: string; commit: string }): string {
+  const where = plugin.path === '' ? plugin.repository : `${plugin.repository}/${plugin.path}`;
+  return `${oneLine(where, 300)} at ${shortCommit(plugin.commit)}`;
+}
+
+/** An installed plugin's facts on one line: "v1.2.0 · By Sprocket · MIT · Installed today by you". */
+export function pluginFacts(
+  plugin: Pick<PluginSummary, 'version' | 'installedAt' | 'installedBy'> & {
+    author?: string;
+    license?: string;
+  },
+  personId: string,
+  now: Date,
+): string {
+  return [
+    versionWords(plugin.version),
+    plugin.author === undefined ? null : `By ${oneLine(plugin.author, 80)}`,
+    plugin.license === undefined ? null : oneLine(plugin.license, 40),
+    installedWords(plugin, personId, now),
+  ]
+    .filter((fact) => fact !== null && fact !== '')
+    .join(' · ');
+}
+
+/** A previewed plugin's facts on one line: why it comes, its version, and who may read it. */
+export function previewFacts(
+  plugin: Pick<PreviewedPlugin, 'neededBy' | 'version' | 'author' | 'license' | 'visibility'>,
+): string {
+  return [
+    plugin.neededBy === null ? null : neededWords(plugin.neededBy),
+    versionWords(plugin.version),
+    plugin.author === undefined ? null : `By ${oneLine(plugin.author, 80)}`,
+    plugin.license === undefined ? null : oneLine(plugin.license, 40),
+    plugin.visibility === 'private' ? VISIBILITY_WORDS.private : null,
+  ]
+    .filter((fact) => fact !== null && fact !== '')
+    .join(' · ');
+}
+
 /** "Needed by Review kit and Release kit". */
 export function neededByWords(plugins: readonly NamedPlugin[]): string {
   return `Needed by ${listed(plugins.map((plugin) => oneLine(plugin.title)))}.`;
@@ -255,15 +295,18 @@ export const VISIBILITY_WORDS: Record<MarketplaceView['visibility'], string> = {
   private: 'Private',
 };
 
-/** "sprocket/claude-code-marketplace · Private · 12 plugins". */
+/** "sprocket/claude-code-marketplace · Private · 12 plugins", and who keeps it when it says. */
 export function marketplaceMeta(
-  marketplace: Pick<MarketplaceView, 'repository' | 'ref' | 'visibility' | 'pluginCount'>,
+  marketplace: Pick<MarketplaceView, 'repository' | 'ref' | 'visibility' | 'pluginCount'> & {
+    owner?: string;
+  },
 ): string {
-  const { repository, ref, visibility, pluginCount } = marketplace;
+  const { repository, ref, visibility, pluginCount, owner } = marketplace;
   return [
     ref === undefined ? oneLine(repository) : `${oneLine(repository)} at ${oneLine(ref, 60)}`,
     VISIBILITY_WORDS[visibility],
     plural(pluginCount, 'plugin'),
+    ...(owner === undefined || owner.trim() === '' ? [] : [`By ${oneLine(owner, 80)}`]),
   ].join(' · ');
 }
 
@@ -386,9 +429,9 @@ const KIND_WORDS: Record<PluginPartName['kind'], string> = {
   hook: 'hook',
 };
 
-/** "the skill review". */
+/** "skill `review`": its kind, then its name as files say it. */
 export function changedPart(part: PluginPartName): string {
-  return `${KIND_WORDS[part.kind]} ${oneLine(part.name, 160)}`;
+  return `${KIND_WORDS[part.kind]} \`${oneLine(part.name, 160).replaceAll('`', "'")}\``;
 }
 
 export const NO_CHANGES =
@@ -640,7 +683,7 @@ export function pointsAtGitHub(failure: PluginFailure): boolean {
 export function repositoryNotFound(gitHub: GitHubStanding): string {
   switch (gitHub) {
     case 'not_connected':
-      return 'No public repository has that name. If it is private, connect GitHub first.';
+      return 'No public repository has that name. If it is private, Consola can read it once GitHub is connected.';
     case 'connected':
       return 'No public repository has that name, and it isn’t one your GitHub connection covers. If it is private, let the connection cover it.';
     case 'not_configured':

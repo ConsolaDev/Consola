@@ -83,6 +83,24 @@
   content: "·";
 }
 
+/* Where a plugin's files are, or when a marketplace was read: a link to that commit on GitHub. */
+.plugins-source {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.plugins-source .plugins-link {
+  display: inline;
+}
+
+.plugins-source .plugins-link svg {
+  margin-left: 3px;
+  vertical-align: -1px;
+}
+
 /* ---- Words in a line ---- */
 
 .plugins-link {
@@ -204,7 +222,8 @@
   line-height: var(--line-height-normal);
 }
 
-.plugins-not-run,
+/* What would not come with an install, though it is needed: the one box in amber, since an
+   install leaves it wanting. What does nothing in Consola yet is said plainly, in grey. */
 .plugins-missing {
   border-color: var(--amber-a5);
   background: var(--amber-a2);
@@ -405,6 +424,14 @@
 .plugins-given {
   border-color: var(--green-a6);
   color: var(--green-11);
+}
+
+/* The plugin a row came from, in a line of words. */
+.plugins-row-text .plugins-from.inline,
+.connections-text .plugins-from.inline {
+  max-width: none;
+  margin: 0;
+  color: var(--accent-11);
 }
 
 /* The plugin a row came from, at its right. */

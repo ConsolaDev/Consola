@@ -179,7 +179,7 @@ export function AddMarketplaceDialog({
         </div>
         {failure !== null && (
           <p id={`${id}-failure`} className="error" role="alert">
-            <FailureWords failure={failure} gitHub={gitHub} />
+            <FailureWords failure={failure} gitHub={gitHub} onLeave={onClose} />
           </p>
         )}
         <div className="actions">

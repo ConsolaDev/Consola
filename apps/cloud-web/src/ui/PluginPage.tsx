@@ -1,27 +1,25 @@
 import { Puzzle, RotateCw } from 'lucide-react';
 import { useCallback, useState } from 'react';
-import type { ReactNode, Ref } from 'react';
+import type { Ref } from 'react';
 import { MCPS_SECTION_ID } from '../domain/mcpConnections';
 import {
   BRINGS_NOTHING,
   CLOUD_SERVERS_LATER,
   CONNECT_ELSEWHERE,
   dependencyWords,
-  folderWords,
-  installedWords,
   messageForPluginFailure,
   NEEDS_TITLE,
   NOT_RUN_TITLE,
   neededByWords,
   notRunWords,
   PLUGINS_TITLE,
+  pluginFacts,
   problemsWords,
   removePluginQuestion,
   UPDATE_AVAILABLE,
   unusedWords,
-  versionWords,
 } from '../domain/pluginMessages';
-import { bringsNothing, commitUrl, describe, oneLine, shortCommit } from '../domain/plugins';
+import { bringsNothing, describe, oneLine, shortCommit } from '../domain/plugins';
 import type { GitHubStanding, PluginDetail, PluginFailure } from '../domain/plugins';
 import { hashOfMarketplace, hashOfPlugin, PLUGINS_HASH_LIST } from '../domain/pluginsRoute';
 import { hashOfSection } from '../domain/sections';
@@ -33,9 +31,9 @@ import {
   AskFirst,
   BackTo,
   FailureWords,
-  GitHubLink,
   PartSections,
   Problems,
+  SourceLink,
   StaleNote,
   useAskFirst,
 } from './PluginParts';
@@ -151,13 +149,7 @@ function PluginHead({
   const [failure, setFailure] = useState<PluginFailure | null>(null);
   const title = oneLine(plugin.title);
   const description = describe(plugin.description);
-  const facts: ReactNode[] = [
-    versionWords(plugin.version),
-    plugin.author === undefined ? null : `By ${oneLine(plugin.author, 80)}`,
-    plugin.license === undefined ? null : oneLine(plugin.license, 40),
-    installedWords(plugin, personId, new Date()),
-  ].filter((fact) => fact !== null);
-  const folder = folderWords(plugin.path);
+  const facts = pluginFacts(plugin, personId, new Date());
 
   async function remove() {
     setPending(true);
@@ -181,12 +173,7 @@ function PluginHead({
           {title}
         </h1>
         {description !== '' && <p className="mcp-page-intro">{description}</p>}
-        <p className="plugins-facts">
-          {facts.map((fact, at) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the facts are one line that never moves.
-            <span key={at}>{fact}</span>
-          ))}
-        </p>
+        {facts !== '' && <p className="plugins-facts">{facts}</p>}
         <p className="plugins-facts">
           <span>
             From{' '}
@@ -194,12 +181,6 @@ function PluginHead({
               {oneLine(plugin.marketplace)}
             </a>
           </span>
-          <span>
-            <GitHubLink href={commitUrl(plugin.repository, plugin.commit)}>
-              {plugin.repository} at {shortCommit(plugin.commit)}
-            </GitHubLink>
-          </span>
-          {folder !== null && <span className="plugins-mono">{folder}</span>}
           {plugin.homepage !== undefined && /^https?:\/\//i.test(plugin.homepage) && (
             <span>
               <a
@@ -215,6 +196,7 @@ function PluginHead({
             </span>
           )}
         </p>
+        <SourceLink plugin={plugin} />
       </div>
       {plugin.canManage && (
         <div className="plugins-detail-actions">

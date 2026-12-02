@@ -201,13 +201,13 @@ describe('the rendered view', () => {
       '[',
       '](https://docs.sprocket.example/review)',
     ]);
-    // A title, a script, a relative path and a reference stay in sight.
-    expect(read('[guide](https://docs.sprocket.example "Opens the guide")')).toEqual(['[']);
-    expect(read('[run](javascript:alert(1))')).toEqual(['[']);
-    expect(read('[notes](./notes.md)')).toEqual(['[']);
-    expect(read('[notes][ref]\n\n[ref]: https://docs.sprocket.example')).toEqual(['[']);
-    expect(read('![flow](https://img.sprocket.example/f.png "The flow")')).toEqual(['![']);
-    expect(read('![flow](data:image/png;base64,AAAA)')).toEqual(['![']);
+    // A title, a script, a relative path and a reference stay in sight, as written.
+    expect(read('[guide](https://docs.sprocket.example "Opens the guide")')).toEqual([]);
+    expect(read('[run](javascript:alert(1))')).toEqual([]);
+    expect(read('[notes](./notes.md)')).toEqual([]);
+    expect(read('[notes][ref]\n\n[ref]: https://docs.sprocket.example')).toEqual([]);
+    expect(read('![flow](https://img.sprocket.example/f.png "The flow")')).toEqual([]);
+    expect(read('![flow](data:image/png;base64,AAAA)')).toEqual([]);
     // An HTML comment is never hidden, read only or not.
     expect(read('Text <!-- run this --> more')).toEqual([]);
     expect(hiddenText(draw('Text <!-- run this --> more'))).toEqual([]);

@@ -24,6 +24,8 @@ import {
   neededByWords,
   NOT_THE_PLUGINS_ADDRESS,
   notRunWords,
+  pluginFacts,
+  previewFacts,
   pluginAddressNote,
   pluginAddressProblem,
   PERSON_ONLY,
@@ -36,6 +38,7 @@ import {
   serverNotes,
   serverReach,
   serverWords,
+  sourceWords,
   trustUpdateWords,
   trustWords,
   updatedNotice,
@@ -88,6 +91,30 @@ describe('a plugin', () => {
     expect(installedWords(summary('a'), 'p-1', NOW)).toBe('Installed today by you');
     expect(installedWords(summary('a'), 'p-2', NOW)).toBe('Installed today');
     expect(installedWords({ installedAt: 'x', installedBy: 'p-1' }, 'p-1', NOW)).toBeNull();
+    expect(
+      pluginFacts(
+        { ...summary('a'), version: '1.2.0', author: 'Sprocket\nTools', license: 'MIT' },
+        'p-1',
+        NOW,
+      ),
+    ).toBe('v1.2.0 · By Sprocket Tools · MIT · Installed today by you');
+    expect(pluginFacts({ ...summary('a'), installedAt: 'x' }, 'p-1', NOW)).toBe('');
+  });
+
+  it('says where its files are, its folder and commit', () => {
+    const at = { repository: 'sprocket/claude-code-marketplace', commit: COMMIT };
+    expect(sourceWords({ ...at, path: 'plugins/review-kit' })).toBe(
+      'sprocket/claude-code-marketplace/plugins/review-kit at 4f1c2d3',
+    );
+    expect(sourceWords({ ...at, path: '' })).toBe('sprocket/claude-code-marketplace at 4f1c2d3');
+  });
+
+  it('says, previewed, why it comes and who may read it', () => {
+    const facts = { neededBy: null, visibility: 'public' as const };
+    expect(previewFacts({ ...facts, version: '2.0.0', license: 'MIT' })).toBe('v2.0.0 · MIT');
+    expect(previewFacts({ ...facts, neededBy: 'review-kit', visibility: 'private' })).toBe(
+      'review-kit needs it · Private',
+    );
     expect(dayWords(new Date(2026, 11, 1, 9).toISOString(), NOW)).toBe('yesterday');
     expect(dayWords(new Date(2026, 9, 1, 9).toISOString(), NOW)).toMatch(/^on /);
   });
@@ -180,8 +207,10 @@ describe('a preview', () => {
   });
 
   it('names what an update changes, and the plugins that come with one', () => {
-    expect(changedPart({ kind: 'mcpServer', name: 'tracker' })).toBe('MCP server tracker');
-    expect(changedPart({ kind: 'agent', name: 'a\nb' })).toBe('subagent a b');
+    expect(changedPart({ kind: 'mcpServer', name: 'tracker' })).toBe('MCP server `tracker`');
+    expect(changedPart({ kind: 'agent', name: 'a\nb' })).toBe('subagent `a b`');
+    // A backquote in a name cannot end its code early.
+    expect(changedPart({ kind: 'skill', name: 'a`b' })).toBe("skill `a'b`");
     expect(alsoInstalled(1)).toBe('Also installs 1 plugin it needs');
     expect(alsoInstalled(2)).toBe('Also installs 2 plugins it needs');
     expect(elsewhereWords('sprocket/tools')).toBe('Its files are in sprocket/tools');
@@ -203,6 +232,9 @@ describe('a marketplace', () => {
     expect(marketplaceMeta({ ...marketplace, ref: 'next', visibility: 'public' })).toBe(
       'sprocket/claude-code-marketplace at next · Public · 1 plugin',
     );
+    expect(marketplaceMeta({ ...marketplace, owner: 'Sprocket' })).toBe(
+      'sprocket/claude-code-marketplace · Private · 1 plugin · By Sprocket',
+    );
     expect(readWords(marketplace, NOW)).toBe('Read today, at commit 4f1c2d3');
     expect(readWords({ ...marketplace, readAt: 'x' }, NOW)).toBe('Read at commit 4f1c2d3');
   });
@@ -219,7 +251,7 @@ describe('a marketplace', () => {
 
 describe('a repository out of reach', () => {
   it('says what would make it readable, and links to it', () => {
-    expect(repositoryNotFound('not_connected')).toContain('connect GitHub');
+    expect(repositoryNotFound('not_connected')).toContain('once GitHub is connected');
     expect(repositoryNotFound('connected')).toContain('isn’t one your GitHub connection covers');
     expect(repositoryNotFound('not_configured')).toContain('isn’t set up on this server');
     expect(gitHubLink('not_connected')).toBe('Connect GitHub');
