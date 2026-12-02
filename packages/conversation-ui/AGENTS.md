@@ -991,7 +991,8 @@ follows the page's theme. Status chips are Radix `Badge`s.
   items (`--cui-composer-width`: the items' `--cui-content-width`, 52rem, plus
   twice `--space-8`, 96px at the apps' scaling) and centred under them, in the
   rows' own gutter (`--space-4`), so the box stands 48px out past the messages
-  on either side. In a pane narrower than both caps, both fill it.
+  on either side. In a pane narrower than both caps, both fill it. The line of
+  an ended conversation has no box, so it keeps the items' width.
 - The message box is a card (`.cui-composer-card`) that blends with the page,
   as the desktop's settings buttons do: a faint lift off it (`--gray-a2`,
   drawn inside the outline only, `background-clip: padding-box`) with a
@@ -1105,7 +1106,12 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   its text, and nothing of what the first projection held.
 - It says where the thread stands: loading, reconnecting, or what the host
   said when it refused the thread; and "Nothing has been said yet." for an
-  empty one.
+  empty one. Each stands in the items' own column and type, so nothing moves
+  sideways as the items come. Under the loading line, while there is nothing
+  to show, stands the shape of a message and its answer
+  (`MessagesPlaceholder`): still, hidden from a screen reader (the line is
+  what it hears), and drawn only after 300 ms, so a conversation that loads
+  fast never flashes it.
 - The virtualizer's functions change with every measure, so the React
   Compiler would skip the component (`react/incompatible-library`, disabled
   there with that reason).

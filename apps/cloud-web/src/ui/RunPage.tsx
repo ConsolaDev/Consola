@@ -210,7 +210,12 @@ export function RunPage({
           )}
 
           {view.kind === 'loading' && (
-            <div className="run-loading" role="status" aria-busy="true">
+            <div
+              className="run-loading"
+              data-info={prefs.infoPanel || undefined}
+              role="status"
+              aria-busy="true"
+            >
               <span className="sr-only">Loading the run…</span>
               <span className="run-loading-bar" />
               <span className="run-loading-bar run-loading-short" />

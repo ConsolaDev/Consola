@@ -785,7 +785,11 @@ the factory's orchestrator; the automations it starts are its children.
     (its start failed), the request as it was sent stands first, introduced
     as the chat's first message would be (`RequestMessage` with the framing),
     then what the session says, the runner's report under its words, and how
-    the run ended.
+    the run ended. The framing is the session's, so until the session is read
+    only the words stand there: the whole prompt would fill the page, then fold.
+  - **Every step of loading keeps one column**: the run's loading bars, the
+    words before the chat and the chat's own loading line all start at the
+    tabs' left edge (`RunPage.css`), and only the words change between steps.
 
   A request no person started says who handed it over by its trigger
   ("Event"). Any other request (`conversation === null`) shows the request as

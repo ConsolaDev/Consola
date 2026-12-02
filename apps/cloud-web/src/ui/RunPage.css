@@ -218,6 +218,12 @@
   overflow-x: clip;
 }
 
+/* A request's pane has the chat's own gutter from the start, so its tabs stay in place as the
+   chat comes. */
+.run-pane:has(> .run-request-pane) {
+  padding-inline: 16px;
+}
+
 .run-info {
   min-width: 0;
   border-left: 1px solid var(--line);
@@ -333,11 +339,19 @@
 
 /* ---- States ---- */
 
+/* The bars stand where a request's tabs will, in the same column, beside the info panel's room. */
 .run-loading {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 32px clamp(16px, 4vw, 48px);
+  padding: 28px max(16px, (100% - 52rem) / 2);
+}
+
+@media (min-width: 961px) {
+  .run-loading[data-info] {
+    padding-right: 316px;
+    padding-left: max(16px, (100% - 300px - 52rem) / 2);
+  }
 }
 
 .run-loading-bar {
@@ -835,11 +849,55 @@
   overflow: hidden;
 }
 
-.run-session .session-words {
-  margin: 16px auto;
+/* What the session says before its chat stands where the chat's own loading line will
+   (conversation-ui's `.cui-timeline-status`): the items' column, left-aligned, in a row's type
+   and padding. Only the words change as one step gives way to the next. */
+.run-session .session-words,
+.run-session-words {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(52rem + 32px);
+  margin: 0 auto;
+  padding: 8px 0;
+  font-size: var(--font-size-md);
+  text-align: left;
 }
 
-.run-session-words,
+.run-session-words {
+  color: var(--text-2);
+}
+
+.run-session[data-chat] .session-words {
+  padding-inline: 16px;
+}
+
+.run-session .session-words p,
+.run-session-words p {
+  margin: 0;
+}
+
+/* The report under the words keeps the same left edge. */
+.run-session .agent-run-report {
+  padding-inline: 0;
+}
+
+/* An ended session's frame, under the request until its conversation shows: the chat's gutter
+   hangs outside the column, so what it says lines up with the request. */
+.run-conversation:not([data-chat]) > .run-session[data-chat] {
+  margin-inline: -16px;
+}
+
+/* While its record is read, that is said as the loading line is, with no rule under it. */
+.run-session .session-record[data-tone="reading"] {
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(52rem + 32px);
+  margin: 0 auto;
+  border-bottom: 0;
+  font-size: var(--font-size-md);
+}
+
 .run-session-stale {
   margin: 0;
   color: var(--text-2);

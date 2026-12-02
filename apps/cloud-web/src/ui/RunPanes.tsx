@@ -230,12 +230,14 @@ function SessionHeld({
       isEnded(session.status) &&
       (access.kind === 'live' || access.kind === 'stored'));
   const conversationShown = withChat && showsConversation;
+  // How the request reads is the session's to say, so it waits for the session: shown before, the
+  // whole prompt would fill the page for a moment, then fold.
   const framing = session !== null && isAgentRun(session) ? requestFramingOf(session.origin) : null;
   return (
     // The chat fills the pane while it runs and once it shows the conversation; an ended one whose
     // record is still read, or was never kept, keeps a frame of its own height under the request.
     <div className="run-conversation" data-chat={running || conversationShown ? '' : undefined}>
-      {!running && !conversationShown && (
+      {view.kind !== 'loading' && !running && !conversationShown && (
         <RequestMessage detail={detail} framing={framing} members={members} now={now} />
       )}
       {view.kind === 'loading' && (
