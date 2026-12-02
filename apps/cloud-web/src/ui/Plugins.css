@@ -719,19 +719,6 @@
   margin-top: 2px;
 }
 
-/* How much agents get, under its heading, as a sentence reads. */
-.plugins-given-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-bottom: 2px;
-}
-
-.plugins-given-head > * {
-  margin: 0;
-  text-align: left;
-}
-
 /* ---- What agents get: a skill's files under what agents read of it, or the shared ones ---- */
 
 .plugins-unchecked {

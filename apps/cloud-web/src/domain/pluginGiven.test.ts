@@ -93,7 +93,7 @@ describe('openAtFirst', () => {
     expect(openAtFirst([])).toBe(0);
     expect(openAtFirst([10, 10])).toBe(2);
     expect(openAtFirst(Array.from({ length: 9 }, () => 10))).toBe(CHANGES_OPEN.files);
-    expect(openAtFirst([20_000, 3_000, 2_000])).toBe(2);
+    expect(openAtFirst([20_000, 3000, 2000])).toBe(2);
   });
 
   it('always opens the first', () => {

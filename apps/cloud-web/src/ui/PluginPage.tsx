@@ -24,7 +24,7 @@ import {
   SEE_IN_MCPS,
   unusedWords,
   UPDATE_AVAILABLE,
-  UPDATE_TO_APPROVE,
+  REVIEW_AND_UPDATE,
   updateToWords,
   WEBSITE,
 } from '../domain/pluginMessages';
@@ -250,7 +250,7 @@ function PluginHead({
             >
               <RotateCw size={14} aria-hidden="true" />
               {plugin.updateAvailable === null
-                ? UPDATE_TO_APPROVE
+                ? REVIEW_AND_UPDATE
                 : updateToWords(plugin.updateAvailable)}
             </button>
           )}

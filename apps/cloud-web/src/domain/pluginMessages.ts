@@ -28,6 +28,7 @@ import type {
   PluginUpdated,
   PreviewedPlugin,
   PreviewMoves,
+  SkillWritten,
 } from './plugins';
 import { GIVES_NOTHING } from './pluginUpdate';
 import { addressFit, addressTemplateOf } from './pluginAddress';
@@ -612,9 +613,9 @@ export const NOT_GIVEN_HINT = 'Agents are given nothing of this plugin';
 
 /** Over an installed plugin agents are given nothing of, with why. */
 export function notGivenWords(notGiven: string): string {
-  return `Agents get nothing from this plugin until an owner or admin approves it again. ${describe(notGiven)}`;
+  return `Agents get nothing from this plugin for now. ${describe(notGiven)}`;
 }
-export const UPDATE_TO_APPROVE = 'Update to approve it again';
+export const REVIEW_AND_UPDATE = 'Review and update';
 
 export function showAllWords(characters: number): string {
   return `Show all (${textWords(characters)})`;
@@ -639,7 +640,8 @@ export const FILES_CHANGE_WORDS: Record<keyof FileChanges<CarriedFile>, (count: 
   };
 
 const FACT_WORDS: Record<CarriedChanges['facts'][number]['what'], string> = {
-  title: 'Name',
+  name: 'Name',
+  title: 'Title',
   description: 'Description',
   version: 'Version',
   repository: 'Repository',
@@ -667,48 +669,62 @@ export function factChanges(facts: CarriedChanges['facts']): BeforeAfter[] {
   }));
 }
 
-/** Who may use a skill. */
-function skillFor(personOnly: boolean): string {
-  return personOnly ? 'Only a person can run it' : 'Offered to agents';
+/** Who a skill is for. */
+function skillFor({ personOnly, given }: SkillWritten): string {
+  if (personOnly) return 'Only a person can run it';
+  return given === null ? 'Not given to agents' : 'Offered to agents';
+}
+
+/** What agents read of a skill, when it is not just what the plugin writes of it. */
+function readByAgents({ description, given }: SkillWritten): string | null {
+  if (given === null) return null;
+  const read = oneLine(given.description, CHANGE_SHOWN_MAX);
+  return read === oneLine(description, CHANGE_SHOWN_MAX) ? null : read;
 }
 
 /** A skill that comes, goes or is written otherwise: its name, what happens, and what changes. */
 export type SkillChange = { name: string; what: string; changes: BeforeAfter[] };
 
+/** Each thing said of a skill, of one version and another: null where there is none. */
+const SKILL_FACTS: ReadonlyArray<{ label: string; of: (skill: SkillWritten) => string | null }> = [
+  { label: 'Name', of: ({ name }) => orNone(name) },
+  { label: 'Name for agents', of: ({ given }) => (given === null ? null : orNone(given.name)) },
+  { label: 'Description', of: ({ description }) => orNone(description) },
+  { label: 'Agents read', of: readByAgents },
+  { label: 'For', of: skillFor },
+  {
+    label: 'Files that are not text',
+    of: ({ given }) =>
+      given === null || given.binaries === 0 ? null : notGivenCount(given.binaries),
+  },
+  {
+    label: 'Files for servers or hooks it names',
+    of: ({ given }) =>
+      given === null || given.withheld === 0 ? null : notGivenCount(given.withheld),
+  },
+];
+
+const notGivenCount = (count: number): string => `${COUNT.format(count)}, not given to agents`;
+
+/**
+ * What an update does to a skill: each thing said of it that differs, with both sides. One that comes
+ * or goes shows all that is said of it but its name, on its one side.
+ */
 export function skillChange({ from, to }: CarriedChanges['skills'][number]): SkillChange | null {
-  if (from === null || to === null) {
-    const skill = to ?? from;
-    if (skill === null) return null;
-    const text = orNone(skill.description);
-    const said = { before: to === null ? text : null, after: to === null ? null : text };
-    return {
-      name: oneLine(skill.name),
-      what:
-        to === null
-          ? 'Removed'
-          : `Added. ${to.personOnly ? 'Only a person can run it.' : 'Agents are offered it.'}`,
-      changes: text === null ? [] : [{ label: 'Description', ...said }],
-    };
-  }
-  const changes: BeforeAfter[] = [];
-  if (from.name !== to.name) {
-    changes.push({ label: 'Name', before: orNone(from.name), after: orNone(to.name) });
-  }
-  if (from.description !== to.description) {
-    changes.push({
-      label: 'Description',
-      before: orNone(from.description),
-      after: orNone(to.description),
-    });
-  }
-  if (from.personOnly !== to.personOnly) {
-    changes.push({
-      label: 'For',
-      before: skillFor(from.personOnly),
-      after: skillFor(to.personOnly),
-    });
-  }
-  return { name: oneLine(to.name), what: 'Changed', changes };
+  const skill = to ?? from;
+  if (skill === null) return null;
+  const both = from !== null && to !== null;
+  const changes = SKILL_FACTS.flatMap(({ label, of }) => {
+    if (!both && label === 'Name') return [];
+    const before = from === null ? null : of(from);
+    const after = to === null ? null : of(to);
+    return before === after ? [] : [{ label, before, after }];
+  });
+  return {
+    name: oneLine(skill.name),
+    what: both ? 'Changed' : to === null ? 'Removed' : 'Added',
+    changes,
+  };
 }
 
 /** Where a changed file differs, so the person need not look for it. */

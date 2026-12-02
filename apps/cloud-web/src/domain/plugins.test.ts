@@ -324,6 +324,7 @@ describe('a preview', () => {
 
   it('of an update offers it while it would change something', () => {
     const same: CarriedChanges = {
+      unchanged: true,
       beforeUnknown: null,
       facts: [],
       skills: [],

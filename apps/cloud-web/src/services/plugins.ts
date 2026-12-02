@@ -255,6 +255,7 @@ const isPartName = (value: unknown): value is PluginPartName =>
   isObject(value) && KINDS.has(value.kind) && isText(value.name);
 
 const FACTS: ReadonlySet<unknown> = new Set([
+  'name',
   'title',
   'description',
   'version',
@@ -266,10 +267,18 @@ const FACTS: ReadonlySet<unknown> = new Set([
 const isFactChange = (value: unknown): value is Row =>
   isObject(value) && FACTS.has(value.what) && hasTexts(value, 'from', 'to');
 
+const isGivenOf = (value: unknown): boolean =>
+  value === null ||
+  (isObject(value) &&
+    hasTexts(value, 'name', 'description') &&
+    Number.isInteger(value.binaries) &&
+    Number.isInteger(value.withheld));
+
 const isSkillWritten = (value: unknown): boolean =>
   isObject(value) &&
   hasTexts(value, 'name', 'description') &&
-  typeof value.personOnly === 'boolean';
+  typeof value.personOnly === 'boolean' &&
+  isGivenOf(value.given);
 
 const isSkillChange = (value: unknown): value is Row =>
   isObject(value) &&
@@ -282,6 +291,7 @@ const isFileChange = (value: unknown): value is Row =>
 
 const isCarriedChanges = (value: unknown): value is CarriedChanges =>
   isObject(value) &&
+  typeof value.unchanged === 'boolean' &&
   isTextOrNull(value.beforeUnknown) &&
   listOf(value.facts, isFactChange) &&
   listOf(value.skills, isSkillChange) &&

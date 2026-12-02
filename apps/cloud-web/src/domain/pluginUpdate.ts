@@ -59,10 +59,12 @@ function nothingGiven(carried: unknown): string | null {
   if (carried.refused !== null) return reasonOf(carried.refused);
   const { skills, shared } = carried;
   if (!Array.isArray(skills) || !Array.isArray(shared)) return CANNOT_COMPARE;
-  const files = skills.flatMap((skill: unknown) =>
-    isObject(skill) && Array.isArray(skill.files) ? skill.files : [],
+  const files = skills.reduce(
+    (count: number, skill: unknown) =>
+      isObject(skill) && Array.isArray(skill.files) ? count + skill.files.length : count,
+    shared.length,
   );
-  return files.length + shared.length === 0 ? GIVES_NOTHING : null;
+  return files === 0 ? GIVES_NOTHING : null;
 }
 
 /** How an update stands. Whatever is not known stands as `new`. */

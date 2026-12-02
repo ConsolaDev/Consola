@@ -167,13 +167,19 @@ const updatePreview: PluginUpdatePreview = {
     removed: [],
     changed: [],
     carried: {
+      unchanged: false,
       beforeUnknown: null,
       facts: [{ what: 'version', from: '1.0.0', to: '1.1.0' }],
       skills: [
         {
           path: 'skills/review',
           from: null,
-          to: { name: 'review', description: '', personOnly: false },
+          to: {
+            name: 'review',
+            description: '',
+            personOnly: false,
+            given: { name: 'review-kit:review', description: '', binaries: 0, withheld: 0 },
+          },
         },
       ],
       files: {
@@ -511,10 +517,20 @@ describe('what the page is handed', () => {
       { ...changes, added: [{ kind: 'theme', name: 'x' }] },
       { ...changes, carried: undefined },
       ...[
+        { unchanged: undefined },
         { beforeUnknown: undefined },
         { facts: [{ what: 'colour', from: 'a', to: 'b' }] },
         { skills: [{ path: 'skills/review', from: null, to: null }] },
         { skills: [{ path: 'skills/review', from: null, to: { name: 'review' } }] },
+        {
+          skills: [
+            {
+              path: 'skills/review',
+              from: null,
+              to: { name: 'review', description: '', personOnly: false },
+            },
+          ],
+        },
         { files: { added: [], removed: [] } },
         // A file listed as changed whose new text did not come: nothing to approve by.
         { files: { ...changes.carried.files, added: ['gone.md'] } },

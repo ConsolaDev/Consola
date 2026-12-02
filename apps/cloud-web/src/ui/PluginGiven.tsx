@@ -77,7 +77,7 @@ export function Given({
     asNew || (startsOpen === 'listed' && givenFiles(carried).length <= FILES_LISTED_OPEN);
   return (
     <section className="connections-group" aria-labelledby={id}>
-      <div className="plugins-given-head">
+      <div className="connections-group-head stacked">
         <Heading id={id} className="connections-group-label">
           {GIVEN_TITLE}
         </Heading>

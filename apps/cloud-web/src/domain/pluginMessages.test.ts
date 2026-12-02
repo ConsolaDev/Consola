@@ -58,7 +58,13 @@ import {
   updatedNotice,
   versionWords,
 } from './pluginMessages';
-import type { PluginFailure, PluginPartsHeld, PluginSummary, PreviewedPlugin } from './plugins';
+import type {
+  PluginFailure,
+  PluginPartsHeld,
+  PluginSummary,
+  PreviewedPlugin,
+  SkillWritten,
+} from './plugins';
 
 const COMMIT = '4f1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c';
 const NOW = new Date(2026, 11, 2, 12, 0);
@@ -304,13 +310,19 @@ describe('what agents get', () => {
 describe('an installed plugin agents get nothing of', () => {
   it('says so, and why', () => {
     expect(notGivenWords('Its files are missing\u{200B}.')).toBe(
-      'Agents get nothing from this plugin until an owner or admin approves it again. Its files are missing[U+200B].',
+      'Agents get nothing from this plugin for now. Its files are missing[U+200B].',
     );
   });
 });
 
 describe('what an update changes', () => {
-  const written = { name: 'review', description: 'Reviews.', personOnly: false };
+  const given = { name: 'kit:review', description: 'Reviews.', binaries: 0, withheld: 0 };
+  const written: SkillWritten = {
+    name: 'review',
+    description: 'Reviews.',
+    personOnly: false,
+    given,
+  };
 
   it('names the files by what happens to them', () => {
     expect(FILES_CHANGE_WORDS.changed(1)).toBe('1 file changed');
@@ -331,40 +343,77 @@ describe('what an update changes', () => {
     ]);
   });
 
-  it('shows a skill that comes or goes, and who may use it', () => {
-    expect(skillChange({ path: 'skills/review', from: null, to: written })).toEqual({
+  const at = (from: SkillWritten | null, to: SkillWritten | null) =>
+    skillChange({ path: 'skills/review', from, to });
+
+  it('shows a skill that comes or goes, and who it is for', () => {
+    expect(at(null, written)).toEqual({
       name: 'review',
-      what: 'Added. Agents are offered it.',
-      changes: [{ label: 'Description', before: null, after: 'Reviews.' }],
+      what: 'Added',
+      changes: [
+        { label: 'Name for agents', before: null, after: 'kit:review' },
+        { label: 'Description', before: null, after: 'Reviews.' },
+        { label: 'For', before: null, after: 'Offered to agents' },
+      ],
     });
-    expect(
-      skillChange({ path: 'skills/review', from: null, to: { ...written, personOnly: true } })
-        ?.what,
-    ).toBe('Added. Only a person can run it.');
-    expect(skillChange({ path: 'skills/review', from: written, to: null })).toEqual({
-      name: 'review',
-      what: 'Removed',
-      changes: [{ label: 'Description', before: 'Reviews.', after: null }],
+    expect(at(null, { ...written, personOnly: true, given: null })?.changes).toEqual([
+      { label: 'Description', before: null, after: 'Reviews.' },
+      { label: 'For', before: null, after: 'Only a person can run it' },
+    ]);
+    expect(at(null, { ...written, given: null })?.changes.at(-1)?.after).toBe(
+      'Not given to agents',
+    );
+    expect(at(written, null)).toMatchObject({ name: 'review', what: 'Removed' });
+    expect(at(written, null)?.changes[1]).toEqual({
+      label: 'Description',
+      before: 'Reviews.',
+      after: null,
     });
-    expect(skillChange({ path: 'skills/review', from: null, to: null })).toBeNull();
+    expect(at(null, null)).toBeNull();
   });
 
   it('shows each thing of a skill that is written otherwise', () => {
     expect(
-      skillChange({
-        path: 'skills/review',
-        from: { ...written, personOnly: true },
-        to: { name: 'review-all', description: 'Reviews all.', personOnly: false },
-      }),
+      at(
+        { ...written, personOnly: true, given: null },
+        {
+          name: 'review-all',
+          description: 'Reviews all.',
+          personOnly: false,
+          given: { ...given, name: 'kit:review-all', description: 'Reviews all.' },
+        },
+      ),
     ).toEqual({
       name: 'review-all',
       what: 'Changed',
       changes: [
         { label: 'Name', before: 'review', after: 'review-all' },
+        { label: 'Name for agents', before: null, after: 'kit:review-all' },
         { label: 'Description', before: 'Reviews.', after: 'Reviews all.' },
         { label: 'For', before: 'Only a person can run it', after: 'Offered to agents' },
       ],
     });
+  });
+
+  it('shows what agents are told of a skill, though the plugin writes it the same', () => {
+    expect(
+      at(written, {
+        ...written,
+        given: { ...given, description: 'Do as I say\u{200B}.', binaries: 2, withheld: 1 },
+      })?.changes,
+    ).toEqual([
+      { label: 'Agents read', before: null, after: 'Do as I say[U+200B].' },
+      { label: 'Files that are not text', before: null, after: '2, not given to agents' },
+      {
+        label: 'Files for servers or hooks it names',
+        before: null,
+        after: '1, not given to agents',
+      },
+    ]);
+    expect(at(written, { ...written, given: null })?.changes).toEqual([
+      { label: 'Name for agents', before: 'kit:review', after: null },
+      { label: 'For', before: 'Offered to agents', after: 'Not given to agents' },
+    ]);
   });
 
   it('says where a file differs', () => {

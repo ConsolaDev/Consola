@@ -128,7 +128,7 @@ export function shownAtFirst(text: string, atLeast = 0): string {
   const lineEnd = text.indexOf('\n', max);
   if (lineEnd !== -1 && lineEnd - max <= TEXT_SHOWN_MAX / 10) return text.slice(0, lineEnd);
   const code = text.charCodeAt(max - 1);
-  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
+  return text.slice(0, code >= 0xd8_00 && code <= 0xdb_ff ? max - 1 : max);
 }
 
 // What changed between two texts.
@@ -171,10 +171,13 @@ export function changedLines(before: string, after: string): { before: LineSpan;
   const is = linesOf(after);
   const shorter = Math.min(was.length, is.length);
   let start = 0;
-  while (start < shorter && sameLine(was[start], is[start])) start += 1;
+  while (start < shorter && sameLine(was[start], is[start])) {
+    start += 1;
+  }
   let end = 0;
-  while (end < shorter - start && sameLine(was[was.length - 1 - end], is[is.length - 1 - end]))
+  while (end < shorter - start && sameLine(was[was.length - 1 - end], is[is.length - 1 - end])) {
     end += 1;
+  }
   return {
     before: { from: start + 1, to: was.length - end },
     after: { from: start + 1, to: is.length - end },
