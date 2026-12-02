@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { paths } from './apiContract';
 import {
   agentRunPhase,
-  agentRunPhaseWords,
   agentRunSummary,
   chatOnRead,
   hadConversation,
@@ -10,26 +8,18 @@ import {
   isAgentRun,
   isPassVia,
   keepsShownOn,
-  originFacts,
-  listPollIntervalMs,
   pollIntervalMs,
   pullRequestLabel,
   requestFramingOf,
-  pullRequestUrl,
   repositoryTitle,
   repositoryWords,
-  sessionLabel,
   sessionPollIntervalMs,
   sessionScreen,
-  shortSha,
   shouldRenewPass,
   showsRepository,
-  slackMessageUrl,
-  startedAt,
 } from './cloudSession';
 import type {
   AgentRun,
-  AgentRunPhase,
   AgentRunReport,
   CellFailureCode,
   CloudSession,
@@ -38,11 +28,9 @@ import type {
   DispatchedAgentStatus,
   Harness,
   SlackOrigin,
-  StartRefusalCode,
   WebOrigin,
 } from './cloudSession';
 import {
-  AGENT_RUN_PHASE_WORDS,
   DISPATCHED_STATUS_WORDS,
   dispatchedCount,
   noAgentsWords,
@@ -50,13 +38,11 @@ import {
   HARNESS_NAMES,
   messageForPassAnswer,
   messageForSessionAnswer,
-  messageForStartAnswer,
   messageForStopAnswer,
   failedWords,
   NO_REPOSITORY_WORDS,
   NO_RUNNER_WORDS,
   SESSION_STATUS_WORDS,
-  START_NOTE,
 } from './cloudSessionMessages';
 
 const session: CloudSession = {
@@ -84,18 +70,6 @@ describe('the contract', () => {
     const statuses: Record<CloudSessionStatus, string> = SESSION_STATUS_WORDS;
     expect(Object.keys(harnesses).sort()).toEqual(['claude', 'codex']);
     expect(Object.keys(statuses).sort()).toEqual(['failed', 'running', 'starting', 'stopped']);
-  });
-
-  it('refuses a start only with the codes the API answers', () => {
-    type Refused =
-      | paths['/api/cloud-sessions']['post']['responses'][400]['content']['application/json']['error']
-      | paths['/api/cloud-sessions']['post']['responses'][503]['content']['application/json']['error'];
-    const exact: Exclude<Refused, 'token_check_unavailable'> extends StartRefusalCode
-      ? StartRefusalCode extends Exclude<Refused, 'token_check_unavailable'>
-        ? true
-        : false
-      : false = true;
-    expect(exact).toBe(true);
   });
 });
 
@@ -162,37 +136,12 @@ describe('a session’s repository', () => {
   });
 });
 
-describe('sessionLabel', () => {
-  it('is the session’s title', () => {
-    expect(sessionLabel(session)).toBe('Fix the flaky login test');
-  });
-
-  it('is “Session” and the id’s first eight characters while it has no title', () => {
-    expect(sessionLabel({ ...session, title: null })).toBe('Session 1a2b3c4d');
-    expect(sessionLabel({ ...session, title: '   ' })).toBe('Session 1a2b3c4d');
-  });
-});
-
 describe('pollIntervalMs', () => {
   it('reads a starting session every 2 s, a running one every 10 s, and an ended one never', () => {
     expect(pollIntervalMs('starting')).toBe(2000);
     expect(pollIntervalMs('running')).toBe(10_000);
     expect(pollIntervalMs('stopped')).toBeNull();
     expect(pollIntervalMs('failed')).toBeNull();
-  });
-});
-
-describe('listPollIntervalMs', () => {
-  it('reads the list as often as its liveliest session asks', () => {
-    expect(
-      listPollIntervalMs([{ status: 'running' }, { status: 'starting' }, { status: 'stopped' }]),
-    ).toBe(2000);
-    expect(listPollIntervalMs([{ status: 'running' }, { status: 'failed' }])).toBe(10_000);
-  });
-
-  it('reads it now and then once no session shown can change, for one started elsewhere', () => {
-    expect(listPollIntervalMs([{ status: 'stopped' }, { status: 'failed' }])).toBe(30_000);
-    expect(listPollIntervalMs([])).toBe(30_000);
   });
 });
 
@@ -393,15 +342,11 @@ describe('an agent run', () => {
     expect(isAgentRun(session)).toBe(false);
   });
 
-  it('names its pull request as a person does, and links it only on https', () => {
+  it('names its pull request as a person does', () => {
     expect(pullRequestLabel(origin.item)).toBe(
       'sprocket/catalog-portal#12 Fix the flaky login test',
     );
     expect(pullRequestLabel({ ...origin.item, title: '  ' })).toBe('sprocket/catalog-portal#12');
-    expect(pullRequestUrl(origin.item)).toBe(origin.item.url);
-    expect(pullRequestUrl({ ...origin.item, url: 'javascript:alert(1)' })).toBeNull();
-    expect(pullRequestUrl({ ...origin.item, url: 'http://github.com/x' })).toBeNull();
-    expect(shortSha(origin.item.headSha)).toBe('0123456');
   });
 
   const slack: SlackOrigin = {
@@ -424,41 +369,6 @@ describe('an agent run', () => {
     expect(isAgentRun({ ...run, origin: slack })).toBe(true);
   });
 
-  it('links a request from Slack to its message, only on https', () => {
-    expect(slackMessageUrl(slack)).toBe(slack.message.permalink);
-    const plain = { ...slack.message, permalink: 'http://sprocket.slack.com/archives/C1/p1' };
-    expect(slackMessageUrl({ ...slack, message: plain })).toBeNull();
-  });
-
-  it('says what an automation’s run is: its automation, pull request and commit', () => {
-    expect(originFacts(origin)).toEqual({
-      kind: 'automation',
-      factory: { id: 'f-1', name: 'Code review' },
-      automation: 'review-pull-requests',
-      pullRequest: 'sprocket/catalog-portal#12 Fix the flaky login test',
-      url: 'https://github.com/sprocket/catalog-portal/pull/12',
-      headSha: '0123456789abcdef0123456789abcdef01234567',
-      shortSha: '0123456',
-    });
-  });
-
-  it('says what a request from Slack is, with no pull request to read', () => {
-    expect(originFacts(slack)).toEqual({
-      kind: 'slack',
-      factory: { id: 'f-1', name: 'Code review' },
-      via: 'Mentioned in Slack',
-      title: 'Can you look at the flaky checkout test in catalog-portal?',
-      url: slack.message.permalink,
-    });
-    expect(originFacts({ ...slack, via: 'dm' })).toMatchObject({ via: 'Direct message in Slack' });
-    expect(originFacts({ ...slack, via: 'reply' })).toMatchObject({
-      via: 'Reply in a Slack thread',
-    });
-    // A way of asking a newer API names is still from Slack.
-    const newer = { ...slack, via: 'reaction' } as unknown as SlackOrigin;
-    expect(originFacts(newer)).toMatchObject({ kind: 'slack', via: 'From Slack' });
-  });
-
   const web: WebOrigin = {
     kind: 'web',
     factoryId: 'f-1',
@@ -469,11 +379,6 @@ describe('an agent run', () => {
 
   it('says what a session with a factory is: the person’s own, with its first line', () => {
     expect(isAgentRun({ ...run, origin: web })).toBe(true);
-    expect(originFacts(web)).toEqual({
-      kind: 'web',
-      factory: { id: 'f-1', name: 'Code review' },
-      title: 'Why does the checkout test flake?',
-    });
     expect(requestFramingOf(web)).toEqual({
       sender: 'From you, privately',
       lead: 'Why does the checkout test flake?',
@@ -495,6 +400,11 @@ describe('an agent run', () => {
       lead: null,
       fold: 'What the orchestrator was told',
     });
+    expect(requestFramingOf(slack).sender).toBe('Mentioned in Slack');
+    expect(requestFramingOf({ ...slack, via: 'reply' }).sender).toBe('Reply in a Slack thread');
+    // A way of asking a newer API names is still from Slack.
+    const newer = { ...slack, via: 'reaction' } as unknown as SlackOrigin;
+    expect(requestFramingOf(newer).sender).toBe('From Slack');
     expect(requestFramingOf(origin)).toEqual({
       sender: 'The review-pull-requests automation, on a pull request',
       lead: 'sprocket/catalog-portal#12 Fix the flaky login test',
@@ -520,20 +430,6 @@ describe('an agent run', () => {
     expect(agentRunPhase(failed)).toBe('failed');
     expect(agentRunPhase(reported({ state: 'working' }, 'stopped'))).toBe('stopped');
     expect(agentRunPhase({ ...run, status: 'stopped' })).toBe('stopped');
-  });
-
-  it('says where it stands in words', () => {
-    const phases: Record<AgentRunPhase, string> = AGENT_RUN_PHASE_WORDS;
-    expect(phases).toEqual({
-      starting: 'Starting',
-      working: 'Working',
-      waiting: 'Waiting on a question',
-      done: 'Finished',
-      failed: 'Failed',
-      stopped: 'Stopped before it finished',
-    });
-    expect(agentRunPhaseWords(reported({ state: 'waiting' }))).toBe('Waiting on a question');
-    expect(agentRunPhaseWords(reported({ state: 'done' }, 'stopped'))).toBe('Finished');
   });
 
   it('reads the foreman’s result and the agents it dispatched from the report', () => {
@@ -601,49 +497,16 @@ describe('an agent run', () => {
   );
 });
 
-describe('startedAt', () => {
-  it('is the session’s start, from the API’s epoch seconds', () => {
-    expect(startedAt(session)).toBe('2026-11-18T11:06:40.000Z');
-  });
-});
-
 describe('the sentences', () => {
-  /** What a person asked to start: a repository and a harness, as the form sends them. */
-  const asked = { repository: 'sprocket/catalog-portal', harness: 'claude' } as const;
-
   it('says no runner is connected', () => {
     expect(NO_RUNNER_WORDS).toBe('No runner is connected for this workspace.');
-    expect(messageForStartAnswer({ kind: 'refused', code: 'no_runner' }, asked)).toBe(
-      'No runner is connected for this workspace.',
-    );
     expect(messageForPassAnswer({ kind: 'no-runner' })).toBe(
       'No runner is connected for this workspace.',
     );
   });
 
-  it('names the repository or the harness the runner does not offer', () => {
-    expect(messageForStartAnswer({ kind: 'refused', code: 'repository_not_offered' }, asked)).toBe(
-      'This runner does not offer sprocket/catalog-portal.',
-    );
-    expect(
-      messageForStartAnswer(
-        { kind: 'refused', code: 'harness_not_offered' },
-        { ...asked, harness: 'codex' },
-      ),
-    ).toBe('This runner has no API key for Codex.');
-    expect(messageForStartAnswer({ kind: 'refused', code: 'harness_not_offered' }, asked)).toBe(
-      'This runner has no API key for Claude Code.',
-    );
-  });
-
-  it('says a start the API could not read', () => {
-    expect(messageForStartAnswer({ kind: 'refused', code: 'invalid_request' }, asked)).toBe(
-      'Consola Cloud couldn’t read this repository or harness. Pick them again.',
-    );
-  });
-
   it('says a refusal of the API’s the way every page of the API does', () => {
-    expect(messageForStartAnswer({ kind: 'unavailable' }, asked)).toBe(
+    expect(messageForStopAnswer({ kind: 'unavailable' })).toBe(
       'Consola Cloud isn’t answering. Start it with pnpm dev:cloud and try again.',
     );
     expect(messageForSessionAnswer({ kind: 'signed-out' })).toBe(
@@ -655,11 +518,5 @@ describe('the sentences', () => {
     const gone = 'This session isn’t here. It may be someone else’s, or the link may be wrong.';
     expect(messageForSessionAnswer({ kind: 'not-found' })).toBe(gone);
     expect(messageForStopAnswer({ kind: 'not-found' })).toBe(gone);
-  });
-
-  it('says what starting a session trusts', () => {
-    expect(START_NOTE).toBe(
-      'Starting a session runs this repository’s own settings and hooks inside a sandbox for this session.',
-    );
   });
 });

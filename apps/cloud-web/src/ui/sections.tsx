@@ -1,13 +1,11 @@
-import { LayoutGrid, MessagesSquare, Zap } from 'lucide-react';
+import { LayoutGrid, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Me } from '../domain/me';
-import { SESSIONS_SECTION_ID } from '../domain/sessionsRoute';
 import type { RailSectionId } from '../domain/shell';
 import type { MyWorkspace } from '../domain/workspace';
 import { OverviewPage } from './OverviewPage';
 import { RunsSection } from './RunsSection';
-import { SessionsSection } from './SessionsSection';
 
 /**
  * What every section is shown with: the person, the workspace open (never null), and what to
@@ -49,12 +47,4 @@ export type Section = {
 export const SECTIONS: readonly [Section, ...Section[]] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid, rail: 'agents', View: OverviewPage },
   { id: 'runs', label: 'Runs', icon: Zap, rail: 'agents', View: RunsSection, layout: 'wide' },
-  {
-    id: SESSIONS_SECTION_ID,
-    label: 'Sessions',
-    icon: MessagesSquare,
-    rail: 'agents',
-    View: SessionsSection,
-    layout: 'wide',
-  },
 ];

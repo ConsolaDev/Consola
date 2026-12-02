@@ -1,4 +1,4 @@
-import { filtersOfQuery, queryOfFilters } from './runFilters';
+import { filtersOfQuery, NO_FILTERS, queryOfFilters } from './runFilters';
 import type { RunFilters } from './runFilters';
 
 /**
@@ -71,6 +71,33 @@ export function queryOfPlace(place: RunPlace): string {
   if (place.step) params.set('step', place.step);
   if (place.run) params.set('run', place.run);
   return params.toString();
+}
+
+/** The Sessions section's addresses, before sessions were shown by their runs. */
+const OLD_SESSIONS_HASH = /^#\/sessions(?:\/([^?]*))?(?:\?.*)?$/s;
+
+/** The form that started a session, where a session's id would be. */
+const OLD_NEW_SESSION = 'new';
+
+/**
+ * Where an address of the Sessions section leads now, or null for any other: a session's
+ * (`#/sessions/<id>`) to the run its conversation is in, whose id is the session's, and the list
+ * and the form that started one to the list of runs. A session no factory started has no run, so
+ * its address leads to a run that is not there, and the run's page says so.
+ */
+export function runsHashOfOldSession(hash: string): string | null {
+  const match = OLD_SESSIONS_HASH.exec(hash);
+  if (!match) return null;
+  // One segment, a slash at its end allowed; an id's own slashes are escaped.
+  const path = (match[1] ?? '').replace(/\/+$/, '');
+  if (path !== '' && path !== OLD_NEW_SESSION && !path.includes('/')) {
+    try {
+      return hashOfRun(decodeURIComponent(path));
+    } catch {
+      // A malformed escape: no session, so the list.
+    }
+  }
+  return hashOfRunsList(NO_FILTERS);
 }
 
 const RUNS_HASH = /^#\/runs(?:\/([^?]*))?(?:\?(.*))?$/s;

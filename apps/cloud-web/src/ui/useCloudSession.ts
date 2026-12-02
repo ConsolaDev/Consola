@@ -47,8 +47,7 @@ export type ChatConnect = {
 };
 
 /**
- * One cloud session, read while it is shown, and the way into its chat. Its session page and its
- * run's Conversation tab (an agent run's) both hold a session this way.
+ * One cloud session, read while its run's page shows it, and the way into its chat.
  *
  * It reads the session again every 2 s while it starts and every 10 s while it runs (5 s for an
  * agent run, whose report moves), and never once it has ended. It asks the API for a pass once it
@@ -107,7 +106,7 @@ export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
     return sessionPollIntervalMs(session);
   });
 
-  /** What the chat asks of the page, the same object while the session's page is shown. */
+  /** What the chat asks of the page, the same object while the session is shown. */
   const connect = useMemo<ChatConnect>(
     () => ({
       workspace,

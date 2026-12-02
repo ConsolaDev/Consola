@@ -8,13 +8,12 @@ import type {
   Harness,
   PassAnswer,
   SessionAnswer,
-  StartAnswer,
   StopAnswer,
 } from './cloudSession';
 import { clockTime } from './runWords';
 import type { RecordCutOff } from './sessionChat';
 
-/** What the Sessions pages say: the API answers in codes, and the page words each. */
+/** What a run's page says of its session: the API answers in codes, and the page words each. */
 
 /** What the page calls each harness: a harness the API gains fails the typecheck until named. */
 export const HARNESS_NAMES: Readonly<Record<Harness, string>> = {
@@ -22,7 +21,7 @@ export const HARNESS_NAMES: Readonly<Record<Harness, string>> = {
   codex: 'Codex',
 };
 
-/** How a status is said, in a row and on a session's page. */
+/** Every status the API has, in words: one it gains fails the typecheck until named. */
 export const SESSION_STATUS_WORDS: Readonly<Record<CloudSessionStatus, string>> = {
   starting: 'Starting',
   running: 'Running',
@@ -42,14 +41,6 @@ export const NO_REPOSITORY_WORDS = 'No repository';
 /** What hovering that says: the folder is empty, and nothing can be pushed from it. */
 export const NO_REPOSITORY_TITLE =
   'No repository: it works in an empty folder, with no git credentials, so it pushes nowhere.';
-
-/** A runner connected, with no repository or no harness to offer. */
-export const NOTHING_OFFERED_WORDS =
-  'This workspace’s runner offers no repository or harness to start a session with.';
-
-/** What the New session form says above Start: the one thing starting trusts. */
-export const START_NOTE =
-  'Starting a session runs this repository’s own settings and hooks inside a sandbox for this session.';
 
 export const STARTING_WORDS = 'Starting the sandbox…';
 
@@ -174,25 +165,12 @@ export function failedWords(session: Failed): string {
   return 'This session failed.';
 }
 
-/** How an agent run's phase is said (`agentRunPhase`), in a row and on its page. */
-export const AGENT_RUN_PHASE_WORDS: Readonly<Record<AgentRunPhase, string>> = {
-  starting: 'Starting',
-  working: 'Working',
-  waiting: 'Waiting on a question',
-  done: 'Finished',
-  failed: 'Failed',
-  stopped: 'Stopped before it finished',
-};
-
 /** How a dispatched agent's status is said. */
 export const DISPATCHED_STATUS_WORDS: Readonly<Record<DispatchedAgentStatus, string>> = {
   working: 'Working',
   done: 'Done',
   failed: 'Failed',
 };
-
-/** What marks an agent run in the list, beside its automation's name. */
-export const AGENT_RUN_LABEL = 'Agent run';
 
 /** An agent run that has reported no result yet, by where it stands. */
 export function noSummaryWords(phase: AgentRunPhase, agent: string): string {
@@ -239,24 +217,6 @@ export function dispatchedCount(count: number): string {
  */
 const NOT_HERE = 'This session isn’t here. It may be someone else’s, or the link may be wrong.';
 
-/** Why a session could not be started, for what was asked. */
-export function messageForStartAnswer(
-  answer: Exclude<StartAnswer, { kind: 'started' }>,
-  asked: { repository: string; harness: Harness },
-): string {
-  if (answer.kind !== 'refused') return messageForRefusal(answer);
-  switch (answer.code) {
-    case 'no_runner':
-      return NO_RUNNER_WORDS;
-    case 'repository_not_offered':
-      return `This runner does not offer ${asked.repository}.`;
-    case 'harness_not_offered':
-      return `This runner has no API key for ${HARNESS_NAMES[asked.harness]}.`;
-    case 'invalid_request':
-      return 'Consola Cloud couldn’t read this repository or harness. Pick them again.';
-  }
-}
-
 /** Why a session could not be read. */
 export function messageForSessionAnswer(answer: Exclude<SessionAnswer, { kind: 'found' }>): string {
   return answer.kind === 'not-found' ? NOT_HERE : messageForRefusal(answer);
@@ -274,17 +234,7 @@ export function messageForPassAnswer(answer: Exclude<PassAnswer, { kind: 'issued
   return messageForRefusal(answer);
 }
 
-/** No session yet. */
-export const NO_SESSIONS_TITLE = 'No sessions yet';
-export const NO_SESSIONS_WORDS =
-  'A session runs an agent on one of the runner’s repositories, in a sandbox of its own. Only you see your sessions; agent runs a factory starts on a pull request show here for everyone.';
-
-/** A list that refreshed and could not: the rows stay as they were read last. */
-export function sessionsRefreshFailedWords(at: string): string {
-  return `Couldn’t refresh. These are the sessions as of ${clockTime(at)}.`;
-}
-
-/** A session's page that refreshed and could not: the session stays as it was read last. */
+/** A session that was read again and could not be: it stays as it was read last. */
 export function sessionRefreshFailedWords(at: string): string {
   return `Couldn’t refresh. This is the session as of ${clockTime(at)}.`;
 }

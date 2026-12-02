@@ -1,125 +1,13 @@
-import { ChevronRight, ExternalLink, GitCommitHorizontal, Workflow } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { agentRunPhase, agentRunSummary, dispatchedAgents } from '../domain/cloudSession';
+import type { AgentRun } from '../domain/cloudSession';
 import {
-  agentRunPhase,
-  agentRunSummary,
-  dispatchedAgents,
-  originFacts,
-} from '../domain/cloudSession';
-import type { AgentRun, OriginFacts } from '../domain/cloudSession';
-import {
-  AGENT_RUN_LABEL,
   DISPATCHED_STATUS_WORDS,
   dispatchedCount,
   NO_AGENT_REPORT,
   noAgentsWords,
   noSummaryWords,
 } from '../domain/cloudSessionMessages';
-import { hashOfFactoryPage } from '../domain/factoryNav';
-import { ServiceMark } from './serviceMarks';
-
-/**
- * What an agent run is, said above everything else on its page, by what started it
- * (`originFacts`): an automation's run says the automation in its factory (a link to the
- * factory's definition), its pull request (a link to GitHub, in a new tab) and the commit it
- * checks out; a request from Slack says how it came (a mention, a direct message) to its factory,
- * and its message (a link to Slack, in a new tab).
- */
-export function AgentRunFacts({ run }: { run: AgentRun }) {
-  const facts = originFacts(run.origin);
-  return (
-    <>
-      <span className="agent-run-kind">
-        <Workflow size={13} aria-hidden="true" />
-        {AGENT_RUN_LABEL}
-      </span>
-      {facts.kind === 'web' ? (
-        <WebFacts facts={facts} />
-      ) : facts.kind === 'slack' ? (
-        <SlackFacts facts={facts} />
-      ) : (
-        <AutomationFacts facts={facts} />
-      )}
-    </>
-  );
-}
-
-/** A session the person started with a factory from its New session page: private to them. */
-function WebFacts({ facts }: { facts: Extract<OriginFacts, { kind: 'web' }> }) {
-  return (
-    <span>
-      Your private session with{' '}
-      <a className="agent-run-link" href={hashOfFactoryPage(facts.factory.id)}>
-        {facts.factory.name}
-      </a>
-    </span>
-  );
-}
-
-/** A request someone sent a factory's bot in Slack: how, to which factory, and the message. */
-function SlackFacts({ facts }: { facts: Extract<OriginFacts, { kind: 'slack' }> }) {
-  return (
-    <>
-      <span>
-        {facts.via} to{' '}
-        <a className="agent-run-link" href={hashOfFactoryPage(facts.factory.id)}>
-          {facts.factory.name}
-        </a>
-      </span>
-      {facts.url && <OpenInSlack url={facts.url} />}
-    </>
-  );
-}
-
-/** The Slack message a request came from, in a new tab. */
-function OpenInSlack({ url }: { url: string }) {
-  return (
-    <a
-      className="agent-run-link"
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      title="The message in Slack"
-    >
-      <ServiceMark service="slack" size={12} />
-      Open in Slack
-      <ExternalLink size={12} aria-hidden="true" />
-      <span className="sr-only"> (opens Slack in a new tab)</span>
-    </a>
-  );
-}
-
-/** An automation's run on a pull request: the automation, the pull request and its commit. */
-function AutomationFacts({ facts }: { facts: Extract<OriginFacts, { kind: 'automation' }> }) {
-  return (
-    <>
-      <span>
-        <span className="agent-run-automation">{facts.automation}</span> in{' '}
-        <a className="agent-run-link" href={hashOfFactoryPage(facts.factory.id)}>
-          {facts.factory.name}
-        </a>
-      </span>
-      {facts.url ? (
-        <a
-          className="agent-run-link"
-          href={facts.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={`${facts.pullRequest} on GitHub`}
-        >
-          {facts.pullRequest}
-          <ExternalLink size={12} aria-hidden="true" />
-          <span className="sr-only"> (opens GitHub in a new tab)</span>
-        </a>
-      ) : (
-        <span>{facts.pullRequest}</span>
-      )}
-      <span className="agent-run-commit" title={`Commit ${facts.headSha}`}>
-        <GitCommitHorizontal size={13} aria-hidden="true" />
-        <span className="session-repository">{facts.shortSha}</span>
-      </span>
-    </>
-  );
-}
 
 /**
  * What the runner last reported of an agent run: the first agent's (the foreman's) result, its
@@ -161,7 +49,7 @@ export function AgentRunReport({ run }: { run: AgentRun }) {
                 <summary>
                   <ChevronRight className="agent-run-chevron" size={14} aria-hidden="true" />
                   <span
-                    className="sessions-dot"
+                    className="agent-run-dot"
                     data-status={agent.status === 'working' ? 'running' : agent.status}
                     aria-hidden="true"
                   />

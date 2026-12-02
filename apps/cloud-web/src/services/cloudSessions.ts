@@ -3,18 +3,12 @@ import type {
   AgentRunReport,
   AgentRunState,
   CloudSession,
-  CloudSessionOptions,
   AgentRunOrigin,
   CloudSessionPass,
   DispatchedAgent,
   DispatchedAgentStatus,
-  Harness,
-  OptionsAnswer,
   PassAnswer,
   SessionAnswer,
-  SessionsAnswer,
-  StartAnswer,
-  StartRefusalCode,
   StopAnswer,
 } from '../domain/cloudSession';
 import type {
@@ -26,10 +20,9 @@ import type { ApiOptions } from './api';
 import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
 
 /*
- * The person's cloud sessions, from the API, reached through `workspaceCalls.ts` as runs and
- * teams are: the workspace the page shows named with every call. A session is the person's own,
- * or an agent run, which every member sees; the API answers another person's session as not
- * found.
+ * The cloud sessions runs' conversations are held in, from the API, reached through
+ * `workspaceCalls.ts` as runs and teams are: the workspace the page shows named with every call.
+ * The API answers a session the person does not see as not found.
  *
  * Every call answers in domain types and never throws. Only a 401 means signed out;
  * anything the calls do not expect, a proxy's error page or an API that does not answer
@@ -174,22 +167,6 @@ function sessionOf(body: unknown): CloudSession | null {
   };
 }
 
-/** Every session of a list, or null when any is not one. */
-function sessionsOf(body: unknown): CloudSession[] | null {
-  if (!Array.isArray(body)) return null;
-  const sessions = body.map(sessionOf);
-  return sessions.every((session) => session !== null) ? sessions : null;
-}
-
-/** What a runner offers, keeping only the harnesses this page can name. */
-function optionsOf(body: unknown): CloudSessionOptions | null {
-  if (!isObject(body) || !Array.isArray(body.repositories) || !Array.isArray(body.harnesses)) {
-    return null;
-  }
-  if (!body.repositories.every(isText)) return null;
-  return { repositories: body.repositories, harnesses: body.harnesses.filter(isHarness) };
-}
-
 /** Whether an address is one the chat may connect to: an `http(s)` origin. */
 function isHostAddress(value: unknown): value is string {
   if (!isText(value)) return false;
@@ -211,23 +188,6 @@ function isPass(body: unknown): body is CloudSessionPass {
     isPassVia(body.via) &&
     isTime(body.expiresAt)
   );
-}
-
-const START_REFUSALS: Readonly<Record<StartRefusalCode, 400 | 503>> = {
-  no_runner: 503,
-  repository_not_offered: 400,
-  harness_not_offered: 400,
-  invalid_request: 400,
-};
-
-/** The API's refusal of a start, by its code and the status it comes with, if it is one. */
-function startRefusalOf(status: number, error: unknown): StartRefusalCode | null {
-  const code = codeOf(error);
-  return typeof code === 'string' &&
-    Object.hasOwn(START_REFUSALS, code) &&
-    START_REFUSALS[code as StartRefusalCode] === status
-    ? (code as StartRefusalCode)
-    : null;
 }
 
 /** The API's `no_runner`, which only comes as a 503. */
@@ -280,16 +240,7 @@ function factorySessionRefusalOf(status: number, error: unknown): FactorySession
 type Workspace = { id: string };
 
 export type CloudSessionsService = {
-  /** The person's own sessions in `workspace` and every agent run of it, newest first. */
-  loadSessions(workspace: Workspace): Promise<SessionsAnswer>;
   loadSession(workspace: Workspace, sessionId: string): Promise<SessionAnswer>;
-  /** The repositories and harnesses the workspace's runner offers a new session. */
-  loadOptions(workspace: Workspace): Promise<OptionsAnswer>;
-  /** Starts a session: the API records it and hands it to the runner, or refuses with a code. */
-  startSession(
-    workspace: Workspace,
-    asked: { repository: string; harness: Harness },
-  ): Promise<StartAnswer>;
   /**
    * Starts a session with a factory, for its orchestrator, with the person's first message: the
    * person's alone, and a request of theirs in Runs. The API records it and hands it to the
@@ -373,19 +324,6 @@ export function createCloudSessionsService(options: ApiOptions = {}): CloudSessi
       }
     },
 
-    async loadSessions(workspace) {
-      try {
-        const answer = await onWorkspace(workspace.id, (api) => api.GET('/api/cloud-sessions'));
-        if ('kind' in answer) return answer;
-        const { data, response } = answer;
-        const sessions = response.status === 200 ? sessionsOf(data) : null;
-        if (sessions) return { kind: 'listed', sessions };
-        return UNAVAILABLE;
-      } catch {
-        return UNAVAILABLE;
-      }
-    },
-
     async loadSession(workspace, sessionId) {
       try {
         const answer = await onWorkspace(workspace.id, (api) =>
@@ -397,38 +335,6 @@ export function createCloudSessionsService(options: ApiOptions = {}): CloudSessi
         if (session) return { kind: 'found', session };
         if (isNotFound(response.status, error)) return NOT_FOUND;
         return UNAVAILABLE;
-      } catch {
-        return UNAVAILABLE;
-      }
-    },
-
-    async loadOptions(workspace) {
-      try {
-        const answer = await onWorkspace(workspace.id, (api) =>
-          api.GET('/api/cloud-sessions/options'),
-        );
-        if ('kind' in answer) return answer;
-        const { data, error, response } = answer;
-        const options = response.status === 200 ? optionsOf(data) : null;
-        if (options) return { kind: 'offered', options };
-        if (isNoRunner(response.status, error)) return NO_RUNNER;
-        return UNAVAILABLE;
-      } catch {
-        return UNAVAILABLE;
-      }
-    },
-
-    async startSession(workspace, { repository, harness }) {
-      try {
-        const answer = await onWorkspace(workspace.id, (api) =>
-          api.POST('/api/cloud-sessions', { body: { repository, harness } }),
-        );
-        if ('kind' in answer) return answer;
-        const { data, error, response } = answer;
-        const session = response.status === 201 ? sessionOf(data) : null;
-        if (session) return { kind: 'started', session };
-        const code = startRefusalOf(response.status, error);
-        return code ? { kind: 'refused', code } : UNAVAILABLE;
       } catch {
         return UNAVAILABLE;
       }

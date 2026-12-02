@@ -1,7 +1,6 @@
 import type { Refusal } from './refusal';
-import type { components, paths } from './apiContract';
+import type { components } from './apiContract';
 import {
-  AGENT_RUN_PHASE_WORDS,
   automationRequestWords,
   failedWords,
   HARNESS_NAMES,
@@ -14,16 +13,16 @@ import {
   STOPPED_WORDS,
   UNPUSHED_CHANGES_WARNING,
 } from './cloudSessionMessages';
-import { safeItemUrl } from './runs';
 import { SLACK_VIA_WORDS } from './runWords';
 
 /**
  * Cloud sessions as the web app sees them: each a sandbox the workspace's runner runs, with an
- * agent CLI working in one of the runner's repositories. A person's own session is started from
- * the New session form, and only they see it; an agent run is started by an automation of a
- * factory's agent team, when a pull request opens, and every member of the workspace sees it
- * (`origin` names what started it, `agentRun` is the runner's last report of it). They live in
- * the API (`apps/cloud-api/AGENTS.md`, "Cloud sessions"), which decides
+ * agent CLI working in it. The page shows one as its run's conversation (Runs): an agent run,
+ * started by an automation of a factory's agent team when a pull request opens, by a request from
+ * Slack, or by a person from a factory's New session page (`origin` names what started it,
+ * `agentRun` is the runner's last report of it). A session a person started on a repository of
+ * their own choice has no run, so no page leads to one, though the API still holds them. They
+ * live in the API (`apps/cloud-api/AGENTS.md`, "Cloud sessions"), which decides
  * every status: `starting` goes to `running` or `failed`, and `running` to `stopped` or
  * `failed`, the two ends. A running session's chat connects straight to its sandbox's host, with
  * a short-lived pass the API signs.
@@ -32,7 +31,6 @@ import { SLACK_VIA_WORDS } from './runWords';
 type Schemas = components['schemas'];
 
 export type CloudSession = Schemas['CloudSession'];
-export type CloudSessionOptions = Schemas['CloudSessionOptions'];
 export type CloudSessionPass = Schemas['CloudSessionPass'];
 export type CloudSessionStatus = CloudSession['status'];
 export type Harness = CloudSession['harness'];
@@ -56,7 +54,7 @@ export type WebOrigin = Schemas['WebSessionOrigin'];
 /**
  * What started an agent run: an automation on a pull request, a message in Slack, or a person's
  * first message to a factory from the web app. Every reader branches on its `kind`
- * (`originFacts`): only an automation's has a pull request.
+ * (`requestFramingOf`): only an automation's has a pull request.
  */
 export type AgentRunOrigin = NonNullable<CloudSession['origin']>;
 /** The runner's last report of an agent run. */
@@ -103,78 +101,10 @@ export function agentRunPhase(session: Pick<CloudSession, 'status' | 'agentRun'>
   }
 }
 
-/** How an agent run's phase is said: working, waiting on a question, finished, failed. */
-export function agentRunPhaseWords(session: Pick<CloudSession, 'status' | 'agentRun'>): string {
-  return AGENT_RUN_PHASE_WORDS[agentRunPhase(session)];
-}
-
 /** A pull request as a person names it: `owner/name#12 Title`. */
 export function pullRequestLabel(item: AutomationOrigin['item']): string {
   const title = item.title.trim();
   return `${item.repository}#${item.number}${title ? ` ${title}` : ''}`;
-}
-
-/** The pull request's address, only when it is an `https:` one: the API passes GitHub's on. */
-export function pullRequestUrl(item: AutomationOrigin['item']): string | null {
-  return safeItemUrl(item.url);
-}
-
-/** The Slack message an agent run came from, only when its permalink is an `https:` one. */
-export function slackMessageUrl(origin: SlackOrigin): string | null {
-  return safeItemUrl(origin.message.permalink);
-}
-
-/**
- * What an agent run's origin says, as its pages show it, read by its `kind`: an automation's run
- * names the automation, its pull request (a link only on `https:`) and the commit it checks out;
- * a request from Slack names how it came (`SLACK_VIA_WORDS`), the message's first line and the
- * message (a link only on `https:`). Both name their factory.
- */
-export type OriginFacts =
-  | {
-      kind: 'automation';
-      factory: { id: string; name: string };
-      automation: string;
-      pullRequest: string;
-      url: string | null;
-      headSha: string;
-      shortSha: string;
-    }
-  | {
-      kind: 'slack';
-      factory: { id: string; name: string };
-      via: string;
-      title: string;
-      url: string | null;
-    }
-  | {
-      kind: 'web';
-      factory: { id: string; name: string };
-      title: string;
-    };
-
-export function originFacts(origin: AgentRunOrigin): OriginFacts {
-  const factory = { id: origin.factoryId, name: origin.factoryName };
-  if (origin.kind === 'web') return { kind: 'web', factory, title: origin.title };
-  if (origin.kind === 'slack') {
-    return {
-      kind: 'slack',
-      factory,
-      // A way of asking a newer API names is still from Slack.
-      via: Object.hasOwn(SLACK_VIA_WORDS, origin.via) ? SLACK_VIA_WORDS[origin.via] : 'From Slack',
-      title: origin.message.title,
-      url: slackMessageUrl(origin),
-    };
-  }
-  return {
-    kind: 'automation',
-    factory,
-    automation: origin.automation,
-    pullRequest: pullRequestLabel(origin.item),
-    url: pullRequestUrl(origin.item),
-    headSha: origin.item.headSha,
-    shortSha: shortSha(origin.item.headSha),
-  };
 }
 
 /**
@@ -188,25 +118,24 @@ export function originFacts(origin: AgentRunOrigin): OriginFacts {
 export type RequestFraming = { sender: string; lead: string | null; fold: string };
 
 export function requestFramingOf(origin: AgentRunOrigin): RequestFraming {
-  const facts = originFacts(origin);
-  if (facts.kind === 'web') {
-    const lead = facts.title.trim();
-    return { sender: WEB_REQUEST_WORDS, lead: lead === '' ? null : lead, fold: PROMPT_FOLD_WORDS };
+  const fold = PROMPT_FOLD_WORDS;
+  const leadOf = (title: string) => (title.trim() === '' ? null : title.trim());
+  switch (origin.kind) {
+    case 'web':
+      return { sender: WEB_REQUEST_WORDS, lead: leadOf(origin.title), fold };
+    case 'slack': {
+      // A way of asking a newer API names is still from Slack.
+      const known = Object.hasOwn(SLACK_VIA_WORDS, origin.via);
+      const sender = known ? SLACK_VIA_WORDS[origin.via] : 'From Slack';
+      return { sender, lead: leadOf(origin.message.title), fold };
+    }
+    case 'automation':
+      return {
+        sender: automationRequestWords(origin.automation),
+        lead: pullRequestLabel(origin.item),
+        fold,
+      };
   }
-  if (facts.kind === 'slack') {
-    const lead = facts.title.trim();
-    return { sender: facts.via, lead: lead === '' ? null : lead, fold: PROMPT_FOLD_WORDS };
-  }
-  return {
-    sender: automationRequestWords(facts.automation),
-    lead: facts.pullRequest,
-    fold: PROMPT_FOLD_WORDS,
-  };
-}
-
-/** A commit as it is shown: its first seven characters. */
-export function shortSha(sha: string): string {
-  return sha.slice(0, 7);
 }
 
 /** The agents an agent run dispatched, as the runner last reported them; none before a report. */
@@ -219,18 +148,6 @@ export function agentRunSummary(session: Pick<CloudSession, 'agentRun'>): string
   const summary = session.agentRun?.summary;
   return summary && summary.trim() !== '' ? summary : null;
 }
-
-type StartError<Status extends 400 | 503> =
-  paths['/api/cloud-sessions']['post']['responses'][Status]['content']['application/json']['error'];
-
-/**
- * Why the API refused to start a session, by its code: no runner connected, a repository or a
- * harness the runner does not offer, or a body it could not read. Nothing was recorded for any.
- */
-export type StartRefusalCode = Exclude<
-  StartError<400> | StartError<503>,
-  'token_check_unavailable'
->;
 
 export function isHarness(value: unknown): value is Harness {
   return typeof value === 'string' && Object.hasOwn(HARNESS_NAMES, value);
@@ -269,23 +186,12 @@ export function repositoryTitle(repository: string | null): string {
 }
 
 /**
- * Whether a session's pages name its repository beside what started it: a person's session, a
+ * Whether a run's page names its session's repository beside what started it: a person's session, a
  * request from Slack and a session with a factory do, whether it has one or not; an automation's
  * run on a pull request names it in the pull request already (`pullRequestLabel`).
  */
 export function showsRepository(session: Pick<CloudSession, 'origin'>): boolean {
   return session.origin === null || session.origin.kind !== 'automation';
-}
-
-/** What a session is called: its title, or "Session" and its id's first eight characters. */
-export function sessionLabel(session: Pick<CloudSession, 'id' | 'title'>): string {
-  const title = session.title?.trim();
-  return title ? title : `Session ${session.id.slice(0, 8)}`;
-}
-
-/** When a session started, as an ISO time (the API counts epoch seconds). */
-export function startedAt(session: Pick<CloudSession, 'createdAt'>): string {
-  return new Date(session.createdAt * 1000).toISOString();
 }
 
 const POLL_MS: Readonly<Record<CloudSessionStatus, number | null>> = {
@@ -295,11 +201,11 @@ const POLL_MS: Readonly<Record<CloudSessionStatus, number | null>> = {
   failed: null,
 };
 
-/** How long an agent run's page waits while it runs: its report (state, result, agents) moves. */
+/** How long the page waits while an agent run runs: its report (state, result, agents) moves. */
 export const AGENT_RUN_POLL_MS = 5000;
 
 /**
- * How long a session's page waits before reading it again: briefly while its sandbox starts,
+ * How long the page waits before reading a session again: briefly while its sandbox starts,
  * longer while it runs (to notice it stop), and never once it has ended. A running agent run is
  * read more often, since what the page shows of it is its report, which only a read brings.
  */
@@ -310,22 +216,9 @@ export function pollIntervalMs(
   return kind === 'agent-run' && status === 'running' ? AGENT_RUN_POLL_MS : POLL_MS[status];
 }
 
-/** How long a session's page waits before reading it again, for that session. */
+/** How long the page waits before reading that session again. */
 export function sessionPollIntervalMs(session: CloudSession): number | null {
   return pollIntervalMs(session.status, isAgentRun(session) ? 'agent-run' : 'session');
-}
-
-/** How long the list waits once nothing shown can change: a session started elsewhere shows. */
-export const LIST_POLL_QUIET_MS = 30_000;
-
-/** How long the list waits before reading again: as often as its liveliest session asks. */
-export function listPollIntervalMs(
-  sessions: ReadonlyArray<{ status: CloudSessionStatus }>,
-): number {
-  const delays = sessions
-    .map((session) => pollIntervalMs(session.status))
-    .filter((delay) => delay !== null);
-  return delays.length > 0 ? Math.min(...delays) : LIST_POLL_QUIET_MS;
 }
 
 /**
@@ -383,8 +276,8 @@ export function shouldRenewPass(status: CloudSessionStatus): boolean {
 }
 
 /**
- * Whether a read that came to nothing keeps what the page shows (a session, with its chat; the
- * list), saying when it was read: only while the API is out for a while (`unavailable`), since
+ * Whether a read that came to nothing keeps what the page shows (a session, with its chat),
+ * saying when it was read: only while the API is out for a while (`unavailable`), since
  * the next read may work. Signed out, or with another workspace open, the page says so instead
  * and a running chat unmounts, so no one goes on using a session the page can no longer vouch
  * for; and a session the API no longer has is gone.
@@ -393,11 +286,11 @@ export function keepsShownOn(answer: { kind: Refusal['kind'] | 'not-found' }): b
   return answer.kind === 'unavailable';
 }
 
-/** What a session's page shows for it. */
+/** What a run's page shows of its session. */
 export type SessionScreen =
   /** The sandbox is starting: the words alone, read again shortly. */
   | { kind: 'starting'; words: string }
-  /** The chat, with the warning above it and Stop. */
+  /** The chat, with the warning above it for a session no factory started. */
   | { kind: 'running'; warning: string }
   /**
    * The words: in a line above the conversation read from the session's record, which takes no
@@ -421,26 +314,11 @@ export function sessionScreen(
   }
 }
 
-/** What reading the person's sessions came to. */
-export type SessionsAnswer = { kind: 'listed'; sessions: CloudSession[] } | Refusal;
-
 /** What reading one session came to. */
 export type SessionAnswer =
   | { kind: 'found'; session: CloudSession }
   /** None, or someone else's: the API says the same of both. */
   | { kind: 'not-found' }
-  | Refusal;
-
-/** What asking what a new session can be came to. */
-export type OptionsAnswer =
-  | { kind: 'offered'; options: CloudSessionOptions }
-  | { kind: 'no-runner' }
-  | Refusal;
-
-/** What starting a session came to. */
-export type StartAnswer =
-  | { kind: 'started'; session: CloudSession }
-  | { kind: 'refused'; code: StartRefusalCode }
   | Refusal;
 
 /** What stopping a session came to: once stopped, the session, ended. */

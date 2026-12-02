@@ -20,7 +20,7 @@ export type RailSection = {
  * id in `RAIL_SECTION_IDS` (`domain/shell.ts`), and its pages in `SECTIONS`. The address never
  * names one: a page or a factory says which section is open (`railSectionOf`).
  *
- * Agents holds everything for now: the Overview, Runs and Sessions, and the factories.
+ * Agents holds everything for now: the Overview and Runs, and the factories.
  */
 export const RAIL_SECTIONS: readonly [RailSection, ...RailSection[]] = [
   { id: 'agents', label: 'Agents', icon: Bot, factories: true },

@@ -266,7 +266,6 @@ function SessionHeld({
             connect={connect}
             onRetry={readNow}
             onShowsConversation={setShowsConversation}
-            inRun
           />
         </div>
       )}
