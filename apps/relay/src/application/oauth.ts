@@ -121,6 +121,7 @@ const documentAt = (url: string): OAuthRequest => ({
   method: 'GET',
   headers: { accept: 'application/json' },
   readBody: true,
+  repeatable: true,
 });
 
 /**
@@ -150,6 +151,7 @@ export async function discover(
       },
       body: HANDSHAKE,
       readBody: false,
+      repeatable: true,
     },
     signal,
   );

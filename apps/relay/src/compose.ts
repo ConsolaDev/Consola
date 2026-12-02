@@ -85,7 +85,12 @@ export async function startRelay(
   });
   // A sign-in's requests go through the same guard, each held to a sign-in's own size and time.
   const oauth: OAuthPorts = {
-    http: oauthHttp(guarded, { maxBytes: LIMITS.oauthBytes, timeoutMs: LIMITS.oauthRequestMs }),
+    http: oauthHttp(guarded, {
+      maxBytes: LIMITS.oauthBytes,
+      timeoutMs: LIMITS.oauthRequestMs,
+      onceTimeoutMs: LIMITS.oauthOnceMs,
+      askAgainMs: LIMITS.oauthAskAgainMs,
+    }),
     hostIsPublic: publicHost({ allowLoopback: config.allowLoopback }),
     rules: { allowLoopback: config.allowLoopback },
   };

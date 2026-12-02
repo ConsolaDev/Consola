@@ -181,6 +181,11 @@ export type OAuthRequest = {
   headers: Record<string, string>;
   body?: string;
   readBody: boolean;
+  /**
+   * It may be asked twice: it changes nothing at the service and spends no credential. Never a
+   * registration's, a token's or a revocation's, whose second ask would be another one.
+   */
+  repeatable?: boolean;
 };
 
 /**

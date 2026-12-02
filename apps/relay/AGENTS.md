@@ -538,8 +538,14 @@ ids, scopes and tokens named, and nothing of it logs.
 - **The guard, a sign-in's size and time.** Every request goes through the
   relay's one guard (`adapters/net/oauthHttp.ts`: https, public addresses, no
   redirect), held to `LIMITS.oauthBytes` (64 KiB) of answer and
-  `LIMITS.oauthRequestMs` (8 s) each, and the internal door bounds a whole ask
-  by `LIMITS.oauthMs` (20 s), within the API's wait (25 s). A redirect, a
+  `LIMITS.oauthRequestMs` (8 s) for a discovery's read, `LIMITS.oauthOnceMs`
+  (18 s) for a request asked only once, and the internal door bounds a whole ask
+  by `LIMITS.oauthMs` (20 s), within the API's wait (25 s). A discovery's
+  reads (`repeatable`: the handshake with no credential, and each metadata
+  document) are asked a second time, once, beside a first that has not
+  answered in `LIMITS.oauthAskAgainMs` (2.5 s) or reached nothing, and
+  whichever answers is taken; a registration, a code, a refresh and a
+  revocation are asked once, always. A redirect, a
   private address, `http` and an answer past its size are refused before or as
   they are read, and said only as a reason.
 - **Bodies read exactly** (`readDiscoverInput` and the others in
