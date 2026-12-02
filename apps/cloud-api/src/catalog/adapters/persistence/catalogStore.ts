@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import { and, asc, eq, inArray, isNull, lte, notExists, notInArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
+import { leftOutWords, noRoomWords, withoutRoom } from '../../../shared/pluginRoom.js';
+import type { Held } from '../../../shared/pluginRoom.js';
 import { folderKey } from '../../../shared/pluginSync.js';
 import type { FolderState, RowFacts, SyncState, WrittenRow } from '../../../shared/pluginSync.js';
 import type {
@@ -116,6 +118,7 @@ const entryColumns = {
   commit: publicPluginEntries.commit,
   path: publicPluginEntries.path,
   digest: publicPluginEntries.digest,
+  bytes: publicPluginEntries.bytes,
   problem: publicPluginEntries.problem,
   checkedAt: publicPluginEntries.checkedAt,
 };
@@ -175,6 +178,7 @@ function entryRow(key: CatalogKey, name: string, row: WrittenRow<Plugin>, checke
     commit: row.folder?.commit ?? null,
     path: row.folder?.path ?? null,
     digest: row.state === 'ready' ? row.digest : null,
+    bytes: row.state === 'ready' ? row.bytes : null,
     problem: row.state === 'refused' ? row.problem : null,
     summary: row.state === 'ready' ? JSON.stringify(row.summary) : null,
     checkedAt,
@@ -188,6 +192,9 @@ async function inBatches<T>(
 ) {
   for (let at = 0; at < items.length; at += size) await each(items.slice(at, at + size));
 }
+
+const textBytesOf = (files: PluginFiles): number =>
+  files.texts.reduce((total, file) => total + Buffer.byteLength(file.content, 'utf8'), 0);
 
 /** Keeps one folder's files, each text once by its bytes' digest, in `tx`. */
 async function keepFolder(tx: Transaction, key: ContentKey, files: PluginFiles): Promise<void> {
@@ -231,6 +238,7 @@ const folderColumns = {
   path: publicPlugins.path,
   state: publicPlugins.state,
   digest: publicPlugins.digest,
+  bytes: publicPlugins.bytes,
   problem: publicPlugins.problem,
 };
 
@@ -246,11 +254,11 @@ async function foldersKnown(
       .set({ unusedSince: null })
       .where(anyOf(batch))
       .returning(folderColumns);
-    for (const { state, digest, problem, ...key } of rows) {
+    for (const { state, digest, bytes, problem, ...key } of rows) {
       known.set(
         folderKey(key),
         state === 'read' && digest !== null
-          ? { state: 'read', digest }
+          ? { state: 'read', digest, bytes }
           : { state: 'refused', problem: problem ?? '' },
       );
     }
@@ -506,7 +514,45 @@ export function createCatalogStore(db: Database): CatalogStore {
             .returning({ repositoryId: publicPluginListings.repositoryId });
           if (saved.length === 0) return 'superseded' as const;
 
-          const stay = [...synced.unchanged, ...synced.kept];
+          // What has no room is left out, or its row stays as it was.
+          const held = new Map<string, Held>();
+          const before = await tx
+            .select(entryColumns)
+            .from(publicPluginEntries)
+            .where(itsEntries(key));
+          for (const row of before) {
+            const entry = entryOf(row);
+            if (entry.state !== 'ready') continue;
+            held.set(row.name, { key: folderKey(entry), bytes: row.bytes ?? 0 });
+          }
+          const mayStay = new Set(synced.mayStay);
+          const oldOf = (name: string) => (mayStay.has(name) ? (held.get(name) ?? null) : null);
+          const none = withoutRoom({
+            staying: [...synced.unchanged, ...synced.kept].flatMap((name) => held.get(name) ?? []),
+            read: [...synced.written].flatMap(([name, row]) =>
+              row.state === 'ready'
+                ? [
+                    {
+                      name,
+                      folder: { key: folderKey(row.folder), bytes: row.bytes },
+                      old: oldOf(name),
+                    },
+                  ]
+                : [],
+            ),
+            most: synced.most.stored,
+          });
+          const staysFull = [...none.keys()].filter((name) => oldOf(name) !== null);
+          const leftOut = leftOutWords([...synced.noRoom, ...none.keys()]);
+          if (leftOut !== null) {
+            const problems = [...list.problems, { path: '', message: leftOut }];
+            await tx
+              .update(publicPluginListings)
+              .set({ problems: JSON.stringify(problems) })
+              .where(theListing(key));
+          }
+          const reached = [...synced.unchanged, ...staysFull];
+          const stay = [...reached, ...synced.kept];
           await tx
             .delete(publicPluginEntries)
             .where(
@@ -515,23 +561,28 @@ export function createCatalogStore(db: Database): CatalogStore {
                 stay.length > 0 ? notInArray(publicPluginEntries.name, stay) : undefined,
               ),
             );
-          if (synced.unchanged.length > 0) {
+          if (reached.length > 0) {
             await tx
               .update(publicPluginEntries)
               .set({ checkedAt: now })
-              .where(
-                and(itsEntries(key), inArray(publicPluginEntries.name, [...synced.unchanged])),
-              );
+              .where(and(itsEntries(key), inArray(publicPluginEntries.name, reached)));
           }
-          const ready = [...synced.written.values()].flatMap((row) =>
-            row.state === 'ready' ? [row.folder] : [],
+          const written = [...synced.written].flatMap(
+            ([name, row]): Array<[string, WrittenRow<Plugin>]> => {
+              const reason = none.get(name);
+              if (reason === undefined) return [[name, row]];
+              if (oldOf(name) !== null) return [];
+              const problem = noRoomWords(reason, synced.most);
+              return [[name, { state: 'refused', problem, folder: null }]];
+            },
           );
+          const ready = written.flatMap(([, row]) => (row.state === 'ready' ? [row.folder] : []));
           const stored = new Set<string>();
           await inBatches(ready, KEYS_PER_LOOKUP, async (batch) => {
             const found = await tx.select(folderColumns).from(publicPlugins).where(anyOf(batch));
             for (const key of found) stored.add(folderKey(key));
           });
-          const rows = [...synced.written]
+          const rows = written
             // An entry whose folder is not stored is never served: the next sync reads it.
             .filter(([, row]) => row.state === 'refused' || stored.has(folderKey(row.folder)))
             .map(([name, row]) => entryRow(key, name, row, now));
@@ -626,7 +677,7 @@ export function createCatalogStore(db: Database): CatalogStore {
             const refusal = folder?.ok === false ? folder.message : 'It was not read.';
             const state: FolderState =
               folder?.ok === true
-                ? { state: 'read', digest: folder.digest }
+                ? { state: 'read', digest: folder.digest, bytes: textBytesOf(folder.files) }
                 : { state: 'refused', problem: read.kind === 'too-large' ? read.message : refusal };
             states.set(folderKey(key), state);
             const isEmpty =
@@ -645,6 +696,7 @@ export function createCatalogStore(db: Database): CatalogStore {
                 state: state.state,
                 problem: state.state === 'refused' ? state.problem : null,
                 digest: state.state === 'read' ? state.digest : null,
+                bytes: state.state === 'read' ? state.bytes : 0,
               })
               .onConflictDoUpdate({
                 target: [publicPlugins.repositoryKey, publicPlugins.commit, publicPlugins.path],

@@ -401,6 +401,37 @@ describe('a sync', () => {
   });
 });
 
+describe('how much one marketplace may hold', () => {
+  it('leaves out what is past it, in words, and keeps the version stored of what was there', async () => {
+    const big = (name: string, size: number) =>
+      pluginFiles(`plugins/${name}`, name, 'x'.repeat(size));
+    const list = marketplaceFile([{ name: 'one' }, { name: 'two' }, { name: 'three' }]);
+    const { push, repository } = gitHub.repository(REPOSITORY, {
+      ...list,
+      ...big('one', 1500),
+      ...big('two', 1500),
+      ...big('three', 1500),
+    });
+    const first = repository.main;
+    const catalog = catalogOf({ stored: 9000 });
+    const { key, synced } = await open(catalog);
+    expect(synced).toEqual({ kind: 'synced', cut: false });
+    const listing = await listingOf(key);
+    expect(await statesOf(key)).toEqual({ one: 'ready', two: 'ready', three: 'refused' });
+    expect(listing.entries.three).toMatchObject({
+      problem: expect.stringContaining('holds more than the 9000 bytes Consola keeps of one'),
+    });
+    expect(listing.problems.at(-1)?.message).toContain('three');
+
+    const second = push({ ...list, ...big('one', 1500), ...big('two', 4000), ...big('three', 10) });
+    now += 600;
+    await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
+    const { entries } = await listingOf(key);
+    expect(entries.one).toMatchObject({ state: 'ready', commit: second });
+    expect(entries.two).toMatchObject({ state: 'ready', commit: first });
+  });
+});
+
 describe('GitHub’s limit for reads with no credential', () => {
   it('is said with when it resets, and nothing is asked until then', async () => {
     gitHub.repository(REPOSITORY, tools(['notes']));

@@ -10,6 +10,7 @@ import {
   nextDailySync,
   stopWords,
   SYNC_CUT_OFF_SECONDS,
+  SYNC_LIMITS,
   SYNC_THROTTLE_SECONDS,
   syncEntries,
   UNUSED_GRACE_SECONDS,
@@ -22,6 +23,7 @@ import type {
   ReadStop,
   SyncLimits,
 } from '../../shared/pluginSync.js';
+import { noRoomWords } from '../../shared/pluginRoom.js';
 import { NOT_COVERED } from '../domain/plugins.js';
 import type { Listing } from '../domain/plugins.js';
 import type {
@@ -123,7 +125,7 @@ function ownSource(ports: SyncPorts, key: PrivateKey, opening: Opened): FolderSo
     async read(folders) {
       const [first] = folders;
       const states = new Map<string, FolderState>();
-      if (!first) return { kind: 'stored', states, bytes: 0 };
+      if (!first) return { kind: 'stored', states };
       const { commit } = first;
       const paths = folders.map(({ path }) => path);
       const wanted = paths.map((path) => ({ path, keep: 'files' as const }));
@@ -141,12 +143,7 @@ function ownSource(ports: SyncPorts, key: PrivateKey, opening: Opened): FolderSo
         const state = kept[index];
         if (state) states.set(folderKey(folder), state);
       }
-      let bytes = 0;
-      for (const folder of read.kind === 'read' ? read.folders : []) {
-        if (!folder.ok) continue;
-        for (const file of folder.files.texts) bytes += file.content.length;
-      }
-      return { kind: 'stored', states, bytes };
+      return { kind: 'stored', states };
     },
     files: (folder, digest) => store.privateFiles(key, { ...folder, digest }),
   };
@@ -238,7 +235,7 @@ async function syncStarted(
   key: PrivateKey,
   started: { startedAt: string; roundAt: string | null },
   given: PrivateList | undefined,
-  syncLimits: Partial<SyncLimits>,
+  syncLimits: SyncLimits,
 ): Promise<SyncAnswer> {
   const { store, clock, limits } = ports;
   const { startedAt } = started;
@@ -275,13 +272,17 @@ async function syncStarted(
     const list: PrivateList = { ...answer.list, installationId: opening.installationId };
     const reads = ports.catalog.publicReads(key.workspaceId);
     const entryOf = new Map(list.marketplace.plugins.map((entry) => [entry.name, entry]));
+    // What is left of the workspace's room may be less than one marketplace's own.
+    const left = Math.max(0, syncLimits.workspaceStored - (await store.bytesOfOthers(key)));
+    const isWorkspaceFull = left < syncLimits.stored;
     const read = await syncEntries<PluginFiles, Plugin>({
       entries: entriesToSync(ports, opening, reads, list, before, await store.rows(key)),
       roundAt: started.roundAt,
       sources: { private: ownSource(ports, key, opening), public: reads.source },
       read: (name, files, folder) => pluginOf(files, entryOf.get(name), folder.path),
       nowSeconds: now,
-      limits: syncLimits,
+      limits: { ...syncLimits, stored: Math.min(left, syncLimits.stored) },
+      full: noRoomWords(isWorkspaceFull ? 'workspace' : 'marketplace', syncLimits),
     });
     const isCut = read.left.length > 0;
     const cut = isCut ? cutWords(read, now()) : null;
@@ -290,12 +291,17 @@ async function syncStarted(
       written: read.written,
       unchanged: read.unchanged,
       kept: [...read.reachedBefore, ...read.leftStay],
+      mayStay: read.mayStay,
+      noRoom: read.noRoom,
+      most: syncLimits,
       now: isoOf(now()),
       nextSyncAt: isoOf(cut?.nextAt ?? nextDailySync(keyText(key), now())),
       cut: cut?.problem ?? null,
     });
     if (saved === 'superseded') return { kind: 'busy' };
-    await store.dropUnused(isoOf(now() - UNUSED_GRACE_SECONDS), key);
+    // What this sync did not find and nothing uses goes now: only this marketplace's own syncs
+    // store in it, one at a time, so a repository pushed often holds little more than it lists.
+    await store.dropUnused(startedAt, key);
     return { kind: 'synced', cut: isCut };
   } catch (error) {
     if (error instanceof RepositoryLost) return await unread({ kind: 'not-found' });
@@ -322,7 +328,8 @@ function pushedTo(
  * once in ten minutes), the daily round (`syncDue`) and a push to a private marketplace's
  * repository (`pushed`). None throws.
  */
-export function createPluginSyncs(ports: SyncPorts, syncLimits: Partial<SyncLimits> = {}) {
+export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> = {}) {
+  const syncLimits = { ...SYNC_LIMITS, ...limits };
   const { store, clock } = ports;
 
   /** Syncs one private listing. What goes wrong is kept on it, and answered. */

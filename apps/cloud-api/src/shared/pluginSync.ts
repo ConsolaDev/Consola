@@ -149,6 +149,10 @@ export type SyncLimits = {
   foldersPerDownload: number;
   /** How many times GitHub may not answer a home's reads before the sync stops asking there. */
   unanswered: number;
+  /** Bytes of texts one marketplace may hold, whatever any one sync reads of it. */
+  stored: number;
+  /** Bytes of texts one workspace's private marketplaces and their installs may hold together. */
+  workspaceStored: number;
 };
 
 export const SYNC_LIMITS: SyncLimits = {
@@ -158,6 +162,8 @@ export const SYNC_LIMITS: SyncLimits = {
   seconds: 5 * 60,
   foldersPerDownload: 10,
   unanswered: 3,
+  stored: 512 * 1024 * 1024,
+  workspaceStored: 2 * 1024 * 1024 * 1024,
 };
 
 /** Where a plugin's files are kept: the catalog every workspace shares, or a workspace's own. */
@@ -173,7 +179,9 @@ export const folderKey = (folder: Omit<SyncFolder, 'home'>): string =>
 const homeKey = (folder: SyncFolder) => `${folder.home} ${folderKey(folder)}`;
 
 /** What a stored folder is: files, with their digest, or why they were not kept. */
-export type FolderState = { state: 'read'; digest: string } | { state: 'refused'; problem: string };
+export type FolderState =
+  /** `bytes`: of its texts. */
+  { state: 'read'; digest: string; bytes: number } | { state: 'refused'; problem: string };
 
 /** An entry's stored row, as the last sync that reached it left it. */
 export type RowFacts = {
@@ -208,7 +216,7 @@ export type FolderSource<Files> = {
   known(folders: readonly SyncFolder[]): Promise<Map<string, FolderState>>;
   /** Reads folders of one repository and commit, and stores them. Holds none of their files. */
   read(folders: readonly SyncFolder[]): Promise<
-    | { kind: 'stored'; states: Map<string, FolderState>; bytes: number }
+    | { kind: 'stored'; states: Map<string, FolderState> }
     /** None of them can be read, in words; nothing was stored. */
     | { kind: 'refused'; problem: string }
     | ReadStop
@@ -219,7 +227,7 @@ export type FolderSource<Files> = {
 
 /** An entry's row as a sync writes it. */
 export type WrittenRow<Summary> =
-  | { state: 'ready'; folder: SyncFolder; digest: string; summary: Summary }
+  | { state: 'ready'; folder: SyncFolder; digest: string; bytes: number; summary: Summary }
   | { state: 'refused'; problem: string; folder: SyncFolder | null };
 
 /** What one sync made of a list's entries. */
@@ -234,6 +242,10 @@ export type EntriesRead<Summary> = {
   left: string[];
   /** The rows of `left` that stay. */
   leftStay: string[];
+  /** Of `written`, those whose own row may stay in their place: it is of the very same entry. */
+  mayStay: string[];
+  /** Entries there was no room to download, in the list's whole: `full` says so of each. */
+  noRoom: string[];
   /** What stopped it, when GitHub or a share of it did. */
   stop: ReadStop | null;
 };
@@ -254,6 +266,8 @@ export type EntriesSync<Files, Summary> = {
   ): { ok: true; summary: Summary } | { ok: false; problem: string };
   nowSeconds(): number;
   limits?: Partial<SyncLimits>;
+  /** What an entry there is no room for says. */
+  full: string;
 };
 
 type Folded = { entry: EntryToSync; folder: SyncFolder };
@@ -286,14 +300,18 @@ export async function syncEntries<Files, Summary>(
     reachedBefore: [],
     left: [],
     leftStay: [],
+    mayStay: [],
+    noRoom: [],
     stop: null,
   };
-  // An entry GitHub did not answer for goes behind the others next time, so a few that it never
-  // answers for keep no other from being read: its row stays, or one says so.
-  const unanswered = ({ name, row }: EntryToSync) => {
+  // Its row stays, or one says why there is none.
+  const passOver = ({ name, row }: EntryToSync, problem: string) => {
     if (row) result.unchanged.push(name);
-    else result.written.set(name, { state: 'refused', problem: UNANSWERED, folder: null });
+    else result.written.set(name, { state: 'refused', problem, folder: null });
   };
+  // An entry GitHub did not answer for goes behind the others next time, so a few that it never
+  // answers for keep no other from being read.
+  const unanswered = (entry: EntryToSync) => passOver(entry, UNANSWERED);
   const isOut = (tally: Map<FolderHome, number>, home: FolderHome) => {
     const times = (tally.get(home) ?? 0) + 1;
     tally.set(home, times);
@@ -369,7 +387,12 @@ export async function syncEntries<Files, Summary>(
     else groups.set(group, [folder]);
   }
   const spent = { plugins: 0, bytes: 0 };
+  // What the list's folders hold together: none is downloaded past what one list may.
+  const bytesOf = (state: FolderState) => (state.state === 'read' ? state.bytes : 0);
+  let stored = 0;
+  for (const state of states.values()) stored += bytesOf(state);
   const unread = new Set<string>();
+  const noRoom = new Set<string>();
   for (const group of groups.values()) {
     for (let at = 0; at < group.length; ) {
       const [first] = group;
@@ -383,13 +406,20 @@ export async function syncEntries<Files, Summary>(
       ) {
         break;
       }
+      if (stored >= limits.stored) {
+        for (const folder of group.slice(at)) noRoom.add(homeKey(folder));
+        break;
+      }
       const batch = group.slice(at, at + room);
       at += batch.length;
       spent.plugins += batch.length;
       const read = await sources[first.home].read(batch);
       if (read.kind === 'stored') {
-        spent.bytes += read.bytes;
-        for (const [key, state] of read.states) states.set(`${first.home} ${key}`, state);
+        for (const [key, state] of read.states) {
+          spent.bytes += bytesOf(state);
+          stored += bytesOf(state);
+          states.set(`${first.home} ${key}`, state);
+        }
       } else if (read.kind === 'refused') {
         for (const folder of batch) {
           states.set(homeKey(folder), { state: 'refused', problem: read.problem });
@@ -407,7 +437,10 @@ export async function syncEntries<Files, Summary>(
     const { name, row } = entry;
     const state = states.get(homeKey(folder));
     if (!state) {
-      if (unread.has(homeKey(folder))) unanswered(entry);
+      if (noRoom.has(homeKey(folder))) {
+        result.noRoom.push(name);
+        passOver(entry, sync.full);
+      } else if (unread.has(homeKey(folder))) unanswered(entry);
       else leave(entry);
       continue;
     }
@@ -433,7 +466,9 @@ export async function syncEntries<Files, Summary>(
     if (read.ok) {
       summaries += JSON.stringify(read.summary).length;
       const { summary } = read;
-      result.written.set(name, { state: 'ready', folder, digest: state.digest, summary });
+      const { digest, bytes } = state;
+      result.written.set(name, { state: 'ready', folder, digest, bytes, summary });
+      if (row?.state === 'ready') result.mayStay.push(name);
     } else result.written.set(name, { state: 'refused', problem: read.problem, folder });
   }
   result.stop = worstStop([...askStopped.values(), ...readStopped.values()]);

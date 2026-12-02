@@ -17,6 +17,7 @@ import type {
   RowFacts,
   SyncFacts,
   SyncFolder,
+  SyncLimits,
   WrittenRow,
 } from '../../shared/pluginSync.js';
 import type {
@@ -215,6 +216,12 @@ export type SyncedListing = {
   unchanged: readonly string[];
   /** Rows it did not reach, which stay as they are. Every other row goes. */
   kept: readonly string[];
+  /** Of `written`, those whose own row stays in their place when there is no room for them. */
+  mayStay: readonly string[];
+  /** Entries there was no room to download. */
+  noRoom: readonly string[];
+  /** The most its folders, and for a private one its workspace's, may hold. */
+  most: Pick<SyncLimits, 'stored' | 'workspaceStored'>;
   now: string;
   nextSyncAt: string;
   /** Why it left some for the next one, or null when it reached them all. */
@@ -353,6 +360,11 @@ export type PluginStore = {
     startedAt: string,
     failure: { problem: string; nextSyncAt: string; lost?: boolean },
   ): Promise<void>;
+  /**
+   * Bytes the workspace's other private marketplaces hold, with their installs: what is left of a
+   * workspace's room for this one.
+   */
+  bytesOfOthers(key: PrivateKey): Promise<number>;
   /** Which of these private folders are stored, by `folderKey`, each marked as found now. */
   contentsKnown(
     key: PrivateKey,

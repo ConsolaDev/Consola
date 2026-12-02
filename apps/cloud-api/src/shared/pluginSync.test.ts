@@ -36,11 +36,11 @@ function fakeSource(home: SyncFolder['home'], refuses: (folder: SyncFolder) => R
       const states = new Map(
         folders.map((folder) => [
           folderKey(folder),
-          { state: 'read', digest: `digest of ${folder.path}` } as const,
+          { state: 'read', digest: `digest of ${folder.path}`, bytes: 100 } as const,
         ]),
       );
       for (const [key, state] of states) stored.set(key, state);
-      return { kind: 'stored', states, bytes: 100 * folders.length };
+      return { kind: 'stored', states };
     },
     async files(folder) {
       opened.push(folder.path);
@@ -93,6 +93,7 @@ function running(
             ? { ok: false, problem: 'It is no plugin.' }
             : { ok: true, summary: `${name} from ${files ?? 'nothing'}` },
         nowSeconds: given.now ?? (() => AT),
+        full: 'There is no room for it.',
         ...(given.limits ? { limits: given.limits } : {}),
       }),
   };
@@ -117,6 +118,7 @@ describe('syncEntries', () => {
             state: 'ready',
             folder: folder('review-kit'),
             digest: 'digest of review-kit',
+            bytes: 100,
             summary: 'review-kit from files of review-kit',
           },
         ],
@@ -129,8 +131,16 @@ describe('syncEntries', () => {
 
   it('downloads only what is not stored, and opens no plugin whose row is right', async () => {
     const { sync, open } = running();
-    open.stored.set(folderKey(folder('notes')), { state: 'read', digest: 'digest of notes' });
-    open.stored.set(folderKey(folder('moved')), { state: 'read', digest: 'another digest' });
+    open.stored.set(folderKey(folder('notes')), {
+      state: 'read',
+      digest: 'digest of notes',
+      bytes: 100,
+    });
+    open.stored.set(folderKey(folder('moved')), {
+      state: 'read',
+      digest: 'another digest',
+      bytes: 100,
+    });
     const read = await sync([
       at('notes', rowOf('notes')),
       at('moved', rowOf('moved')),
@@ -195,6 +205,29 @@ describe('syncEntries', () => {
       at('never'),
     ]);
     expect([...read.written.keys()]).toEqual(['never', 'long-ago']);
+  });
+
+  it('downloads no more than one list may hold, and says so of the rest, for good', async () => {
+    const { sync, open } = running({ limits: { stored: 250, foldersPerDownload: 1 } });
+    const kept = { ...rowOf('kept'), folder: { home: 'public' as const, key: 'an older one' } };
+    open.stored.set(folderKey(folder('stored')), { state: 'read', digest: 'd', bytes: 100 });
+    const read = await sync([
+      at('stored'),
+      at('one'),
+      at('two'),
+      at('three'),
+      at('kept', { ...kept, checkedAt: '2026-12-02T08:00:00.000Z' }),
+    ]);
+    expect(open.reads).toEqual([['one'], ['two']]);
+    expect(read.written.get('three')).toEqual({
+      state: 'refused',
+      problem: 'There is no room for it.',
+      folder: null,
+    });
+    // One stored before stays as it is, and none of them is left for a next sync.
+    expect(read.unchanged).toEqual(['kept']);
+    expect(read.noRoom).toEqual(['three', 'kept']);
+    expect(read.left).toEqual([]);
   });
 
   describe('a ref that has to be asked', () => {

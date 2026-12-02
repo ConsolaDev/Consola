@@ -7,6 +7,7 @@ import {
   nextDailySync,
   stopWords,
   SYNC_CUT_OFF_SECONDS,
+  SYNC_LIMITS,
   SYNC_THROTTLE_SECONDS,
   syncEntries,
   UNUSED_GRACE_SECONDS,
@@ -26,6 +27,7 @@ import {
   placeOf,
   PRIVATE_ELSEWHERE,
 } from '../../shared/pluginPlace.js';
+import { noRoomWords } from '../../shared/pluginRoom.js';
 import { catalogKeyText, maySyncForPerson, NOT_PUBLIC } from '../domain/catalog.js';
 import type { CatalogKey, CatalogListing, PinnedContent } from '../domain/catalog.js';
 import type { CatalogPorts, PublicList, Resolved } from './ports.js';
@@ -171,6 +173,7 @@ async function askPlace(
 
 /** The public plugin catalog, on the ports the deployment hands in. */
 export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> = {}) {
+  const syncLimits = { ...SYNC_LIMITS, ...limits };
   const { store, clock, run } = ports;
   const quota = createPublicQuota(clock);
   let cleanedAt = Number.NEGATIVE_INFINITY;
@@ -183,7 +186,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       known: (folders) => store.contentsKnown(folders),
       async read(folders) {
         const [first] = folders;
-        if (!first) return { kind: 'stored', states: new Map<string, FolderState>(), bytes: 0 };
+        if (!first) return { kind: 'stored', states: new Map<string, FolderState>() };
         const { repository, commit } = first;
         const paths = folders.map(({ path }) => path);
         const wanted = paths.map((path) => ({ path, keep: 'files' as const }));
@@ -203,13 +206,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         }
         const readAt = isoOf(clock.nowSeconds());
         const content = { repository, commit, paths, read, readAt, keepEmpty };
-        const states = await store.keepContent(content);
-        let bytes = 0;
-        for (const folder of read.kind === 'read' ? read.folders : []) {
-          if (!folder.ok) continue;
-          for (const file of folder.files.texts) bytes += file.content.length;
-        }
-        return { kind: 'stored', states, bytes };
+        return { kind: 'stored', states: await store.keepContent(content) };
       },
       files: (folder, digest) => store.files({ ...folder, digest }),
     };
@@ -307,7 +304,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       sources: { public: source, private: source },
       read: (name, files, folder) => pluginOf(files, entryOf.get(name), folder.path),
       nowSeconds: () => clock.nowSeconds(),
-      limits,
+      limits: syncLimits,
+      full: noRoomWords('marketplace', syncLimits),
     });
     const now = clock.nowSeconds();
     const isCut = read.left.length > 0;
@@ -317,6 +315,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       written: read.written,
       unchanged: read.unchanged,
       kept: [...read.reachedBefore, ...read.leftStay],
+      mayStay: read.mayStay,
+      noRoom: read.noRoom,
+      most: syncLimits,
       now: isoOf(now),
       nextSyncAt: isoOf(cut?.nextAt ?? daily()),
       cut: cut?.problem ?? null,

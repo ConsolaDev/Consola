@@ -3,7 +3,7 @@
 
 import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import type { RunInLane } from '../../shared/lanes.js';
-import type { FolderState, RowFacts, WrittenRow } from '../../shared/pluginSync.js';
+import type { FolderState, RowFacts, SyncLimits, WrittenRow } from '../../shared/pluginSync.js';
 import type {
   CatalogKey,
   CatalogListing,
@@ -92,6 +92,12 @@ export type SyncedListing = {
   unchanged: readonly string[];
   /** Rows it did not reach, which stay as they are. Every other row goes. */
   kept: readonly string[];
+  /** Of `written`, those whose own row stays in their place when there is no room for them. */
+  mayStay: readonly string[];
+  /** Entries there was no room to download. */
+  noRoom: readonly string[];
+  /** The most its folders, and for a private one its workspace's, may hold. */
+  most: Pick<SyncLimits, 'stored' | 'workspaceStored'>;
   now: string;
   nextSyncAt: string;
   /** Why it left some for the next one, or null when it reached them all. */

@@ -2279,9 +2279,10 @@ what the syncs stored, and ask GitHub nothing.
     repository by its id on GitHub), `plugin_install` (the commit, the folder,
     the folder's digest, the marketplace's entry as it was approved and what
     was read with it), and, for a private marketplace alone, `plugin_listing`,
-    `plugin_entry`, `plugin_content` and `plugin_content_file`. A private
-    marketplace's rows hang off its `plugin_marketplace` row, so they go with
-    it.
+    `plugin_entry`, `plugin_content`, `plugin_content_file` and `plugin_text`
+    (each text once per marketplace, by its SHA-256, whichever of its commits
+    hold it). A private marketplace's rows hang off its `plugin_marketplace`
+    row, so they go with it.
   - Company names a catalog row by its keys (a repository's id and ref, or a
     repository, a commit and a folder), with no foreign key.
   - What was read is JSON as text, since `json` and `jsonb` refuse `\u0000`.
@@ -2331,6 +2332,14 @@ what the syncs stored, and ask GitHub nothing.
     advisory lock of that workspace.
 
   The limits and shares are kept in memory, per process.
+- **How much may be stored** (`shared/pluginRoom.ts`, `withoutRoom`). One
+  marketplace's folders hold at most 512 MiB of text, and one workspace's
+  private marketplaces with their installs 2 GiB (`SYNC_LIMITS.stored`,
+  `workspaceStored`). A sync downloads no more than fits, and its save counts
+  again, in its transaction, under the workspace's lock for a private one. A
+  plugin there is no room for is `refused` in words, or its stored version
+  stays when it has one, and the marketplace names it in `problems`. What is
+  installed is not touched.
 - **What is dropped, and when.** A private marketplace's listing and files go
   in the statement that removes it; a private plugin's files with its last
   install or its update, unless an entry or another install is of them. The

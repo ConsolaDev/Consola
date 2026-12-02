@@ -10,6 +10,8 @@ import {
   bigint,
   boolean,
   foreignKey,
+  index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -88,7 +90,7 @@ export const pluginListings = pgTable(
  * Each entry of a private listing a sync has reached, and when (`checked_at`): where it led (a
  * repository, its name in lowercase, a commit and a folder), what that folder held (`digest`) and
  * what was read of it with the entry (`summary`, factory-spec's `Plugin` as JSON), or why it cannot
- * be installed (`problem`). Its files are the workspace's own, or, for an entry in another, public
+ * be installed (`problem`), and the `bytes` of its folder's texts. Its files are the workspace's own, or, for an entry in another, public
  * repository, the catalog's (`home`).
  */
 export const pluginEntries = pgTable(
@@ -104,6 +106,7 @@ export const pluginEntries = pgTable(
     commit: text('commit'),
     path: text('path'),
     digest: text('digest'),
+    bytes: integer('bytes'),
     problem: text('problem'),
     summary: text('summary'),
     checkedAt: at('checked_at').notNull(),
@@ -136,6 +139,7 @@ export const pluginContents = pgTable(
     state: text('state').notNull(),
     problem: text('problem'),
     digest: text('digest'),
+    bytes: integer('bytes').notNull(),
     foundAt: at('found_at').notNull(),
   },
   (table) => [
@@ -151,7 +155,29 @@ export const pluginContents = pgTable(
   ],
 );
 
-/** A private plugin's file, by its path in its folder: `content` null for one not text. */
+/** A private file's text, once per marketplace, by the SHA-256 of its bytes, whatever holds it. */
+export const pluginTexts = pgTable(
+  'plugin_text',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    marketplaceId: text('marketplace_id').notNull(),
+    sha256: text('sha256').notNull(),
+    content: text('content').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'plugin_text_pk',
+      columns: [table.workspaceId, table.marketplaceId, table.sha256],
+    }),
+    foreignKey({
+      name: 'plugin_text_marketplace_fk',
+      columns: [table.workspaceId, table.marketplaceId],
+      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.marketplaceId],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** A private plugin's file, by its path in its folder: `sha256` null for one not text. */
 export const pluginContentFiles = pgTable(
   'plugin_content_file',
   {
@@ -160,7 +186,7 @@ export const pluginContentFiles = pgTable(
     commit: text('commit').notNull(),
     path: text('path').notNull(),
     filePath: text('file_path').notNull(),
-    content: text('content'),
+    sha256: text('sha256'),
   },
   (table) => [
     primaryKey({
@@ -177,6 +203,12 @@ export const pluginContentFiles = pgTable(
         pluginContents.path,
       ],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'plugin_content_file_text_fk',
+      columns: [table.workspaceId, table.marketplaceId, table.sha256],
+      foreignColumns: [pluginTexts.workspaceId, pluginTexts.marketplaceId, pluginTexts.sha256],
+    }),
+    index('plugin_content_file_text').on(table.workspaceId, table.marketplaceId, table.sha256),
   ],
 );
 

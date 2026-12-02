@@ -1,5 +1,5 @@
 {
-  "id": "cea74cf7-e68f-4dee-8b96-154fbb650811",
+  "id": "59c589b0-658e-4a58-9b89-9a413ef48e5a",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -3864,14 +3864,42 @@
           "primaryKey": false,
           "notNull": true
         },
-        "content": {
-          "name": "content",
+        "sha256": {
+          "name": "sha256",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "plugin_content_file_text": {
+          "name": "plugin_content_file_text",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "marketplace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sha256",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "plugin_content_file_content_fk": {
           "name": "plugin_content_file_content_fk",
@@ -3890,6 +3918,23 @@
             "path"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "plugin_content_file_text_fk": {
+          "name": "plugin_content_file_text_fk",
+          "tableFrom": "plugin_content_file",
+          "tableTo": "plugin_text",
+          "columnsFrom": [
+            "workspace_id",
+            "marketplace_id",
+            "sha256"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "marketplace_id",
+            "sha256"
+          ],
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -3955,6 +4000,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
         },
         "found_at": {
           "name": "found_at",
@@ -4058,6 +4109,12 @@
         "digest": {
           "name": "digest",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -4488,6 +4545,68 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.plugin_text": {
+      "name": "plugin_text",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "marketplace_id": {
+          "name": "marketplace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "plugin_text_marketplace_fk": {
+          "name": "plugin_text_marketplace_fk",
+          "tableFrom": "plugin_text",
+          "tableTo": "plugin_marketplace",
+          "columnsFrom": [
+            "workspace_id",
+            "marketplace_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "marketplace_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "plugin_text_pk": {
+          "name": "plugin_text_pk",
+          "columns": [
+            "workspace_id",
+            "marketplace_id",
+            "sha256"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.public_plugin_entry": {
       "name": "public_plugin_entry",
       "schema": "",
@@ -4543,6 +4662,12 @@
         "digest": {
           "name": "digest",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -4891,6 +5016,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
         },
         "read_at": {
           "name": "read_at",

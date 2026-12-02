@@ -6,9 +6,14 @@ import * as gitHubTables from '../adapters/persistence/gitHubTables.js';
 import type { OpenDatabase } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createPluginStore } from '../adapters/persistence/plugins.js';
-import { pluginContentFiles, pluginInstalls } from '../adapters/persistence/pluginTables.js';
+import {
+  pluginContentFiles,
+  pluginInstalls,
+  pluginTexts,
+} from '../adapters/persistence/pluginTables.js';
 import { createInstallationStore } from '../adapters/persistence/installationStore.js';
 import { createLanes } from '../../shared/lanes.js';
+import { SYNC_LIMITS } from '../../shared/pluginSync.js';
 import { MARKETPLACES_MAX, PLUGINS_INSTALLED_MAX } from '../domain/plugins.js';
 import { callerAs } from './membership.test-helpers.js';
 import type { PluginStore, PublicPluginCatalog } from './pluginPorts.js';
@@ -1724,6 +1729,150 @@ describe('how many a workspace may have', () => {
   });
 });
 
+describe('how much a private marketplace may hold', () => {
+  const privately = { private: true, coveredBy: INSTALLATION };
+  const big = (name: string, size: number) =>
+    pluginFilesAt(`plugins/${name}`, name, {}, 'x'.repeat(size));
+  const listed = (...names: string[]) => ({
+    '.claude-plugin/marketplace.json': marketplaceFile(names.map((name) => ({ name }))),
+  });
+
+  /** The syncs, with less room than the app gives. */
+  function withRoom(limits: { stored?: number; workspaceStored?: number }) {
+    const { syncs: _syncs, ids: _ids, wait: _wait, ...ports } = pluginPorts;
+    syncs = createPluginSyncs({ ...ports, run: createLanes(1) }, limits);
+    plugins = createPlugins({ ...pluginPorts, syncs });
+  }
+
+  const shownOf = async (id: string, caller = owner) => {
+    const shown = await plugins.marketplace(caller, id);
+    if (shown.kind !== 'found') throw new Error(shown.kind);
+    return shown.marketplace;
+  };
+  const statesOf = async (id: string, caller = owner) =>
+    (await shownOf(id, caller)).entries.map((each) => `${each.name} ${each.state}`);
+
+  it('leaves out what is past it, in words, and keeps the rest', async () => {
+    withRoom({ stored: 9000 });
+    gitHub.repository(
+      REPOSITORY,
+      {
+        ...listed('one', 'two', 'three'),
+        ...big('one', 1500),
+        ...big('two', 1500),
+        ...big('three', 1500),
+      },
+      privately,
+    );
+    const id = await added();
+    expect(await statesOf(id)).toEqual(['one ready', 'two ready', 'three refused']);
+    const shown = await shownOf(id);
+    expect(shown.syncState).toBe('ok');
+    expect(shown.entries[2]?.problem).toBe(
+      'Its marketplace holds more than the 9000 bytes Consola keeps of one, so this plugin was left out.',
+    );
+    expect(shown.problems).toEqual([
+      {
+        path: '',
+        message:
+          'It holds more than Consola keeps, so one plugin was left out or kept at the version stored: three.',
+      },
+    ]);
+    expect(await plugins.preview(owner, id, 'one')).toMatchObject({ kind: 'read' });
+    // It is a full sync: nothing is left for a next one.
+    expect(await syncs.syncDue()).toBe(0);
+  });
+
+  it('keeps the version stored when a newer one has no room, and what is installed works', async () => {
+    withRoom({ stored: 9000 });
+    const market = gitHub.repository(
+      REPOSITORY,
+      { ...listed('one', 'two'), ...big('one', 1500), ...big('two', 1500) },
+      privately,
+    );
+    const id = await added();
+    await installed(id, 'two');
+    const pushed = market.push({
+      ...listed('one', 'two'),
+      ...big('one', 1500),
+      ...big('two', 4000),
+    });
+    await refresh(owner, id);
+    const { entries, problems } = await shownOf(id);
+    expect(entries.map((each) => [each.name, each.state, each.commit])).toEqual([
+      ['one', 'ready', pushed],
+      ['two', 'ready', market.sha],
+    ]);
+    expect(problems[0]?.message).toContain('two');
+    expect(await plugins.preview(owner, id, 'two')).toMatchObject({ kind: 'read' });
+    const [handed] = await installedPluginFiles({ store, catalog }, owner.workspaceId);
+    expect(handed?.commit).toBe(market.sha);
+  });
+
+  it('is counted for the whole workspace too, its installs included, and no other’s', async () => {
+    withRoom({ workspaceStored: 9000 });
+    gitHub.repository(REPOSITORY, { ...listed('one'), ...big('one', 1500) }, privately);
+    gitHub.repository(
+      'sprocket/second',
+      { ...listed('two', 'three'), ...big('two', 1500), ...big('three', 1500) },
+      privately,
+    );
+    await added();
+    const second = await added('sprocket/second');
+    expect(await statesOf(second)).toEqual(['two ready', 'three refused']);
+    expect((await shownOf(second)).entries[1]?.problem).toContain(
+      'This workspace’s private marketplaces hold more than the 9000 bytes',
+    );
+  });
+
+  it('counts what an install is pinned to, after its list moved on', async () => {
+    withRoom({ workspaceStored: 12_000 });
+    const market = gitHub.repository(
+      REPOSITORY,
+      { ...listed('one'), ...big('one', 2000) },
+      privately,
+    );
+    const id = await added();
+    await installed(id, 'one');
+    market.push({ ...listed('one'), ...big('one', 2000), 'plugins/one/more.md': 'More.' });
+    await refresh(owner, id);
+    gitHub.repository('sprocket/second', { ...listed('two'), ...big('two', 2000) }, privately);
+    expect(await statesOf(await added('sprocket/second'))).toEqual(['two refused']);
+  });
+
+  it('counts a folder many entries lead to once', async () => {
+    withRoom({ stored: 6000 });
+    const names = ['a', 'b', 'c', 'd'];
+    gitHub.repository(
+      REPOSITORY,
+      {
+        '.claude-plugin/marketplace.json': marketplaceFile(
+          names.map((name) => ({ name, source: './plugins/one' })),
+        ),
+        ...big('one', 1500),
+      },
+      privately,
+    );
+    expect(await statesOf(await added())).toEqual(names.map((name) => `${name} ready`));
+  });
+
+  it('holds each text once, whichever of its commits hold it', async () => {
+    const market = gitHub.repository(REPOSITORY, standardFiles(), privately);
+    const id = await added();
+    await installed(id, 'notes');
+    const texts = async () => (await database.db.select().from(pluginTexts)).length;
+    const before = await texts();
+    market.push({ ...standardFiles(), 'README.md': 'Moved on.' });
+    await refresh(owner, id);
+    expect((await privateFiles()).length).toBeGreaterThan(before);
+    expect(await texts()).toBe(before);
+    // And none once nothing holds it.
+    market.push({ ...listed('diff-tools'), ...pluginFilesAt('plugins/diff-tools', 'diff-tools') });
+    await refresh(owner, id);
+    expect(await texts()).toBe(4);
+  });
+});
+
 describe('what a workspace removed', () => {
   const privately = { private: true, coveredBy: INSTALLATION };
 
@@ -1774,7 +1923,7 @@ describe('what a workspace removed', () => {
     );
   });
 
-  it('goes with a cleanup that needs no sync, every workspace’s', async () => {
+  it('goes as the next sync ends, once no list and no install is of it', async () => {
     const market = gitHub.repository(REPOSITORY, standardFiles(), privately);
     const id = await added();
     market.push({
@@ -1782,14 +1931,23 @@ describe('what a workspace removed', () => {
       ...pluginFilesAt('plugins/notes', 'notes'),
     });
     await refresh(owner, id);
+    expect((await privateFiles()).some((file) => file.includes('review-kit'))).toBe(false);
+    expect((await privateFiles()).some((file) => file.includes('notes'))).toBe(true);
+  });
+
+  it('goes with a cleanup that needs no sync, what a sync that stopped left included', async () => {
+    gitHub.repository(REPOSITORY, standardFiles(), privately);
+    await added();
+    await database.db.execute(sql.raw("delete from plugin_entry where name = 'review-kit'"));
     gitHub.covered.delete(INSTALLATION);
-    expect((await privateFiles()).some((file) => file.includes('review-kit'))).toBe(true);
     await syncs.cleanUp();
     expect((await privateFiles()).some((file) => file.includes('review-kit'))).toBe(true);
     now += 2 * 3600;
     await syncs.cleanUp();
     expect((await privateFiles()).some((file) => file.includes('review-kit'))).toBe(false);
     expect((await privateFiles()).some((file) => file.includes('notes'))).toBe(true);
+    const texts = await database.db.select().from(pluginTexts);
+    expect(texts).toHaveLength(4);
   });
 
   it('is kept nowhere by a sync that was reading it', async () => {
@@ -2009,6 +2167,9 @@ describe('a private marketplace’s syncs', () => {
       written: new Map(),
       unchanged: [],
       kept: [],
+      mayStay: [],
+      noRoom: [],
+      most: SYNC_LIMITS,
       now: at(now),
       nextSyncAt: at(now),
       cut: null,

@@ -237,7 +237,8 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
     const [folder] = read.folders;
     if (!folder?.ok) return { state: 'refused', problem: folder?.message ?? '' };
     contents.set(folderKey({ repository, commit, path }), folder);
-    return { state: 'read', digest: folder.digest };
+    const bytes = folder.files.texts.reduce((total, file) => total + file.content.length, 0);
+    return { state: 'read', digest: folder.digest, bytes };
   }
 
   async function place(repository: string, ref: string | null, path: string): Promise<AskedPlace> {
@@ -340,7 +341,7 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
       for (const { repository, commit, path } of folders) {
         states.set(folderKey({ repository, commit, path }), await keep(repository, commit, path));
       }
-      return { kind: 'stored', states, bytes: 0 };
+      return { kind: 'stored', states };
     },
     files: async (folder) => contents.get(folderKey(folder))?.files ?? null,
   };
