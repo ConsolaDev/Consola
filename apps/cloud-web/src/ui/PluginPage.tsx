@@ -1,5 +1,5 @@
 import { Puzzle, RotateCw } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { MCPS_SECTION_ID } from '../domain/mcpConnections';
 import {
@@ -152,6 +152,24 @@ function PluginHead({
 }) {
   const [dialog, setDialog] = useState<PluginDialogMode | null>(null);
   const ask = useAskFirst();
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  const headingRef = useCallback(
+    (element: HTMLHeadingElement | null) => {
+      heading.current = element;
+      if (typeof titleRef === 'function') titleRef(element);
+      else if (titleRef) titleRef.current = element;
+    },
+    [titleRef],
+  );
+  // An update takes Update away, so the dialog, closing, has nothing to hand the keyboard back
+  // to: it goes to the plugin's title rather than to the page's body.
+  const dialogOpen = dialog !== null;
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (wasOpen.current && !dialogOpen && lost) heading.current?.focus();
+    wasOpen.current = dialogOpen;
+  }, [dialogOpen]);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<PluginFailure | null>(null);
   const title = oneLine(plugin.title);
@@ -176,7 +194,7 @@ function PluginHead({
         <Puzzle size={20} />
       </span>
       <div className="plugins-detail-text">
-        <h1 ref={titleRef} tabIndex={-1} className="mcp-page-title">
+        <h1 ref={headingRef} tabIndex={-1} className="mcp-page-title">
           {title}
         </h1>
         {description !== '' && <p className="mcp-page-intro">{description}</p>}
