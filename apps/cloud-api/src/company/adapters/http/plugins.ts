@@ -10,6 +10,7 @@ import {
   getPluginMarketplace,
   getPluginPreview,
   getPlugins,
+  getPluginUpdate,
   postPluginInstall,
   postPluginMarketplace,
   postPluginMarketplaceRefresh,
@@ -26,6 +27,7 @@ export const PLUGIN_ROUTES = [
   getPluginPreview,
   postPluginInstall,
   getPlugin,
+  getPluginUpdate,
   postPluginUpdate,
   deletePlugin,
 ];
@@ -130,6 +132,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
     switch (answer.kind) {
       case 'read':
         return c.json(answer.preview, 200);
+      case 'not-allowed':
+        return c.json(NOT_ALLOWED, 403);
       case 'marketplace-not-found':
         return c.json(MARKETPLACE_NOT_FOUND, 404);
       case 'plugin-not-found':
@@ -146,8 +150,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
   app.openapi({ ...postPluginInstall, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
     const { marketplaceId, name } = c.req.valid('param');
-    const { sha } = c.req.valid('json');
-    const answer = await plugins.install(c.var.caller, marketplaceId, name, sha);
+    const approved = c.req.valid('json');
+    const answer = await plugins.install(c.var.caller, marketplaceId, name, approved);
     switch (answer.kind) {
       case 'installed':
         return c.json({ installed: answer.installed, missing: answer.missing }, 201);
@@ -177,13 +181,36 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
     return c.json(answer.plugin, 200);
   });
 
+  app.openapi({ ...getPluginUpdate, middleware: [caller] as const }, async (c) => {
+    c.header('cache-control', 'no-store');
+    const answer = await plugins.previewUpdate(c.var.caller, c.req.valid('param').installId);
+    switch (answer.kind) {
+      case 'read':
+        return c.json(answer.preview, 200);
+      case 'not-allowed':
+        return c.json(NOT_ALLOWED, 403);
+      case 'plugin-not-found':
+        return c.json(PLUGIN_NOT_FOUND, 404);
+      case 'repository-not-found':
+        return c.json(REPOSITORY_NOT_FOUND, 404);
+      case 'unlisted':
+        return c.json({ error: 'plugin_unlisted' } as const, 409);
+      case 'invalid-plugin':
+        return c.json({ error: 'invalid_plugin', problems: answer.problems } as const, 422);
+      case 'repository-unavailable':
+        return c.json(REPOSITORY_UNAVAILABLE, 503);
+    }
+  });
+
   app.openapi({ ...postPluginUpdate, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
-    const { sha } = c.req.valid('json');
-    const answer = await plugins.update(c.var.caller, c.req.valid('param').installId, sha);
+    const { installId } = c.req.valid('param');
+    const answer = await plugins.update(c.var.caller, installId, c.req.valid('json'));
     switch (answer.kind) {
-      case 'updated':
-        return c.json(answer.plugin, 200);
+      case 'updated': {
+        const { updated, added, missing } = answer;
+        return c.json({ updated, added, missing }, 200);
+      }
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
       case 'plugin-not-found':

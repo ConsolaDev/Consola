@@ -132,27 +132,64 @@ export type PluginDetail = PluginSummary &
     problemList: Problem[];
   };
 
-export type PluginPreview = About &
+/** A plugin as its repository holds it at one commit, before it is installed. */
+export type PreviewedPlugin = About &
   PluginParts & {
-    marketplaceId: string;
-    marketplace: string;
     name: string;
     title: string;
     description: string;
     version?: string;
+    /** The plugin that needs it, or null for the one asked about. */
+    neededBy: string | null;
     repository: string;
     path: string;
     visibility: 'public' | 'private';
     commit: string;
-    installId: string | null;
-    installedCommit: string | null;
     dependencies: DependencyView[];
     counts: PluginCounts;
     problems: Problem[];
   };
 
-/** A plugin another needs that could not be installed with it, and why. */
+/** A plugin another needs that cannot be installed with it, and why. */
 export type MissingPlugin = { name: string; neededBy: string; message: string };
+
+type Previewed = {
+  marketplaceId: string;
+  marketplace: string;
+  /** The marketplace's commit its entries are of: an approval names it too. */
+  marketplaceCommit: string;
+  canManage: boolean;
+  name: string;
+  title: string;
+  /** The plugin, then each plugin that would be installed with it. */
+  plugins: PreviewedPlugin[];
+  missing: MissingPlugin[];
+};
+
+export type PluginPreview = Previewed & {
+  installId: string | null;
+  installedCommit: string | null;
+};
+
+/** A part of a plugin, named. A hook has no name, so its event, with what it matches and runs. */
+export type PartName = {
+  kind: 'skill' | 'mcpServer' | 'agent' | 'command' | 'hook';
+  name: string;
+};
+
+export type PluginUpdatePreview = Previewed & {
+  installId: string;
+  from: string;
+  to: string;
+  changes: { added: PartName[]; removed: PartName[]; changed: PartName[] };
+};
+
+/** Exactly what a person saw in a preview, and approves. */
+export type PluginApproval = {
+  marketplaceCommit: string;
+  /** Each plugin the preview named, with its commit. */
+  commits: Record<string, string>;
+};
 
 type NotAllowed = { kind: 'not-allowed' };
 type MarketplaceNotFound = { kind: 'marketplace-not-found' };
@@ -162,7 +199,7 @@ type RepositoryNotFound = { kind: 'repository-not-found' };
 type RepositoryUnavailable = { kind: 'repository-unavailable' };
 type InvalidMarketplace = { kind: 'invalid-marketplace'; problems: Problem[] };
 type InvalidPlugin = { kind: 'invalid-plugin'; problems: Problem[] };
-/** The plugin is now at another commit than the one the person saw. */
+/** What would be installed is not exactly what was approved. Nothing was written. */
 type Moved = { kind: 'moved' };
 
 export type AddMarketplaceAnswer =
@@ -189,6 +226,7 @@ export type RemoveMarketplaceAnswer =
 
 export type PreviewAnswer =
   | { kind: 'read'; preview: PluginPreview }
+  | NotAllowed
   | MarketplaceNotFound
   | PluginNotFound
   | InvalidPlugin
@@ -206,8 +244,22 @@ export type InstallAnswer =
   | RepositoryNotFound
   | RepositoryUnavailable;
 
+export type UpdatePreviewAnswer =
+  | { kind: 'read'; preview: PluginUpdatePreview }
+  | NotAllowed
+  | PluginNotFound
+  | InvalidPlugin
+  | { kind: 'unlisted' }
+  | RepositoryNotFound
+  | RepositoryUnavailable;
+
 export type UpdateAnswer =
-  | { kind: 'updated'; plugin: PluginDetail }
+  | {
+      kind: 'updated';
+      updated: PluginSummary[];
+      added: PluginSummary[];
+      missing: MissingPlugin[];
+    }
   | NotAllowed
   | PluginNotFound
   | InvalidPlugin
@@ -240,12 +292,13 @@ export type Plugins = {
     caller: Caller,
     marketplaceId: string,
     name: string,
-    sha: string,
+    approved: PluginApproval,
   ): Promise<InstallAnswer>;
   plugin(
     caller: Caller,
     installId: string,
   ): Promise<{ kind: 'found'; plugin: PluginDetail } | PluginNotFound>;
-  update(caller: Caller, installId: string, sha: string): Promise<UpdateAnswer>;
+  previewUpdate(caller: Caller, installId: string): Promise<UpdatePreviewAnswer>;
+  update(caller: Caller, installId: string, approved: PluginApproval): Promise<UpdateAnswer>;
   remove(caller: Caller, installId: string): Promise<RemovePluginAnswer>;
 };

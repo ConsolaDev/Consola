@@ -64,6 +64,7 @@ const commit = () => z.string().openapi({ description: 'A commit’s full id, 40
 const REPOSITORY_MAX = 300;
 const REF_MAX = 250;
 const SHA_MAX = 64;
+const NAME_MAX = 200;
 
 const MarketplaceId = z.string().openapi({ param: { name: 'marketplaceId', in: 'path' } });
 const marketplaceParams = z.object({ marketplaceId: MarketplaceId });
@@ -121,7 +122,7 @@ const PluginSummary = z
     updateAvailable: z.union([z.string(), z.null()]).openapi({
       description:
         'The commit an update would move it to, or null when the marketplace’s last read held ' +
-        'nothing new. Sent back as `sha` to update.',
+        'nothing new.',
     }),
     counts: PluginCounts,
     problems: z.number().int().openapi({ description: 'How many parts of it could not be read.' }),
@@ -359,52 +360,115 @@ const PluginDetail = z
   })
   .openapi('PluginDetail', { description: 'An installed plugin, and everything it brought.' });
 
-const PluginPreview = z
+const PreviewedPlugin = z
   .strictObject({
-    marketplaceId: z.string(),
-    marketplace: z.string().openapi({ description: 'The marketplace’s title.' }),
     name: z.string(),
     title: z.string(),
     description: z.string(),
     version: z.string().optional(),
     ...aboutShape,
+    neededBy: z.union([z.string(), z.null()]).openapi({
+      description: 'The name of the plugin that needs it, or null for the plugin itself.',
+    }),
     repository: z.string(),
     path: z.string().openapi({ description: 'Its folder in the repository, empty for the root.' }),
     visibility: z.enum(VISIBILITIES),
     commit: commit().openapi({
-      description: 'The commit read, 40 hex digits. Sent back as `sha` to install or update.',
+      description: 'The commit read, 40 hex digits. Sent back under its name in `commits`.',
     }),
-    installId: z.union([z.string(), z.null()]).openapi({
-      description: 'The install, when the workspace has it installed from this marketplace.',
-    }),
-    installedCommit: z.union([z.string(), z.null()]),
     dependencies: z.array(PluginDependencyView),
     counts: PluginCounts,
     ...PluginParts.shape,
     problems: z.array(PluginProblem),
   })
-  .openapi('PluginPreview', {
+  .openapi('PreviewedPlugin', {
     description:
-      'A plugin of a marketplace as its repository holds it now, before it is installed. Nothing ' +
-      'of it is kept.',
+      'A plugin as its repository holds it at one commit, before it is installed. Nothing of it is kept.',
   });
+
+const MissingPlugin = z
+  .strictObject({
+    name: z.string(),
+    neededBy: z.string().openapi({ description: 'The name of the plugin that needs it.' }),
+    message: z.string().openapi({ description: 'Why it is not installed.' }),
+  })
+  .openapi('MissingPlugin', { description: 'A plugin another needs that cannot be installed.' });
+
+/** What a preview and an approval both name: what was read, whole. */
+const previewShape = {
+  marketplaceId: z.string(),
+  marketplace: z.string().openapi({ description: 'The marketplace’s title.' }),
+  marketplaceCommit: commit().openapi({
+    description: 'The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve.',
+  }),
+  canManage: z.boolean(),
+  name: z.string(),
+  title: z.string(),
+  missing: z.array(MissingPlugin).openapi({
+    description: 'The plugins it needs that would not be installed with it, and why.',
+  }),
+};
+
+const PluginPreview = z
+  .strictObject({
+    ...previewShape,
+    installId: z.union([z.string(), z.null()]).openapi({
+      description: 'The install, when the workspace has it installed from this marketplace.',
+    }),
+    installedCommit: z.union([z.string(), z.null()]),
+    plugins: z.array(PreviewedPlugin).openapi({
+      description:
+        'Every plugin an install would bring, in order: the plugin, then the plugins it needs.',
+    }),
+  })
+  .openapi('PluginPreview', { description: 'Everything installing a plugin would bring.' });
+
+const PartName = z
+  .strictObject({
+    kind: z.enum(['skill', 'mcpServer', 'agent', 'command', 'hook']),
+    name: z.string().openapi({
+      description: 'Its name. A hook has none, so its event, with what it matches and runs.',
+    }),
+  })
+  .openapi('PluginPartName');
+
+const PluginUpdatePreview = z
+  .strictObject({
+    ...previewShape,
+    installId: z.string(),
+    from: commit().openapi({ description: 'The commit it is at, 40 hex digits.' }),
+    to: commit().openapi({ description: 'The commit it would move to, 40 hex digits.' }),
+    changes: z
+      .strictObject({
+        added: z.array(PartName),
+        removed: z.array(PartName),
+        changed: z.array(PartName),
+      })
+      .openapi({ description: 'What the plugin itself would gain, lose and have written again.' }),
+    plugins: z.array(PreviewedPlugin).openapi({
+      description: 'The plugin as it would be, then the plugins it newly needs.',
+    }),
+  })
+  .openapi('PluginUpdatePreview', { description: 'What updating an installed plugin would do.' });
 
 const PluginInstalled = z
   .strictObject({
     installed: z.array(PluginSummary).openapi({
       description: 'The plugin, then the plugins it needs that were installed with it.',
     }),
-    missing: z
-      .array(
-        z.strictObject({
-          name: z.string(),
-          neededBy: z.string().openapi({ description: 'The name of the plugin that needs it.' }),
-          message: z.string().openapi({ description: 'Why it was not installed.' }),
-        }),
-      )
-      .openapi({ description: 'The plugins it needs that could not be installed with it.' }),
+    missing: z.array(MissingPlugin),
   })
   .openapi('PluginInstalled');
+
+const PluginUpdated = z
+  .strictObject({
+    updated: z.array(PluginSummary).openapi({ description: 'The plugin, updated.' }),
+    added: z.array(PluginSummary).openapi({
+      description: 'The plugins it newly needs, installed with the update.',
+    }),
+    missing: z.array(MissingPlugin),
+  })
+  .openapi('PluginUpdated');
 
 // What the routes take.
 
@@ -419,11 +483,20 @@ const NewMarketplace = z
   })
   .openapi('NewMarketplace');
 
-const PluginAtCommit = z
+const PluginApproval = z
   .object({
-    sha: z.string().max(SHA_MAX).openapi({ description: 'The commit the person saw.' }),
+    marketplaceCommit: z.string().max(SHA_MAX).openapi({
+      description: 'The preview’s `marketplaceCommit`.',
+    }),
+    commits: z.record(z.string().max(NAME_MAX), z.string().max(SHA_MAX)).openapi({
+      description:
+        'Each plugin of the preview’s `plugins`, by name, with its commit: exactly those, each ' +
+        'installed at exactly that commit.',
+    }),
   })
-  .openapi('PluginAtCommit');
+  .openapi('PluginApproval', {
+    description: 'Exactly what the person saw in a preview, and approves.',
+  });
 
 // The refusals the routes share.
 
@@ -447,12 +520,23 @@ const invalidPlugin = json(
   z
     .strictObject({ error: z.literal('invalid_plugin'), problems: z.array(PluginProblem) })
     .openapi('InvalidPlugin'),
-  'The plugin cannot be read: its source is one Consola does not read from, it is too large, or ' +
-    'it is no plugin. `problems` says which.',
+  'The plugin cannot be read: its source is one Consola does not read from, it is in a private ' +
+    'repository of its own, it is too large, or it is no plugin. `problems` says which.',
 );
 
 const pluginMoved = failure('plugin_moved');
-const PLUGIN_MOVED = 'The plugin is now at another commit than the one sent (`plugin_moved`).';
+const PLUGIN_MOVED =
+  'What would be installed is not exactly what was approved: the marketplace was read again, or a ' +
+  'plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview ' +
+  'shows it as it is now.';
+
+/** A read's own 403: a private marketplace's repository is read only for who manages it. */
+const managersOfPrivate = json(
+  z.union([failure('not_allowed'), callerFailures[403].content['application/json'].schema]),
+  'The marketplace is a private repository, which only an owner or admin may have read ' +
+    '(`not_allowed`). Or: ' +
+    callerFailures[403].description,
+);
 
 const entryNotFound = json(
   z.union([
@@ -461,7 +545,13 @@ const entryNotFound = json(
     failure('repository_not_found'),
   ]),
   `${MARKETPLACE_NOT_FOUND}, the marketplace lists no plugin of that name ` +
-    `(\`plugin_not_found\`), or ${REPOSITORY_NOT_FOUND}.`,
+    `(\`plugin_not_found\`), or of the marketplace’s own repository, ${REPOSITORY_NOT_FOUND}.`,
+);
+
+const installNotFound = json(
+  z.union([failure('plugin_not_found'), failure('repository_not_found')]),
+  'The workspace has no installed plugin with that id (`plugin_not_found`), or of its ' +
+    `marketplace’s own repository, ${REPOSITORY_NOT_FOUND}.`,
 );
 
 export const getPlugins = createRoute({
@@ -566,12 +656,15 @@ export const getPluginPreview = createRoute({
   path: '/api/plugin-marketplaces/{marketplaceId}/plugins/{name}',
   summary: 'What a marketplace’s plugin would bring',
   description:
-    'Reads the plugin’s files from GitHub, at the marketplace’s commit for a plugin of its own ' +
-    'repository. Nothing is kept. Any member may read it.',
+    'Reads from GitHub the plugin and the plugins it needs, each at the commit an install would ' +
+    'pin: the marketplace’s own for a plugin of its repository. A plugin in another repository is ' +
+    'read with no credential. Nothing is kept. Any member may read it, but of a private ' +
+    'marketplace only an owner or admin.',
   request: { params: entryParams },
   responses: {
     ...callerFailures,
-    200: json(PluginPreview, 'The plugin, and everything it would bring.'),
+    200: json(PluginPreview, 'Everything an install would bring.'),
+    403: managersOfPrivate,
     404: entryNotFound,
     422: invalidPlugin,
     503: repositoryUnavailable,
@@ -583,10 +676,10 @@ export const postPluginInstall = createRoute({
   path: '/api/plugin-marketplaces/{marketplaceId}/plugins/{name}/install',
   summary: 'Install a plugin for the workspace',
   description:
-    'Keeps the plugin’s files as they are at the commit the person saw, and installs the plugins ' +
-    'it needs that the same marketplace lists. Nothing of it changes until an owner or admin ' +
-    'updates it. Only an owner or admin may.',
-  request: { params: entryParams, ...body(PluginAtCommit) },
+    'Keeps the files of the plugin and of the plugins it needs, each at exactly the commit the ' +
+    'preview showed. Nothing of them changes until an owner or admin updates them. Only an owner ' +
+    'or admin may.',
+  request: { params: entryParams, ...body(PluginApproval) },
   responses: {
     ...changeFailures,
     201: json(PluginInstalled, 'Installed.'),
@@ -619,24 +712,44 @@ export const getPlugin = createRoute({
   },
 });
 
+export const getPluginUpdate = createRoute({
+  method: 'get',
+  path: '/api/plugins/{installId}/update',
+  summary: 'What updating an installed plugin would do',
+  description:
+    'Reads from GitHub the plugin as an update would leave it, what that adds, removes and ' +
+    'changes, and the plugins it newly needs. Nothing is kept. Any member may read it, but of a ' +
+    'private marketplace only an owner or admin.',
+  request: { params: installParams },
+  responses: {
+    ...callerFailures,
+    200: json(PluginUpdatePreview, 'What the update would do.'),
+    403: managersOfPrivate,
+    404: installNotFound,
+    409: conflict(
+      'Its marketplace no longer lists it (`plugin_unlisted`).',
+      failure('plugin_unlisted'),
+    ),
+    422: invalidPlugin,
+    503: repositoryUnavailable,
+  },
+});
+
 export const postPluginUpdate = createRoute({
   method: 'post',
   path: '/api/plugins/{installId}/update',
   summary: 'Update an installed plugin',
   description:
-    'Replaces the plugin’s files with those of the commit the person saw, and installs any plugin ' +
-    'it newly needs that the same marketplace lists. Only an owner or admin may.',
-  request: { params: installParams, ...body(PluginAtCommit) },
+    'Replaces the plugin’s files with those of exactly the commit the preview of the update ' +
+    'showed, and installs the plugins it newly needs, each at the commit shown. Only an owner or ' +
+    'admin may.',
+  request: { params: installParams, ...body(PluginApproval) },
   responses: {
     ...changeFailures,
-    200: json(PluginDetail, 'The plugin, updated.'),
+    200: json(PluginUpdated, 'Updated.'),
     400: invalidRequest,
     403: managersOnly,
-    404: json(
-      z.union([failure('plugin_not_found'), failure('repository_not_found')]),
-      'The workspace has no installed plugin with that id (`plugin_not_found`), or ' +
-        `${REPOSITORY_NOT_FOUND}.`,
-    ),
+    404: installNotFound,
     409: conflict(
       `${PLUGIN_MOVED} Or its marketplace no longer lists it (\`plugin_unlisted\`).`,
       pluginMoved,
