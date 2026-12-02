@@ -3453,6 +3453,8 @@ describe('ClaudeAdapterV2 native fork', () => {
 });
 
 function makeFakeClaudeCli(answerSetServers = true) {
+  /** The servers it was last handed, each of which it says is connected. */
+  let servers: readonly string[] = [];
   const spawns: SpawnOptions[] = [];
   const controlRequests: object[] = [];
   const stdins: NodeStream.PassThrough[] = [];
@@ -3482,10 +3484,16 @@ function makeFakeClaudeCli(answerSetServers = true) {
         controlRequests.push(frame.request);
         const setServers = frame.request.subtype === 'mcp_set_servers';
         if (setServers && !answerSetServers) continue;
+        if (setServers) servers = Object.keys(frame.request.servers);
+        const status = servers.map((name) => ({ name, status: 'connected' }));
         const response = {
           subtype: 'success',
           request_id: frame.request_id,
-          response: setServers ? { added: [], removed: [], errors: {} } : {},
+          response: setServers
+            ? { added: [], removed: [], errors: {} }
+            : frame.request.subtype === 'mcp_status'
+              ? { mcpServers: status }
+              : {},
         };
         stdout.write(`${JSON.stringify({ type: 'control_response', response })}\n`);
       }

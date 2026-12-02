@@ -541,6 +541,7 @@ const strictQuery = (
     readonly throws?: boolean;
     readonly status?: StrictServers;
     readonly statusThrows?: boolean;
+    readonly noStatus?: boolean;
   }>,
 ) => {
   const all = ['t3-code', 'tracker'];
@@ -568,6 +569,7 @@ const strictQuery = (
         },
         mcpServerStatus: async () => {
           if (now().statusThrows === true) throw new Error('Bearer hunter2-relay-token');
+          if (now().noStatus === true) return undefined;
           return all.flatMap((name) => {
             const stands = { 't3-code': 'connected', tracker: 'connected', ...now().status };
             const status = stands[name as 't3-code' | 'tracker'];
@@ -671,6 +673,7 @@ describe('a session that may use only the MCP servers it is given', () => {
   it.effect.each([
     { case: 'the registration throws', attempt: { throws: true } },
     { case: 'their status cannot be read', attempt: { statusThrows: true } },
+    { case: 'the CLI answers no list of them', attempt: { noStatus: true } },
   ] as const)('refuses the turn, naming them all, when $case twice', ({ attempt }) =>
     Effect.gen(function* () {
       const { said } = yield* openedStrict([attempt]);

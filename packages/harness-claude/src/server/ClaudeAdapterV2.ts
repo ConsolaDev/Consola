@@ -2017,7 +2017,8 @@ export const layerQueryRunner: Layer.Layer<
                     const missing = Effect.fnUntraced(function* (errors: readonly string[]) {
                       for (let poll = 0; ; poll += 1) {
                         const statuses = yield* Effect.tryPromise({
-                          try: () => queryRuntime.mcpServerStatus(),
+                          // A CLI that answers no list says nothing is connected.
+                          try: async () => (await queryRuntime.mcpServerStatus()) ?? [],
                           catch: (cause) => queryRunnerError(cause, 'mcpServerStatus'),
                         }).pipe(
                           Effect.orElseSucceed(
