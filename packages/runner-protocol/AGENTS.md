@@ -246,9 +246,13 @@ one typing its first message or approving its commands.
   `agent` name, the whole first `prompt`, an optional `model`, an optional
   `checkout` (a `refs/pull/<n>/head` or `refs/heads/…` ref and the 40-hex
   commit it must be), the `agents` it may dispatch (16 at most, each with its
-  whole `instructions`) and the factory `files` (128 at most, relative paths),
-  which the runner writes under `AGENT_RUN_FACTORY_DIR`. The repository is
-  cloned in `SESSION_REPOSITORY_DIR`.
+  whole `instructions`) and the `files` (`AGENT_RUN_FILES_MAX`, 512, at most,
+  each a relative path of `AGENT_RUN_FILE_PATH_MAX`, 300, characters at most),
+  which the runner writes under `AGENT_RUN_FACTORY_DIR`: the factory's own
+  (`agents/`, `skills/`) and the skills of the plugins installed for its
+  workspace, each plugin under `plugins/<plugin>/` (CON-268,
+  `apps/cloud-api/AGENTS.md`, "Agent runs"). The repository is cloned in
+  `SESSION_REPOSITORY_DIR`.
 - **No repository.** A factory may name none, so a start may leave
   `repository` out (absent, never `null`, which is refused). The session then
   works in `SESSION_REPOSITORY_DIR` left empty, and the runner gives its
@@ -260,11 +264,29 @@ one typing its first message or approving its commands.
   the orchestrator's last message as `summary`, and the `agents` it dispatched.
 - Read with `readAgentRun` and `readAgentRunReport`; a bad one refuses the
   whole message, naming `agentRun`. Caps: `AGENT_RUN_PROMPT_MAX`,
-  `AGENT_RUN_FILES_MAX_BYTES` (characters) and `AGENT_RUN_SUMMARY_MAX`.
+  `AGENT_RUN_FILES_MAX`, `AGENT_RUN_FILE_PATH_MAX`,
+  `AGENT_RUN_FILES_MAX_BYTES` (characters), `AGENT_RUN_MAX_BYTES` and
+  `AGENT_RUN_SUMMARY_MAX`.
 - `prompt` and each agent's `instructions` are composed by the cell; the
   runner passes them on as they are and never interprets them.
-- Both sides cap the socket's frames at `RUNNER_SOCKET_FRAME_LIMIT_BYTES`
-  (4 MiB), so an agent run fits in one `session.start`.
+- **One frame.** Both sides cap the socket's frames at
+  `RUNNER_SOCKET_FRAME_LIMIT_BYTES` (4 MiB), and a frame past it closes the
+  runner's socket (1009), every session's with it. The caps on a run's texts
+  alone do not keep it under: they count characters, a character weighs up to
+  six bytes in JSON (`\u0001`), and every dispatched agent's `instructions`
+  is a prompt of its own. So `readAgentRun` also refuses a run that weighs
+  more than `AGENT_RUN_MAX_BYTES` as JSON, in bytes of UTF-8: the frame less
+  64 KiB for the rest of its `session.start`. The cell reads its own start
+  back with it before it sends one, so it never sends a start past the frame.
+  `src/agentRun.test.ts` ("an agent run in one frame") counts the real JSON
+  bytes: the most files at their caps, in characters of three bytes, fit; a
+  run of exactly the weight fits, with a start as long as a real one gets; the
+  caps at their heaviest are refused.
+- **Readers deploy first.** `AGENT_RUN_FILES_MAX` went from 128 to 512 for the
+  plugins' skills (CON-268): runners take 512 before any cell sends more than
+  128, so deploy the runner first. The weight rule refuses only runs that did
+  not fit a frame anyway (give or take the 64 KiB the rest of a start
+  takes), and the cell keeps it from the same change.
 
 ## Follow-ups
 

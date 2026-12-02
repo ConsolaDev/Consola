@@ -1,4 +1,4 @@
-import { isId, isRecord, read, refused } from './read.js';
+import { isId, isRecord, read, refused, utf8Length } from './read.js';
 import type { ReadResult } from './read.js';
 
 /** Where a runner writes an agent run's factory files in its sandbox. */
@@ -13,13 +13,26 @@ export const SESSION_REPOSITORY_DIR = '/workspace/repo';
 export const AGENT_RUN_PROMPT_MAX = 262_144;
 /** The most characters an agent run's files may hold together (their `content`). */
 export const AGENT_RUN_FILES_MAX_BYTES = 1_048_576;
+/**
+ * The most files an agent run carries: the factory's own, and the skills of the plugins installed
+ * for its workspace. It was 128: runners read 512 before any cell sends more than 128.
+ */
+export const AGENT_RUN_FILES_MAX = 512;
+/** The longest path one of an agent run's files may have, in characters. */
+export const AGENT_RUN_FILE_PATH_MAX = 300;
+/**
+ * The most an agent run may weigh as JSON, in bytes of UTF-8: the socket's frame
+ * (`RUNNER_SOCKET_FRAME_LIMIT_BYTES`, 4 MiB) less 64 KiB for the rest of the `session.start` that
+ * carries it, so a run the reader takes fits one frame. The caps on its texts alone do not see to
+ * that: a character can weigh six bytes in JSON (`\u0001`), and every agent's instructions are a
+ * prompt of their own.
+ */
+export const AGENT_RUN_MAX_BYTES = 4 * 1024 * 1024 - 64 * 1024;
 /** The most characters a report's `summary`, or a dispatched agent's, may hold. */
 export const AGENT_RUN_SUMMARY_MAX = 16_000;
 
 const DESCRIPTION_MAX = 1000;
 const AGENTS_MAX = 16;
-const FILES_MAX = 128;
-const FILE_PATH_MAX = 300;
 const DISPATCHED_MAX = 32;
 
 /** An agent the run's orchestrator may dispatch. `instructions` is its whole standing preamble, composed by the cell. */
@@ -113,7 +126,7 @@ function isControl(text: string): boolean {
 
 /** A relative path: segments joined by `/`, none empty, `.` or `..`, no backslash or control. */
 function isRelativePath(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > FILE_PATH_MAX) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > AGENT_RUN_FILE_PATH_MAX) {
     return false;
   }
   if (value.includes('\\') || isControl(value)) return false;
@@ -207,7 +220,9 @@ export function readAgentRun(value: unknown): ReadResult<AgentRun> {
   if (names.size !== agents.value.length) return refused('`agents` names an agent twice');
 
   if (!Array.isArray(value.files)) return refused('`files` is not a list');
-  if (value.files.length > FILES_MAX) return refused(`\`files\` holds more than ${FILES_MAX}`);
+  if (value.files.length > AGENT_RUN_FILES_MAX) {
+    return refused(`\`files\` holds more than ${AGENT_RUN_FILES_MAX}`);
+  }
   const files = readEach(value.files, 'files', readFile);
   if (!files.ok) return files;
   const paths = new Set(files.value.map((each) => each.path));
@@ -226,6 +241,9 @@ export function readAgentRun(value: unknown): ReadResult<AgentRun> {
     const checked = readCheckout(checkout);
     if (!checked.ok) return checked;
     run.checkout = checked.value;
+  }
+  if (utf8Length(JSON.stringify(run)) > AGENT_RUN_MAX_BYTES) {
+    return refused(`the agent run weighs more than ${AGENT_RUN_MAX_BYTES} bytes as JSON`);
   }
   return read(run);
 }
