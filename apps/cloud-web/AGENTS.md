@@ -2048,7 +2048,10 @@ strictly. Six pages under Customize, in this order:
   title, a vendor's repository (GitHub serves anyone's fork's commits under it) or a vendor's server
   named beside other things is not enough. `SUGGESTED_REPOSITORIES` is the API's own list, held to
   it by a test. Anything else wears a letter on a quiet tint. A new vendor is one entry there with
-  its path, which the test asks for: list as `domains` only what nobody else can publish under.
+  its path, which the test asks for, checked as the list's comment says: a host from the vendor's own
+  documentation, an owner GitHub shows as verified for its domain or its own site links to. List as
+  `domains` only what nobody else can have a name under (the test refuses those it knows), and no host
+  where the address alone chooses someone else's tools.
 - **The shared pieces** of Customize's pages are each a file with its own CSS: `CustomizeHeader`
   (with `SearchBox`), `ItemRow` (with `ItemGroup`, `ItemGrid`, `NothingFound`, `ItemsLoading`),
   `BrandTile`, `StateDot`, `DetailDrawer` (with `DrawerSection`), `FactsList` and `NoticeCard`.

@@ -22,7 +22,7 @@ export type Brand = {
   name: string;
   /**
    * Domains whose every host is the vendor's: itself and any subdomain. Never one under which
-   * someone else may put a page or run code (`vercel.app`, `supabase.co`): those are `hosts`.
+   * someone else may have a subdomain, as a customer does (`sentry.io`) or a site (`vercel.app`).
    */
   domains?: readonly string[];
   /** Single hosts that are the vendor's. */
@@ -31,14 +31,26 @@ export type Brand = {
   owners?: readonly string[];
 };
 
+/**
+ * The vendors. Checked on 2026-12-02, each for itself, and only what the vendor says is here:
+ *
+ * - A host is the one the vendor's own documentation gives for its MCP server. A host where the
+ *   address alone chooses someone else's tools is left out, whoever runs it: at `mcp.zapier.com` a
+ *   token in the address, and at `huggingface.co` a Space named in it.
+ * - An owner is an organisation GitHub shows as verified for the vendor's domain, or one the vendor's
+ *   own site links to.
+ *
+ * A new one is checked the same way: `brands.test.ts` refuses the domains it knows anyone may publish
+ * under, and can't know them all.
+ */
 export const BRANDS: readonly Brand[] = [
   { id: 'airtable', name: 'Airtable', hosts: ['mcp.airtable.com'], owners: ['airtable'] },
   { id: 'anthropic', name: 'Anthropic', owners: ['anthropics'] },
-  { id: 'asana', name: 'Asana', domains: ['asana.com'], owners: ['asana'] },
+  { id: 'asana', name: 'Asana', hosts: ['mcp.asana.com'], owners: ['asana'] },
   {
     id: 'atlassian',
     name: 'Atlassian',
-    domains: ['atlassian.com'],
+    hosts: ['mcp.atlassian.com'],
     owners: ['atlassian', 'atlassian-labs'],
   },
   { id: 'auth0', name: 'Auth0', owners: ['auth0'] },
@@ -46,7 +58,7 @@ export const BRANDS: readonly Brand[] = [
   {
     id: 'circleci',
     name: 'CircleCI',
-    domains: ['circleci.com'],
+    hosts: ['mcp.circleci.com'],
     owners: ['circleci', 'circleci-public'],
   },
   { id: 'clerk', name: 'Clerk', hosts: ['mcp.clerk.com'], owners: ['clerk'] },
@@ -60,21 +72,29 @@ export const BRANDS: readonly Brand[] = [
   {
     id: 'cloudflare',
     name: 'Cloudflare',
-    domains: ['cloudflare.com'],
+    domains: ['mcp.cloudflare.com'],
     owners: ['cloudflare'],
   },
-  { id: 'databricks', name: 'Databricks', owners: ['databricks', 'databricks-solutions'] },
+  { id: 'databricks', name: 'Databricks', owners: ['databricks'] },
   {
     id: 'datadog',
     name: 'Datadog',
-    domains: ['datadoghq.com', 'datadoghq.eu'],
+    hosts: [
+      'mcp.datadoghq.com',
+      'mcp.us3.datadoghq.com',
+      'mcp.us5.datadoghq.com',
+      'mcp.ap1.datadoghq.com',
+      'mcp.ap2.datadoghq.com',
+      'mcp.uk1.datadoghq.com',
+      'mcp.datadoghq.eu',
+    ],
     owners: ['datadog', 'datadog-labs'],
   },
   { id: 'expo', name: 'Expo', hosts: ['mcp.expo.dev'], owners: ['expo'] },
   { id: 'figma', name: 'Figma', hosts: ['mcp.figma.com'], owners: ['figma'] },
   { id: 'firebase', name: 'Firebase', owners: ['firebase'] },
-  { id: 'github', name: 'GitHub', domains: ['githubcopilot.com'], owners: ['github'] },
-  { id: 'gitlab', name: 'GitLab', hosts: ['gitlab.com'], owners: ['gitlabhq'] },
+  { id: 'github', name: 'GitHub', hosts: ['api.githubcopilot.com'], owners: ['github'] },
+  { id: 'gitlab', name: 'GitLab', hosts: ['gitlab.com'] },
   {
     id: 'googlecloud',
     name: 'Google Cloud',
@@ -82,33 +102,53 @@ export const BRANDS: readonly Brand[] = [
   },
   { id: 'hashicorp', name: 'HashiCorp', owners: ['hashicorp'] },
   { id: 'hubspot', name: 'HubSpot', hosts: ['mcp.hubspot.com'], owners: ['hubspot', 'hubspotdev'] },
-  { id: 'huggingface', name: 'Hugging Face', hosts: ['huggingface.co'], owners: ['huggingface'] },
-  { id: 'intercom', name: 'Intercom', hosts: ['mcp.intercom.com'], owners: ['intercom'] },
+  { id: 'huggingface', name: 'Hugging Face', owners: ['huggingface'] },
+  {
+    id: 'intercom',
+    name: 'Intercom',
+    hosts: ['mcp.intercom.com', 'mcp.eu.intercom.com'],
+    owners: ['intercom'],
+  },
   // Jira's host is Atlassian's, so only the entry of that name in Consola's own marketplace wears it.
   { id: 'jira', name: 'Jira' },
-  { id: 'linear', name: 'Linear', domains: ['linear.app'], owners: ['linear'] },
-  { id: 'miro', name: 'Miro', domains: ['miro.com'], owners: ['miroapp'] },
+  { id: 'linear', name: 'Linear', hosts: ['mcp.linear.app'], owners: ['linear'] },
+  { id: 'miro', name: 'Miro', hosts: ['mcp.miro.com'], owners: ['miroapp'] },
   { id: 'mongodb', name: 'MongoDB', owners: ['mongodb', 'mongodb-js'] },
   { id: 'neon', name: 'Neon', hosts: ['mcp.neon.tech'], owners: ['neondatabase'] },
-  { id: 'netlify', name: 'Netlify', domains: ['netlify.com'], owners: ['netlify'] },
+  { id: 'netlify', name: 'Netlify', hosts: ['mcp.netlify.com'], owners: ['netlify'] },
   { id: 'notion', name: 'Notion', hosts: ['mcp.notion.com'], owners: ['makenotion'] },
-  { id: 'pagerduty', name: 'PagerDuty', hosts: ['mcp.pagerduty.com'], owners: ['pagerduty'] },
-  { id: 'paypal', name: 'PayPal', domains: ['paypal.com'], owners: ['paypal'] },
+  {
+    id: 'pagerduty',
+    name: 'PagerDuty',
+    hosts: ['mcp.pagerduty.com', 'mcp.eu.pagerduty.com'],
+    owners: ['pagerduty'],
+  },
+  {
+    id: 'paypal',
+    name: 'PayPal',
+    hosts: ['mcp.paypal.com', 'mcp.sandbox.paypal.com'],
+    owners: ['paypal'],
+  },
   { id: 'planetscale', name: 'PlanetScale', hosts: ['mcp.pscale.dev'], owners: ['planetscale'] },
   { id: 'posthog', name: 'PostHog', hosts: ['mcp.posthog.com'], owners: ['posthog'] },
-  { id: 'postman', name: 'Postman', hosts: ['mcp.postman.com'], owners: ['postmanlabs'] },
+  {
+    id: 'postman',
+    name: 'Postman',
+    hosts: ['mcp.postman.com', 'mcp.eu.postman.com'],
+    owners: ['postmanlabs'],
+  },
   { id: 'prisma', name: 'Prisma', hosts: ['mcp.prisma.io'], owners: ['prisma'] },
   { id: 'railway', name: 'Railway', hosts: ['mcp.railway.com'], owners: ['railwayapp'] },
   { id: 'redis', name: 'Redis', owners: ['redis'] },
   { id: 'render', name: 'Render', hosts: ['mcp.render.com'], owners: ['render-oss'] },
   { id: 'resend', name: 'Resend', owners: ['resend'] },
-  { id: 'sentry', name: 'Sentry', domains: ['sentry.dev', 'sentry.io'], owners: ['getsentry'] },
+  { id: 'sentry', name: 'Sentry', hosts: ['mcp.sentry.dev'], owners: ['getsentry'] },
   { id: 'shopify', name: 'Shopify', owners: ['shopify'] },
-  { id: 'stripe', name: 'Stripe', domains: ['stripe.com'], owners: ['stripe'] },
+  { id: 'stripe', name: 'Stripe', hosts: ['mcp.stripe.com'], owners: ['stripe'] },
   { id: 'supabase', name: 'Supabase', hosts: ['mcp.supabase.com'], owners: ['supabase'] },
   { id: 'vercel', name: 'Vercel', hosts: ['mcp.vercel.com'], owners: ['vercel', 'vercel-labs'] },
   { id: 'webflow', name: 'Webflow', hosts: ['mcp.webflow.com'], owners: ['webflow'] },
-  { id: 'zapier', name: 'Zapier', hosts: ['mcp.zapier.com'], owners: ['zapier'] },
+  { id: 'zapier', name: 'Zapier', owners: ['zapier'] },
   { id: 'consola', name: 'Consola', owners: ['consoladev'] },
 ];
 

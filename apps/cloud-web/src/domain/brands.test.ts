@@ -85,8 +85,8 @@ describe('brandOf, of a marketplace Consola suggests', () => {
 
   it('gives the vendor every one of its servers is at', () => {
     expect(idOf(plugin({ serverHosts: ['mcp.notion.com'] }))).toBe('notion');
-    expect(idOf(plugin({ serverHosts: ['mcp.atlassian.com', 'mcp.eu.atlassian.com'] }))).toBe(
-      'atlassian',
+    expect(idOf(plugin({ serverHosts: ['mcp.intercom.com', 'mcp.eu.intercom.com'] }))).toBe(
+      'intercom',
     );
   });
 
@@ -123,20 +123,103 @@ describe('brandOfMarketplace', () => {
   });
 });
 
+/** Domains under which anyone may publish: no vendor's host is one, or under one. */
+const ANYONES = [
+  'amazonaws.com',
+  'appspot.com',
+  'atlassian.net',
+  'auth0.com',
+  'azurewebsites.net',
+  'bitbucket.io',
+  'clerk.accounts.dev',
+  'cloudfront.net',
+  'expo.app',
+  'figma.site',
+  'firebaseapp.com',
+  'fly.dev',
+  'github.dev',
+  'github.io',
+  'gitlab.io',
+  'googleusercontent.com',
+  'herokuapp.com',
+  'hf.space',
+  'hs-sites.com',
+  'lovable.app',
+  'myshopify.com',
+  'netlify.app',
+  'ngrok.app',
+  'ngrok.io',
+  'notion.site',
+  'onrender.com',
+  'pages.dev',
+  'r2.dev',
+  'replit.app',
+  'run.app',
+  'statuspage.io',
+  'supabase.co',
+  'trycloudflare.com',
+  'up.railway.app',
+  'vercel.app',
+  'web.app',
+  'webflow.io',
+  'workers.dev',
+  'zapier.app',
+  'zendesk.com',
+];
+
+/** Vendors' own domains under which a customer has a name, or a gateway, of its own. */
+const CUSTOMERS = [
+  'clickhouse.cloud',
+  'datadoghq.com',
+  'datadoghq.eu',
+  'gateway.ai.cloudflare.com',
+  'neon.tech',
+  'netlify.com',
+  'pagerduty.com',
+  'sentry.io',
+];
+
+const isAtOrUnder = (host: string, domain: string) =>
+  host === domain || host.endsWith(`.${domain}`);
+
 describe('brandOfHost', () => {
-  it('takes a vendor’s host, and a domain’s subdomains, and nothing that only ends alike', () => {
+  it('takes a vendor’s very host, or one under its domain, and nothing that only ends alike', () => {
     expect(brandOfHost('mcp.linear.app')?.id).toBe('linear');
-    expect(brandOfHost('linear.app')?.id).toBe('linear');
     expect(brandOfHost('MCP.Linear.App')?.id).toBe('linear');
-    expect(brandOfHost('notlinear.app')).toBeNull();
-    expect(brandOfHost('linear.app.sprocket.test')).toBeNull();
     expect(brandOfHost('evil.mcp.notion.com')).toBeNull();
+    expect(brandOfHost('mcp.linear.app.sprocket.test')).toBeNull();
+    expect(brandOfHost('mcp.cloudflare.com')?.id).toBe('cloudflare');
+    expect(brandOfHost('docs.mcp.cloudflare.com')?.id).toBe('cloudflare');
+    expect(brandOfHost('notmcp.cloudflare.com')).toBeNull();
     expect(brandOfHost('')).toBeNull();
   });
 
   it('lists no domain under which anyone may publish', () => {
-    const anyones = ['vercel.app', 'supabase.co', 'workers.dev', 'netlify.app', 'google.com'];
-    for (const domain of anyones) expect(brandOfHost(`notion.${domain}`)).toBeNull();
+    for (const { id, domains = [], hosts = [] } of BRANDS) {
+      for (const listed of [...domains, ...hosts]) {
+        for (const anyones of ANYONES) {
+          expect(isAtOrUnder(listed, anyones), `${id}: ${listed}`).toBe(false);
+        }
+      }
+      for (const domain of domains) {
+        for (const shared of [...ANYONES, ...CUSTOMERS]) {
+          expect(isAtOrUnder(shared, domain), `${id}: ${domain}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('gives nothing to a host someone else may have', () => {
+    for (const domain of [...ANYONES, ...CUSTOMERS]) {
+      for (const host of [domain, `notion.${domain}`, `mcp.sprocket.${domain}`]) {
+        expect(brandOfHost(host), host).toBeNull();
+      }
+    }
+  });
+
+  it('gives nothing where an address alone chooses someone else’s tools', () => {
+    expect(brandOfHost('mcp.zapier.com')).toBeNull();
+    expect(brandOfHost('huggingface.co')).toBeNull();
   });
 });
 
