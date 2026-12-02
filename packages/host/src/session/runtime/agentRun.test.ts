@@ -160,20 +160,23 @@ const agentRun: AgentRun = {
   files: [],
 };
 
-const open = Effect.gen(function* () {
-  const fake = yield* makeFakeOrchestrator;
-  const input = {
-    sessionId: ORCHESTRATOR,
-    threadId: ORCHESTRATOR,
-    projectId: ProjectId.make(`project:${ORCHESTRATOR}`),
-    run: agentRun,
-    defaultModel: MODEL,
-    orchestrator: fake.orchestrator,
-    providers: {},
-  } as unknown as AgentRunInput;
-  const handle = yield* openAgentRun(input);
-  return { ...fake, handle };
-});
+const openWith = (onAgentThread?: AgentRunInput['onAgentThread']) =>
+  Effect.gen(function* () {
+    const fake = yield* makeFakeOrchestrator;
+    const input = {
+      sessionId: ORCHESTRATOR,
+      threadId: ORCHESTRATOR,
+      projectId: ProjectId.make(`project:${ORCHESTRATOR}`),
+      run: agentRun,
+      defaultModel: MODEL,
+      orchestrator: fake.orchestrator,
+      providers: {},
+      ...(onAgentThread === undefined ? {} : { onAgentThread }),
+    } as unknown as AgentRunInput;
+    const handle = yield* openAgentRun(input);
+    return { ...fake, handle };
+  });
+const open = openWith();
 
 const waitUntil = (done: () => boolean, what: string | (() => string)) =>
   Effect.gen(function* () {
@@ -506,6 +509,27 @@ describe('openAgentRun', () => {
       expect(yield* Fiber.join(waiting)).toBe('not-ready');
       expect(dispatched).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise));
+
+  it("names each dispatched thread's agent before the thread is made, so its first credential carries the agent's servers", () =>
+    Effect.gen(function* () {
+      const named: Array<{ threadId: string; agent: string; madeYet: boolean }> = [];
+      let dispatchedSoFar: readonly OrchestrationV2Command[] = [];
+      const { handle, dispatched } = yield* openWith((threadId, agent) => {
+        named.push({
+          threadId,
+          agent,
+          madeYet: dispatchedSoFar.some(
+            (command) => command.type === 'thread.create' && command.threadId === threadId,
+          ),
+        });
+      });
+      dispatchedSoFar = dispatched;
+      yield* handle.start;
+      const answer = answered(
+        yield* handle.callTool(ORCHESTRATOR, 'delegate_task', { agent: 'lint', task: 'Lint.' }),
+      );
+      expect(named).toEqual([{ threadId: String(answer.threadId), agent: 'lint', madeYet: false }]);
+    }).pipe(Effect.scoped, Effect.runPromise));
 
   it('lets a client read a dispatched agent’s thread, and no thread the run does not hold', () =>
     Effect.gen(function* () {

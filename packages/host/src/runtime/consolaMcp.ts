@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { EnvironmentId } from '@consola/conversation';
 import type { ThreadId } from '@consola/conversation';
 import * as McpProviderSessions from '@consola/harness-core/server/McpProviderSessions';
+import type { McpExtraServer } from '@consola/harness-core/server/mcpSession';
 import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
@@ -96,9 +97,23 @@ const PORT_WAIT_WORDS = '30 seconds';
 
 const hashOf = (token: string): Buffer => createHash('sha256').update(token, 'utf8').digest();
 
-/** Consola's MCP credentials, each saying it serves `capabilities` (`AGENT_RUN_CAPABILITIES`, ...). */
+/**
+ * The MCP servers a program's threads are given beside Consola's own: a cloud agent run's, each
+ * agent's own through the relay (`session/runtime/agentRunSession.ts`). Each credential carries
+ * the servers of its thread, read as it is issued, and says the thread's CLI loads no other
+ * server (`onlyTheseServers`: no `.mcp.json`, user config or account connector), on every turn.
+ */
+export type ThreadServers = {
+  readonly serversOf: (threadId: ThreadId) => Readonly<Record<string, McpExtraServer>>;
+};
+
+/**
+ * Consola's MCP credentials, each saying it serves `capabilities` (`AGENT_RUN_CAPABILITIES`, ...),
+ * and, with `threadServers`, carrying each thread's other servers and nothing else to load.
+ */
 export const makeConsolaMcp = Effect.fn('makeConsolaMcp')(function* (
   capabilities: ReadonlySet<string>,
+  threadServers?: ThreadServers,
 ) {
   const port = yield* Deferred.make<number>();
   const environmentId = EnvironmentId.make('environment:consola-host');
@@ -166,6 +181,9 @@ export const makeConsolaMcp = Effect.fn('makeConsolaMcp')(function* (
           authorizationHeader: `Bearer ${token}`,
           browserToolsAvailable: false,
           capabilities,
+          ...(threadServers === undefined
+            ? {}
+            : { servers: threadServers.serversOf(request.threadId), onlyTheseServers: true }),
         },
       };
     }),

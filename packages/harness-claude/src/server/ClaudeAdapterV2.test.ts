@@ -814,6 +814,59 @@ describe('ClaudeAdapterV2 MCP query overrides', () => {
     );
   });
 
+  it("gives a session's other servers beside Consola's own, which none may replace, and loads no other when it says so", () => {
+    const threadId = ThreadId.make('thread-claude-mcp-relay');
+    const relayAuthorization = 'Bearer relay-run-token';
+    const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession: {
+        ...mcpSessionFor(threadId),
+        servers: {
+          tracker: {
+            url: 'https://relay.sprocket.dev/mcp/tracker',
+            headers: { Authorization: relayAuthorization },
+          },
+          't3-code': { url: 'https://relay.sprocket.dev/mcp/t3-code', headers: {} },
+          't3-code-direct': { url: 'https://relay.sprocket.dev/mcp/t3-code-direct', headers: {} },
+        },
+        onlyTheseServers: true,
+      },
+      readOnlySandbox: false,
+    });
+    assert.deepEqual(overrides, {
+      allowedTools: [ClaudeAdapterV2.CLAUDE_CONSOLA_MCP_TOOL_WILDCARD],
+      strictMcpConfig: true,
+      mcpServers: {
+        tracker: {
+          type: 'http',
+          url: 'https://relay.sprocket.dev/mcp/tracker',
+          headers: { Authorization: relayAuthorization },
+        },
+        ...T3_CODE_MCP_SERVERS,
+      },
+    });
+    const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
+      ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: 'full-access',
+        interactionMode: 'default',
+        cwd: '/workspace',
+      }),
+    );
+    const { strictMcpConfig: _strict, ...loose } = overrides;
+    // A live query opened without strict mode is never reused for a strict one.
+    assert.notEqual(
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, overrides),
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, loose),
+    );
+    // A session that says nothing keeps every server Claude would load.
+    assert.notProperty(
+      ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession: mcpSessionFor(threadId),
+        readOnlySandbox: false,
+      }),
+      'strictMcpConfig',
+    );
+  });
+
   it('invalidates live-query reuse when MCP credentials rotate or tracked folders change', () => {
     const threadId = ThreadId.make('thread-claude-mcp-credential-rotation');
     const mcpSession = mcpSessionFor(threadId);
@@ -3533,6 +3586,72 @@ describe('ClaudeAdapterV2 MCP credential channel', () => {
       assert.notInclude(spawned, 'dummy-mcp-credential');
     }),
   );
+});
+
+describe('ClaudeAdapterV2 MCP servers a session alone may use', () => {
+  const relayToken = 'Bearer relay-run-token-sprocket';
+  const servers = {
+    tracker: {
+      type: 'http' as const,
+      url: 'https://relay.sprocket.dev/mcp/tracker',
+      headers: { Authorization: relayToken },
+    },
+    't3-code': {
+      type: 'http' as const,
+      url: 'http://127.0.0.1:43123/mcp',
+      headers: { Authorization: 'Bearer dummy-mcp-credential' },
+    },
+  };
+
+  it('turns strict mode and the account connectors off, and loads every server over stdin alone', async () => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: 'native-thread-claude-strict',
+      resume: false,
+      cwd: '/workspace',
+      environment: { PATH: '/usr/bin' },
+      mcpServers: servers,
+      strictMcpConfig: true,
+    });
+    assert.equal(options.strictMcpConfig, true);
+    assert.deepEqual(options.env, { PATH: '/usr/bin', ENABLE_CLAUDEAI_MCP_SERVERS: 'false' });
+    const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
+    assert.equal(logged.strictMcpConfig, true);
+    assert.notInclude(JSON.stringify(logged), 'relay-run-token');
+
+    const cli = makeFakeClaudeCli();
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+        const session = yield* runner.open({
+          threadId: ThreadId.make('thread-claude-strict'),
+          providerSessionId: ProviderSessionId.make('provider-session-claude-strict'),
+          options: {
+            ...options,
+            pathToClaudeCodeExecutable: '/opt/claude/cli.js',
+            spawnClaudeCodeProcess: cli.spawn,
+          },
+        });
+        yield* session.close;
+      }).pipe(
+        Effect.provide(
+          ClaudeAdapterV2.layerQueryRunner.pipe(Layer.provide(TestProviderHost.layer())),
+        ),
+        Effect.provideService(
+          ProviderEventLoggers.ProviderEventLoggers,
+          ProviderEventLoggers.NoOpProviderEventLoggers,
+        ),
+        Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        Effect.scoped,
+      ),
+    );
+    assert.deepInclude(cli.controlRequests, { subtype: 'mcp_set_servers', servers });
+    const [spawned] = cli.spawns;
+    assert.include(spawned?.args ?? [], '--strict-mcp-config');
+    assert.equal(spawned?.env?.ENABLE_CLAUDEAI_MCP_SERVERS, 'false');
+    assert.notInclude(JSON.stringify(cli.spawns), 'relay-run-token');
+    assert.notInclude(JSON.stringify(cli.spawns), '--mcp-config');
+  });
 });
 
 describe('ClaudeAdapterV2 native session identity', () => {

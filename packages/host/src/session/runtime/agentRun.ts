@@ -182,6 +182,11 @@ export type AgentRunInput = {
   readonly defaultModel: ModelSelection;
   readonly orchestrator: Orchestrator.OrchestratorV2['Service'];
   readonly providers: ProviderRegistry.ProviderRegistry['Service'];
+  /**
+   * Told which agent each dispatched thread is, before the thread is made: its MCP credential,
+   * issued as its first turn starts, carries that agent's own servers (`agentRunSession.ts`).
+   */
+  readonly onAgentThread?: (threadId: ThreadId, agent: string) => void;
 };
 
 /**
@@ -402,6 +407,7 @@ export const openAgentRun = (
       dispatchCount += 1;
       const id = ThreadId.make(`${sessionId}-${agent.name}-${dispatchCount}`);
       const model = yield* modelFor(agent.model, `the agent ${agent.name}`);
+      input.onAgentThread?.(id, agent.name);
       const created = yield* orchestrator
         .dispatch({
           type: 'thread.create',

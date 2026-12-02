@@ -107,6 +107,7 @@ import {
 } from '@consola/harness-core';
 import {
   CONSOLA_MCP_SERVER,
+  isOwnServerName,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   TrimmedNonEmptyString,
   isCompactionCommandMessage,
@@ -1285,6 +1286,7 @@ export interface ClaudeAgentSdkLoggedQueryOptions {
   readonly hasCanUseTool?: true;
   readonly hasEnvironment?: true;
   readonly hasMcpServers?: true;
+  readonly strictMcpConfig?: true;
 }
 
 export type ClaudeAgentSdkProtocolLogEvent =
@@ -1439,6 +1441,7 @@ export function loggedClaudeQueryOptions(
     ...(options.canUseTool === undefined ? {} : { hasCanUseTool: true }),
     ...(options.env === undefined ? {} : { hasEnvironment: true }),
     ...(options.mcpServers === undefined ? {} : { hasMcpServers: true }),
+    ...(options.strictMcpConfig === true ? { strictMcpConfig: true } : {}),
   };
 }
 
@@ -2640,6 +2643,11 @@ export function makeClaudeQueryOptions(input: {
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions['mcpServers'];
+  /**
+   * The CLI loads no MCP server but `mcpServers`: `strictMcpConfig`, so no `.mcp.json` or user
+   * config adds one, and `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so no claude.ai connector does.
+   */
+  readonly strictMcpConfig?: boolean;
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's Consola MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
@@ -2811,7 +2819,16 @@ export function makeClaudeQueryOptions(input: {
     // Always the person's own `claude`, or the harness's binary: left unset, the SDK looks for its
     // own Claude Code executable, which Consola never installs or ships.
     pathToClaudeCodeExecutable: input.settings?.binaryPath || CLAUDE_DEFAULT_BINARY,
-    ...(input.environment === undefined ? {} : { env: input.environment }),
+    ...(input.strictMcpConfig === true
+      ? {
+          strictMcpConfig: true,
+          // claude.ai's connectors are found apart from any config file, so strict mode alone
+          // leaves them: this turns them off, as the capabilities probe does.
+          env: { ...(input.environment ?? process.env), ENABLE_CLAUDEAI_MCP_SERVERS: 'false' },
+        }
+      : input.environment === undefined
+        ? {}
+        : { env: input.environment }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     // Absent, the SDK loads every source, as the CLI does.
     ...(settingSources === undefined ? {} : { settingSources: [...settingSources] }),
@@ -2978,6 +2995,9 @@ export const CLAUDE_CONSOLA_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1000;
 // allowedTools pre-approves calls; tools controls availability. Pre-approve Consola tools for headless modes,
 // limited to annotated read-only tools in read-only sandboxes.
 
+// A session's other servers (a cloud agent run's, through the relay) sit beside Consola's own,
+// which is set last so no other server can take its name; one of Consola's own names is dropped.
+// `strictMcpConfig` when the session says its CLI loads no other server.
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
@@ -2985,6 +3005,7 @@ export function claudeMcpQueryOverrides(input: {
 }): {
   readonly allowedTools?: readonly string[];
   readonly mcpServers?: ClaudeQueryOptions['mcpServers'];
+  readonly strictMcpConfig?: true;
 } {
   const session = input.mcpSession;
   if (session === undefined) {
@@ -2993,9 +3014,19 @@ export function claudeMcpQueryOverrides(input: {
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_CONSOLA_MCP_ALLOWED_TOOLS
     : [CLAUDE_CONSOLA_MCP_TOOL_WILDCARD];
+  const others = Object.fromEntries(
+    Object.entries(session.servers ?? {})
+      .filter(([name]) => !isOwnServerName(name))
+      .map(([name, server]) => [
+        name,
+        { type: 'http' as const, url: server.url, headers: { ...server.headers } },
+      ]),
+  );
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
+    ...(session.onlyTheseServers === true ? { strictMcpConfig: true as const } : {}),
     mcpServers: {
+      ...others,
       [CLAUDE_T3_CODE_MCP_SERVER]: {
         type: 'http',
         url: session.endpoint,
@@ -4194,6 +4225,7 @@ export function claudeEffectiveQueryPolicyKey(
   mcpOverrides: {
     readonly allowedTools?: readonly string[];
     readonly mcpServers?: ClaudeQueryOptions['mcpServers'];
+    readonly strictMcpConfig?: true;
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy['workspace'],
@@ -4207,6 +4239,7 @@ export function claudeEffectiveQueryPolicyKey(
         : { allowedTools: mcpOverrides.allowedTools }),
     }),
     mcpServers: mcpOverrides.mcpServers,
+    strictMcpConfig: mcpOverrides.strictMcpConfig === true,
   });
 }
 
@@ -14458,6 +14491,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             ...(mcpOverrides.mcpServers === undefined
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
+            ...(mcpOverrides.strictMcpConfig === true ? { strictMcpConfig: true } : {}),
             deviceToolsAvailable: mcpSession?.capabilities?.has('device') === true,
             orchestrationToolsAvailable: servesOrchestration(mcpSession),
             permissionMode: queryPolicy.permissionMode,

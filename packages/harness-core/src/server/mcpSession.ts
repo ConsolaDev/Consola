@@ -23,6 +23,16 @@ export function parseMcpToolExposureMode(
   return trimmed === 'deferred' || trimmed === 'deferred-proxy' ? trimmed : undefined;
 }
 
+/**
+ * An MCP server beside Consola's own that a thread's CLI is given, reached over HTTP: a cloud
+ * agent run's server, through the relay. `headers` hold a credential (the run's token), so they
+ * are never logged, put on a command line or in an environment.
+ */
+export interface McpExtraServer {
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -36,6 +46,17 @@ export interface McpProviderSessionConfig {
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
   /** True while a delegated task this thread started will wake it with its result. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
+  /**
+   * The MCP servers the thread's CLI is given beside Consola's own, by the name its tools are
+   * called under (never one of Consola's own: `@consola/conversation`'s `isOwnServerName`).
+   */
+  readonly servers?: Readonly<Record<string, McpExtraServer>>;
+  /**
+   * The thread's CLI loads no MCP server but Consola's own and `servers`: none from a project's
+   * `.mcp.json`, a user's config or the account's connectors. A cloud agent run's threads, every
+   * turn.
+   */
+  readonly onlyTheseServers?: boolean;
 }
 
 /**

@@ -555,11 +555,14 @@ export type ClaudeReplayMcp = Partial<
   >
 > & {
   /**
-   * Hears the MCP servers the adapter hands the CLI as each query opens, so a test's server can
-   * reach a real one at the address, and with the credential, the adapter was given.
+   * Hears the MCP servers the adapter hands the CLI as each query opens, before the open is held
+   * to the recording, so a test's server can reach a real one at the address, and with the
+   * credential, the adapter was given; and whether the CLI is told to load no other server
+   * (`strictMcpConfig`, with claude.ai's connectors off).
    */
   readonly connect?: (
     servers: ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput['options']['mcpServers'],
+    loads: { readonly onlyThese: boolean; readonly claudeAiConnectors: boolean },
   ) => void;
 };
 
@@ -707,7 +710,6 @@ function makeReplayQueryRunner(
         if (signal.aborted) {
           return;
         }
-        continue;
       }
     }
   }
@@ -896,8 +898,11 @@ function makeReplayQueryRunner(
 
   return {
     open: (input) => {
+      replayOptions.mcp?.connect?.(input.options.mcpServers, {
+        onlyThese: input.options.strictMcpConfig === true,
+        claudeAiConnectors: input.options.env?.ENABLE_CLAUDEAI_MCP_SERVERS !== 'false',
+      });
       assertNextOutboundFrame(makeClaudeQueryOpenFrame(input));
-      replayOptions.mcp?.connect?.(input.options.mcpServers);
       return {
         messages: Stream.fromAsyncIterable(replayMessagesWithGateCleanup(input.options), (cause) =>
           replayQueryRunnerError(transcript, cause),

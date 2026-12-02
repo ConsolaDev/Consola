@@ -166,6 +166,27 @@ block (`link_pull_request`, `watch_pull_request`, ...), whose tools are t3's
 too. A session with none named (t3's own server) or with `orchestration` (an
 agent run) gets them as before.
 
+### MCP servers a session alone may use
+
+A thread's MCP session may carry other servers beside Consola's own
+(`McpProviderSessionConfig.servers`, harness-core's: a cloud agent run's, each
+through the relay, CON-269) and say its CLI loads no other
+(`onlyTheseServers`). `claudeMcpQueryOverrides` hands them to the CLI with
+Consola's (`t3-code`), which is set last so none replaces it, and drops one
+named as Consola's own (`isOwnServerName`); all of them go over stdin
+(`mcp_set_servers`), never `--mcp-config`. With `onlyTheseServers` the query
+runs with `strictMcpConfig` (`--strict-mcp-config`: no `.mcp.json` or user
+config adds a server) and `ENABLE_CLAUDEAI_MCP_SERVERS=false` in its
+environment (no claude.ai connector), on every turn, and a live query opened
+without it is never reused for one (`claudeEffectiveQueryPolicyKey`). The
+servers' headers hold a credential: `loggedClaudeQueryOptions` says only that
+there are servers and that strict mode is on. The replay kit's `connect` hears
+the servers, and whether the CLI is told to load no other, before the open is
+held to the recording (`@consola/host`'s `testing/relayCliSession.ts`).
+Tests: "gives a session's other servers beside Consola's own" and "MCP servers
+a session alone may use" in `ClaudeAdapterV2.test.ts` (the spawn holds
+`--strict-mcp-config` and the connectors off, and no token).
+
 ### The Claude Agent SDK
 
 `@anthropic-ai/claude-agent-sdk` is closed source: an ordinary npm dependency

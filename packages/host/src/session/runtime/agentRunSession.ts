@@ -3,6 +3,7 @@ import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
 import type { SessionHostSpec } from '../core/sessionHostSpec.ts';
+import { relayServersOf } from '../core/agentRun.ts';
 import { openAgentRun } from './agentRun.ts';
 import type { AgentRunHandle } from './agentRun.ts';
 import {
@@ -106,13 +107,23 @@ const open = (
       };
       return session;
     }
-    // An agent run's provider sessions get the host's `/mcp` server with its tools.
-    const mcp = choice.agentRunMcp ? yield* makeConsolaMcp(AGENT_RUN_CAPABILITIES) : undefined;
+    // Which agent each thread of the run is: the session's own (whose id is the session's) is the
+    // orchestrator's, and each dispatched thread is named before it is made, so every thread's
+    // first credential carries its agent's servers. A thread named nowhere gets none.
+    const agentOfThread = new Map<string, string>([[spec.sessionId, run.agent]]);
+    // An agent run's provider sessions get the host's `/mcp` server with its tools, and each its
+    // agent's own MCP servers through the relay (`relayServersOf`), with no other server to load.
+    const mcp = choice.agentRunMcp
+      ? yield* makeConsolaMcp(AGENT_RUN_CAPABILITIES, {
+          serversOf: (threadId) => relayServersOf(run.relay, agentOfThread.get(threadId)),
+        })
+      : undefined;
     const { handle, added } = yield* runtime.openWith(spec, {
       runtimeMode: AGENT_RUN_RUNTIME_MODE,
       ...(mcp === undefined ? {} : { mcp: mcp.layer }),
-      open: (thread) =>
-        openAgentRun({
+      open: (thread) => {
+        agentOfThread.set(thread.threadId, run.agent);
+        return openAgentRun({
           sessionId: thread.sessionId,
           threadId: thread.threadId,
           projectId: thread.projectId,
@@ -120,7 +131,11 @@ const open = (
           defaultModel: thread.modelSelection,
           orchestrator: thread.orchestrator,
           providers: thread.providers,
-        }),
+          onAgentThread: (threadId, agent) => {
+            agentOfThread.set(threadId, agent);
+          },
+        });
+      },
     });
     const session: SessionHandle = {
       ...handle,

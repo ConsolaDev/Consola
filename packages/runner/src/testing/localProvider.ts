@@ -4,7 +4,8 @@
  * folder, and the session template's start command (`consola-session-start`) is a process of a
  * session host: the stand-in (`standInHost.ts`), or the one a test names (`sessionHost`:
  * `@consola/cloud-session-e2e` names `@consola/host`'s `replaySession.ts`, the session command over
- * a replayed Claude). It runs with the sandbox's variables over the few a local process needs of
+ * a replayed Claude), with an agent run's file and relay token file when the runner names them, as
+ * the template's start script hands them on. It runs with the sandbox's variables over the few a local process needs of
  * the test machine's (`PATH`, its home, its temporary folder: `MACHINE_VARIABLES`), so only the
  * machine's fake CLIs are found and none of the runner's own variables (its secret, its keys)
  * reaches the sandbox, as none reaches a provider's. It reads the session's id, pass key and idle
@@ -247,6 +248,13 @@ class LocalSandbox implements ProviderSandbox {
           '0',
           '--idle-minutes',
           env.CONSOLA_SESSION_IDLE_MINUTES ?? '10',
+          // An agent run, as the start script hands it on: its file, and its relay token's.
+          ...(env.CONSOLA_AGENT_RUN === undefined
+            ? []
+            : ['--agent-run', this.pathOf(env.CONSOLA_AGENT_RUN)]),
+          ...(env.CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE === undefined
+            ? []
+            : ['--agent-run-relay-token', this.pathOf(env.CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE)]),
         ]
       : isPrintenv
         ? [

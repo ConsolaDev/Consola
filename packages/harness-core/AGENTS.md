@@ -266,6 +266,13 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
   `McpToolExposureMode`. `AntigravitySettings`, with its auth methods, left
   `settings.ts` for `harness-antigravity`'s `settings`.
 
+`server/mcpSession.ts`'s `McpProviderSessionConfig` is Consola's to extend
+too: `servers` (`McpExtraServer`: an address and headers that hold a
+credential), the servers a thread's CLI is given beside Consola's own, and
+`onlyTheseServers`, that it loads no other (a cloud agent run's, CON-269;
+`packages/host/AGENTS.md`, "Agent runs"). Claude's adapter reads both; a
+harness that reads neither gives its CLI Consola's server alone, as before.
+
 What the orchestration used of the rest of `contracts` and `shared` moved into
 it in 42.54 (CON-222, its `src/contracts/` and `src/shared/`), before 42.56
 (CON-224) removed the copy.

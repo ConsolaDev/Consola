@@ -53,6 +53,9 @@ const { values, positionals } = (() => {
         harness: { type: 'string' },
         port: { type: 'string' },
         'idle-minutes': { type: 'string' },
+        // An agent run's, which the stand-in takes and does not run.
+        'agent-run': { type: 'string' },
+        'agent-run-relay-token': { type: 'string' },
       },
     });
   } catch (error) {

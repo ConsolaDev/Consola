@@ -4,10 +4,11 @@
  * deliver, and what the run's report (`AgentRunReport`) and the session's status are from what the
  * session's threads hold. `runtime/agentRun.ts` reads the threads and acts on these.
  */
-import { AGENT_RUN_SUMMARY_MAX } from '@consola/runner-protocol';
+import { AGENT_RUN_SUMMARY_MAX, isOwnServerName } from '@consola/runner-protocol';
 import type {
   AgentRun,
   AgentRunAgent,
+  AgentRunRelay,
   AgentRunReport,
   AgentRunState,
   DispatchedAgent,
@@ -45,6 +46,38 @@ export const hasEnded = (run: Pick<OrchestrationV2Run, 'status'>): boolean => EN
 /** `text` cut to `max` characters. */
 export const cut = (text: string, max: number): string =>
   text.length <= max ? text : text.slice(0, max);
+
+/**
+ * An MCP server an agent's CLI reaches through the relay: `<relay>/mcp/<name>`, with the run's
+ * token as its bearer. The headers hold the token: nothing logs them, and they reach the CLI over
+ * its stdin alone (`packages/harness-claude`, `mcp_set_servers`).
+ */
+export type RelayServer = {
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+};
+
+/**
+ * The MCP servers one agent of a run is given, by the name its tools are called under: exactly
+ * those the run's relay lists for that agent, each at the relay's run door. None for a run with no
+ * relay, or for a thread that is no agent of the run (`agent` undefined), and never one with a
+ * name Consola's own server goes by, which the protocol's reader refused already.
+ */
+export function relayServersOf(
+  relay: AgentRunRelay | undefined,
+  agent: string | undefined,
+): Record<string, RelayServer> {
+  if (relay === undefined || agent === undefined) return {};
+  const servers: Record<string, RelayServer> = {};
+  for (const server of relay.servers) {
+    if (!server.agents.includes(agent) || isOwnServerName(server.name)) continue;
+    servers[server.name] = {
+      url: `${relay.url}/mcp/${server.name}`,
+      headers: { Authorization: `Bearer ${relay.token}` },
+    };
+  }
+  return servers;
+}
 
 /** The first message a dispatched agent gets: its standing instructions, then the brief. */
 export const agentBrief = (agent: AgentRunAgent, task: string): string =>

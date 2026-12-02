@@ -1119,6 +1119,54 @@ describe('consola-session-start', () => {
   );
 
   it(
+    "hands the host where the run's relay token is, never the token, when the runner names one",
+    () => {
+      const scripted = scriptMachine();
+      writeCloningGit(scripted);
+      writeRecordingNode(scripted);
+      const agentRun = writeAgentRunFile(scripted);
+      const tokenFile = join(scripted.workspace, '.consola', 'agent-run-relay-token');
+      const token = `SprocketRelay${'k'.repeat(51)}`;
+      writeFileSync(tokenFile, token);
+
+      const ran = runScript(scripted, {
+        CONSOLA_AGENT_RUN: agentRun,
+        CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE: tokenFile,
+      });
+      expect(ran.status, ran.stderr).toBe(0);
+      expect(scripted.argsOf('node')).toEqual([
+        ...hostArgs(scripted, 'claude'),
+        '--agent-run',
+        agentRun,
+        '--agent-run-relay-token',
+        tokenFile,
+      ]);
+      for (const output of [ran.stdout, ran.stderr]) expect(output).not.toContain(token);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'refuses to start a host for an agent run whose relay token file is not there',
+    () => {
+      const scripted = scriptMachine();
+      writeCloningGit(scripted);
+      writeRecordingNode(scripted);
+
+      const ran = runScript(scripted, {
+        CONSOLA_AGENT_RUN: writeAgentRunFile(scripted),
+        CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE: join(scripted.workspace, '.consola', 'gone'),
+      });
+      expect(ran.status).toBe(1);
+      expect(ran.stderr).toMatch(
+        /consola-session-start: CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE names .* not a file/,
+      );
+      expect(scripted.argsOf('node')).toBeNull();
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'refuses to start a host for an agent run whose file is not there',
     () => {
       const scripted = scriptMachine();
