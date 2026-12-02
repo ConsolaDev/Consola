@@ -13,6 +13,7 @@ import {
 } from '../adapters/persistence/pluginTables.js';
 import { createInstallationStore } from '../adapters/persistence/installationStore.js';
 import { createLanes } from '../../shared/lanes.js';
+import { NO_SUCH_COMMIT } from '../../shared/pluginPlace.js';
 import { SYNC_LIMITS } from '../../shared/pluginSync.js';
 import {
   BEFORE_UNKNOWN,
@@ -1670,6 +1671,45 @@ describe('what the workspace sees', () => {
       plugin: { neededBy: [{ installId: review, title: 'Review kit' }] },
     });
     expect(await plugins.plugin(elsewhere, review)).toEqual({ kind: 'plugin-not-found' });
+  });
+});
+
+describe('an entry of a private marketplace that pins a commit its repository lacks', () => {
+  const files = () => ({
+    ...standardFiles(),
+    '.claude-plugin/marketplace.json': marketplaceFile([
+      { name: 'notes' },
+      {
+        name: 'gone',
+        source: { source: 'github', repo: REPOSITORY, sha: commitNamed('never pushed') },
+      },
+    ]),
+  });
+
+  it('is refused alone, and the rest of the marketplace syncs', async () => {
+    gitHub.repository(REPOSITORY, files(), { private: true, coveredBy: INSTALLATION });
+    const id = await added();
+    const answer = await plugins.marketplace(owner, id);
+    if (answer.kind !== 'found') throw new Error(answer.kind);
+    const { syncState, entries } = answer.marketplace;
+    expect(syncState).toBe('ok');
+    expect(entries.map((each) => [each.name, each.state, each.problem])).toEqual([
+      ['notes', 'ready', null],
+      ['gone', 'refused', NO_SUCH_COMMIT],
+    ]);
+  });
+
+  it('is no word on the repository, which is lost only once it cannot be found', async () => {
+    const market = gitHub.repository(REPOSITORY, files(), {
+      private: true,
+      coveredBy: INSTALLATION,
+    });
+    const id = await added();
+    gitHub.covered.set(INSTALLATION, []);
+    market.push(files());
+    await refresh(owner, id);
+    const answer = await plugins.marketplace(owner, id);
+    expect(answer).toMatchObject({ kind: 'found', marketplace: { syncState: 'failed' } });
   });
 });
 

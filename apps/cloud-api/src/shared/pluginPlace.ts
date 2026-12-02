@@ -62,6 +62,9 @@ export const PRIVATE_ELSEWHERE =
 export const NO_SUCH_REF =
   'Its repository has no branch, tag or commit of the name its entry gives.';
 
+/** What an entry that pins a commit its repository lacks is refused with. */
+export const NO_SUCH_COMMIT = 'Its repository has no commit of the id its entry gives.';
+
 /** What a marketplace whose ref its repository lacks is refused with. */
 export const noRefWords = (ref: string | null): string =>
   ref === null

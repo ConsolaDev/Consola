@@ -1,7 +1,13 @@
 import { readMarketplaceFolder, readPlugin } from '@consola/factory-spec';
 import type { MarketplaceEntry, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import type { RunInLane } from '../../shared/lanes.js';
-import { NO_SUCH_REF, noFilesWords, noRefWords, placeOf } from '../../shared/pluginPlace.js';
+import {
+  NO_SUCH_COMMIT,
+  NO_SUCH_REF,
+  noFilesWords,
+  noRefWords,
+  placeOf,
+} from '../../shared/pluginPlace.js';
 import {
   cutWords,
   DAILY_SYNC_SECONDS,
@@ -120,6 +126,8 @@ const keyText = (key: PrivateKey) => `${key.workspaceId} ${key.marketplaceId}`;
 function ownSource(ports: SyncPorts, key: PrivateKey, opening: Opened): FolderSource<PluginFiles> {
   const { store, clock, limits } = ports;
   const { own, installationId } = opening;
+  // Asked once a sync, however many of its entries pin a commit that is not there.
+  let stillThere: ReturnType<typeof own.resolve> | undefined;
   return {
     known: (folders) => store.contentsKnown(key, folders, isoOf(clock.nowSeconds())),
     async read(folders) {
@@ -130,7 +138,15 @@ function ownSource(ports: SyncPorts, key: PrivateKey, opening: Opened): FolderSo
       const paths = folders.map(({ path }) => path);
       const wanted = paths.map((path) => ({ path, keep: 'files' as const }));
       const read = await own.readFolders(commit, wanted);
-      if (read.kind === 'not-found') throw new RepositoryLost();
+      if (read.kind === 'not-found') {
+        // An entry may pin any commit: only a repository that is not found itself is lost.
+        stillThere ??= own.resolve(null);
+        const still = await stillThere;
+        if (still.kind === 'not-found') throw new RepositoryLost();
+        if (still.kind === 'rate-limited') limits.reached(installationId, still.resetsAt);
+        if (still.kind === 'rate-limited' || still.kind === 'unavailable') return still;
+        return { kind: 'refused', problem: NO_SUCH_COMMIT };
+      }
       if (read.kind === 'unavailable') return read;
       if (read.kind === 'rate-limited') {
         limits.reached(installationId, read.resetsAt);
