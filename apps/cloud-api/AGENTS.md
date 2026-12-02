@@ -1640,7 +1640,8 @@ in `company/domain/agentRun.ts`, the use cases in
   `needs-you`), `done` (`completed`, its summary the orchestrator's first line)
   or `failed`; stopped, `completed` or `failed` by the report, else
   `cancelled`; failed, `failed`, with the runner's message or the app's
-  sentence for its own code. The app writes this run itself, the one run no
+  sentence for its own code, or the reason the host gave for a run that failed
+  in its sandbox (`AGENT_RUN_FAILED_PREFIX`, `agentRunError`). The app writes this run itself, the one run no
   runner records, since here the app decides that a run starts:
   `startAgentRun` records it with the session, and `keepingRunsInStep`, the
   session store every writer of a session gets (`compose.ts`), records it
@@ -2652,6 +2653,8 @@ call out for MCP is the relay's internal door.
   `RUNNER_SECRET` (the app refuses to start), or the internet-facing gateway
   could use the relay's routes. A `RELAY_INTERNAL_URL` that is not loopback must
   be https or on a private network: the probe's body carries a customer's key.
+  A `RELAY_URL` on this machine with sandboxes that are not (`LOCAL_SANDBOXES`
+  not `true`) is refused at start-up: inside a sandbox it names the sandbox.
   `RELAY_SECRET` is also the root of every run token's tag (below, "An agent's
   token"), so changing it makes the relay refuse every live run's token: this
   app and the relay change it together, and live sessions lose their

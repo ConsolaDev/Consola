@@ -616,7 +616,19 @@ describe('loadConfig, the relay', () => {
   it.each(['http://127.0.0.1:3300', 'http://localhost:3300', 'https://relay-dev.consola.dev'])(
     'takes a RELAY_URL of %s',
     (url) => {
-      expect(loadConfig({ ...valid, ...relay, RELAY_URL: url }).relay?.url).toBe(url);
+      const local = { ...valid, ...relay, RELAY_URL: url, LOCAL_SANDBOXES: 'true' };
+      expect(loadConfig(local).relay?.url).toBe(url);
+    },
+  );
+
+  it.each(['http://127.0.0.1:3300', 'http://localhost:3300', 'https://localhost:3300'])(
+    'refuses a RELAY_URL of %s when sandboxes are not on this machine',
+    (url) => {
+      for (const LOCAL_SANDBOXES of ['', 'false']) {
+        expect(failureOf({ ...valid, ...relay, RELAY_URL: url, LOCAL_SANDBOXES }).problems).toEqual(
+          [expect.stringMatching(/^RELAY_URL: names this machine/)],
+        );
+      }
     },
   );
 

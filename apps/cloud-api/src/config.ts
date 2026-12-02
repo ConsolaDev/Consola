@@ -642,6 +642,23 @@ function readSandboxHosts(
   };
 }
 
+/**
+ * A `RELAY_URL` on this machine, in a deployment whose sandboxes are somewhere else: there it names
+ * the sandbox itself, so every run whose agents use an MCP server would fail. Refused at start-up,
+ * where whoever set it sees it.
+ */
+function relayReachProblems(
+  relayUrl: string | undefined,
+  sandboxes: ReturnType<typeof readSandboxHosts>,
+): string[] {
+  const origin = relayUrl === undefined ? null : originOf(relayUrl);
+  if (origin === null || !sandboxes.ok || sandboxes.hosts.local) return [];
+  if (!LOOPBACK_HOSTS.has(new URL(origin).hostname)) return [];
+  return [
+    'RELAY_URL: names this machine, which a sandbox elsewhere cannot reach: give it an address a sandbox reaches (a tunnel in development), or set LOCAL_SANDBOXES=true when sandboxes run on this machine',
+  ];
+}
+
 /** Lowercase letters and digits, with single dashes between: how GitHub spells an app's slug. */
 const GITHUB_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -718,12 +735,14 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
   const github = readGitHubApp(env);
   const webhookSecret = readWebhookSecret(env.GITHUB_WEBHOOK_SECRET);
   const sandboxHosts = readSandboxHosts(env);
+  const relayUnreachable = relayReachProblems(input.RELAY_URL, sandboxHosts);
   if (
     !result.success ||
     runnerMissing.length > 0 ||
     gatewayMissing.length > 0 ||
     relayMissing.length > 0 ||
     relayShared.length > 0 ||
+    relayUnreachable.length > 0 ||
     appDocumentsWrong.length > 0 ||
     sandboxLinksWrong.length > 0 ||
     emailMissing.length > 0 ||
@@ -739,6 +758,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...gatewayMissing,
       ...relayMissing,
       ...relayShared,
+      ...relayUnreachable,
       ...appDocumentsWrong,
       ...sandboxLinksWrong,
       ...emailMissing,

@@ -99,6 +99,7 @@ beforeEach(async () => {
       CONNECTION_SECRETS_KEY: SECRETS_KEY,
       RELAY_SECRET,
       RELAY_URL: 'http://127.0.0.1:3300',
+      LOCAL_SANDBOXES: 'true',
       RELAY_INTERNAL_URL: `http://127.0.0.1:${port}`,
     },
   });
