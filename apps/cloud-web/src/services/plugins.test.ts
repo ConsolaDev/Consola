@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type {
+  AvailablePlugin,
   MarketplaceDetail,
   MarketplaceView,
   PluginApproval,
@@ -217,6 +218,20 @@ const plugin: PluginDetail = {
 const row = { installId: 'i-1', plugin: 'Review kit', marketplace: 'Sprocket' };
 const { files: _files, text: _text, ...skillRow } = skill;
 const { text: _partText, ...partRow } = part;
+const available: AvailablePlugin = {
+  marketplaceId: 'm-1',
+  name: 'review-kit',
+  title: 'Review kit',
+  description: 'Reviews a pull request.',
+  keywords: ['review'],
+  source: { kind: 'path', path: 'plugins/review-kit' },
+  installId: null,
+  state: 'ready',
+  commit: COMMIT,
+  problem: null,
+  counts: summary.counts,
+  serverHosts: ['mcp.sprocket.example'],
+};
 const view: PluginsView = {
   canManage: true,
   gitHub: 'connected',
@@ -273,6 +288,13 @@ describe('every call', () => {
       sends: { method: 'GET', path: '/api/plugins' },
       reply: { status: 200, body: view },
       answers: { kind: 'loaded', plugins: view },
+    },
+    {
+      name: 'available',
+      run: (service) => service.available(SPROCKET),
+      sends: { method: 'GET', path: '/api/plugins/available' },
+      reply: { status: 200, body: { plugins: [available] } },
+      answers: { kind: 'loaded', plugins: [available] },
     },
     {
       name: 'addMarketplace',
@@ -468,6 +490,23 @@ describe('a failure', () => {
 });
 
 describe('what the page is handed', () => {
+  it('takes a plugin nobody may see inside, and none it can’t read', async () => {
+    const read = (plugin: unknown) =>
+      harness({ status: 200, body: { plugins: [plugin] } }).service.available(SPROCKET);
+    const unseen = { ...available, counts: null, serverHosts: [] };
+    expect(await read(unseen)).toEqual({ kind: 'loaded', plugins: [unseen] });
+    for (const plugin of [
+      { ...available, counts: { skills: 1 } },
+      { ...available, counts: undefined },
+      { ...available, serverHosts: [7] },
+      { ...available, source: { kind: 'npm' } },
+      { ...available, state: 'maybe' },
+      { ...available, marketplaceId: null },
+    ]) {
+      expect(await read(plugin)).toEqual({ kind: 'unavailable' });
+    }
+  });
+
   it('is never half an answer', async () => {
     const { skills: _skills, ...withoutSkills } = view.components;
     for (const body of [
@@ -477,6 +516,8 @@ describe('what the page is handed', () => {
       { ...view, marketplaces: [{ ...marketplace, problems: null }] },
       { ...view, marketplaces: [{ ...marketplace, syncState: 'stuck' }] },
       { ...view, marketplaces: [{ ...marketplace, nextSyncAt: 7 }] },
+      { ...view, marketplaces: [{ ...marketplace, syncWaiting: undefined }] },
+      { ...view, marketplaces: [{ ...marketplace, readCount: null }] },
       { ...view, components: { ...view.components, mcpServers: [{ ...row, name: 'x' }] } },
     ]) {
       expect(await harness({ status: 200, body }).service.load(SPROCKET)).toEqual({

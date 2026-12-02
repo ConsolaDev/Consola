@@ -1,5 +1,7 @@
-import { useCallback, useRef, useState } from 'react';
-import type { PluginDetail, PluginFailure, PluginsView } from '../domain/plugins';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { McpConnection } from '../domain/mcpConnections';
+import type { AvailablePlugin, PluginDetail, PluginFailure, PluginsView } from '../domain/plugins';
+import { mcpConnectionsService } from '../services/mcpConnections';
 import { pluginsService } from '../services/plugins';
 import { useReading } from './useReading';
 
@@ -12,6 +14,39 @@ export function usePlugins(workspaceId: string) {
     [workspaceId],
   );
   return useReading(read);
+}
+
+export type AvailableAnswer = { kind: 'loaded'; plugins: AvailablePlugin[] } | PluginFailure;
+
+/** Every plugin the workspace's marketplaces list, installed or not. */
+export function useAvailablePlugins(workspaceId: string) {
+  const read = useCallback(
+    (): Promise<AvailableAnswer> => pluginsService.available({ id: workspaceId }),
+    [workspaceId],
+  );
+  return useReading(read);
+}
+
+/**
+ * The workspace's MCP connections, for a page that only says which servers wait for one: read once
+ * `wanted`, and null until then, or when they could not be read.
+ */
+export function useConnectionsHeld(
+  workspaceId: string,
+  wanted: boolean,
+): readonly McpConnection[] | null {
+  const [held, setHeld] = useState<readonly McpConnection[] | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    void mcpConnectionsService.load({ id: workspaceId }).then((answer) => {
+      if (live) setHeld(answer.kind === 'loaded' ? answer.connections.connections : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [workspaceId, wanted]);
+  return held;
 }
 
 /** A plugin as it is read for its texts: on its way, read, or why it could not be. */

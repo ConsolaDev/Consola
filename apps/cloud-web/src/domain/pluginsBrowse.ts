@@ -1,0 +1,175 @@
+import type { McpConnection } from './mcpConnections';
+import { brandOf, httpsHostOf } from './brands';
+import type { Brand } from './brands';
+import { matchesSearch, oneLine, sortPlugins } from './plugins';
+import type {
+  AvailablePlugin,
+  MarketplaceEntry,
+  MarketplaceView,
+  McpRow,
+  PluginSummary,
+  PluginsView,
+  PreviewedPlugin,
+} from './plugins';
+import { listed, plural } from './pluginMessages';
+import { givenFiles } from './pluginGiven';
+import { pluginServerState } from './pluginServers';
+
+/**
+ * Looking through plugins (CON-268): what Plugins lists as installed and as available, what its one
+ * search keeps of both, and whose logo each wears.
+ */
+
+/** The plugins there are to install: each its marketplaces list that is not installed. */
+export function notInstalled(available: readonly AvailablePlugin[]): AvailablePlugin[] {
+  return available.filter((plugin) => plugin.installId === null);
+}
+
+type Named = { name: string; title: string };
+
+/** Those a search matched by their names, then those it matched by anything else. */
+function namedFirst<Item extends Named>(kept: readonly Item[], query: string): Item[] {
+  if (query.trim() === '') return [...kept];
+  const byName = (item: Item) => matchesSearch(query, [item.title, item.name]);
+  return [...kept.filter(byName), ...kept.filter((item) => !byName(item))];
+}
+
+/** What a search reads of a listed plugin. */
+const textsOf = (plugin: Omit<AvailablePlugin, 'source' | 'counts'> | MarketplaceEntry) => [
+  plugin.name,
+  plugin.title,
+  plugin.description,
+  plugin.category,
+  plugin.author,
+  ...plugin.keywords,
+];
+
+/** The listed plugins a search keeps: those whose name it matched first, else in their own order. */
+export function searchListed<Item extends AvailablePlugin | MarketplaceEntry>(
+  plugins: readonly Item[],
+  query: string,
+): Item[] {
+  return namedFirst(
+    plugins.filter((plugin) => matchesSearch(query, textsOf(plugin))),
+    query,
+  );
+}
+
+/** The installed plugins a search keeps, by title, read with what their marketplace says of them. */
+export function searchInstalled(
+  plugins: readonly PluginSummary[],
+  available: readonly AvailablePlugin[],
+  query: string,
+): PluginSummary[] {
+  const entries = new Map(available.map((entry) => [entry.installId, entry]));
+  const kept = sortPlugins(plugins).filter((plugin) => {
+    const entry = entries.get(plugin.installId);
+    return matchesSearch(query, [
+      plugin.name,
+      plugin.title,
+      plugin.description,
+      ...(entry === undefined ? [] : textsOf(entry)),
+    ]);
+  });
+  return namedFirst(kept, query);
+}
+
+/** A marketplace to filter the available plugins by, and how many of them are its. */
+export type MarketplaceFilter = { marketplaceId: string; title: string; count: number };
+
+/** The marketplaces to filter by; none when there are not two to choose between. */
+export function marketplaceFilters(
+  marketplaces: readonly MarketplaceView[],
+  plugins: readonly AvailablePlugin[],
+): MarketplaceFilter[] {
+  const filters = marketplaces
+    .map(({ marketplaceId, title }) => ({
+      marketplaceId,
+      title: oneLine(title, 40),
+      count: plugins.filter((plugin) => plugin.marketplaceId === marketplaceId).length,
+    }))
+    .filter(({ count }) => count > 0);
+  return filters.length > 1 ? filters : [];
+}
+
+/** What a search found, for a screen reader; null while nothing is searched. */
+export function foundWords(query: string, installed: number, available: number): string | null {
+  if (query.trim() === '') return null;
+  if (installed + available === 0) return 'No plugin matches.';
+  return `${plural(installed, 'installed plugin')} and ${plural(available, 'available plugin')}.`;
+}
+
+// Logos.
+
+/** The repository a listed plugin's files are in, or null when Consola can't read them. */
+export function sourceRepository(
+  source: MarketplaceEntry['source'],
+  marketplace: Pick<MarketplaceView, 'repository'>,
+): string | null {
+  if (source.kind === 'path') return marketplace.repository;
+  return source.kind === 'github' ? source.repository : null;
+}
+
+/** Whose logo a listed plugin wears. */
+export function brandOfListed(
+  plugin: Pick<AvailablePlugin, 'name' | 'source' | 'serverHosts'>,
+  marketplace: Pick<MarketplaceView, 'repository' | 'ref'> | null,
+): Brand | null {
+  if (marketplace === null) return null;
+  return brandOf({
+    marketplace,
+    name: plugin.name,
+    repository: sourceRepository(plugin.source, marketplace),
+    serverHosts: plugin.serverHosts,
+  });
+}
+
+/** Whose logo an installed plugin wears. */
+export function brandOfInstalled(
+  plugin: Pick<PluginSummary, 'installId' | 'name' | 'marketplaceId' | 'repository'>,
+  view: Pick<PluginsView, 'marketplaces' | 'components'>,
+): Brand | null {
+  const servers = view.components.mcpServers.filter((row) => row.installId === plugin.installId);
+  return brandOf({
+    marketplace:
+      view.marketplaces.find(({ marketplaceId }) => marketplaceId === plugin.marketplaceId) ?? null,
+    name: plugin.name,
+    repository: plugin.repository,
+    serverHosts: servers.map((row) => httpsHostOf(row.url)).filter((host) => host !== null),
+  });
+}
+
+// How an installed plugin stands, and what one gives.
+
+/** The MCP servers of an installed plugin that could be connected and are not, each name once. */
+export function serversToConnect(
+  installId: string,
+  rows: readonly McpRow[],
+  connections: readonly McpConnection[] | null,
+): string[] {
+  if (connections === null) return [];
+  const open = rows.filter(
+    (row) =>
+      row.installId === installId && pluginServerState(row, connections).kind === 'connectable',
+  );
+  return [...new Set(open.map((row) => oneLine(row.name, 40)))];
+}
+
+/** "Connect jira to use it", "Connect jira and notion to use them"; null when there is none. */
+export function connectWords(servers: readonly string[]): string | null {
+  if (servers.length === 0) return null;
+  if (servers.length > 2) return `Connect ${servers.length} MCP servers to use them`;
+  return `Connect ${listed(servers)} to use ${servers.length === 1 ? 'it' : 'them'}`;
+}
+
+/**
+ * Whether a plugin would give agents nothing: no file, and no MCP server that can be connected. Its
+ * Install is then not the button to press first.
+ */
+export function givesNothing(plugin: Pick<PreviewedPlugin, 'carried' | 'mcpServers'>): boolean {
+  const { carried, mcpServers } = plugin;
+  const files = carried.refused === null ? givenFiles(carried).length : 0;
+  const isServer = (server: PreviewedPlugin['mcpServers'][number]) =>
+    pluginServerState(server, []).kind === 'connectable';
+  return files === 0 && !mcpServers.some(isServer);
+}

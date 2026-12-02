@@ -1,17 +1,8 @@
-import {
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  LoaderCircle,
-  Search,
-  TriangleAlert,
-  X,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
-import type { ReactNode, Ref } from 'react';
+import type { ReactNode } from 'react';
 import { hashOfConnectionPage } from '../domain/connectionsCatalogue';
 import {
-  CLEAR_SEARCH,
   gitHubLink,
   GIVEN_TO_AGENTS,
   GIVEN_TO_AGENTS_HINT,
@@ -22,7 +13,6 @@ import {
   needsWords,
   NOT_GIVEN,
   NOT_GIVEN_HINT,
-  nothingMatches,
   OPENS_GITHUB,
   PART_WORDS,
   PERSON_ONLY,
@@ -31,14 +21,11 @@ import {
   pointsAtGitHub,
   problemWords,
   REMOVING,
-  searchLabel,
   serverReach,
   serverWords,
   showAllWords,
   shownWords,
   sourceWords,
-  syncedCommitWords,
-  syncWords,
   TEXT_EMPTY,
   TEXT_HOLDS_UNSEEN,
   TEXT_LOADING,
@@ -49,9 +36,7 @@ import {
 import type { MarkdownView } from '../domain/markdownView';
 import { shownAtFirst, spanEnd } from '../domain/pluginGiven';
 import type { LineSpan } from '../domain/pluginGiven';
-import type { SyncFacts } from '../domain/pluginMessages';
 import {
-  commitUrl,
   describe,
   limitedUntil,
   oneLine,
@@ -76,37 +61,12 @@ import './McpConnections.css';
 import './Plugins.css';
 import './SettingsDialog.css';
 import { Words } from './McpConnections';
-import { useNow } from './usePoll';
+import { StateDot } from './StateDot';
 
 /*
  * The pieces Customize's plugin pages share, drawn with the connection pages' lists
  * (`ConnectionsPage.css`) and Settings' buttons and chips (`SettingsDialog.css`).
  */
-
-/** A page's title, what it is for, and what to do at its right. */
-export function PageHead({
-  title,
-  intro,
-  titleRef,
-  children,
-}: {
-  title: string;
-  intro: ReactNode;
-  titleRef?: Ref<HTMLHeadingElement>;
-  children?: ReactNode;
-}) {
-  return (
-    <header className="plugins-head">
-      <div className="plugins-head-text">
-        <h1 ref={titleRef} tabIndex={-1} className="mcp-page-title">
-          {title}
-        </h1>
-        <p className="mcp-page-intro">{intro}</p>
-      </div>
-      {children}
-    </header>
-  );
-}
 
 /** "‹ Plugins", back to the list. */
 export function BackTo({ href, label }: { href: string; label: string }) {
@@ -191,41 +151,6 @@ export function FailureWords({
 }
 
 /**
- * A marketplace's sync, on one quiet line: when it last synced (and, on its page, the commit that
- * read, as a link), that it syncs now, or why its last sync failed and when it tries again, in
- * amber. "3 hours ago" keeps up with the clock while the page is open.
- */
-export function SyncLine({
-  marketplace,
-  linkCommit = false,
-  className = 'plugins-sync',
-}: {
-  marketplace: SyncFacts & { repository: string; syncedCommit: string | null };
-  linkCommit?: boolean;
-  className?: string;
-}) {
-  const now = useNow(60_000);
-  const failed = marketplace.syncState === 'failed';
-  const commit = linkCommit && marketplace.syncState === 'ok' ? marketplace.syncedCommit : null;
-  return (
-    <span className={failed ? `${className} failed` : className}>
-      {failed && <TriangleAlert size={14} aria-hidden="true" />}
-      <span>
-        {syncWords(marketplace, new Date(now))}
-        {commit !== null && (
-          <>
-            {' · '}
-            <GitHubLink href={commitUrl(marketplace.repository, commit)}>
-              {syncedCommitWords(commit)}
-            </GitHubLink>
-          </>
-        )}
-      </span>
-    </span>
-  );
-}
-
-/**
  * Where a plugin's files are, as a link to its folder at its commit on GitHub: the commit it is
  * pinned to, which an install or an update approves. Under it, for files from another repository
  * than the marketplace's, that the commit is the marketplace's choice (`uncheckedCommit`).
@@ -264,60 +189,6 @@ export function useLimited(failure: PluginFailure | null): boolean {
     return () => clearTimeout(timer);
   }, [until]);
   return until !== null;
-}
-
-/** A list's search. Escape empties it. */
-export function SearchField({
-  many,
-  value,
-  onChange,
-}: {
-  /** What is searched, as "skills". */
-  many: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const label = searchLabel(many);
-  return (
-    <div className="plugins-search">
-      <Search size={14} aria-hidden="true" />
-      <input
-        type="search"
-        aria-label={label}
-        placeholder={label}
-        autoComplete="off"
-        spellCheck={false}
-        maxLength={120}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' || value === '') return;
-          event.preventDefault();
-          event.stopPropagation();
-          onChange('');
-        }}
-      />
-      {value !== '' && (
-        <button
-          type="button"
-          className="plugins-search-clear"
-          aria-label={CLEAR_SEARCH}
-          onClick={() => onChange('')}
-        >
-          <X size={12} aria-hidden="true" />
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** What a list says when a search keeps nothing. */
-export function NothingMatches({ query }: { query: string }) {
-  return (
-    <p className="plugins-nothing" role="status">
-      {nothingMatches(query)}
-    </p>
-  );
 }
 
 /** What could not be read, folded under one line. */
@@ -595,9 +466,11 @@ export function SkillMark({
       : [GIVEN_TO_AGENTS, GIVEN_TO_AGENTS_HINT];
   const given = !personOnly && !withheld;
   return (
-    <span className={given ? 'settings-chip plugins-given' : 'settings-chip'} title={hint}>
-      {said}
-      <span className="connections-sr">. {hint}</span>
+    <span title={hint}>
+      <StateDot tone={given ? 'good' : 'quiet'}>
+        {said}
+        <span className="connections-sr">. {hint}</span>
+      </StateDot>
     </span>
   );
 }
@@ -671,6 +544,7 @@ export function PartSections({
   notes,
   startIn,
   withheld,
+  plain,
 }: {
   held: PluginPartsHeld;
   /** The sections' heading level: 2 on a page, 3 in a dialog, which has its own title. */
@@ -681,6 +555,8 @@ export function PartSections({
   startIn?: MarkdownView;
   /** Agents are given nothing of the plugin, so none of its skills says they are. */
   withheld?: boolean;
+  /** The plugin is not installed, so a skill says only that it is a person's alone. */
+  plain?: boolean;
 }) {
   const id = useId();
   const Heading = level === 2 ? 'h2' : 'h3';
@@ -692,8 +568,8 @@ export function PartSections({
         </Heading>
         {notes?.[part]}
       </div>
-      <ul className="connections-list">
-        <PartRows held={held} part={part} startIn={startIn} withheld={withheld} />
+      <ul className="plugins-rows">
+        <PartRows held={held} part={part} startIn={startIn} withheld={withheld} plain={plain} />
       </ul>
     </section>
   ));
@@ -704,17 +580,21 @@ function PartRows({
   part,
   startIn,
   withheld,
+  plain,
 }: {
   held: PluginPartsHeld;
   part: PluginPart;
   startIn?: MarkdownView;
   withheld?: boolean;
+  plain?: boolean;
 }) {
   switch (part) {
     case 'skills':
     case 'agents':
     case 'commands':
-      return <TextRows held={held} part={part} startIn={startIn} withheld={withheld} />;
+      return (
+        <TextRows held={held} part={part} startIn={startIn} withheld={withheld} plain={plain} />
+      );
     case 'mcpServers':
       return held.mcpServers.map((server, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: two servers may share a name; the list is read once.
@@ -737,11 +617,13 @@ function TextRows({
   part,
   startIn,
   withheld,
+  plain,
 }: {
   held: PluginPartsHeld;
   part: TextPart;
   startIn?: MarkdownView;
   withheld?: boolean;
+  plain?: boolean;
 }) {
   const rows: ReadonlyArray<{
     name: string;
@@ -757,7 +639,7 @@ function TextRows({
       key={at}
       name={row.name}
       description={row.description}
-      marks={<PartMark part={part} row={row} withheld={withheld} />}
+      marks={<PartMark part={part} row={row} withheld={withheld} plain={plain} />}
     >
       {() => <FileText path={textPath(part, row)} text={row.text} startIn={startIn} />}
     </TextRow>
@@ -769,12 +651,15 @@ export function PartMark({
   part,
   row,
   withheld,
+  plain,
 }: {
   part: TextPart;
   row: { personOnly?: boolean; model?: string };
   withheld?: boolean;
+  plain?: boolean;
 }) {
   if (part === 'skills') {
+    if (plain === true && row.personOnly !== true) return null;
     return <SkillMark personOnly={row.personOnly === true} withheld={withheld} />;
   }
   if (row.model === undefined) return null;

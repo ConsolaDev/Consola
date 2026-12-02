@@ -1,7 +1,9 @@
 /**
- * Where Customize's plugin pages are, as the address names them. Plugins is `#/plugins`; an
- * installed plugin is `#/plugins/<installId>`, and a marketplace `#/plugins/marketplaces/<id>`.
- * Skills, Subagents, Commands and Hooks are one page each, what every installed plugin brought. An
+ * Where Customize's plugin pages are, as the address names them. Plugins is `#/plugins` and a
+ * marketplace `#/plugins/marketplaces/<id>`. One plugin is a drawer over the page it was opened
+ * from: an installed one is `#/plugins/<installId>` and an available one
+ * `#/plugins/available/<marketplaceId>/<name>`, over Plugins, and any plugin of a marketplace is
+ * `#/plugins/marketplaces/<id>/<name>`, over its marketplace. Skills, Subagents, Commands and Hooks are one page each, what every installed plugin brought. An
  * id never changes once a link may hold it.
  */
 
@@ -11,14 +13,16 @@ export const SUBAGENTS_SECTION_ID = 'subagents';
 export const COMMANDS_SECTION_ID = 'commands';
 export const HOOKS_SECTION_ID = 'hooks';
 
-/** Where the Plugins section is: its list, an installed plugin, or a marketplace. */
+/** Where the Plugins section is: its list or a marketplace, and the plugin open over it. */
 export type PluginsRoute =
   | { kind: 'list' }
   | { kind: 'plugin'; installId: string }
-  | { kind: 'marketplace'; marketplaceId: string };
+  | { kind: 'available'; marketplaceId: string; name: string }
+  | { kind: 'marketplace'; marketplaceId: string; name: string | null };
 
-/** What the address names in an installed plugin's place for a marketplace. */
+/** What the address names in an installed plugin's place, for the rest. */
 const MARKETPLACES = 'marketplaces';
+const AVAILABLE = 'available';
 
 /** The longest id the address keeps; a longer one names nothing. */
 const ID_MAX = 200;
@@ -43,20 +47,29 @@ function idOf(segment: string | undefined): string | null {
 export function pluginsRouteOfHash(hash: string): PluginsRoute | null {
   const match = PLUGINS_HASH.exec(hash);
   if (match === null) return null;
-  const [first, second, ...more] = (match[1] ?? '').replace(/\/+$/, '').split('/');
-  if (more.length > 0) return { kind: 'list' };
+  const steps = (match[1] ?? '').replace(/\/+$/, '').split('/');
+  const [first, second, third] = steps;
   if (first === MARKETPLACES) {
     const marketplaceId = idOf(second);
-    return marketplaceId === null ? { kind: 'list' } : { kind: 'marketplace', marketplaceId };
+    if (marketplaceId === null || steps.length > 3) return { kind: 'list' };
+    const name = third === undefined ? null : idOf(third);
+    return { kind: 'marketplace', marketplaceId, name };
   }
-  const installId = second === undefined ? idOf(first) : null;
+  if (first === AVAILABLE) {
+    const marketplaceId = idOf(second);
+    const name = idOf(third);
+    return marketplaceId === null || name === null || steps.length > 3
+      ? { kind: 'list' }
+      : { kind: 'available', marketplaceId, name };
+  }
+  const installId = steps.length === 1 ? idOf(first) : null;
   return installId === null ? { kind: 'list' } : { kind: 'plugin', installId };
 }
 
 /** The hash of the Plugins list. */
 export const PLUGINS_HASH_LIST = `#/${PLUGINS_SECTION_ID}`;
 
-/** The hash of an installed plugin's page. */
+/** The hash of an installed plugin, over the list. */
 export function hashOfPlugin(installId: string): string {
   return `${PLUGINS_HASH_LIST}/${encodeURIComponent(installId)}`;
 }
@@ -66,14 +79,36 @@ export function hashOfMarketplace(marketplaceId: string): string {
   return `${PLUGINS_HASH_LIST}/${MARKETPLACES}/${encodeURIComponent(marketplaceId)}`;
 }
 
-/** One name for a place, to key its page by and to see that the place changed. */
+/** The hash of a plugin a marketplace lists, over the list of plugins. */
+export function hashOfAvailable(marketplaceId: string, name: string): string {
+  return `${PLUGINS_HASH_LIST}/${AVAILABLE}/${encodeURIComponent(marketplaceId)}/${encodeURIComponent(name)}`;
+}
+
+/** The hash of a plugin a marketplace lists, over the marketplace's page. */
+export function hashOfListed(marketplaceId: string, name: string): string {
+  return `${hashOfMarketplace(marketplaceId)}/${encodeURIComponent(name)}`;
+}
+
+/** The page under whatever is open over it, as one name: it does not change as a drawer opens. */
+export function pluginsPageKey(route: PluginsRoute): string {
+  return route.kind === 'marketplace' ? `marketplace:${route.marketplaceId}` : 'list';
+}
+
+/** One name for a place, the drawer open over it included. */
 export function pluginsRouteKey(route: PluginsRoute): string {
   switch (route.kind) {
     case 'list':
       return 'list';
     case 'plugin':
       return `plugin:${route.installId}`;
+    case 'available':
+      return `available:${route.marketplaceId}:${route.name}`;
     case 'marketplace':
-      return `marketplace:${route.marketplaceId}`;
+      return `marketplace:${route.marketplaceId}:${route.name ?? ''}`;
   }
+}
+
+/** Where a drawer closes to: the page it is over. */
+export function hashUnder(route: PluginsRoute): string {
+  return route.kind === 'marketplace' ? hashOfMarketplace(route.marketplaceId) : PLUGINS_HASH_LIST;
 }

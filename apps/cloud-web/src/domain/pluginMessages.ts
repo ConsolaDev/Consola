@@ -10,7 +10,6 @@ import type {
   CarriedSkill,
   GitHubStanding,
   HookRow,
-  MarketplaceEntry,
   MarketplaceView,
   McpRow,
   MissingPlugin,
@@ -59,7 +58,6 @@ export function listed(names: readonly string[]): string {
 export const PLUGINS_TITLE = 'Plugins';
 export const INSTALLED_TITLE = 'Installed';
 export const MARKETPLACES_TITLE = 'Marketplaces';
-export const SUGGESTED_TITLE = 'Suggested marketplaces';
 
 /** Said on the list once something was removed from its own page. */
 export function removedNotice(title: string): string {
@@ -67,7 +65,7 @@ export function removedNotice(title: string): string {
 }
 
 export function pluginsIntro(workspaceName: string): string {
-  return `Plugins give ${workspaceName}’s agents new skills and name MCP servers to connect. Each comes from a marketplace: a GitHub repository that lists plugins.`;
+  return `Skills and MCP servers for ${workspaceName}’s agents.`;
 }
 
 /** Each kind of part: its heading, and one of it in a sentence. */
@@ -119,7 +117,6 @@ export const PLUGINS_STALE = 'Consola Cloud didn’t answer, so this may be out 
 // What the pages' buttons and loading shapes say.
 
 export const LOADING_PLUGINS = 'Loading the plugins…';
-export const LOADING_MARKETPLACES = 'Loading the marketplaces…';
 export const LOADING_MARKETPLACE = 'Loading the marketplace…';
 export const LOADING_PLUGIN = 'Loading the plugin…';
 /** "Loading the skills…". */
@@ -130,8 +127,9 @@ export function loadingWords(many: string): string {
 export const ADD = 'Add';
 export const ADDING = 'Adding…';
 export const ADDING_MARKETPLACE = 'Reading the repository…';
-export const REFRESH = 'Refresh';
-export const REFRESHING = 'Syncing…';
+export const SYNC_NOW = 'Sync now';
+export const SYNCING = 'Syncing…';
+export const UP_TO_DATE = 'Up to date';
 export const REMOVE = 'Remove';
 export const REMOVING = 'Removing…';
 export const KEEP = 'Keep';
@@ -145,7 +143,6 @@ export const CANCEL = 'Cancel';
 export const CLOSE = 'Close';
 export const TRY_AGAIN = 'Try again';
 export const TRYING_AGAIN = 'Trying again…';
-export const WEBSITE = 'Website';
 export const CLEAR_SEARCH = 'Clear the search';
 export const OPENS_GITHUB = ' (opens GitHub in a new tab)';
 export const OPENS_TAB = ' (opens in a new tab)';
@@ -153,6 +150,11 @@ export const OPENS_TAB = ' (opens in a new tab)';
 /** "Add Agent recipes", for a screen reader: what a row's Add adds. */
 export function addWords(title: string): string {
   return `Add ${oneLine(title)}`;
+}
+
+/** "Sync Sprocket plugins now", for a screen reader: what a row's Sync now syncs. */
+export function syncNowWords(title: string): string {
+  return `Sync ${oneLine(title)} now`;
 }
 
 /** "Remove Review kit": what Remove's question removes. */
@@ -167,9 +169,8 @@ export function updateToWords(commit: string): string {
 
 // Installed plugins.
 
-export const NO_PLUGINS_MANAGE =
-  'No plugin is installed yet. Open a marketplace and choose one to install.';
-export const NO_PLUGINS_ASK = 'No plugin is installed yet. Ask an owner or admin to install one.';
+export const NO_PLUGINS_MANAGE = 'Nothing is installed yet. Pick one below.';
+export const NO_PLUGINS_ASK = 'Nothing is installed yet. Ask an owner or admin to install one.';
 
 /** "3 skills · 1 MCP server", or that it brings nothing. */
 export function countsWords(counts: PluginCounts): string {
@@ -227,6 +228,27 @@ export function installedWords(
   return `Installed ${day}${plugin.installedBy === personId ? ' by you' : ''}`;
 }
 
+/** "Today by you", "3 days ago": the day of the install, or of the last update, as a fact. */
+export function installedFact(
+  plugin: Pick<PluginSummary, 'installedAt' | 'installedBy'>,
+  personId: string,
+  now: Date,
+): string | null {
+  const day = dayWords(plugin.installedAt, now);
+  if (day === null) return null;
+  const by = plugin.installedBy === personId ? ' by you' : '';
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)}${by}`;
+}
+
+/** A plugin's own site, by its host. */
+export function siteOf(homepage: string): string {
+  try {
+    return oneLine(new URL(homepage).host.replace(/^www\./, ''), 60);
+  } catch {
+    return oneLine(homepage, 60);
+  }
+}
+
 /** Where a plugin's files came from, for its page: its repository and folder. */
 export function folderWords(path: string): string | null {
   return path === '' ? null : `in ${oneLine(path, 200)}`;
@@ -282,6 +304,9 @@ export function neededByWords(plugins: readonly NamedPlugin[]): string {
 /** The heading over them. */
 export const NOT_RUN_TITLE = 'What won’t work yet';
 export const NEEDS_TITLE = 'Needs';
+export const DETAILS_TITLE = 'Details';
+/** Over why agents get nothing from an installed plugin that was meant to give them something. */
+export const NOT_GIVEN_NOW = 'Agents get nothing from it';
 export const BRINGS_NOTHING = 'This plugin brings nothing Consola uses.';
 
 /**
@@ -340,10 +365,37 @@ export function dependencyWords(dependency: PluginDependency): string {
 
 // Marketplaces.
 
-export const NO_MARKETPLACES_MANAGE =
-  'No marketplace is added yet. Add one to see the plugins it lists.';
-export const NO_MARKETPLACES_ASK = 'No marketplace is added yet. Ask an owner or admin to add one.';
-export const ADD_MARKETPLACE = 'Add a marketplace';
+export const ADD_MARKETPLACE = 'Add marketplace';
+export const AVAILABLE_TITLE = 'Available';
+export const NOTHING_LEFT = 'Every plugin these marketplaces list is installed.';
+export const NO_PLUGINS_LISTED = 'These marketplaces list no plugin yet.';
+
+/** The page before any marketplace is added: what to do first. */
+export const START_TITLE = 'Give your agents their first plugin';
+export const START_MANAGE =
+  'Plugins come from marketplaces: GitHub repositories that list them. Start with Consola’s, or add your own.';
+export const START_ASK =
+  'Plugins come from marketplaces: GitHub repositories that list them. Ask an owner or admin to add one.';
+export const START_ADD = 'Add Consola’s marketplace';
+export const START_OTHER = 'Add your own';
+
+/** The filter that keeps every marketplace's plugins. */
+export const ALL_MARKETPLACES = 'All';
+export const FILTER_LABEL = 'Show plugins from';
+
+/** "Show all 316". */
+export function showAllPluginsWords(count: number): string {
+  return `Show all ${count}`;
+}
+
+export const AVAILABLE_UNREAD = 'The plugins you can install couldn’t be read.';
+export const LOADING_AVAILABLE = 'Loading the plugins you can install…';
+export const SEARCH_PLUGINS = 'Search plugins';
+
+/** What the page says when a search keeps no plugin. */
+export function noPluginMatches(query: string): string {
+  return `No plugin matches “${oneLine(query, 60)}”.`;
+}
 
 export const VISIBILITY_WORDS: Record<MarketplaceView['visibility'], string> = {
   public: 'Public',
@@ -365,29 +417,59 @@ export function marketplaceMeta(
   ].join(' · ');
 }
 
-export const REFRESHED = 'Synced from GitHub.';
-export const NOT_REFRESHED =
-  'GitHub was not read again. A marketplace is read at most once in ten minutes, and a workspace reads only so much an hour.';
-
 /** Where a marketplace's sync with GitHub stands, as the API answers it. */
 export type SyncFacts = Pick<
   MarketplaceView,
-  'syncState' | 'syncedAt' | 'syncProblem' | 'nextSyncAt'
+  | 'syncState'
+  | 'syncWaiting'
+  | 'syncedAt'
+  | 'syncProblem'
+  | 'nextSyncAt'
+  | 'readAt'
+  | 'readCount'
+  | 'pluginCount'
 >;
 
+/** What Sync now came to. */
+export type SyncOutcome =
+  /** It is up to date with GitHub. */
+  | 'current'
+  /** It goes on. */
+  | 'syncing'
+  /** A limit stopped it part-way, and it goes on by itself. */
+  | 'waiting'
+  | 'failed'
+  /** GitHub was not asked. */
+  | 'held';
+
 /**
- * What Refresh says once it is answered. The API answers the same whether it read GitHub or not, so
- * an answer with nothing new says it was not read; a sync that goes on, or did not finish, says so
- * on the sync's own line.
+ * What Sync now came to. The API answers the same whether it read GitHub or not, so an answer with
+ * nothing new means it was not read.
  */
-export function refreshedWords(before: SyncFacts, after: SyncFacts): string | null {
+export function syncOutcome(before: SyncFacts, after: SyncFacts): SyncOutcome {
+  if (after.syncState === 'syncing') return 'syncing';
   const isSame =
     before.syncState === after.syncState &&
     before.syncedAt === after.syncedAt &&
     before.syncProblem === after.syncProblem &&
-    before.nextSyncAt === after.nextSyncAt;
-  if (isSame) return after.syncState === 'syncing' ? null : NOT_REFRESHED;
-  return after.syncState === 'ok' ? REFRESHED : null;
+    before.nextSyncAt === after.nextSyncAt &&
+    before.readAt === after.readAt &&
+    before.readCount === after.readCount;
+  if (isSame) return 'held';
+  if (after.syncState === 'ok') return 'current';
+  return after.syncWaiting ? 'waiting' : 'failed';
+}
+
+/**
+ * What Sync now says when nothing was read, and when the next sync is: it was read too recently, or
+ * GitHub or the limit for reading it `refused`.
+ */
+export function heldWords(sync: Pick<SyncFacts, 'nextSyncAt'>, now: Date, refused = false): string {
+  const next = nextWords(sync.nextSyncAt, now);
+  const held = refused
+    ? 'GitHub can’t be read right now.'
+    : 'Not synced again: that happens at most once in ten minutes.';
+  return next === null ? held : `${held} The next sync is ${next}.`;
 }
 
 /** "commit 4f1c2d3": the commit a marketplace's last finished sync read. */
@@ -422,25 +504,63 @@ export function atWords(at: string, now: Date): string | null {
   return sameDay ? `at ${time}` : `on ${ON_DATE.format(when)} at ${time}`;
 }
 
+/** When it syncs next: `atWords`, or soon for a time just past, which the next round takes. */
+function nextWords(nextSyncAt: string | null, now: Date): string | null {
+  if (nextSyncAt === null) return null;
+  const isPast = new Date(nextSyncAt).getTime() <= now.getTime();
+  return isPast ? 'in a few minutes' : atWords(nextSyncAt, now);
+}
+
+/** "Synced 3 hours ago", or, before its first whole sync, "List read 3 hours ago". */
+function lastSyncWords(sync: SyncFacts, now: Date): string {
+  const synced = sync.syncedAt === null ? null : agoWords(sync.syncedAt, now);
+  if (synced !== null) return `Synced ${synced}`;
+  const read = agoWords(sync.readAt, now);
+  return read === null ? 'Not synced yet' : `List read ${read}`;
+}
+
+/** The exact time `lastSyncWords` speaks of, for its title. */
+export function lastSyncTitle(sync: SyncFacts, now: Date): string | undefined {
+  const exact = atWords(sync.syncedAt ?? sync.readAt, now);
+  if (exact === null) return undefined;
+  const said = exact.startsWith('at') ? `today ${exact}` : exact;
+  return sync.syncedAt === null ? `Its list was read ${said}` : `Synced ${said}`;
+}
+
+/** Whether something went wrong: a limit that only holds a sync back is no failure. */
+export function syncFailed(sync: Pick<SyncFacts, 'syncState' | 'syncWaiting'>): boolean {
+  return sync.syncState === 'failed' && !sync.syncWaiting;
+}
+
 /**
- * A marketplace's sync, on one quiet line: "Synced 3 hours ago", "Syncing…", or "Last sync didn't
- * finish: GitHub didn't answer. Next try at 14:00." The problem is the API's words, on one line. One
- * that stopped part-way kept what it had read, so it is not said to have failed.
+ * A marketplace's sync, on one quiet line: when it last synced, that it syncs, how much of it was
+ * read and when the rest is, or, when something went wrong, the API's words for it, on one line, and
+ * when it tries again. One that did not finish kept what it had read, so it is not said to have
+ * failed.
  */
 export function syncWords(sync: SyncFacts, now: Date): string {
+  const { readCount, pluginCount } = sync;
+  const isPart = readCount < pluginCount;
   switch (sync.syncState) {
     case 'syncing':
-      return 'Syncing…';
-    case 'ok': {
-      const ago = sync.syncedAt === null ? null : agoWords(sync.syncedAt, now);
-      return ago === null ? 'Not synced yet' : `Synced ${ago}`;
-    }
+      return isPart && readCount > 0 ? `Syncing… ${readCount} of ${pluginCount} read` : 'Syncing…';
+    case 'ok':
+      return lastSyncWords(sync, now);
     case 'failed': {
-      const problem = sync.syncProblem === null ? '' : oneLine(sync.syncProblem, 300);
-      const said = problem.replace(/[.!?…]+$/u, '');
-      const failed = said === '' ? 'Last sync didn’t finish.' : `Last sync didn’t finish: ${said}.`;
-      const next = sync.nextSyncAt === null ? null : atWords(sync.nextSyncAt, now);
-      return next === null ? failed : `${failed} Next try ${next}.`;
+      const next = nextWords(sync.nextSyncAt, now);
+      if (!sync.syncWaiting) {
+        const problem = sync.syncProblem === null ? '' : oneLine(sync.syncProblem, 300);
+        const said = problem.replace(/[.!?…]+$/u, '');
+        const failed =
+          said === '' ? 'Last sync didn’t finish.' : `Last sync didn’t finish: ${said}.`;
+        return next === null ? failed : `${failed} Next try ${next}.`;
+      }
+      if (isPart) {
+        const rest = `${readCount} of ${pluginCount} read. The rest follow on their own`;
+        return next === null ? `${rest}.` : `${rest}; next ${next}.`;
+      }
+      const last = lastSyncWords(sync, now);
+      return next === null ? last : `${last}. Syncs next ${next}.`;
     }
   }
 }
@@ -496,6 +616,10 @@ export function trustWords(marketplaceRepository: string, updating: boolean): st
     ? `The marketplace ${marketplace} lists this update, and your agents will follow its instructions. Update only if you trust who writes that marketplace.`
     : `The marketplace ${marketplace} lists this plugin, and your agents will follow its instructions. Install it only if you trust who writes that marketplace.`;
 }
+
+/** The heading over them. */
+export const TRUST_INSTALL_TITLE = 'Before you install';
+export const TRUST_UPDATE_TITLE = 'Before you update';
 
 /** The API's words for a plugin whose files are in another repository, or null for one whose are not. */
 export function uncheckedWords(uncheckedCommit: string | null): string | null {
@@ -802,30 +926,20 @@ export function elsewhereWords(repository: string): string {
 // A marketplace's entries.
 
 export const ENTRY_INSTALL = 'Install';
-export const ENTRY_VIEW = 'View';
 export const ENTRY_INSTALLED = 'Installed';
-export const ENTRY_UNSUPPORTED = 'Can’t install';
-export const ENTRY_PENDING = 'Not synced yet';
+export const ENTRY_UNSUPPORTED = 'Can’t be installed';
+export const ENTRY_PENDING = 'Not read yet';
 export const ENTRY_PENDING_HINT = 'Its files are read at its marketplace’s next sync.';
 
-/** ": open Review kit", after Installed, for a screen reader. */
-export function openWords(title: string): string {
-  return `: open ${oneLine(title)}`;
+/** "Install Review kit", for a screen reader: what a row's button is for. */
+export function installWords(title: string): string {
+  return `${ENTRY_INSTALL} ${oneLine(title)}`;
 }
 
-/** An entry's version and kind, beside its name. */
-export function entryMeta(entry: Pick<MarketplaceEntry, 'version' | 'category'>): string {
-  return [
-    versionWords(entry.version),
-    entry.category === undefined ? null : oneLine(entry.category, 40),
-  ]
-    .filter((part) => part !== null && part !== '')
-    .join(' · ');
-}
-
-/** The button under a list cut short. */
-export function showMoreWords(left: number): string {
-  return `Show more (${left} left)`;
+/** Why a listed plugin can't be installed, on one line. */
+export function unsupportedWords(message: string | null): string {
+  const why = message === null ? '' : describe(message);
+  return why === '' ? ENTRY_UNSUPPORTED : `${ENTRY_UNSUPPORTED}: ${why}`;
 }
 
 /** Remove's question, asked in place. */

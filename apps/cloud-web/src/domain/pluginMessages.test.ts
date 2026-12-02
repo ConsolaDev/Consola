@@ -18,10 +18,12 @@ import {
   gitHubLink,
   GIVEN_TO_AGENTS,
   givenWords,
+  heldWords,
   hookTitle,
   installedGivenWords,
   installedNotice,
   installedWords,
+  lastSyncTitle,
   listed,
   marketplaceInUse,
   marketplaceMeta,
@@ -30,7 +32,6 @@ import {
   missingWords,
   neededByWords,
   needsWords,
-  NOT_REFRESHED,
   NOT_THE_PLUGINS_ADDRESS,
   notRunWords,
   PERSON_ONLY,
@@ -42,7 +43,6 @@ import {
   previewMovedWords,
   problemWords,
   rateLimitWords,
-  refreshedWords,
   repositoryNotFound,
   sameAddressWords,
   serverNotes,
@@ -55,6 +55,8 @@ import {
   skillNotes,
   sourceWords,
   syncedCommitWords,
+  syncFailed,
+  syncOutcome,
   syncWords,
   textWords,
   trustWords,
@@ -63,6 +65,7 @@ import {
   updatedNotice,
   versionWords,
 } from './pluginMessages';
+import type { SyncFacts } from './pluginMessages';
 import type {
   PluginFailure,
   PluginPartsHeld,
@@ -475,56 +478,123 @@ describe('a marketplace', () => {
 });
 
 describe('a marketplace’s sync', () => {
-  const ok = { syncState: 'ok', syncProblem: null, nextSyncAt: null } as const;
   const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+  const ok: SyncFacts = {
+    syncState: 'ok',
+    syncWaiting: false,
+    syncedAt: ago(5),
+    syncProblem: null,
+    nextSyncAt: null,
+    readAt: ago(5),
+    readCount: 316,
+    pluginCount: 316,
+  };
+  const next = new Date(2026, 11, 2, 17, 20).toISOString();
+  const waiting: SyncFacts = {
+    ...ok,
+    syncState: 'failed',
+    syncWaiting: true,
+    syncProblem: 'It waits its turn to read GitHub.',
+    nextSyncAt: next,
+  };
 
   it('says how long ago it synced', () => {
     expect(syncWords({ ...ok, syncedAt: ago(0) }, NOW)).toBe('Synced just now');
     expect(syncWords({ ...ok, syncedAt: ago(5) }, NOW)).toBe('Synced 5 minutes ago');
     expect(syncWords({ ...ok, syncedAt: ago(180) }, NOW)).toBe('Synced 3 hours ago');
     expect(syncWords({ ...ok, syncedAt: ago(60 * 24 * 3) }, NOW)).toBe('Synced 3 days ago');
-    expect(syncWords({ ...ok, syncedAt: null }, NOW)).toBe('Not synced yet');
     // A clock a little ahead of the server's is not a time to come.
     expect(syncWords({ ...ok, syncedAt: ago(-2) }, NOW)).toBe('Synced just now');
   });
 
-  it('says whether Refresh read GitHub', () => {
-    const before = { ...ok, syncedAt: ago(5) };
-    const after = { ...before, syncedAt: ago(0) };
-    expect(refreshedWords(before, after)).toBe('Synced from GitHub.');
-    expect(refreshedWords(before, { ...before })).toBe(NOT_REFRESHED);
-    const stopped = { ...before, syncState: 'failed', syncProblem: 'It waits its turn.' } as const;
-    expect(refreshedWords(stopped, { ...stopped })).toBe(NOT_REFRESHED);
-    // The sync's own line says these.
-    expect(refreshedWords(before, stopped)).toBeNull();
-    expect(refreshedWords(before, { ...before, syncState: 'syncing' })).toBeNull();
-    const syncing = { ...before, syncState: 'syncing' } as const;
-    expect(refreshedWords(syncing, { ...syncing })).toBeNull();
+  it('says when its list was read, before its first whole sync', () => {
+    expect(syncWords({ ...ok, syncedAt: null, readAt: ago(4) }, NOW)).toBe(
+      'List read 4 minutes ago',
+    );
+    expect(syncWords({ ...ok, syncedAt: null, readAt: 'soon' }, NOW)).toBe('Not synced yet');
   });
 
-  it('says it is syncing', () => {
-    expect(syncWords({ ...ok, syncState: 'syncing', syncedAt: ago(90) }, NOW)).toBe('Syncing…');
+  it('gives the exact time as a title', () => {
+    expect(lastSyncTitle(ok, NOW)).toBe('Synced today at 11:55');
+    expect(lastSyncTitle({ ...ok, syncedAt: null }, NOW)).toBe('Its list was read today at 11:55');
+    expect(lastSyncTitle({ ...ok, syncedAt: ago(60 * 24) }, NOW)).toMatch(
+      /^Synced on .+ at 12:00$/,
+    );
+    expect(lastSyncTitle({ ...ok, syncedAt: null, readAt: 'soon' }, NOW)).toBeUndefined();
   });
 
-  it('says why the last sync did not finish, in the API’s words, and when it tries again', () => {
-    const failed = {
-      syncState: 'failed',
-      syncedAt: ago(600),
+  it('says it is syncing, and how far it is', () => {
+    expect(syncWords({ ...ok, syncState: 'syncing' }, NOW)).toBe('Syncing…');
+    expect(syncWords({ ...ok, syncState: 'syncing', readCount: 0 }, NOW)).toBe('Syncing…');
+    expect(syncWords({ ...ok, syncState: 'syncing', readCount: 66 }, NOW)).toBe(
+      'Syncing… 66 of 316 read',
+    );
+  });
+
+  it('is calm about one that only waits, and says when the rest is read', () => {
+    const part = { ...waiting, readCount: 66 };
+    expect(syncWords(part, NOW)).toBe(
+      '66 of 316 read. The rest follow on their own; next at 17:20.',
+    );
+    expect(syncWords({ ...part, nextSyncAt: ago(3) }, NOW)).toBe(
+      '66 of 316 read. The rest follow on their own; next in a few minutes.',
+    );
+    expect(syncWords({ ...part, nextSyncAt: null }, NOW)).toBe(
+      '66 of 316 read. The rest follow on their own.',
+    );
+    expect(syncFailed(part)).toBe(false);
+  });
+
+  it('says only when it syncs next, when all of it was read before', () => {
+    expect(syncWords(waiting, NOW)).toBe('Synced 5 minutes ago. Syncs next at 17:20.');
+    expect(syncWords({ ...waiting, nextSyncAt: null }, NOW)).toBe('Synced 5 minutes ago');
+  });
+
+  it('says why one went wrong, in the API’s words, and when it tries again', () => {
+    const failed: SyncFacts = {
+      ...waiting,
+      syncWaiting: false,
       syncProblem: 'GitHub didn’t answer.',
-      nextSyncAt: new Date(2026, 11, 2, 14, 0).toISOString(),
-    } as const;
+    };
+    expect(syncFailed(failed)).toBe(true);
     expect(syncWords(failed, NOW)).toBe(
-      'Last sync didn’t finish: GitHub didn’t answer. Next try at 14:00.',
+      'Last sync didn’t finish: GitHub didn’t answer. Next try at 17:20.',
     );
     expect(
       syncWords({ ...failed, nextSyncAt: new Date(2026, 11, 3, 9, 5).toISOString() }, NOW),
     ).toMatch(/^Last sync didn’t finish: GitHub didn’t answer\. Next try on .+ at 09:05\.$/);
+    expect(syncWords({ ...failed, nextSyncAt: ago(1) }, NOW)).toBe(
+      'Last sync didn’t finish: GitHub didn’t answer. Next try in a few minutes.',
+    );
     expect(
       syncWords({ ...failed, syncProblem: 'Gone\u{202E}\nfor now', nextSyncAt: null }, NOW),
     ).toBe('Last sync didn’t finish: Gone[U+202E] for now.');
     expect(syncWords({ ...failed, syncProblem: null, nextSyncAt: 'soon' }, NOW)).toBe(
       'Last sync didn’t finish.',
     );
+  });
+
+  it('says what Sync now came to, and never that it worked when GitHub was not asked', () => {
+    expect(syncOutcome(ok, { ...ok, syncedAt: ago(0) })).toBe('current');
+    expect(syncOutcome(ok, { ...ok })).toBe('held');
+    expect(syncOutcome(waiting, { ...waiting })).toBe('held');
+    expect(syncOutcome(ok, waiting)).toBe('waiting');
+    expect(syncOutcome(waiting, { ...waiting, readCount: 120 })).toBe('waiting');
+    expect(syncOutcome(ok, { ...waiting, syncWaiting: false })).toBe('failed');
+    expect(syncOutcome(ok, { ...ok, syncState: 'syncing' })).toBe('syncing');
+    const syncing = { ...ok, syncState: 'syncing' } as const;
+    expect(syncOutcome(syncing, { ...syncing })).toBe('syncing');
+  });
+
+  it('says when the next sync is, when nothing was read', () => {
+    expect(heldWords(waiting, NOW)).toBe(
+      'Not synced again: that happens at most once in ten minutes. The next sync is at 17:20.',
+    );
+    expect(heldWords(waiting, NOW, true)).toBe(
+      'GitHub can’t be read right now. The next sync is at 17:20.',
+    );
+    expect(heldWords({ nextSyncAt: ago(1) }, NOW)).toMatch(/The next sync is in a few minutes\.$/);
+    expect(heldWords({ nextSyncAt: null }, NOW)).toMatch(/once in ten minutes\.$/);
   });
 });
 
