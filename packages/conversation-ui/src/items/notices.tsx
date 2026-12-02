@@ -4,7 +4,9 @@
  * summary behind a disclosure where the item carries one.
  */
 import { contextCompactionLabel } from '@consola/conversation-client/work-log/presentation';
+import { useState } from 'react';
 
+import { resetClockWords } from '../composer/usageLimit.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
 import type { ItemOf } from './messages.tsx';
 import { Disclosure, ItemHeader, ItemRow, Tag } from './parts.tsx';
@@ -36,6 +38,14 @@ export function RunInterruptResultView({
   );
 }
 
+function systemNoticeText(item: ItemOf<'system_notice'>): string {
+  const message = item.message.trim();
+  if (message !== '') return message;
+  return item.mcpSignIn === undefined
+    ? ''
+    : `The ${item.mcpSignIn.server} MCP server needs a sign-in.`;
+}
+
 export function SystemNoticeView({ item }: { readonly item: ItemOf<'system_notice'> }) {
   const level = item.level ?? 'info';
   return (
@@ -45,10 +55,31 @@ export function SystemNoticeView({ item }: { readonly item: ItemOf<'system_notic
       tone={level === 'error' ? 'danger' : level === 'warning' ? 'warning' : 'plain'}
     >
       <div className="cui-notice" data-level={level} role={level === 'info' ? undefined : 'note'}>
-        {item.message}
-        {item.mcpSignIn === undefined ? null : (
-          <div className="cui-item-detail">{item.mcpSignIn.server} asks you to sign in.</div>
-        )}
+        {systemNoticeText(item)}
+      </div>
+    </ItemRow>
+  );
+}
+
+/**
+ * Two or more adjacent MCP sign-in notices collapsed into one expandable row (matching t3code
+ * #40785), so multiple unauthenticated servers never flood the thread under the latest message.
+ */
+export function McpSignInGroupView({
+  items,
+}: {
+  readonly items: ReadonlyArray<ItemOf<'system_notice'>>;
+}) {
+  return (
+    <ItemRow kind="system_notice" status="completed" tone="plain">
+      <div className="cui-notice" data-level="info">
+        <Disclosure summary={`${items.length} MCP servers need a sign-in`}>
+          <ul className="cui-list">
+            {items.map((item) => (
+              <li key={item.id}>{systemNoticeText(item)}</li>
+            ))}
+          </ul>
+        </Disclosure>
       </div>
     </ItemRow>
   );
@@ -63,12 +94,32 @@ const FAILURE_CLASSES: Record<ItemOf<'error'>['failure']['class'], string> = {
   unknown: 'Something went wrong',
 };
 
+function formatResetAt(resetAt: string, now: number): string {
+  const parsed = Date.parse(resetAt);
+  if (!Number.isFinite(parsed)) return resetAt;
+  const clock = resetClockWords(parsed, now);
+  return clock === '' ? resetAt : clock;
+}
+
 export function ErrorView({ item }: { readonly item: ItemOf<'error'> }) {
   const { failure, retry } = item;
+  const [mountedAt] = useState(() => Date.now());
+  const isUsageLimit = failure.class === 'usage_limit';
+  const resetText =
+    failure.resetAt === undefined || failure.resetAt === null
+      ? null
+      : formatResetAt(failure.resetAt, mountedAt);
   return (
-    <ItemRow kind={item.type} status={item.status} tone="danger">
-      <div className="cui-notice" data-level="error" role="alert">
-        <ItemHeader label={FAILURE_CLASSES[failure.class]} detail={failure.code ?? undefined} />
+    <ItemRow kind={item.type} status={item.status} tone={isUsageLimit ? 'warning' : 'danger'}>
+      <div
+        className="cui-notice"
+        data-level={isUsageLimit ? 'warning' : 'error'}
+        role={isUsageLimit ? 'note' : 'alert'}
+      >
+        <ItemHeader
+          label={FAILURE_CLASSES[failure.class]}
+          detail={isUsageLimit ? undefined : (failure.code ?? undefined)}
+        />
         <div>{failure.message}</div>
         {retry === undefined ? null : (
           <div className="cui-item-detail">
@@ -77,9 +128,7 @@ export function ErrorView({ item }: { readonly item: ItemOf<'error'> }) {
               : `Retrying (attempt ${retry.attempt} of ${retry.maxAttempts})`}
           </div>
         )}
-        {failure.resetAt === undefined || failure.resetAt === null ? null : (
-          <div className="cui-item-detail">Resets at {failure.resetAt}</div>
-        )}
+        {resetText === null ? null : <div className="cui-item-detail">Resets at {resetText}</div>}
       </div>
     </ItemRow>
   );

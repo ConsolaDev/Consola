@@ -1,15 +1,33 @@
-import { RunId } from '@consola/conversation';
+import { NodeId, ProviderDriverKind, ProviderTurnId, RunId } from '@consola/conversation';
 import { describe, expect, it } from 'vite-plus/test';
 
+import type { ItemOf } from '../items/messages.tsx';
 import {
   assistantMessage,
   FIXTURE_AT,
   FIXTURE_THREAD,
+  itemBase,
   ITEM_FIXTURES,
   projectionOf,
   userMessage,
 } from '../testing/items.ts';
-import { timelineRows } from './rows.ts';
+import { groupTimelineRows, timelineRows } from './rows.ts';
+
+function mcpSignInNotice(
+  id: string,
+  ordinal: number,
+  server: string,
+  runId?: RunId,
+): ItemOf<'system_notice'> {
+  return {
+    ...itemBase(id, ordinal),
+    ...(runId === undefined ? {} : { runId }),
+    type: 'system_notice',
+    title: `MCP server ${server} needs a sign-in`,
+    message: `The ${server} MCP server needs a sign-in before Claude can use it.`,
+    mcpSignIn: { server },
+  };
+}
 
 describe('timelineRows', () => {
   it('draws nothing before the thread is loaded', () => {
@@ -57,5 +75,120 @@ describe('timelineRows', () => {
   it('draws an item the host lists twice once', () => {
     const message = userMessage('twice', 0, 'Fix it.');
     expect(timelineRows(projectionOf([message, message]))).toHaveLength(1);
+  });
+
+  it('leaves out the active usage-limit rows when the composer strip shows the same stop', () => {
+    const limitedRun = RunId.make('run-limited');
+    const rootNodeId = NodeId.make('node-root');
+    const providerTurnId = ProviderTurnId.make('provider-turn-1');
+    const prompt = {
+      ...userMessage('prompt', 0, 'Fix it.'),
+      runId: limitedRun,
+      nodeId: rootNodeId,
+    };
+    const syntheticNotice = {
+      ...assistantMessage(
+        'claude-limit-msg',
+        1,
+        "You've hit your 5-hour limit · resets 3:20pm (Europe/Stockholm)",
+      ),
+      runId: limitedRun,
+      nodeId: rootNodeId,
+      providerTurnId,
+    };
+    const claudePauseNotice: ItemOf<'system_notice'> = {
+      ...itemBase('claude-pause', 2),
+      runId: limitedRun,
+      nodeId: rootNodeId,
+      providerTurnId,
+      nativeItemRef: {
+        driver: ProviderDriverKind.make('claudeAgent'),
+        nativeId: `usage-limit:${providerTurnId}:1`,
+        strength: 'weak',
+      },
+      type: 'system_notice',
+      message: 'Claude paused for a usage limit.',
+    };
+    const limitError: ItemOf<'error'> = {
+      ...itemBase('limit-error', 3, 'failed'),
+      runId: limitedRun,
+      nodeId: rootNodeId,
+      providerTurnId,
+      type: 'error',
+      failure: {
+        class: 'usage_limit',
+        message: 'Claude API rate limit reached. Try again later.',
+        code: 'api_error_429',
+        retryable: false,
+        resetAt: '2026-12-02T14:20:00.000Z',
+      },
+    };
+    const base = projectionOf([prompt, syntheticNotice, claudePauseNotice, limitError]);
+    const projection = {
+      ...base,
+      runs: [
+        {
+          ...({} as (typeof base.runs)[number]),
+          id: limitedRun,
+          threadId: FIXTURE_THREAD,
+          ordinal: 1,
+          rootNodeId,
+          status: 'failed' as const,
+          requestedAt: FIXTURE_AT,
+          startedAt: FIXTURE_AT,
+          completedAt: FIXTURE_AT,
+        },
+      ],
+    };
+
+    expect(timelineRows(projection).map((row) => row.item.id)).toEqual([
+      'prompt',
+      'claude-limit-msg',
+      'claude-pause',
+      'limit-error',
+    ]);
+    expect(
+      timelineRows(projection, { hideUsageLimitNotice: true }).map((row) => row.item.id),
+    ).toEqual(['prompt']);
+  });
+});
+
+describe('groupTimelineRows', () => {
+  it('keeps a single MCP sign-in notice as an ordinary row', () => {
+    const rows = timelineRows(
+      projectionOf([userMessage('u1', 0, 'Hi'), mcpSignInNotice('s1', 1, 'notion')]),
+    );
+    const entries = groupTimelineRows(rows);
+    expect(entries.map((entry) => entry.kind)).toEqual(['item', 'item']);
+  });
+
+  it('collapses two or more adjacent MCP sign-in notices from the same run into one group', () => {
+    const rows = timelineRows(
+      projectionOf([
+        userMessage('u1', 0, 'Hi'),
+        mcpSignInNotice('s1', 1, 'notion'),
+        mcpSignInNotice('s2', 2, 'miro'),
+        assistantMessage('a1', 3, 'Done.'),
+      ]),
+    );
+    const entries = groupTimelineRows(rows);
+    expect(entries.map((entry) => entry.kind)).toEqual(['item', 'mcp_sign_in_group', 'item']);
+    const group = entries[1];
+    expect(group?.kind).toBe('mcp_sign_in_group');
+    if (group?.kind === 'mcp_sign_in_group') {
+      expect(group.items.map((item) => item.mcpSignIn.server)).toEqual(['notion', 'miro']);
+    }
+  });
+
+  it('keeps MCP sign-in notices from different runs separate', () => {
+    const run1 = RunId.make('run-1');
+    const run2 = RunId.make('run-2');
+    const rows = timelineRows(
+      projectionOf([
+        mcpSignInNotice('s1', 0, 'notion', run1),
+        mcpSignInNotice('s2', 1, 'miro', run2),
+      ]),
+    );
+    expect(groupTimelineRows(rows).map((entry) => entry.kind)).toEqual(['item', 'item']);
   });
 });

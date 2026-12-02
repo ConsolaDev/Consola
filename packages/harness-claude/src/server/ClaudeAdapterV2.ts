@@ -6532,6 +6532,27 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
   const announcedMcpSignIns = new Set<string>();
   const mcpSignInKey = (nativeThreadId: string, server: string) =>
     `${nativeThreadId}\u0000${server}`;
+  // Plugin-bundled MCP servers ship with installed plugins; unconnected ones are skipped alongside
+  // claude.ai connectors (matching t3code #40083/#40085).
+  const isClaudePluginMcpServer = (server: {
+    readonly name: string;
+    readonly scope?: string | undefined;
+    readonly source?: string | undefined;
+  }): boolean =>
+    server.source === 'plugin' || server.scope === 'plugin' || server.name.startsWith('plugin:');
+  const isClaudeAiMcpServer = (server: {
+    readonly name: string;
+    readonly scope?: string | undefined;
+    readonly source?: string | undefined;
+  }): boolean =>
+    server.scope === 'claudeai' ||
+    server.source === 'claudeai' ||
+    server.name.startsWith('claude.ai ');
+  const isSkippedClaudeMcpSignInServer = (server: {
+    readonly name: string;
+    readonly scope?: string | undefined;
+    readonly source?: string | undefined;
+  }): boolean => isClaudeAiMcpServer(server) || isClaudePluginMcpServer(server);
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
@@ -9554,12 +9575,14 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             }),
             Effect.orElseSucceed((): readonly ClaudeMcpServerStatus[] => []),
           );
-          liveQuery.checkMcpSignIns = statuses.some((status) => status.status === 'pending');
+          liveQuery.checkMcpSignIns = statuses.some(
+            (status) => status.status === 'pending' && !isSkippedClaudeMcpSignInServer(status),
+          );
           for (const status of statuses) {
             const key = mcpSignInKey(liveQuery.nativeThreadId, status.name);
             if (status.status === 'connected') announcedMcpSignIns.delete(key);
-            // Every claude.ai connector the user never connected reports this too.
-            if (status.status !== 'needs-auth' || status.scope === 'claudeai') continue;
+            // Every claude.ai connector and plugin-bundled server the user never connected reports this too.
+            if (status.status !== 'needs-auth' || isSkippedClaudeMcpSignInServer(status)) continue;
             if (announcedMcpSignIns.has(key)) continue;
             announcedMcpSignIns.add(key);
             const nativeItemId = `mcp-sign-in:${context.providerTurnId}:${status.name}`;
@@ -13149,9 +13172,6 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           }
 
           if (message.type === 'result') {
-            if (context === (yield* Ref.get(activeTurn))) {
-              yield* announceMcpSignIns(liveQuery, context);
-            }
             const contextUsage = context.streamUsage?.usage ?? context.compactionTokens;
             if (resultsReportingNewContextWindow.has(message) && contextUsage !== undefined) {
               yield* emitContextUsage(context, contextUsage);
@@ -13308,6 +13328,13 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 });
               }
               return;
+            }
+            if (
+              status === 'completed' &&
+              terminalFailure === null &&
+              context === (yield* Ref.get(activeTurn))
+            ) {
+              yield* announceMcpSignIns(liveQuery, context);
             }
             yield* finalizeActiveTurn({
               context,
@@ -14619,8 +14646,8 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                     context.checkMcpSignIns = (message.mcp_servers ?? []).some(
                       (server) =>
                         (server.status === 'pending' || server.status === 'needs-auth') &&
-                        // claude.ai connectors the user never connected need a sign-in too.
-                        !server.name.startsWith('claude.ai '),
+                        // claude.ai connectors and installed plugin MCP servers the user never connected need a sign-in too.
+                        !isSkippedClaudeMcpSignInServer(server),
                     );
                   }
                   if (

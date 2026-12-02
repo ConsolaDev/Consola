@@ -195,6 +195,7 @@ function ConversationView({
           imageOrigins={CONVERSATION_IMAGE_ORIGINS}
           appHost={appHost}
           skills={view.composerCatalog.skills}
+          hideUsageLimitNotice={state?.phase === 'live' && usageLimit !== null}
         />
       </div>
       {state && (

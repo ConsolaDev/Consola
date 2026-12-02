@@ -7906,67 +7906,222 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     ),
   );
 
-  it.effect('asks to sign in to a configured MCP server, but not to a claude.ai connector', () =>
-    Effect.gen(function* () {
-      const harness = yield* makeWakeHarnessWithOptions({
-        mcp: {
-          mcpServerStatus: Effect.succeed([
-            { name: 'linear', status: 'needs-auth' },
-            { name: 'claude.ai Gmail', status: 'needs-auth', scope: 'claudeai' },
-            { name: 'docs', status: 'connected' },
-          ]),
-          readMcpResource: () => Effect.die('unexpected MCP resource read'),
-          callMcpTool: () => Effect.die('unexpected MCP tool call'),
-        },
-      });
-      yield* harness.runtime.startTurn(
-        makeClaudeTestTurnInput({
-          threadId: harness.threadId,
-          providerThread: harness.providerThread,
-          now: yield* DateTime.now,
-          attemptId: RunAttemptId.make('mcp-sign-in'),
-          text: 'Plan the sprint',
-          attachments: [],
-        }),
-      );
-      // Remote servers are still connecting at init; whether they need a sign-in settles later.
-      yield* harness.offerAndWait(
-        claudeSdkFrame({
-          type: 'system',
-          subtype: 'init',
-          uuid: 'mcp-sign-in-init',
-          session_id: WAKE_NATIVE_SESSION,
-          mcp_servers: [
-            { name: 'linear', status: 'pending' },
-            { name: 'claude.ai Gmail', status: 'needs-auth' },
-            { name: 'docs', status: 'connected' },
-          ],
-        }),
-      );
-      yield* Queue.offer(
-        harness.sdkMessages,
-        makeResultFrame({ uuid: 'mcp-sign-in-result', result: 'Planned' }),
-      );
-      yield* Queue.take(harness.terminalReceipts);
-      const signIns = harness.events.flatMap((event) =>
-        event.type === 'turn_item.updated' &&
-        event.turnItem.type === 'system_notice' &&
-        event.turnItem.mcpSignIn !== undefined
-          ? [event.turnItem.mcpSignIn.server]
-          : [],
-      );
-      assert.deepEqual(signIns, ['linear']);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
+  it.effect(
+    'asks to sign in to a configured MCP server, but not to claude.ai connectors or plugin servers',
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.succeed([
+              { name: 'linear', status: 'needs-auth' },
+              { name: 'claude.ai Gmail', status: 'needs-auth', scope: 'claudeai' },
+              { name: 'gmail-connector', status: 'needs-auth', source: 'claudeai' },
+              { name: 'plugin:supabase:supabase', status: 'needs-auth', source: 'plugin' },
+              { name: 'plugin:vercel:vercel', status: 'needs-auth' },
+              { name: 'bundled-tool', status: 'needs-auth', source: 'plugin' },
+              { name: 'docs', status: 'connected' },
+            ]),
+            readMcpResource: () => Effect.die('unexpected MCP resource read'),
+            callMcpTool: () => Effect.die('unexpected MCP tool call'),
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in'),
+            text: 'Plan the sprint',
+            attachments: [],
+          }),
+        );
+        // Remote servers are still connecting at init; whether they need a sign-in settles later.
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: 'system',
+            subtype: 'init',
+            uuid: 'mcp-sign-in-init',
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [
+              { name: 'linear', status: 'pending' },
+              { name: 'claude.ai Gmail', status: 'needs-auth' },
+              { name: 'gmail-connector', status: 'needs-auth', source: 'claudeai' },
+              { name: 'plugin:supabase:supabase', status: 'needs-auth', source: 'plugin' },
+              { name: 'plugin:vercel:vercel', status: 'pending' },
+              { name: 'docs', status: 'connected' },
+            ],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: 'mcp-sign-in-result', result: 'Planned' }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        const signIns = harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'system_notice' &&
+          event.turnItem.mcpSignIn !== undefined
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+        assert.deepEqual(signIns, ['linear']);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
         ),
       ),
-    ),
+  );
+
+  it.effect(
+    'skips querying mcpServerStatus when only plugin or claude.ai servers are pending or needs-auth',
+    () =>
+      Effect.gen(function* () {
+        let statusCalls = 0;
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.sync(() => {
+              statusCalls += 1;
+              return [];
+            }),
+            readMcpResource: () => Effect.die('unexpected MCP resource read'),
+            callMcpTool: () => Effect.die('unexpected MCP tool call'),
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in-skip-plugins'),
+            text: 'Plan the sprint',
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: 'system',
+            subtype: 'init',
+            uuid: 'mcp-sign-in-skip-plugins-init',
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [
+              { name: 'plugin:supabase:supabase', status: 'needs-auth', source: 'plugin' },
+              { name: 'plugin:cloudflare:cloudflare', status: 'pending' },
+              { name: 'claude.ai Notion', status: 'needs-auth' },
+              { name: 'docs', status: 'connected' },
+            ],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: 'mcp-sign-in-skip-plugins-result', result: 'Planned' }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        assert.strictEqual(statusCalls, 0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    'does not announce MCP sign-ins on a failed turn, and checks on the next completed turn',
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.succeed([{ name: 'notion', status: 'needs-auth' }]),
+            readMcpResource: () => Effect.die('unexpected MCP resource read'),
+            callMcpTool: () => Effect.die('unexpected MCP tool call'),
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in-failed-turn'),
+            text: 'Plan the sprint',
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: 'system',
+            subtype: 'init',
+            uuid: 'mcp-sign-in-failed-init',
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [{ name: 'notion', status: 'needs-auth' }],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({
+            uuid: 'mcp-sign-in-failed-result',
+            isError: true,
+            apiErrorStatus: 429,
+            terminalReason: 'api_error',
+            result: "You've hit your 5-hour limit",
+          }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        const signInsAfterFailure = harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'system_notice' &&
+          event.turnItem.mcpSignIn !== undefined
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+        assert.deepEqual(signInsAfterFailure, []);
+
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in-next-turn'),
+            providerTurnOrdinal: 2,
+            nativeThreadHasTurns: true,
+            text: 'Try again',
+            attachments: [],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: 'mcp-sign-in-next-result', result: 'Planned' }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        const signInsAfterSuccess = harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'system_notice' &&
+          event.turnItem.mcpSignIn !== undefined
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+        assert.deepEqual(signInsAfterSuccess, ['notion']);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect(

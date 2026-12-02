@@ -3,7 +3,14 @@ export {
   type ConversationTimelineProps,
   FOLLOW_SLACK_PX,
 } from './timeline/ConversationTimeline.tsx';
-export { type TimelineRow, timelineRows } from './timeline/rows.ts';
+export {
+  groupTimelineRows,
+  type McpSignInNoticeItem,
+  type TimelineEntry,
+  type TimelineRow,
+  type TimelineRowsOptions,
+  timelineRows,
+} from './timeline/rows.ts';
 export {
   DRAWN_KINDS,
   ITEM_VIEWS,

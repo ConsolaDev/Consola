@@ -78,6 +78,38 @@ describe('every item kind', () => {
     expect(container.textContent).toContain('sprocket.show_dashboard');
   });
 
+  it('draws an MCP sign-in notice once without repeating the server line', async () => {
+    const notice: OrchestrationV2TurnItem = {
+      ...itemBase('mcp-sign-in', 0),
+      type: 'system_notice',
+      message: 'The notion MCP server needs a sign-in before Claude can use it.',
+      mcpSignIn: { server: 'notion' },
+    };
+    const { container } = await render(<TurnItemView item={notice} />);
+    expect(container.textContent).toBe(
+      'The notion MCP server needs a sign-in before Claude can use it.',
+    );
+  });
+
+  it('draws a usage-limit error in warning tone with a formatted reset time', async () => {
+    const errorItem: OrchestrationV2TurnItem = {
+      ...itemBase('limit-error', 0, 'failed'),
+      type: 'error',
+      failure: {
+        class: 'usage_limit',
+        message: 'Claude API rate limit reached. Try again later.',
+        code: 'api_error_429',
+        retryable: false,
+        resetAt: '2026-12-02T14:20:00.000Z',
+      },
+    };
+    const { container } = await render(<TurnItemView item={errorItem} />);
+    expect(container.querySelector('.cui-notice')?.getAttribute('data-level')).toBe('warning');
+    expect(container.textContent).not.toContain('api_error_429');
+    expect(container.textContent).not.toContain('2026-12-02T14:20:00.000Z');
+    expect(container.textContent).toContain('Resets at');
+  });
+
   it('opens a link in a row apart from the page, naming its host', async () => {
     const { container } = await render(<TurnItemView item={ITEM_FIXTURES.assistant_message} />);
     const link = container.querySelector('a') as HTMLAnchorElement;

@@ -133,8 +133,15 @@ composer in the same context the timeline makes.
 `visibleTurnItems`, in the order it committed them, one row per item, keyed
 by the item's source thread and id. Left out, as t3 leaves them out: items of a
 rolled-back run and a superseded stop's result (the wire's
-`createOrchestrationV2TurnItemVisibility`), and a message still waiting in the
-queue, which the composer shows until its turn starts. Checkpoints are drawn.
+`createOrchestrationV2TurnItemVisibility`), a message still waiting in the
+queue, which the composer shows until its turn starts, and — when the embedding
+app passes `hideUsageLimitNotice` because the composer's usage-limit strip is
+showing — the latest run's usage-limit rows (`deriveUsageLimitNoticeRows` /
+`withoutUsageLimitNoticeRows`: the limit error, Claude's pause notices and the
+provider's own limit message), which return to history once another run starts.
+Checkpoints are drawn, and `groupTimelineRows` collapses two or more adjacent
+MCP sign-in notices from the same run into one expandable row (`McpSignInGroupView`),
+so multiple unauthenticated servers do not flood the thread.
 
 `items/TurnItemView.tsx`'s `ITEM_VIEWS` has a view for each of the wire's 26
 kinds, typed so a kind the wire gains fails the typecheck until it has one.
