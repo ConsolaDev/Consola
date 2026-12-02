@@ -589,6 +589,21 @@ export function readMcpSignInResult(value: string | null): McpSignInResult | 'un
 }
 
 /**
+ * What the page says of how a sign-in ended, over `connection`, the one its address names (null for
+ * none). Anyone may write an address that says one worked, so that is believed only over a
+ * connection that signs in and acts as the person looking.
+ */
+export function signInResultFor(
+  result: McpSignInResult | 'unknown' | null,
+  connection: Pick<McpConnection, 'auth' | 'actsAs'> | null,
+  personId: string,
+): McpSignInResult | 'unknown' | null {
+  if (result !== 'connected') return result;
+  const theirs = connection?.auth === 'oauth' && connection.actsAs === personId;
+  return theirs ? result : null;
+}
+
+/**
  * Whether the page may send the browser to a sign-in page the API answered: https, or `http` on
  * this machine's loopback (development), never anything else. The API checked it already; the page
  * holds to it too.

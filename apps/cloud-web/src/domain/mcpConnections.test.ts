@@ -19,11 +19,13 @@ import {
   fillInWords,
   newMcpDraft,
   mayAskAgain,
+  MCP_SIGN_IN_RESULTS,
   mayCheck,
   offerFor,
   offerOf,
   openMcpDialog,
   readMcpSignInResult,
+  signInResultFor,
   suggestMcpName,
   withAccess,
   withAuth,
@@ -703,6 +705,25 @@ describe('a connection that signs in (CON-270)', () => {
     expect(readMcpSignInResult('issuer_mismatch')).toBe('issuer_mismatch');
     expect(readMcpSignInResult('<script>')).toBe('unknown');
     expect(readMcpSignInResult(null)).toBeNull();
+  });
+
+  it('believes an address that says a sign-in worked only over the person’s own connection', () => {
+    const own = { auth: 'oauth' as const, actsAs: 'person-ada' };
+    expect(signInResultFor('connected', own, 'person-ada')).toBe('connected');
+    // Anyone may write the address: it may name a connection that is not there, a key's, one nobody
+    // signed in to, or one that acts as someone else.
+    expect(signInResultFor('connected', null, 'person-ada')).toBeNull();
+    expect(signInResultFor('connected', { ...own, auth: 'api_key' }, 'person-ada')).toBeNull();
+    expect(signInResultFor('connected', { ...own, actsAs: null }, 'person-ada')).toBeNull();
+    expect(signInResultFor('connected', own, 'person-eli')).toBeNull();
+  });
+
+  it('says how any other sign-in ended wherever the person was sent', () => {
+    for (const result of MCP_SIGN_IN_RESULTS.filter((each) => each !== 'connected')) {
+      expect(signInResultFor(result, null, 'person-ada')).toBe(result);
+    }
+    expect(signInResultFor('unknown', null, 'person-ada')).toBe('unknown');
+    expect(signInResultFor(null, null, 'person-ada')).toBeNull();
   });
 
   it('goes only to an https sign-in page, or loopback in development', () => {

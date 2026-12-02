@@ -21,7 +21,7 @@ import {
   signInResultTitle,
   signInResultWords,
 } from '../domain/mcpConnectionMessages';
-import { mcpDialogKey } from '../domain/mcpConnections';
+import { mcpDialogKey, signInResultFor } from '../domain/mcpConnections';
 import type { McpSignInResult } from '../domain/mcpConnections';
 import {
   addedMcps,
@@ -90,7 +90,7 @@ function connectMode(mcp: AvailableMcp): McpDialogMode {
  * (`McpConnectionDialog`) sits at the page's root, so it stays open while the lists behind it are
  * read again.
  */
-export function McpsPage({ workspace }: SectionProps) {
+export function McpsPage({ me, workspace }: SectionProps) {
   const route = useMcpsRoute();
   const mcp = useMcpConnections(workspace.id);
   const plugins = usePlugins(workspace.id);
@@ -109,6 +109,8 @@ export function McpsPage({ workspace }: SectionProps) {
     const at = mcpsRouteOfHash(currentHash());
     setSignedInTo(at?.kind === 'connection' ? at.connectionId : null);
   }, []);
+  // Over no connection, a sign-in is never said to have worked.
+  const endedHere = signInResultFor(signedIn, null, me.user.id);
   const addedHeading = useRef<HTMLHeadingElement>(null);
   const availableHeading = useRef<HTMLHeadingElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -200,14 +202,10 @@ export function McpsPage({ workspace }: SectionProps) {
         />
       </CustomizeHeader>
 
-      {signedIn !== null && (signedInTo === null || gone) && (
-        <NoticeCard
-          tone={signedIn === 'connected' ? 'plain' : 'caution'}
-          title={signInResultTitle(signedIn)}
-          role={signedIn === 'connected' ? 'status' : 'alert'}
-        >
+      {endedHere !== null && (signedInTo === null || gone) && (
+        <NoticeCard tone="caution" title={signInResultTitle(endedHere)} role="alert">
           <p>
-            {signInResultWords(signedIn)}{' '}
+            {signInResultWords(endedHere)}{' '}
             <button type="button" className="mcp-link" onClick={() => setSignedIn(null)}>
               Dismiss
             </button>
@@ -320,7 +318,11 @@ export function McpsPage({ workspace }: SectionProps) {
           relayConfigured={listed?.relayConfigured === true}
           askToSignIn={signInFor === shown.mcp.connection.connectionId}
           onAskedToSignIn={() => setSignInFor(null)}
-          signedIn={signedInTo === shown.mcp.connection.connectionId ? signedIn : null}
+          signedIn={
+            signedInTo === shown.mcp.connection.connectionId
+              ? signInResultFor(signedIn, shown.mcp.connection, me.user.id)
+              : null
+          }
           onDismissSignedIn={() => setSignedIn(null)}
           nameOf={nameOf}
           personOf={personOf}

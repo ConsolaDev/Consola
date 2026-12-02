@@ -336,7 +336,7 @@ export function ConnectionDrawer({
   relayConfigured,
   askToSignIn: startsAsking,
   onAskedToSignIn,
-  signedIn: ended,
+  signedIn,
   onDismissSignedIn,
   nameOf,
   personOf,
@@ -354,7 +354,7 @@ export function ConnectionDrawer({
   /** It opens on its sign-in's question, which its row's button asked for. */
   askToSignIn: boolean;
   onAskedToSignIn: () => void;
-  /** How the sign-in the person was sent back from ended, said at the top; null for none. */
+  /** How the person's own sign-in ended, said at the top; null for none (`signInResultFor`). */
   signedIn: McpSignInResult | 'unknown' | null;
   onDismissSignedIn: () => void;
   nameOf: (factoryId: string) => string;
@@ -381,8 +381,6 @@ export function ConnectionDrawer({
   const asked = useRef(0);
   const signsIn = connection.auth === 'oauth';
   const need = needOf(connection);
-  // An address that says a sign-in worked is not believed over a connection nobody signed in to.
-  const signedIn = ended === 'connected' && need === 'sign-in' ? null : ended;
   const [checked, setChecked] = useState<string | null>(null);
   // Why something pressed came to nothing: a check says it by the tools, anything else at the top.
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -496,6 +494,7 @@ export function ConnectionDrawer({
   const held = pending !== null || asking || signingIn;
   const state = connectionState(connection, canManage);
   const otherSite = to === null ? null : otherSiteWarning(to);
+  const worked = signedIn === 'connected';
   const unwell = health !== 'ok' || (signsIn && connection.actsAs === null);
   const granted = grantedTo(connection, nameOf);
   const said = descriptionOf(rows, plugins);
@@ -660,9 +659,9 @@ export function ConnectionDrawer({
       {failure !== null && failure.title !== CHECK_FAILED && <FailureCard failure={failure} />}
       {signedIn !== null && (
         <NoticeCard
-          tone={signedIn === 'connected' ? 'plain' : 'caution'}
+          tone={worked ? 'plain' : 'caution'}
           title={signInResultTitle(signedIn)}
-          role={signedIn === 'connected' ? 'status' : 'alert'}
+          role={worked ? 'status' : 'alert'}
         >
           <p>{signInResultWords(signedIn, connection)}</p>
           {mayTryAgain(signedIn) && canManage && signsIn && (
