@@ -100,6 +100,8 @@ export type PluginFiles = {
 export type PluginForRun = TeamSkillsFromPlugin & {
   /** The GitHub repository its files came from, `owner/name`, which the catalogue names. */
   repository: string;
+  /** The repository of the marketplace that lists it, whose list an admin trusted. */
+  marketplace: string;
   /** Why agents get none of it, when it has skills for them, in words. */
   refused: string | null;
 };

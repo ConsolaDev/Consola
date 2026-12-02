@@ -336,12 +336,15 @@ export function pluginForRun(
     name: string;
     /** The GitHub repository its files came from, which the catalogue names. */
     repository: string;
+    /** The repository of the marketplace that lists it, which the catalogue names first. */
+    marketplace: string;
   },
   entry?: MarketplaceEntry,
 ): PluginForRun {
   const { refused } = chosenFiles(plugin, folderOfFiles(files, new Problems()), entry);
   const given = pluginSkillFiles(plugin, files, place.root, place.name, entry);
-  return { ...given, repository: place.repository, refused };
+  const { repository, marketplace } = place;
+  return { ...given, repository, marketplace, refused };
 }
 
 /**
@@ -367,6 +370,7 @@ export function forRunDigest(given: PluginForRun): string {
       PLUGIN_FOR_RUN_VERSION,
       given.plugin,
       given.repository,
+      given.marketplace,
       skills,
       files,
     ]),

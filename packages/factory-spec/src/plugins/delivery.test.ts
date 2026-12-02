@@ -371,7 +371,12 @@ describe('pluginSkillFiles', () => {
 });
 
 describe('pluginForRun', () => {
-  const place = { root: ROOT, name: 'review-kit', repository: 'sprocket/kits' };
+  const place = {
+    root: ROOT,
+    name: 'review-kit',
+    repository: 'sprocket/kits',
+    marketplace: 'sprocket/market',
+  };
   const given = (files: PluginFiles, entry = entryOf()) =>
     pluginForRun(pluginOf(files, entry), files, place, entry);
   const digestOf = (files: PluginFiles, entry = entryOf()) => forRunDigest(given(files, entry));
@@ -390,9 +395,9 @@ describe('pluginForRun', () => {
       'skills/checklist/logo.png': null,
     });
     const object = given(files);
-    const { refused, repository, ...carried } = object;
+    const { refused, repository, marketplace, ...carried } = object;
     expect(carried).toEqual(delivered(files));
-    expect([refused, repository]).toEqual([null, 'sprocket/kits']);
+    expect([refused, repository, marketplace]).toEqual([null, 'sprocket/kits', 'sprocket/market']);
     const outline = forRunOutline(object);
     expect(outline.files.map((file) => file.path)).toEqual([
       'scripts/run.sh',
@@ -454,7 +459,7 @@ describe('pluginForRun', () => {
     expect(digestOf(reviewKit(two), entry)).not.toBe(before);
   });
 
-  it('has another digest for another place, name or repository', () => {
+  it('has another digest for another place, name, repository or marketplace', () => {
     const files = reviewKit(base);
     const of = (changed: Partial<typeof place>) =>
       forRunDigest(pluginForRun(pluginOf(files), files, { ...place, ...changed }));
@@ -463,8 +468,9 @@ describe('pluginForRun', () => {
       of({ root: '/elsewhere' }),
       of({ name: 'other-kit' }),
       of({ repository: 'sprocket/other' }),
+      of({ marketplace: 'sprocket/other' }),
     ];
-    expect(new Set(digests).size).toBe(4);
+    expect(new Set(digests).size).toBe(5);
   });
 
   it('has no two objects of one digest, whatever their paths and texts hold', () => {

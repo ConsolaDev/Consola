@@ -220,7 +220,7 @@ export type InstalledSkills = {
   plugins: readonly InstalledPluginSkills[];
   /** The installed plugins the caller could not offer, which the catalogue names with why. */
   refused?: ReadonlyArray<
-    Pick<InstalledPluginSkills, 'id' | 'plugin' | 'repository'> & {
+    Pick<InstalledPluginSkills, 'id' | 'plugin' | 'repository' | 'marketplace'> & {
       reason: PluginNotCarried;
     }
   >;
