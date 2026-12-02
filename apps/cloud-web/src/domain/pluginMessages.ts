@@ -1,17 +1,11 @@
 import { whenConnected } from './connections';
 import type { McpStart } from './mcpConnections';
 import { placeholdersIn, withDefaults } from './placeholders';
-import {
-  bringsNothing,
-  describe,
-  notUsedYet,
-  oneLine,
-  PLUGIN_PARTS,
-  shortCommit,
-} from './plugins';
+import { bringsNothing, describe, notUsedYet, oneLine, PLUGIN_PARTS, shortCommit } from './plugins';
 import type {
   GitHubStanding,
   HookRow,
+  MarketplaceEntry,
   MarketplaceView,
   McpRow,
   MissingPlugin,
@@ -52,6 +46,14 @@ export function listed(names: readonly string[]): string {
 // The pages.
 
 export const PLUGINS_TITLE = 'Plugins';
+export const INSTALLED_TITLE = 'Installed';
+export const MARKETPLACES_TITLE = 'Marketplaces';
+export const SUGGESTED_TITLE = 'Suggested marketplaces';
+
+/** Said on the list once something was removed from its own page. */
+export function removedNotice(title: string): string {
+  return `${oneLine(title)} was removed.`;
+}
 
 export function pluginsIntro(workspaceName: string): string {
   return `Plugins give ${workspaceName}’s agents new skills and name MCP servers to connect. Each comes from a marketplace: a GitHub repository that lists plugins.`;
@@ -107,8 +109,7 @@ export const PLUGINS_STALE = 'Consola Cloud didn’t answer, so this may be out 
 
 export const NO_PLUGINS_MANAGE =
   'No plugin is installed yet. Open a marketplace and choose one to install.';
-export const NO_PLUGINS_ASK =
-  'No plugin is installed yet. Ask an owner or admin to install one.';
+export const NO_PLUGINS_ASK = 'No plugin is installed yet. Ask an owner or admin to install one.';
 
 /** "3 skills · 1 MCP server", or that it brings nothing. */
 export function countsWords(counts: PluginCounts): string {
@@ -177,6 +178,14 @@ export function neededByWords(plugins: readonly NamedPlugin[]): string {
 }
 
 // What does not run yet.
+
+/** The heading over them. */
+export const NOT_RUN_TITLE = 'What won’t work yet';
+
+/** What a plugin another one needs folds its parts under. */
+export const BRINGS_TITLE = 'What it brings';
+export const NEEDS_TITLE = 'Needs';
+export const BRINGS_NOTHING = 'This plugin brings nothing Consola uses.';
 
 /**
  * What a plugin brings that Consola does nothing with yet, a sentence each, so nobody installs one
@@ -320,8 +329,7 @@ export function trustUpdateWords(
 }
 
 /** What is pinned. */
-export const PINNED =
-  'Each stays at the commit shown here until an owner or admin updates it.';
+export const PINNED = 'Each stays at the commit shown here until an owner or admin updates it.';
 
 /** "From commit 4f1c2d3 to 9a8b7c6." */
 export function movesWords(from: string, to: string): string {
@@ -335,7 +343,9 @@ export function neededWords(neededBy: string): string {
 
 /** The heading over the plugins that come with the one asked for. */
 export function alsoInstalled(count: number): string {
-  return count === 1 ? 'Also installs 1 plugin it needs' : `Also installs ${count} plugins it needs`;
+  return count === 1
+    ? 'Also installs 1 plugin it needs'
+    : `Also installs ${count} plugins it needs`;
 }
 
 /** The heading over what would not come, though it is needed. */
@@ -376,7 +386,8 @@ export function changedPart(part: PluginPartName): string {
   return `${KIND_WORDS[part.kind]} ${oneLine(part.name, 160)}`;
 }
 
-export const NO_CHANGES = 'It adds, removes and changes no skill, server, subagent, command or hook.';
+export const NO_CHANGES =
+  'It adds, removes and changes no skill, server, subagent, command or hook.';
 
 /** Said once it is installed. */
 export function installedNotice(answer: PluginInstalled): string {
@@ -409,9 +420,27 @@ export function elsewhereWords(repository: string): string {
   return `Its files are in ${repository}`;
 }
 
-/** What to do about a plugin in another private repository, beside why it can't be read. */
-export const ADD_ITS_REPOSITORY =
-  'If it is in a private repository of its own, add that repository as a marketplace.';
+// A marketplace's entries.
+
+export const ENTRY_INSTALL = 'Install';
+export const ENTRY_VIEW = 'View';
+export const ENTRY_INSTALLED = 'Installed';
+export const ENTRY_UNSUPPORTED = 'Can’t install';
+
+/** An entry's version and kind, beside its name. */
+export function entryMeta(entry: Pick<MarketplaceEntry, 'version' | 'category'>): string {
+  return [
+    versionWords(entry.version),
+    entry.category === undefined ? null : oneLine(entry.category, 40),
+  ]
+    .filter((part) => part !== null && part !== '')
+    .join(' · ');
+}
+
+/** The button under a list cut short. */
+export function showMoreWords(left: number): string {
+  return `Show more (${left} left)`;
+}
 
 /** Remove's question, asked in place. */
 export function removePluginQuestion(title: string): string {

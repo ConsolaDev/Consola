@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { factoryNamer, mcpsIntro } from '../domain/mcpConnectionMessages';
 import { mcpDialogKey } from '../domain/mcpConnections';
+import { mcpStartOf } from '../domain/pluginMessages';
 import { ConnectionsLoading } from './ConnectionParts';
 // The page is drawn with the connection pages' lists, and Settings' buttons and chips.
 import './ConnectionsPage.css';
@@ -8,19 +9,23 @@ import './SettingsDialog.css';
 import { McpConnectionDialog } from './McpConnectionDialog';
 import type { McpDialogMode } from './McpConnectionDialog';
 import { McpAvailable, McpConnected, useMcpConnections } from './McpConnections';
+import { McpFromPlugins } from './McpFromPlugins';
 import type { SectionProps } from './sections';
+import { usePlugins } from './usePlugins';
 
 /**
  * Customize › MCPs (`#/mcps`, CON-228, CON-266): the remote MCP servers the
  * workspace connects by address and API key, for itself or for one factory, and grants to the
  * factories that may use them. Each connection is a row in Connected (`McpConnected`), and the MCP
- * server row with Add sits in Available whatever is connected (`McpAvailable`). Every member sees
- * the page; only owners and admins add, check, edit, grant and remove, as the server says
+ * server row with Add sits in Available whatever is connected (`McpAvailable`). The servers the
+ * installed plugins name follow (`McpFromPlugins`, CON-268), whose Connect opens the same dialog
+ * with what the plugin says filled in. Every member sees the page; only owners and admins add, check, edit, grant and remove, as the server says
  * (`canManage`). The dialog (`McpConnectionDialog`) sits at the page's root, so it stays open
  * while the list behind it is read again.
  */
 export function McpsPage({ workspace }: SectionProps) {
   const mcp = useMcpConnections(workspace.id);
+  const plugins = usePlugins(workspace.id);
   const [dialog, setDialog] = useState<McpDialogMode | null>(null);
   const connectedHeading = useRef<HTMLHeadingElement>(null);
   const availableHeading = useRef<HTMLHeadingElement>(null);
@@ -89,6 +94,12 @@ export function McpsPage({ workspace }: SectionProps) {
               onQuietRetry={() => mcp.reload(true)}
             />
           </div>
+          <McpFromPlugins
+            plugins={plugins}
+            connections={listed?.connections ?? null}
+            canManage={listed?.canManage === true}
+            onConnect={(row) => setDialog({ kind: 'add', start: mcpStartOf(row) })}
+          />
         </>
       )}
 

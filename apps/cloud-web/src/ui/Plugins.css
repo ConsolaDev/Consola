@@ -1,0 +1,785 @@
+/* Customize's plugin pages (CON-268): Plugins, a marketplace's page, an installed plugin's page,
+   Skills, Subagents, Commands and Hooks, and the dialog that shows what an install or an update
+   would bring. They are drawn with the connection pages' lists (`ConnectionsPage.css`), the MCPs
+   page's head and notes (`McpConnections.css`), Settings' buttons and chips (`SettingsDialog.css`)
+   and New factory's dialog (`NewFactoryDialog.css`); this sheet holds only what those lack, every
+   class `plugins-`. Dense and quiet, as Connections: rows of 12px text under 14px names, one
+   accent (links, an update), and amber only for what will not work. Nothing here moves but what
+   the pages already move. */
+
+/* ---- A page's head: its title and what it is for, then what to do at its right ---- */
+
+.plugins-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.plugins-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* An installed plugin's or a marketplace's head: its tile, its title, what it is and where it
+   came from, and Update and Remove at the right. Remove's question goes under all of it. */
+.plugins-detail-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 14px;
+  row-gap: 12px;
+}
+
+.plugins-detail-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plugins-detail-text .mcp-page-intro {
+  max-width: 64ch;
+}
+
+.plugins-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.plugins-detail-head > .plugins-confirm,
+.plugins-detail-head > .plugins-said {
+  grid-column: 1 / -1;
+}
+
+/* Facts on one line, parted by a middle dot: a version, who wrote it, where it came from. */
+.plugins-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin: 0;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.plugins-facts:empty {
+  display: none;
+}
+
+.plugins-facts > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plugins-facts > span + span::before {
+  margin-inline: 6px;
+  color: var(--gray-a8);
+  content: "·";
+}
+
+/* ---- Words in a line ---- */
+
+.plugins-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 3px;
+  color: var(--accent-11);
+  text-decoration: none;
+}
+
+.plugins-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.plugins-link:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+
+.plugins-link svg {
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.plugins-mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.plugins-quiet {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.plugins-optional {
+  color: var(--gray-a9);
+  font-weight: var(--font-weight-normal);
+}
+
+/* How many a group lists, beside its heading. */
+.plugins-count {
+  margin-left: 4px;
+  color: var(--gray-a9);
+  font-weight: var(--font-weight-normal);
+}
+
+/* At most two lines of what a plugin or a marketplace says it is. */
+.plugins-clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.plugins-tile {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+/* An installed plugin with an update: the one accent in its row. A literal radius: Radix's
+   --radius-full is 0 inside its theme. */
+.plugins-update-chip {
+  border-color: var(--accent-a7);
+  border-radius: 999px;
+  background: var(--accent-a2);
+  color: var(--accent-11);
+}
+
+/* A suggested marketplace's refusal, under its name. */
+.plugins-row-error {
+  grid-column: 2 / -1;
+}
+
+/* What changed, said under a head: read again, or why not. */
+.plugins-said {
+  margin: 0;
+  color: var(--gray-a11);
+  font-size: var(--font-size-sm);
+}
+
+.plugins-said.connections-error {
+  color: var(--red-11);
+}
+
+/* An `<a>` drawn as a button. */
+.plugins-button-link {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* ---- What a plugin needs, what of it does nothing yet, what could not be read ---- */
+
+.plugins-about {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plugins-needs,
+.plugins-not-run,
+.plugins-missing,
+.plugins-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--gray-a5);
+  border-radius: 10px;
+  background: var(--gray-a2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.plugins-not-run,
+.plugins-missing {
+  border-color: var(--amber-a5);
+  background: var(--amber-a2);
+}
+
+.plugins-not-run-title,
+.plugins-subhead {
+  margin: 0;
+  color: var(--gray-a11);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.plugins-not-run ul,
+.plugins-missing ul,
+.plugins-needs ul,
+.plugins-changes ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 16px;
+  color: var(--gray-a11);
+}
+
+.plugins-needs ul {
+  padding-left: 0;
+  list-style: none;
+}
+
+.plugins-needs li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.plugins-needs li .plugins-quiet {
+  display: inline;
+}
+
+.plugins-problems {
+  color: var(--amber-11);
+  font-size: var(--font-size-sm);
+}
+
+.plugins-problems summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.plugins-problems summary:focus-visible,
+.plugins-fold summary:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+
+.plugins-problems ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0 0 0 20px;
+  color: var(--gray-a11);
+}
+
+.plugins-problems li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+/* ---- A list of parts: a row opens on its text ---- */
+
+.plugins-row-line {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.plugins-row-open {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px 10px 10px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.plugins-row-line:hover {
+  background: var(--gray-a2);
+}
+
+.plugins-row-open:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: -2px;
+}
+
+.plugins-row-chevron {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--gray-a9);
+  transition: transform 160ms ease;
+}
+
+.plugins-row-open[aria-expanded="true"] .plugins-row-chevron {
+  transform: rotate(90deg);
+}
+
+.plugins-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.plugins-row-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+/* A part's name, as files say it. */
+.plugins-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray-12);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugins-row-description {
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.plugins-row-description.plugins-mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a hook would run, written out, never run. */
+.plugins-row-command {
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--gray-a3);
+  color: var(--gray-a11);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* A row's text, open: under its name, past the chevron. */
+.plugins-row-body {
+  padding: 0 16px 14px 30px;
+}
+
+.plugins-row-body[hidden] {
+  display: none;
+}
+
+/* A row with nothing to open: a server, a hook. */
+.plugins-row.flat {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 16px;
+}
+
+/* Small words beside a name: a subagent's model, an entry's version. */
+.plugins-model {
+  color: var(--gray-a9);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+/* Whether a skill is given to agents, beside its name. */
+.plugins-given {
+  border-color: var(--green-a6);
+  color: var(--green-11);
+}
+
+/* The plugin a row came from, at its right. */
+.plugins-from {
+  flex-shrink: 0;
+  max-width: 40%;
+  margin: 10px 16px 0 0;
+  overflow: hidden;
+  border-radius: 3px;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugins-row.flat .plugins-from {
+  margin: 0;
+}
+
+.plugins-from:hover {
+  color: var(--accent-11);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.plugins-from:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+
+/* ---- A list's search ---- */
+
+.plugins-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--gray-a6);
+  border-radius: 6px;
+  background: var(--color-background);
+  color: var(--gray-a9);
+}
+
+.plugins-search:focus-within {
+  border-color: var(--accent-8);
+  outline: 1px solid var(--accent-8);
+}
+
+.plugins-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--gray-12);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+.plugins-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.plugins-search-clear {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--gray-a10);
+  cursor: pointer;
+}
+
+.plugins-search-clear:hover {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+.plugins-search-clear:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: -2px;
+}
+
+.plugins-nothing {
+  margin: 0;
+  padding: 10px 2px;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+}
+
+.plugins-more {
+  align-self: center;
+}
+
+/* ---- A marketplace's entries ---- */
+
+.plugins-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 14px;
+  padding: 10px 16px;
+}
+
+.plugins-entry .connections-name {
+  font-size: var(--font-size-md);
+}
+
+.plugins-entry-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 3px;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.plugins-entry-go:hover {
+  color: var(--gray-12);
+}
+
+.plugins-entry-go:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+
+.plugins-entry-button {
+  padding: 5px 12px;
+}
+
+/* ---- The text of a skill, a subagent or a command ---- */
+
+.plugins-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plugins-unseen {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--amber-11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.plugins-unseen svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.plugins-text-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* ---- What an install or an update would bring ---- */
+
+.plugins-dialog {
+  width: min(680px, calc(100vw - 32px));
+  padding-bottom: 20px;
+}
+
+/* Open, its head and foot stay and what is between them scrolls. */
+.plugins-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.plugins-dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  margin: 0 -24px;
+  padding: 4px 24px 8px;
+  overflow-y: auto;
+}
+
+.plugins-dialog-body > p {
+  margin: 0;
+}
+
+.plugins-dialog-body .connections-group {
+  gap: 6px;
+}
+
+.plugins-dialog-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px -24px 0;
+  padding: 16px 24px 0;
+  border-top: 1px solid var(--line);
+}
+
+.plugins-dialog-foot .actions {
+  margin-top: 0;
+}
+
+.plugins-trust {
+  margin: 0;
+  color: var(--gray-a11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.plugins-moved {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--amber-a6);
+  border-radius: 8px;
+  background: var(--amber-a2);
+  color: var(--amber-11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.plugins-moved svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.plugins-change {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.plugins-change-kind {
+  color: var(--gray-a10);
+}
+
+.plugins-change ul {
+  padding-left: 0;
+  list-style: none;
+}
+
+.plugins-change[data-kind="added"] .plugins-change-kind {
+  color: var(--green-11);
+}
+
+.plugins-change[data-kind="removed"] .plugins-change-kind {
+  color: var(--red-11);
+}
+
+/* One plugin of an install: the one asked for reads straight on; one it needs is a card. */
+.plugins-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.plugins-block:not([data-main]) {
+  padding: 12px 14px;
+  border: 1px solid var(--gray-a5);
+  border-radius: 12px;
+  background: var(--gray-a2);
+}
+
+.plugins-block-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.plugins-block-title {
+  margin: 0;
+  color: var(--gray-12);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.plugins-block-about {
+  margin: 0;
+  color: var(--gray-a11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.plugins-counts {
+  margin: 0;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+}
+
+.plugins-others {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plugins-fold summary {
+  width: fit-content;
+  border-radius: 3px;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.plugins-fold summary:hover {
+  color: var(--gray-12);
+}
+
+.plugins-fold[open] summary {
+  margin-bottom: 10px;
+}
+
+/* ---- A narrow window: what to do goes under what it acts on ---- */
+
+@media (max-width: 640px) {
+  .plugins-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .plugins-detail-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .plugins-detail-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+    margin-left: -10px;
+  }
+
+  .plugins-entry {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .plugins-entry > :last-child {
+    justify-self: start;
+  }
+
+  .plugins-row-line {
+    flex-wrap: wrap;
+  }
+
+  .plugins-from {
+    max-width: none;
+    margin: -6px 16px 10px 30px;
+  }
+
+  .plugins-row.flat {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .plugins-change {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugins-row-chevron {
+    transition: none;
+  }
+}

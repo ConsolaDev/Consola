@@ -29,6 +29,7 @@ import {
   changesOf,
   draftOf,
   editChanges,
+  fillInWords,
   grantsChanged,
   headerChoiceOf,
   mcpDialogClosed,
@@ -46,6 +47,7 @@ import type {
   McpConnection,
   McpDraft,
   McpProblems,
+  McpStart,
   Owner,
 } from '../domain/mcpConnections';
 import { mcpConnectionsService } from '../services/mcpConnections';
@@ -55,10 +57,11 @@ import './McpConnections.css';
 
 /**
  * What the dialog is for: a server to add, its owner chosen in the dialog or, from a factory's
- * page, fixed to that factory; or a connection to edit, whose name and owner stay.
+ * page, fixed to that factory, its form started with what a plugin says of it (`start`); or a
+ * connection to edit, whose name and owner stay.
  */
 export type McpDialogMode =
-  | { kind: 'add'; owner?: Owner }
+  | { kind: 'add'; owner?: Owner; start?: McpStart }
   | { kind: 'edit'; connection: McpConnection };
 
 /** The fields, in the order the dialog shows them, for the keyboard to go to the first refused. */
@@ -108,6 +111,7 @@ export function McpConnectionDialog({
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const editing = mode.kind === 'edit';
+  const start = mode.kind === 'add' ? mode.start : undefined;
   const ownerFixed = mode.kind === 'edit' || mode.owner !== undefined;
   // The connection as the API last answered it, which an edit compares the form with.
   const [current, setCurrent] = useState<McpConnection | null>(
@@ -116,9 +120,9 @@ export function McpConnectionDialog({
   const [draft, setDraft] = useState<McpDraft>(() =>
     mode.kind === 'edit'
       ? draftOf(mode.connection)
-      : newMcpDraft(mode.owner ?? { kind: 'workspace' }),
+      : newMcpDraft(mode.owner ?? { kind: 'workspace' }, start),
   );
-  const [nameTyped, setNameTyped] = useState(editing);
+  const [nameTyped, setNameTyped] = useState(editing || draft.name !== '');
   const [tried, setTried] = useState(false);
   const [messages, setMessages] = useState<McpProblems>({});
   const [pending, setPending] = useState(false);
@@ -310,6 +314,11 @@ export function McpConnectionDialog({
       ) : (
         <>
           {!editing && <p className="factory-dialog-intro">{MCP_PURPOSE}</p>}
+          {start?.notes.map((note) => (
+            <p key={note} className="factory-dialog-notice">
+              <Words text={note} />
+            </p>
+          ))}
           <form className="form" noValidate onSubmit={(event) => void submit(event)}>
             <div className="field">
               <label className="label" htmlFor={`${id}-displayName`}>
@@ -383,7 +392,7 @@ export function McpConnectionDialog({
                 onChange={(event) => change({ ...draft, url: event.target.value })}
               />
               <p id={`${id}-url-hint`} className="hint">
-                <Words text={URL_HINT} />
+                <Words text={fillInWords(draft.url) ?? URL_HINT} />
               </p>
               {fieldError('url')}
             </div>
@@ -409,6 +418,11 @@ export function McpConnectionDialog({
                 onChange={(event) => change({ ...draft, apiKey: event.target.value })}
               />
               <p id={`${id}-apiKey-hint`} className="hint">
+                {start?.keyHint != null && (
+                  <>
+                    <Words text={start.keyHint} />{' '}
+                  </>
+                )}
                 {editing ? KEY_EDIT_HINT : KEY_ADD_HINT}
               </p>
               {fieldError('apiKey')}
