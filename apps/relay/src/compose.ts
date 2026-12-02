@@ -33,7 +33,9 @@ export const SWEEP_EVERY_MS = 30_000;
 
 /** A running relay: where its doors listen, and how to stop it. */
 export type RunningRelay = {
+  runHost: string;
   runPort: number;
+  internalHost: string;
   internalPort: number;
   /** Sends the API the calls held now, without waiting for the reporter's turn. */
   flush(): Promise<void>;
@@ -86,9 +88,18 @@ export async function startRelay(
     log,
   });
   const served = await serveRelay({
-    host: config.host,
-    run: { port: config.runPort, handle: run.handle, maxBytes: LIMITS.messageBytes },
-    internal: { port: config.internalPort, handle: internal, maxBytes: BODY_MAX },
+    run: {
+      host: config.host,
+      port: config.runPort,
+      handle: run.handle,
+      maxBytes: LIMITS.messageBytes,
+    },
+    internal: {
+      host: config.internalHost,
+      port: config.internalPort,
+      handle: internal,
+      maxBytes: BODY_MAX,
+    },
     log,
   });
 
@@ -107,7 +118,9 @@ export async function startRelay(
   sweepLater();
 
   return {
+    runHost: served.runHost,
     runPort: served.runPort,
+    internalHost: served.internalHost,
     internalPort: served.internalPort,
     flush: () => reporter.flush(),
     close: async () => {

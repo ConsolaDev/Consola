@@ -20,6 +20,8 @@ import type { Handler } from './server.js';
  * - **A whole probe takes at most `deadlineMs`** (`LIMITS.connectMs`), whatever the server does,
  *   so its answer, a timeout's included, arrives while the API still waits (15 s).
  * - **Never cached** (`Cache-Control: no-store`): a request carries a credential.
+ * - **Unauthenticated `GET /healthz`**: answers 200 `{"ok":true}` (`Cache-Control: no-store`) for
+ *   probes, reading no body, calling nothing and logging nothing.
  *
  * Nothing here logs the address, the headers or the answer.
  */
@@ -27,6 +29,7 @@ import type { Handler } from './server.js';
 /** The most of a probe's body the door reads: an address and a few headers. */
 export const BODY_MAX = 64 * 1024;
 export const PROBE_PATH = '/internal/probe';
+export const HEALTH_PATH = '/healthz';
 
 /** The longest address the API keeps for a connection. */
 const URL_MAX = 2048;
@@ -62,7 +65,12 @@ export function createInternalDoor(options: {
   const admitted = bearerCheck(options.secret);
   const deadlineMs = options.deadlineMs ?? LIMITS.connectMs;
   return async (request) => {
-    if (new URL(request.url).pathname !== PROBE_PATH) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === HEALTH_PATH) {
+      if (request.method !== 'GET') return answered(405, { error: 'method_not_allowed' });
+      return answered(200, { ok: true });
+    }
+    if (pathname !== PROBE_PATH) {
       return answered(404, { error: 'not_found' });
     }
     if (request.method !== 'POST') return answered(405, { error: 'method_not_allowed' });

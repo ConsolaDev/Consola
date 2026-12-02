@@ -27,7 +27,9 @@ import { RUN_WORDS } from '../../domain/words.js';
  * transport wraps), so the listener (`adapters/node/server.ts`) only carries bytes. What it holds
  * to, before the SDK sees a request:
  *
- * - **Only `/mcp/{server}`**, a name files give a server; anything else is a 404.
+ * - **Only `/mcp/{server}` and `GET /healthz`**: `/mcp/{server}` takes a name files give a server;
+ *   `GET /healthz` answers 200 `{"ok":true}` (`Cache-Control: no-store`) with no token, no body
+ *   read, no API call and no log (non-GET is 405); anything else is a 404.
  * - **The run's token** (`Authorization: Bearer <token>`): none is a 401, and so is one of
  *   another shape or whose tag the relay's secret did not make (`tokenCheck`), before anything is
  *   read or asked, and a token the API does not know, or a run that ended, each with no body and
@@ -88,6 +90,7 @@ type Held = {
 };
 
 const PATH = /^\/mcp\/([^/]+)$/;
+const HEALTH_PATH = '/healthz';
 /** A bearer token, of the shape a run's token has (`RUN_TOKEN_PATTERN`). */
 const BEARER = /^Bearer (\S+)$/i;
 const SERVER_INFO = { name: 'consola-relay', version: '0.0.0' };
@@ -469,7 +472,17 @@ export function createRunServer(options: {
 
   return {
     async handle(request) {
-      const server = PATH.exec(new URL(request.url).pathname)?.[1];
+      const pathname = new URL(request.url).pathname;
+      if (pathname === HEALTH_PATH) {
+        if (request.method !== 'GET') {
+          return new Response(null, { status: 405, headers: { allow: 'GET' } });
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+        });
+      }
+      const server = PATH.exec(pathname)?.[1];
       if (server === undefined || !SERVER_NAME_PATTERN.test(server)) return notFound();
       // No run's token, no further: nothing of the body is read, and the API is not asked.
       const token = BEARER.exec(request.headers.get('authorization') ?? '')?.[1];

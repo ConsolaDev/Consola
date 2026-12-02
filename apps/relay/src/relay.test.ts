@@ -78,6 +78,7 @@ async function setUp(
     apiUrl: api.apiUrl,
     host: '127.0.0.1',
     runPort: 0,
+    internalHost: '127.0.0.1',
     internalPort: 0,
     allowLoopback: true,
   };
@@ -320,6 +321,27 @@ describe('the relay', () => {
         )
       ).status,
     ).toBe(404);
+  });
+
+  it('answers unauthenticated GET /healthz on both doors without asking the API or logging', async () => {
+    const { relay, api, lines } = await setUp();
+    for (const port of [relay.runPort, relay.internalPort]) {
+      const ok = await fetch(`http://127.0.0.1:${port}/healthz`);
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get('content-type')).toBe('application/json');
+      expect(ok.headers.get('cache-control')).toBe('no-store');
+      expect(await ok.json()).toEqual({ ok: true });
+
+      const posted = await fetch(`http://127.0.0.1:${port}/healthz`, { method: 'POST' });
+      expect(posted.status).toBe(405);
+      const deleted = await fetch(`http://127.0.0.1:${port}/healthz`, { method: 'DELETE' });
+      expect(deleted.status).toBe(405);
+      const missing = await fetch(`http://127.0.0.1:${port}/healthz/more`);
+      expect(missing.status).toBe(404);
+    }
+    expect(api.asked).toEqual([]);
+    expect(api.calls).toEqual([]);
+    expect(lines).toEqual([]);
   });
 
   it('lists asked together in one session reach the server once', async () => {

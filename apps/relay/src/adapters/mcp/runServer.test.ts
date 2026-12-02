@@ -205,12 +205,57 @@ async function mcpErrorOf(work: Promise<unknown>): Promise<McpError> {
 }
 
 describe('the run server', () => {
-  it('serves /mcp/{server} alone', async () => {
+  it('serves /mcp/{server} and GET /healthz alone', async () => {
     const { server } = setUp();
-    for (const path of ['/', '/mcp', '/mcp/', '/mcp/Linear', '/mcp/linear/x', '/internal/probe']) {
+    for (const path of [
+      '/',
+      '/mcp',
+      '/mcp/',
+      '/mcp/Linear',
+      '/mcp/linear/x',
+      '/internal/probe',
+      '/healthz/more',
+    ]) {
       const answer = await ask(server, path, { headers: bearer(TOKEN), body: INITIALIZE });
       expect([path, answer.status]).toEqual([path, 404]);
     }
+  });
+
+  it('answers GET /healthz with no auth, no body read, no door call and no log, and refuses other methods', async () => {
+    const { server, state, lines } = setUp();
+    const ok = await server.handle(new Request(new URL('/healthz', ORIGIN), { method: 'GET' }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('content-type')).toBe('application/json');
+    expect(ok.headers.get('cache-control')).toBe('no-store');
+    expect(await ok.json()).toEqual({ ok: true });
+
+    let pulled = false;
+    const posted = await server.handle(
+      new Request(new URL('/healthz', ORIGIN), {
+        method: 'POST',
+        body: new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              pulled = true;
+              controller.enqueue(new TextEncoder().encode(JSON.stringify(INITIALIZE)));
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect(posted.status).toBe(405);
+    expect(posted.headers.get('allow')).toBe('GET');
+    expect(pulled).toBe(false);
+
+    for (const method of ['HEAD', 'PUT', 'DELETE']) {
+      const refused = await server.handle(new Request(new URL('/healthz', ORIGIN), { method }));
+      expect([method, refused.status, refused.headers.get('allow')]).toEqual([method, 405, 'GET']);
+    }
+    expect(state.opens).toBe(0);
+    expect(lines).toEqual([]);
   });
 
   it('answers 401, bare, with no token, and for a token the door does not know', async () => {

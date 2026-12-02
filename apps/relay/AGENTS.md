@@ -25,17 +25,19 @@ API's database, keys or tenants.
 
 **Two doors, on two listeners**, so a firewall can tell them apart:
 
-- **The run door** (`RUN_PORT`, 3300), for sandboxes:
-  `/mcp/{server}` (Streamable HTTP), with `Authorization: Bearer <run token>`.
+- **The run door** (`HOST`, `127.0.0.1`; `RUN_PORT`, 3300), for sandboxes:
+  `/mcp/{server}` (Streamable HTTP), with `Authorization: Bearer <run token>`,
+  and unauthenticated `GET /healthz` for load-balancer and kubelet probes.
   Per MCP session the relay is an MCP server to the agent's CLI and an MCP
   client to the server, never a byte pipe: it lists and admits only the tools
   the run was given, reads only the MCP app documents of those tools ("MCP
   apps"), and reports every call.
-- **The internal door** (`INTERNAL_PORT`, 3301), for the API alone, never
-  exposed to the internet: `POST /internal/probe` with
-  `Authorization: Bearer <RELAY_SECRET>`, which connects to a server with the
-  credential the API sends and answers its tools, so the API itself never
-  connects to a customer's address.
+- **The internal door** (`INTERNAL_HOST`, `127.0.0.1` even when `HOST` is set;
+  `INTERNAL_PORT`, 3301), for the API alone, never exposed to the internet:
+  `POST /internal/probe` with `Authorization: Bearer <RELAY_SECRET>`, which
+  connects to a server with the credential the API sends and answers its tools,
+  so the API itself never connects to a customer's address, and unauthenticated
+  `GET /healthz` for probes.
 
 What it asks the API, with `RELAY_SECRET` (`apps/cloud-api/AGENTS.md`, "The
 relay"): `POST /api/relay/resolve` (what a run's token reaches on one server,
@@ -270,9 +272,11 @@ holds to, as Claude's CLI was seen to behave against it (Linear CON-227's
 spike: `server/discover` first, never a `DELETE`, a 404 answered by a new
 session, a 401 marking the server failed):
 
-- **`/mcp/{server}` only**, a name files give a server
-  (`SERVER_NAME_PATTERN`); anything else is a 404. The server speaks
-  web-standard `Request` and `Response` (the SDK's
+- **`/mcp/{server}` and `GET /healthz` only**: `/mcp/{server}` takes a name
+  files give a server (`SERVER_NAME_PATTERN`); `GET /healthz` answers 200
+  `{"ok":true}` (`Cache-Control: no-store`) with no token, no body read, no API
+  call and no log (non-GET on `/healthz` is 405); anything else is a 404. The
+  server speaks web-standard `Request` and `Response` (the SDK's
   `WebStandardStreamableHTTPServerTransport`, which its Node transport only
   wraps), so the listener carries bytes and nothing more.
 - **The run's token first.** `Authorization: Bearer <token>` with a token of
@@ -462,7 +466,10 @@ as two SHA-256 digests in constant time (`bearerCheck`) before the body is
 read, and exactly `{ url, headers }` (an address of at most 2048 characters,
 a credential's headers: `isCredentialHeaders`). It answers 200 with `probe`'s
 answer, which the API's `readProbeAnswer` reads strictly, within
-`LIMITS.connectMs` whatever the server does, never cached. Only the run door
+`LIMITS.connectMs` whatever the server does, never cached. It also answers
+unauthenticated `GET /healthz` with 200 `{"ok":true}`
+(`Cache-Control: no-store`), reading no body, calling nothing and logging
+nothing (non-GET on `/healthz` is 405). Only the run door
 is routed by the development tunnel.
 
 ## The rings
@@ -526,18 +533,23 @@ the API (`ci-scope.mjs`).
   changing it refuses every live run's token at once: the relay and the API
   change it together, and live sessions lose their servers.
 - `API_URL`: the API's origin (`http://127.0.0.1:3100` in development).
-- `HOST` (`127.0.0.1`), `RUN_PORT` (3300) and `INTERNAL_PORT` (3301, never the
-  run door's): where the doors listen.
+- `HOST` (`127.0.0.1`) and `RUN_PORT` (3300): where the run door listens.
+- `INTERNAL_HOST` (`127.0.0.1`, even when `HOST` is set) and `INTERNAL_PORT`
+  (3301, never the run door's): where the internal door listens, for the API
+  alone.
 - `RELAY_ALLOW_LOOPBACK`: `true` or `false`, as the API's own: `true` lets a
   connection out go to this machine's loopback (development and tests, against
   a stub server); `false` or unset, never. Any other value refuses to start.
 
 ## Before deploying
 
-Nothing deploys the relay yet. Before its first deployment, **both doors
-must stop sharing one `HOST`** (`config.ts`, `adapters/node/server.ts`):
-today only a firewall keeps the internal door off the internet, so add
-`INTERNAL_HOST`, loopback unless set, for the internal door alone.
+The two doors listen on separate hosts (`HOST` for the run door;
+`INTERNAL_HOST` for the internal door, defaulting to `127.0.0.1` even when
+`HOST` is set), and both answer unauthenticated `GET /healthz` for load-balancer
+and kubelet probes. When deploying with `INTERNAL_HOST` set to a non-loopback
+interface (such as `0.0.0.0` behind an internal ClusterIP Service), keep
+`INTERNAL_PORT` unreachable from the internet via network policy / firewall so
+only the API can reach it.
 
 ## Tests
 

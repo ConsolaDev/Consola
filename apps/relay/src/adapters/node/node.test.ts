@@ -197,6 +197,49 @@ describe('the internal door', () => {
     expect(door.asked).toEqual([]);
   });
 
+  it('answers GET /healthz with no auth, no body read, no probe and no log, and refuses other methods', async () => {
+    const door = internalDoor(async () => TOOLS);
+    const ok = await door.handle(new Request('http://relay.internal/healthz', { method: 'GET' }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('content-type')).toBe('application/json');
+    expect(ok.headers.get('cache-control')).toBe('no-store');
+    expect(await ok.json()).toEqual({ ok: true });
+
+    let pulled = false;
+    const posted = await door.handle(
+      new Request('http://relay.internal/healthz', {
+        method: 'POST',
+        body: new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              pulled = true;
+              controller.enqueue(new TextEncoder().encode('{}'));
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect(posted.status).toBe(405);
+    expect(posted.headers.get('cache-control')).toBe('no-store');
+    expect(await posted.json()).toEqual({ error: 'method_not_allowed' });
+    expect(pulled).toBe(false);
+
+    for (const method of ['HEAD', 'PUT', 'DELETE']) {
+      const refused = await door.handle(new Request('http://relay.internal/healthz', { method }));
+      expect([method, refused.status]).toEqual([method, 405]);
+    }
+    expect(
+      (await door.handle(new Request('http://relay.internal/healthz/more', { method: 'GET' })))
+        .status,
+    ).toBe(404);
+    expect(door.asked).toEqual([]);
+    expect(door.lines).toEqual([]);
+    expect(vi.mocked(timingSafeEqual)).not.toHaveBeenCalled();
+  });
+
   it('answers 500 for a probe that failed in the relay, quoting nothing', async () => {
     const door = internalDoor(async () => {
       throw new TypeError(`Cannot read ${KEY}`);
@@ -214,9 +257,8 @@ describe('the internal door', () => {
 async function listening(run: Handler, internal: Handler, maxBytes = 1024) {
   const lines: string[] = [];
   const served = await serveRelay({
-    host: '127.0.0.1',
-    run: { port: 0, handle: run, maxBytes },
-    internal: { port: 0, handle: internal, maxBytes },
+    run: { host: '127.0.0.1', port: 0, handle: run, maxBytes },
+    internal: { host: '127.0.0.1', port: 0, handle: internal, maxBytes },
     log: (line) => lines.push(line),
   });
   closers.push(() => served.close());
@@ -300,6 +342,49 @@ describe('the listeners', () => {
     expect(
       await (await fetch(`http://127.0.0.1:${served.internalPort}/internal/probe`)).text(),
     ).toBe('internal /internal/probe');
+  });
+
+  it('bind the run door and the internal door on separate hosts', async () => {
+    const served = await serveRelay({
+      run: {
+        host: '127.0.0.1',
+        port: 0,
+        handle: async (request) => new Response(`run ${new URL(request.url).pathname}`),
+        maxBytes: 1024,
+      },
+      internal: {
+        host: '::1',
+        port: 0,
+        handle: async (request) => new Response(`internal ${new URL(request.url).pathname}`),
+        maxBytes: 1024,
+      },
+      log: () => {},
+    });
+    closers.push(() => served.close());
+    expect(served.runHost).toBe('127.0.0.1');
+    expect(served.internalHost).toBe('::1');
+    expect(await (await fetch(`http://127.0.0.1:${served.runPort}/mcp/linear`)).text()).toBe(
+      'run /mcp/linear',
+    );
+    expect(await (await fetch(`http://[::1]:${served.internalPort}/internal/probe`)).text()).toBe(
+      'internal /internal/probe',
+    );
+    // The internal door listens on ::1 alone, never 127.0.0.1.
+    await expect(fetch(`http://127.0.0.1:${served.internalPort}/internal/probe`)).rejects.toThrow();
+
+    // When the internal host cannot be bound, serveRelay rejects and stops the run door.
+    await expect(
+      serveRelay({
+        run: { host: '127.0.0.1', port: 0, handle: async () => new Response(null), maxBytes: 1024 },
+        internal: {
+          host: '203.0.113.1',
+          port: 0,
+          handle: async () => new Response(null),
+          maxBytes: 1024,
+        },
+        log: () => {},
+      }),
+    ).rejects.toMatchObject({ code: 'EADDRNOTAVAIL' });
   });
 
   it('carry a request’s method, headers and body, and refuse one past the cap', async () => {

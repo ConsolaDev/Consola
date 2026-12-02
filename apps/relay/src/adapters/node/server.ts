@@ -25,9 +25,15 @@ import type { Log } from '../../application/ports.js';
 export type Handler = (request: Request) => Promise<Response>;
 
 /** One listener: where it listens, what answers it, and the most of a body it reads. */
-export type Door = { port: number; handle: Handler; maxBytes: number };
+export type Door = { host: string; port: number; handle: Handler; maxBytes: number };
 
-export type Served = { runPort: number; internalPort: number; close(): Promise<void> };
+export type Served = {
+  runHost: string;
+  runPort: number;
+  internalHost: string;
+  internalPort: number;
+  close(): Promise<void>;
+};
 
 /** Where requests are said to arrive: a door reads a request's path and headers, never its host. */
 const ORIGIN = 'http://relay.invalid';
@@ -225,13 +231,21 @@ function listenerFor(door: Door, name: string, log: Log): Server {
   });
 }
 
-const listen = (server: Server, port: number, host: string): Promise<number> =>
+const listen = (
+  server: Server,
+  port: number,
+  host: string,
+): Promise<{ host: string; port: number }> =>
   new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, () => {
       server.off('error', reject);
       const address = server.address();
-      resolve(typeof address === 'object' && address !== null ? address.port : port);
+      resolve(
+        typeof address === 'object' && address !== null
+          ? { host: address.address, port: address.port }
+          : { host, port },
+      );
     });
   });
 
@@ -242,28 +256,29 @@ const stop = (server: Server): Promise<void> =>
   });
 
 /**
- * Both doors, listening on `host`: the run door and the internal door on their own ports. Closing
- * stops both and ends every connection still open (the caller ends its sessions first).
+ * Both doors, each listening on its own host and port: the run door and the internal door.
+ * Closing stops both and ends every connection still open (the caller ends its sessions first).
  */
 export async function serveRelay(options: {
-  host: string;
   run: Door;
   internal: Door;
   log: Log;
 }): Promise<Served> {
   const run = listenerFor(options.run, 'run door', options.log);
   const internal = listenerFor(options.internal, 'internal door', options.log);
-  const runPort = await listen(run, options.run.port, options.host);
-  let internalPort: number;
+  const runAt = await listen(run, options.run.port, options.run.host);
+  let internalAt: { host: string; port: number };
   try {
-    internalPort = await listen(internal, options.internal.port, options.host);
+    internalAt = await listen(internal, options.internal.port, options.internal.host);
   } catch (error) {
     await stop(run);
     throw error;
   }
   return {
-    runPort,
-    internalPort,
+    runHost: runAt.host,
+    runPort: runAt.port,
+    internalHost: internalAt.host,
+    internalPort: internalAt.port,
     close: async () => {
       await Promise.all([stop(run), stop(internal)]);
     },

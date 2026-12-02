@@ -36,12 +36,12 @@ try {
       ? ` (${error.code})`
       : '';
   cannotStart([
-    `It could not listen on ${config.host}:${config.runPort} and ${config.host}:${config.internalPort}${code}.`,
+    `It could not listen on ${config.host}:${config.runPort} and ${config.internalHost}:${config.internalPort}${code}.`,
   ]);
 }
 
 console.info(
-  `Consola relay: the run door on http://${config.host}:${running.runPort}, the internal door on http://${config.host}:${running.internalPort}, for the API at ${config.apiUrl}${config.allowLoopback ? ' (loopback allowed)' : ''}`,
+  `Consola relay: the run door on http://${config.host}:${running.runPort}, the internal door on http://${config.internalHost}:${running.internalPort}, for the API at ${config.apiUrl}${config.allowLoopback ? ' (loopback allowed)' : ''}`,
 );
 
 let stopping = false;
