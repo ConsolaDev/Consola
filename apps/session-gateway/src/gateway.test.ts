@@ -716,3 +716,96 @@ describe("an ended session's saved app document", () => {
     expect((await load(await grantFor({ personId: 'person-7' }))).status).toBe(404);
   });
 });
+
+describe('healthz', () => {
+  it('answers 200 on non-gateway hosts (pod IP, loopback, IPv6, service DNS) with no API calls or logs', async () => {
+    for (const hostHeader of [
+      '10.0.1.5:3200',
+      '10.0.1.5',
+      '127.0.0.1:3200',
+      'localhost:3200',
+      '[::1]:3200',
+      '[::1]',
+      'session-gateway.default.svc.cluster.local:3200',
+    ]) {
+      const answer = await ask('GET', '/healthz', { headers: { host: hostHeader } });
+      expect([hostHeader, answer.status]).toEqual([hostHeader, 200]);
+      expect(answer.headers['content-type']).toBe('application/json');
+      expect(answer.headers['cache-control']).toBe('no-store');
+      expect(answer.headers['access-control-allow-origin']).toBeUndefined();
+      expect(JSON.parse(answer.body)).toEqual({ ok: true });
+    }
+    expect((await ask('GET', '/healthz', { headers: { host: '[::::]:3200' } })).status).toBe(400);
+    expect(api.asked.routes).toEqual([]);
+    expect(api.asked.checks).toEqual([]);
+    expect(api.asked.documents).toEqual([]);
+    expect(api.asked.links).toEqual([]);
+    expect(host.heard).toEqual([]);
+    expect(logged).toEqual([]);
+  });
+
+  it('returns 404 for non-GET methods and WebSocket upgrades on /healthz', async () => {
+    for (const method of ['POST', 'HEAD', 'OPTIONS']) {
+      const answer = await ask(method, '/healthz', { headers: { host: '127.0.0.1:3200' } });
+      expect([method, answer.status]).toEqual([method, 404]);
+    }
+    expect(await closedWith('/healthz', '127.0.0.1')).toBe(404);
+    expect(await closedWith('/healthz', 'localhost')).toBe(404);
+    const podIpUpgrade = await new Promise<number>((resolve) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${gateway.port}/healthz`, {
+        headers: { host: '10.0.1.5:3200' },
+      });
+      opened.push(socket);
+      socket.once('close', (code) => resolve(code));
+      socket.once('unexpected-response', (_request, response) => {
+        resolve(response.statusCode ?? 0);
+        socket.terminate();
+      });
+      socket.on('error', () => undefined);
+    });
+    expect(podIpUpgrade).toBe(404);
+    expect(api.asked.routes).toEqual([]);
+    expect(host.heard).toEqual([]);
+  });
+
+  it('never intercepts /healthz on a session or app-document host', async () => {
+    // Valid session host requires a pass; with one it forwards to the session host.
+    const unauthenticated = await ask('GET', '/healthz', { address: ADDRESS });
+    expect(unauthenticated.status).toBe(401);
+    expect(host.heard).toEqual([]);
+
+    const pass = await signPass(keys, { sessionId: SESSION });
+    const forwarded = await ask('GET', '/healthz', { address: ADDRESS, headers: bearer(pass) });
+    expect(forwarded.status).toBe(404);
+    expect(host.heard.at(-1)).toMatchObject({ method: 'GET', path: '/healthz' });
+
+    // Invalid session hosts under the sessions suffix stay 404 (not 200).
+    for (const address of [
+      'bad.sessions.localhost',
+      `${SESSION}-0123456789abcdef0123.sessions.localhost`,
+      'sessions.localhost',
+    ]) {
+      expect([address, (await ask('GET', '/healthz', { address })).status]).toEqual([address, 404]);
+    }
+
+    // Valid app-document host requires a grant (401 without one, 404 with a grant for an unknown doc).
+    expect((await ask('GET', '/healthz', { address: APP_ADDRESS })).status).toBe(401);
+    const healthGrant = await signGrant(keys, { sessionId: SESSION, attachmentId: 'healthz' });
+    expect(
+      (
+        await ask('GET', `/healthz?grant=${encodeURIComponent(healthGrant)}`, {
+          address: APP_ADDRESS,
+        })
+      ).status,
+    ).toBe(404);
+
+    // Invalid app-document hosts under the apps suffix stay 404 (not 200).
+    for (const address of [
+      'bad.apps.localhost',
+      `${SESSION}-0000000000000000000a.apps.localhost`,
+      'apps.localhost',
+    ]) {
+      expect([address, (await ask('GET', '/healthz', { address })).status]).toEqual([address, 404]);
+    }
+  });
+});

@@ -402,6 +402,20 @@ gateway's cookie is `Secure` on `http://`, which Chrome and Firefox take on
 development is sent to the web app for a grant again and again. Use another
 browser locally.
 
+## Health check
+
+`GET /healthz` on any host not under a configured gateway suffix
+(`SESSION_GATEWAY_URL`, `APP_DOCUMENTS_URL`, `SANDBOX_LINKS_URL`) — a pod IP,
+loopback (`127.0.0.1`, `localhost`, `[::1]`) or Kubernetes service name — is
+answered `200` `{"ok":true}` (`content-type: application/json`,
+`cache-control: no-store`) by the web-standard core (`domain/requests.ts`'s
+`isHealthProbe`, `domain/answers.ts`'s `healthy`), with no auth, no API call
+and nothing logged, for Kubernetes probes and AWS ALB target group health
+checks. Requests to `/healthz` on any gateway host (valid or not) are never
+intercepted, so session, app-document and sandbox-link origins keep their own
+routing and auth (a sandbox dev server can serve its own `/healthz`). Non-`GET`
+methods and WebSocket upgrades to `/healthz` return `404`.
+
 ## What is never logged or forwarded
 
 The gateway's secret goes only to the API, in a header, with redirects

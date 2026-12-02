@@ -88,6 +88,14 @@ export function badRequest(): Response {
   return json(400, { error: 'invalid_request' });
 }
 
+/** The gateway is up, answered to a probe on a host outside every configured gateway suffix. */
+export function healthy(): Response {
+  return new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: { 'content-type': 'application/json', ...NO_STORE },
+  });
+}
+
 /**
  * The gateway's own answers on an app origin, where a frame loads a saved document (42.45,
  * CON-213): a line of plain text, never script or markup, with no CORS (no page of another origin
