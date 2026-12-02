@@ -5,6 +5,9 @@ import { mcpDialogClosed, openMcpDialog } from '../domain/mcpConnections';
 import { CLOSE } from '../domain/pluginMessages';
 import './DetailDrawer.css';
 
+/** How much of its line the head shows for sure, at any width: a longer one is whole under it too. */
+const LINE_SHOWN = 90;
+
 /**
  * One thing in full, in a drawer at the window's right (the whole window where it is narrow), over
  * the list it came from: its tile, its name and one line, how it stands and its main action, then
@@ -79,7 +82,12 @@ export function DetailDrawer({
           </div>
           {actions !== undefined && <div className="detail-drawer-actions">{actions}</div>}
         </header>
-        <div className="detail-drawer-body">{children}</div>
+        <div className="detail-drawer-body">
+          {line !== undefined && line.length > LINE_SHOWN && (
+            <p className="detail-drawer-about">{line}</p>
+          )}
+          {children}
+        </div>
       </div>
     </dialog>
   );

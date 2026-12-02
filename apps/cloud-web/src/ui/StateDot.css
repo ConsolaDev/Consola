@@ -3,11 +3,12 @@
 .state-dot {
   --state: var(--gray-a9);
 
+  position: relative;
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  color: var(--gray-a11);
+  color: var(--text-2);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
 }

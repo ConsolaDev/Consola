@@ -14,7 +14,7 @@
   margin-left: -6px;
   padding: 3px 8px 3px 4px;
   border-radius: 6px;
-  color: var(--gray-a11);
+  color: var(--text-2);
   font-size: var(--font-size-sm);
   text-decoration: none;
   transition: background 120ms ease;
@@ -61,7 +61,7 @@
 
 .customize-line {
   max-width: 68ch;
-  color: var(--gray-a11);
+  color: var(--text-2);
   font-size: var(--font-size-md);
   line-height: var(--line-height-normal);
 }
@@ -93,7 +93,7 @@
   border: 1px solid var(--gray-a6);
   border-radius: 8px;
   background: var(--gray-a2);
-  color: var(--gray-a10);
+  color: var(--text-2);
   transition:
     border-color 120ms ease,
     background 120ms ease;
@@ -127,7 +127,7 @@
 }
 
 .search-box input::placeholder {
-  color: var(--gray-a10);
+  color: var(--text-2);
 }
 
 .search-box input::-webkit-search-cancel-button {
@@ -141,7 +141,7 @@
   height: 20px;
   border: 1px solid var(--gray-a5);
   border-radius: 4px;
-  color: var(--gray-a10);
+  color: var(--text-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
 }
@@ -166,7 +166,7 @@
   border: none;
   border-radius: 4px;
   background: none;
-  color: var(--gray-a10);
+  color: var(--text-2);
   cursor: pointer;
 }
 
