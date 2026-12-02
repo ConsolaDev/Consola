@@ -121,6 +121,19 @@ export function toggledTaskBox(box: string): string | null {
 }
 
 /**
+ * Whether a stretch is only Markdown's own marks and plain space (`#`, `**`, a fence, a quote's `>`,
+ * a list's bullet or number, a task's box), which say nothing. A view no one can put a caret in hides
+ * nothing else, so no word, address or character someone else wrote is out of sight there.
+ */
+export function isMarksOnly(text: string): boolean {
+  return (
+    /^[\t #*+\-<=>\\_`~]*$/.test(text) ||
+    /^[\t ]*\d{1,9}[.)][\t ]*$/.test(text) ||
+    /^\[[\t xX]\]$/.test(text)
+  );
+}
+
+/**
  * Where a link may lead from the rendered view: only an address written out in full, on
  * `https:` or `http:`. Anything else (a relative path, `javascript:`, a fragment) leads nowhere.
  */

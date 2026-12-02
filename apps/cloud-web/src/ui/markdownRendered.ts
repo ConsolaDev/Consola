@@ -12,6 +12,7 @@ import {
 import type { Command, DecorationSet, ViewUpdate } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import {
+  isMarksOnly,
   linkTarget,
   listContinuation,
   listLineOf,
@@ -32,9 +33,9 @@ import {
  * Nothing in the file is run or loaded: a link opens only on ⌘-click (Ctrl-click), only to an
  * address written out in full; an image shows its description, never its picture. In a state that
  * is read-only (`CodeReader`) no mark comes back, whatever has the keyboard, and no box ticks; and
- * since nobody there can put the caret in a link to see where it goes, a link or an image keeps
- * its target in sight unless it is a plain `http(s)` address with no title (`keepsTarget`), so a
- * file someone else wrote hides no title and no other kind of address.
+ * since nobody there can put the caret somewhere to see what is hidden, nothing but Markdown's own
+ * marks is hidden (`isMarksOnly`): every link and image stays as written, with its target and its
+ * title, and so do a fence's words, so a file someone else wrote hides nothing it says.
  */
 export function renderedMarkdown(): Extension {
   return [
@@ -153,6 +154,8 @@ class Drawing {
     if (from >= to) return;
     const { doc } = this.state;
     if (doc.lineAt(from).number !== doc.lineAt(to).number) return;
+    // Nobody can bring it back in a read-only view, so whatever says something stays in sight.
+    if (this.state.readOnly && !isMarksOnly(doc.sliceString(from, to))) return;
     if (this.hidden.some((range) => range.from < to && range.to > from)) return;
     const key = `h${from}:${to}`;
     if (this.seen.has(key)) return;
@@ -261,16 +264,6 @@ function listDepth(node: SyntaxNode): number {
   return Math.max(1, Math.min(depth, DEPTH_CAP));
 }
 
-/**
- * Whether a link or an image keeps its marks and target in sight, as written: only in a read-only
- * state, and only when hiding them would hide something a person should see, a title or a target
- * that is no `http(s)` address written out in full (a reference, a relative path, `javascript:`).
- */
-function keepsTarget(state: EditorState, node: SyntaxNode, address: string): boolean {
-  if (!state.readOnly) return false;
-  return node.getChild('LinkTitle') !== null || linkTarget(address) === null;
-}
-
 function linkAttributes(href: string | null): Record<string, string> {
   return href ? { 'data-href': href, title: `${href}\n${OPEN_HINT}` } : {};
 }
@@ -356,7 +349,8 @@ function visit(draw: Drawing, node: SyntaxNode): boolean {
           attributes: address ? { title: address } : {},
         });
       }
-      if (!draw.shows(node.from, node.to) && !keepsTarget(draw.state, node, address)) {
+      // Read only, its target and its title stay in sight, whatever they are.
+      if (!draw.shows(node.from, node.to) && !draw.state.readOnly) {
         draw.hide(open.from, open.to, name === 'Image' ? IMAGE_MARK : undefined);
         draw.hide(close.from, node.to);
       }
@@ -410,7 +404,8 @@ function visit(draw: Drawing, node: SyntaxNode): boolean {
       const last = lastLineOf(doc, node);
       for (let n = line.number + 1; n <= last.number; n++) {
         const more = doc.line(n);
-        const text = more.text.trimStart();
+        // Only plain space is an indent: any other, the byte-order mark say, is drawn.
+        const text = more.text.replace(/^[ \t]+/, '');
         if (text === '' || text.startsWith('>')) continue;
         draw.list(more.from, {
           kind: 'more',
@@ -450,11 +445,17 @@ function visit(draw: Drawing, node: SyntaxNode): boolean {
       if (open && !draw.shows(node.from, node.to)) {
         const info = node.getChild('CodeInfo');
         const opening = doc.line(first);
-        draw.hide(
-          open.from,
-          opening.to,
-          new FenceLabelWidget(info ? doc.sliceString(info.from, info.to) : ''),
-        );
+        if (draw.state.readOnly && info) {
+          // Its words are the file's text, where a character no one can see is marked as anywhere.
+          draw.hide(open.from, info.from);
+          draw.mark(info.from, info.to, { class: 'cm-md-fence-label' });
+        } else {
+          draw.hide(
+            open.from,
+            opening.to,
+            new FenceLabelWidget(info ? doc.sliceString(info.from, info.to) : ''),
+          );
+        }
         if (close && doc.lineAt(close.from).number === last && last !== first) {
           draw.hide(close.from, doc.line(last).to);
           draw.line(close.from, 'cm-md-shut');

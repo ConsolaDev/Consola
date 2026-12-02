@@ -1993,9 +1993,9 @@ strictly. Six pages under Customize, in this order:
   (`highlightSpecialChars` with `UNSEEN_SPECIAL_CHARS`) and says "This text
   holds characters you cannot see." over a text with tag characters or
   bidirectional controls (`holdsDeceiving`). A preview's texts open in Source,
-  whatever this browser keeps; read only, the rendered view hides no link or
-  image title, no HTML comment and no target but a plain web address
-  (`markdownRendered.ts`'s `keepsTarget`). No regular expression is built from
+  whatever this browser keeps; read only, the rendered view hides nothing but
+  Markdown's own marks (`isMarksOnly`): every link and image is as written,
+  its target and title with it, and so are HTML comments and a fence's words. No regular expression is built from
   a plugin's text: a placeholder address is matched by a scan of its fixed
   pieces (`pluginAddress.ts`), with the parts and the length capped.
 - **A limit for reading GitHub is said in the API's words.** The contract
