@@ -11,6 +11,7 @@ import {
   chooseClient,
   issuerAnswered,
   metadataDocumentAddress,
+  noClientReason,
 } from '../domain/mcpSignIn.js';
 import type {
   ConfiguredClient,
@@ -18,6 +19,7 @@ import type {
   NoSignInReason,
   OAuthSettings,
   PendingSignIn,
+  RegistrationRefusal,
   SignInClient,
 } from '../domain/mcpSignIn.js';
 import type {
@@ -111,8 +113,8 @@ export type SignInStart =
   | { kind: 'sign-in-moved' }
   /** The person began `STARTS_PER_PERSON` sign-ins already in the last `STARTS_WINDOW_SECONDS`. */
   | { kind: 'too-many' }
-  /** The issuer refused to register Consola as a client. */
-  | { kind: 'registration-refused' }
+  /** The issuer refused to register Consola as a client, or to send people back to this address. */
+  | { kind: 'registration-refused'; reason: RegistrationRefusal }
   | typeof NOT_ALLOWED
   | typeof NOT_FOUND
   | typeof NOT_CONFIGURED
@@ -214,8 +216,9 @@ export function createMcpSignIn(ports: McpSignInPorts) {
     if (Date.parse(pending.expiresAt) / 1000 < now) return end('expired');
     const oauth = pending.settings;
     // MCP's table (RFC 9207): before anything of the response is used, its error included.
-    if (!issuerAnswered(oauth.issuer, oauth.issPromised, response.iss))
+    if (!issuerAnswered(oauth.issuer, oauth.issPromised, response.iss)) {
       return end('issuer_mismatch');
+    }
     if (response.error !== undefined) {
       return end(response.error === 'access_denied' ? 'denied' : 'refused');
     }
@@ -358,7 +361,8 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       if (found.kind === 'relay_unavailable') return RELAY_UNAVAILABLE;
       if (found.kind === 'none') return { kind: 'options', offered: false, reason: found.reason };
       if (chooseClient(found, { metadataDocument, configured: ports.configured }) === null) {
-        return { kind: 'options', offered: false, reason: 'no_client' };
+        const reason = noClientReason(found, { metadataDocument });
+        return { kind: 'options', offered: false, reason };
       }
       const signIn = new URL(found.authorizationEndpoint);
       return {
@@ -394,7 +398,9 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       if (offer.kind === 'relay_unavailable') return RELAY_UNAVAILABLE;
       if (offer.kind === 'none') return { kind: 'no-sign-in', reason: offer.reason };
       const choice = chooseClient(offer, { metadataDocument, configured: ports.configured });
-      if (choice === null) return { kind: 'no-sign-in', reason: 'no_client' };
+      if (choice === null) {
+        return { kind: 'no-sign-in', reason: noClientReason(offer, { metadataDocument }) };
+      }
       if (new URL(offer.authorizationEndpoint).host !== shown.signInHost) {
         return { kind: 'sign-in-moved' };
       }
@@ -423,7 +429,10 @@ export function createMcpSignIn(ports: McpSignInPorts) {
           ports.report(
             refusedLine(connectionId, workspaceId, 'Consola registered there', registered.code),
           );
-          return { kind: 'registration-refused' };
+          return {
+            kind: 'registration-refused',
+            reason: registered.code === 'invalid_redirect_uri' ? 'redirect' : 'other',
+          };
         }
         if (registered.kind !== 'registered') return RELAY_UNAVAILABLE;
         client = {

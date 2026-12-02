@@ -7816,7 +7816,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7835,10 +7835,12 @@ export interface paths {
                             /** @enum {string} */
                             error: "no_sign_in";
                             /** @enum {string} */
-                            reason: "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "no_pkce" | "unsupported" | "unsafe_address" | "unreachable" | "no_client";
+                            reason: "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "no_pkce" | "unsupported" | "unsafe_address" | "unreachable" | "no_client" | "needs_public_address";
                         } | {
                             /** @enum {string} */
                             error: "registration_refused";
+                            /** @enum {string} */
+                            reason: "redirect" | "other";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -11416,10 +11418,10 @@ export interface components {
             /** @enum {boolean} */
             offered: false;
             /**
-             * @description Why not: it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), no PKCE (`no_pkce`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), it did not answer (`unreachable`), or no client Consola can be (`no_client`).
+             * @description Why not: it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), no PKCE (`no_pkce`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), it did not answer (`unreachable`), no client Consola can be (`no_client`), or it takes only apps at a public https address, which this deployment has none of (`needs_public_address`).
              * @enum {string}
              */
-            reason: "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "no_pkce" | "unsupported" | "unsafe_address" | "unreachable" | "no_client";
+            reason: "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "no_pkce" | "unsupported" | "unsafe_address" | "unreachable" | "no_client" | "needs_public_address";
         };
         /** @description The server’s address. */
         McpSignInOptionsAsk: {

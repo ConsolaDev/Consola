@@ -8,6 +8,7 @@ import type {
   McpGrant,
   McpProblems,
   NoSignInReason,
+  RegistrationRefusal,
   SignInTo,
 } from '../domain/mcpConnections';
 import type { ApiOptions } from './api';
@@ -52,6 +53,7 @@ const NO_SIGN_IN_REASONS: ReadonlySet<unknown> = new Set<NoSignInReason>([
   'unsafe_address',
   'unreachable',
   'no_client',
+  'needs_public_address',
 ]);
 const isNoSignInReason = (value: unknown): value is NoSignInReason => NO_SIGN_IN_REASONS.has(value);
 
@@ -67,7 +69,7 @@ export type SignInStartAnswer =
   | { kind: 'started'; url: string }
   | { kind: 'no-sign-in'; reason: NoSignInReason }
   | { kind: 'not-oauth' }
-  | { kind: 'registration-refused' }
+  | { kind: 'registration-refused'; reason: RegistrationRefusal }
   /** The connection's address, or the sign-in page's host, is not the one the person was shown. */
   | { kind: 'address-changed' }
   | { kind: 'sign-in-moved' }
@@ -375,7 +377,10 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
           if (code === 'address_changed') return { kind: 'address-changed' };
           if (code === 'sign_in_moved') return { kind: 'sign-in-moved' };
           if (code === 'not_oauth') return { kind: 'not-oauth' };
-          if (code === 'registration_refused') return { kind: 'registration-refused' };
+          if (code === 'registration_refused' && isObject(refusal)) {
+            const reason = refusal.reason === 'redirect' ? 'redirect' : 'other';
+            return { kind: 'registration-refused', reason };
+          }
           if (code === 'no_sign_in' && isObject(refusal) && isNoSignInReason(refusal.reason)) {
             return { kind: 'no-sign-in', reason: refusal.reason };
           }

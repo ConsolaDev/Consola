@@ -104,7 +104,7 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
       case 'no-sign-in':
         return c.json({ error: 'no_sign_in', reason: answer.reason } as const, 409);
       case 'registration-refused':
-        return c.json({ error: 'registration_refused' } as const, 409);
+        return c.json({ error: 'registration_refused', reason: answer.reason } as const, 409);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
       case 'not-found':

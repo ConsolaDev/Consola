@@ -9,6 +9,7 @@ import type {
 import type {
   ClientAuthMethod,
   NoSignInReason,
+  OwnNoSignInReason,
   PendingSignIn,
   SignInOffer,
   SignInState,
@@ -311,7 +312,7 @@ export type RelayDown = { kind: 'relay_unavailable' };
 /** What the relay found of a server's sign-in (`/internal/oauth/discover`). */
 export type DiscoverAnswer =
   | ({ kind: 'sign_in' } & SignInOffer)
-  | { kind: 'none'; reason: Exclude<NoSignInReason, 'no_client'> }
+  | { kind: 'none'; reason: Exclude<NoSignInReason, OwnNoSignInReason> }
   | RelayDown;
 
 /** A client as it says who it is at a token or revocation endpoint. */

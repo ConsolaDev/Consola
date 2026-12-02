@@ -258,8 +258,9 @@ each with `readOnly` (`annotations.readOnlyHint === true`) and every value of
 the credential's headers `[redacted]` in every string (`redactedEverywhere`,
 as the run door masks a list, so a server that echoes its key never has it
 kept beside the sealed one or shown), and `toolsHash`, of the list unmasked;
-or `unreachable` (a timeout included), `refused` (a 401 or 403, or an MCP
-error of the server's), `not_mcp` or `too_large`, with the relay's words.
+or `unreachable` (a timeout included), `unauthorized` (a 401: the credential is
+taken no more), `refused` (a 403, or an MCP error of the server's), `not_mcp` or
+`too_large`, with the relay's words.
 It ends the server's session before it answers. Its `signal` is required:
 the API waits for an answer only 15 s (`RELAY_PROBE_TIMEOUT_MS`), while
 connecting and listing each take up to `LIMITS.connectMs`, so the internal

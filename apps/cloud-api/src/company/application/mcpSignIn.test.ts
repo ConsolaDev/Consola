@@ -428,6 +428,40 @@ describe('a sign-in’s start', () => {
     expect(await db.select().from(connectionSignIns)).toEqual([]);
   });
 
+  it('says a service that takes only apps at a public address, where this deployment has none', async () => {
+    const connectionId = await tracker();
+    relay.discovered = {
+      kind: 'sign_in',
+      ...OFFER,
+      clientIdMetadataDocument: true,
+      registrationEndpoint: null,
+    };
+    const signIn = signInWith({ publicUrl: 'http://localhost:5215', loopback: true });
+    expect(await signIn.options(eli(), SERVER)).toEqual({
+      kind: 'options',
+      offered: false,
+      reason: 'needs_public_address',
+    });
+    expect(await signIn.start(eli(), connectionId, SHOWN)).toEqual({
+      kind: 'no-sign-in',
+      reason: 'needs_public_address',
+    });
+  });
+
+  it('says a service that will not send people back to this address, from any other refusal', async () => {
+    const connectionId = await tracker();
+    relay.registered = { kind: 'refused', code: 'invalid_redirect_uri' };
+    expect(await signInWith().start(eli(), connectionId, SHOWN)).toEqual({
+      kind: 'registration-refused',
+      reason: 'redirect',
+    });
+    relay.registered = { kind: 'refused', code: 'invalid_client_metadata' };
+    expect(await signInWith().start(eli(), connectionId, SHOWN)).toEqual({
+      kind: 'registration-refused',
+      reason: 'other',
+    });
+  });
+
   it('is begun a few times by one person in ten minutes, and no more', async () => {
     const connectionId = await tracker();
     const signIn = signInWith();

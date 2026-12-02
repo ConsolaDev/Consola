@@ -35,6 +35,8 @@ export type McpAuth = McpConnection['auth'];
 export type McpSignInOptions = components['schemas']['McpSignInOptions'];
 /** Why a server offers no sign-in Consola can use. */
 export type NoSignInReason = Extract<McpSignInOptions, { offered: false }>['reason'];
+/** Why a service would not register Consola: where it would send people back, or anything else. */
+export type RegistrationRefusal = 'redirect' | 'other';
 export type McpTools = NonNullable<McpConnection['tools']>;
 
 /**
@@ -505,6 +507,9 @@ export type SignInOffer =
   | ({ kind: 'offered' } & SignInTo)
   | { kind: 'not-offered'; url: string; reason: NoSignInReason }
   | { kind: 'unknown'; url: string };
+
+/** Why a server could not be asked how it is signed in to. */
+export type SignInUnknown = McpFailure | { kind: 'invalid'; message: string };
 
 /** The offer for the address the draft holds now: an answer for another address is none. */
 export function offerFor(offer: SignInOffer, url: string): SignInOffer {

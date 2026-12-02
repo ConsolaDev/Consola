@@ -2339,7 +2339,10 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   which host (`signInHost`), and whether that host and the server's are one
   site (`sameSite`: one registrable domain by the Public Suffix List, its
   private part too); or why not (`NO_SIGN_IN_REASONS`, with the app's own
-  `no_client`).
+  `no_client`, and `needs_public_address` for a service that takes only a
+  metadata document it can fetch, where `PUBLIC_URL` is no public https
+  address). A registration the service refused says whether the redirect is
+  why (`registration_refused`, `redirect`).
 - **The start** (`POST /api/mcp-connections/{connectionId}/sign-in` `{ url,
   signInHost }`, owners and admins, behind the origin check). The body is what
   the person was shown: the connection's address and the sign-in page's host.

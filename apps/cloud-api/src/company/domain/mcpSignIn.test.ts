@@ -6,6 +6,7 @@ import {
   isSafeAddress,
   issuerAnswered,
   metadataDocumentAddress,
+  noClientReason,
   readOAuthSettings,
   tokenFresh,
 } from './mcpSignIn.js';
@@ -84,6 +85,17 @@ describe('the client a sign-in uses', () => {
     expect(
       chooseClient({ ...offer, authMethods: [] }, { metadataDocument: null, configured: [] }),
     ).toBeNull();
+  });
+});
+
+describe('why a sign-in has no client', () => {
+  it('is the deployment’s address, where the service takes only a document it can fetch', () => {
+    const offer = { ...OFFER, registrationEndpoint: null };
+    expect(noClientReason(offer, { metadataDocument: null })).toBe('needs_public_address');
+    expect(noClientReason(offer, { metadataDocument: DOCUMENT })).toBe('no_client');
+    expect(
+      noClientReason({ ...offer, clientIdMetadataDocument: false }, { metadataDocument: null }),
+    ).toBe('no_client');
   });
 });
 
