@@ -225,7 +225,7 @@ describe('signing in to an MCP server', () => {
     const connectionId = await addSigningIn(owner);
     const state = await stateFor(owner, connectionId);
     expect(await returnFrom(owner, { code: 'code-sprocket-1', state, iss: ISSUER })).toBe(
-      `${MCPS}connected#/mcps`,
+      `${MCPS}connected#/mcps/${connectionId}`,
     );
     const listed = await harness.app.request('/api/mcp-connections', { headers: owner.headers });
     const body = await listed.text();
@@ -268,7 +268,7 @@ describe('signing in to an MCP server', () => {
     );
     expect(asked.some((each) => each.path === '/internal/oauth/exchange')).toBe(false);
     expect(await returnFrom(owner, { code: 'c', state, iss: ISSUER })).toBe(
-      `${MCPS}connected#/mcps`,
+      `${MCPS}connected#/mcps/${connectionId}`,
     );
     expect(await returnFrom(owner, { code: 'c', state, iss: ISSUER })).toBe(
       `${MCPS}bad_state#/mcps`,
@@ -282,7 +282,7 @@ describe('signing in to an MCP server', () => {
     const state = await stateFor(admin, connectionId);
     await harness.setRole(admin.personId, owner.workspaceId, 'member');
     expect(await returnFrom(admin, { code: 'c', state, iss: ISSUER })).toBe(
-      `${MCPS}not_allowed#/mcps`,
+      `${MCPS}not_allowed#/mcps/${connectionId}`,
     );
     expect(asked.some((each) => each.path === '/internal/oauth/exchange')).toBe(false);
   });
@@ -364,7 +364,7 @@ describe('signing in to an MCP server', () => {
     const rows = await harness.db.company.select().from(connectionSignIns);
     expect(rows.map((row) => row.personId)).toEqual([admin.personId]);
     expect(await returnFrom(admin, { code: 'c', state, iss: ISSUER })).toBe(
-      `${MCPS}connected#/mcps`,
+      `${MCPS}connected#/mcps/${connectionId}`,
     );
   });
 

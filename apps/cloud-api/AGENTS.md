@@ -2385,7 +2385,12 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   server's tools are read. It always redirects to
   `<PUBLIC_URL>/?mcp=<result>#/mcps` (`MCPS_PAGE`), a result from
   `MCP_SIGN_IN_RESULTS`, and nowhere else: nothing of the request goes into the
-  address. A failure of the database is `not_saved`, never a bare 500.
+  address. Once the sign-in was taken as this person's and session's own, its
+  connection's id follows (`#/mcps/<connectionId>`, from the sign-in's own row:
+  one too late is taken too, to say it), so they land on what they added. A
+  failure of the database is `not_saved`, never a bare 500 (`SignInNotKept`
+  past the taking, which keeps the id). A registration or a code the service
+  refused is reported, by ids and the OAuth error's code.
 - **What is kept**: `connection_secret` rows of the connection, role `bot`,
   purposes `access_token` (with `expires_at`, and `granted_by` the person it
   acts as), `refresh_token` and, for a client the issuer registered,

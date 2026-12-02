@@ -32,7 +32,7 @@ import type {
 import { createMcpConnections } from './mcpConnections.js';
 import { createMcpCredentials } from './mcpCredentials.js';
 import type { McpCredentialPorts } from './mcpCredentials.js';
-import { createMcpSignIn } from './mcpSignIn.js';
+import { SignInNotKept, createMcpSignIn } from './mcpSignIn.js';
 import type { McpSignInPorts } from './mcpSignIn.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
@@ -268,7 +268,18 @@ async function started(connectionId: string, signIn = signInWith()) {
   const answer = await signIn.start(eli(), connectionId, { ...SHOWN, url: settings.url });
   if (answer.kind !== 'started') throw new Error(`not started: ${answer.kind}`);
   const url = new URL(answer.url);
-  return { url, params: Object.fromEntries(url.searchParams), signIn };
+  return {
+    url,
+    params: Object.fromEntries(url.searchParams),
+    /** The sign-in, its callback answering only how it ended. */
+    signIn: {
+      ...signIn,
+      finish: async (...args: Parameters<typeof signIn.finish>) =>
+        (await signIn.finish(...args)).result,
+    },
+    /** The callback, answering how it ended and for which connection. */
+    end: signIn.finish,
+  };
 }
 
 beforeEach(async () => {
@@ -630,6 +641,69 @@ describe('the callback', () => {
     expect(relay.asked.filter((each) => each.route === 'exchange')).toEqual([]);
   });
 
+  it('says which connection it was for, once the sign-in is this person’s and session’s own', async () => {
+    const connectionId = await tracker();
+    const { params, end } = await started(connectionId);
+    const elsewhere = { personId: 'person-eli', sessionId: 'session-elsewhere' };
+    const response = { code: 'c', state: params.state, iss: ISSUER };
+    expect(await end(eliAsking, { code: 'c' })).toEqual({
+      result: 'bad_state',
+      connectionId: null,
+    });
+    expect(await end(null, response)).toEqual({ result: 'signed_out', connectionId: null });
+    expect(await end(elsewhere, response)).toEqual({ result: 'bad_state', connectionId: null });
+    expect(await end(eliAsking, response)).toEqual({ result: 'connected', connectionId });
+
+    const denied = await started(connectionId);
+    const { state } = denied.params;
+    expect(await denied.end(eliAsking, { error: 'access_denied', state, iss: ISSUER })).toEqual({
+      result: 'denied',
+      connectionId,
+    });
+
+    // One that took too long is still theirs to try again, from its connection.
+    const late = await started(connectionId);
+    now += 601;
+    const tooLate = { code: 'c', state: late.params.state, iss: ISSUER };
+    expect(await late.end(elsewhere, tooLate)).toEqual({ result: 'expired', connectionId: null });
+    expect(await late.end(eliAsking, tooLate)).toEqual({ result: 'expired', connectionId });
+
+    const gone = await started(connectionId);
+    await connections().remove(eli(), connectionId);
+    expect(
+      await gone.end(eliAsking, { code: 'c', state: gone.params.state, iss: ISSUER }),
+    ).toMatchObject({ connectionId: null });
+  });
+
+  it('says which connection it was for when the app could not keep what the service gave', async () => {
+    const connectionId = await tracker();
+    const failing: ConnectionStore = {
+      ...store,
+      saveSignIn: () => Promise.reject(new Error('the database went')),
+    };
+    const { params, end } = await started(connectionId, signInWith({ store: failing }));
+    const failed = end(eliAsking, { code: 'c', state: params.state, iss: ISSUER });
+    await expect(failed).rejects.toBeInstanceOf(SignInNotKept);
+    await expect(failed).rejects.toMatchObject({ connectionId, cause: expect.any(Error) });
+  });
+
+  it('reports a registration and a code the service refused, by ids and the error’s code alone', async () => {
+    const connectionId = await tracker();
+    relay.tokens = () => ({ kind: 'refused', code: 'unauthorized_client' });
+    const refused = await started(connectionId);
+    await refused.end(eliAsking, {
+      code: 'code-sprocket',
+      state: refused.params.state,
+      iss: ISSUER,
+    });
+    relay.registered = { kind: 'refused', code: 'invalid_redirect_uri' };
+    await signInWith().start(eli(), connectionId, SHOWN);
+    expect(reported).toEqual([
+      `A sign-in to MCP connection ${connectionId} (workspace ${W}) was refused by its service as its code was exchanged (unauthorized_client).`,
+      `A sign-in to MCP connection ${connectionId} (workspace ${W}) was refused by its service as Consola registered there (invalid_redirect_uri).`,
+    ]);
+  });
+
   it('says a code the service refused, and a relay that did not answer', async () => {
     const connectionId = await tracker();
     relay.tokens = () => ({ kind: 'refused', code: 'invalid_grant' });
@@ -708,7 +782,7 @@ describe('the callback', () => {
     const lost = await started(connectionId, signInWith({ store: failing }));
     await expect(
       lost.signIn.finish(eliAsking, { code: 'c', state: lost.params.state, iss: ISSUER }),
-    ).rejects.toThrow('deadlock detected');
+    ).rejects.toMatchObject({ connectionId, cause: new Error('deadlock detected') });
     await afterAnswers();
     expect(revoked()).toEqual(['rt-2', 'at-2']);
   });
@@ -1026,7 +1100,10 @@ describe('a signed-in connection’s calls', () => {
     if (answer.kind !== 'started') throw new Error(answer.kind);
     const state = new URL(answer.url).searchParams.get('state') ?? '';
     const asking = { personId: 'person-gus', sessionId: 'session-of-person-gus' };
-    expect(await signIn.finish(asking, { code: 'c', state, iss: ISSUER })).toBe('connected');
+    expect(await signIn.finish(asking, { code: 'c', state, iss: ISSUER })).toEqual({
+      result: 'connected',
+      connectionId,
+    });
     expect(await found(connectionId)).toMatchObject({ health: 'ok', reconnectReason: null });
   });
 

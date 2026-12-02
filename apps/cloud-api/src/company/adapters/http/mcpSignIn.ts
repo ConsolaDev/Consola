@@ -1,8 +1,8 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import type { McpSignIn } from '../../application/mcpSignIn.js';
+import { SignInNotKept } from '../../application/mcpSignIn.js';
+import type { McpSignIn, SignInEnd } from '../../application/mcpSignIn.js';
 import type { MembershipReader } from '../../application/ports.js';
 import { clientMetadataDocument, metadataDocumentAddress } from '../../domain/mcpSignIn.js';
-import type { McpSignInResult } from '../../domain/mcpSignIn.js';
 import { requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
 import { describeFailure } from './relay.js';
@@ -21,8 +21,13 @@ export const MCP_SIGN_IN_ROUTES = [
   getMcpClientMetadata,
 ];
 
-/** The web app's MCPs page (Customize › MCPs), which the callback sends the person back to. */
+/**
+ * The web app's MCPs page (Customize › MCPs), which the callback sends the person back to, at the
+ * connection they signed in to where it may be named.
+ */
 export const MCPS_PAGE = '#/mcps';
+const mcpsPageAt = ({ connectionId }: SignInEnd): string =>
+  connectionId === null ? MCPS_PAGE : `${MCPS_PAGE}/${encodeURIComponent(connectionId)}`;
 
 export type McpSignInRouteDeps = {
   whoIsAsking: WhoIsAsking;
@@ -115,32 +120,35 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
 
   app.openapi(getMcpSignInCallback, async (c) => {
     // The address carried a code and a state: neither goes on in a Referer, and nothing of the
-    // request goes into where the browser is sent, which is the app's own page alone.
-    const back = (result: McpSignInResult) => {
+    // request goes into where the browser is sent, which is the app's own page alone, at the
+    // connection the app's own record of the sign-in names.
+    const back = (ended: SignInEnd) => {
       c.header('cache-control', 'no-store');
       c.header('referrer-policy', 'no-referrer');
-      return c.redirect(`${origin}/?mcp=${result}${MCPS_PAGE}`, 302);
+      return c.redirect(`${origin}/?mcp=${ended.result}${mcpsPageAt(ended)}`, 302);
     };
     const query = (name: string) => c.req.query(name);
     const [code, state, iss, error] = ['code', 'state', 'iss', 'error'].map(query);
-    let result: McpSignInResult;
     try {
       const signedIn = await whoIsAsking(c.req.raw.headers);
-      result = await signIn.finish(
-        signedIn === null ? null : { personId: signedIn.personId, sessionId: signedIn.sessionId },
-        {
-          ...(code === undefined ? {} : { code }),
-          ...(state === undefined ? {} : { state }),
-          ...(iss === undefined ? {} : { iss }),
-          ...(error === undefined ? {} : { error }),
-        },
+      return back(
+        await signIn.finish(
+          signedIn === null ? null : { personId: signedIn.personId, sessionId: signedIn.sessionId },
+          {
+            ...(code === undefined ? {} : { code }),
+            ...(state === undefined ? {} : { state }),
+            ...(iss === undefined ? {} : { iss }),
+            ...(error === undefined ? {} : { error }),
+          },
+        ),
       );
     } catch (failure) {
       // A person sent back by a service reads a page that says so, never a bare 500.
-      report(`A sign-in to an MCP server could not be finished (${describeFailure(failure)}).`);
-      result = 'not_saved';
+      const kept = failure instanceof SignInNotKept ? failure : null;
+      const why = describeFailure(kept === null ? failure : kept.cause);
+      report(`A sign-in to an MCP server could not be finished (${why}).`);
+      return back({ result: 'not_saved', connectionId: kept?.connectionId ?? null });
     }
-    return back(result);
   });
 
   app.openapi(getMcpClientMetadata, (c) => {
