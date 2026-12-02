@@ -197,7 +197,7 @@ export function McpConnectionDialog({
   const [asked, setAsked] = useState<SignInOffer>({ kind: 'unasked' });
   // Whether the person chose how it connects; until then a sign-in offered is chosen for them.
   const [authChosen, setAuthChosen] = useState(editing);
-  // Counts the person's Try again, which asks the same address once more.
+  // Counts the person's asks again, of the address there is (`ask`).
   const [askAgain, setAskAgain] = useState(0);
   const [region, setRegion] = useState<Record<string, string>>({});
   // Whether a server whose name and address are known already, a plugin's or a well-known one's,
@@ -250,7 +250,7 @@ export function McpConnectionDialog({
   const settles = useEffectEvent(() => (folded ? 0 : 600));
   const workspaceId = workspace.id;
   const template = start?.template ?? null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Try again (`askAgain`) asks the same address again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `askAgain` asks the same address again.
   useEffect(() => {
     if (editing || !asksForSignIn(draft.url)) return;
     if (pluginAddressProblem(template, draft.url) !== null) return;
@@ -302,6 +302,12 @@ export function McpConnectionDialog({
     // What is wrong in what is folded away has to be seen.
     if (FOLDED_FIELDS.some((name) => next[name] !== undefined)) setFolded(false);
     if (field) setFocusRequest({ field });
+  }
+
+  /** Forgets how the server is signed in to, and asks it again, even at the same address. */
+  function ask() {
+    setAsked({ kind: 'unasked' });
+    setAskAgain((count) => count + 1);
   }
 
   /** The key is sent: nothing on the page keeps it. */
@@ -434,15 +440,7 @@ export function McpConnectionDialog({
     fillInWords(draft.url) ??
     (start === undefined ? null : pluginAddressNote(start.template, draft.url)) ??
     (editing ? URL_HINT : null);
-  const signInStatus = !editing && (
-    <SignInStatus
-      offer={offer}
-      onAskAgain={() => {
-        setAsked({ kind: 'unasked' });
-        setAskAgain((count) => count + 1);
-      }}
-    />
-  );
+  const signInStatus = !editing && <SignInStatus offer={offer} onAskAgain={ask} />;
   const choice = headerChoiceOf(draft);
   // A sign-in waits until the person can read whose account which server will use, and a key until
   // the server has said whether it takes a sign-in.
@@ -550,6 +548,9 @@ export function McpConnectionDialog({
                           setAuthChosen(false);
                           setFolded(true);
                           setPicked(true);
+                          // The one already chosen has the same address: its answer is let go of
+                          // with what was made of it, so it is asked for again.
+                          ask();
                           change(draftFromCatalogue(draft, entry, region[entry.id]));
                         }}
                       >
