@@ -36,6 +36,9 @@ import type { PluginOfRun } from './agentRun.js';
 import type { CloudSession } from './cloudSession.js';
 import { checkRun, isPrivateRun } from './run.js';
 
+/** A workspace with no plugin installed. */
+const NONE_INSTALLED = installedSkillsOf([]);
+
 const PERMALINK = 'https://sprocket.slack.com/archives/C0CATALOG/p1795000000000100';
 
 /** A request from Slack, as its session holds it. */
@@ -180,13 +183,20 @@ describe('a session with a factory, from the web app', () => {
 
   it("plans the orchestrator's start for the message, on the default branch", () => {
     const { team } = parseAgentTeam(CODE_REVIEW_TEAM_FILES);
-    const start = webRequestStart(team, { text: 'Price it.', repository: null }, 'session-1');
+    const start = webRequestStart(
+      team,
+      { text: 'Price it.', repository: null },
+      'session-1',
+      NONE_INSTALLED,
+    );
     if (!start.ok) throw new Error(start.reason);
     expect(start.value.agent).toBe('orchestrator');
     expect(start.value.prompt).toContain('# Request from Consola');
     expect(start.value.checkout).toBeUndefined();
     const none = parseAgentTeam([]).team;
-    expect(webRequestStart(none, { text: 'Price it.', repository: null }, 'session-1')).toEqual({
+    expect(
+      webRequestStart(none, { text: 'Price it.', repository: null }, 'session-1', NONE_INSTALLED),
+    ).toEqual({
       ok: false,
       reason: expect.stringContaining('no orchestrator'),
     });

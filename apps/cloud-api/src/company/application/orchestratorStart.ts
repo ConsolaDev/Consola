@@ -1,15 +1,15 @@
 import { hasAgentTeam, parseAgentTeam } from '@consola/factory-spec';
-import type { AgentTeam, TeamAgent } from '@consola/factory-spec';
+import type { AgentTeam, PluginsCarried, TeamAgent } from '@consola/factory-spec';
 import type { AgentRun, Harness } from '@consola/runner-protocol';
-import { agentRunRecord, FAILURE_WORDS } from '../domain/agentRun.js';
+import { agentRunRecord, FAILURE_WORDS, pluginsLeftOutLine } from '../domain/agentRun.js';
 import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession, SessionOrigin } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import { checkRun, isoOfSeconds } from '../domain/run.js';
 import type { AgentServers } from '../domain/runServers.js';
-import { recordAgentRun } from './agentRuns.js';
-import type { RunKeeping } from './agentRuns.js';
+import { readInstalledSkills, recordAgentRun } from './agentRuns.js';
+import type { InstalledRead, RunKeeping } from './agentRuns.js';
 import type { AgentRunPorts, CloudSessionPorts, Offer } from './ports.js';
 import { checkRunServers, handAgentRun } from './runServers.js';
 import { whatFailed } from './slackEvents.js';
@@ -20,9 +20,10 @@ import { whatFailed } from './slackEvents.js';
  * once they pass. The checks record and send nothing: a refusal is the caller's to say, in its own
  * place. A request from Slack starts even when its run cannot be recorded
  * (`startOrchestratorSession`); one from the web does not, since its run is the only way to its
- * session (`startOrchestratorSessionWithRun`). Both start through the same two steps, so neither
- * can leave out the MCP servers the factory's agents use: `unreachedServers` first, before anything
- * is recorded, then `handStart`.
+ * session (`startOrchestratorSessionWithRun`). Both get the installed plugins' skills from the
+ * checks, and start through the same two steps, so neither can leave out those skills or the MCP
+ * servers the factory's agents use: `unreachedServers` first, before anything is recorded, then
+ * `handStart`.
  */
 
 /** What a request for a factory's orchestrator starts with, once every check passed. */
@@ -42,17 +43,21 @@ export type OrchestratorStart = {
   offer: Offer;
   /** What the servers the team's agents name resolved to: the start gives its run's agents theirs. */
   resolved: AgentServers;
+  /** The skills of the plugins installed for the workspace: the start's plan carries those that fit. */
+  installed: Extract<InstalledRead, { ok: true }>;
 };
 
 /**
  * Why a request for a factory's orchestrator cannot start: its latest files hold no agent team
  * with no issues and an orchestrator (`no-orchestrator`); a server its agents name does not
  * resolve (`connections`, with the first problem's sentence); no runner is connected
- * (`runner_unavailable`); or the runner does not offer the repository or the harness.
+ * (`runner_unavailable`); the runner does not offer the repository or the harness; or the plugins
+ * installed for the workspace could not be read (`plugins-unread`).
  */
 export type OrchestratorRefusal =
   | { kind: 'no-orchestrator' }
   | { kind: 'connections'; message: string }
+  | { kind: 'plugins-unread' }
   | {
       kind: Extract<
         CellFailureCode,
@@ -71,12 +76,18 @@ export type OrchestratorRefusal =
  *    in none when it lists none;
  * 4. a runner is connected for the workspace, and offers that repository, if there is one (in any
  *    case, answered as the runner spells it), and the orchestrator's harness (`claude` when it
- *    names none).
+ *    names none);
+ * 5. the plugins installed for the workspace are read (`readInstalledSkills`, which logs a failure
+ *    as `about` says): a run never starts with fewer skills than its workspace installed.
  */
 export async function prepareOrchestratorStart(
-  ports: Pick<AgentRunPorts, 'factories' | 'serversForRun' | 'runners'>,
+  ports: Pick<
+    AgentRunPorts,
+    'factories' | 'serversForRun' | 'runners' | 'installedPluginFiles' | 'report'
+  >,
   workspaceId: string,
   factory: Factory,
+  about: string,
 ): Promise<{ ok: true; value: OrchestratorStart } | { ok: false; refusal: OrchestratorRefusal }> {
   const refuse = (refusal: OrchestratorRefusal) => ({ ok: false as const, refusal });
   const version = await ports.factories.version(workspaceId, factory.id, factory.latestVersion);
@@ -110,7 +121,12 @@ export async function prepareOrchestratorStart(
   if (!offer.harnesses.includes(harness)) {
     return refuse({ kind: CELL_FAILURE_CODES.harnessNotOffered });
   }
-  return { ok: true, value: { team, orchestrator, repository, harness, offer, resolved } };
+  const installed = await readInstalledSkills(ports, workspaceId, `Did not start ${about}`);
+  if (!installed.ok) return refuse({ kind: 'plugins-unread' });
+  return {
+    ok: true,
+    value: { team, orchestrator, repository, harness, offer, resolved, installed },
+  };
 }
 
 /** What a session whose start failed ends with: `failed`, and the app's `runner_unreachable`. */
@@ -164,6 +180,8 @@ export type OrchestratorSessionStart = {
   startedBy: string;
   /** The start the runner is handed, read back from its plan. */
   agentRun: AgentRun;
+  /** Which of the installed plugins' skills that start carries, and which it left out. */
+  plugins: PluginsCarried | undefined;
 };
 
 /** Why a start was not recorded: its run cannot reach the MCP servers its agents use, in words. */
@@ -238,7 +256,8 @@ function recordOf(start: OrchestratorSessionStart): StartRecord {
 /**
  * Hands a recorded session's start to its runner, after `first`, with its way to the MCP servers
  * its agents use when they use any (`handAgentRun`). A failure of either ends the session `failed`
- * (`failStart`), so it is never left `starting`. The log hears ids and the outcome alone.
+ * (`failStart`), so it is never left `starting`. The log hears ids and the outcome alone, and first
+ * which installed plugins' skills the start left out, in one line.
  */
 async function handStart(
   ports: AgentRunPorts,
@@ -247,6 +266,8 @@ async function handStart(
   first?: () => Promise<void>,
 ): Promise<Exclude<OrchestratorSessionOutcome, ServersRefusal>> {
   const { id, about, factory, prepared } = start;
+  const leftOut = pluginsLeftOutLine(id, start.plugins, prepared.installed.names);
+  if (leftOut !== null) ports.report(leftOut);
   let held: CloudSession;
   try {
     await first?.();

@@ -227,7 +227,7 @@ export function slackRequestStart(
   team: AgentTeam,
   request: PlannedSlackRequest,
   runId: string,
-  installed?: InstalledSkills,
+  installed: InstalledSkills,
 ): PlannedStart {
   return startOfPlan(() => planSlackRequest(team, request, runPlaces(runId), installed));
 }

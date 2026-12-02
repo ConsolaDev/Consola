@@ -217,7 +217,7 @@ export function webRequestStart(
   team: AgentTeam,
   request: WebRequest,
   runId: string,
-  installed?: InstalledSkills,
+  installed: InstalledSkills,
 ): PlannedStart {
   return startOfPlan(() => planWebRequest(team, request, runPlaces(runId), installed));
 }
@@ -232,7 +232,7 @@ export function agentRunStart(
   automation: TeamAutomation,
   event: PullRequestEvent,
   runId: string,
-  installed?: InstalledSkills,
+  installed: InstalledSkills,
 ): PlannedStart {
   return startOfPlan(() => ({
     ...planAgentRun(team, automation, event, runPlaces(runId), installed),

@@ -33,6 +33,9 @@ import {
   withoutBroadcasts,
 } from './slackRequests.js';
 
+/** A workspace with no plugin installed. */
+const NONE_INSTALLED = installedSkillsOf([]);
+
 const request = {
   kind: 'mention' as const,
   text: 'price the catalog in euros',
@@ -71,7 +74,7 @@ describe('slackRequestStart', () => {
   const { team } = parseAgentTeam(CODE_REVIEW_TEAM_FILES);
 
   it("is the orchestrator's plan for the message, on the default branch", () => {
-    const start = slackRequestStart(team, request, 'run-1');
+    const start = slackRequestStart(team, request, 'run-1', NONE_INSTALLED);
     expect(start).toMatchObject({ ok: true, value: { agent: 'orchestrator' } });
     if (!start.ok) throw new Error(start.reason);
     expect(start.value).not.toHaveProperty('checkout');
@@ -116,7 +119,12 @@ describe('slackRequestStart', () => {
   });
 
   it('says why a team with no orchestrator cannot plan one', () => {
-    const start = slackRequestStart({ ...team, orchestrator: undefined, agents: [] }, request, 'r');
+    const start = slackRequestStart(
+      { ...team, orchestrator: undefined, agents: [] },
+      request,
+      'r',
+      NONE_INSTALLED,
+    );
     expect(start).toMatchObject({ ok: false });
     if (start.ok) throw new Error('planned');
     expect(start.reason).toMatch(/^the run could not be planned: This factory has no orchestrator/);

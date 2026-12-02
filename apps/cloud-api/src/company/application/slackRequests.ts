@@ -1,4 +1,4 @@
-import { FAILURE_WORDS, pluginsLeftOutLine } from '../domain/agentRun.js';
+import { FAILURE_WORDS } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
 import { admitCaller } from '../domain/caller.js';
@@ -30,7 +30,6 @@ import {
   WHO_MAY_TALK_WORDS,
 } from '../domain/slackRequests.js';
 import { slackThreadAuthors, slackThreadOf } from '../domain/slackThread.js';
-import { readInstalledSkills } from './agentRuns.js';
 import { stopSession } from './cloudSessions.js';
 import { prepareOrchestratorStart, startOrchestratorSession } from './orchestratorStart.js';
 import { sendFollowUp } from './followUps.js';
@@ -409,15 +408,14 @@ async function membersOf(
  * 1. every request for the factory's orchestrator's (`prepareOrchestratorStart`): a team with no
  *    issues and an orchestrator, every server its agents name resolving (the first problem is
  *    what the thread hears), the first repository the factory lists or none (an empty folder, with
- *    no git token), and a runner that offers it and the orchestrator's harness, in the words
- *    `startAgentRun` records;
+ *    no git token), a runner that offers it and the orchestrator's harness, in the words
+ *    `startAgentRun` records, and the plugins installed for the workspace, read
+ *    (`plugins-unread` otherwise);
  * 2. Slack gives the message's permalink, which the run names;
- * 3. the plugins installed for the workspace are read (`readInstalledSkills`): a run never starts
- *    with fewer skills than its workspace installed;
- * 4. the plan reads (`slackRequestStart`), with the skills of the installed plugins that fit (the
+ * 3. the plan reads (`slackRequestStart`), with the skills of the installed plugins that fit (the
  *    others named in one log line), told what the thread said before the message when it was
  *    written in one (`threadContextOf`);
- * 5. the run reaches the MCP servers its agents use, as every start checks
+ * 4. the run reaches the MCP servers its agents use, as every start checks
  *    (`startOrchestratorSession`, `connections`).
  *
  * Then it starts as every request for an orchestrator does (`startOrchestratorSession`): the
@@ -453,7 +451,7 @@ export async function startSlackRequest(
   };
   const factoryUrl = factoryPageUrl(ports.publicUrl, factory.id);
 
-  const prepared = await prepareOrchestratorStart(ports, workspaceId, factory);
+  const prepared = await prepareOrchestratorStart(ports, workspaceId, factory, about);
   if (!prepared.ok) {
     const { refusal } = prepared;
     switch (refusal.kind) {
@@ -461,18 +459,17 @@ export async function startSlackRequest(
         return decline('no-orchestrator', START_WORDS.noOrchestrator(factoryUrl));
       case 'connections':
         return decline('connections', refusal.message);
+      case 'plugins-unread':
+        return decline('plugins-unread', START_WORDS.pluginsUnread);
       default:
         return decline(refusal.kind, FAILURE_WORDS[refusal.kind]);
     }
   }
-  const { team, orchestrator, repository } = prepared.value;
+  const { team, orchestrator, repository, installed } = prepared.value;
   const refusedFor = (code: CellFailureCode) => decline(code, FAILURE_WORDS[code]);
 
   const permalink = await bot.permalink({ channel: message.channelId, ts: message.ts });
   if (permalink === null) return decline('no-permalink', START_WORDS.noPermalink);
-
-  const installed = await readInstalledSkills(ports, workspaceId, `Did not start ${about}`);
-  if (!installed.ok) return decline('plugins-unread', START_WORDS.pluginsUnread);
 
   const id = ports.ids.newId();
   const now = ports.clock.nowSeconds();
@@ -494,8 +491,6 @@ export async function startSlackRequest(
     ports.report(`Did not start ${about}: ${start.reason}`);
     return refusedFor(CELL_FAILURE_CODES.agentRunInvalid);
   }
-  const leftOut = pluginsLeftOutLine(id, start.plugins, installed.names);
-  if (leftOut !== null) ports.report(leftOut);
 
   // The thread is recorded with the session, before its run: its row needs the session's first.
   let threadRecorded = false;
@@ -515,6 +510,7 @@ export async function startSlackRequest(
     title: slackRequestTitle(factory.name, message.text),
     startedBy: personId,
     agentRun: start.value,
+    plugins: start.plugins,
     afterInsert: async () => {
       await ports.requests.record({
         workspaceId,

@@ -502,6 +502,75 @@ describe("a session started from the web reaches its factory's servers through t
   });
 });
 
+describe('a session started from the web carries its skills and its way to its servers', () => {
+  const kit = (): InstalledPlugin => {
+    const files: PluginFiles = {
+      texts: [
+        { path: PLUGIN_MANIFEST_PATH, content: JSON.stringify({ name: 'review-kit' }) },
+        {
+          path: 'skills/checklist/SKILL.md',
+          content: '---\ndescription: Checks a pull request.\n---\nCheck.\n',
+        },
+      ],
+      binaries: [],
+    };
+    const read = readPlugin(files);
+    if (!read.ok) throw new Error('the plugin does not read');
+    return {
+      installId: 'install-review-kit',
+      name: 'review-kit',
+      repository: 'sprocket/claude-code-marketplace',
+      commit: 'c'.repeat(40),
+      path: 'plugins/review-kit',
+      plugin: read.plugin,
+      entry: {
+        name: 'review-kit',
+        description: '',
+        keywords: [],
+        source: { kind: 'path', path: 'plugins/review-kit' },
+        manifest: {},
+      },
+      files,
+    };
+  };
+
+  it('both, in one start', async () => {
+    installedPlugins = new Map([['sprocket', [kit()]]]);
+    serversResolved.set('orchestrator', [tracker()]);
+    relayMinting();
+    expect((await startWebSession(ports(), fay(), factory.id, TEXT)).kind).toBe('ok');
+    const agentRun = starts[0]?.[1].agentRun;
+    expect(agentRun?.files.map((file) => file.path)).toContain(
+      'plugins/review-kit/skills/checklist/SKILL.md',
+    );
+    expect(agentRun?.relay?.agents).toEqual([
+      { agent: 'orchestrator', token: runToken(1), servers: ['tracker'] },
+    ]);
+  });
+
+  it('or neither: plugins that cannot be read make no token and send nothing', async () => {
+    installedPlugins = new Error('the database went away');
+    serversResolved.set('orchestrator', [tracker()]);
+    const minted = relayMinting();
+    expect(await startWebSession(ports(), fay(), factory.id, TEXT)).toEqual({
+      kind: 'plugins_unread',
+    });
+    expect(minted).toEqual([]);
+    expect(starts).toEqual([]);
+    expect(await heldSessions()).toBe(0);
+  });
+
+  it('or neither: servers it cannot reach send no skills', async () => {
+    installedPlugins = new Map([['sprocket', [kit()]]]);
+    serversResolved.set('orchestrator', [tracker()]);
+    expect(await startWebSession(ports(), fay(), factory.id, TEXT)).toMatchObject({
+      kind: 'connections_unresolved',
+    });
+    expect(starts).toEqual([]);
+    expect(await heldSessions()).toBe(0);
+  });
+});
+
 describe('a session and its run are saved together, or nothing starts', () => {
   /** Nothing was handed to the runner, no row of the start is held, and no log says what it said. */
   async function nothingStarted() {

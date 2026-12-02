@@ -803,6 +803,50 @@ describe('starting a request from Slack', () => {
     );
   });
 
+  it('hands the runner the skills and the way to the servers in one start', async () => {
+    await saveFiles(TEAM_FILES);
+    installedPlugins = [
+      pluginInstalled('review-kit', {
+        'skills/checklist/SKILL.md': '---\ndescription: Checks a pull request.\n---\nCheck.\n',
+      }),
+    ];
+    serversResolved.set('review', [
+      { name: 'tracker', connectionId: 'connection-tracker', tools: ['list_issues'], bare: true },
+    ]);
+    const token = 't'.repeat(64);
+    relay = {
+      url: 'https://relay.sprocket.dev',
+      mint: async () => [{ agent: 'review', token }],
+    };
+    expect(await handle(mention())).toMatchObject({ kind: 'started' });
+    const agentRun = starts[0]?.[1].agentRun as AgentRun;
+    expect(agentRun.files.map((file) => file.path)).toContain(
+      'plugins/review-kit/skills/checklist/SKILL.md',
+    );
+    expect(agentRun.relay?.agents).toEqual([{ agent: 'review', token, servers: ['tracker'] }]);
+  });
+
+  it('makes no token when the plugins cannot be read, and sends no skills when the servers cannot be reached', async () => {
+    await saveFiles(TEAM_FILES);
+    serversResolved.set('review', [
+      { name: 'tracker', connectionId: 'connection-tracker', tools: ['list_issues'], bare: true },
+    ]);
+    let minted = 0;
+    const mint = async () => {
+      minted += 1;
+      return [{ agent: 'review', token: 't'.repeat(64) }];
+    };
+    relay = { url: 'https://relay.sprocket.dev', mint };
+    pluginsFail = true;
+    expect(await handle(mention())).toEqual({ kind: 'plugins-unread' });
+    pluginsFail = false;
+    relay = null;
+    installedPlugins = [pluginInstalled('review-kit', {})];
+    expect(await handle(mention({ ts: '1795000000.000900' }))).toEqual({ kind: 'connections' });
+    expect(minted).toBe(0);
+    expect(starts).toEqual([]);
+  });
+
   it('leaves out whole a plugin too large for the run, in one line of ids and names', async () => {
     await saveFiles(TEAM_FILES);
     installedPlugins = [

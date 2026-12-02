@@ -748,6 +748,59 @@ describe('an agent run carries the skills of installed plugins', () => {
     expect(log).not.toContain('second line');
   });
 
+  it('beside the way to its servers, in one start', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    installedPlugins = [pluginInstalled('review-kit', { 'skills/checklist/SKILL.md': checklist })];
+    serversResolved.set('review', [tracker()]);
+    relayMinting();
+    const { ports, starts } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const agentRun = starts[0]?.[1].agentRun;
+    expect(agentRun?.files.map((file) => file.path)).toContain(
+      'plugins/review-kit/skills/checklist/SKILL.md',
+    );
+    expect(agentRun?.relay?.agents).toEqual([
+      { agent: 'review', token: runToken(1), servers: ['tracker'] },
+    ]);
+  });
+
+  it('and makes no token when the plugins cannot be read', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serversResolved.set('review', [tracker()]);
+    const minted = relayMinting();
+    const { ports, starts } = portsFor();
+    ports.installedPluginFiles = async () => {
+      throw new Error('the database went away');
+    };
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({
+      status: 'failed',
+      errorCode: 'agent_run_invalid',
+      error: PLUGINS_UNREAD_WORDS,
+    });
+    expect(minted).toEqual([]);
+    expect(starts).toEqual([]);
+  });
+
+  it('and sends none of them when the run cannot reach its servers', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    installedPlugins = [pluginInstalled('review-kit', { 'skills/checklist/SKILL.md': checklist })];
+    serversResolved.set('review', [tracker()]);
+    const { ports, starts } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({
+      status: 'failed',
+      errorCode: 'connections_unresolved',
+      error: RUN_SERVERS_WORDS.noRelay,
+    });
+    expect(starts).toEqual([]);
+  });
+
   it('leaves out whole a plugin too large for the run, and says so in one line of ids and names', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
