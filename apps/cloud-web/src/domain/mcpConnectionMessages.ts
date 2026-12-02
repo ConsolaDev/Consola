@@ -416,7 +416,8 @@ export function mayTryAgain(result: McpSignInResult | 'unknown'): boolean {
 
 /**
  * How a sign-in ended, as the page says once it is sent back (`?mcp=`). `connection` is the one it
- * was for, as the page read it since: a sign-in that worked says whether its tools were read.
+ * was for, as the page read it since: a sign-in that worked says whether its tools were read. One
+ * whose server then turned it away is not to be begun again: it would end the same.
  */
 export function signInResultWords(
   result: McpSignInResult | 'unknown',
@@ -425,6 +426,9 @@ export function signInResultWords(
   switch (result) {
     case 'connected':
       if (connection === null) return 'The connection acts as you.';
+      if (isRefusedSignIn(connection)) {
+        return 'The server’s admin may have to allow Consola first. Once they have, press Check.';
+      }
       return connection.health === 'ok'
         ? 'The connection acts as you, and its tools were read.'
         : `The connection acts as you, but its tools could not be read. ${connectionHealthWords(connection, 'servers')}`;
@@ -455,6 +459,11 @@ export function signInResultWords(
   }
 }
 
+/** Whether the server turned away the sign-in a connection holds. */
+export function isRefusedSignIn({ actsAs, health }: ConnectionHealthFacts): boolean {
+  return actsAs !== null && health === 'needs_reconnect';
+}
+
 /** A signed-in connection's health, said for what it signs in with rather than a key. */
 export function signInHealthWords(
   { health, actsAs, reconnectReason }: ConnectionHealthFacts,
@@ -473,10 +482,12 @@ export function signInHealthWords(
   const why =
     reconnectReason === 'person_left'
       ? 'The person this connection acted as left the workspace.'
-      : 'Its sign-in ended or the service refused it.';
-  return manages
-    ? `${why} Press ${signInActionLabel(actsAs)} to connect it.`
-    : `${why} An owner or admin signs it in again.`;
+      : 'Its sign-in ended or the server refused it.';
+  if (!manages) return `${why} An owner or admin signs it in again.`;
+  const how = `${why} Press ${signInActionLabel(actsAs)} to connect it.`;
+  return actsAs === null
+    ? how
+    : `${how} If the server refuses it again, its admin may have to allow Consola first.`;
 }
 
 /** What the page says when a sign-in could not start, or what to do about it. */
@@ -663,8 +674,14 @@ export const MCP_GONE = 'It was removed, or it isn’t shared with you.';
 export const MCPS_UNREAD_TITLE = 'The connections couldn’t be read';
 
 /** How a sign-in the API sent the person back from ended, as its notice's title. */
-export function signInResultTitle(result: McpSignInResult | 'unknown'): string {
-  return result === 'connected' ? 'Signed in' : 'The sign-in didn’t finish';
+export function signInResultTitle(
+  result: McpSignInResult | 'unknown',
+  connection: ConnectionHealthFacts | null = null,
+): string {
+  if (result !== 'connected') return 'The sign-in didn’t finish';
+  return connection !== null && isRefusedSignIn(connection)
+    ? 'You signed in, but the server refused it'
+    : 'Signed in';
 }
 
 // One MCP, in its drawer.

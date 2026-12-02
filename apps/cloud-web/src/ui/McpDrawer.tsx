@@ -19,6 +19,7 @@ import {
   grantedTo,
   HOW_ONCE_CONNECTED,
   howAgentsUse,
+  isRefusedSignIn,
   mayTryAgain,
   MCP_ASK_HINT,
   messagesForMcpAnswer,
@@ -494,7 +495,7 @@ export function ConnectionDrawer({
   const held = pending !== null || asking || signingIn;
   const state = connectionState(connection, canManage);
   const otherSite = to === null ? null : otherSiteWarning(to);
-  const worked = signedIn === 'connected';
+  const worked = signedIn === 'connected' && !isRefusedSignIn(connection);
   const unwell = health !== 'ok' || (signsIn && connection.actsAs === null);
   const granted = grantedTo(connection, nameOf);
   const said = descriptionOf(rows, plugins);
@@ -660,7 +661,7 @@ export function ConnectionDrawer({
       {signedIn !== null && (
         <NoticeCard
           tone={worked ? 'plain' : 'caution'}
-          title={signInResultTitle(signedIn)}
+          title={signInResultTitle(signedIn, connection)}
           role={worked ? 'status' : 'alert'}
         >
           <p>{signInResultWords(signedIn, connection)}</p>

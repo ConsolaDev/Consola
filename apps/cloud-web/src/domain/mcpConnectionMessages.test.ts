@@ -370,6 +370,27 @@ describe('signing in (CON-270)', () => {
     );
   });
 
+  it('says a sign-in the server then refused is not one to begin again', () => {
+    const refused = {
+      auth: 'oauth' as const,
+      actsAs: 'p-1',
+      health: 'needs_reconnect' as const,
+      reconnectReason: null,
+    };
+    expect(signInResultTitle('connected', refused)).toBe(
+      'You signed in, but the server refused it',
+    );
+    expect(signInResultWords('connected', refused)).toBe(
+      'The server’s admin may have to allow Consola first. Once they have, press Check.',
+    );
+    expect(signInResultTitle('connected', { ...refused, health: 'ok' })).toBe('Signed in');
+    // It is still said once the page no longer remembers the sign-in, to who can do something.
+    expect(connectionHealthWords(refused, 'servers')).toMatch(
+      /Press Sign in again to connect it\. .*admin may have to allow Consola first/,
+    );
+    expect(connectionHealthWords(refused, 'member')).not.toMatch(/admin may have to allow/);
+  });
+
   it('offers Try again where a new sign-in could end otherwise', () => {
     for (const result of ['denied', 'refused', 'expired', 'bad_state', 'unavailable'] as const) {
       expect(mayTryAgain(result)).toBe(true);

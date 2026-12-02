@@ -1980,7 +1980,9 @@ answer holds a key, and the page never keeps one.
   (`mayTryAgain`), or on the page when the address names no connection. Anyone
   may write an address that says a sign-in worked, so that is believed only over
   a connection that signs in and acts as the person looking (`signInResultFor`),
-  and never on the page itself. `MCP_SIGN_IN_RESULTS`
+  and never on the page itself. One whose server then refused the new token says
+  so, with who may have to allow Consola and Check, since signing in again would
+  end the same (`isRefusedSignIn`). `MCP_SIGN_IN_RESULTS`
   is a copy of the API's list (the callback answers no body, so the contract
   has no type of it): keep the two in step. No token reaches the page.
 - **Well-known services** (`domain/mcpCatalogue.ts`, `MCP_CATALOGUE`, a short
