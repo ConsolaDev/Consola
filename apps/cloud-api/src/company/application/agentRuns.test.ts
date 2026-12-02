@@ -269,8 +269,8 @@ describe('an agent run waits for its servers', () => {
   });
 });
 
-/** A run token's shape, as the app makes one: 64 base64url letters. */
-const RUN_TOKEN = `Sprocket${'t'.repeat(56)}`;
+/** A run token's shape, as the app makes one: 64 base64url letters; `n` is its agent's place. */
+const runToken = (n = 1) => `Sprocket${String(n)}${'t'.repeat(55)}`;
 const tracker = (over: Partial<ResolvedServer> = {}): ResolvedServer => ({
   name: 'tracker',
   connectionId: 'connection-tracker',
@@ -279,21 +279,23 @@ const tracker = (over: Partial<ResolvedServer> = {}): ResolvedServer => ({
   ...over,
 });
 
-/** A relay that makes `RUN_TOKEN` for every run, and what it was asked to make one for. */
-function relayMinting(mint?: () => Promise<{ token: string }>) {
-  const minted: Array<Parameters<NonNullable<AgentRunPorts['relay']>['mint']>[0]> = [];
+/** A relay that makes each agent's token (`runToken`), and what it was asked to make them for. */
+function relayMinting(mint?: Mint) {
+  const minted: Array<Parameters<Mint>[0]> = [];
   relay = {
     url: 'https://relay.sprocket.dev',
     mint: async (run) => {
       minted.push(run);
-      return mint === undefined ? { token: RUN_TOKEN } : mint();
+      if (mint !== undefined) return mint(run);
+      return run.agents.map(({ agent }, index) => ({ agent, token: runToken(index + 1) }));
     },
   };
   return minted;
 }
+type Mint = NonNullable<AgentRunPorts['relay']>['mint'];
 
 describe('an agent run reaches its servers through the relay', () => {
-  it("hands the runner the relay, a token of the run's own, and which agent uses which server", async () => {
+  it("hands the runner the relay, and each agent's own token and servers", async () => {
     await holdAcme();
     const factory = await factoryWith(CODE_REVIEW_TEAM_FILES);
     serversResolved.set('orchestrator', [tracker({ bare: true, tools: ['list_issues'] })]);
@@ -313,27 +315,34 @@ describe('an agent run reaches its servers through the relay', () => {
         workspaceId: 'acme',
         sessionId: 'run-1',
         factoryId: factory.id,
-        // Each agent's own entry: the bare name and the listed tools stay apart.
-        servers: [
-          tracker({ bare: true, tools: ['list_issues'] }),
-          tracker({ tools: ['list_issues', 'save_comment'] }),
-          tracker({ name: 'docs', connectionId: 'connection-docs', tools: ['search'] }),
+        // Each agent's own servers: the bare name and the listed tools stay apart.
+        agents: [
+          {
+            agent: 'orchestrator',
+            servers: [tracker({ bare: true, tools: ['list_issues'] })],
+          },
+          {
+            agent: 'review',
+            servers: [
+              tracker({ tools: ['list_issues', 'save_comment'] }),
+              tracker({ name: 'docs', connectionId: 'connection-docs', tools: ['search'] }),
+            ],
+          },
         ],
       },
     ]);
     const [[, request] = []] = starts;
     expect(request?.agentRun?.relay).toEqual({
       url: 'https://relay.sprocket.dev',
-      token: RUN_TOKEN,
-      servers: [
-        { name: 'tracker', agents: ['orchestrator', 'review'] },
-        { name: 'docs', agents: ['review'] },
+      agents: [
+        { agent: 'orchestrator', token: runToken(1), servers: ['tracker'] },
+        { agent: 'review', token: runToken(2), servers: ['tracker', 'docs'] },
       ],
     });
     expect(lines.join('\n')).not.toContain('Sprocket');
   });
 
-  it('gives the token only the servers of agents in the run', async () => {
+  it('makes a token only for agents in the run that name a server', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
     serversResolved.set('review', [tracker()]);
@@ -341,9 +350,9 @@ describe('an agent run reaches its servers through the relay', () => {
     const minted = relayMinting();
     const { ports, starts } = portsFor();
     await startAgentRunsFor(ports, eventOf());
-    expect(minted.map((run) => run.servers.map((server) => server.name))).toEqual([['tracker']]);
-    expect(starts[0]?.[1].agentRun?.relay?.servers).toEqual([
-      { name: 'tracker', agents: ['review'] },
+    expect(minted.map((run) => run.agents)).toEqual([[{ agent: 'review', servers: [tracker()] }]]);
+    expect(starts[0]?.[1].agentRun?.relay?.agents).toEqual([
+      { agent: 'review', token: runToken(1), servers: ['tracker'] },
     ]);
   });
 
@@ -379,7 +388,7 @@ describe('an agent run reaches its servers through the relay', () => {
     await factoryWith(CODE_REVIEW_TEAM_FILES);
     serversResolved.set('review', [tracker()]);
     relayMinting(async () => {
-      throw new Error(`duplicate key: ${RUN_TOKEN}`);
+      throw new Error(`duplicate key: ${runToken()}`);
     });
     const { ports, starts, lines } = portsFor();
     await startAgentRunsFor(ports, eventOf());
@@ -392,7 +401,7 @@ describe('an agent run reaches its servers through the relay', () => {
     expect(starts).toEqual([]);
     expect(lines.join('\n')).not.toContain('Sprocket');
     expect(lines).toContain(
-      'The agent run run-1 did not start: its relay token was not made: Error',
+      'The agent run run-1 did not start: its relay tokens were not made: Error',
     );
   });
 
@@ -400,13 +409,35 @@ describe('an agent run reaches its servers through the relay', () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
     serversResolved.set('review', [tracker()]);
-    relayMinting(async () => ({ token: 'short' }));
+    relayMinting(async () => [{ agent: 'review', token: 'short' }]);
     const { ports, starts, lines } = portsFor();
     await startAgentRunsFor(ports, eventOf());
     const [run] = await agentRunSessions();
     expect(run).toMatchObject({ status: 'failed', errorCode: 'agent_run_invalid' });
     expect(starts).toEqual([]);
     expect(lines).toContain('The agent run run-1 did not start: the protocol refuses its relay.');
+  });
+
+  it.each([
+    ['an agent was left without a token', [{ agent: 'review', token: runToken() }]],
+    [
+      'two agents were given one token',
+      [
+        { agent: 'orchestrator', token: runToken() },
+        { agent: 'review', token: runToken() },
+      ],
+    ],
+  ])('records the run failed, and sends nothing, when %s', async (_what, minted) => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serversResolved.set('orchestrator', [tracker()]);
+    serversResolved.set('review', [tracker()]);
+    relayMinting(async () => minted);
+    const { ports, starts } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({ status: 'failed', errorCode: 'agent_run_invalid' });
+    expect(starts).toEqual([]);
   });
 });
 

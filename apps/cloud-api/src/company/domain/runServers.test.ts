@@ -13,32 +13,35 @@ const tracker = (over: Partial<ResolvedServer> = {}): ResolvedServer => ({
 const run = { agent: 'orchestrator', agents: [{ name: 'review' }, { name: 'tests' }] };
 
 describe('serversOfRun', () => {
-  it('names each server once, with the agents of the run that use it, first seen first', () => {
+  it("gives each agent of the run its own file's servers, the first agent first", () => {
+    const docs = tracker({ name: 'docs', connectionId: 'connection-docs' });
     const resolved = new Map([
+      ['review', [docs, tracker()]],
       ['orchestrator', [tracker()]],
-      ['review', [tracker({ name: 'docs', connectionId: 'connection-docs' }), tracker()]],
     ]);
-    expect(serversOfRun(run, resolved).named).toEqual([
-      { name: 'tracker', agents: ['orchestrator', 'review'] },
-      { name: 'docs', agents: ['review'] },
+    expect(serversOfRun(run, resolved)).toEqual([
+      { agent: 'orchestrator', servers: [tracker()] },
+      { agent: 'review', servers: [docs, tracker()] },
     ]);
   });
 
-  it("keeps each agent's own entry for the token, and one entry for agents that name a server alike", () => {
+  it('keeps what two agents say of one server apart', () => {
     const resolved = new Map([
       ['orchestrator', [tracker({ bare: true })]],
       ['review', [tracker({ tools: ['list_issues', 'save_comment'] })]],
-      ['tests', [tracker({ bare: true })]],
     ]);
-    expect(serversOfRun(run, resolved).given).toEqual([
-      tracker({ bare: true }),
-      tracker({ tools: ['list_issues', 'save_comment'] }),
+    expect(serversOfRun(run, resolved)).toEqual([
+      { agent: 'orchestrator', servers: [tracker({ bare: true })] },
+      { agent: 'review', servers: [tracker({ tools: ['list_issues', 'save_comment'] })] },
     ]);
   });
 
-  it('leaves out the servers of agents the run does not have', () => {
-    const resolved = new Map([['deploy', [tracker()]]]);
-    expect(serversOfRun(run, resolved)).toEqual({ named: [], given: [] });
+  it('leaves out agents that name no server, and agents the run does not have', () => {
+    const resolved = new Map([
+      ['review', []],
+      ['deploy', [tracker()]],
+    ]);
+    expect(serversOfRun(run, resolved)).toEqual([]);
   });
 });
 

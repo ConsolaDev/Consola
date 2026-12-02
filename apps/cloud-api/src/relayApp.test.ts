@@ -181,19 +181,25 @@ async function aRunningRun(): Promise<Running> {
     ids: randomIds,
     report: () => {},
   });
-  const { token } = await runs.mint({
+  const [minted] = await runs.mint({
     workspaceId: owner.workspaceId,
     sessionId,
     factoryId,
-    servers: [
+    agents: [
       {
-        name: 'tracker',
-        connectionId: connection.connectionId,
-        tools: ['list_issues', 'save_comment'],
-        bare: false,
+        agent: 'orchestrator',
+        servers: [
+          {
+            name: 'tracker',
+            connectionId: connection.connectionId,
+            tools: ['list_issues', 'save_comment'],
+            bare: false,
+          },
+        ],
       },
     ],
   });
+  const token = minted?.token ?? '';
   return { owner, factoryId, connectionId: connection.connectionId, sessionId, token };
 }
 

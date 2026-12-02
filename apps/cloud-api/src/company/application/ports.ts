@@ -17,8 +17,8 @@ import type {
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
-import type { ResolvedServer, ServerProblem } from '../domain/mcpConnections.js';
-import type { AgentServers } from '../domain/runServers.js';
+import type { ServerProblem } from '../domain/mcpConnections.js';
+import type { AgentGiven, AgentServers } from '../domain/runServers.js';
 import type {
   HeldCopy,
   KeptAppDocument,
@@ -647,8 +647,8 @@ export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'id
   }>;
   /**
    * The relay a run's agents reach their servers through: its run door's origin, as a sandbox
-   * reaches it, and what makes a run's token. Null when the deployment has none: then a run whose
-   * agents name a server does not start.
+   * reaches it, and what makes a token for each agent of a run that names a server, all of them or
+   * none. Null when the deployment has none: then a run whose agents name a server does not start.
    */
   relay: {
     url: string;
@@ -656,8 +656,8 @@ export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'id
       workspaceId: string;
       sessionId: string;
       factoryId: string;
-      servers: ResolvedServer[];
-    }) => Promise<{ token: string }>;
+      agents: readonly AgentGiven[];
+    }) => Promise<ReadonlyArray<{ agent: string; token: string }>>;
   } | null;
   /** Where each agent run's run is recorded, as a request of the Runs pages. */
   runs: RunStore;

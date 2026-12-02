@@ -174,9 +174,10 @@ export const mcpCalls = pgTable(
 );
 
 /**
- * A run's token for the relay: its SHA-256 alone, never the token, one per session, and what the
- * run was given when it started, as JSON text (`{ factoryId, servers }`: each server's name, the
- * connection it resolved to and the tools it may call). It goes with its session. There is no
+ * One agent's token for the relay in one run: its SHA-256 alone, never the token, one per agent of
+ * a session, and what that agent was given when the run started, as JSON text (`{ factoryId,
+ * servers }`: each server's name, the connection it resolved to and the tools it may call). It goes
+ * with its session. There is no
  * `revoked_at`: a session that ended is the revocation, which the relay hears as 410.
  */
 export const relayTokens = pgTable(
@@ -184,12 +185,16 @@ export const relayTokens = pgTable(
   {
     workspaceId: text('workspace_id').notNull(),
     sessionId: text('session_id').notNull(),
+    agent: text('agent').notNull(),
     tokenHash: text('token_hash').notNull(),
     servers: text('servers').notNull(),
     createdAt: at('created_at').notNull(),
   },
   (table) => [
-    primaryKey({ name: 'relay_token_pk', columns: [table.workspaceId, table.sessionId] }),
+    primaryKey({
+      name: 'relay_token_pk',
+      columns: [table.workspaceId, table.sessionId, table.agent],
+    }),
     uniqueIndex('relay_token_hash').on(table.tokenHash),
     foreignKey({
       name: 'relay_token_session_fk',

@@ -234,8 +234,8 @@ describe('startWebSession', () => {
   });
 });
 
-/** A run token's shape, as the app makes one: 64 base64url letters. */
-const RUN_TOKEN = `Sprocket${'t'.repeat(56)}`;
+/** A run token's shape, as the app makes one: 64 base64url letters; `n` is its agent's place. */
+const runToken = (n = 1) => `Sprocket${String(n)}${'t'.repeat(55)}`;
 const tracker = (over: Partial<ResolvedServer> = {}): ResolvedServer => ({
   name: 'tracker',
   connectionId: 'connection-tracker',
@@ -244,21 +244,24 @@ const tracker = (over: Partial<ResolvedServer> = {}): ResolvedServer => ({
   ...over,
 });
 
-/** A relay that makes `RUN_TOKEN` for every run, and what it was asked to make one for. */
-function relayMinting(mint: () => Promise<{ token: string }> = async () => ({ token: RUN_TOKEN })) {
-  const minted: unknown[] = [];
+type Mint = NonNullable<WebSessionPorts['relay']>['mint'];
+
+/** A relay that makes each agent's token (`runToken`), and what it was asked to make them for. */
+function relayMinting(mint?: Mint) {
+  const minted: Array<Parameters<Mint>[0]> = [];
   relay = {
     url: 'https://relay.sprocket.dev',
     mint: async (run) => {
       minted.push(run);
-      return mint();
+      if (mint !== undefined) return mint(run);
+      return run.agents.map(({ agent }, index) => ({ agent, token: runToken(index + 1) }));
     },
   };
   return minted;
 }
 
 describe("a session started from the web reaches its factory's servers through the relay", () => {
-  it("hands the runner the relay, a token of the run's own, and which agent uses which server", async () => {
+  it("hands the runner the relay, and each agent's own token and servers", async () => {
     serversResolved.set('orchestrator', [tracker({ bare: true })]);
     serversResolved.set('review', [
       tracker({ tools: ['list_issues', 'save_comment'] }),
@@ -272,23 +275,27 @@ describe("a session started from the web reaches its factory's servers through t
         workspaceId: 'sprocket',
         sessionId: 'session-1',
         factoryId: factory.id,
-        // Each agent's own entry: the bare name and the listed tools stay apart.
-        servers: [
-          tracker({ bare: true }),
-          tracker({ tools: ['list_issues', 'save_comment'] }),
-          tracker({ name: 'docs', connectionId: 'connection-docs', tools: ['search'] }),
+        // Each agent's own servers: the bare name and the listed tools stay apart.
+        agents: [
+          { agent: 'orchestrator', servers: [tracker({ bare: true })] },
+          {
+            agent: 'review',
+            servers: [
+              tracker({ tools: ['list_issues', 'save_comment'] }),
+              tracker({ name: 'docs', connectionId: 'connection-docs', tools: ['search'] }),
+            ],
+          },
         ],
       },
     ]);
     expect(starts[0]?.[1].agentRun?.relay).toEqual({
       url: 'https://relay.sprocket.dev',
-      token: RUN_TOKEN,
-      servers: [
-        { name: 'tracker', agents: ['orchestrator', 'review'] },
-        { name: 'docs', agents: ['review'] },
+      agents: [
+        { agent: 'orchestrator', token: runToken(1), servers: ['tracker'] },
+        { agent: 'review', token: runToken(2), servers: ['tracker', 'docs'] },
       ],
     });
-    // The token is in the start alone: no row, run or log line holds it.
+    // The tokens are in the start alone: no row, run or log line holds one.
     const stores = createDrizzleStores(db);
     const held = [
       answer,
@@ -296,7 +303,7 @@ describe("a session started from the web reaches its factory's servers through t
       await stores.runs.get('sprocket', 'session-1', 'person-fay'),
       lines,
     ];
-    expect(JSON.stringify(held)).not.toContain(RUN_TOKEN);
+    expect(JSON.stringify(held)).not.toContain('Sprocket');
   });
 
   it('makes the token only once the session it belongs to is held, and before the runner hears of it', async () => {
@@ -306,7 +313,7 @@ describe("a session started from the web reaches its factory's servers through t
     relayMinting(async () => {
       order.push(`mint: ${(await stores.cloudSessions.find('session-1'))?.status}`);
       expect(starts).toEqual([]);
-      return { token: RUN_TOKEN };
+      return [{ agent: 'review', token: runToken() }];
     });
     await startWebSession(ports(), fay(), factory.id, TEXT);
     expect(order).toEqual(['mint: starting']);
@@ -350,7 +357,7 @@ describe("a session started from the web reaches its factory's servers through t
   it('ends the session failed, in words, and sends nothing, when its token cannot be made', async () => {
     serversResolved.set('review', [tracker()]);
     relayMinting(async () => {
-      throw new Error(`duplicate key: ${RUN_TOKEN}`);
+      throw new Error(`duplicate key: ${runToken()}`);
     });
     const answer = await startWebSession(ports(), fay(), factory.id, TEXT);
     expect(answer).toMatchObject({
@@ -364,7 +371,7 @@ describe("a session started from the web reaches its factory's servers through t
     expect(starts).toEqual([]);
     const run = await createDrizzleStores(db).runs.get('sprocket', 'session-1', 'person-fay');
     expect(run?.run).toMatchObject({ status: 'failed', error: RUN_SERVERS_WORDS.notMade });
-    expect(lines.join('\n')).not.toContain(RUN_TOKEN);
+    expect(lines.join('\n')).not.toContain(runToken());
     expect(lines).toContain(
       `Started the session of person person-fay with factory ${factory.id} as run session-1, which ended at once: connections_unresolved.`,
     );

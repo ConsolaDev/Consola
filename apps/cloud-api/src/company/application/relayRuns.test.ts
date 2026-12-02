@@ -12,7 +12,7 @@ import { createDrizzleStores } from '../adapters/persistence/stores.js';
 import { createBoundSealer } from '../adapters/sealing/secretSealer.js';
 import type { CloudSession, CloudSessionStatus } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
-import type { McpTool } from '../domain/mcpConnections.js';
+import type { McpTool, ResolvedServer } from '../domain/mcpConnections.js';
 import { RELAY_TOKEN_SECONDS } from '../domain/relay.js';
 import type { RelayCall } from '../domain/relay.js';
 import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayTokens } from './connectionPorts.js';
@@ -179,13 +179,19 @@ async function runOf(
   bare = false,
 ) {
   await sessions.insert(session('s1', status));
-  const { token } = await runsWith().mint({
-    workspaceId: W,
+  return mintFor('review', [{ name: 'linear', connectionId, tools, bare }]);
+}
+
+/** The token of one agent of the run in session `s1`, given `servers`. */
+async function mintFor(agent: string, servers: ResolvedServer[], workspaceId = W): Promise<string> {
+  const [minted] = await runsWith().mint({
+    workspaceId,
     sessionId: 's1',
     factoryId: support.id,
-    servers: [{ name: 'linear', connectionId, tools, bare }],
+    agents: [{ agent, servers }],
   });
-  return token;
+  if (minted === undefined) throw new Error('no token was made');
+  return minted.token;
 }
 
 const resolve = (token: string, server = 'linear') =>
@@ -420,39 +426,59 @@ describe('resolve, for a run nobody ends', () => {
 });
 
 describe('resolve, a server two agents of the run name', () => {
-  it('admits the two together, each by its own rule: a bare name never gains a write tool', async () => {
-    const connectionId = await linear();
+  /** A run whose orchestrator names `linear` bare, and whose review agent names both its tools. */
+  async function twoAgents(connectionId: string) {
     await sessions.insert(session('s1'));
-    const { token } = await runsWith().mint({
+    const minted = await runsWith().mint({
       workspaceId: W,
       sessionId: 's1',
       factoryId: support.id,
-      servers: [
-        { name: 'linear', connectionId, tools: ['list_issues'], bare: true },
-        { name: 'linear', connectionId, tools: ['save_comment'], bare: false },
+      agents: [
+        {
+          agent: 'orchestrator',
+          servers: [{ name: 'linear', connectionId, tools: ['list_issues'], bare: true }],
+        },
+        {
+          agent: 'review',
+          servers: [
+            { name: 'linear', connectionId, tools: ['list_issues', 'save_comment'], bare: false },
+          ],
+        },
       ],
     });
-    const answer = await resolve(token);
-    if (answer.kind !== 'resolved') throw new Error(answer.kind);
-    expect(answer.answer.tools).toEqual(['list_issues', 'save_comment']);
+    const toolsOf = async (agent: string) => {
+      const token = minted.find((each) => each.agent === agent)?.token ?? '';
+      const answer = await resolve(token);
+      return answer.kind === 'resolved' ? answer.answer.tools : answer.kind;
+    };
+    return { minted, toolsOf };
+  }
+
+  it('gives each agent a token of its own, which reaches its own list and not the other’s', async () => {
+    const { minted, toolsOf } = await twoAgents(await linear());
+    expect(minted.map((each) => each.agent)).toEqual(['orchestrator', 'review']);
+    expect(new Set(minted.map((each) => each.token)).size).toBe(2);
+    // The bare name stays read-only, though the other agent's file names the write tool.
+    expect(await toolsOf('orchestrator')).toEqual(['list_issues']);
+    expect(await toolsOf('review')).toEqual(['list_issues', 'save_comment']);
   });
 
-  it('keeps only the read-only tools when the one that listed a write tool loses it to a read grant', async () => {
+  it('takes the write tool from the one that listed it when the grant is lowered to read', async () => {
+    const connectionId = await linear();
+    const { toolsOf } = await twoAgents(connectionId);
+    await connections().setGrants(eli(), connectionId, [{ factoryId: support.id, access: 'read' }]);
+    expect(await toolsOf('orchestrator')).toEqual(['list_issues']);
+    expect(await toolsOf('review')).toEqual(['list_issues']);
+  });
+
+  it('answers unknown for a server only the other agent names', async () => {
     const connectionId = await linear();
     await sessions.insert(session('s1'));
-    const { token } = await runsWith().mint({
-      workspaceId: W,
-      sessionId: 's1',
-      factoryId: support.id,
-      servers: [
-        { name: 'linear', connectionId, tools: ['list_issues'], bare: true },
-        { name: 'linear', connectionId, tools: ['list_issues', 'save_comment'], bare: false },
-      ],
-    });
-    await connections().setGrants(eli(), connectionId, [{ factoryId: support.id, access: 'read' }]);
-    const answer = await resolve(token);
-    if (answer.kind !== 'resolved') throw new Error(answer.kind);
-    expect(answer.answer.tools).toEqual(['list_issues']);
+    await mintFor('review', [{ name: 'linear', connectionId, tools: ['list_issues'], bare: true }]);
+    const other = await mintFor('tests', [
+      { name: 'docs', connectionId, tools: ['list_issues'], bare: true },
+    ]);
+    expect(await resolve(other)).toEqual({ kind: 'unknown' });
   });
 });
 
@@ -461,12 +487,11 @@ describe('resolve across workspaces', () => {
     const connectionId = await linear();
     await sessions.insert(session('s1'));
     await makeTestWorkspace(db, fakeMembership(), 'cobalt', [['person-dana', 'owner']]);
-    const { token } = await runsWith().mint({
-      workspaceId: 'cobalt',
-      sessionId: 's1',
-      factoryId: support.id,
-      servers: [{ name: 'linear', connectionId, tools: ['list_issues'], bare: false }],
-    });
+    const token = await mintFor(
+      'review',
+      [{ name: 'linear', connectionId, tools: ['list_issues'], bare: false }],
+      'cobalt',
+    );
     expect(await resolve(token)).toEqual({ kind: 'ended' });
     expect(reported).toEqual([]);
   });
@@ -621,9 +646,16 @@ describe('recordCalls', () => {
       workspaceId: W,
       sessionId: 's1',
       factoryId: support.id,
-      servers: [
-        { name: 'linear', connectionId: kept, tools: ['list_issues'], bare: false },
-        { name: 'sentry', connectionId: removed, tools: ['list_issues'], bare: false },
+      // Two agents, so two tokens: the run's calls are kept whichever of them made one.
+      agents: [
+        {
+          agent: 'orchestrator',
+          servers: [{ name: 'linear', connectionId: kept, tools: ['list_issues'], bare: false }],
+        },
+        {
+          agent: 'review',
+          servers: [{ name: 'sentry', connectionId: removed, tools: ['list_issues'], bare: false }],
+        },
       ],
     });
     expect((await connections().remove(eli(), removed)).kind).toBe('removed');

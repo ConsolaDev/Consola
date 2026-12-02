@@ -1,5 +1,5 @@
 import { isOwnServerName } from '@consola/runner-protocol';
-import type { AgentRunRelayServer, Harness } from '@consola/runner-protocol';
+import type { Harness } from '@consola/runner-protocol';
 import type { ResolvedServer } from './mcpConnections.js';
 
 /*
@@ -19,38 +19,26 @@ const agentNames = (run: RunAgents): string[] => [
   ...new Set([run.agent, ...run.agents.map((agent) => agent.name)]),
 ];
 
-/** What a run's agents use. */
-export type RunServersGiven = {
-  /** What the host is told: each server by its name, and the agents that use it. */
-  named: AgentRunRelayServer[];
-  /**
-   * What the run's token reaches: each agent's own entry, kept apart when two agents name one
-   * server differently, so a server named bare by one agent and with tools by another gives each
-   * what its own file says (`relayRuns.ts`).
-   */
-  given: ResolvedServer[];
-};
+/**
+ * What one agent of a run is given: the servers its own file names, as they resolved. Its relay
+ * token reaches these and nothing more, so no agent of a run gains what another one's file names.
+ */
+export type AgentGiven = { agent: string; servers: ResolvedServer[] };
 
-/** The servers of a run's agents, from what its team's agents resolved to. */
-export function serversOfRun(run: RunAgents, resolved: AgentServers): RunServersGiven {
-  const named = new Map<string, string[]>();
-  const given = new Map<string, ResolvedServer>();
-  for (const agent of agentNames(run)) {
-    for (const server of resolved.get(agent) ?? []) {
-      named.set(server.name, [...(named.get(server.name) ?? []), agent]);
-      const { name, connectionId, tools, bare } = server;
-      given.set(JSON.stringify([name, connectionId, bare, tools]), {
-        name,
-        connectionId,
-        tools: [...tools],
-        bare,
-      });
-    }
-  }
-  return {
-    named: [...named].map(([name, agents]) => ({ name, agents })),
-    given: [...given.values()],
-  };
+/**
+ * What each agent of a run is given, from what its team's agents resolved to: the run's first
+ * agent, then those it may dispatch. An agent that names no server is left out.
+ */
+export function serversOfRun(run: RunAgents, resolved: AgentServers): AgentGiven[] {
+  return agentNames(run).flatMap((agent) => {
+    const servers = (resolved.get(agent) ?? []).map(({ name, connectionId, tools, bare }) => ({
+      name,
+      connectionId,
+      tools: [...tools],
+      bare,
+    }));
+    return servers.length === 0 ? [] : [{ agent, servers }];
+  });
 }
 
 /** Why a run whose servers all resolve still cannot reach them, as a person reads it. */
@@ -72,12 +60,12 @@ export const RUN_SERVERS_WORDS = {
  * own. A run never starts with fewer servers than its agents' files name.
  */
 export function runServersProblem(
-  given: RunServersGiven,
+  given: readonly AgentGiven[],
   facts: { relay: boolean; harness: Harness },
 ): string | null {
-  if (given.named.length === 0) return null;
+  if (given.length === 0) return null;
   if (!facts.relay) return RUN_SERVERS_WORDS.noRelay;
   if (facts.harness !== 'claude') return RUN_SERVERS_WORDS.harness(facts.harness);
-  const own = given.named.find((server) => isOwnServerName(server.name));
+  const own = given.flatMap((each) => each.servers).find((server) => isOwnServerName(server.name));
   return own === undefined ? null : RUN_SERVERS_WORDS.ownName(own.name);
 }

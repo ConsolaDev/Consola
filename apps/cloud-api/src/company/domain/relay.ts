@@ -34,14 +34,16 @@ export const RELAY_CALL_OUTCOMES = [
 export type RelayCallOutcome = (typeof RELAY_CALL_OUTCOMES)[number];
 
 /**
- * A run's relay token, as the app keeps it: never the token, only its hash's row. `servers` are
- * the servers the run's agents name, each with the connection it resolved to, the tools it may
- * call and whether the file named it bare, fixed when the run started. A server two agents name
- * differently is here once for each.
+ * The relay token of one agent of a run, as the app keeps it: never the token, only its hash's row.
+ * `servers` are the servers that agent's own file names, each with the connection it resolved to,
+ * the tools it may call and whether the file named it bare, fixed when the run started. Each agent
+ * of a run that names a server has a token of its own, so none reaches what another's file names.
  */
 export type RelayRun = {
   workspaceId: string;
   sessionId: string;
+  /** The agent whose token it is, by its name in the factory. */
+  agent: string;
   factoryId: string;
   servers: ResolvedServer[];
   createdAt: string;
@@ -85,7 +87,7 @@ export type RelayCall = {
 export type McpCallRecord = Omit<RelayCall, 'liveHash'> & { callId: string; factoryId: string };
 
 /**
- * The tools a run may call on a connection now: those it was given as it started, narrowed by the
+ * The tools an agent may call on a connection now: those it was given as its run started, narrowed by the
  * connection's checked list and the factory's grant as they are now, so nothing is ever added
  * (raising a grant mid-run gives nothing new). Under either grant, a tool the list no longer has
  * goes, and with no list read (an address edit whose probe listed nothing), all of them. A `read`
@@ -111,18 +113,6 @@ export function toolsUnderGrant(
 export function relayTokenEnds(run: Pick<RelayRun, 'createdAt'>): number {
   const made = Date.parse(run.createdAt);
   return Number.isNaN(made) ? 0 : Math.floor(made / 1000) + RELAY_TOKEN_SECONDS;
-}
-
-/**
- * What a run may call on one server now: every entry of the server's name on that connection, each
- * narrowed by its own rule (`toolsUnderGrant`), together. An agent's bare name is narrowed as bare
- * even where another agent of the run names the same server with tools.
- */
-export function runToolsUnderGrant(
-  given: ReadonlyArray<Pick<ResolvedServer, 'tools' | 'bare'>>,
-  connection: Pick<AvailableConnection, 'access' | 'tools'>,
-): string[] {
-  return [...new Set(given.flatMap((entry) => toolsUnderGrant(entry, connection)))];
 }
 
 const ID_MAX = 128;

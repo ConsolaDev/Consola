@@ -108,11 +108,17 @@ export type RelayTokens = {
  * servers the run was given. Every method throws when the database does not answer.
  */
 export type RelayTokenStore = {
-  /** Keeps a run's token by its hash. A second token for one session throws: one per run. */
-  insert(run: RelayRun, tokenHash: string): Promise<void>;
-  /** The run whose token hashes to `tokenHash`, or null: none, or a row whose servers do not parse. */
+  /**
+   * Keeps the tokens of a run's agents by their hashes, all of them or none. A second token for one
+   * agent of a session throws: one each.
+   */
+  insert(tokens: ReadonlyArray<{ run: RelayRun; tokenHash: string }>): Promise<void>;
+  /** What the token that hashes to `tokenHash` reaches, or null: none, or a row that does not parse. */
   findByHash(tokenHash: string): Promise<RelayRun | null>;
-  /** The runs of these sessions, whoever's, in no order. A row whose servers do not parse is left out. */
+  /**
+   * What these sessions' tokens reach, one per agent, whoever's, in no order. A row that does not
+   * parse is left out.
+   */
   findForSessions(sessionIds: readonly string[]): Promise<RelayRun[]>;
 };
 

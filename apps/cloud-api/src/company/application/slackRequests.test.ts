@@ -680,7 +680,7 @@ describe('starting a request from Slack', () => {
       url: 'https://relay.sprocket.dev',
       mint: async (run) => {
         minted.push(run);
-        return { token };
+        return [{ agent: 'review', token }];
       },
     };
     expect(await handle(mention())).toMatchObject({
@@ -692,13 +692,12 @@ describe('starting a request from Slack', () => {
         workspaceId: 'sprocket',
         sessionId: 'session-1',
         factoryId: factory.id,
-        servers: [tracker],
+        agents: [{ agent: 'review', servers: [tracker] }],
       },
     ]);
     expect(starts[0]?.[1].agentRun?.relay).toEqual({
       url: 'https://relay.sprocket.dev',
-      token,
-      servers: [{ name: 'tracker', agents: ['review'] }],
+      agents: [{ agent: 'review', token, servers: ['tracker'] }],
     });
     for (const line of lines) expect(line).not.toContain('Sprocket');
   });

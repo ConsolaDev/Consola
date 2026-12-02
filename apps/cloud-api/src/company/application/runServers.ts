@@ -10,7 +10,7 @@ import type { AgentRunPorts } from './ports.js';
 /*
  * How a run gets its way to the MCP servers its agents use (CON-269). Every start of an agent run
  * asks `checkRunServers` before anything is recorded or sent, and hands the run over with
- * `handAgentRun`, which makes the run's token only when one of its agents names a server.
+ * `handAgentRun`, which makes a token for each of its agents that names a server.
  */
 
 /**
@@ -31,11 +31,12 @@ export function checkRunServers(
 
 /**
  * Hands a recorded `starting` agent run to its runner (`handToRunner`), with its way to its MCP
- * servers when its agents use any: a token of its own, made now and kept as its hash, and which
- * agent uses which server. A run whose agents use none is handed over as it is, and no token is
- * made. A run that uses some and cannot be given its way to them ends `failed` with why, and
- * nothing is sent: it never starts with fewer servers than its agents' files name. The token is in
- * the start alone, never in a row, a report or an error. Answers the row as it is now.
+ * servers when its agents use any: for each agent that names a server, a token of its own, made
+ * now and kept as its hash, which reaches that agent's servers and no other agent's. A run whose
+ * agents use none is handed over as it is, and no token is made. A run that uses some and cannot be
+ * given its way to them ends `failed` with why, and nothing is sent: it never starts with fewer
+ * servers than its agents' files name. The tokens are in the start alone, never in a row, a report
+ * or an error. Answers the row as it is now.
  */
 export async function handAgentRun(
   ports: Pick<AgentRunPorts, 'sessions' | 'runners' | 'clock' | 'relay' | 'report'>,
@@ -45,7 +46,7 @@ export async function handAgentRun(
   servers: { factoryId: string; resolved: AgentServers },
 ): Promise<CloudSession> {
   const given = serversOfRun(start, servers.resolved);
-  if (given.named.length === 0) return handToRunner(ports, session, runnerId, { agentRun: start });
+  if (given.length === 0) return handToRunner(ports, session, runnerId, { agentRun: start });
 
   const problem = checkRunServers(ports, start, session.harness, servers.resolved);
   const { relay } = ports;
@@ -57,18 +58,20 @@ export async function handAgentRun(
       problem ?? RUN_SERVERS_WORDS.noRelay,
     );
   }
-  let token: string;
+  let minted: ReadonlyArray<{ agent: string; token: string }>;
   try {
-    ({ token } = await relay.mint({
+    minted = await relay.mint({
       workspaceId: session.workspaceId,
       sessionId: session.id,
       factoryId: servers.factoryId,
-      servers: given.given,
-    }));
+      agents: given,
+    });
   } catch (error) {
     // Its name alone: a database's error can quote what it was asked to write.
     const why = error instanceof Error ? error.name : 'an unexpected error';
-    ports.report(`The agent run ${session.id} did not start: its relay token was not made: ${why}`);
+    ports.report(
+      `The agent run ${session.id} did not start: its relay tokens were not made: ${why}`,
+    );
     return endUnsent(
       ports,
       session,
@@ -76,7 +79,14 @@ export async function handAgentRun(
       RUN_SERVERS_WORDS.notMade,
     );
   }
-  const read = readAgentRun({ ...start, relay: { url: relay.url, token, servers: given.named } });
+  const tokens = new Map(minted.map(({ agent, token }) => [agent, token]));
+  const agents = given.map(({ agent, servers: own }) => ({
+    agent,
+    // An agent left without one is refused by the reader, like any other bad token.
+    token: tokens.get(agent) ?? '',
+    servers: own.map((server) => server.name),
+  }));
+  const read = readAgentRun({ ...start, relay: { url: relay.url, agents } });
   if (!read.ok) {
     ports.report(`The agent run ${session.id} did not start: the protocol refuses its relay.`);
     return endUnsent(ports, session, CELL_FAILURE_CODES.agentRunInvalid, null);

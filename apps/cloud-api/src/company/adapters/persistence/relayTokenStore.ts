@@ -51,23 +51,29 @@ function runOf(row: RelayTokenRow): RelayRun | null {
   return {
     workspaceId: row.workspaceId,
     sessionId: row.sessionId,
+    agent: row.agent,
     factoryId: given.factoryId,
     servers: given.servers,
     createdAt: row.createdAt.toISOString(),
   };
 }
 
-/** Runs' relay tokens on `relay_token`, by their hash alone. */
+/** The relay tokens of runs' agents on `relay_token`, by their hash alone. */
 export function createRelayTokenStore(db: Database): RelayTokenStore {
   return {
-    async insert(run, tokenHash) {
-      await db.insert(relayTokens).values({
-        workspaceId: run.workspaceId,
-        sessionId: run.sessionId,
-        tokenHash,
-        servers: JSON.stringify({ factoryId: run.factoryId, servers: run.servers }),
-        createdAt: new Date(run.createdAt),
-      });
+    async insert(made) {
+      if (made.length === 0) return;
+      // One statement, so a run's tokens are kept together or not at all.
+      await db.insert(relayTokens).values(
+        made.map(({ run, tokenHash }) => ({
+          workspaceId: run.workspaceId,
+          sessionId: run.sessionId,
+          agent: run.agent,
+          tokenHash,
+          servers: JSON.stringify({ factoryId: run.factoryId, servers: run.servers }),
+          createdAt: new Date(run.createdAt),
+        })),
+      );
     },
 
     async findByHash(tokenHash) {

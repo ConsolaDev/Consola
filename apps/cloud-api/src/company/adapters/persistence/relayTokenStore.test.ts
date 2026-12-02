@@ -34,9 +34,10 @@ const session = (id: string): CloudSession => ({
   agentRun: null,
 });
 
-const run = (sessionId: string): RelayRun => ({
+const run = (sessionId: string, agent = 'review'): RelayRun => ({
   workspaceId: W,
   sessionId,
+  agent,
   factoryId: 'factory-support',
   servers: [
     { name: 'tracker', connectionId: 'c1', tools: ['list_issues', 'save_comment'], bare: false },
@@ -58,8 +59,8 @@ beforeEach(async () => {
 afterEach(() => close());
 
 describe('the relay token store', () => {
-  it('keeps a run by its token’s hash, and finds it by its session', async () => {
-    await store.insert(run('s1'), HASH);
+  it('keeps an agent’s token by its hash, and finds it by its session', async () => {
+    await store.insert([{ run: run('s1'), tokenHash: HASH }]);
     expect(await store.findByHash(HASH)).toEqual(run('s1'));
     expect(await store.findByHash(OTHER_HASH)).toBeNull();
     expect(await store.findForSessions(['s1', 's2', 'nobody'])).toEqual([run('s1')]);
@@ -68,15 +69,42 @@ describe('the relay token store', () => {
     expect(row?.tokenHash).toBe(HASH);
   });
 
-  it('keeps one token per session, and each hash once', async () => {
-    await store.insert(run('s1'), HASH);
-    await expect(store.insert(run('s1'), OTHER_HASH)).rejects.toThrow();
-    await expect(store.insert(run('s2'), HASH)).rejects.toThrow();
+  it('keeps a token for each agent of a session, each found by its own hash', async () => {
+    await store.insert([
+      { run: run('s1', 'orchestrator'), tokenHash: HASH },
+      { run: run('s1', 'review'), tokenHash: OTHER_HASH },
+    ]);
+    expect((await store.findByHash(HASH))?.agent).toBe('orchestrator');
+    expect((await store.findByHash(OTHER_HASH))?.agent).toBe('review');
+    expect((await store.findForSessions(['s1'])).map((each) => each.agent).sort()).toEqual([
+      'orchestrator',
+      'review',
+    ]);
+    await store.insert([]);
+  });
+
+  it('keeps one token per agent of a session, and each hash once', async () => {
+    await store.insert([{ run: run('s1'), tokenHash: HASH }]);
+    await expect(store.insert([{ run: run('s1'), tokenHash: OTHER_HASH }])).rejects.toThrow();
+    await expect(store.insert([{ run: run('s2'), tokenHash: HASH }])).rejects.toThrow();
     expect(await store.findForSessions(['s1', 's2'])).toEqual([run('s1')]);
   });
 
+  it('keeps all of a run’s tokens or none', async () => {
+    await store.insert([{ run: run('s1', 'orchestrator'), tokenHash: HASH }]);
+    await expect(
+      store.insert([
+        { run: run('s1', 'tests'), tokenHash: OTHER_HASH },
+        { run: run('s1', 'orchestrator'), tokenHash: 'c'.repeat(64) },
+      ]),
+    ).rejects.toThrow();
+    expect((await store.findForSessions(['s1'])).map((each) => each.agent)).toEqual([
+      'orchestrator',
+    ]);
+  });
+
   it('keeps no token for a session the app does not hold', async () => {
-    await expect(store.insert(run('nobody'), HASH)).rejects.toThrow();
+    await expect(store.insert([{ run: run('nobody'), tokenHash: HASH }])).rejects.toThrow();
   });
 
   it('leaves out a row whose servers do not parse', async () => {
@@ -95,6 +123,7 @@ describe('the relay token store', () => {
       await db.insert(relayTokens).values({
         workspaceId: W,
         sessionId,
+        agent: 'review',
         tokenHash: `${sessionId}-${HASH}`,
         servers,
         createdAt: new Date('2026-11-29T10:00:00.000Z'),
