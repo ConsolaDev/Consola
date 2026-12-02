@@ -256,6 +256,27 @@ one typing its first message or approving its commands.
   `checkout`, since there is nothing to fetch it from (refused, naming both).
   A runner's `hello` still offers its repositories: a start that names one
   names one the runner offers.
+- **Its MCP servers** (`AgentRun.relay`, optional: only when an agent of the
+  run names a server). `{ url, token, servers: [{ name, agents }] }`: the
+  relay's origin (`https:`, or `http:` on loopback, read as a `hostUrl` is),
+  the run's token, and each server by the name its agents' files give it, with
+  the agents that use it. An agent reaches one at `<url>/mcp/<name>` with
+  `Authorization: Bearer <token>`.
+  - The token is exactly 64 base64url letters, as the cell makes one. It is a
+    secret: no reason of `readAgentRun` holds it, or the name of a field
+    `relay` should not have, and whoever holds an `AgentRun` logs none of it.
+  - A server's name is the files' (`[a-z][a-z0-9-]{0,63}`), never `consola` or
+    `t3-code` (`OWN_SERVER_NAMES`), which Consola's own server goes by. Each
+    is named once, at least one, at most `AGENT_RUN_RELAY_SERVERS_MAX` (340:
+    the 20 a file may name, for the 17 agents a run may have).
+  - `agents` is at least one, each once, and each the run's first `agent` or one
+    of `agents`: an agent the run does not have is refused.
+  - **Deploying it.** The reader goes first, as ever: the session template (the
+    host reads the file), then the runner, then the cell. An older runner or
+    host refuses a run that has `relay`, so the run fails with a reason; it
+    never starts with fewer servers. A cell sends none until a factory names a
+    server and the deployment has a relay, so it may go out first with no relay
+    configured.
 - `session.update` may carry `agentRun` (`AgentRunReport`): the run's `state`,
   the orchestrator's last message as `summary`, and the `agents` it dispatched.
 - Read with `readAgentRun` and `readAgentRunReport`; a bad one refuses the

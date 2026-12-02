@@ -30,6 +30,26 @@ export function isStorableText(text: string): boolean {
   return !text.includes('\u0000') && !LONE_SURROGATE.test(text);
 }
 
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * An `https:` origin, or an `http:` one for the machine's own loopback address: no user info,
+ * path, query or fragment.
+ */
+export function isOrigin(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  // `origin` leaves out user info, path, query and fragment, so only the bare origin equals it.
+  if (url.origin !== value) return false;
+  if (url.protocol === 'https:') return true;
+  return url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname);
+}
+
 /** A whole number that survives JSON both ways. */
 export function isWholeNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value);

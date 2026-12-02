@@ -1,4 +1,4 @@
-import { isId, isRecord, read, refused } from './read.js';
+import { isId, isOrigin, isRecord, read, refused } from './read.js';
 import type { ReadResult } from './read.js';
 
 /** Where a runner writes an agent run's factory files in its sandbox. */
@@ -18,6 +18,11 @@ export const AGENT_RUN_SUMMARY_MAX = 16_000;
 
 const DESCRIPTION_MAX = 1000;
 const AGENTS_MAX = 16;
+/**
+ * The most MCP servers a run may name: the 20 an agent's file may name, for the most agents a run
+ * has (its first and those it may dispatch), so a start the cell can make is never refused here.
+ */
+export const AGENT_RUN_RELAY_SERVERS_MAX = 20 * (AGENTS_MAX + 1);
 const FILES_MAX = 128;
 const FILE_PATH_MAX = 300;
 const DISPATCHED_MAX = 32;
@@ -34,6 +39,21 @@ export type AgentRunFile = { path: string; content: string };
 /** The commit to check out instead of the default branch: a ref to fetch, and the commit it must be. */
 export type AgentRunCheckout = { ref: string; sha: string };
 
+/** An MCP server of the run, by the name its agents' files give it, and the agents that use it. */
+export type AgentRunRelayServer = { name: string; agents: string[] };
+/**
+ * How a run's agents reach their MCP servers: each at `<url>/mcp/<name>` on the relay, with
+ * `Authorization: Bearer <token>`. `token` is a secret, the run's alone: it goes in no log, no
+ * command line and no environment variable, and it stops working with the run.
+ */
+export type AgentRunRelay = {
+  /** The relay's origin, as a sandbox reaches it. */
+  url: string;
+  token: string;
+  /** At least one. */
+  servers: AgentRunRelayServer[];
+};
+
 /** What starts a session as an agent run: nobody types its first message, and nobody approves its commands. */
 export type AgentRun = {
   /** The factory agent that takes the first turn (the orchestrator), by name. */
@@ -44,6 +64,8 @@ export type AgentRun = {
   checkout?: AgentRunCheckout;
   agents: AgentRunAgent[];
   files: AgentRunFile[];
+  /** Only when an agent of the run names an MCP server. */
+  relay?: AgentRunRelay;
 };
 
 export const AGENT_RUN_STATES = ['working', 'waiting', 'done', 'failed'] as const;
@@ -68,6 +90,14 @@ const AGENT_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const CHECKOUT_REF = /^refs\/(pull\/[1-9][0-9]{0,9}\/head|heads\/[A-Za-z0-9._/-]{1,200})$/;
 const SHA = /^[0-9a-f]{40}$/;
+/** A run token as the cell makes one: 48 bytes in base64url, so exactly 64 of its letters. */
+const RELAY_TOKEN = /^[A-Za-z0-9_-]{64}$/;
+const SERVER_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+/**
+ * The names no server of a run may have: what Consola's own MCP server goes by. A server of that
+ * name would take its place in an agent's CLI.
+ */
+export const OWN_SERVER_NAMES: readonly string[] = ['consola', 't3-code'];
 
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
@@ -178,7 +208,75 @@ function readCheckout(value: unknown): ReadResult<AgentRunCheckout> {
   return read({ ref, sha });
 }
 
-const RUN_FIELDS = ['agent', 'prompt', 'model', 'checkout', 'agents', 'files'] as const;
+const RELAY_FIELDS = ['url', 'token', 'servers'] as const;
+const RELAY_SERVER_FIELDS = ['name', 'agents'] as const;
+
+/**
+ * The first of `fields` that `record` lacks, or that it has one `fields` does not name: unnamed
+ * here, unlike elsewhere, since a relay holds a secret that a bad sender could misplace in a name.
+ */
+function relayFieldsProblem(
+  record: Record<string, unknown>,
+  fields: readonly string[],
+  what: string,
+): string | null {
+  const missing = fields.find((field) => !Object.hasOwn(record, field));
+  if (missing !== undefined) return `${what} has no \`${missing}\``;
+  return unnamedField(record, fields) === undefined
+    ? null
+    : `${what} has a field the protocol does not name`;
+}
+
+function readRelayServer(
+  value: unknown,
+  agents: ReadonlySet<string>,
+): ReadResult<AgentRunRelayServer> {
+  if (!isRecord(value)) return refused('the server is not an object');
+  const problem = relayFieldsProblem(value, RELAY_SERVER_FIELDS, 'the server');
+  if (problem !== null) return refused(problem);
+  const { name } = value;
+  if (typeof name !== 'string' || !SERVER_NAME.test(name)) {
+    return refused("`name` is not a server's name");
+  }
+  if (OWN_SERVER_NAMES.includes(name)) return refused("`name` is Consola's own server's");
+  if (!Array.isArray(value.agents)) return refused('`agents` is not a list');
+  if (value.agents.length === 0) return refused('`agents` names no agent');
+  const names: string[] = [];
+  for (const agent of value.agents as unknown[]) {
+    if (typeof agent !== 'string' || !agents.has(agent)) {
+      return refused('`agents` names an agent that is not in the run');
+    }
+    if (names.includes(agent)) return refused('`agents` names an agent twice');
+    names.push(agent);
+  }
+  return read({ name, agents: names });
+}
+
+/** Reads a run's `relay`. No reason holds its token, or anything else the other side sent. */
+function readRelay(value: unknown, agents: ReadonlySet<string>): ReadResult<AgentRunRelay> {
+  if (!isRecord(value)) return refused('`relay` is not an object');
+  const problem = relayFieldsProblem(value, RELAY_FIELDS, '`relay`');
+  if (problem !== null) return refused(problem);
+  const { url, token } = value;
+  if (!isOrigin(url)) {
+    return refused('`relay.url` is not an https origin (or an http one on loopback)');
+  }
+  if (typeof token !== 'string' || !RELAY_TOKEN.test(token)) {
+    return refused("`relay.token` is not a run token's shape");
+  }
+  if (!Array.isArray(value.servers)) return refused('`relay.servers` is not a list');
+  if (value.servers.length === 0) return refused('`relay.servers` names no server');
+  if (value.servers.length > AGENT_RUN_RELAY_SERVERS_MAX) {
+    return refused(`\`relay.servers\` holds more than ${AGENT_RUN_RELAY_SERVERS_MAX}`);
+  }
+  const servers = readEach(value.servers, 'relay.servers', (each) => readRelayServer(each, agents));
+  if (!servers.ok) return servers;
+  const names = new Set(servers.value.map((each) => each.name));
+  if (names.size !== servers.value.length) return refused('`relay.servers` names a server twice');
+  return read({ url, token, servers: servers.value });
+}
+
+const RUN_FIELDS = ['agent', 'prompt', 'model', 'checkout', 'agents', 'files', 'relay'] as const;
 const RUN_REQUIRED = ['agent', 'prompt', 'agents', 'files'] as const;
 
 /**
@@ -193,7 +291,7 @@ export function readAgentRun(value: unknown): ReadResult<AgentRun> {
   if (extra !== undefined) {
     return refused(`the agent run has \`${extra}\`, which the protocol does not name`);
   }
-  const { agent, prompt, model, checkout } = value;
+  const { agent, prompt, model, checkout, relay } = value;
   if (!isAgentName(agent)) return refused("`agent` is not an agent's name");
   if (!isText(prompt, AGENT_RUN_PROMPT_MAX)) {
     return refused(`\`prompt\` is not text of 1 to ${AGENT_RUN_PROMPT_MAX} characters`);
@@ -226,6 +324,11 @@ export function readAgentRun(value: unknown): ReadResult<AgentRun> {
     const checked = readCheckout(checkout);
     if (!checked.ok) return checked;
     run.checkout = checked.value;
+  }
+  if (relay !== undefined) {
+    const checked = readRelay(relay, new Set([agent, ...names]));
+    if (!checked.ok) return checked;
+    run.relay = checked.value;
   }
   return read(run);
 }

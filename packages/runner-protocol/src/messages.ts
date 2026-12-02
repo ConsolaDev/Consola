@@ -8,7 +8,16 @@ import {
 import type { ConversationRecordEnd, ConversationRecordHead } from './conversationRecord.js';
 import { readHostHeaders } from './hostHeaders.js';
 import type { HostHeaders } from './hostHeaders.js';
-import { fieldProblem, isId, isRecord, isWholeNumber, read, refused, utf8Length } from './read.js';
+import {
+  fieldProblem,
+  isId,
+  isOrigin,
+  isRecord,
+  isWholeNumber,
+  read,
+  refused,
+  utf8Length,
+} from './read.js';
 import type { ReadResult } from './read.js';
 import { isLinkPort } from './sandboxLink.js';
 
@@ -40,8 +49,6 @@ export function isRepository(value: unknown): value is Repository {
   return !(value.split('/')[1] ?? '.').startsWith('.');
 }
 
-const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
-
 /**
  * The origin a session's host listens on, as `exposePort` gives it: an `https:` origin, or an
  * `http:` origin for the machine's own loopback address (local sandboxes). It carries no user
@@ -49,17 +56,7 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
  * scheme.
  */
 export function isHostUrl(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  // `origin` leaves out user info, path, query and fragment, so only the bare origin equals it.
-  if (url.origin !== value) return false;
-  if (url.protocol === 'https:') return true;
-  return url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname);
+  return isOrigin(value);
 }
 
 /** How a session's sandbox ended, as far as the runner reports it. */

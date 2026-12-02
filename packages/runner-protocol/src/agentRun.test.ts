@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_RUN_FILES_MAX_BYTES,
   AGENT_RUN_PROMPT_MAX,
+  AGENT_RUN_RELAY_SERVERS_MAX,
   AGENT_RUN_SUMMARY_MAX,
   readAgentRun,
   readAgentRunReport,
@@ -142,6 +143,89 @@ describe('readAgentRun', () => {
     const prompt = readAgentRun(wire({ ...run, agent: 'Hunter2' }));
     expect(prompt).toEqual({ ok: false, reason: expect.stringContaining('agent') });
     expect(JSON.stringify(prompt)).not.toContain('Hunter2');
+  });
+});
+
+describe("an agent run's relay", () => {
+  const token = `Hunter2${'t'.repeat(57)}`;
+  const relay = {
+    url: 'https://relay.sprocket.dev',
+    token,
+    servers: [
+      { name: 'tracker', agents: ['orchestrator', 'review'] },
+      { name: 'docs-2', agents: ['tests'] },
+    ],
+  };
+  const withRelay = (change: object) => ({ ...run, relay: { ...relay, ...change } });
+  const withServer = (change: object) =>
+    withRelay({ servers: [{ ...relay.servers[0], ...change }] });
+
+  it('reads one as it was sent', () => {
+    expect(readAgentRun(wire({ ...run, relay }))).toEqual({ ok: true, value: { ...run, relay } });
+  });
+
+  it.each(['http://127.0.0.1:3300', 'http://localhost:3300', 'http://[::1]:3300'])(
+    'reads a relay on this machine (%s)',
+    (url) => {
+      expect(readAgentRun(wire(withRelay({ url }))).ok).toBe(true);
+    },
+  );
+
+  it('reads as many servers as a run can name', () => {
+    const servers = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ name: `s-${index}`, agents: ['review'] }));
+    expect(
+      readAgentRun(wire(withRelay({ servers: servers(AGENT_RUN_RELAY_SERVERS_MAX) }))).ok,
+    ).toBe(true);
+    expect(
+      readAgentRun(wire(withRelay({ servers: servers(AGENT_RUN_RELAY_SERVERS_MAX + 1) }))).ok,
+    ).toBe(false);
+  });
+
+  it.each([
+    ['not an object', { ...run, relay: token }],
+    ['null', { ...run, relay: null }],
+    ['a list', { ...run, relay: [relay] }],
+    ['no url', withRelay({ url: undefined })],
+    ['no token', withRelay({ token: undefined })],
+    ['no servers', withRelay({ servers: undefined })],
+    ['an unknown field', withRelay({ secret: token })],
+    ['a field named by the token', withRelay({ [token]: 1 })],
+    ['http past loopback', withRelay({ url: 'http://relay.sprocket.dev' })],
+    ['a url with a path', withRelay({ url: 'https://relay.sprocket.dev/mcp' })],
+    ['a url ending in /', withRelay({ url: 'https://relay.sprocket.dev/' })],
+    ['a url with user info', withRelay({ url: `https://x:${token}@relay.sprocket.dev` })],
+    ['a url with a query', withRelay({ url: `https://relay.sprocket.dev?t=${token}` })],
+    ['a websocket url', withRelay({ url: 'wss://relay.sprocket.dev' })],
+    ['a url that is a number', withRelay({ url: 1 })],
+    ['a short token', withRelay({ token: token.slice(1) })],
+    ['a long token', withRelay({ token: `${token}t` })],
+    ['a token of other letters', withRelay({ token: `${token.slice(0, -1)}=` })],
+    ['a token with a line break', withRelay({ token: `${token.slice(0, -1)}\n` })],
+    ['a token ending in a line break', withRelay({ token: `${token}\n` })],
+    ['a token that is a list', withRelay({ token: [token] })],
+    ['servers not a list', withRelay({ servers: relay.servers[0] })],
+    ['no server', withRelay({ servers: [] })],
+    ['a server named twice', withRelay({ servers: [relay.servers[0], relay.servers[0]] })],
+    ['a server that is text', withRelay({ servers: ['tracker'] })],
+    ['a server with no name', withServer({ name: undefined })],
+    ['a server with no agents', withServer({ agents: undefined })],
+    ['a server with an unknown field', withServer({ url: 'https://tracker.sprocket.dev' })],
+    ['a name with capitals', withServer({ name: 'Tracker' })],
+    ['a name starting with a digit', withServer({ name: '1tracker' })],
+    ['a name with a slash', withServer({ name: 'tracker/x' })],
+    ['a name too long', withServer({ name: `t${'r'.repeat(64)}` })],
+    ["Consola's own name", withServer({ name: 'consola' })],
+    ["the host's own server's name", withServer({ name: 't3-code' })],
+    ['agents not a list', withServer({ agents: 'review' })],
+    ['an empty list of agents', withServer({ agents: [] })],
+    ['an agent that is not in the run', withServer({ agents: ['deploy'] })],
+    ['an agent that is a number', withServer({ agents: [7] })],
+    ['an agent named twice', withServer({ agents: ['review', 'review'] })],
+  ])('refuses %s, and no reason holds the token', (_name, value) => {
+    const read = readAgentRun(wire(value));
+    expect(read.ok).toBe(false);
+    expect(JSON.stringify(read)).not.toContain('Hunter2');
   });
 });
 
