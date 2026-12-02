@@ -8,6 +8,7 @@ import type {
   McpGrant,
   McpProblems,
   NoSignInReason,
+  SignInTo,
 } from '../domain/mcpConnections';
 import type { ApiOptions } from './api';
 import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
@@ -37,6 +38,7 @@ function isConnection(value: unknown): value is McpConnection {
     typeof value.health === 'string' &&
     (value.auth === 'api_key' || value.auth === 'oauth') &&
     (value.actsAs === null || typeof value.actsAs === 'string') &&
+    (value.reconnectReason === null || typeof value.reconnectReason === 'string') &&
     Array.isArray(value.grants)
   );
 }
@@ -55,7 +57,7 @@ const isNoSignInReason = (value: unknown): value is NoSignInReason => NO_SIGN_IN
 
 /** Whether a server offers a sign-in, as `signInOptions` answers. */
 export type SignInOptionsAnswer =
-  | { kind: 'offered'; signInHost: string }
+  | { kind: 'offered'; signInHost: string; sameSite: boolean }
   | { kind: 'not-offered'; reason: NoSignInReason }
   | { kind: 'invalid'; message: string }
   | Failure;
@@ -66,6 +68,10 @@ export type SignInStartAnswer =
   | { kind: 'no-sign-in'; reason: NoSignInReason }
   | { kind: 'not-oauth' }
   | { kind: 'registration-refused' }
+  /** The connection's address, or the sign-in page's host, is not the one the person was shown. */
+  | { kind: 'address-changed' }
+  | { kind: 'sign-in-moved' }
+  | { kind: 'too-many' }
   | Failure;
 
 function isConnections(value: unknown): value is McpConnections {
@@ -163,8 +169,15 @@ export type McpConnectionsService = {
   ): Promise<{ kind: 'found'; view: FactoryMcpConnections } | Failure>;
   /** Whether the server at `url` offers a sign-in Consola can use: the relay asks it. */
   signInOptions(workspace: { id: string }, url: string): Promise<SignInOptionsAnswer>;
-  /** Starts a sign-in to a connection that signs in, as the person: where the browser goes. */
-  startSignIn(workspace: { id: string }, connectionId: string): Promise<SignInStartAnswer>;
+  /**
+   * Starts a sign-in to a connection that signs in, as the person: where the browser goes. `shown`
+   * is what they were told before they said yes, and the API refuses one that no longer holds.
+   */
+  startSignIn(
+    workspace: { id: string },
+    connectionId: string,
+    shown: Pick<SignInTo, 'url' | 'signInHost'>,
+  ): Promise<SignInStartAnswer>;
 };
 
 /** The MCP connections service. The page uses `mcpConnectionsService`; a test builds its own. */
@@ -317,8 +330,12 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
         if ('kind' in answer) return answer;
         const { data, error, response } = answer;
         if (response.status === 200 && isObject(data)) {
-          if (data.offered === true && typeof data.signInHost === 'string') {
-            return { kind: 'offered', signInHost: data.signInHost };
+          if (
+            data.offered === true &&
+            typeof data.signInHost === 'string' &&
+            typeof data.sameSite === 'boolean'
+          ) {
+            return { kind: 'offered', signInHost: data.signInHost, sameSite: data.sameSite };
           }
           if (data.offered === false && isNoSignInReason(data.reason)) {
             return { kind: 'not-offered', reason: data.reason };
@@ -339,11 +356,12 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
       }
     },
 
-    async startSignIn(workspace, connectionId) {
+    async startSignIn(workspace, connectionId, { url, signInHost }) {
       try {
         const answer = await onWorkspace(workspace.id, (api) =>
           api.POST('/api/mcp-connections/{connectionId}/sign-in', {
             params: { path: { connectionId } },
+            body: { url, signInHost },
           }),
         );
         if ('kind' in answer) return answer;
@@ -354,11 +372,16 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
         if (response.status === 409) {
           const code = codeOf(error);
           const refusal: unknown = error;
+          if (code === 'address_changed') return { kind: 'address-changed' };
+          if (code === 'sign_in_moved') return { kind: 'sign-in-moved' };
           if (code === 'not_oauth') return { kind: 'not-oauth' };
           if (code === 'registration_refused') return { kind: 'registration-refused' };
           if (code === 'no_sign_in' && isObject(refusal) && isNoSignInReason(refusal.reason)) {
             return { kind: 'no-sign-in', reason: refusal.reason };
           }
+        }
+        if (response.status === 429 && codeOf(error) === 'too_many_sign_ins') {
+          return { kind: 'too-many' };
         }
         return sharedAnswer(answer) ?? UNAVAILABLE;
       } catch {

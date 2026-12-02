@@ -217,6 +217,7 @@ describe('changesOf', () => {
     actsAs: null,
     owner: { kind: 'workspace' },
     health: 'ok',
+    reconnectReason: null,
     tools: null,
     grants: [],
   };
@@ -252,6 +253,7 @@ describe('the dialog’s form', () => {
     actsAs: null,
     owner: { kind: 'workspace' },
     health: 'ok',
+    reconnectReason: null,
     tools: null,
     grants: [{ factoryId: 'f-desk', access: 'read' }],
   };
@@ -370,6 +372,7 @@ describe('the list a page shows', () => {
     actsAs: null,
     owner: { kind: 'workspace' },
     health: 'unchecked',
+    reconnectReason: null,
     tools: null,
     grants: [],
   };
@@ -574,6 +577,7 @@ describe('a connection that signs in (CON-270)', () => {
       kind: 'offered',
       url: 'https://a.example/mcp',
       signInHost: 'auth.a.example',
+      sameSite: true,
     } as const;
     expect(offerFor(offered, 'https://a.example/mcp')).toBe(offered);
     expect(offerFor(offered, 'https://b.example/mcp')).toEqual({ kind: 'unasked' });

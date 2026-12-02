@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react';
 import { messageParts } from '../domain/factoryProblems';
 import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
 import {
-  actsAsWarning,
+  accountUseWords,
   actsAsWords,
   connectionHealthLabel,
   connectionHealthWords,
@@ -15,9 +15,10 @@ import {
   MCP_LIST_STALE,
   MCP_PURPOSE,
   messagesForMcpAnswer,
+  ASKING_SIGN_IN,
   NO_RELAY_FOR_CHECK,
+  otherSiteWarning,
   removeQuestion,
-  serviceNameOf,
   signInActionLabel,
   signInStartWords,
   TOOLS_CHANGED,
@@ -35,6 +36,7 @@ import type {
   McpList,
   McpRead,
   McpTools,
+  SignInTo,
 } from '../domain/mcpConnections';
 import { factoriesService } from '../services/factories';
 import { mcpConnectionsService } from '../services/mcpConnections';
@@ -369,8 +371,11 @@ function McpRow({
       : 'servers-no-relay';
   const [pending, setPending] = useState<'check' | 'remove' | 'sign-in' | null>(null);
   const [asking, setAsking] = useState(false);
-  // Signing in asks first, in place: whose account the connection will use.
+  // Signing in asks first, in place: whose account which server will use, as the server says now
+  // (`to`, null while it is asked).
   const [signingIn, setSigningIn] = useState(false);
+  const [to, setTo] = useState<SignInTo | null>(null);
+  const asked = useRef(0);
   const signsIn = connection.auth === 'oauth';
   const [checked, setChecked] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -405,13 +410,38 @@ function McpRow({
     if (answer.kind === 'not-found') await onChanged();
   }
 
+  /** Opens the question of signing in, and asks the server where its people sign in now. */
+  async function askToSignIn() {
+    setChecked(null);
+    setFailure(null);
+    setTo(null);
+    setSigningIn(true);
+    const ask = ++asked.current;
+    const answer = await mcpConnectionsService.signInOptions({ id: workspaceId }, url);
+    if (ask !== asked.current) return;
+    if (answer.kind === 'offered') {
+      setTo({ url, signInHost: answer.signInHost, sameSite: answer.sameSite });
+      return;
+    }
+    closeSignIn();
+    setFailure(signInStartWords(answer));
+  }
+
+  /** Closes the question; an answer still on its way is for no one. */
+  function closeSignIn() {
+    asked.current++;
+    setSigningIn(false);
+    setTo(null);
+  }
+
   /** Starts a sign-in as the person, and leaves for the service's page; says why when it cannot. */
-  async function signIn() {
+  async function signIn(shown: SignInTo) {
     setPending('sign-in');
     setFailure(null);
     const answer = await mcpConnectionsService.startSignIn(
       { id: workspaceId },
       connection.connectionId,
+      shown,
     );
     if (answer.kind === 'started') {
       if (goToSignIn(answer.url)) return;
@@ -420,7 +450,9 @@ function McpRow({
       setFailure(signInStartWords(answer));
     }
     setPending(null);
-    if (answer.kind === 'not-found') await onChanged();
+    // What was shown no longer holds: the question goes, and the row is read again.
+    if (answer.kind === 'sign-in-moved' || answer.kind === 'address-changed') closeSignIn();
+    if (answer.kind === 'not-found' || answer.kind === 'address-changed') await onChanged();
   }
 
   async function remove() {
@@ -437,6 +469,7 @@ function McpRow({
   }
 
   const busy = pending !== null;
+  const otherSite = to === null ? null : otherSiteWarning(to);
   return (
     <li
       className="connections-service mcp-row connections-rise"
@@ -489,10 +522,7 @@ function McpRow({
                 className="connections-ghost"
                 disabled={busy}
                 aria-label={`${signInActionLabel(connection.actsAs)}: ${displayName}`}
-                onClick={() => {
-                  setChecked(null);
-                  setSigningIn(true);
-                }}
+                onClick={() => void askToSignIn()}
               >
                 {signInActionLabel(connection.actsAs)}
               </button>
@@ -546,19 +576,25 @@ function McpRow({
                 if (event.key !== 'Escape') return;
                 event.preventDefault();
                 event.stopPropagation();
-                if (!busy) setSigningIn(false);
+                if (!busy) closeSignIn();
               }}
             >
               <legend className="connections-sr">
                 {signInActionLabel(connection.actsAs)} to {displayName}?
               </legend>
-              <p>{actsAsWarning(serviceNameOf(displayName, url))}</p>
+              <p role="status">{to === null ? ASKING_SIGN_IN : accountUseWords(to)}</p>
+              {otherSite !== null && (
+                <p className="mcp-warning">
+                  <TriangleAlert size={14} aria-hidden="true" />
+                  {otherSite}
+                </p>
+              )}
               <div className="connections-confirm-actions">
                 <button
                   type="button"
                   className="settings-button"
                   disabled={busy}
-                  onClick={() => setSigningIn(false)}
+                  onClick={closeSignIn}
                   // The question takes the keyboard as it opens, on its safe answer.
                   autoFocus
                 >
@@ -567,8 +603,10 @@ function McpRow({
                 <button
                   type="button"
                   className="settings-button accent"
-                  disabled={busy}
-                  onClick={() => void signIn()}
+                  disabled={busy || to === null}
+                  onClick={() => {
+                    if (to !== null) void signIn(to);
+                  }}
                 >
                   {pending === 'sign-in' && (
                     <LoaderCircle className="connections-spin" size={16} aria-hidden="true" />

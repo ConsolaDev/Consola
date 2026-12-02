@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } f
 import type { FormEvent, RefObject } from 'react';
 import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
 import {
-  actsAsWarning,
+  accountUseWords,
   API_KEY_LABEL,
   ASKING_SIGN_IN,
   connectionHealthWords,
@@ -15,7 +15,7 @@ import {
   HEADER_OTHER_LABEL,
   headerNameHint,
   noSignInWords,
-  serviceNameOf,
+  otherSiteWarning,
   signInLabel,
   signInStartWords,
   KEY_ADD_HINT,
@@ -96,8 +96,9 @@ const GRANT_CHOICES: ReadonlyArray<{ access: McpAccess | null; label: string }> 
  * it once sent. A new connection may sign in instead (CON-270): as the address is typed the page
  * asks the API whether the server offers a sign-in Consola can use, and offers Sign in where it
  * does (an API key otherwise, or as a choice); before the person leaves for the service it says
- * whose account the connection will use (`actsAsWarning`), then adds the connection and sends the
- * browser to the service's sign-in page. A small catalogue (`MCP_CATALOGUE`) fills the form. An edit sends only what changed (`changesOf`), so the API probes the server again
+ * whose account which server will use, by host (`accountUseWords`), and warns when the two are not
+ * one site (`otherSiteWarning`), then adds the connection and sends the browser to the service's
+ * sign-in page, which the API refuses unless it is the one said. A small catalogue (`MCP_CATALOGUE`) fills the form. An edit sends only what changed (`changesOf`), so the API probes the server again
  * only when its address, header or key did, then sets the grants when they changed. Once saved,
  * the dialog shows the tools the relay read, which are read-only and which change things, or the
  * health that says why it could not read them. `onSaved` reads the page's list again.
@@ -193,7 +194,7 @@ export function McpConnectionDialog({
         if (!current) return;
         chooseOffered(
           answer.kind === 'offered'
-            ? { kind: 'offered', url, signInHost: answer.signInHost }
+            ? { kind: 'offered', url, signInHost: answer.signInHost, sameSite: answer.sameSite }
             : answer.kind === 'not-offered'
               ? { kind: 'not-offered', url, reason: answer.reason }
               : { kind: 'unknown', url },
@@ -227,14 +228,16 @@ export function McpConnectionDialog({
   const forgetKey = () => setDraft((last) => ({ ...last, apiKey: '' }));
 
   async function add() {
+    const to = draft.auth === 'oauth' && offer.kind === 'offered' ? offer : null;
     const answer = await mcpConnectionsService.add(workspace, draft);
-    if (answer.kind === 'added' && draft.auth === 'oauth') {
+    if (answer.kind === 'added' && to !== null) {
       void onSaved();
       // Added: now the sign-in, which leaves the page. One that cannot start leaves the connection
       // listed, with Sign in on it.
       const started = await mcpConnectionsService.startSignIn(
         workspace,
         answer.connection.connectionId,
+        to,
       );
       if (started.kind === 'started' && goToSignIn(started.url)) return;
       setPending(false);
@@ -299,7 +302,7 @@ export function McpConnectionDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || unsaid) return;
     setTried(true);
     const problems = mcpFormProblems(draft, editing);
     if (Object.keys(problems).length > 0) {
@@ -334,6 +337,9 @@ export function McpConnectionDialog({
       ? `Edit ${mode.connection.displayName}`
       : 'Connect an MCP server';
   const choice = headerChoiceOf(draft);
+  // A sign-in waits until the person can read whose account which server will use.
+  const unsaid = !editing && draft.auth === 'oauth' && offer.kind !== 'offered';
+  const otherSite = offer.kind === 'offered' ? otherSiteWarning(offer) : null;
   const ownerName = (owner: Owner) =>
     owner.kind === 'workspace'
       ? 'The workspace'
@@ -690,10 +696,16 @@ export function McpConnectionDialog({
               <Grants factories={factories} draft={draft} disabled={pending} onChange={change} />
             )}
 
-            {!editing && draft.auth === 'oauth' && (
-              <p className="mcp-acts-as" role="note">
-                {actsAsWarning(serviceNameOf(draft.displayName, draft.url))}
-              </p>
+            {!editing && draft.auth === 'oauth' && offer.kind === 'offered' && (
+              <div className="mcp-acts-as" role="note">
+                <p>{accountUseWords(offer)}</p>
+                {otherSite !== null && (
+                  <p className="mcp-warning">
+                    <TriangleAlert size={14} aria-hidden="true" />
+                    {otherSite}
+                  </p>
+                )}
+              </div>
             )}
 
             {messages.form && (
@@ -709,7 +721,7 @@ export function McpConnectionDialog({
               <button
                 type="submit"
                 className="button primary"
-                disabled={pending || (current !== null && !editChanges(current, draft))}
+                disabled={pending || unsaid || (current !== null && !editChanges(current, draft))}
               >
                 {pending
                   ? editing

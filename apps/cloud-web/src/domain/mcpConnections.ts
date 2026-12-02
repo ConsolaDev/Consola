@@ -37,6 +37,12 @@ export type NoSignInReason = Extract<McpSignInOptions, { offered: false }>['reas
 export type McpTools = NonNullable<McpConnection['tools']>;
 
 /**
+ * Whose account a sign-in is to, and which server will use it: what a person is shown before they
+ * leave for the service. `sameSite` is the API's word on whether the two hosts are one site.
+ */
+export type SignInTo = { url: string; signInHost: string; sameSite: boolean };
+
+/**
  * What the Add and Edit dialog holds. A blank `header` means the API's default. A connection that
  * signs in (`auth: 'oauth'`) takes no key and no header: its token goes as `Authorization: Bearer`.
  */
@@ -444,7 +450,7 @@ export function asksForSignIn(url: string): boolean {
 export type SignInOffer =
   | { kind: 'unasked' }
   | { kind: 'asking'; url: string }
-  | { kind: 'offered'; url: string; signInHost: string }
+  | ({ kind: 'offered' } & SignInTo)
   | { kind: 'not-offered'; url: string; reason: NoSignInReason }
   | { kind: 'unknown'; url: string };
 
@@ -478,6 +484,7 @@ export const MCP_SIGN_IN_RESULTS = [
   'issuer_mismatch',
   'connection_changed',
   'unavailable',
+  'not_saved',
   'not_configured',
 ] as const;
 export type McpSignInResult = (typeof MCP_SIGN_IN_RESULTS)[number];

@@ -671,8 +671,11 @@
   outline-offset: 2px;
 }
 
-/* Whose account a connection that signs in will use, said before the person leaves for it. */
+/* Whose account which server will use, said before the person leaves to sign in. */
 .mcp-acts-as {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
@@ -681,4 +684,8 @@
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   color: var(--text);
+}
+
+.mcp-acts-as p {
+  margin: 0;
 }

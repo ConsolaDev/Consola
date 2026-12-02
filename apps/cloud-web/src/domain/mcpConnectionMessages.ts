@@ -9,6 +9,7 @@ import type {
   McpSignInResult,
   McpTools,
   NoSignInReason,
+  SignInTo,
 } from './mcpConnections';
 
 /*
@@ -263,23 +264,29 @@ export function agentServerWords(server: AgentServer): string {
 
 // Signing in (CON-270).
 
-/**
- * What the dialog and Reconnect say before the person leaves for the service: whose account the
- * connection will use, and what to prefer for something shared.
- */
-export function actsAsWarning(service: string): string {
-  return `Every run of the agents granted this connection will act as you in ${service}. A service account is better for something several people use.`;
-}
-
-/** The service a connection signs in to, as the warning names it: its name shown, or its host. */
-export function serviceNameOf(displayName: string, url: string): string {
-  const name = displayName.trim();
-  if (name !== '') return name;
+/** A server's host, as its address names it. */
+function hostOf(url: string): string {
   try {
     return new URL(url).host;
   } catch {
-    return 'the service';
+    return url;
   }
+}
+
+/**
+ * What the dialog and Reconnect say before the person leaves for the service: whose account the
+ * connection will use, and which server will use it, by host. Never by the name shown, which
+ * anyone who edits the connection chooses.
+ */
+export function accountUseWords({ url, signInHost }: SignInTo): string {
+  return `Your account at ${signInHost} will be used by the server at ${hostOf(url)}. Every run of the agents granted this connection will act as you there. A service account is better for something several people use.`;
+}
+
+/** The warning beside it when the two hosts are not one site; null when they are. */
+export function otherSiteWarning({ url, signInHost, sameSite }: SignInTo): string | null {
+  return sameSite
+    ? null
+    : `Careful: ${signInHost} and ${hostOf(url)} are different sites, so different people may run them. Continue only if you trust the server at ${hostOf(url)} with your account at ${signInHost}.`;
 }
 
 /** The choices of how a connection proves who it is, as the dialog labels them. */
@@ -355,6 +362,8 @@ export function signInResultWords(result: McpSignInResult | 'unknown'): string {
       return 'The connection was removed or moved to another address meanwhile, so nothing changed.';
     case 'unavailable':
       return 'The relay or the service didn’t answer, and nothing changed. Try again in a moment.';
+    case 'not_saved':
+      return 'Consola Cloud couldn’t finish the sign-in. Check the connection below, and start it again if it still needs signing in.';
     case 'not_configured':
       return 'Signing in isn’t set up on this server, so nothing changed.';
     case 'unknown':
@@ -364,8 +373,7 @@ export function signInResultWords(result: McpSignInResult | 'unknown'): string {
 
 /** A signed-in connection's health, said for what it signs in with rather than a key. */
 export function signInHealthWords(
-  health: McpHealth,
-  actsAs: string | null,
+  { health, actsAs, reconnectReason }: ConnectionHealthFacts,
   place: McpHealthPlace,
 ): string | null {
   if (actsAs === null && health !== 'needs_reconnect') {
@@ -374,9 +382,13 @@ export function signInHealthWords(
       : 'Not signed in yet: an owner or admin signs it in.';
   }
   if (health !== 'needs_reconnect') return null;
+  const why =
+    reconnectReason === 'person_left'
+      ? 'The person this connection acted as left the workspace.'
+      : 'Its sign-in ended or the service refused it.';
   return place === 'servers' || place === 'servers-no-relay'
-    ? 'Its sign-in ended or the service refused it. Press Reconnect to sign in again.'
-    : 'Its sign-in ended or the service refused it. An owner or admin reconnects it.';
+    ? `${why} Press ${signInActionLabel(actsAs)} to sign in again.`
+    : `${why} An owner or admin reconnects it.`;
 }
 
 /** What the page says when a sign-in could not start, or what to do about it. */
@@ -386,11 +398,25 @@ export function signInStartWords(
     | { kind: 'no-sign-in'; reason: NoSignInReason }
     | { kind: 'not-oauth' }
     | { kind: 'registration-refused' }
+    | { kind: 'address-changed' }
+    | { kind: 'sign-in-moved' }
+    | { kind: 'too-many' }
+    | { kind: 'not-offered'; reason: NoSignInReason }
+    | { kind: 'invalid'; message: string }
     | { kind: 'unsafe-address' },
 ): string {
   switch (answer.kind) {
     case 'no-sign-in':
+    case 'not-offered':
       return noSignInWords(answer.reason);
+    case 'invalid':
+      return answer.message;
+    case 'address-changed':
+      return 'This connection’s address changed meanwhile, so you weren’t sent anywhere. Look at its address now, then try again.';
+    case 'sign-in-moved':
+      return 'This server now signs people in somewhere else than you were told, so you weren’t sent there. Try again to see where.';
+    case 'too-many':
+      return 'You started too many sign-ins in the last ten minutes. Wait a few minutes, then try again.';
     case 'not-oauth':
       return 'This connection uses an API key. Remove it and add it again to sign in instead.';
     case 'registration-refused':
@@ -402,15 +428,20 @@ export function signInStartWords(
   }
 }
 
+/** What a connection's health is said from. */
+export type ConnectionHealthFacts = Pick<
+  McpConnection,
+  'auth' | 'actsAs' | 'health' | 'reconnectReason'
+>;
+
 /** A connection's health in words, for what it proves who it is with: a key, or a sign-in. */
 export function connectionHealthWords(
-  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
+  connection: ConnectionHealthFacts,
   place: McpHealthPlace,
 ): string {
-  const { auth, actsAs, health } = connection;
   return (
-    (auth === 'oauth' ? signInHealthWords(health, actsAs, place) : null) ??
-    healthWords(health, place)
+    (connection.auth === 'oauth' ? signInHealthWords(connection, place) : null) ??
+    healthWords(connection.health, place)
   );
 }
 
