@@ -314,6 +314,20 @@
 }
 
 @media (max-width: 520px) {
+  .factory-dialog.mcp-dialog {
+    max-height: 94vh;
+    padding: 18px 16px;
+  }
+
+  .mcp-dialog .mcp-grants {
+    max-height: 148px;
+  }
+
+  /* A factory's name and its choices stay on one line. */
+  .mcp-dialog .mcp-segments label {
+    padding-inline: 7px;
+  }
+
   .mcp-services {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

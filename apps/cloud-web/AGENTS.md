@@ -1921,8 +1921,13 @@ answer holds a key, and the page never keeps one.
   to (below), the API key (a password field, write-only: empty in an edit keeps
   it), how the key is sent (`Authorization: Bearer`, or another header), the
   owner, and who may use it (each factory None, Read or Read and write, none
-  by default; a factory's own Read or Read and write, Read by default). An
-  edit sends only what changed (`changesOf`), then the grants when they did,
+  by default; a factory's own Read or Read and write, Read by default). For a
+  server that is known already, a plugin's or a well-known one, the name, the
+  name in files, the address and the owner are one summary with Change (`Known`),
+  so the factories, the warning and the button fit at 860px. Its address is
+  always shown whole, and it opens into its fields when one of them is refused
+  or its address has a part to fill in. An edit sends only what changed
+  (`changesOf`), then the grants when they did,
   so the API reads the server again only when its address, header or key
   changed. Once saved it shows the tools the relay read, which are read-only,
   or the health that says why not. Escape closes it alone, never what is
@@ -1996,9 +2001,11 @@ answer holds a key, and the page never keeps one.
   section reads itself afresh when the person comes back to the factory.
   The API's own sentences in an agent's problems name Customize › MCPs too.
 - **Plugins' servers**: each MCP server an installed plugin names is in
-  Available ("From the Jira plugin", its plugin's page a link in its drawer),
-  until a connection has its address (`connectionOf`), whichever plugin named
-  it: then that connection carries the plugin's name. Its Connect, for owners
+  Available ("From the Jira plugin", its plugin's page a link in its drawer).
+  On Plugins, "Connect jira to use it" and the plugin drawer's link beside each
+  server open that server here, or its connection once it has one
+  (`mcpOfServer`). It stays in Available until a connection has its address
+  (`connectionOf`), whichever plugin named it: then that connection carries the plugin's name. Its Connect, for owners
   and admins, opens the dialog started from what the plugin says (`mcpStartOf`:
   its name, its address with each `${NAME:-default}` filled with its
   default, and the header and scheme of its one placeholder header, the
@@ -2059,8 +2066,9 @@ strictly. Six pages under Customize, in this order:
   (`hashUnder`), in place, so no drawer is left in the history. It shows what the plugin brings,
   what of that does nothing in Consola yet, and its facts with its folder at its commit on GitHub
   (`sourceUrl`); an installed one has Update and Remove (asked in place) for owners and admins, a
-  listed one Install and what its preview says. A server that waits for a connection only links to
-  MCPs. A listed plugin that is installed is drawn as the installed one, so its drawer changes
+  listed one Install and what its preview says. Each server that can be connected, or is, links
+  to itself on MCPs (`mcpOfServer`). A listed plugin that is installed is drawn as the installed
+  one, so its drawer changes
   under the dialog that installed it. The page holds the install dialog and the drawer, so neither
   goes as a row does, and the keyboard goes to the drawer's or the page's title when what opened it
   is gone.
@@ -2095,8 +2103,9 @@ strictly. Six pages under Customize, in this order:
 - **An install shows everything first** (`PluginDialog`, a native modal
   dialog drawn as New factory's, its head and foot fixed and its body
   scrolled): its facts (what it brings, its version, its folder at its commit),
-  a notice of who is trusted (the marketplace, `trustWords`, with the API's
-  words for a plugin whose files are in another repository, since nobody
+  a notice of who is trusted (the marketplace, `trustWords`, which speaks of
+  instructions only where agents get files, `agentsGet`, with the API's words
+  for a plugin whose files are in another repository, since nobody
   checked that its commit is on a branch there), then each plugin that would
   be installed, the one asked for and then each it needs, as a block of its
   own with its facts and its folder at its commit. Each block lists **every
