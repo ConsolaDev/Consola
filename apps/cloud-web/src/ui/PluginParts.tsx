@@ -604,7 +604,7 @@ export function SkillMark({
 
 /**
  * The plugin a row came from, as a link to its page: at a row's right, or `inline` in a line of
- * words.
+ * words that says "From" itself.
  */
 export function FromPlugin({
   href,
@@ -617,7 +617,7 @@ export function FromPlugin({
 }) {
   return (
     <a className={inline ? 'plugins-from inline' : 'plugins-from'} href={href}>
-      <span className="connections-sr">From the plugin </span>
+      <span className="connections-sr">{inline ? 'the plugin ' : 'From the plugin '}</span>
       {oneLine(plugin, 60)}
     </a>
   );

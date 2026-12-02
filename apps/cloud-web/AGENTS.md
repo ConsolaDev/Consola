@@ -2017,11 +2017,12 @@ strictly. Six pages under Customize, in this order:
   `pending`) or why it cannot be (`refused`, in the API's words). A
   marketplace's sync is one quiet line on its page and its row (`SyncLine`,
   `syncWords`): "Synced 3 hours ago" (with the commit it read, on its page),
-  "Syncing…", or, in amber, "Last sync failed: <the API's words>. Next try at
-  14:00."; while one syncs, its page and the list read themselves again every
-  few seconds, quietly. A member is never shown a
-  private marketplace's plugins inside (`mayPreview`): only each entry's own
-  words. The address is read by `pluginsRouteOfHash`, and Settings open over
+  "Syncing…", or, in amber, "Last sync didn't finish: <the API's words>. Next
+  try at 14:00." (a sync stopped part-way kept what it read); while one syncs,
+  its page and the list read themselves again every few seconds, quietly.
+  Refresh says whether GitHub was read again (`refreshedWords`). A member is
+  never shown a private marketplace's plugins inside (`mayPreview`): only each
+  entry's own words. The address is read by `pluginsRouteOfHash`, and Settings open over
   the section leaves it where it was. A page opened from another takes the
   keyboard to its title, once it has one, and starts at its top.
 - **An install shows everything first** (`PluginDialog`, a native modal

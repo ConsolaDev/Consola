@@ -19,7 +19,7 @@ import {
   PLUGINS_TITLE,
   PREVIEW_MANAGERS_ONLY,
   REFRESH,
-  REFRESHED,
+  refreshedWords,
   REFRESHING,
   REMOVE,
   removeMarketplaceQuestion,
@@ -191,7 +191,7 @@ function MarketplaceHead({
     const answer = await pluginsService.refreshMarketplace(workspace, marketplace.marketplaceId);
     setPending(null);
     if (answer.kind === 'refreshed') {
-      setSaid(REFRESHED);
+      setSaid(refreshedWords(marketplace, answer.marketplace));
       onRefreshed(answer.marketplace);
     } else {
       setFailure(answer);

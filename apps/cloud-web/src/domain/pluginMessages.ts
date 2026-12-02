@@ -366,12 +366,29 @@ export function marketplaceMeta(
 }
 
 export const REFRESHED = 'Synced from GitHub.';
+export const NOT_REFRESHED =
+  'GitHub was not read again. A marketplace is read at most once in ten minutes, and a workspace reads only so much an hour.';
 
 /** Where a marketplace's sync with GitHub stands, as the API answers it. */
 export type SyncFacts = Pick<
   MarketplaceView,
   'syncState' | 'syncedAt' | 'syncProblem' | 'nextSyncAt'
 >;
+
+/**
+ * What Refresh says once it is answered. The API answers the same whether it read GitHub or not, so
+ * an answer with nothing new says it was not read; a sync that goes on, or did not finish, says so
+ * on the sync's own line.
+ */
+export function refreshedWords(before: SyncFacts, after: SyncFacts): string | null {
+  const isSame =
+    before.syncState === after.syncState &&
+    before.syncedAt === after.syncedAt &&
+    before.syncProblem === after.syncProblem &&
+    before.nextSyncAt === after.nextSyncAt;
+  if (isSame) return after.syncState === 'syncing' ? null : NOT_REFRESHED;
+  return after.syncState === 'ok' ? REFRESHED : null;
+}
 
 /** "commit 4f1c2d3": the commit a marketplace's last finished sync read. */
 export function syncedCommitWords(commit: string): string {
@@ -406,8 +423,9 @@ export function atWords(at: string, now: Date): string | null {
 }
 
 /**
- * A marketplace's sync, on one quiet line: "Synced 3 hours ago", "Syncing…", or "Last sync
- * failed: GitHub didn't answer. Next try at 14:00." The problem is the API's words, on one line.
+ * A marketplace's sync, on one quiet line: "Synced 3 hours ago", "Syncing…", or "Last sync didn't
+ * finish: GitHub didn't answer. Next try at 14:00." The problem is the API's words, on one line. One
+ * that stopped part-way kept what it had read, so it is not said to have failed.
  */
 export function syncWords(sync: SyncFacts, now: Date): string {
   switch (sync.syncState) {
@@ -420,7 +438,7 @@ export function syncWords(sync: SyncFacts, now: Date): string {
     case 'failed': {
       const problem = sync.syncProblem === null ? '' : oneLine(sync.syncProblem, 300);
       const said = problem.replace(/[.!?…]+$/u, '');
-      const failed = said === '' ? 'Last sync failed.' : `Last sync failed: ${said}.`;
+      const failed = said === '' ? 'Last sync didn’t finish.' : `Last sync didn’t finish: ${said}.`;
       const next = sync.nextSyncAt === null ? null : atWords(sync.nextSyncAt, now);
       return next === null ? failed : `${failed} Next try ${next}.`;
     }
@@ -1044,7 +1062,7 @@ export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubSt
     case 'repository-not-found':
       return repositoryNotFound(gitHub);
     case 'repository-unavailable':
-      return 'GitHub didn’t answer, and nothing changed. Try again in a moment.';
+      return 'GitHub didn’t answer, or this workspace’s reads of it are used up for this hour. Nothing changed. Try again later.';
     case 'github-rate-limited':
       return rateLimitWords(failure.message);
     case 'marketplace-exists':
