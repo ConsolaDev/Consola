@@ -5,6 +5,8 @@ import {
   elsewhereWords,
   ENTRY_INSTALL,
   ENTRY_INSTALLED,
+  ENTRY_PENDING,
+  ENTRY_PENDING_HINT,
   ENTRY_UNSUPPORTED,
   ENTRY_VIEW,
   entryMeta,
@@ -13,9 +15,9 @@ import {
   marketplaceProblems,
   messageForPluginFailure,
   NO_ENTRIES,
+  openWords,
   PLUGINS_TITLE,
   PREVIEW_MANAGERS_ONLY,
-  readWords,
   REFRESH,
   REFRESHED,
   REFRESHING,
@@ -26,7 +28,6 @@ import {
   UNTIL_LIMIT_RESETS,
 } from '../domain/pluginMessages';
 import {
-  commitUrl,
   describe,
   ENTRIES_SHOWN,
   elsewhere,
@@ -51,11 +52,11 @@ import {
   AskFirst,
   BackTo,
   FailureWords,
-  GitHubLink,
   NothingMatches,
   Problems,
   SearchField,
   StaleNote,
+  SyncLine,
   useAskFirst,
   useLimited,
 } from './PluginParts';
@@ -63,11 +64,15 @@ import { useReading } from './useReading';
 
 type Answer = { kind: 'loaded'; marketplace: MarketplaceDetail } | PluginFailure;
 
+/** How long a page waits to read a marketplace again while it syncs. */
+const SYNC_READ_MS = 4000;
+
 /**
- * A marketplace (`#/plugins/marketplaces/<id>`): the repository it is and when it was last read,
- * then the plugins it lists, with a search. An owner or admin installs one, seeing first everything
- * it would bring, reads the repository again, and removes the marketplace once nothing from it is
- * installed. A member looks, but not inside the plugins of a private one.
+ * A marketplace (`#/plugins/marketplaces/<id>`): the repository it is and where its sync stands,
+ * then the plugins it lists, with a search, as its last sync stored them. An owner or admin
+ * installs one, seeing first everything it would bring, syncs it now (Refresh), and removes the
+ * marketplace once nothing from it is installed. A member looks, but not inside the plugins of a
+ * private one.
  */
 export function MarketplacePage({
   workspace,
@@ -90,6 +95,15 @@ export function MarketplacePage({
   );
   const { state, reload, replace } = useReading(read);
   const back = <BackTo href={PLUGINS_HASH_LIST} label={PLUGINS_TITLE} />;
+  // While it syncs, the page reads it again now and then, quietly, so it shows when it is done.
+  const syncing =
+    state?.answer.kind === 'loaded' && state.answer.marketplace.syncState === 'syncing';
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new answer arms the next read.
+  useEffect(() => {
+    if (!syncing) return;
+    const timer = setTimeout(() => void reload(true), SYNC_READ_MS);
+    return () => clearTimeout(timer);
+  }, [syncing, state, reload]);
 
   if (state === null) {
     return (
@@ -207,10 +221,8 @@ function MarketplaceHead({
         </h1>
         {description !== '' && <p className="mcp-page-intro">{description}</p>}
         <p className="plugins-facts">{marketplaceMeta(marketplace)}</p>
-        <p className="plugins-source">
-          <GitHubLink href={commitUrl(marketplace.repository, marketplace.commit)}>
-            {readWords(marketplace, new Date())}
-          </GitHubLink>
+        <p className="plugins-facts">
+          <SyncLine marketplace={marketplace} linkCommit />
         </p>
       </div>
       {marketplace.canManage && (
@@ -405,7 +417,7 @@ function EntryRow({
         {elsewhereIn !== null && (
           <span className="plugins-row-description">{elsewhereWords(elsewhereIn)}</span>
         )}
-        {state.kind === 'unsupported' && (
+        {state.kind === 'unsupported' && state.message !== null && (
           <span className="plugins-row-description">{describe(state.message)}</span>
         )}
       </div>
@@ -413,10 +425,15 @@ function EntryRow({
         <a className="plugins-entry-go" href={hashOfPlugin(state.installId)}>
           {ENTRY_INSTALLED}
           <ChevronRight size={14} aria-hidden="true" />
-          <span className="connections-sr">: open {title}</span>
+          <span className="connections-sr">{openWords(entry.title)}</span>
         </a>
       ) : state.kind === 'unsupported' ? (
         <span className="settings-chip">{ENTRY_UNSUPPORTED}</span>
+      ) : state.kind === 'pending' ? (
+        <span className="settings-chip" title={ENTRY_PENDING_HINT}>
+          {ENTRY_PENDING}
+          <span className="connections-sr">. {ENTRY_PENDING_HINT}</span>
+        </span>
       ) : (
         canPreview && (
           <button

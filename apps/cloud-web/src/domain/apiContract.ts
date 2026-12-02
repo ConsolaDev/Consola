@@ -7530,7 +7530,7 @@ export interface paths {
         put?: never;
         /**
          * Add a plugin marketplace
-         * @description Reads a GitHub repository’s `.claude-plugin/marketplace.json`, or takes a repository that is itself one plugin as a marketplace of one. A private repository is read only when the workspace’s own GitHub connection covers it. Only an owner or admin may.
+         * @description Reads a GitHub repository’s `.claude-plugin/marketplace.json`, or takes a repository that is itself one plugin as a marketplace of one, and syncs it: stores the files of every plugin it lists. A large one answers once its list is stored, with `syncState` `syncing`, and syncs on. A private repository is read only when the workspace’s own GitHub connection covers it. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -7638,7 +7638,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
+                /** @description GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7647,7 +7647,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
-                        } | components["schemas"]["GitHubRateLimited"];
+                        };
                     };
                 };
             };
@@ -7864,8 +7864,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Read a plugin marketplace again
-         * @description Reads the repository again, and says which installed plugins have an update. No installed plugin changes. A repository that cannot be read leaves the marketplace as it was. Only an owner or admin may.
+         * Sync a plugin marketplace now
+         * @description Reads the repository again and stores what changed, as its daily sync would, and so says which installed plugins have an update. No installed plugin changes. A sync that does not finish leaves the marketplace as it was, saying why. A long one answers with `syncState` `syncing`, and syncs on. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -7959,7 +7959,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
+                /** @description GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7968,7 +7968,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
-                        } | components["schemas"]["GitHubRateLimited"];
+                        };
                     };
                 };
             };
@@ -7988,7 +7988,7 @@ export interface paths {
         };
         /**
          * What a marketplace’s plugin would bring
-         * @description Reads from GitHub the plugin and the plugins it needs, each at the commit an install would pin: the marketplace’s own for a plugin of its repository. A plugin in another repository is read with no credential. Nothing is kept. Any member may read it, but of a private marketplace only an owner or admin.
+         * @description The plugin and the plugins it needs, from the files its marketplace’s last sync stored, each at the commit an install would pin. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.
          */
         get: {
             parameters: {
@@ -8036,7 +8036,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The marketplace is a private repository, which only an owner or admin may have read (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
+                /** @description The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8051,7 +8051,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), the marketplace lists no plugin of that name (`plugin_not_found`), or of the marketplace’s own repository, the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`). */
+                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -8063,19 +8063,19 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "plugin_not_found";
-                        } | {
-                            /** @enum {string} */
-                            error: "repository_not_found";
                         };
                     };
                 };
-                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
+                            /** @enum {string} */
+                            error: "plugin_not_synced";
+                        } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -8084,25 +8084,13 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plugin cannot be read: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
                 422: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["InvalidPlugin"];
-                    };
-                };
-                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "repository_unavailable";
-                        } | components["schemas"]["GitHubRateLimited"];
                     };
                 };
             };
@@ -8126,7 +8114,7 @@ export interface paths {
         put?: never;
         /**
          * Install a plugin for the workspace
-         * @description Keeps the files of the plugin and of the plugins it needs, each at exactly the commit the preview showed. Nothing of them changes until an owner or admin updates them. Only an owner or admin may.
+         * @description Installs the plugin and the plugins it needs, each with exactly the stored files of the commit the preview showed, and the marketplace’s entry it was approved with. Nothing is asked of GitHub, and nothing of them changes until an owner or admin updates them. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -8196,7 +8184,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), the marketplace lists no plugin of that name (`plugin_not_found`), or of the marketplace’s own repository, the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`). */
+                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -8208,13 +8196,10 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "plugin_not_found";
-                        } | {
-                            /** @enum {string} */
-                            error: "repository_not_found";
                         };
                     };
                 };
-                /** @description What would be installed is not exactly what was approved: the marketplace was read again, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8226,6 +8211,9 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "already_installed";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugin_not_synced";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -8247,25 +8235,13 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plugin cannot be read: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
                 422: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["InvalidPlugin"];
-                    };
-                };
-                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "repository_unavailable";
-                        } | components["schemas"]["GitHubRateLimited"];
                     };
                 };
             };
@@ -8481,7 +8457,7 @@ export interface paths {
         };
         /**
          * What updating an installed plugin would do
-         * @description Reads from GitHub the plugin as an update would leave it, what that adds, removes and changes, and the plugins it newly needs. Nothing is kept. Any member may read it, but of a private marketplace only an owner or admin.
+         * @description The plugin as an update would leave it, from the files its marketplace’s last sync stored: what that adds, removes and changes, and the plugins it newly needs. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.
          */
         get: {
             parameters: {
@@ -8527,7 +8503,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The marketplace is a private repository, which only an owner or admin may have read (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
+                /** @description The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8542,7 +8518,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no installed plugin with that id (`plugin_not_found`), or of its marketplace’s own repository, the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`). */
+                /** @description The workspace has no installed plugin with that id. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -8551,13 +8527,10 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "plugin_not_found";
-                        } | {
-                            /** @enum {string} */
-                            error: "repository_not_found";
                         };
                     };
                 };
-                /** @description Its marketplace no longer lists it (`plugin_unlisted`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8568,6 +8541,9 @@ export interface paths {
                             error: "plugin_unlisted";
                         } | {
                             /** @enum {string} */
+                            error: "plugin_not_synced";
+                        } | {
+                            /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
                             /** @enum {string} */
@@ -8575,7 +8551,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plugin cannot be read: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -8584,24 +8560,12 @@ export interface paths {
                         "application/json": components["schemas"]["InvalidPlugin"];
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "repository_unavailable";
-                        } | components["schemas"]["GitHubRateLimited"];
-                    };
-                };
             };
         };
         put?: never;
         /**
          * Update an installed plugin
-         * @description Replaces the plugin’s files with those of exactly the commit the preview of the update showed, and installs the plugins it newly needs, each at the commit shown. Only an owner or admin may.
+         * @description Moves the plugin to exactly the stored files of the commit the preview of the update showed, with its marketplace’s entry then, and installs the plugins it newly needs, each at the commit shown. Nothing is asked of GitHub. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -8669,7 +8633,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no installed plugin with that id (`plugin_not_found`), or of its marketplace’s own repository, the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`). */
+                /** @description The workspace has no installed plugin with that id. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -8678,13 +8642,10 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "plugin_not_found";
-                        } | {
-                            /** @enum {string} */
-                            error: "repository_not_found";
                         };
                     };
                 };
-                /** @description What would be installed is not exactly what was approved: the marketplace was read again, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8696,6 +8657,9 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "plugin_unlisted";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugin_not_synced";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -8717,25 +8681,13 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plugin cannot be read: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
                 422: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["InvalidPlugin"];
-                    };
-                };
-                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "repository_unavailable";
-                        } | components["schemas"]["GitHubRateLimited"];
                     };
                 };
             };
@@ -10765,7 +10717,7 @@ export interface components {
             plugins: components["schemas"]["PluginSummary"][];
             components: components["schemas"]["PluginComponents"];
         };
-        /** @description A plugin marketplace the workspace added, as it was last read. */
+        /** @description A plugin marketplace the workspace added, as its syncs stored it. Only a sync reads GitHub. */
         MarketplaceView: {
             marketplaceId: string;
             /** @description On GitHub, as `owner/name`. */
@@ -10776,12 +10728,28 @@ export interface components {
             description: string;
             /** @enum {string} */
             visibility: "public" | "private";
-            /** @description The commit it was last read at, 40 hex digits. */
+            /** @description The commit its list of plugins was last read at, 40 hex digits. */
             commit: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When its list of plugins was last read.
+             */
             readAt: string;
             pluginCount: number;
             problems: components["schemas"]["PluginProblem"][];
+            /**
+             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why).
+             * @enum {string}
+             */
+            syncState: "ok" | "syncing" | "failed";
+            /** @description When its last sync that finished did, or null before the first. */
+            syncedAt: string | null;
+            /** @description The commit its last sync that finished read, or null before the first. */
+            syncedCommit: string | null;
+            /** @description Why its last sync did not finish, in words, or null. */
+            syncProblem: string | null;
+            /** @description When it syncs next on its own, or null while a sync runs. */
+            nextSyncAt: string | null;
         };
         /** @description Something that could not be read, where and why. */
         PluginProblem: {
@@ -10915,15 +10883,6 @@ export interface components {
             error: "invalid_marketplace";
             problems: components["schemas"]["PluginProblem"][];
         };
-        /** @description A limit for reading public repositories was reached: GitHub’s own, or the reads a workspace’s members may make a minute. */
-        GitHubRateLimited: {
-            /** @enum {string} */
-            error: "github_rate_limited";
-            /** @description In words: whose limit was reached, GitHub’s or the workspace’s, and when it resets. */
-            message: string;
-            /** @description When reading may start again, or null when GitHub did not say. */
-            resetsAt: string | null;
-        };
         NewMarketplace: {
             /** @description A GitHub repository: `owner/name`, or its https://github.com address. */
             repository: string;
@@ -10941,12 +10900,28 @@ export interface components {
             description: string;
             /** @enum {string} */
             visibility: "public" | "private";
-            /** @description The commit it was last read at, 40 hex digits. */
+            /** @description The commit its list of plugins was last read at, 40 hex digits. */
             commit: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When its list of plugins was last read.
+             */
             readAt: string;
             pluginCount: number;
             problems: components["schemas"]["PluginProblem"][];
+            /**
+             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why).
+             * @enum {string}
+             */
+            syncState: "ok" | "syncing" | "failed";
+            /** @description When its last sync that finished did, or null before the first. */
+            syncedAt: string | null;
+            /** @description The commit its last sync that finished read, or null before the first. */
+            syncedCommit: string | null;
+            /** @description Why its last sync did not finish, in words, or null. */
+            syncProblem: string | null;
+            /** @description When it syncs next on its own, or null while a sync runs. */
+            nextSyncAt: string | null;
             canManage: boolean;
             owner?: string;
             entries: components["schemas"]["MarketplaceEntryView"][];
@@ -10965,6 +10940,15 @@ export interface components {
             source: components["schemas"]["PluginSource"];
             /** @description The install, when the workspace has it installed from this marketplace. */
             installId: string | null;
+            /**
+             * @description `ready`: a sync stored its files, which a preview reads. `refused`: it cannot be installed (`problem` says why). `pending`: no sync has stored it yet.
+             * @enum {string}
+             */
+            state: "ready" | "refused" | "pending";
+            /** @description The commit its stored files are of, or null when none are stored. */
+            commit: string | null;
+            /** @description Why it cannot be installed, in words, or null. */
+            problem: string | null;
         };
         /** @description Where a plugin’s files are: a folder of the marketplace’s own repository, another GitHub repository, or somewhere Consola does not read from, and why. */
         PluginSource: {

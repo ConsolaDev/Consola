@@ -33,13 +33,13 @@ import {
   previewMovedWords,
   problemWords,
   rateLimitWords,
-  readWords,
   repositoryNotFound,
   sameAddressWords,
   serverNotes,
   serverReach,
   serverWords,
   sourceWords,
+  syncedCommitWords,
   syncWords,
   trustUpdateWords,
   trustWords,
@@ -238,8 +238,7 @@ describe('a marketplace', () => {
     expect(marketplaceMeta({ ...marketplace, owner: 'Sprocket' })).toBe(
       'sprocket/claude-code-marketplace · Private · 1 plugin · By Sprocket',
     );
-    expect(readWords(marketplace, NOW)).toBe('Read today, at commit 4f1c2d3');
-    expect(readWords({ ...marketplace, readAt: 'x' }, NOW)).toBe('Read at commit 4f1c2d3');
+    expect(syncedCommitWords(COMMIT)).toBe('commit 4f1c2d3');
   });
 
   it('names the plugins that keep it', () => {
@@ -456,6 +455,7 @@ describe('what went wrong', () => {
     { kind: 'plugin-moved' },
     { kind: 'already-installed' },
     { kind: 'plugin-unlisted' },
+    { kind: 'plugin-not-synced' },
     { kind: 'marketplace-in-use', plugins: [{ installId: 'i', title: 'A' }] },
     { kind: 'plugin-needed', plugins: [{ installId: 'i', title: 'A' }] },
     { kind: 'switched' },

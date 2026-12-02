@@ -82,6 +82,9 @@ const entry = (over: Partial<MarketplaceEntry> = {}): MarketplaceEntry => ({
   keywords: ['review', 'quality'],
   source: { kind: 'path', path: 'plugins/review-kit' },
   installId: null,
+  state: 'ready',
+  commit: COMMIT,
+  problem: null,
   ...over,
 });
 describe('oneLine', () => {
@@ -214,6 +217,11 @@ describe('suggestionsLeft', () => {
       readAt: '2026-12-01T10:00:00.000Z',
       pluginCount: 1,
       problems: [],
+      syncState: 'ok' as const,
+      syncedAt: '2026-12-01T10:00:00.000Z',
+      syncedCommit: COMMIT,
+      syncProblem: null,
+      nextSyncAt: '2026-12-02T10:00:00.000Z',
     };
     expect(suggestionsLeft({ suggested, marketplaces: [added] }).map((s) => s.title)).toEqual([
       'B',
@@ -355,7 +363,7 @@ describe('lists', () => {
 });
 
 describe('entryState', () => {
-  it('is installed, unsupported or offered', () => {
+  it('is installed, unsupported, waiting for a sync, or offered', () => {
     expect(entryState(entry())).toEqual({ kind: 'offered' });
     expect(entryState(entry({ installId: 'i-1' }))).toEqual({
       kind: 'installed',
@@ -365,6 +373,20 @@ describe('entryState', () => {
       kind: 'unsupported',
       message: 'npm',
     });
+    expect(entryState(entry({ state: 'pending', commit: null }))).toEqual({ kind: 'pending' });
+  });
+
+  it('says why it was refused in the API’s words, or nothing of its own', () => {
+    expect(entryState(entry({ state: 'refused', problem: 'It is too large.' }))).toEqual({
+      kind: 'unsupported',
+      message: 'It is too large.',
+    });
+    expect(
+      entryState(entry({ state: 'refused', source: { kind: 'unsupported', message: 'npm' } })),
+    ).toEqual({ kind: 'unsupported', message: 'npm' });
+    expect(entryState(entry({ state: 'refused' }))).toEqual({ kind: 'unsupported', message: null });
+    // Installed wins: a plugin installed before its entry was refused is still opened.
+    expect(entryState(entry({ state: 'refused', installId: 'i-1' })).kind).toBe('installed');
   });
 });
 

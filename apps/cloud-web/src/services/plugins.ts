@@ -69,6 +69,8 @@ function isSummary(value: unknown): value is PluginSummary {
   );
 }
 
+const SYNC_STATES: ReadonlySet<unknown> = new Set(['ok', 'syncing', 'failed']);
+
 function isMarketplace(value: unknown): value is MarketplaceView {
   return (
     isObject(value) &&
@@ -76,7 +78,9 @@ function isMarketplace(value: unknown): value is MarketplaceView {
     hasTexts(value, 'commit', 'readAt') &&
     isTextOrNone(value.ref) &&
     Number.isInteger(value.pluginCount) &&
-    listOf(value.problems, isProblem)
+    listOf(value.problems, isProblem) &&
+    SYNC_STATES.has(value.syncState) &&
+    [value.syncedAt, value.syncedCommit, value.syncProblem, value.nextSyncAt].every(isTextOrNull)
   );
 }
 
@@ -86,12 +90,17 @@ const isSource = (value: unknown): boolean =>
     (value.kind === 'github' && isText(value.repository)) ||
     (value.kind === 'unsupported' && isText(value.message)));
 
+const ENTRY_STATES: ReadonlySet<unknown> = new Set(['ready', 'refused', 'pending']);
+
 const isEntry = (value: unknown): value is MarketplaceDetail['entries'][number] =>
   isObject(value) &&
   hasTexts(value, 'name', 'title', 'description') &&
   listOf(value.keywords, isText) &&
   isSource(value.source) &&
   isTextOrNull(value.installId) &&
+  ENTRY_STATES.has(value.state) &&
+  isTextOrNull(value.commit) &&
+  isTextOrNull(value.problem) &&
   [value.version, value.category, value.author, value.homepage].every(isTextOrNone);
 
 const isMarketplaceDetail = (value: unknown): value is MarketplaceDetail =>
@@ -298,6 +307,8 @@ function failureOf(answer: Answer): PluginFailure {
       return { kind: 'already-installed' };
     case 'plugin_unlisted':
       return { kind: 'plugin-unlisted' };
+    case 'plugin_not_synced':
+      return { kind: 'plugin-not-synced' };
     case 'marketplace_in_use':
       return { kind: 'marketplace-in-use', plugins: pluginsOf(error) };
     case 'plugin_needed':

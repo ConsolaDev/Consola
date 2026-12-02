@@ -359,24 +359,18 @@ export function marketplaceMeta(
   ].join(' · ');
 }
 
-/** "Read today, at commit 4f1c2d3". */
-export function readWords(
-  marketplace: Pick<MarketplaceView, 'readAt' | 'commit'>,
-  now: Date,
-): string {
-  const day = dayWords(marketplace.readAt, now);
-  return `Read ${day === null ? '' : `${day}, `}at commit ${shortCommit(marketplace.commit)}`;
-}
-
 export const REFRESHED = 'Synced from GitHub.';
 
 /** Where a marketplace's sync with GitHub stands, as the API answers it. */
-export type SyncFacts = {
-  syncState: 'ok' | 'syncing' | 'failed';
-  syncedAt: string | null;
-  syncProblem: string | null;
-  nextSyncAt: string | null;
-};
+export type SyncFacts = Pick<
+  MarketplaceView,
+  'syncState' | 'syncedAt' | 'syncProblem' | 'nextSyncAt'
+>;
+
+/** "commit 4f1c2d3": the commit a marketplace's last finished sync read. */
+export function syncedCommitWords(commit: string): string {
+  return `commit ${shortCommit(commit)}`;
+}
 
 const SINCE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 const AT_TIME = new Intl.DateTimeFormat('en', {
@@ -580,6 +574,13 @@ export const ENTRY_INSTALL = 'Install';
 export const ENTRY_VIEW = 'View';
 export const ENTRY_INSTALLED = 'Installed';
 export const ENTRY_UNSUPPORTED = 'Can’t install';
+export const ENTRY_PENDING = 'Not synced yet';
+export const ENTRY_PENDING_HINT = 'Its files are read at its marketplace’s next sync.';
+
+/** ": open Review kit", after Installed, for a screen reader. */
+export function openWords(title: string): string {
+  return `: open ${oneLine(title)}`;
+}
 
 /** An entry's version and kind, beside its name. */
 export function entryMeta(entry: Pick<MarketplaceEntry, 'version' | 'category'>): string {
@@ -838,6 +839,8 @@ export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubSt
       return 'This plugin is installed already.';
     case 'plugin-unlisted':
       return 'Its marketplace no longer lists this plugin, so it can’t be updated. It keeps working as it is.';
+    case 'plugin-not-synced':
+      return 'Consola hasn’t synced this plugin from GitHub yet. It is ready after its marketplace’s next sync.';
     case 'marketplace-in-use':
       return marketplaceInUse(failure.plugins);
     case 'plugin-needed': {

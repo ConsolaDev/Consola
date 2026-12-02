@@ -33,6 +33,8 @@ import {
   serverReach,
   serverWords,
   sourceWords,
+  syncedCommitWords,
+  syncWords,
   TEXT_EMPTY,
   TEXT_HOLDS_UNSEEN,
   TEXT_LOADING,
@@ -40,7 +42,9 @@ import {
   TRYING_AGAIN,
 } from '../domain/pluginMessages';
 import type { MarkdownView } from '../domain/markdownView';
+import type { SyncFacts } from '../domain/pluginMessages';
 import {
+  commitUrl,
   describe,
   limitedUntil,
   oneLine,
@@ -65,6 +69,7 @@ import './McpConnections.css';
 import './Plugins.css';
 import './SettingsDialog.css';
 import { Words } from './McpConnections';
+import { useNow } from './usePoll';
 
 /*
  * The pieces Customize's plugin pages share, drawn with the connection pages' lists
@@ -173,6 +178,41 @@ export function FailureWords({
         </>
       )}
     </>
+  );
+}
+
+/**
+ * A marketplace's sync, on one quiet line: when it last synced (and, on its page, the commit that
+ * read, as a link), that it syncs now, or why its last sync failed and when it tries again, in
+ * amber. "3 hours ago" keeps up with the clock while the page is open.
+ */
+export function SyncLine({
+  marketplace,
+  linkCommit = false,
+  className = 'plugins-sync',
+}: {
+  marketplace: SyncFacts & { repository: string; syncedCommit: string | null };
+  linkCommit?: boolean;
+  className?: string;
+}) {
+  const now = useNow(60_000);
+  const failed = marketplace.syncState === 'failed';
+  const commit = linkCommit && marketplace.syncState === 'ok' ? marketplace.syncedCommit : null;
+  return (
+    <span className={failed ? `${className} failed` : className}>
+      {failed && <TriangleAlert size={14} aria-hidden="true" />}
+      <span>
+        {syncWords(marketplace, new Date(now))}
+        {commit !== null && (
+          <>
+            {' · '}
+            <GitHubLink href={commitUrl(marketplace.repository, commit)}>
+              {syncedCommitWords(commit)}
+            </GitHubLink>
+          </>
+        )}
+      </span>
+    </span>
   );
 }
 

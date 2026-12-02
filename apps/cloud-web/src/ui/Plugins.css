@@ -101,6 +101,22 @@
   vertical-align: -1px;
 }
 
+/* A marketplace's sync: quiet while it is fine or under way, amber once its last one failed. */
+.plugins-sync {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.plugins-sync.failed {
+  color: var(--amber-11);
+}
+
+.plugins-sync svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
 /* ---- Words in a line ---- */
 
 .plugins-link {

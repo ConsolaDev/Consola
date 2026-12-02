@@ -49,9 +49,12 @@ import { AddMarketplaceDialog } from './AddMarketplaceDialog';
 import { ConnectionsLoading, Notice, ReadFailed, rise } from './ConnectionParts';
 import { MarketplacePage } from './MarketplacePage';
 import { PluginPage } from './PluginPage';
-import { FailureWords, PageHead, StaleNote, useLimited } from './PluginParts';
+import { FailureWords, PageHead, StaleNote, SyncLine, useLimited } from './PluginParts';
 import type { SectionProps } from './sections';
 import { usePlugins } from './usePlugins';
+
+/** How long the list waits to read itself again while a marketplace syncs. */
+const SYNC_READ_MS = 4000;
 
 /** Where the section is, which stays where it was while Settings is open over it. */
 function usePluginsRoute(): PluginsRoute {
@@ -170,6 +173,16 @@ function Overview({
   titleRef: Ref<HTMLHeadingElement>;
 }) {
   const { state, reload } = plugins;
+  // While a marketplace syncs, the list reads itself again now and then, quietly.
+  const syncing =
+    state?.answer.kind === 'loaded' &&
+    state.answer.plugins.marketplaces.some((marketplace) => marketplace.syncState === 'syncing');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new answer arms the next read.
+  useEffect(() => {
+    if (!syncing) return;
+    const timer = setTimeout(() => void reload(true), SYNC_READ_MS);
+    return () => clearTimeout(timer);
+  }, [syncing, state, reload]);
   return (
     <>
       <PageHead title={PLUGINS_TITLE} intro={pluginsIntro(workspace.name)} titleRef={titleRef} />
@@ -354,6 +367,7 @@ function MarketplaceRow({ marketplace }: { marketplace: MarketplaceView }) {
           <span className="connections-meta plugins-clamp">{description}</span>
         )}
         <span className="connections-meta">{marketplaceMeta(marketplace)}</span>
+        <SyncLine marketplace={marketplace} className="connections-meta plugins-sync" />
       </div>
       <span className="connections-entry-go">
         <ChevronRight size={16} aria-hidden="true" />

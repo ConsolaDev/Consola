@@ -1811,9 +1811,12 @@ answer holds a key, and the page never keeps one.
 Claude Code plugins an owner or admin installs for the whole workspace from
 marketplaces, GitHub repositories in Claude Code's format (CON-268). The API
 is the authority on everything (`apps/cloud-api`'s `pluginsContract.ts`):
-it reads the repositories, pins every install to a commit and keeps its
-files, and answers whether the person may manage (`canManage`), which every
-page shows its controls by. Every call goes through `pluginsService`
+it syncs each marketplace from GitHub (as it is added, on Refresh, once a day
+and on a push) and stores what it lists, pins every install to a commit and
+keeps its files, and answers whether the person may manage (`canManage`),
+which every page shows its controls by. Every page reads what the API
+stored: only an owner's or admin's Add and Refresh read GitHub while they
+wait, so a preview loads at once. Every call goes through `pluginsService`
 (`services/plugins.ts`), which names the workspace and reads each answer
 strictly. Six pages under Customize, in this order:
 
@@ -1828,9 +1831,15 @@ strictly. Six pages under Customize, in this order:
   does nothing in Consola yet, and its skills, MCP servers, subagents,
   commands and hooks in sections; Update and Remove (asked in place) for
   owners and admins. A marketplace's page is `#/plugins/marketplaces/<id>`
-  (`MarketplacePage`): Refresh, Remove (refused in words while a plugin of
-  it is installed), and its plugins with a search, each Install (View for a
-  member), Installed (a link) or why it cannot be. A member is never shown a
+  (`MarketplacePage`): Refresh (sync it now), Remove (refused in words while
+  a plugin of it is installed), and its plugins with a search, each Install
+  (View for a member), Installed (a link), "Not synced yet" (no sync stored it,
+  `pending`) or why it cannot be (`refused`, in the API's words). A
+  marketplace's sync is one quiet line on its page and its row (`SyncLine`,
+  `syncWords`): "Synced 3 hours ago" (with the commit it read, on its page),
+  "Syncing…", or, in amber, "Last sync failed: <the API's words>. Next try at
+  14:00."; while one syncs, its page and the list read themselves again every
+  few seconds, quietly. A member is never shown a
   private marketplace's plugins inside (`mayPreview`): only each entry's own
   words. The address is read by `pluginsRouteOfHash`, and Settings open over
   the section leaves it where it was. A page opened from another takes the
@@ -1843,7 +1852,8 @@ strictly. Six pages under Customize, in this order:
   does nothing yet, every text readable in place, and what is needed and would
   not come. Install sends exactly that list of commits (`approvalOf`); a 409
   `plugin_moved` reads the preview again and says what moved
-  (`movesBetween`, `previewMovedWords`), and nothing was installed. An
+  (`movesBetween`, `previewMovedWords`), and nothing was installed; a 409
+  `plugin_not_synced` says it is ready after the marketplace's next sync. An
   update is the same, with what it adds, removes and changes first. A
   repository GitHub would not show says why with what would fix it: connect
   GitHub, or have the connection cover it, linked to Settings › Connections'
@@ -1868,15 +1878,12 @@ strictly. Six pages under Customize, in this order:
   (`markdownRendered.ts`'s `keepsTarget`). No regular expression is built from
   a plugin's text: a placeholder address is matched by a scan of its fixed
   pieces (`pluginAddress.ts`), with the parts and the length capped.
-- **A limit for reading GitHub is said in the API's words.** Adding,
-  reading again, a preview, an install and an update may answer 503
-  `github_rate_limited` (GitHub's limit, or the workspace's for its
-  members), with `message`, which says whose and when it resets, and
-  `resetsAt`. The page shows `message` as text on one line
-  (`rateLimitWords`), and offers nothing that asks GitHub again (Try again,
-  Add, Refresh, Install, Update) until `resetsAt` passes (`limitedUntil`,
-  `useLimited`, which draws the page again then); with no `resetsAt`, Try
-  again stays.
+- **A limit for reading GitHub is said in the API's words.** The contract
+  no longer answers it (syncs read GitHub, not people), but should a 503
+  `github_rate_limited` come, with `message` and `resetsAt`, the page shows
+  `message` as text on one line (`rateLimitWords`) and holds Try again, Add,
+  Refresh, Install and Update until `resetsAt` passes (`limitedUntil`,
+  `useLimited`).
 - **Every read keeps what it showed** (`useReading`, `domain/reading.ts`): a
   quiet read after a change that found Consola Cloud not answering marks the
   page stale with Try again rather than emptying it, and only the latest read

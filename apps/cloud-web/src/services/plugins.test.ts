@@ -44,6 +44,11 @@ const marketplace: MarketplaceView = {
   readAt: '2026-12-01T10:00:00.000Z',
   pluginCount: 1,
   problems: [{ path: 'plugins/x', message: 'No such folder.' }],
+  syncState: 'failed',
+  syncedAt: '2026-12-01T10:00:00.000Z',
+  syncedCommit: COMMIT,
+  syncProblem: 'GitHub didn’t answer.',
+  nextSyncAt: '2026-12-02T14:00:00.000Z',
 };
 const detail: MarketplaceDetail = {
   ...marketplace,
@@ -56,6 +61,9 @@ const detail: MarketplaceDetail = {
       keywords: ['review'],
       source: { kind: 'path', path: 'plugins/review-kit' },
       installId: null,
+      state: 'ready',
+      commit: COMMIT,
+      problem: null,
     },
     {
       name: 'far',
@@ -64,6 +72,9 @@ const detail: MarketplaceDetail = {
       keywords: [],
       source: { kind: 'unsupported', message: 'npm' },
       installId: null,
+      state: 'refused',
+      commit: null,
+      problem: 'It comes from npm, which Consola does not read from.',
     },
   ],
 };
@@ -380,6 +391,7 @@ describe('a failure', () => {
     [409, { error: 'plugin_moved' }, { kind: 'plugin-moved' }],
     [409, { error: 'already_installed' }, { kind: 'already-installed' }],
     [409, { error: 'plugin_unlisted' }, { kind: 'plugin-unlisted' }],
+    [409, { error: 'plugin_not_synced' }, { kind: 'plugin-not-synced' }],
     [409, { error: 'marketplace_in_use', plugins }, { kind: 'marketplace-in-use', plugins }],
     [409, { error: 'plugin_needed', plugins }, { kind: 'plugin-needed', plugins }],
     [400, { error: 'invalid_request' }, { kind: 'unavailable' }],
@@ -400,6 +412,8 @@ describe('what the page is handed', () => {
       { ...view, gitHub: 'perhaps' },
       { ...view, plugins: [{ ...summary, counts: { skills: 1 } }] },
       { ...view, marketplaces: [{ ...marketplace, problems: null }] },
+      { ...view, marketplaces: [{ ...marketplace, syncState: 'stuck' }] },
+      { ...view, marketplaces: [{ ...marketplace, nextSyncAt: 7 }] },
       { ...view, components: { ...view.components, mcpServers: [{ ...row, name: 'x' }] } },
     ]) {
       expect(await harness({ status: 200, body }).service.load(SPROCKET)).toEqual({
@@ -410,6 +424,12 @@ describe('what the page is handed', () => {
       await harness({
         status: 200,
         body: { ...detail, entries: [{ ...detail.entries[0], source: { kind: 'npm' } }] },
+      }).service.loadMarketplace(SPROCKET, 'm-1'),
+    ).toEqual({ kind: 'unavailable' });
+    expect(
+      await harness({
+        status: 200,
+        body: { ...detail, entries: [{ ...detail.entries[0], state: 'maybe' }] },
       }).service.loadMarketplace(SPROCKET, 'm-1'),
     ).toEqual({ kind: 'unavailable' });
     for (const body of [

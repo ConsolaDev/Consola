@@ -80,6 +80,8 @@ export type PluginFailure =
   | { kind: 'already-installed' }
   /** Its marketplace no longer lists it. */
   | { kind: 'plugin-unlisted' }
+  /** No sync of its marketplace has stored its files yet. */
+  | { kind: 'plugin-not-synced' }
   | { kind: 'marketplace-in-use'; plugins: NamedPlugin[] }
   | { kind: 'plugin-needed'; plugins: NamedPlugin[] };
 
@@ -306,18 +308,29 @@ export const SEARCH_FROM = 8;
 /** How many of a marketplace's entries are drawn at first, and how many Show more adds. */
 export const ENTRIES_SHOWN = 100;
 
-/** What one entry offers: its install to open, to preview it, or why it cannot be installed. */
+/**
+ * What one entry offers: its install to open, to preview it, why it cannot be installed (in the
+ * API's words, `message`, or none), or that no sync has stored its files yet.
+ */
 export type EntryState =
   | { kind: 'installed'; installId: string }
-  | { kind: 'unsupported'; message: string }
+  | { kind: 'unsupported'; message: string | null }
+  | { kind: 'pending' }
   | { kind: 'offered' };
 
-export function entryState(entry: Pick<MarketplaceEntry, 'installId' | 'source'>): EntryState {
+export function entryState(
+  entry: Pick<MarketplaceEntry, 'installId' | 'source' | 'state' | 'problem'>,
+): EntryState {
   if (entry.installId !== null) return { kind: 'installed', installId: entry.installId };
+  if (entry.state === 'refused') {
+    const message =
+      entry.problem ?? (entry.source.kind === 'unsupported' ? entry.source.message : null);
+    return { kind: 'unsupported', message };
+  }
   if (entry.source.kind === 'unsupported') {
     return { kind: 'unsupported', message: entry.source.message };
   }
-  return { kind: 'offered' };
+  return entry.state === 'pending' ? { kind: 'pending' } : { kind: 'offered' };
 }
 
 /** A row's own name among rows of every plugin: a plugin may bring two of one name. */
