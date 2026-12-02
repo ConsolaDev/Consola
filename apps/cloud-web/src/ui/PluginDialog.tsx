@@ -25,6 +25,8 @@ import {
   previewFacts,
   previewMovedWords,
   problemsWords,
+  TRUST_INSTALL_TITLE,
+  TRUST_UPDATE_TITLE,
   trustWords,
   uncheckedWords,
   UNTIL_LIMIT_RESETS,
@@ -52,12 +54,15 @@ import type {
   PluginUpdatePreview,
   PreviewedPlugin,
 } from '../domain/plugins';
+import { givesNothing } from '../domain/pluginsBrowse';
 import { hashOfPlugin } from '../domain/pluginsRoute';
 import { standingOf } from '../domain/pluginUpdate';
 import type { InstalledGiven, UpdateStanding } from '../domain/pluginUpdate';
 import { pluginsService } from '../services/plugins';
 import { ConnectionsLoading, TryAgain } from './ConnectionParts';
+import { DrawnCheck } from './MarketplaceSync';
 import './NewFactoryDialog.css';
+import { NoticeCard } from './NoticeCard';
 import { Changes, Given } from './PluginGiven';
 import type { GivenOpen } from './PluginGiven';
 import { FailureWords, PartSections, Problems, SourceLink, useLimited } from './PluginParts';
@@ -103,6 +108,11 @@ function offers(shown: Shown): boolean {
   return shown.kind === 'update'
     ? updateOffers(shown.preview, shown.standing)
     : previewOffers(shown.preview) === 'install';
+}
+
+/** Whether any plugin of an install would give agents something. */
+function gives(shown: Shown): boolean {
+  return shown.preview.plugins.some((plugin) => !givesNothing(plugin));
 }
 
 /**
@@ -255,7 +265,10 @@ export function PluginDialog({
 
       {finished !== null ? (
         <div className="plugins-dialog-body">
-          <p role="status">{finished.notice}</p>
+          <p className="plugins-done" role="status">
+            <DrawnCheck size={18} />
+            {finished.notice}
+          </p>
           <NotInstalled missing={finished.missing} />
         </div>
       ) : shown !== null ? (
@@ -299,7 +312,11 @@ export function PluginDialog({
           {finished !== null ? (
             <>
               {finished.installId !== null && (
-                <a className="button plugins-button-link" href={hashOfPlugin(finished.installId)}>
+                <a
+                  className="button plugins-button-link"
+                  href={hashOfPlugin(finished.installId)}
+                  onClick={onClose}
+                >
                   {OPEN_IT}
                 </a>
               )}
@@ -322,7 +339,14 @@ export function PluginDialog({
               {shown !== null && offers(shown) && (
                 <button
                   type="button"
-                  className={approveLimited ? 'button primary plugins-held' : 'button primary'}
+                  className={[
+                    'button',
+                    // One that gives agents nothing is not what to press first.
+                    updating || gives(shown) ? 'primary' : '',
+                    approveLimited ? 'plugins-held' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                   aria-disabled={pending || approveLimited}
                   title={approveLimited ? UNTIL_LIMIT_RESETS : undefined}
                   onClick={() => void approve(shown)}
@@ -358,10 +382,13 @@ function Previewed({ shown }: { shown: Shown }) {
   return (
     <>
       {nothing !== null && <p className="plugins-said">{nothing}</p>}
-      <p className="plugins-trust">
-        {trustWords(marketplaceRepository, updating)} {unchecked !== null && `${unchecked} `}
-        {PINNED}
-      </p>
+      <BlockFacts plugin={first} />
+      <NoticeCard tone="caution" title={updating ? TRUST_UPDATE_TITLE : TRUST_INSTALL_TITLE}>
+        <p>
+          {trustWords(marketplaceRepository, updating)} {unchecked !== null && `${unchecked} `}
+          {PINNED}
+        </p>
+      </NoticeCard>
       {shown.kind === 'update' && <Changes preview={shown.preview} standing={shown.standing} />}
       <PluginBlock plugin={first} main startsOpen={givenOpen(shown)} />
       {others.length > 0 && (
@@ -396,6 +423,20 @@ function NotInstalled({ missing }: { missing: readonly MissingPlugin[] }) {
   );
 }
 
+/** What a previewed plugin is, what it brings and where its files are, at which commit. */
+function BlockFacts({ plugin }: { plugin: PreviewedPlugin }) {
+  const description = describe(plugin.description);
+  const facts = [countsWords(plugin.counts), previewFacts(plugin)].filter((fact) => fact !== '');
+  return (
+    <div className="plugins-block-facts">
+      {description !== '' && <p className="plugins-block-about">{description}</p>}
+      <p className="plugins-facts">{facts.join(' · ')}</p>
+      {/* Whether its commit was checked is said apart: in the notice, or under it. */}
+      <SourceLink plugin={{ ...plugin, uncheckedCommit: null }} />
+    </div>
+  );
+}
+
 /**
  * One plugin of a preview: its name, where its files are and the commit they would stay at, every
  * file agents would get of it, then what else it holds and what of that does nothing yet.
@@ -409,21 +450,21 @@ function PluginBlock({
   main?: boolean;
   startsOpen: GivenOpen;
 }) {
-  const facts = previewFacts(plugin);
-  const description = describe(plugin.description);
   const notRun = notRunWords(plugin);
   const rest = { ...plugin, skills: skillsNotGiven(plugin) };
   const restHolds = PLUGIN_PARTS.some((part) => rest[part].length > 0);
   return (
     <article className="plugins-block" data-main={main || undefined}>
-      <div className="plugins-block-head">
-        {!main && <h4 className="plugins-block-title">{oneLine(plugin.title)}</h4>}
-        {description !== '' && <p className="plugins-block-about">{description}</p>}
-        {facts !== '' && <p className="plugins-facts">{facts}</p>}
-        {/* The trust line says it of the plugin asked for. */}
-        <SourceLink plugin={main ? { ...plugin, uncheckedCommit: null } : plugin} />
-        <p className="plugins-counts">{countsWords(plugin.counts)}</p>
-      </div>
+      {/* The plugin asked for says its facts over the notice. */}
+      {!main && (
+        <div className="plugins-block-head">
+          <h4 className="plugins-block-title">{oneLine(plugin.title)}</h4>
+          <BlockFacts plugin={plugin} />
+          {plugin.uncheckedCommit !== null && (
+            <p className="plugins-unchecked">{uncheckedWords(plugin.uncheckedCommit)}</p>
+          )}
+        </div>
+      )}
       <Problems title={problemsWords(plugin.problems.length)} problems={plugin.problems} />
       <Given
         key={plugin.carried.digest}
