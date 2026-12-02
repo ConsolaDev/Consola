@@ -532,11 +532,11 @@ export function createConnectionStore(db: Database): ConnectionStore {
     async saveSignIn(workspaceId, connectionId, { settings, tokens, clientSecret }) {
       return db.transaction(async (tx) => {
         const [row] = await tx
-          .select({ id: connections.connectionId })
+          .select({ settings: connections.settings })
           .from(connections)
           .where(here(workspaceId, connectionId))
           .for('update');
-        if (!row) return 'not_found';
+        if (!row || readSettings(row.settings).url !== settings.url) return 'not_found';
         await tx
           .update(connections)
           .set({ settings: JSON.stringify(settings), health: 'unchecked' })

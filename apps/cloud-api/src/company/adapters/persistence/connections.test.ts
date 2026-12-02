@@ -448,19 +448,27 @@ describe('a connection that signs in', () => {
     expect(
       await store.saveSignIn(W, 'nope', { settings, tokens: tokens(1), clientSecret: null }),
     ).toBe('not_found');
+    // A connection that moved since the sign-in began keeps its address, and gets no token.
+    expect(
+      await store.saveSignIn(W, 'c1', {
+        settings: { ...settings, url: 'https://mcp.elsewhere.example/mcp' },
+        tokens: tokens(3),
+        clientSecret: null,
+      }),
+    ).toBe('not_found');
+    expect((await store.findMcp(W, 'c1'))?.settings.url).toBe('https://mcp.sprocket.example/mcp');
+    expect(await store.signInSecrets(W, 'c1')).toMatchObject({ access: secret('access-2') });
   });
 
   it('reads a row from before sign-ins as an API key’s, and a sign-in that does not parse as needing reconnecting', async () => {
     await store.insertMcp({ connection: connection('c1', 'old'), secret: secret(), grants: [] });
-    await db
-      .update(connections)
-      .set({
-        settings: JSON.stringify({
-          url: 'https://mcp.sprocket.example/mcp',
-          header: 'authorization',
-          scheme: 'bearer',
-        }),
-      });
+    await db.update(connections).set({
+      settings: JSON.stringify({
+        url: 'https://mcp.sprocket.example/mcp',
+        header: 'authorization',
+        scheme: 'bearer',
+      }),
+    });
     expect(await store.findMcp(W, 'c1')).toMatchObject({
       health: 'unchecked',
       settings: { auth: 'api_key', oauth: null },

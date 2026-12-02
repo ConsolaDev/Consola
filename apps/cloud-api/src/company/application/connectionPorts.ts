@@ -114,7 +114,9 @@ export type ConnectionStore = {
   signInSecrets(workspaceId: string, connectionId: string): Promise<SignInSecrets>;
   /**
    * Finishes a sign-in, in one transaction: the connection's settings (its sign-in), its tokens
-   * and client secret in place of any it had, and its health `unchecked`.
+   * and client secret in place of any it had, and its health `unchecked`; only while the
+   * connection is still at `settings.url`, the address the sign-in was for, under its row's lock
+   * (`not_found` otherwise: one that moved meanwhile keeps its new address and gets no token).
    */
   saveSignIn(
     workspaceId: string,
