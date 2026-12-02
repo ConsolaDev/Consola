@@ -1,9 +1,10 @@
 import type { McpConnection } from './mcpConnections';
 import { brandOf, httpsHostOf } from './brands';
 import type { Brand } from './brands';
-import { matchesSearch, oneLine, sortPlugins } from './plugins';
+import { entryState, matchesSearch, oneLine, sortPlugins } from './plugins';
 import type {
   AvailablePlugin,
+  EntryState,
   MarketplaceEntry,
   MarketplaceView,
   McpRow,
@@ -44,13 +45,27 @@ const textsOf = (plugin: Omit<AvailablePlugin, 'source' | 'counts'> | Marketplac
   ...plugin.keywords,
 ];
 
-/** The listed plugins a search keeps: those whose name it matched first, else in their own order. */
+/** Those that can be installed, or are, then those no sync has read yet, then those that can't be. */
+const STATE_RANKS: Record<EntryState['kind'], number> = {
+  installed: 0,
+  offered: 0,
+  pending: 1,
+  unsupported: 2,
+};
+
+/**
+ * The listed plugins a search keeps: those whose name it matched first, and of those, and of the
+ * rest, what can be installed first, then what is not read yet, then what can't be; else in their
+ * own order.
+ */
 export function searchListed<Item extends AvailablePlugin | MarketplaceEntry>(
   plugins: readonly Item[],
   query: string,
 ): Item[] {
+  const kept = plugins.filter((plugin) => matchesSearch(query, textsOf(plugin)));
+  const rankOf = (plugin: Item) => STATE_RANKS[entryState(plugin).kind];
   return namedFirst(
-    plugins.filter((plugin) => matchesSearch(query, textsOf(plugin))),
+    kept.sort((a, b) => rankOf(a) - rankOf(b)),
     query,
   );
 }

@@ -115,6 +115,52 @@ describe('one search over both', () => {
     expect(names(searchListed(list, 'review'))).toEqual(['review-kit', 'release-kit']);
   });
 
+  describe('of plugins that can, can’t yet, and can’t be installed', () => {
+    const elsewhere = { kind: 'unsupported', message: 'It is an npm package.' } as const;
+    const mixed = [
+      available('kit-refused', { state: 'refused', problem: 'Its texts are over 4 MiB.' }),
+      available('kit-pending', { state: 'pending', commit: null }),
+      available('kit-ready'),
+      available('tool-refused', { source: elsewhere, description: 'A kit.' }),
+      available('tool-pending', { state: 'pending', commit: null, description: 'A kit.' }),
+      available('tool-ready', { description: 'A kit.' }),
+      available('kit-ready-too'),
+      available('kit-installed', { installId: 'i-kit' }),
+    ];
+
+    it('puts first those that can, then those not read yet, then those that can’t, in their order', () => {
+      expect(names(searchListed(mixed, ''))).toEqual([
+        'kit-ready',
+        'tool-ready',
+        'kit-ready-too',
+        'kit-installed',
+        'kit-pending',
+        'tool-pending',
+        'kit-refused',
+        'tool-refused',
+      ]);
+    });
+
+    it('keeps that order among those a search named, and among the rest', () => {
+      expect(names(searchListed(mixed, 'kit'))).toEqual([
+        'kit-ready',
+        'kit-ready-too',
+        'kit-installed',
+        'kit-pending',
+        'kit-refused',
+        'tool-ready',
+        'tool-pending',
+        'tool-refused',
+      ]);
+    });
+
+    it('leaves the list it was given as it was', () => {
+      const before = names(mixed);
+      searchListed(mixed, '');
+      expect(names(mixed)).toEqual(before);
+    });
+  });
+
   it('reads an installed plugin with what its marketplace says of it', () => {
     const plugins = [installed('tracker'), installed('release-kit')];
     const entries = [
