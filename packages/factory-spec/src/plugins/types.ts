@@ -1,3 +1,5 @@
+import type { PluginSkillEntry, TeamSkillsFromPlugin } from '../team/types';
+
 /*
  * Agent plugins, in Claude Code's format: a marketplace lists plugins
  * (`.claude-plugin/marketplace.json`), and a plugin is a folder of skills, commands, subagents, MCP
@@ -94,26 +96,32 @@ export type PluginFiles = {
   binaries: readonly string[];
 };
 
-/** A file an agent run carries of a plugin, as it is written in it. */
+/** What a run gets of a plugin: the one object its plan reads of it (`pluginForRun`). */
+export type PluginForRun = TeamSkillsFromPlugin & {
+  /** The GitHub repository its files came from, `owner/name`, which the catalogue names. */
+  repository: string;
+  /** Why agents get none of it, when it has skills for them, in words. */
+  refused: string | null;
+};
+
+/** A file an agent run carries of a plugin. */
 export type CarriedFile = {
   /** Its path in the plugin. */
   path: string;
-  /** Of its text as UTF-8, in lowercase hex. */
+  /** Of its text as a run gets it, as UTF-8, in lowercase hex. */
   sha256: string;
   characters: number;
 };
 
-/**
- * Exactly the files an agent run carries of a plugin (`pluginCarried`), which is what an admin
- * approves: every other file of it stays out of every run.
- */
+/** What a run gets of a plugin, without its texts (`forRunOutline`): what a person is shown of it. */
 export type PluginCarried = {
+  /** Of everything a run gets of it (`forRunDigest`): what an admin approves. */
+  digest: string;
+  /** The skills offered to agents, each with its `SKILL.md`'s path in the plugin. */
+  skills: PluginSkillEntry[];
   /** Sorted by path. */
   files: CarriedFile[];
   characters: number;
-  /** Of every file's path and digest, so it is the same only for exactly these files. */
-  digest: string;
-  /** Why none is carried, when the plugin has skills for agents and none can be, in words. */
   refused: string | null;
 };
 

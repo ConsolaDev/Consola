@@ -7,6 +7,7 @@
  */
 
 import type { AgentServer } from '../agents';
+import type { PluginForRun } from '../plugins/types';
 
 /** One file of a factory, by its path relative to the factory's folder. */
 export type TeamFile = { readonly path: string; readonly content: string };
@@ -195,11 +196,9 @@ export type TeamSkillsFromPlugin = {
 };
 
 /** An installed plugin's skills, offered to a run's plan: which install it is, and where it came from. */
-export type InstalledPluginSkills = TeamSkillsFromPlugin & {
+export type InstalledPluginSkills = Omit<PluginForRun, 'refused'> & {
   /** The install's id, by which the plan's answer names it (`PluginsCarried`). */
   id: string;
-  /** The GitHub repository its files came from, `owner/name`, which the catalogue names. */
-  repository: string;
 };
 
 /** What one run may carry, as the protocol that hands it to a runner caps it. */

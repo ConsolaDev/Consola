@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { PLUGIN_SKILL_DESCRIPTION_MAX, pluginCarried, pluginSkillFiles } from './delivery';
+import {
+  forRunDigest,
+  forRunOutline,
+  PLUGIN_SKILL_DESCRIPTION_MAX,
+  pluginForRun,
+  pluginSkillFiles,
+} from './delivery';
 import { CARRIED_CHARACTERS_MAX, PLUGIN_MANIFEST_PATH, SERVER_FILES_NAMED_MAX } from './limits';
+import { readPlugin } from './plugin';
 import { entryOf, filesOf, pluginOf, reviewKit } from './testing';
 import type { PluginFiles } from './types';
 
@@ -363,14 +370,17 @@ describe('pluginSkillFiles', () => {
   });
 });
 
-describe('pluginCarried', () => {
-  const carried = (files: PluginFiles) => pluginCarried(pluginOf(files), files);
+describe('pluginForRun', () => {
+  const place = { root: ROOT, name: 'review-kit', repository: 'sprocket/kits' };
+  const given = (files: PluginFiles, entry = entryOf()) =>
+    pluginForRun(pluginOf(files, entry), files, place, entry);
+  const digestOf = (files: PluginFiles, entry = entryOf()) => forRunDigest(given(files, entry));
   const base = {
     'skills/checklist/SKILL.md': skill(undefined, 'Run ${CLAUDE_SKILL_DIR}/../../scripts/run.sh.'),
     'scripts/run.sh': 'echo one',
   };
 
-  it('is exactly the files a run carries, by path, as they are written', () => {
+  it('is the very object a run is planned with, and its outline names exactly its files', () => {
     const files = reviewKit({
       ...base,
       'hooks/hooks.json': '{}',
@@ -379,65 +389,160 @@ describe('pluginCarried', () => {
       'skills/mine/SKILL.md': skill('description: Mine.\ndisable-model-invocation: true'),
       'skills/checklist/logo.png': null,
     });
-    const read = carried(files);
-    expect(read.files.map((file) => file.path)).toEqual([
+    const object = given(files);
+    const { refused, repository, ...carried } = object;
+    expect(carried).toEqual(delivered(files));
+    expect([refused, repository]).toEqual([null, 'sprocket/kits']);
+    const outline = forRunOutline(object);
+    expect(outline.files.map((file) => file.path)).toEqual([
       'scripts/run.sh',
       'skills/checklist/SKILL.md',
     ]);
-    expect(read.files.map((file) => `plugins/review-kit/${file.path}`)).toEqual(pathsOf(files));
-    expect(read.characters).toBe(
-      base['scripts/run.sh'].length + base['skills/checklist/SKILL.md'].length,
-    );
-    expect(read.refused).toBeNull();
+    expect(outline.files.map((file) => `plugins/review-kit/${file.path}`)).toEqual(pathsOf(files));
+    expect(outline.skills.map((each) => [each.name, each.path])).toEqual([
+      ['review-kit:checklist', 'skills/checklist/SKILL.md'],
+    ]);
+    expect(outline.digest).toBe(forRunDigest(object));
   });
 
-  // An update that changes only a script must never read as changing nothing.
-  it('has another digest once any carried file is added, removed or changed', () => {
-    const digest = carried(reviewKit(base)).digest;
-    expect(carried(reviewKit(base)).digest).toBe(digest);
-    const others = [
-      { ...base, 'scripts/run.sh': 'echo two' },
-      { ...base, 'scripts/more.sh': '' },
-      { 'skills/checklist/SKILL.md': base['skills/checklist/SKILL.md'] },
-      { ...base, 'scripts/run.sh': undefined, 'scripts/ran.sh': 'echo one' },
+  it('has another digest once anything an agent gets of it changes', () => {
+    const digest = digestOf(reviewKit(base));
+    expect(digestOf(reviewKit(base))).toBe(digest);
+    const { 'scripts/run.sh': _script, ...without } = base;
+    const checklist = 'skills/checklist/SKILL.md';
+    const others: Array<[string, PluginFiles]> = [
+      ['a script', reviewKit({ ...base, 'scripts/run.sh': 'echo two' })],
+      ['a file added', reviewKit({ ...base, 'scripts/more.sh': '' })],
+      ['a file removed', reviewKit(without)],
+      ['a file renamed', reviewKit({ ...without, 'scripts/ran.sh': 'echo one' })],
+      ['a description', reviewKit({ ...base, [checklist]: skill('description: Another.') })],
+      [
+        'a skill only a person may run now',
+        reviewKit({
+          ...base,
+          'skills/second/SKILL.md': skill('description: Second.\ndisable-model-invocation: true'),
+          [checklist]: skill('name: renamed\ndescription: Checks a pull request.'),
+        }),
+      ],
+      [
+        'how many of its files are not text',
+        reviewKit({ ...base, 'skills/checklist/a.png': null }),
+      ],
     ];
-    for (const contents of others) {
-      const kept = Object.fromEntries(
-        Object.entries(contents).filter((each): each is [string, string] => each[1] !== undefined),
-      );
-      expect(carried(reviewKit(kept)).digest).not.toBe(digest);
-    }
-    // One no run carries is none of it.
-    const hook = { ...base, 'hooks/check.sh': 'echo' };
-    expect(carried(reviewKit(hook)).digest).toBe(digest);
+    for (const [what, files] of others) expect([what, digestOf(files)]).not.toEqual([what, digest]);
+    // One no run gets is none of it.
+    expect(digestOf(reviewKit({ ...base, 'hooks/check.sh': 'echo' }))).toBe(digest);
+  });
+
+  it('has another digest for a change of the manifest alone', () => {
+    const more = { ...base, 'extra/deep/SKILL.md': skill('description: Deep.') };
+    const before = digestOf(reviewKit(more));
+    expect(digestOf(reviewKit(more, { skills: ['./extra'] }))).not.toBe(before);
+    const named = { lspServers: './scripts/run.sh' };
+    expect(digestOf(reviewKit(more, named))).not.toBe(before);
+    expect(digestOf(reviewKit(more, { commands: ['./extra/deep/SKILL.md'] }))).not.toBe(before);
+  });
+
+  it('has another digest for a skill turned person-only, and for a change of the entry alone', () => {
+    const two = { ...base, 'skills/second/SKILL.md': skill('description: Second.') };
+    const before = digestOf(reviewKit(two));
+    const turned = 'description: Second.\ndisable-model-invocation: true';
+    expect(digestOf(reviewKit({ ...two, 'skills/second/SKILL.md': skill(turned) }))).not.toBe(
+      before,
+    );
+    const entry = entryOf({ manifest: { hooks: './scripts/run.sh' } });
+    expect(digestOf(reviewKit(two), entry)).not.toBe(before);
+  });
+
+  it('has another digest for another place, name or repository', () => {
+    const files = reviewKit(base);
+    const of = (changed: Partial<typeof place>) =>
+      forRunDigest(pluginForRun(pluginOf(files), files, { ...place, ...changed }));
+    const digests = [
+      of({}),
+      of({ root: '/elsewhere' }),
+      of({ name: 'other-kit' }),
+      of({ repository: 'sprocket/other' }),
+    ];
+    expect(new Set(digests).size).toBe(4);
+  });
+
+  it('has no two objects of one digest, whatever their paths and texts hold', () => {
+    const object = given(reviewKit(base));
+    const file = (path: string, content: string) => ({ path, content });
+    const one = { ...object, files: [file('a\n0 b', ''), file('c', '')] };
+    const two = { ...object, files: [file('a', ''), file('0 b\nc', '')] };
+    expect(forRunDigest(one)).not.toBe(forRunDigest(two));
+    expect(forRunDigest({ ...object, plugin: 'a","b' })).not.toBe(
+      forRunDigest({ ...object, plugin: 'a', repository: `b","${object.repository}` }),
+    );
   });
 
   it('is none, in words, past what one run carries, whole files or none', () => {
     const half = 'x'.repeat(CARRIED_CHARACTERS_MAX / 2);
-    const read = carried(reviewKit({ ...base, 'a.md': half, 'b.md': half }));
-    expect(read).toMatchObject({ files: [], characters: 0 });
-    expect(read.refused).toContain('hold more than the 1 MB one run carries');
-    expect(delivered(reviewKit({ ...base, 'a.md': half, 'b.md': half })).files).toEqual([]);
-  });
-
-  it('is none, in words, for a plugin that names too many files of servers, and soon', () => {
-    // Just under the longest manifest that is read.
-    const lspServers = Array.from({ length: 300_000 }, () => './a');
-    const files = reviewKit(base, { lspServers });
-    const plugin = pluginOf(files);
-    const started = performance.now();
-    const read = pluginCarried(plugin, files);
-    expect(performance.now() - started).toBeLessThan(1500);
-    expect(read.files).toEqual([]);
-    expect(read.refused).toContain(`more than ${SERVER_FILES_NAMED_MAX} files of servers or hooks`);
-    const some = Array.from({ length: SERVER_FILES_NAMED_MAX }, (_, index) => `./s${index}`);
-    expect(pluginCarried(plugin, reviewKit(base, { lspServers: some })).files).toHaveLength(2);
+    const object = given(reviewKit({ ...base, 'a.md': half, 'b.md': half }));
+    expect(object).toMatchObject({ files: [], skills: [] });
+    expect(object.refused).toContain('hold more than the 1 MB one run carries');
   });
 
   it('is none, and nothing to say, for a plugin with no skill an agent may use', () => {
-    expect(carried(reviewKit({ 'commands/go.md': skill() }))).toMatchObject({
+    expect(given(reviewKit({ 'commands/go.md': skill() }))).toMatchObject({
       files: [],
       refused: null,
     });
+  });
+
+  describe('when which files are for servers or hooks cannot be told, is none, in words:', () => {
+    const UNKNOWN = 'Consola cannot tell which of its files are for servers or hooks';
+    const many = <Item>(item: Item, count = SERVER_FILES_NAMED_MAX + 1) =>
+      Array.from({ length: count }, () => item);
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['things that are no paths before a real one', { hooks: [...many(7), './scripts/run.sh'] }],
+      ['objects before a real one', { mcpServers: [...many({}), './scripts/run.sh'] }],
+      ['a list too long of paths', { lspServers: many('./a') }],
+      ['one far too long', { lspServers: many('./a', 300_000) }],
+      ['a number among them', { hooks: ['./scripts/other.sh', 7] }],
+      ['a list in a list', { hooks: [['./scripts/run.sh']] }],
+      ['a value that is a number', { mcpServers: 7 }],
+      ['a yes', { hooks: true }],
+      ['nothing in a list', { hooks: [null, './x.json'] }],
+      ['a path that climbs out and may come back', { hooks: './../review-kit/scripts/run.sh' }],
+      ['a path of the whole plugin', { hooks: './' }],
+      ['fields under experimental that are none', { experimental: ['hooks'] }],
+      ['a list too long under experimental', { experimental: { lspServers: many(0) } }],
+    ];
+    it.each(cases)('%s, in the manifest', (_what, fields) => {
+      const files = reviewKit(base, fields);
+      const read = readPlugin(files);
+      // Some are refused whole already; whichever it is, no file is carried.
+      if (!read.ok) return;
+      const started = performance.now();
+      const object = pluginForRun(read.plugin, files, place);
+      expect(performance.now() - started).toBeLessThan(1500);
+      expect(object).toMatchObject({ files: [], skills: [] });
+      expect(object.refused).toContain(UNKNOWN);
+    });
+
+    it.each(cases)('%s, in the entry', (_what, fields) => {
+      const entry = entryOf({ manifest: fields });
+      const files = reviewKit(base);
+      const object = pluginForRun(pluginOf(files), files, place, entry);
+      expect(object).toMatchObject({ files: [], skills: [] });
+      expect(object.refused).toContain(UNKNOWN);
+    });
+
+    it('a manifest that is not text, or does not read', () => {
+      const plugin = pluginOf(reviewKit(base));
+      for (const manifest of [null, '{']) {
+        const files = filesOf({ ...base, [PLUGIN_MANIFEST_PATH]: manifest });
+        expect(pluginForRun(plugin, files, place).refused).toContain(UNKNOWN);
+      }
+    });
+  });
+
+  it('takes servers written in place and an address as naming no file', () => {
+    const inPlace = { mcpServers: [{ tracker: {} }, 'https://sprocket.example/a.mcpb'], hooks: {} };
+    const files = reviewKit(base, inPlace);
+    expect(given(files).files).toHaveLength(2);
   });
 });

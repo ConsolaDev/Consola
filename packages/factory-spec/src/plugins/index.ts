@@ -9,11 +9,12 @@ export {
   PLUGIN_SUMMARY_MAX,
 } from './limits';
 export {
-  carriedDigest,
+  forRunDigest,
+  forRunOutline,
+  PLUGIN_FOR_RUN_VERSION,
   PLUGIN_SKILL_DESCRIPTION_MAX,
-  pluginCarried,
+  pluginForRun,
   PLUGINS_FOLDER,
-  pluginSkillFiles,
 } from './delivery';
 export { marketplaceOfOne, readMarketplace, readMarketplaceFolder } from './marketplace';
 export { readPlugin } from './plugin';
@@ -28,6 +29,7 @@ export type {
   PluginCommand,
   PluginDependency,
   PluginFiles,
+  PluginForRun,
   PluginHook,
   PluginMcpServer,
   PluginProblem,

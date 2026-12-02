@@ -14,11 +14,11 @@ import { sha256Hex } from '../sha256';
 import { isRecord, oneLine, own, Problems, readJsonObject } from './text';
 import type { JsonRecord } from './text';
 import type {
-  CarriedFile,
   MarketplaceEntry,
   Plugin,
   PluginCarried,
   PluginFiles,
+  PluginForRun,
   PluginSkill,
 } from './types';
 
@@ -52,42 +52,65 @@ const SKILL_DIR = '${CLAUDE_SKILL_DIR}';
 const BARE_PLUGIN_ROOT = '$CLAUDE_PLUGIN_ROOT';
 const BARE_SKILL_DIR = '$CLAUDE_SKILL_DIR';
 
-/** What `fields` names for servers or hooks, its `experimental` fields' included, as written. */
-function namesIn(fields: JsonRecord): unknown[] {
+/**
+ * What `fields` names for servers or hooks, its `experimental` fields' included: paths in the plugin,
+ * folded. Undefined when that cannot be known: a list longer than Consola reads, whatever is in it,
+ * a value of a kind none of these keys takes, or a path Consola cannot read as one. Servers and hooks
+ * written in place (an object) name no file, nor does an address.
+ */
+function namedIn(fields: JsonRecord): string[] | undefined {
   const experimental = own(fields, 'experimental');
-  return [fields, ...(isRecord(experimental) ? [experimental] : [])].flatMap((each) =>
-    FILE_KEYS.flatMap((key) => {
+  const held: JsonRecord[] = [fields];
+  if (isRecord(experimental)) held.push(experimental);
+  else if (experimental !== undefined && experimental !== null) return undefined;
+  const named: string[] = [];
+  for (const each of held) {
+    for (const key of FILE_KEYS) {
       const value = own(each, key);
-      // Never more than tell that there are too many: a list may be as long as its file.
+      if (value === undefined || value === null) continue;
       const items: unknown[] = Array.isArray(value) ? value : [value];
-      return items.slice(0, SERVER_FILES_NAMED_MAX + 1);
-    }),
-  );
+      if (items.length > SERVER_FILES_NAMED_MAX) return undefined;
+      for (const item of items) {
+        if (isRecord(item)) continue;
+        if (typeof item !== 'string') return undefined;
+        if (/^https?:\/\//i.test(item)) continue;
+        const inside = insidePath(item.replace(/^\$\{CLAUDE_PLUGIN_ROOT\}(?=\/|$)/, '.'));
+        // Its root, or a path out of it that may lead back in: any file could be the one it means.
+        if (inside === undefined || inside === '') return undefined;
+        named.push(foldPath(inside));
+      }
+    }
+  }
+  return named;
 }
 
 /**
- * The files the manifest and the marketplace's entry name for servers or hooks, each a path inside
- * the plugin, folded: whichever of the two Claude Code would read, every one is left out. Undefined
- * when they name more than Consola reads, or the manifest does not read: then no file can be told
- * from one of those.
+ * The files the manifest and the marketplace's entry name for servers or hooks: whichever of the two
+ * Claude Code would read, every one is left out. Undefined when they cannot be known: then no file
+ * can be told from one of those, and none is carried.
  */
 function namedServerFiles(
   folder: Folder,
   entry: MarketplaceEntry | undefined,
 ): string[] | undefined {
+  const fields: JsonRecord[] = [];
   const text = folder.text(PLUGIN_MANIFEST_PATH);
-  const read = text === undefined ? undefined : readJsonObject(text);
-  // A manifest that does not read may name any: its plugin is refused, and nothing is carried.
-  if (read?.ok === false) return undefined;
-  const named = [
-    ...(read === undefined ? [] : namesIn(read.value)),
-    ...(entry !== undefined && isRecord(entry.manifest) ? namesIn(entry.manifest) : []),
-  ].filter((item) => typeof item === 'string');
-  if (named.length > SERVER_FILES_NAMED_MAX) return undefined;
-  return named.flatMap((item) => {
-    const inside = insidePath(item.replace(/^\$\{CLAUDE_PLUGIN_ROOT\}(?=\/|$)/, '.'));
-    return inside === undefined || inside === '' ? [] : [foldPath(inside)];
-  });
+  if (text !== undefined) {
+    const read = readJsonObject(text);
+    if (!read.ok) return undefined;
+    fields.push(read.value);
+  } else if (folder.has(PLUGIN_MANIFEST_PATH)) return undefined;
+  if (entry !== undefined) {
+    if (!isRecord(entry.manifest)) return undefined;
+    fields.push(entry.manifest);
+  }
+  const named: string[] = [];
+  for (const each of fields) {
+    const its = namedIn(each);
+    if (its === undefined) return undefined;
+    named.push(...its);
+  }
+  return named.length > SERVER_FILES_NAMED_MAX ? undefined : named;
 }
 
 /** A JSON file that holds servers or hooks, whatever names it or does not. */
@@ -178,7 +201,7 @@ function chosenFiles(plugin: Plugin, folder: Folder, entry: MarketplaceEntry | u
   const named = namedServerFiles(folder, entry);
   if (named === undefined) {
     return none(
-      `It names more than ${SERVER_FILES_NAMED_MAX} files of servers or hooks, so agents are given none of its files.`,
+      'Consola cannot tell which of its files are for servers or hooks, so agents are given none of them.',
     );
   }
 
@@ -230,39 +253,6 @@ function chosenFiles(plugin: Plugin, folder: Folder, entry: MarketplaceEntry | u
   if (!listed) return none('The files of its skills are not ones agents are given.');
   return { files, characters, binaries, withheld, refused: null };
 }
-
-/**
- * Exactly the files a run carries of a plugin, each with its text's digest: what a preview shows, an
- * admin approves, and a run is held to. It is decided by the same code that carries them
- * (`pluginSkillFiles`), before any placeholder is filled in, so it is the same whatever folder or
- * name they are carried under.
- */
-export function pluginCarried(
-  plugin: Plugin,
-  files: PluginFiles,
-  entry?: MarketplaceEntry,
-): PluginCarried {
-  const chosen = chosenFiles(plugin, folderOfFiles(files, new Problems()), entry);
-  const carried = chosen.files
-    .map(
-      ({ path, content }): CarriedFile => ({
-        path,
-        sha256: sha256Hex(content),
-        characters: content.length,
-      }),
-    )
-    .sort((a, b) => byText(a.path, b.path));
-  return {
-    files: carried,
-    characters: chosen.characters,
-    digest: carriedDigest(carried),
-    refused: chosen.refused,
-  };
-}
-
-/** The digest of exactly these carried files: no path holds a line break. */
-export const carriedDigest = (files: ReadonlyArray<{ path: string; sha256: string }>): string =>
-  sha256Hex(files.map(({ path, sha256 }) => `${sha256} ${path}\n`).join(''));
 
 /**
  * What a run carries of one installed plugin, its files under `plugins/<name>/` (factory-relative)
@@ -326,4 +316,80 @@ export function pluginSkillFiles(
     ];
   });
   return { plugin: name, skills, files: carried };
+}
+
+/** The version of what a digest is of. One that changes means nothing approved before matches. */
+export const PLUGIN_FOR_RUN_VERSION = 1;
+
+/**
+ * What a run gets of a plugin: the one object its plan reads of it, which a preview shows, whose
+ * digest an admin approves (`forRunDigest`), which an update is compared by, and which a run's start
+ * makes again and holds to what was approved. Nothing else of a plugin reaches an agent.
+ */
+export function pluginForRun(
+  plugin: Plugin,
+  files: PluginFiles,
+  place: {
+    /** The factory's folder in the sandbox. */
+    root: string;
+    /** The name it is installed under, its marketplace entry's. */
+    name: string;
+    /** The GitHub repository its files came from, which the catalogue names. */
+    repository: string;
+  },
+  entry?: MarketplaceEntry,
+): PluginForRun {
+  const { refused } = chosenFiles(plugin, folderOfFiles(files, new Problems()), entry);
+  const given = pluginSkillFiles(plugin, files, place.root, place.name, entry);
+  return { ...given, repository: place.repository, refused };
+}
+
+/**
+ * The digest of everything a run gets of a plugin: the name it is installed under, where it is from,
+ * every skill offered with its name, description and path and what the catalogue says of its files,
+ * and every file with its path and text, placeholders filled in. As canonical JSON under a version,
+ * so no two different objects have one.
+ */
+export function forRunDigest(given: PluginForRun): string {
+  const skills = given.skills.map(({ name, description, path, binaries, withheld }) => [
+    name,
+    description,
+    path,
+    binaries,
+    withheld,
+  ]);
+  const files = [...given.files]
+    .sort((a, b) => byText(a.path, b.path))
+    .map(({ path, content }) => [path, sha256Hex(content)]);
+  return sha256Hex(
+    JSON.stringify([
+      'consola-plugin-for-run',
+      PLUGIN_FOR_RUN_VERSION,
+      given.plugin,
+      given.repository,
+      skills,
+      files,
+    ]),
+  );
+}
+
+/** What a run gets of a plugin, without its texts, as it is kept and shown before it is approved. */
+export function forRunOutline(given: PluginForRun): PluginCarried {
+  const start = `${PLUGINS_FOLDER}/${given.plugin}/`;
+  return {
+    digest: forRunDigest(given),
+    skills: given.skills.map(({ path, ...skill }) => ({
+      ...skill,
+      path: path.slice(start.length),
+    })),
+    files: [...given.files]
+      .sort((a, b) => byText(a.path, b.path))
+      .map(({ path, content }) => ({
+        path: path.slice(start.length),
+        sha256: sha256Hex(content),
+        characters: content.length,
+      })),
+    characters: given.files.reduce((total, file) => total + file.content.length, 0),
+    refused: given.refused,
+  };
 }
