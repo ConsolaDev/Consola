@@ -15,6 +15,7 @@ import type {
   McpSignInResult,
   McpTools,
   NoSignInReason,
+  Owner,
   RegistrationRefusal,
   SignInTo,
   SignInUnknown,
@@ -241,6 +242,15 @@ export const NO_FACTORIES_TO_GRANT = 'There’s no factory to grant it to yet.';
 export const NOT_GRANTED_HINT = 'No factory may use it yet: Edit it to grant it to one.';
 export const FACTORIES_UNREAD =
   'The factories couldn’t be read, so none can be granted now. Grant it later from Edit.';
+
+/** The button that shows the fields of a server known already, and its name. */
+export const CHANGE_KNOWN = 'Change';
+export const CHANGE_KNOWN_LABEL = 'Change its name, address and owner';
+
+/** Who a server known already will belong to. */
+export function ownerWords(owner: Owner, name: string): string {
+  return owner.kind === 'workspace' ? 'owned by the workspace' : `owned by ${oneLine(name, 60)}`;
+}
 
 /** When an edit was saved but its grants were not. */
 export function grantsNotSaved(message: string): string {

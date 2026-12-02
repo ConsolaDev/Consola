@@ -30,6 +30,7 @@ import {
   noMcpMatches,
   noSignInWords,
   otherSiteWarning,
+  ownerWords,
   removeQuestion,
   shadowedWords,
   signInActionLabel,
@@ -332,6 +333,13 @@ describe('signing in (CON-270)', () => {
         result === 'connected' ? 'Signed in' : 'Not signed in',
       );
     }
+  });
+
+  it('says whose a server known already will be', () => {
+    expect(ownerWords({ kind: 'workspace' }, 'The workspace')).toBe('owned by the workspace');
+    expect(ownerWords({ kind: 'factory', factoryId: 'f-1' }, 'Release notes')).toBe(
+      'owned by Release notes',
+    );
   });
 
   it('never speaks of a key to someone who signed in', () => {

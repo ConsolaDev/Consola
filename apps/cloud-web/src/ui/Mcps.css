@@ -228,6 +228,38 @@
   gap: 12px;
 }
 
+/* A server whose name and address are known already: its address, whole, over the rest of it. */
+.mcp-known {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--gray-a4);
+  border-radius: 8px;
+  background: var(--gray-a2);
+}
+
+.mcp-known-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mcp-known-address {
+  color: var(--gray-12);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.mcp-known > .mcp-link {
+  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+}
+
 /* How the server is signed in to: one line, whose room stays as it changes. */
 .mcp-sign-in {
   display: flex;
