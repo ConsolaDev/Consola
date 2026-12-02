@@ -9,6 +9,7 @@ export {
   PLUGIN_SUMMARY_MAX,
 } from './limits';
 export {
+  entryDigest,
   forRunDigest,
   forRunShown,
   PLUGIN_FOR_RUN_VERSION,

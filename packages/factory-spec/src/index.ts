@@ -268,6 +268,7 @@ export {
 // Agent plugins and their marketplaces, in Claude Code's format.
 export {
   CARRIED_CHARACTERS_MAX,
+  entryDigest,
   forRunDigest,
   forRunShown,
   MARKETPLACE_PATH,

@@ -138,27 +138,54 @@ const isNameCharacter = (code: number): boolean =>
   (code >= 0x61 && code <= 0x7a) ||
   code === 0x5f;
 
-/** `text` with `token` replaced by `value` wherever no character that goes on a name follows it. */
-function bareFilledIn(text: string, token: string, value: string): string {
-  const [first = '', ...rest] = text.split(token);
-  let filled = first;
-  for (const after of rest) {
-    const continues = after.length > 0 && isNameCharacter(after.charCodeAt(0));
-    filled += (continues ? token : value) + after;
-  }
-  return filled;
-}
-
 /**
  * `text` with each placeholder replaced by what it names, braced (`${CLAUDE_PLUGIN_ROOT}`), or bare
- * where no letter, digit or `_` follows it (`$CLAUDE_PLUGIN_ROOT/`): split and joined, so nothing in
- * the text or the value is read as a pattern.
+ * where no letter, digit or `_` follows it (`$CLAUDE_PLUGIN_ROOT/`). Undefined when it would be longer
+ * than `room`: a short placeholder can name a long path, so the length is counted as it is filled in,
+ * and what is too long is never built. Nothing in the text or the values is read as a pattern.
  */
-function filledIn(text: string, pluginRoot: string, skillDir: string | undefined): string {
-  const braced = text.split(PLUGIN_ROOT).join(pluginRoot);
-  const withRoot = bareFilledIn(braced, BARE_PLUGIN_ROOT, pluginRoot);
-  if (skillDir === undefined) return withRoot;
-  return bareFilledIn(withRoot.split(SKILL_DIR).join(skillDir), BARE_SKILL_DIR, skillDir);
+function filledIn(
+  text: string,
+  pluginRoot: string,
+  skillDir: string | undefined,
+  room: number,
+): string | undefined {
+  const values: Array<{ token: string; value: string; isBare: boolean }> = [
+    { token: PLUGIN_ROOT, value: pluginRoot, isBare: false },
+    { token: BARE_PLUGIN_ROOT, value: pluginRoot, isBare: true },
+  ];
+  if (skillDir !== undefined) {
+    values.push({ token: SKILL_DIR, value: skillDir, isBare: false });
+    values.push({ token: BARE_SKILL_DIR, value: skillDir, isBare: true });
+  }
+  const pieces: string[] = [];
+  let built = 0;
+  let from = 0;
+  let at = text.indexOf('$');
+  while (at !== -1) {
+    const found = values.find(
+      ({ token, isBare }) =>
+        text.startsWith(token, at) &&
+        !(
+          isBare &&
+          at + token.length < text.length &&
+          isNameCharacter(text.charCodeAt(at + token.length))
+        ),
+    );
+    if (found === undefined) {
+      at = text.indexOf('$', at + 1);
+      continue;
+    }
+    built += at - from + found.value.length;
+    if (built > room) return undefined;
+    pieces.push(text.slice(from, at), found.value);
+    from = at + found.token.length;
+    at = text.indexOf('$', from);
+  }
+  if (built + text.length - from > room) return undefined;
+  if (pieces.length === 0) return text;
+  pieces.push(text.slice(from));
+  return pieces.join('');
 }
 
 /**
@@ -242,9 +269,7 @@ function chosenFiles(plugin: Plugin, folder: Folder, entry: MarketplaceEntry | u
     }
     characters += content.length;
     if (characters > CARRIED_CHARACTERS_MAX) {
-      return none(
-        `Its files for agents hold more than the ${CARRIED_CHARACTERS_MAX / 1024 / 1024} MB one run carries, so agents are given none of them.`,
-      );
+      return none(TOO_MUCH);
     }
     files.push({ path, content, skill });
   }
@@ -254,6 +279,56 @@ function chosenFiles(plugin: Plugin, folder: Folder, entry: MarketplaceEntry | u
   );
   if (!listed) return none('The files of its skills are not ones agents are given.');
   return { files, characters, binaries, withheld, refused: null };
+}
+
+/** Why a plugin of too much is carried whole or not at all, in words. */
+const TOO_MUCH = `Its files for agents hold more than the ${CARRIED_CHARACTERS_MAX / 1024 / 1024} MB one run carries, so agents are given none of them.`;
+
+/** What a run carries of a plugin, and why it carries nothing, when it has skills for agents. */
+function carriedOf(
+  plugin: Plugin,
+  files: PluginFiles,
+  root: string,
+  name: string,
+  entry: MarketplaceEntry | undefined,
+): TeamSkillsFromPlugin & { refused: string | null } {
+  const folder = folderOfFiles(files, new Problems());
+  const chosen = chosenFiles(plugin, folder, entry);
+  const none = (refused: string | null) => ({ plugin: name, skills: [], files: [], refused });
+  if (chosen.files.length === 0) return none(chosen.refused);
+
+  let end = root.length;
+  while (end > 0 && root[end - 1] === '/') end -= 1;
+  const pluginRoot = `${root.slice(0, end)}/${PLUGINS_FOLDER}/${name}`;
+  const inFactory = (path: string) => `${PLUGINS_FOLDER}/${name}/${path}`;
+
+  const carried: TeamFile[] = [];
+  let room = CARRIED_CHARACTERS_MAX;
+  for (const { path, content, skill } of chosen.files) {
+    const skillDir = skill === undefined ? undefined : joined(pluginRoot, skill.path);
+    const filled = filledIn(content, pluginRoot, skillDir, room);
+    if (filled === undefined) return none(TOO_MUCH);
+    room -= filled.length;
+    carried.push({ path: inFactory(path), content: filled });
+  }
+  const paths = new Set(carried.map((file) => file.path));
+  const asked = chosen.withheld.slice(0, WITHHELD_ASKED_MAX);
+  const skills: PluginSkillEntry[] = plugin.skills.flatMap((skill) => {
+    const skillFile = joined(skill.path, SKILL_FILE);
+    const path = inFactory(skillFile);
+    if (skill.personOnly || !paths.has(path)) return [];
+    const text = folder.text(skillFile) ?? '';
+    return [
+      {
+        name: `${name}:${skill.name}`,
+        description: oneLine(skill.description, PLUGIN_SKILL_DESCRIPTION_MAX),
+        path,
+        binaries: chosen.binaries.get(skill) ?? 0,
+        withheld: asked.filter((file) => names(text, file, skill)).length,
+      },
+    ];
+  });
+  return { plugin: name, skills, files: carried, refused: null };
 }
 
 /**
@@ -286,39 +361,16 @@ export function pluginSkillFiles(
   name: string,
   entry?: MarketplaceEntry,
 ): TeamSkillsFromPlugin {
-  const folder = folderOfFiles(files, new Problems());
-  const chosen = chosenFiles(plugin, folder, entry);
-  const none: TeamSkillsFromPlugin = { plugin: name, skills: [], files: [] };
-  if (chosen.files.length === 0) return none;
-
-  let end = root.length;
-  while (end > 0 && root[end - 1] === '/') end -= 1;
-  const pluginRoot = `${root.slice(0, end)}/${PLUGINS_FOLDER}/${name}`;
-  const inFactory = (path: string) => `${PLUGINS_FOLDER}/${name}/${path}`;
-
-  const carried = chosen.files.map(({ path, content, skill }): TeamFile => {
-    const skillDir = skill === undefined ? undefined : joined(pluginRoot, skill.path);
-    return { path: inFactory(path), content: filledIn(content, pluginRoot, skillDir) };
-  });
-  const paths = new Set(carried.map((file) => file.path));
-  const asked = chosen.withheld.slice(0, WITHHELD_ASKED_MAX);
-  const skills: PluginSkillEntry[] = plugin.skills.flatMap((skill) => {
-    const skillFile = joined(skill.path, SKILL_FILE);
-    const path = inFactory(skillFile);
-    if (skill.personOnly || !paths.has(path)) return [];
-    const text = folder.text(skillFile) ?? '';
-    return [
-      {
-        name: `${name}:${skill.name}`,
-        description: oneLine(skill.description, PLUGIN_SKILL_DESCRIPTION_MAX),
-        path,
-        binaries: chosen.binaries.get(skill) ?? 0,
-        withheld: asked.filter((file) => names(text, file, skill)).length,
-      },
-    ];
-  });
-  return { plugin: name, skills, files: carried };
+  const { refused: _words, ...carried } = carriedOf(plugin, files, root, name, entry);
+  return carried;
 }
+
+/**
+ * The digest of a marketplace entry's own fields, which say what its plugin is beside its files: one
+ * that changes may change what a run gets with no file of the plugin changing.
+ */
+export const entryDigest = (entry: MarketplaceEntry): string =>
+  sha256Hex(JSON.stringify(entry.manifest));
 
 /** The version of what a digest is of. One that changes means nothing approved before matches. */
 export const PLUGIN_FOR_RUN_VERSION = 1;
@@ -343,9 +395,8 @@ export function pluginForRun(
   },
   entry?: MarketplaceEntry,
 ): PluginForRun {
-  const { refused } = chosenFiles(plugin, folderOfFiles(files, new Problems()), entry);
-  const given = pluginSkillFiles(plugin, files, place.root, place.name, entry);
-  const { repository, marketplace } = place;
+  const { root, name, repository, marketplace } = place;
+  const { refused, ...given } = carriedOf(plugin, files, root, name, entry);
   return { ...given, repository, marketplace, refused };
 }
 

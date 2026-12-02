@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   forRunDigest,
   forRunShown,
@@ -367,6 +367,67 @@ describe('pluginSkillFiles', () => {
       'plugins/review-kit/skills/checklist/Rules.md',
       'plugins/review-kit/skills/checklist/SKILL.md',
     ]);
+  });
+});
+
+describe('what placeholders are filled in with counts too', () => {
+  const LONG_ROOT = `/${'deep/'.repeat(200)}factory`;
+  const hostile = (token: string, times: number) =>
+    reviewKit({ 'skills/checklist/SKILL.md': skill(undefined, `${token} `.repeat(times)) });
+  const given = (files: PluginFiles, root: string) =>
+    pluginForRun(pluginOf(files), files, {
+      root,
+      name: 'review-kit',
+      repository: 'sprocket/kits',
+      marketplace: 'sprocket/market',
+    });
+
+  it.each([
+    ['braced', '${CLAUDE_PLUGIN_ROOT}'],
+    ['bare', '$CLAUDE_PLUGIN_ROOT'],
+    ["a skill's, braced", '${CLAUDE_SKILL_DIR}'],
+    ["a skill's, bare", '$CLAUDE_SKILL_DIR'],
+  ])('refuses a few hundred KB of them that become far more, %s', (_what, token) => {
+    const files = hostile(token, 15_000);
+    expect(files.texts.reduce((total, file) => total + file.content.length, 0)).toBeLessThan(
+      CARRIED_CHARACTERS_MAX / 2,
+    );
+    const object = given(files, LONG_ROOT);
+    expect(object).toMatchObject({ files: [], skills: [] });
+    expect(object.refused).toContain('hold more than the 1 MB one run carries');
+  });
+
+  it('never builds the longer text: refusing it takes a fraction of the memory it would be', () => {
+    const files = hostile('$CLAUDE_PLUGIN_ROOT', 15_000);
+    const plugin = pluginOf(files);
+    const joins = vi.spyOn(Array.prototype, 'join');
+    pluginForRun(plugin, files, {
+      ...{ root: LONG_ROOT, name: 'review-kit' },
+      ...{ repository: 'sprocket/kits', marketplace: 'sprocket/market' },
+    });
+    const longest = Math.max(
+      0,
+      ...joins.mock.results.map(({ value }) => (typeof value === 'string' ? value.length : 0)),
+    );
+    joins.mockRestore();
+    // 15 000 paths of 1 100 characters are 16 million.
+    expect(longest).toBeLessThan(CARRIED_CHARACTERS_MAX);
+  });
+
+  it('counts every file together, and carries exactly as much as one run may', () => {
+    const value = `${LONG_ROOT}/plugins/review-kit`.length;
+    const skillFile = skill(undefined, 'Read the notes.');
+    const times = Math.floor((CARRIED_CHARACTERS_MAX - skillFile.length) / value);
+    const left = CARRIED_CHARACTERS_MAX - skillFile.length - times * value;
+    const notes = `${'${CLAUDE_PLUGIN_ROOT}'.repeat(times)}${'x'.repeat(left)}`;
+    const of = (text: string) =>
+      given(reviewKit({ 'skills/checklist/SKILL.md': skillFile, 'notes.md': text }), LONG_ROOT);
+    const whole = of(notes);
+    expect(whole.refused).toBeNull();
+    expect(whole.files.reduce((total, file) => total + file.content.length, 0)).toBe(
+      CARRIED_CHARACTERS_MAX,
+    );
+    expect(of(`${notes}x`)).toMatchObject({ files: [], skills: [] });
   });
 });
 
