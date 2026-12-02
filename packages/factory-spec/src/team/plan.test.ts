@@ -720,6 +720,17 @@ describe('the skills of installed plugins', () => {
     );
   });
 
+  it('says on its line when a skill names a file of servers or hooks it was not given', () => {
+    const tracker = installed('tracker-kit', {
+      'skills/track/SKILL.md': skill('Tracks work.', 'Connect with ./.mcp.json first.'),
+      'skills/track/.mcp.json': '{"mcpServers":{}}',
+    });
+    expect(listIn(planWith([tracker]).prompt)).toEqual([
+      `Plugin tracker-kit, from ${MARKETPLACE}:`,
+      '- tracker-kit:track — Tracks work. — /factory/plugins/tracker-kit/skills/track/SKILL.md (it names 1 file of servers or hooks, which was not carried)',
+    ]);
+  });
+
   it("leaves the factory's own catalogue as it was", () => {
     const plan = planWith([reviewKit]);
     const own = (text: string) =>

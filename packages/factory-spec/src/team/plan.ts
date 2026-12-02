@@ -141,8 +141,12 @@ function pluginCatalogue(factoryDir: string, shown: readonly Shown[]): string[] 
         skill.binaries > 0
           ? ` (${skill.binaries} of its ${skill.binaries === 1 ? 'files is' : 'files are'} not text and ${skill.binaries === 1 ? 'was' : 'were'} not carried)`
           : '';
+      const withheld =
+        skill.withheld > 0
+          ? ` (it names ${skill.withheld} ${skill.withheld === 1 ? 'file' : 'files'} of servers or hooks, which ${skill.withheld === 1 ? 'was' : 'were'} not carried)`
+          : '';
       lines.push(
-        `- ${oneLine(skill.name)} — ${oneLine(skill.description) || '(no description)'} — ${factoryDir}/${oneLine(skill.path)}${binaries}`,
+        `- ${oneLine(skill.name)} — ${oneLine(skill.description) || '(no description)'} — ${factoryDir}/${oneLine(skill.path)}${binaries}${withheld}`,
       );
     }
   }

@@ -176,6 +176,11 @@ export type PluginSkillEntry = {
   path: string;
   /** How many files of its folder are not text, which a run does not carry. */
   binaries: number;
+  /**
+   * How many files of servers or hooks its `SKILL.md` names (by path or by name), which a run
+   * never carries.
+   */
+  withheld: number;
 };
 
 /**
