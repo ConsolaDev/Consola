@@ -607,8 +607,8 @@ function MarketplaceRow({
       href={hashOfMarketplace(marketplace.marketplaceId)}
       beside={
         <span className="plugins-model plugins-repository">
+          {marketplace.visibility === 'private' && `${VISIBILITY_WORDS.private} · `}
           {oneLine(marketplace.repository)}
-          {marketplace.visibility === 'private' && ` · ${VISIBILITY_WORDS.private}`}
         </span>
       }
       state={
