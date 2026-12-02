@@ -1,0 +1,118 @@
+// What the plugins' use cases need from the world outside (CON-268): GitHub repositories to read
+// (`adapters/github`), and the marketplaces and installs a workspace keeps
+// (`adapters/persistence/plugins.ts`).
+
+import type { PluginFiles } from '@consola/factory-spec';
+import type { PluginInstall, StoredMarketplace, MarketplaceReadNow } from '../domain/plugins.js';
+
+/** A repository as GitHub describes it, and the commit a ref of it names now. */
+export type ResolvedRepository = {
+  /** As GitHub writes it now, `owner/name`: a renamed repository answers to its old name too. */
+  repository: string;
+  private: boolean;
+  defaultBranch: string;
+  /** The commit, 40 hex digits. */
+  sha: string;
+};
+
+/** A folder of a repository to read, `` for its root. */
+export type WantedFolder = {
+  path: string;
+  /** `files`: its texts. `digest`: only whether it changed, so its texts are not kept in memory. */
+  keep: 'files' | 'digest';
+};
+
+/** What a folder held, with the paths of its files relative to it. */
+export type FolderRead =
+  | {
+      ok: true;
+      files: PluginFiles;
+      /** The same for the same files, links and binaries included, and only for those. */
+      digest: string;
+      /** What was left out and why: a link, which is never followed. */
+      leftOut: Array<{ path: string; message: string }>;
+    }
+  /** More files or bytes than Consola keeps of one plugin, in words. */
+  | { ok: false; message: string };
+
+/**
+ * Reads GitHub repositories, and nothing else: no call leaves GitHub's own API and archive hosts.
+ * With no token it reads what anyone can; a token is handed to the API alone. Neither call throws
+ * for what GitHub answers, and neither logs a file's text, a token or a repository's name.
+ */
+export type RepositoryReader = {
+  /** The repository and the commit `ref` names, or its default branch's with none. */
+  resolve(
+    repository: string,
+    asked: { ref?: string | undefined; token?: string | undefined },
+  ): Promise<
+    | { kind: 'resolved'; resolved: ResolvedRepository }
+    /** None of that name that the token, or anyone, can read. */
+    | { kind: 'not-found' }
+    /** The repository is there, and no branch, tag or commit of it has that name. */
+    | { kind: 'no-such-ref' }
+    | { kind: 'unavailable' }
+  >;
+  /** Folders of the repository at a commit, in the order asked, from one download. */
+  readFolders(
+    repository: string,
+    sha: string,
+    folders: readonly WantedFolder[],
+    token?: string,
+  ): Promise<
+    | { kind: 'read'; folders: FolderRead[] }
+    | { kind: 'not-found' }
+    /** The repository is past what Consola reads of one, in words. */
+    | { kind: 'too-large'; message: string }
+    | { kind: 'unavailable' }
+  >;
+};
+
+/** An install with the files it keeps. */
+export type InstallWithFiles = { install: PluginInstall; files: PluginFiles };
+
+/**
+ * The marketplaces a workspace added and the plugins installed for it. Every method is scoped to a
+ * workspace. A failure never carries a file's text in its message.
+ */
+export type PluginStore = {
+  /** In the order they were added. */
+  marketplaces(workspaceId: string): Promise<StoredMarketplace[]>;
+  /** `exists` when the workspace added the repository already, whatever its letters' case. */
+  insertMarketplace(marketplace: StoredMarketplace): Promise<'inserted' | 'exists'>;
+  /** Writes what a read found. A rename to a repository added already keeps the name it had. */
+  saveMarketplaceRead(
+    workspaceId: string,
+    marketplaceId: string,
+    read: MarketplaceReadNow,
+  ): Promise<'saved' | 'not_found'>;
+  /** Removes the marketplace, unless a plugin of it is installed. */
+  removeMarketplace(
+    workspaceId: string,
+    marketplaceId: string,
+  ): Promise<'removed' | 'not_found' | 'in_use'>;
+  /** In their names' order. */
+  installs(workspaceId: string): Promise<PluginInstall[]>;
+  /**
+   * In one transaction, with their files: the plugin, and the plugins it needs. Those of them
+   * installed since they were looked for are left as they are. `already_installed` when the plugin
+   * itself is; `marketplace_gone` when the marketplace was removed. The answer is what was written.
+   */
+  insertInstalls(
+    plugin: InstallWithFiles,
+    needed: readonly InstallWithFiles[],
+  ): Promise<
+    | { kind: 'inserted'; installs: PluginInstall[] }
+    | { kind: 'already_installed' }
+    | { kind: 'marketplace_gone' }
+  >;
+  /** In one transaction: replaces an install and its files, and adds the plugins it newly needs. */
+  replaceInstall(
+    plugin: InstallWithFiles,
+    needed: readonly InstallWithFiles[],
+  ): Promise<'replaced' | 'not_found'>;
+  removeInstall(workspaceId: string, installId: string): Promise<'removed' | 'not_found'>;
+  filesOf(workspaceId: string, installId: string): Promise<PluginFiles>;
+  /** Every install's files, by the install's id. */
+  allFiles(workspaceId: string): Promise<Map<string, PluginFiles>>;
+};

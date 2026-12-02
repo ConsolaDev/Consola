@@ -1,0 +1,251 @@
+import type {
+  Marketplace,
+  MarketplaceEntry,
+  Plugin,
+  PluginDependency,
+  PluginFiles,
+  PluginMcpServer,
+  PluginProblem,
+} from '@consola/factory-spec';
+
+/*
+ * A workspace's agent plugins (CON-268): the marketplaces it added, the plugins installed from
+ * them, and the rules that hold over both. The format is Claude Code's, which factory-spec reads.
+ * Every text of a marketplace or plugin is untrusted: it was written in someone else's repository.
+ */
+
+/** The newest commit a marketplace's last read found for an installed plugin. */
+export type LatestOfPlugin = {
+  commit: string;
+  /** What its folder held there, or null when it was not read. */
+  digest: string | null;
+};
+
+/** What one read of a marketplace's repository found. */
+export type MarketplaceReadNow = {
+  /** As GitHub writes it now: a repository can be renamed. */
+  repository: string;
+  private: boolean;
+  commit: string;
+  readAt: string;
+  marketplace: Marketplace;
+  problems: PluginProblem[];
+  /** The plugins of it that are installed, by name. */
+  latest: Record<string, LatestOfPlugin>;
+};
+
+/** A marketplace a workspace added, as it was last read. */
+export type StoredMarketplace = MarketplaceReadNow & {
+  workspaceId: string;
+  marketplaceId: string;
+  /** The branch, tag or commit it is read at, or null for the repository's default branch. */
+  ref: string | null;
+  /** The person who added it, by id. */
+  addedBy: string;
+  addedAt: string;
+};
+
+/** A plugin installed for a workspace, pinned to the commit its kept files are of. */
+export type PluginInstall = {
+  workspaceId: string;
+  installId: string;
+  marketplaceId: string;
+  /** The name its marketplace lists it under. */
+  name: string;
+  /** Where its files came from: a repository, a commit of it and a folder (`` for the root). */
+  repository: string;
+  commit: string;
+  path: string;
+  /** What its folder held, as the reader digests one. */
+  digest: string;
+  plugin: Plugin;
+  /** The person who installed it, or last updated it, by id, and when. */
+  installedBy: string;
+  installedAt: string;
+};
+
+/** Marketplaces a workspace is offered to add, each read exactly as any other is. */
+export const SUGGESTED_MARKETPLACES = [
+  {
+    repository: 'ConsolaDev/consola-plugins-marketplace',
+    title: 'Consola',
+    description: 'The plugin marketplace Consola keeps.',
+  },
+  {
+    repository: 'anthropics/claude-plugins-official',
+    title: 'Claude plugins',
+    description: 'The plugin marketplace Anthropic keeps for Claude Code.',
+  },
+] as const;
+
+/** The most plugins one install brings with it, so no chain of needs goes on for good. */
+export const DEPENDENCIES_INSTALLED_MAX = 20;
+
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
+const ADDRESS = /^https:\/\/(?:www\.)?github\.com\/([^/\s?#]+)\/([^/\s?#]+?)\/?$/i;
+const SHA = /^[0-9a-f]{40}$/;
+
+/** A GitHub repository as a person types it, as `owner/name`, or null when it is not one. */
+export function readRepository(text: string): string | null {
+  const trimmed = text.trim();
+  const address = ADDRESS.exec(trimmed);
+  const parts = address ? [address[1], address[2]] : trimmed.split('/');
+  if (parts.length !== 2) return null;
+  const [owner = '', written = ''] = parts;
+  const name = written.endsWith('.git') ? written.slice(0, -'.git'.length) : written;
+  return OWNER.test(owner) && NAME.test(name) ? `${owner}/${name}` : null;
+}
+
+/** A ref as a person types it: null for the default branch, or why it is not one. */
+export function readRef(
+  text: string | undefined,
+): { ok: true; ref: string | null } | { ok: false; message: string } {
+  const ref = text?.trim() ?? '';
+  if (ref === '') return { ok: true, ref: null };
+  const isRef =
+    /^[^\s~^:?*[\\\u0000-\u001f\u007f]{1,250}$/.test(ref) &&
+    !/^[-/.]|\.\.|@\{|\/\/|[/.]$/.test(ref);
+  return isRef
+    ? { ok: true, ref }
+    : { ok: false, message: 'Enter a branch, a tag or a commit of the repository.' };
+}
+
+export const isSha = (text: string): boolean => SHA.test(text);
+
+/** GitHub's names are the same in any case. */
+export const sameRepository = (a: string, b: string): boolean =>
+  a.toLowerCase() === b.toLowerCase();
+
+export const entryOf = (marketplace: Marketplace, name: string): MarketplaceEntry | null =>
+  marketplace.plugins.find((entry) => entry.name === name) ?? null;
+
+/** Where a plugin's files are, as its marketplace was last read. */
+export type PluginPlace =
+  /** In the marketplace's own repository, at the commit it was last read at. */
+  | { kind: 'marketplace'; repository: string; commit: string; path: string }
+  /** In another repository: at the commit its entry pins, or the one its ref names now. */
+  | { kind: 'elsewhere'; repository: string; sha: string | null; ref: string | null; path: string }
+  | { kind: 'unsupported'; message: string };
+
+export function placeOf(marketplace: StoredMarketplace, entry: MarketplaceEntry): PluginPlace {
+  const { source } = entry;
+  switch (source.kind) {
+    case 'path':
+      return {
+        kind: 'marketplace',
+        repository: marketplace.repository,
+        commit: marketplace.commit,
+        path: source.path,
+      };
+    case 'github':
+      return {
+        kind: 'elsewhere',
+        repository: source.repository,
+        sha: source.sha ?? null,
+        ref: source.ref ?? null,
+        path: source.path ?? '',
+      };
+    case 'unsupported':
+      return source;
+  }
+}
+
+/**
+ * The commit an update would move the install to, as its marketplace's last read found it: null
+ * when the marketplace no longer lists it, the read is older than the install, its commit is the
+ * install's, or its folder holds the same files there.
+ */
+export function updateOf(
+  install: PluginInstall,
+  marketplace: StoredMarketplace | undefined,
+): string | null {
+  if (!marketplace || !entryOf(marketplace.marketplace, install.name)) return null;
+  // A read from before the install, or its last update, says nothing newer than it.
+  if (install.installedAt >= marketplace.readAt) return null;
+  if (!Object.hasOwn(marketplace.latest, install.name)) return null;
+  const latest = marketplace.latest[install.name];
+  if (!latest || latest.commit === install.commit || latest.digest === install.digest) return null;
+  return latest.commit;
+}
+
+/** What a plugin needs, and whether the workspace has it. */
+export type DependencyState =
+  | { status: 'installed'; installId: string }
+  | { status: 'available' }
+  | { status: 'missing'; message: string };
+
+/**
+ * Whether a plugin of `marketplace` has what it needs. With no marketplace named it is looked for
+ * in its own; with one, in those of that name the workspace added. Only one its own marketplace
+ * lists can be installed with it.
+ */
+export function dependencyState(
+  needed: PluginDependency,
+  marketplace: StoredMarketplace,
+  all: { marketplaces: readonly StoredMarketplace[]; installs: readonly PluginInstall[] },
+): DependencyState {
+  const isOwn =
+    needed.marketplace === undefined || needed.marketplace === marketplace.marketplace.name;
+  const from = new Set(
+    isOwn
+      ? [marketplace.marketplaceId]
+      : all.marketplaces
+          .filter((each) => each.marketplace.name === needed.marketplace)
+          .map((each) => each.marketplaceId),
+  );
+  const install = all.installs.find(
+    (each) => each.name === needed.name && from.has(each.marketplaceId),
+  );
+  if (install) return { status: 'installed', installId: install.installId };
+  if (!isOwn) {
+    return { status: 'missing', message: 'It is in another marketplace: install it from there.' };
+  }
+  const entry = entryOf(marketplace.marketplace, needed.name);
+  if (!entry) return { status: 'missing', message: 'The marketplace does not list it.' };
+  if (entry.source.kind === 'unsupported') {
+    return { status: 'missing', message: entry.source.message };
+  }
+  return { status: 'available' };
+}
+
+/** The installed plugins that need this one, itself aside. */
+export function neededBy(
+  install: PluginInstall,
+  all: { marketplaces: readonly StoredMarketplace[]; installs: readonly PluginInstall[] },
+): PluginInstall[] {
+  return all.installs.filter((other) => {
+    if (other.installId === install.installId) return false;
+    const marketplace = all.marketplaces.find(
+      (each) => each.marketplaceId === other.marketplaceId,
+    );
+    if (!marketplace) return false;
+    return other.plugin.dependencies.some((needed) => {
+      const state = dependencyState(needed, marketplace, all);
+      return state.status === 'installed' && state.installId === install.installId;
+    });
+  });
+}
+
+/**
+ * Whether a plugin's MCP server can be added as an MCP connection. The relay speaks HTTP (never the
+ * older SSE), to an `https` address; a stdio server would need a program run.
+ */
+export function connectable(server: PluginMcpServer): boolean {
+  return server.transport === 'http' && /^https:\/\//i.test(server.url ?? '');
+}
+
+/** An address a page may link to, or undefined: someone else wrote it. */
+export function webAddress(written: string | undefined): string | undefined {
+  if (written === undefined || !URL.canParse(written)) return undefined;
+  const { protocol } = new URL(written);
+  return protocol === 'https:' || protocol === 'http:' ? written : undefined;
+}
+
+export const titleOf = (named: { name: string; displayName?: string | undefined }): string =>
+  named.displayName ?? named.name;
+
+/** The text of the file at `path`, or empty when it is none of the texts kept. */
+export function textAt(files: PluginFiles, path: string): string {
+  return files.texts.find((file) => file.path === path)?.content ?? '';
+}
