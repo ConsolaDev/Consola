@@ -11,6 +11,14 @@ import type { AvailableConnection, ResolvedServer } from './mcpConnections.js';
 /** How long the relay may keep a resolve's answer, in seconds: then it asks again. */
 export const RELAY_ANSWER_SECONDS = 60;
 
+/**
+ * How long a run's token resolves after it was made, in seconds: 12 hours, the owner's decision of
+ * 2026-12-02. The run's end is what ends a token; this is for a run nobody ends, as when its
+ * runner never comes back and its session is never marked ended. A runner keeps a sandbox 8 hours
+ * at most unless told otherwise (`--max-session-minutes`), so no run it holds is cut off.
+ */
+export const RELAY_TOKEN_SECONDS = 12 * 60 * 60;
+
 /** The most calls one report may hold; a relay holding more reports them in more calls. */
 export const RELAY_CALLS_MAX = 500;
 
@@ -28,7 +36,8 @@ export type RelayCallOutcome = (typeof RELAY_CALL_OUTCOMES)[number];
 /**
  * A run's relay token, as the app keeps it: never the token, only its hash's row. `servers` are
  * the servers the run's agents name, each with the connection it resolved to, the tools it may
- * call and whether the file named it bare, fixed when the run started.
+ * call and whether the file named it bare, fixed when the run started. A server two agents name
+ * differently is here once for each.
  */
 export type RelayRun = {
   workspaceId: string;
@@ -93,6 +102,27 @@ export function toolsUnderGrant(
   return given.tools.filter((name) =>
     listed.some((tool) => tool.name === name && (tool.readOnly || !readOnlyAlone)),
   );
+}
+
+/**
+ * When a run's token stops resolving whatever its session does, in epoch seconds, or 0 (already)
+ * when its row does not say when it was made.
+ */
+export function relayTokenEnds(run: Pick<RelayRun, 'createdAt'>): number {
+  const made = Date.parse(run.createdAt);
+  return Number.isNaN(made) ? 0 : Math.floor(made / 1000) + RELAY_TOKEN_SECONDS;
+}
+
+/**
+ * What a run may call on one server now: every entry of the server's name on that connection, each
+ * narrowed by its own rule (`toolsUnderGrant`), together. An agent's bare name is narrowed as bare
+ * even where another agent of the run names the same server with tools.
+ */
+export function runToolsUnderGrant(
+  given: ReadonlyArray<Pick<ResolvedServer, 'tools' | 'bare'>>,
+  connection: Pick<AvailableConnection, 'access' | 'tools'>,
+): string[] {
+  return [...new Set(given.flatMap((entry) => toolsUnderGrant(entry, connection)))];
 }
 
 const ID_MAX = 128;

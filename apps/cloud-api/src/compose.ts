@@ -65,7 +65,7 @@ import { answeringInSlack } from './company/application/slackAnswers.js';
 import { slackStatusMemory } from './company/application/slackStatus.js';
 import { handleSlackEvent } from './company/application/slackRequests.js';
 import { SLACK_EVENTS_PATH_PREFIX } from './company/domain/slack.js';
-import type { CloudSessionPorts } from './company/application/ports.js';
+import type { AgentRunPorts, CloudSessionPorts } from './company/application/ports.js';
 import type { CloudConfig } from './config.js';
 import { createFrontDoor } from './http/frontDoor.js';
 import { RING_ROUTES, registerHealthRoute } from './http/health.js';
@@ -298,6 +298,27 @@ export async function composeApi(
     report,
   });
 
+  // The relay's use cases: a run's token is made as it starts, tagged under the relay's secret so
+  // the relay refuses a made-up one by itself, and the relay asks what one reaches. With no relay
+  // configured none is made, and a run whose agents name a server does not start.
+  const relayTokens = createRelayTokens(relay?.secret ?? null);
+  const relayRuns = createRelayRuns({
+    store: connectionStore,
+    tokens: createRelayTokenStore(db.company),
+    tokenMaker: relayTokens,
+    sessions,
+    sealer: boundSealer,
+    clock: systemClock,
+    ids: randomIds,
+    report,
+  });
+  /** What every start of an agent run needs to know of its agents' MCP servers. */
+  const runServers: Pick<AgentRunPorts, 'serversForRun' | 'relay'> = {
+    serversForRun: (workspaceId, factoryId, team) =>
+      mcpConnections.serversForRun(workspaceId, factoryId, team),
+    relay: relay ? { url: relay.url, mint: (run) => relayRuns.mint(run) } : null,
+  };
+
   const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT });
 
   registerAccountRoutes(app, {
@@ -371,8 +392,7 @@ export async function composeApi(
         ...cloudSessions,
         factories: company.factories,
         runs: company.runs,
-        serversForRun: (workspaceId, factoryId, team) =>
-          mcpConnections.serversForRun(workspaceId, factoryId, team),
+        ...runServers,
         report,
       },
     },
@@ -420,8 +440,7 @@ export async function composeApi(
                 ...cloudSessions,
                 factories: company.factories,
                 runs: company.runs,
-                serversForRun: (workspaceId, factoryId, team) =>
-                  mcpConnections.serversForRun(workspaceId, factoryId, team),
+                ...runServers,
                 teams: company.teams,
                 membership,
                 apps: slackStores.apps,
@@ -463,21 +482,10 @@ export async function composeApi(
   });
 
   // The relay, which is no person and presents its secret: what a run's token reaches on a server,
-  // with its credential, and the calls agents made through it. Step 7 mints each run's token,
-  // tagged under the relay's secret so the relay refuses a made-up one by itself.
-  const relayTokens = createRelayTokens(relay?.secret ?? null);
+  // with its credential, and the calls agents made through it.
   registerRelayRoutes(app, {
     secret: relay?.secret ?? null,
-    runs: createRelayRuns({
-      store: connectionStore,
-      tokens: createRelayTokenStore(db.company),
-      tokenMaker: relayTokens,
-      sessions,
-      sealer: boundSealer,
-      clock: systemClock,
-      ids: randomIds,
-      report,
-    }),
+    runs: relayRuns,
     hashOf: relayTokens.hashOf,
     report,
   });

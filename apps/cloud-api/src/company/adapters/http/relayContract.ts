@@ -102,7 +102,7 @@ export const postRelayResolve = createRoute({
     ),
     410: json(
       failure('ended'),
-      "The run's session ended: its token reaches nothing more. The relay drops what it kept for the token.",
+      "The run's session ended, or its token is past its 12 hours: it reaches nothing more. The relay drops what it kept for the token.",
     ),
     503: json(
       failure('unavailable'),

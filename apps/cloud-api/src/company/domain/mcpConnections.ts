@@ -1,11 +1,9 @@
 import type { AgentServer, TeamAgent } from '@consola/factory-spec';
 import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
+import { isOwnServerName } from '@consola/runner-protocol';
 
 /** The `provider` an MCP connection's sealed key and rows carry. */
 export const MCP_PROVIDER = 'mcp';
-
-/** Whether cloud runs can reach MCP servers. Step 7 turns it on; until then a named server blocks a run. */
-export const MCP_IN_CLOUD_RUNS = false;
 
 export type ConnectionAccess = 'read' | 'write';
 export type ConnectionHealth = 'unchecked' | 'ok' | 'unreachable' | 'refused' | 'needs_reconnect';
@@ -83,8 +81,7 @@ export type ServerProblemCode =
   | 'tools_unread'
   | 'unknown_tool'
   | 'write_needs_grant'
-  | 'no_read_only_tools'
-  | 'not_in_cloud_runs_yet';
+  | 'no_read_only_tools';
 
 export type ServerProblem = { server: string | null; code: ServerProblemCode; message: string };
 
@@ -120,7 +117,8 @@ const KEY_CHARACTER_WORDS =
   'A key holds letters, digits, symbols and spaces only: remove the character you pasted with it.';
 
 const NAME_WORDS = 'Use lowercase letters, digits and dashes, starting with a letter, e.g. slack.';
-const CONSOLA_WORDS = "`consola` is Consola's own tools; name this server something else.";
+const ownNameWords = (name: string) =>
+  `\`${name}\` is Consola's own tools; name this server something else.`;
 
 function urlProblem(url: string, loopback: boolean): string | null {
   if (url.length > MAX_URL_CHARS) return `Use an address of at most ${MAX_URL_CHARS} characters.`;
@@ -163,8 +161,8 @@ export function mcpDraftProblems(draft: McpDraft, policy: { loopback: boolean })
   const problems: DraftProblem[] = [];
   if (!MCP_SERVER_NAME_PATTERN.test(draft.name)) {
     problems.push({ field: 'name', message: NAME_WORDS });
-  } else if (draft.name === 'consola') {
-    problems.push({ field: 'name', message: CONSOLA_WORDS });
+  } else if (isOwnServerName(draft.name)) {
+    problems.push({ field: 'name', message: ownNameWords(draft.name) });
   }
   const display = draft.displayName.trim();
   if (display === '') {
@@ -338,15 +336,5 @@ export function agentServerProblems(
 ): ServerProblem[] {
   const servers = agent.mcpServers ?? [];
   if (servers.length === 0) return [];
-  const { problems } = resolveAgentServers(servers, available);
-  if (!MCP_IN_CLOUD_RUNS) {
-    problems.push(
-      problem(
-        null,
-        'not_in_cloud_runs_yet',
-        "Cloud runs cannot reach MCP servers yet, so this factory's runs do not start while an agent names one.",
-      ),
-    );
-  }
-  return problems;
+  return resolveAgentServers(servers, available).problems;
 }

@@ -18,7 +18,8 @@ import {
 import { FAILURE_WORDS } from '../domain/agentRun.js';
 import type { Caller } from '../domain/caller.js';
 import type { FactoryFile } from '../domain/factory.js';
-import type { ServerProblem } from '../domain/mcpConnections.js';
+import type { ResolvedServer, ServerProblem } from '../domain/mcpConnections.js';
+import { RUN_SERVERS_WORDS } from '../domain/runServers.js';
 import { keepingRunsInStep, startAgentRunsFor } from './agentRuns.js';
 import type { GitHubEvent } from './agentRuns.js';
 import { applyRunnerUpdate, getSession, listSessions, stopSession } from './cloudSessions.js';
@@ -43,6 +44,10 @@ let stores: ReturnType<typeof createDrizzleStores>;
 let membership: FakeMembership;
 /** What `serversForRun` finds wrong, by agent name: nothing, unless a test says so. */
 let serverProblems: Map<string, ServerProblem[]>;
+/** What `serversForRun` resolved, by agent name: nothing, unless a test says so. */
+let serversResolved: Map<string, ResolvedServer[]>;
+/** The relay the runs reach their servers through: none, unless a test sets one up. */
+let relay: AgentRunPorts['relay'];
 
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
@@ -50,6 +55,8 @@ beforeEach(async () => {
   ({ teams, factories } = stores);
   membership = fakeMembership();
   serverProblems = new Map();
+  serversResolved = new Map();
+  relay = null;
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -130,7 +137,8 @@ function portsFor(connected: Offer | null = offer) {
     gateway: null,
     factories,
     runs: stores.runs,
-    serversForRun: async () => ({ problems: serverProblems }),
+    serversForRun: async () => ({ resolved: serversResolved, problems: serverProblems }),
+    relay,
     report,
   };
   return { ports, channel, starts, lines };
@@ -179,14 +187,14 @@ async function runOf(id: string) {
 describe('an agent run waits for its servers', () => {
   const unresolved = (server: string, message: string): ServerProblem => ({
     server,
-    code: 'not_in_cloud_runs_yet',
+    code: 'not_connected',
     message,
   });
 
   it("a pull request's run whose agent names a server is recorded failed with connections_unresolved and the problem", async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    serverProblems.set('review', [unresolved('linear', 'Cloud runs cannot reach `linear` yet.')]);
+    serverProblems.set('review', [unresolved('linear', '`linear` is not connected.')]);
     const { ports, starts, channel } = portsFor();
 
     expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
@@ -195,7 +203,7 @@ describe('an agent run waits for its servers', () => {
     expect(run).toMatchObject({
       status: 'failed',
       errorCode: 'connections_unresolved',
-      error: 'Cloud runs cannot reach `linear` yet.',
+      error: '`linear` is not connected.',
       runnerId: null,
       endedAt: 1000,
     });
@@ -258,6 +266,147 @@ describe('an agent run waits for its servers', () => {
     const [run] = await agentRunSessions();
     expect(run).toMatchObject({ status: 'starting', errorCode: null, error: null });
     expect(starts).toHaveLength(1);
+  });
+});
+
+/** A run token's shape, as the app makes one: 64 base64url letters. */
+const RUN_TOKEN = `Sprocket${'t'.repeat(56)}`;
+const tracker = (over: Partial<ResolvedServer> = {}): ResolvedServer => ({
+  name: 'tracker',
+  connectionId: 'connection-tracker',
+  tools: ['list_issues'],
+  bare: false,
+  ...over,
+});
+
+/** A relay that makes `RUN_TOKEN` for every run, and what it was asked to make one for. */
+function relayMinting(mint?: () => Promise<{ token: string }>) {
+  const minted: Array<Parameters<NonNullable<AgentRunPorts['relay']>['mint']>[0]> = [];
+  relay = {
+    url: 'https://relay.sprocket.dev',
+    mint: async (run) => {
+      minted.push(run);
+      return mint === undefined ? { token: RUN_TOKEN } : mint();
+    },
+  };
+  return minted;
+}
+
+describe('an agent run reaches its servers through the relay', () => {
+  it("hands the runner the relay, a token of the run's own, and which agent uses which server", async () => {
+    await holdAcme();
+    const factory = await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serversResolved.set('orchestrator', [tracker({ bare: true, tools: ['list_issues'] })]);
+    serversResolved.set('review', [
+      tracker({ tools: ['list_issues', 'save_comment'] }),
+      tracker({ name: 'docs', connectionId: 'connection-docs', tools: ['search'] }),
+    ]);
+    const minted = relayMinting();
+    const { ports, starts, lines } = portsFor();
+
+    await startAgentRunsFor(ports, eventOf());
+
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({ status: 'starting', errorCode: null, error: null });
+    expect(minted).toEqual([
+      {
+        workspaceId: 'acme',
+        sessionId: 'run-1',
+        factoryId: factory.id,
+        // Each agent's own entry: the bare name and the listed tools stay apart.
+        servers: [
+          tracker({ bare: true, tools: ['list_issues'] }),
+          tracker({ tools: ['list_issues', 'save_comment'] }),
+          tracker({ name: 'docs', connectionId: 'connection-docs', tools: ['search'] }),
+        ],
+      },
+    ]);
+    const [[, request] = []] = starts;
+    expect(request?.agentRun?.relay).toEqual({
+      url: 'https://relay.sprocket.dev',
+      token: RUN_TOKEN,
+      servers: [
+        { name: 'tracker', agents: ['orchestrator', 'review'] },
+        { name: 'docs', agents: ['review'] },
+      ],
+    });
+    expect(lines.join('\n')).not.toContain('Sprocket');
+  });
+
+  it('gives the token only the servers of agents in the run', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serversResolved.set('review', [tracker()]);
+    serversResolved.set('stranger', [tracker({ name: 'docs', connectionId: 'connection-docs' })]);
+    const minted = relayMinting();
+    const { ports, starts } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    expect(minted.map((run) => run.servers.map((server) => server.name))).toEqual([['tracker']]);
+    expect(starts[0]?.[1].agentRun?.relay?.servers).toEqual([
+      { name: 'tracker', agents: ['review'] },
+    ]);
+  });
+
+  it('makes no token for a run whose agents name no server, relay or not', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const minted = relayMinting();
+    const { ports, starts } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    expect(minted).toEqual([]);
+    expect(starts).toHaveLength(1);
+    expect(starts[0]?.[1].agentRun).not.toHaveProperty('relay');
+  });
+
+  it('records a run whose agents name a server failed, in words, when no relay is set up, and sends nothing', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serversResolved.set('review', [tracker()]);
+    const { ports, starts } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({
+      status: 'failed',
+      errorCode: 'connections_unresolved',
+      error: RUN_SERVERS_WORDS.noRelay,
+      runnerId: null,
+    });
+    expect(starts).toEqual([]);
+  });
+
+  it('records the run failed, and sends nothing, when its token cannot be made', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serversResolved.set('review', [tracker()]);
+    relayMinting(async () => {
+      throw new Error(`duplicate key: ${RUN_TOKEN}`);
+    });
+    const { ports, starts, lines } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({
+      status: 'failed',
+      errorCode: 'connections_unresolved',
+      error: RUN_SERVERS_WORDS.notMade,
+    });
+    expect(starts).toEqual([]);
+    expect(lines.join('\n')).not.toContain('Sprocket');
+    expect(lines).toContain(
+      'The agent run run-1 did not start: its relay token was not made: Error',
+    );
+  });
+
+  it('records the run failed when the protocol would refuse its relay, and sends nothing', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serversResolved.set('review', [tracker()]);
+    relayMinting(async () => ({ token: 'short' }));
+    const { ports, starts, lines } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({ status: 'failed', errorCode: 'agent_run_invalid' });
+    expect(starts).toEqual([]);
+    expect(lines).toContain('The agent run run-1 did not start: the protocol refuses its relay.');
   });
 });
 

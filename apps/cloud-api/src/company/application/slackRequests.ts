@@ -33,7 +33,8 @@ import {
 } from '../domain/slackRequests.js';
 import { slackThreadAuthors, slackThreadOf } from '../domain/slackThread.js';
 import { recordAgentRun } from './agentRuns.js';
-import { handToRunner, stopSession } from './cloudSessions.js';
+import { stopSession } from './cloudSessions.js';
+import { checkRunServers, handAgentRun } from './runServers.js';
 import { sendFollowUp } from './followUps.js';
 import type { FollowUpAnswer } from './followUps.js';
 import { botOf } from './slackBot.js';
@@ -413,12 +414,13 @@ async function membersOf(
  *    orchestrator's harness (`claude` when it names none), in the words `startAgentRun` records;
  * 4. Slack gives the message's permalink, which the run names;
  * 5. the plan reads (`slackRequestStart`), told what the thread said before the message when it
- *    was written in one (`threadContextOf`).
+ *    was written in one (`threadContextOf`);
+ * 6. the run can reach the servers its agents use (`checkRunServers`).
  *
  * Then the session is recorded (an agent run, `personId` null, its origin the message), the
  * thread with it (`slack_request`, which the session's row must hold first, its first turn taking
  * the message), and its run, a request started by the author's person (`recordAgentRun`); the
- * start is handed to the runner (`handToRunner`); and, if it went, Consola reacts 👀 on the
+ * start is handed to the runner (`handAgentRun`); and, if it went, Consola reacts 👀 on the
  * message, shows Slack's own status in the thread, and, for the first request of the factory in
  * the thread alone, says there where to follow along: only the first thing Consola posts in a
  * thread links its run. Its title is `<factory> · Slack: <first line>`.
@@ -456,7 +458,7 @@ export async function startSlackRequest(
   }
   const { team } = parsed;
   // An agent naming a server that does not resolve starts nothing: the first problem is the answer.
-  const { problems } = await ports.serversForRun(workspaceId, factory.id, team);
+  const { resolved, problems } = await ports.serversForRun(workspaceId, factory.id, team);
   if (problems.size > 0) {
     const first = team.agents.flatMap((agent) => problems.get(agent.name) ?? []).at(0);
     return decline('connections', first?.message ?? FAILURE_WORDS.connections_unresolved);
@@ -498,6 +500,8 @@ export async function startSlackRequest(
     ports.report(`Did not start ${about}: ${start.reason}`);
     return refusedFor(CELL_FAILURE_CODES.agentRunInvalid);
   }
+  const unreached = checkRunServers(ports, start.value, harness, resolved);
+  if (unreached !== null) return decline('connections', unreached);
 
   const session: CloudSession = {
     id,
@@ -547,7 +551,10 @@ export async function startSlackRequest(
     });
     threadRecorded = true;
     await recordAgentRun(ports, session, facts);
-    held = await handToRunner(ports, session, offer.runnerId, { agentRun: start.value });
+    held = await handAgentRun(ports, session, offer.runnerId, start.value, {
+      factoryId: factory.id,
+      resolved,
+    });
   } catch (error) {
     ports.report(`Could not start ${about} as run ${id}: ${whatFailed(error)}.`);
     const failed = await failStart(ports, session, facts);

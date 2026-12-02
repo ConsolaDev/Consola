@@ -114,6 +114,19 @@ function headerProblem(header: string): string | null {
 }
 
 /**
+ * Whether a name is one of Consola's own servers', which no connection may take: the API's rule
+ * (`@consola/runner-protocol`'s `isOwnServerName`, which this app may not import), the API's word
+ * deciding.
+ */
+export function isOwnServerName(name: string): boolean {
+  return (
+    ['consola', 't3-code', 't3code'].includes(name) ||
+    name.startsWith('consola-') ||
+    name.startsWith('t3-code-')
+  );
+}
+
+/**
  * What is wrong with a draft, by field, as the API's rules would say. A connection's name stays
  * once added, so an edit does not check it, and an edit's key may be empty: it keeps the key.
  */
@@ -123,8 +136,8 @@ export function checkMcpDraft(draft: McpDraft, editing: boolean): McpProblems {
     if (!MCP_SERVER_NAME_PATTERN.test(draft.name)) {
       problems.name =
         'Use lowercase letters, digits and dashes, starting with a letter, e.g. slack.';
-    } else if (draft.name === 'consola') {
-      problems.name = '`consola` is Consola’s own tools; name this server something else.';
+    } else if (isOwnServerName(draft.name)) {
+      problems.name = `\`${draft.name}\` is Consola’s own tools; name this server something else.`;
     }
   }
   const display = draft.displayName.trim();
@@ -222,7 +235,7 @@ export function suggestMcpName(displayName: string): string {
     .replace(/^[^a-z]+/, '')
     .slice(0, NAME_MAX)
     .replace(/-+$/, '');
-  return name === 'consola' ? '' : name;
+  return isOwnServerName(name) ? '' : name;
 }
 
 /** How the key is sent: `Authorization: Bearer <key>`, or in another header. */

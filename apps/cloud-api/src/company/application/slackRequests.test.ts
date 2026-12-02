@@ -5,7 +5,8 @@ import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
-import type { ServerProblem } from '../domain/mcpConnections.js';
+import type { ResolvedServer, ServerProblem } from '../domain/mcpConnections.js';
+import { RUN_SERVERS_WORDS } from '../domain/runServers.js';
 import type { Factory, FactoryFile } from '../domain/factory.js';
 import type { InstalledSlackApp, SlackEventCallback } from '../domain/slackEvents.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
@@ -52,6 +53,10 @@ let tokens: LinkTokens;
 let sessionIds: number;
 /** What `serversForRun` finds wrong, by agent name: nothing, unless a test says so. */
 let serverProblems: Map<string, ServerProblem[]>;
+/** What `serversForRun` resolved, by agent name: nothing, unless a test says so. */
+let serversResolved: Map<string, ResolvedServer[]>;
+/** The relay runs reach their servers through: none, unless a test sets one up. */
+let relay: SlackRequestPorts['relay'];
 let clockNow: number;
 let statusMemory: SlackStatusMemory;
 let unreachable: boolean;
@@ -87,6 +92,8 @@ beforeEach(async () => {
   statusMemory = slackStatusMemory();
   unreachable = false;
   serverProblems = new Map();
+  serversResolved = new Map();
+  relay = null;
   hostSent = [];
   hostKeys = new Set();
   hostAnswer = null;
@@ -116,7 +123,8 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
     clock: { nowSeconds: () => clockNow },
     factories: stores.factories,
     runs: stores.runs,
-    serversForRun: async () => ({ problems: serverProblems }),
+    serversForRun: async () => ({ resolved: serversResolved, problems: serverProblems }),
+    relay,
     passes,
     // A session's host, answering as t3's does: `delivered` once per key, then `already-delivered`.
     hosts: {
@@ -642,19 +650,66 @@ describe('starting a request from Slack', () => {
     serverProblems.set('review', [
       {
         server: 'linear',
-        code: 'not_in_cloud_runs_yet',
-        message: 'Cloud runs cannot reach `linear` yet.',
+        code: 'not_connected',
+        message: '`linear` is not connected.',
       },
       {
         server: 'sentry',
-        code: 'not_in_cloud_runs_yet',
-        message: 'Cloud runs cannot reach `sentry` yet.',
+        code: 'not_connected',
+        message: '`sentry` is not connected.',
       },
     ]);
     expect(await handle(mention())).toEqual({ kind: 'connections' });
-    expect(postedInThreads().map(([, , text]) => text)).toEqual([
-      'Cloud runs cannot reach `linear` yet.',
+    expect(postedInThreads().map(([, , text]) => text)).toEqual(['`linear` is not connected.']);
+    expect(starts).toEqual([]);
+    expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
+  });
+
+  it("hands the run its relay when an agent's server resolves and a relay is set up", async () => {
+    await saveFiles(TEAM_FILES);
+    const token = `Sprocket${'t'.repeat(56)}`;
+    const tracker: ResolvedServer = {
+      name: 'tracker',
+      connectionId: 'connection-tracker',
+      tools: ['list_issues'],
+      bare: true,
+    };
+    serversResolved.set('review', [tracker]);
+    const minted: unknown[] = [];
+    relay = {
+      url: 'https://relay.sprocket.dev',
+      mint: async (run) => {
+        minted.push(run);
+        return { token };
+      },
+    };
+    expect(await handle(mention())).toMatchObject({
+      kind: 'started',
+      session: { id: 'session-1', status: 'starting' },
+    });
+    expect(minted).toEqual([
+      {
+        workspaceId: 'sprocket',
+        sessionId: 'session-1',
+        factoryId: factory.id,
+        servers: [tracker],
+      },
     ]);
+    expect(starts[0]?.[1].agentRun?.relay).toEqual({
+      url: 'https://relay.sprocket.dev',
+      token,
+      servers: [{ name: 'tracker', agents: ['review'] }],
+    });
+    for (const line of lines) expect(line).not.toContain('Sprocket');
+  });
+
+  it('answers in the thread, and starts nothing, when an agent names a server and no relay is set up', async () => {
+    await saveFiles(TEAM_FILES);
+    serversResolved.set('review', [
+      { name: 'tracker', connectionId: 'connection-tracker', tools: ['list_issues'], bare: true },
+    ]);
+    expect(await handle(mention())).toEqual({ kind: 'connections' });
+    expect(postedInThreads().map(([, , text]) => text)).toEqual([RUN_SERVERS_WORDS.noRelay]);
     expect(starts).toEqual([]);
     expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
   });
@@ -1035,7 +1090,7 @@ describe('a reply in the thread of an open request', () => {
     await hostUp();
     await saveFiles([REPOS]);
     serverProblems.set('review', [
-      { server: 'linear', code: 'not_in_cloud_runs_yet', message: 'Cloud runs cannot reach it.' },
+      { server: 'linear', code: 'not_connected', message: 'It is not connected.' },
     ]);
     expect(await handle(replyInThread(), null)).toEqual({
       kind: 'follow-up',

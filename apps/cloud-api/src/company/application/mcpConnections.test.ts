@@ -752,11 +752,10 @@ describe('forFactory', () => {
         ],
       ],
     ]);
-    expect(codes('orchestrator')).toEqual([[null, 'not_in_cloud_runs_yet']]);
+    expect(codes('orchestrator')).toEqual([]);
     expect(codes('reviewer')).toEqual([
       ['linear', 'write_needs_grant'],
       ['sentry', 'not_connected'],
-      [null, 'not_in_cloud_runs_yet'],
     ]);
     expect(codes('quiet')).toEqual([]);
   });
@@ -818,12 +817,11 @@ describe('serversForRun', () => {
         ['reviewer', []],
       ]),
     );
-    expect([...problems.keys()]).toEqual(['orchestrator', 'reviewer']);
-    expect(problems.get('orchestrator')?.map((p) => p.code)).toEqual(['not_in_cloud_runs_yet']);
+    // A server that resolves is no problem: only the reviewer's are.
+    expect([...problems.keys()]).toEqual(['reviewer']);
     expect(problems.get('reviewer')?.map((p) => p.code)).toEqual([
       'write_needs_grant',
       'not_connected',
-      'not_in_cloud_runs_yet',
     ]);
   });
 

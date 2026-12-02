@@ -1,7 +1,7 @@
 import { isEnded } from '../domain/cloudSession.js';
 import { availableToFactory, credentialHeaders, sealBinding } from '../domain/mcpConnections.js';
 import type { ResolvedServer } from '../domain/mcpConnections.js';
-import { RELAY_ANSWER_SECONDS, toolsUnderGrant } from '../domain/relay.js';
+import { RELAY_ANSWER_SECONDS, relayTokenEnds, runToolsUnderGrant } from '../domain/relay.js';
 import type { McpCallRecord, RelayCall, RelayResolve } from '../domain/relay.js';
 import type {
   BoundSealer,
@@ -50,7 +50,8 @@ export type RelayRunStart = {
 /**
  * What a token reaches on a server: `resolved`, with the answer; `unknown` for a token or server
  * the run does not have, a connection gone or no longer granted to the run's factory, or none of
- * the run's tools left under the grant as it is now; `ended` once the run's session ended;
+ * the run's tools left under the grant as it is now; `ended` once the run's session ended, or
+ * its token is past its 12 hours (`RELAY_TOKEN_SECONDS`);
  * `unavailable` when the connection's key does not open.
  */
 export type RelayResolving =
@@ -72,8 +73,8 @@ export function createRelayRuns(ports: RelayRunPorts) {
   return {
     /**
      * Gives a run its relay token, for the servers its agents were given as it started (what
-     * `serversForRun` resolved), and keeps the token's hash alone. Step 7 calls it as a run
-     * starts; a second token for one session throws.
+     * `serversForRun` resolved, for the run's own agents), and keeps the token's hash alone.
+     * `handAgentRun` calls it as a run starts; a second token for one session throws.
      */
     async mint(input: RelayRunStart): Promise<{ token: string }> {
       const { token, hash } = ports.tokenMaker.mint();
@@ -92,12 +93,14 @@ export function createRelayRuns(ports: RelayRunPorts) {
 
     /**
      * What the token whose hash is `tokenHash` reaches on `server`, checked in this order: the
-     * token is one the app made; its session has not ended (`starting` or `running`); the run was
-     * given the server; its connection is still there, and still granted to the run's factory (a
+     * token is one the app made; it is not past its 12 hours, and its session has not ended
+     * (`starting` or `running`); the run was given the server; its connection is still there, and still granted to the run's factory (a
      * factory's own connection has its grant too); some of its tools are left under the grant as
      * it is now (`toolsUnderGrant`); its key opens. The tools are those the run was given as it
      * started, never more, that the checked list still has: a grant lowered to `read`, or a server
      * the file named bare, keeps only those the list marks read-only, and no list read keeps none.
+     * A server two agents name is resolved as the two together, each by its own rule. The answer is
+     * never kept past the token's end.
      * The connection's health is not asked: it is the last check's word, and a server unreachable
      * then may answer now. A key that does not open leaves the connection `needs_reconnect`.
      */
@@ -105,13 +108,17 @@ export function createRelayRuns(ports: RelayRunPorts) {
       const run = await tokens.findByHash(tokenHash);
       if (run === null) return UNKNOWN;
       const { workspaceId, sessionId, factoryId } = run;
+      const ends = relayTokenEnds(run);
+      if (ports.clock.nowSeconds() >= ends) return ENDED;
       const session = await ports.sessions.find(sessionId);
       if (session === null || session.workspaceId !== workspaceId || isEnded(session.status)) {
         return ENDED;
       }
-      const given = run.servers.find((each) => each.name === server);
-      if (given === undefined) return UNKNOWN;
-      const { connectionId } = given;
+      const [first, ...others] = run.servers.filter((each) => each.name === server);
+      if (first === undefined) return UNKNOWN;
+      // One name resolves to one connection as a run starts: an entry on another is no run's.
+      const { connectionId } = first;
+      const given = [first, ...others.filter((each) => each.connectionId === connectionId)];
       const [connection, grants, lists] = await Promise.all([
         store.findMcp(workspaceId, connectionId),
         store.grants(workspaceId),
@@ -120,7 +127,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
       if (connection === null) return UNKNOWN;
       const [available] = availableToFactory(factoryId, [connection], grants, lists);
       if (available === undefined) return UNKNOWN;
-      const tools = toolsUnderGrant(given, available);
+      const tools = runToolsUnderGrant(given, available);
       if (tools.length === 0) return UNKNOWN;
       const about = `MCP connection ${connectionId} (workspace ${workspaceId}, session ${sessionId})`;
       const { sealer } = ports;
@@ -150,7 +157,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
           url: connection.settings.url,
           headers: credentialHeaders(connection.settings, apiKey),
           tools,
-          until: at(ports.clock.nowSeconds() + RELAY_ANSWER_SECONDS),
+          until: at(Math.min(ports.clock.nowSeconds() + RELAY_ANSWER_SECONDS, ends)),
         },
       };
     },

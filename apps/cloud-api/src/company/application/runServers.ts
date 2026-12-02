@@ -1,0 +1,105 @@
+import { readAgentRun } from '@consola/runner-protocol';
+import type { AgentRun } from '@consola/runner-protocol';
+import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
+import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
+import { RUN_SERVERS_WORDS, runServersProblem, serversOfRun } from '../domain/runServers.js';
+import type { AgentServers } from '../domain/runServers.js';
+import { handToRunner } from './cloudSessions.js';
+import type { AgentRunPorts } from './ports.js';
+
+/*
+ * How a run gets its way to the MCP servers its agents use (CON-269). Every start of an agent run
+ * asks `checkRunServers` before anything is recorded or sent, and hands the run over with
+ * `handAgentRun`, which makes the run's token only when one of its agents names a server.
+ */
+
+/**
+ * Why a run cannot reach the servers its agents use, as a person reads it, or null when it can.
+ * `resolved` is what the team's agents resolved to (`serversForRun`, with no problem).
+ */
+export function checkRunServers(
+  ports: Pick<AgentRunPorts, 'relay'>,
+  run: Pick<AgentRun, 'agent' | 'agents'>,
+  harness: CloudSession['harness'],
+  resolved: AgentServers,
+): string | null {
+  return runServersProblem(serversOfRun(run, resolved), {
+    relay: ports.relay !== null,
+    harness,
+  });
+}
+
+/**
+ * Hands a recorded `starting` agent run to its runner (`handToRunner`), with its way to its MCP
+ * servers when its agents use any: a token of its own, made now and kept as its hash, and which
+ * agent uses which server. A run whose agents use none is handed over as it is, and no token is
+ * made. A run that uses some and cannot be given its way to them ends `failed` with why, and
+ * nothing is sent: it never starts with fewer servers than its agents' files name. The token is in
+ * the start alone, never in a row, a report or an error. Answers the row as it is now.
+ */
+export async function handAgentRun(
+  ports: Pick<AgentRunPorts, 'sessions' | 'runners' | 'clock' | 'relay' | 'report'>,
+  session: CloudSession,
+  runnerId: string,
+  start: AgentRun,
+  servers: { factoryId: string; resolved: AgentServers },
+): Promise<CloudSession> {
+  const given = serversOfRun(start, servers.resolved);
+  if (given.named.length === 0) return handToRunner(ports, session, runnerId, { agentRun: start });
+
+  const problem = checkRunServers(ports, start, session.harness, servers.resolved);
+  const { relay } = ports;
+  if (problem !== null || relay === null) {
+    return endUnsent(
+      ports,
+      session,
+      CELL_FAILURE_CODES.connectionsUnresolved,
+      problem ?? RUN_SERVERS_WORDS.noRelay,
+    );
+  }
+  let token: string;
+  try {
+    ({ token } = await relay.mint({
+      workspaceId: session.workspaceId,
+      sessionId: session.id,
+      factoryId: servers.factoryId,
+      servers: given.given,
+    }));
+  } catch (error) {
+    // Its name alone: a database's error can quote what it was asked to write.
+    const why = error instanceof Error ? error.name : 'an unexpected error';
+    ports.report(`The agent run ${session.id} did not start: its relay token was not made: ${why}`);
+    return endUnsent(
+      ports,
+      session,
+      CELL_FAILURE_CODES.connectionsUnresolved,
+      RUN_SERVERS_WORDS.notMade,
+    );
+  }
+  const read = readAgentRun({ ...start, relay: { url: relay.url, token, servers: given.named } });
+  if (!read.ok) {
+    ports.report(`The agent run ${session.id} did not start: the protocol refuses its relay.`);
+    return endUnsent(ports, session, CELL_FAILURE_CODES.agentRunInvalid, null);
+  }
+  const agentRun = read.value;
+  return handToRunner(ports, session, runnerId, { agentRun });
+}
+
+/** Ends a `starting` session that was sent to no runner, with why. Answers the row as it is now. */
+async function endUnsent(
+  ports: Pick<AgentRunPorts, 'sessions' | 'clock'>,
+  session: CloudSession,
+  errorCode: CellFailureCode,
+  error: string | null,
+): Promise<CloudSession> {
+  const failed = transition(session, 'failed', ports.clock.nowSeconds());
+  const changes = {
+    status: failed.status,
+    endedAt: failed.endedAt,
+    errorCode,
+    ...(error === null ? {} : { error }),
+  };
+  await ports.sessions.update(session.id, 'starting', changes);
+  const held = await ports.sessions.find(session.id);
+  return held ?? { ...failed, ...changes };
+}

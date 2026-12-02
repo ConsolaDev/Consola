@@ -13,6 +13,7 @@ import { createBoundSealer } from '../adapters/sealing/secretSealer.js';
 import type { CloudSession, CloudSessionStatus } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import type { McpTool } from '../domain/mcpConnections.js';
+import { RELAY_TOKEN_SECONDS } from '../domain/relay.js';
 import type { RelayCall } from '../domain/relay.js';
 import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayTokens } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
@@ -394,6 +395,64 @@ describe('resolve', () => {
     const answer = await runsWith({ sealer: null }).resolve(tokens.hashOf(token), 'linear');
     expect(answer).toEqual({ kind: 'unavailable' });
     expect((await store.findMcp(W, connectionId))?.health).toBe('ok');
+  });
+});
+
+describe('resolve, for a run nobody ends', () => {
+  const later = (seconds: number) => runsWith({ clock: { nowSeconds: () => NOW + seconds } });
+
+  it('answers ended 12 hours after the token was made, whatever its session says', async () => {
+    const token = await runOf(await linear());
+    expect(
+      (await later(RELAY_TOKEN_SECONDS - 1).resolve(tokens.hashOf(token), 'linear')).kind,
+    ).toBe('resolved');
+    expect(await later(RELAY_TOKEN_SECONDS).resolve(tokens.hashOf(token), 'linear')).toEqual({
+      kind: 'ended',
+    });
+  });
+
+  it('never lets the relay keep an answer past the token’s end', async () => {
+    const token = await runOf(await linear());
+    const answer = await later(RELAY_TOKEN_SECONDS - 10).resolve(tokens.hashOf(token), 'linear');
+    if (answer.kind !== 'resolved') throw new Error(answer.kind);
+    expect(answer.answer.until).toBe(new Date((NOW + RELAY_TOKEN_SECONDS) * 1000).toISOString());
+  });
+});
+
+describe('resolve, a server two agents of the run name', () => {
+  it('admits the two together, each by its own rule: a bare name never gains a write tool', async () => {
+    const connectionId = await linear();
+    await sessions.insert(session('s1'));
+    const { token } = await runsWith().mint({
+      workspaceId: W,
+      sessionId: 's1',
+      factoryId: support.id,
+      servers: [
+        { name: 'linear', connectionId, tools: ['list_issues'], bare: true },
+        { name: 'linear', connectionId, tools: ['save_comment'], bare: false },
+      ],
+    });
+    const answer = await resolve(token);
+    if (answer.kind !== 'resolved') throw new Error(answer.kind);
+    expect(answer.answer.tools).toEqual(['list_issues', 'save_comment']);
+  });
+
+  it('keeps only the read-only tools when the one that listed a write tool loses it to a read grant', async () => {
+    const connectionId = await linear();
+    await sessions.insert(session('s1'));
+    const { token } = await runsWith().mint({
+      workspaceId: W,
+      sessionId: 's1',
+      factoryId: support.id,
+      servers: [
+        { name: 'linear', connectionId, tools: ['list_issues'], bare: true },
+        { name: 'linear', connectionId, tools: ['list_issues', 'save_comment'], bare: false },
+      ],
+    });
+    await connections().setGrants(eli(), connectionId, [{ factoryId: support.id, access: 'read' }]);
+    const answer = await resolve(token);
+    if (answer.kind !== 'resolved') throw new Error(answer.kind);
+    expect(answer.answer.tools).toEqual(['list_issues']);
   });
 });
 

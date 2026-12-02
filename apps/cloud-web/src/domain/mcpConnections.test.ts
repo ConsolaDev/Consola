@@ -86,7 +86,9 @@ describe('checkMcpDraft', () => {
 
   it('checks the name', () => {
     expect(checkMcpDraft({ ...draft, name: 'Tracker!' }, false).name).toContain('lowercase');
-    expect(checkMcpDraft({ ...draft, name: 'consola' }, false).name).toContain('`consola`');
+    for (const name of ['consola', 't3-code', 't3-code-direct', 'consola-tools', 't3code']) {
+      expect(checkMcpDraft({ ...draft, name }, false).name).toContain(`\`${name}\``);
+    }
   });
 
   it('refuses the headers the relay sets itself, as the API does', () => {
@@ -279,6 +281,8 @@ describe('the dialog’s form', () => {
     expect(suggestMcpName('Café Ops')).toBe('cafe-ops');
     expect(suggestMcpName('42 Docs')).toBe('docs');
     expect(suggestMcpName('Consola')).toBe('');
+    expect(suggestMcpName('T3 Code')).toBe('');
+    expect(suggestMcpName('Consola Tools')).toBe('');
     expect(suggestMcpName('')).toBe('');
     expect(suggestMcpName('a'.repeat(80))).toHaveLength(64);
   });

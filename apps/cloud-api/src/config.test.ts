@@ -613,10 +613,19 @@ describe('loadConfig, the relay', () => {
     expect(gateway.message + shared.message).not.toContain(RELAY_SECRET);
   });
 
+  it.each(['http://127.0.0.1:3300', 'http://localhost:3300', 'https://relay-dev.consola.dev'])(
+    'takes a RELAY_URL of %s',
+    (url) => {
+      expect(loadConfig({ ...valid, ...relay, RELAY_URL: url }).relay?.url).toBe(url);
+    },
+  );
+
   it.each([
     ['RELAY_SECRET', 'short-secret'],
     ['RELAY_SECRET', 'sprocket relay secret 0123456789abcdef'],
     ['RELAY_URL', 'https://relay.sprocket.example/mcp'],
+    // A run sends its token there: plain http only on this machine.
+    ['RELAY_URL', 'http://relay.sprocket.example'],
     ['RELAY_INTERNAL_URL', '127.0.0.1:3301'],
   ])('refuses a %s of %s, never quoting it', (name, value) => {
     const failure = failureOf({ ...valid, ...relay, [name]: value });

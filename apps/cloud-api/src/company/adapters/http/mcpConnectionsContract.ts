@@ -82,7 +82,6 @@ const MCP_PROBLEM_CODES = [
   'unknown_tool',
   'write_needs_grant',
   'no_read_only_tools',
-  'not_in_cloud_runs_yet',
 ] as const;
 
 // What the routes answer.

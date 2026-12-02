@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RELAY_CALLS_MAX, readRelayCalls } from './relay.js';
+import { RELAY_CALLS_MAX, RELAY_TOKEN_SECONDS, readRelayCalls, relayTokenEnds } from './relay.js';
 
 const NOW = Date.parse('2026-11-29T12:00:00.000Z');
 const read = (body: unknown) => readRelayCalls(body, NOW);
@@ -89,5 +89,18 @@ describe('readRelayCalls', () => {
     ['a hash that is no SHA-256', { calls: [call({ liveHash: 'abc' })] }],
   ])('refuses %s', (_what, body) => {
     expect(read(body)).toEqual({ ok: false });
+  });
+});
+
+describe('relayTokenEnds', () => {
+  it('ends a token 12 hours after it was made', () => {
+    expect(RELAY_TOKEN_SECONDS).toBe(12 * 60 * 60);
+    expect(relayTokenEnds({ createdAt: '2026-11-29T10:00:00.000Z' })).toBe(
+      Date.parse('2026-11-29T22:00:00.000Z') / 1000,
+    );
+  });
+
+  it('ends a token at once when its row does not say when it was made', () => {
+    expect(relayTokenEnds({ createdAt: 'not a time' })).toBe(0);
   });
 });

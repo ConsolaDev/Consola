@@ -1548,7 +1548,28 @@ in `company/domain/agentRun.ts`, the use cases in
   server that does not resolve, each run the event fires is recorded `failed`
   with `error_code` `connections_unresolved` and the problems' sentences in its
   `error`, in agent order, and nothing is sent: no runner message, no pass, no
-  sandbox. A team whose agents name no server starts as before.
+  sandbox, no token. So is a run whose servers all resolve but that cannot
+  reach them (`checkRunServers`, `domain/runServers.ts`'s `runServersProblem`):
+  the deployment has no relay (`RUN_SERVERS_WORDS.noRelay`), the run's harness
+  takes no server (every agent of a run runs on its first agent's harness, and
+  only Claude takes one; Codex's agents keep this), or a server has one of
+  Consola's own names. A team whose agents name no server starts as before,
+  with no token.
+- **Its way to its servers** (`handAgentRun`, `application/runServers.ts`, CON-269).
+  A run whose agents (its first, and those it may dispatch: `serversOfRun`)
+  name a server is handed to the runner with `AgentRun.relay`: the relay's run
+  door (`RELAY_URL`), a token of its own, made now (`relayRuns.mint`, below,
+  "The relay") and kept as its hash, and which of its agents uses which server.
+  The token reaches only those servers, each agent's entry kept apart
+  (`given`): two agents may name one server with different tools, and the
+  relay admits the two lists together, each by its own rule, so a bare name
+  never gains a tool that writes. A token that cannot be made (the database)
+  ends the run `failed`, `connections_unresolved` with
+  `RUN_SERVERS_WORDS.notMade`, and a relay the protocol would refuse
+  `agent_run_invalid`; either way nothing is sent. The token is in the start
+  alone: no row, report line, error or answer holds it. The agents of one run
+  share one sandbox, so each can read the token and reach every server of the
+  run, until project 41 runs each agent apart.
 - **The row** is a `cloud_session` with no `person_id`, its `origin`
   (`{ kind: 'automation', factoryId, factoryName, automation, agent, item:
   { kind: 'pull_request', repository, number, url, title, headSha } }`) and
@@ -1680,6 +1701,9 @@ thread"). Slack is on only with
 - **Its servers come first.** `startSlackRequest` asks `serversForRun` after
   it reads the orchestrator's team. A problem is a `connections` decline: the
   thread hears the first problem's sentence, and nothing is recorded or sent.
+  So is a run whose servers resolve but that cannot reach them
+  (`checkRunServers`: no relay, a harness that takes none), once its plan
+  reads; the thread hears why.
 - **The route.** `POST /api/slack/events/{factoryId}` (`postSlackEvent` in
   `company/adapters/http/slackEventsContract.ts`, served by
   `slackEvents.ts`). It is in the contract, like GitHub's webhooks, with its
@@ -1844,7 +1868,8 @@ thread"). Slack is on only with
   permalink, title: the first line }`, `trigger` `event`, `triggerDetail`
   `slack_mention`, `slack_dm` or `slack_reply`, `startedBy` the linked
   person, kept from the first record by `keepingRunsInStep`); and the start,
-  handed to the runner (`handToRunner`). If it went, Consola reacts 👀, shows
+  handed to the runner with its way to its servers (`handAgentRun`, above,
+  "Agent runs"). If it went, Consola reacts 👀, shows
   Slack's own status (`processing`, named after the request's first line
   when it is the thread's first), and, for the first request of the factory
   in the thread alone, says "On it. Follow along in Consola: <run link>", the
@@ -1997,13 +2022,18 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   The relay reads them when a connection is saved and on Check, with a relay
   configured (below, "The relay"). With no relay, a check is 503
   `relay_not_configured` and a connection stays `unchecked`.
-- **A run is refused while `MCP_IN_CLOUD_RUNS` is off.** The constant stays
-  `false` until cloud runs reach MCP servers, so `agentServerProblems` adds
-  `not_in_cloud_runs_yet` for every agent that names any server. A run starts
-  only when `serversForRun` has no problem (`problems.size === 0`; an agent
-  that names no server is in neither map). The agent-run and Slack-request use
-  cases take `serversForRun` as a port (`AgentRunPorts`), never the use cases
-  themselves; `compose.ts` passes it.
+- **A run starts only when every server resolves.** `serversForRun` gives each
+  agent's servers as they resolve and each agent's problems; a run starts only
+  when there is none (`problems.size === 0`; an agent that names no server is
+  in neither map), and only then is it given its servers through the relay
+  (above, "Agent runs"). The agent-run and Slack-request use cases take
+  `serversForRun` and the relay (`relay`: its run door and `mint`, or null) as
+  ports (`AgentRunPorts`), never the use cases themselves; `compose.ts` passes
+  them.
+- **Consola's own names.** A connection may not take one of the names
+  Consola's own server goes by (`@consola/runner-protocol`'s `isOwnServerName`:
+  `consola`, `t3-code`, `t3code`, and any name starting `consola-` or
+  `t3-code-`), the one list the harnesses register Consola's server under.
 
 ## The runner's socket
 
@@ -2475,11 +2505,14 @@ and reports every call. This app never connects to a server itself: its one
 call out for MCP is the relay's internal door.
 
 - **Configuration.** `RELAY_SECRET` (at least 32 printable characters with no
-  space, as the gateway's), `RELAY_URL` (the run door's origin, which step 7
-  hands a run's sandbox) and `RELAY_INTERNAL_URL` (the internal door's origin)
-  go together: all three, or none, or the app refuses to start. With none, no
-  relay is admitted, there is no probe, and an MCP connection is saved
-  `unchecked`, its check 503 `relay_not_configured`. `describeStartupFailure`
+  space, as the gateway's), `RELAY_URL` (the run door's origin, which every run
+  whose agents name a server is handed with its token: https, or http on
+  loopback, `isRunDoorOrigin`; in development the tunnel's
+  `https://relay-dev.consola.dev`) and `RELAY_INTERNAL_URL` (the internal
+  door's origin) go together: all three, or none, or the app refuses to start.
+  With none, no relay is admitted, there is no probe, an MCP connection is
+  saved `unchecked`, its check 503 `relay_not_configured`, and a run whose
+  agents name a server does not start (above, "Agent runs"). `describeStartupFailure`
   hides the secret. `RELAY_SECRET` must not equal `GATEWAY_SECRET` or
   `RUNNER_SECRET` (the app refuses to start), or the internet-facing gateway
   could use the relay's routes. A `RELAY_INTERNAL_URL` that is not loopback must
@@ -2509,14 +2542,20 @@ call out for MCP is the relay's internal door.
   random bytes, base64url"; the tag is the controller's addition, 2026-11-29.)
   `relayTokens.test.ts` holds a test vector the relay's own test holds too, so
   the two cannot drift. With no relay configured none is made. It is made by
-  `createRelayRuns`'s `mint` as a run starts (step 7 calls it; the tests do
-  now), and kept as the SHA-256 of the whole token alone,
+  `createRelayRuns`'s `mint` as a run starts (`handAgentRun`, above, "Agent
+  runs"), only for a run whose agents name a server, and kept as the SHA-256
+  of the whole token alone,
   one per session (`relay_token_pk`, and `relay_token_hash` unique), with what
   the run was given, as JSON: `{ factoryId, servers: [{ name, connectionId,
   tools, bare }] }`, what `serversForRun` resolved (`bare` when the file named
   the server with no tools), read back strictly: a row of another shape reaches
-  nothing. It goes with its session. There
-  is no `revoked_at`: a session that ended is the revocation.
+  nothing. A server two agents of the run name differently is there once for
+  each. It goes with its session. There is no `revoked_at`: a session that
+  ended is the revocation, and so is time: a token stops resolving
+  `RELAY_TOKEN_SECONDS` (12 hours, the owner's bound of 2026-12-02) after it
+  was made, whatever its session says, for a run nobody ends (its runner never
+  came back, so its session stays live). A runner keeps a sandbox 8 hours at
+  most unless told otherwise, so no run it holds is cut off.
 - **The routes** (`company/adapters/http/relayContract.ts`, served by
   `relay.ts`, `RELAY_ROUTES`). The relay is no person: each route checks
   `Authorization: Bearer <RELAY_SECRET>` first, as route middleware, as
@@ -2532,8 +2571,9 @@ call out for MCP is the relay's internal door.
   - `POST /api/relay/resolve` `{ token, server }` (`resolve`, on the token's
     hash): 200 `RelayResolve` `{ sessionId, workspaceId, factoryId,
     connectionId, url, headers, tools, until }` when, in this order: the token
-    is one the app made (else 404 `not_found`); its session has not ended,
-    `starting` or `running` (else 410 `ended`); the run was given the server;
+    is one the app made (else 404 `not_found`); it is not past its 12 hours
+    and its session has not ended, `starting` or `running` (else 410
+    `ended`); the run was given the server;
     its connection is still there and still granted to the run's factory
     (`availableToFactory`: a factory's own connection has its own grant); some
     of the run's tools are left under the checked list and the grant as they
@@ -2545,8 +2585,10 @@ call out for MCP is the relay's internal door.
     away), each else 404; the key opens under `sealBinding` (else 503 `unavailable`, and
     the connection reads `needs_reconnect`; with no `CONNECTION_SECRETS_KEY`,
     503 and nothing changes). `headers` are `credentialHeaders(settings,
-    key)`; `until` is now plus `RELAY_ANSWER_SECONDS` (60), the longest the
-    relay keeps the answer. The connection's health is not asked: it is the
+    key)`; `until` is now plus `RELAY_ANSWER_SECONDS` (60), never past the token's
+    12 hours, the longest the relay keeps the answer. A server two agents of
+    the run name is resolved as the two together, each entry by its own rule
+    (`runToolsUnderGrant`). The connection's health is not asked: it is the
     last check's word. A database that does not answer is 503.
   - `POST /api/relay/calls` `{ calls }` (`recordCalls`): at most
     `RELAY_CALLS_MAX` (500), each exactly a `RelayCall` (`readRelayCalls`; 400

@@ -12,7 +12,6 @@ import {
   agentServerProblems,
   availableToFactory,
   credentialHeaders,
-  MCP_IN_CLOUD_RUNS,
   mcpDraftProblems,
   resolveAgentServers,
   sealBinding,
@@ -150,9 +149,12 @@ describe('mcpDraftProblems', () => {
     expect(mcpDraftProblems({ ...draft, name: 'Linear!' }, strict).map((p) => p.field)).toContain(
       'name',
     );
-    expect(mcpDraftProblems({ ...draft, name: 'consola' }, strict).map((p) => p.field)).toContain(
-      'name',
-    );
+    for (const name of ['consola', 't3-code', 't3-code-direct', 'consola-tools', 't3code']) {
+      expect(mcpDraftProblems({ ...draft, name }, strict)).toContainEqual({
+        field: 'name',
+        message: `\`${name}\` is Consola's own tools; name this server something else.`,
+      });
+    }
     expect(mcpDraftProblems({ ...draft, displayName: ' ' }, strict).map((p) => p.field)).toContain(
       'displayName',
     );
@@ -333,18 +335,17 @@ describe('agentServerProblems', () => {
     expect(agentServerProblems(agent([]), [])).toEqual([]);
   });
 
-  it('says cloud runs cannot reach servers yet while MCP_IN_CLOUD_RUNS is off', () => {
-    expect(MCP_IN_CLOUD_RUNS).toBe(false);
-    const problems = agentServerProblems(agent([{ name: 'linear' }]), [
-      avail('linear', 'read', list(tool('get_issue', true))),
-    ]);
-    expect(problems).toEqual([
-      {
-        server: null,
-        code: 'not_in_cloud_runs_yet',
-        message:
-          "Cloud runs cannot reach MCP servers yet, so this factory's runs do not start while an agent names one.",
-      },
+  it('has none for an agent whose servers resolve: cloud runs reach them', () => {
+    expect(
+      agentServerProblems(agent([{ name: 'linear' }]), [
+        avail('linear', 'read', list(tool('get_issue', true))),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('names a server that does not resolve, and nothing else', () => {
+    expect(agentServerProblems(agent([{ name: 'linear' }]), []).map((p) => p.code)).toEqual([
+      'not_connected',
     ]);
   });
 });

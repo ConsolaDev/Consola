@@ -82,7 +82,11 @@ export type GatewayConfig = {
 export type RelayConfig = {
   /** `RELAY_SECRET`: what the relay presents (`Authorization: Bearer`), and the app presents it. */
   secret: string;
-  /** `RELAY_URL`: the run door's origin, which a run's sandbox reaches (step 7 hands it out). */
+  /**
+   * `RELAY_URL`: the run door's origin, as a run's sandbox reaches it, which every run whose agents
+   * name a server is given: https, or http on this machine (sandboxes that run here). In
+   * development the tunnel's, `https://relay-dev.consola.dev`.
+   */
   url: string;
   /** `RELAY_INTERNAL_URL`: the internal door's origin, the one address the app calls for MCP. */
   internalUrl: string;
@@ -190,6 +194,18 @@ function originOf(value: string): string | null {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   if (url.pathname !== '/' || url.search !== '' || url.hash !== '') return null;
   return url.origin;
+}
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * Whether an origin may be the relay's run door, which every run whose agents name a server is
+ * handed with its token: https, or http on this machine (sandboxes that run here), as the
+ * protocol's reader of a run reads it.
+ */
+function isRunDoorOrigin(origin: string): boolean {
+  const url = new URL(origin);
+  return url.protocol === 'https:' || LOOPBACK_HOSTS.has(url.hostname);
 }
 
 const required = (what: string, hint?: string) => {
@@ -487,6 +503,7 @@ const rawEnv = z.object({
       'must be an http or https address with no path, query or fragment',
     )
     .transform((value) => originOf(value) as string)
+    .refine(isRunDoorOrigin, 'must be https, or http on this machine: a run sends its token there')
     .optional(),
   RELAY_INTERNAL_URL: z
     .string()

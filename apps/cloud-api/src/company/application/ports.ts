@@ -17,7 +17,8 @@ import type {
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
-import type { ServerProblem } from '../domain/mcpConnections.js';
+import type { ResolvedServer, ServerProblem } from '../domain/mcpConnections.js';
+import type { AgentServers } from '../domain/runServers.js';
 import type {
   HeldCopy,
   KeptAppDocument,
@@ -609,14 +610,31 @@ export type GatewayPorts = {
 export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'ids' | 'clock'> & {
   factories: FactoryStore;
   /**
-   * What each agent of a team names that does not resolve (`serversForRun`): a run starts only
-   * when no agent has a problem.
+   * The MCP servers each agent of a team names, as they resolve, and what does not
+   * (`serversForRun`): a run starts only when no agent has a problem.
    */
   serversForRun: (
     workspaceId: string,
     factoryId: string,
     team: AgentTeam,
-  ) => Promise<{ problems: ReadonlyMap<string, readonly ServerProblem[]> }>;
+  ) => Promise<{
+    resolved: AgentServers;
+    problems: ReadonlyMap<string, readonly ServerProblem[]>;
+  }>;
+  /**
+   * The relay a run's agents reach their servers through: its run door's origin, as a sandbox
+   * reaches it, and what makes a run's token. Null when the deployment has none: then a run whose
+   * agents name a server does not start.
+   */
+  relay: {
+    url: string;
+    mint: (run: {
+      workspaceId: string;
+      sessionId: string;
+      factoryId: string;
+      servers: ResolvedServer[];
+    }) => Promise<{ token: string }>;
+  } | null;
   /** Where each agent run's run is recorded, as a request of the Runs pages. */
   runs: RunStore;
   report: (line: string) => void;
