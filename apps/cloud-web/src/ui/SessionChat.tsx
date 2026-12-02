@@ -27,11 +27,13 @@ import {
   keptAppDocumentsOf,
 } from '../domain/sessionChat';
 import type { ChatConnection, RecordNotice } from '../domain/sessionChat';
+import type { ChatFacts } from '../domain/runFacts';
 import { pageOrigin } from '../services/address';
 import { cloudSessionsService } from '../services/cloudSessions';
 import { shortcutModifier } from '../services/keyboard';
 import { NO_SIDE_CHAT, openSessionChat, openStoredSessionChat } from '../services/sessionChat';
 import type { SessionChat as Chat, SessionChatView } from '../services/sessionChat';
+import { chatFactsOf } from './chatFacts';
 import { useComposerDraft } from './composerDrafts';
 import { useModelFavourites } from './useModelFavourites';
 import { useSandboxLinks } from './useSandboxLinks';
@@ -72,6 +74,7 @@ export function SessionChat({
   request = null,
   readsLinks,
   onShowsConversation,
+  onFacts,
 }: {
   sessionId: string;
   /** How the chat opens: with the pass the page asked for, or from the record alone. */
@@ -96,6 +99,8 @@ export function SessionChat({
   readsLinks: boolean;
   /** Told whether the chat has a conversation to show (a projection), as that changes. */
   onShowsConversation?: (shows: boolean) => void;
+  /** Told what the chat knows of how the run ran, as that changes. */
+  onFacts?: (facts: ChatFacts) => void;
 }) {
   const [chat, setChat] = useState<Chat | null>(null);
   // The page's latest handlers, so a new render opens no new connection.
@@ -137,6 +142,7 @@ export function SessionChat({
           ended={ended}
           readsLinks={readsLinks}
           onShowsConversation={onShowsConversation}
+          onFacts={onFacts}
         />
       )}
     </div>
@@ -197,6 +203,7 @@ function ChatView({
   ended,
   readsLinks,
   onShowsConversation,
+  onFacts,
 }: {
   chat: Chat;
   sessionId: string;
@@ -206,6 +213,7 @@ function ChatView({
   ended: boolean;
   readsLinks: boolean;
   onShowsConversation: ((shows: boolean) => void) | undefined;
+  onFacts: ((facts: ChatFacts) => void) | undefined;
 }) {
   const view = useSyncExternalStore(chat.subscribe, chat.view);
   // A new host only when the documents the record keeps change: once, as it is sealed.
@@ -288,6 +296,15 @@ function ChatView({
   // The page around the chat is told whether there is a conversation to show (a state setter).
   const shows = projection !== null;
   useEffect(() => onShowsConversation?.(shows), [onShowsConversation, shows]);
+
+  // And how the run ran, for its info panel: again only when one of these moved, never as a reply
+  // streams.
+  const { facts, provider, threadModel, runtimeMode, record } = view;
+  const chatFacts = useMemo(
+    () => chatFactsOf({ facts, provider, threadModel, runtimeMode, record }),
+    [facts, provider, threadModel, runtimeMode, record],
+  );
+  useEffect(() => onFacts?.(chatFacts), [onFacts, chatFacts]);
 
   // Files dropped anywhere on the chat join the composer's draft; none is left for the page to open.
   return (

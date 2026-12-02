@@ -185,15 +185,6 @@ export function repositoryTitle(repository: string | null): string {
   return repository === null ? NO_REPOSITORY_TITLE : `Repository ${repository}`;
 }
 
-/**
- * Whether a run's page names its session's repository beside what started it: a person's session, a
- * request from Slack and a session with a factory do, whether it has one or not; an automation's
- * run on a pull request names it in the pull request already (`pullRequestLabel`).
- */
-export function showsRepository(session: Pick<CloudSession, 'origin'>): boolean {
-  return session.origin === null || session.origin.kind !== 'automation';
-}
-
 const POLL_MS: Readonly<Record<CloudSessionStatus, number | null>> = {
   starting: 2000,
   running: 10_000,

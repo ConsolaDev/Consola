@@ -74,10 +74,14 @@ The app is built in layers, and imports point inward only.
   is said (`runWords.ts`, a request from the web app's `isWebRequest`
   included), how a step is traced (`stepTrace.ts`), the file
   behind a run (`runFile.ts`, shaded by the desktop's YAML tokenizer,
-  `yamlTokens.ts`), approving one (`runApproval.ts`) and the pages'
+  `yamlTokens.ts`), approving one (`runApproval.ts`), how a run ran as its
+  info panel says it (`runFacts.ts`: `harnessFacts`, `usageFacts`,
+  `placesOf`, `momentsOf`, `stepsFacts`, the chat's `ChatFacts` and
+  `ThreadFacts`, `mergeChatFacts`, a model's name, `modelName` and
+  `sameModel`, and `tokensInWords`; see "How a run ran") and the pages'
   sentences (`runMessages.ts`; see "Runs"); the cloud sessions runs'
   conversations are held in (`cloudSession.ts`: the contract's session types,
-  `repositoryWords`, `repositoryTitle`, `showsRepository`, `pollIntervalMs`,
+  `repositoryWords`, `repositoryTitle`, `pollIntervalMs`,
   `ChatHeld`, `hadConversation`, `chatOnRead`, `shouldRenewPass`,
   `keepsShownOn`, `sessionScreen`, an agent run's reading, `isAgentRun`,
   `agentRunPhase`, `pullRequestLabel`, how its first message reads,
@@ -138,7 +142,8 @@ The app is built in layers, and imports point inward only.
   `openSessionChat`, a running session's chat over
   `@consola/conversation-client`, kept across its end, and
   `openStoredSessionChat`, an ended one's, read from its record alone (see
-  "A run's session"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
+  "A run's session"), with what its thread says of how it ran
+  (`threadFacts.ts`: `threadFactsOf`, see "How a run ran"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
   chat before it kept in the browser; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
   `mcpConnections.ts`: `mcpConnectionsService`; `sandboxLinks.ts`:
@@ -253,7 +258,9 @@ The app is built in layers, and imports point inward only.
   CodeMirror (`@codemirror/*` and `@lezer/*`, the definition's editor, in
   `CodeEditor.tsx`, `editorLanguages.ts` and `markdownRendered.ts`) and
   `@consola/conversation-ui` with its stylesheet (the chat's view, in
-  `SessionChat.tsx`, and its draft's types in `composerDrafts.ts`), never `better-auth`, `effect` or the chat's client,
+  `SessionChat.tsx`, its draft's types in `composerDrafts.ts`, and the words
+  and model readings `chatFacts.ts` takes from it for the info panel, in the
+  chat's own chunk), never `better-auth`, `effect` or the chat's client,
   so it opens no socket. It refers to no `fetch`, `history`, `location`,
   `localStorage`, `sessionStorage`, `XMLHttpRequest` or `WebSocket`, directly
   or through `window`. The build constants are compile-time values, not I/O,
@@ -668,16 +675,69 @@ the factory's orchestrator; the automations it starts are its children.
   name", the name in the accent, a status chip, Stop, the item's link and the
   info panel's toggle), the main pane, and the info panel (`ui/InfoPanel.tsx`, the
   desktop's sections, rows and folds, redrawn; `ui/RunInfoPanel.tsx`). A
-  request's sections are Request (with the repository its session works in,
-  or "No repository", once the session is read and `showsRepository`),
-  Agents for an agent run (below), Automations (each live; a row opens that
-  automation in the request's Automations tab, scrolled to, and a
-  modifier-click its own page) and Budget; an automation run's is Run,
-  linking its request. It
+  request's sections are Request (its status, who or what started it, the
+  automation that fired, its factory and version, a link to the factory's
+  definition, the agent that takes the first turn, its item, and when it
+  started and ended), then, for an agent run, Harness and model, Usage,
+  Sandbox and Agents (below, "How a run ran"), then Automations (each live; a
+  row opens that automation in the request's Automations tab, scrolled to,
+  and a modifier-click its own page) and Budget, which an agent run with no
+  budget says in Usage instead; an automation run's are Run (linking its
+  request, with when it started and ended and where it ran), Usage (its agent
+  steps together) and Definition. It
   reads the run again every 3 s while it or an automation it started works,
   every 15 s while it waits on someone, and not at all once nothing can change.
   Whether the panel shows and which sections are folded are kept in this
   browser (`runPagePrefs.ts`).
+- **How a run ran** (`domain/runFacts.ts`, drawn by `RunInfoPanel`'s
+  `InfoFacts` and `InfoFact`: a quiet name and the fact at the row's end,
+  cut with an ellipsis, the whole in its `title`). Each fact comes from what
+  knows it, and says nothing it does not:
+  - **Harness and model**: the harness the session runs (`CloudSession.harness`,
+    "Claude Code" or "Codex", with the CLI's version while a running
+    session's host lists it); the model its turns reported running on
+    (`threadFacts.ts`, `providerTurns[].model`), named as the host lists it or
+    as people say it (`modelName`: "Claude Opus 5.5"); the thinking level,
+    speed, Ultracode and access mode the thread was set to, read as the model
+    picker reads them (`ui/chatFacts.ts`, over `conversation-ui`'s
+    `thinkingLevelsOf`, `modelModesOf` and `RUNTIME_MODE_WORDS`). What a file
+    asks for is never said as what ran: before a turn reports its model, the
+    row says the thread's or the agent file's model with "· requested"
+    (`RunDetail.agents`, the API's reading of the version the run executed),
+    and once one does, a note says what the file asked for when that is not
+    what ran, and the models earlier turns ran on. A level nothing set is
+    "Default", the harness's listed default named only in its `title`.
+  - **Usage**: the thread's turns (one per message it worked on), how long
+    they took together, the tokens its ended turns used ("At least" when one
+    did not report all of it), its context as last reported, the harness's
+    own subagents, the run's cost when one was reported, and Budget "None"
+    for a request with none. What the agents it dispatched used is in their
+    own conversations, which nothing reads: Agents says so.
+  - **Sandbox**: the repository (a link to it on GitHub), the commit a pull
+    request's run checks out (a link) or "Default branch" (which commit is not
+    recorded) or "Empty folder", and where it runs.
+  - **Agents**: what the runner reported of each dispatched agent (above,
+    "The agents it dispatched"), with the model its file asks for.
+  - **An automation run's Usage** adds up its agent steps: the models their
+    turns reported (`StepSummary.model`, a step no turn reported on saying
+    nothing), the agents that ran, their turns with retries, and the cost.
+  - **Live, then ended.** The chat reads the facts from the thread it shows,
+    live or from the record (`SessionChatView.facts`, kept as one object
+    until it says something new, so a reply streaming changes nothing), and
+    tells the page (`SessionChat`'s `onFacts`); `useCloudSession` keeps them
+    (`facts`, `mergeChatFacts`), so they stay while another tab is in front,
+    and what only a live host says (the CLI's version, the model's levels)
+    stays once the record takes the chat's place. Behind the Automations tab
+    the chat is not open, so a run whose facts were never read says to open
+    the Conversation tab (`CONVERSATION_AWAY_WORDS`).
+  - **No row jumps.** A fact still to come keeps its row with a dash ("Not
+    known yet" for a screen reader); a fact that will never come is left
+    out: a session that never ran has no model settings or usage, and a
+    conversation that cannot be read says so once (`CONVERSATION_LOST_WORDS`).
+  - **Untrusted.** Every name (a model, an agent, a file, an automation) is
+    drawn as text, and a link is made only from what reads as a GitHub
+    repository and a 40-character commit (`gitHubUrl`). The facts are the
+    run's page's, so a private request's reach nobody but its person.
 - **Stop** (`RunStop`, in the header) shows while the session a request's
   conversation is held in starts or runs, to whoever the API shows that
   session to: a request from Slack or an automation's, any member; one from
@@ -773,10 +833,13 @@ the factory's orchestrator; the automations it starts are its children.
   - **Its first message is the request** (`requestFramingOf`, see "Agent
     runs").
   - **The agents it dispatched** are the info panel's Agents section, after
-    Request (`AgentsSection`): each a row of its status (drawn as a run's),
+    Sandbox (`AgentsSection`): each a row of its status (drawn as a run's),
     its name and "Working", "Done" or "Failed", live with the page's reads of
-    the session, that opens on its last report, as text with its line breaks
-    kept; an agent run that dispatched none says so (`noAgentsWords`). Each
+    the session, that opens on what its file asks it to run on (never what it
+    ran on, which only its own conversation says) and its last report, as
+    text with its line breaks kept; an agent run that dispatched none says so
+    (`noAgentsWords`), and under any it did, that Usage does not count what
+    they used (`DISPATCHED_NOT_COUNTED_WORDS`). Each
     report also reaches the conversation as Consola's message once its agent
     ends (`conversation-ui`'s host's messages).
   - **Before the chat has a conversation to show** (its record not read yet,
@@ -816,7 +879,7 @@ the factory's orchestrator; the automations it starts are its children.
   info panel's row "Mentioned in Slack", "Direct message in Slack" or "Reply in
   a Slack thread" with Open in Slack,
   and the header's link opens the message. Its Conversation tab says none of
-  it again: the info panel's Request section names the repository it works in
+  it again: the info panel's Sandbox section names the repository it works in
   once the session is read, or "No repository" for a factory that names none
   (CON-166), and its chat opens on what the person asked (see "Agent runs").
   The run's record holds no repository for a Slack request (its item is the
@@ -1174,7 +1237,10 @@ write in it as it runs, its answer in its conversation.
   (`origin.agent`), and the chat puts `conversation-ui`'s `ModelLabel` there
   instead, the thread's model and where it is set ("Opus 5.5 · set in
   agents/orchestrator/agent.md", `agentModelNote`, with `AGENT_MODEL_WORDS`
-  for the pointer and a screen reader), and sends no `modelSelection`.
+  for the pointer and a screen reader), and sends no `modelSelection`. The
+  host runs an agent on its harness's default when the harness offers no
+  model the file names, so the info panel says the model its turns reported,
+  beside what the file asked for ("How a run ran").
 - **No closed-source agent SDK reaches the bundle.** `vite.config.ts` runs
   `browserBundleGuard` (`tools/closed-source-sdks.mjs`, the rule every browser
   build of Consola's runs) first among its plugins, and in `worker.plugins`:
@@ -1869,7 +1935,11 @@ session end-to-end test's (`packages/cloud-session-e2e`), which drives
 `conversation-client` as these services do. `ui/composerDrafts.test.ts`
 and `ui/factorySessionDrafts.test.ts` read the drafts' stores, with no React,
 and `ui/factorySessionStarts.test.ts` the starts' store, with a stand-in start
-and address bar; `ui/markdownRendered.test.ts` reads
+and address bar; `ui/chatFacts.test.ts` reads a chat's view as the info panel
+is told it (a host's listed models, cut to what is read), `threadFacts.test.ts`
+a thread's projection, in the shapes real agent runs' records hold, and
+`domain/runFacts.test.ts` every row the panel says, while a run starts, runs,
+ends, never ran or lost its conversation; `ui/markdownRendered.test.ts` reads
 the rendered view's decorations from an editor state, with no view;
 `sandboxLinks.test.ts` (the service's and the domain's) reads each answer
 strictly, an address on the page's host, `javascript:` or with credentials

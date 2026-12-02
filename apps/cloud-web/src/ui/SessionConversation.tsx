@@ -6,6 +6,7 @@ import {
   CONNECTING_WORDS,
   CONVERSATION_LOADING_WORDS,
 } from '../domain/cloudSessionMessages';
+import type { ChatFacts } from '../domain/runFacts';
 import { AgentRunReport } from './AgentRunReport';
 import type { ChatAccess, ChatConnect } from './useCloudSession';
 import './SessionConversation.css';
@@ -56,6 +57,7 @@ export function SessionConversation({
   connect,
   onRetry,
   onShowsConversation,
+  onFacts,
 }: {
   session: CloudSession;
   access: ChatAccess;
@@ -64,6 +66,8 @@ export function SessionConversation({
   onRetry: () => void;
   /** Told whether the chat has a conversation to show, as that changes. */
   onShowsConversation?: (shows: boolean) => void;
+  /** Told what the chat knows of how the run ran, as that changes. */
+  onFacts?: (facts: ChatFacts) => void;
 }) {
   const screen = sessionScreen(session);
   const run = isAgentRun(session) ? session : null;
@@ -116,6 +120,7 @@ export function SessionConversation({
                 request={run ? requestFramingOf(run.origin) : null}
                 readsLinks={run === null}
                 onShowsConversation={onShowsConversation}
+                onFacts={onFacts}
               />
             </Suspense>
           </div>

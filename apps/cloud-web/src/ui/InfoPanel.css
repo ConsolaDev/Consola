@@ -150,6 +150,34 @@ a.info-row:focus-visible {
   white-space: nowrap;
 }
 
+/* A fact by its name: the name is quiet, and what it says takes the row's end. */
+.info-facts {
+  margin: 0;
+}
+
+.info-fact-label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+
+.info-fact-value {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.info-fact-value[data-pending] {
+  color: var(--text-3);
+}
+
 /* Elsewhere: quiet until the row is pointed at. */
 .info-row-out {
   flex: none;

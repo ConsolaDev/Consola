@@ -288,6 +288,15 @@
   transform: rotate(90deg);
 }
 
+/* What a dispatched agent's file asks it to run on, over its report. */
+.info-agent-asked {
+  margin: 2px 8px 4px 32px;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
 .info-agent-report {
   max-height: 240px;
   margin: 2px 8px 8px 32px;

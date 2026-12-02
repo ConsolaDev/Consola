@@ -275,7 +275,8 @@ export function RunPage({
                 <div className="run-info">
                   <RunInfoPanel
                     detail={view.detail}
-                    session={held?.view.kind === 'shown' ? held.view.session : null}
+                    held={held}
+                    chatOpen={place.view !== 'automations'}
                     onShowChild={showChild}
                     members={members}
                     latestVersion={latestVersion}
@@ -296,7 +297,7 @@ export function RunPage({
 /**
  * The cloud session a request's conversation is held in (`RunDetail.conversation`), read for the
  * whole page while it shows the run: its header stops it, its Conversation tab draws it, and its
- * info panel says where it works and the agents it dispatched, whichever tab is in front. A run
+ * info panel says how it ran, where it works and the agents it dispatched, whichever tab is in front. A run
  * with none holds none.
  */
 function WithHeldSession({

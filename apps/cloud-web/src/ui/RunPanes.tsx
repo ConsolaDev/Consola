@@ -219,7 +219,7 @@ function SessionHeld({
   members: WorkspaceMember[] | null;
   now: number;
 }) {
-  const { view, access, readNow, connect } = held;
+  const { view, access, readNow, connect, tellFacts } = held;
   // Whether the chat shows a conversation, which then holds the request as its first message.
   const [showsConversation, setShowsConversation] = useState(false);
   const session = view.kind === 'shown' ? view.session : null;
@@ -268,6 +268,7 @@ function SessionHeld({
             connect={connect}
             onRetry={readNow}
             onShowsConversation={setShowsConversation}
+            onFacts={tellFacts}
           />
         </div>
       )}

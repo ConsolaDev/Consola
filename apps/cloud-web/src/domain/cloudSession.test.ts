@@ -16,7 +16,6 @@ import {
   sessionPollIntervalMs,
   sessionScreen,
   shouldRenewPass,
-  showsRepository,
 } from './cloudSession';
 import type {
   AgentRun,
@@ -74,22 +73,6 @@ describe('the contract', () => {
 });
 
 describe('a session’s repository', () => {
-  const slackOrigin: SlackOrigin = {
-    kind: 'slack',
-    factoryId: 'f-2',
-    factoryName: 'Weekly report',
-    agent: 'orchestrator',
-    via: 'mention',
-    message: {
-      teamId: 'T0SPROCKET',
-      channelId: 'C0CATALOG',
-      threadTs: '1795000000.000100',
-      messageTs: '1795000000.000100',
-      permalink: 'https://sprocket.slack.com/archives/C0CATALOG/p1795000000000100',
-      title: 'Write up last week',
-    },
-  };
-
   it('is named as it is, or says plainly that there is none', () => {
     expect(repositoryWords('sprocket/catalog-portal')).toBe('sprocket/catalog-portal');
     expect(repositoryWords(null)).toBe('No repository');
@@ -98,28 +81,6 @@ describe('a session’s repository', () => {
     expect(repositoryTitle(null)).toBe(
       'No repository: it works in an empty folder, with no git credentials, so it pushes nowhere.',
     );
-  });
-
-  it('is shown beside a person’s session and a request from Slack, never twice beside a pull request', () => {
-    expect(showsRepository(session)).toBe(true);
-    expect(showsRepository({ origin: slackOrigin })).toBe(true);
-    const automation: AutomationOrigin = {
-      kind: 'automation',
-      factoryId: 'f-1',
-      factoryName: 'Code review',
-      automation: 'review-pull-requests',
-      agent: 'orchestrator',
-      item: {
-        kind: 'pull_request',
-        repository: 'sprocket/catalog-portal',
-        number: 12,
-        url: 'https://github.com/sprocket/catalog-portal/pull/12',
-        title: 'Fix the flaky login test',
-        headSha: '0123456789abcdef0123456789abcdef01234567',
-      },
-    };
-    // The pull request's label names its repository already.
-    expect(showsRepository({ origin: automation })).toBe(false);
   });
 
   it('never words a missing repository as text when a failure names one', () => {
@@ -385,7 +346,6 @@ describe('an agent run', () => {
       fold: 'What the orchestrator was told',
     });
     expect(requestFramingOf({ ...web, title: ' ' }).lead).toBeNull();
-    expect(showsRepository({ origin: web })).toBe(true);
   });
 
   it('introduces its first message by what started it, never by the prompt’s words', () => {

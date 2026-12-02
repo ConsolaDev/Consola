@@ -165,6 +165,9 @@ export function failedWords(session: Failed): string {
   return 'This session failed.';
 }
 
+/** A run's facts that its session says, while the session is first read. */
+export const READING_SESSION_WORDS = 'Reading the session…';
+
 /** How a dispatched agent's status is said. */
 export const DISPATCHED_STATUS_WORDS: Readonly<Record<DispatchedAgentStatus, string>> = {
   working: 'Working',
