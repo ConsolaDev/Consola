@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { systemWaits } from '../adapters/clock/systemWaits.js';
 import { createConnectionStore } from '../adapters/persistence/connections.js';
-import { connectionSecrets, connectionSignIns } from '../adapters/persistence/connectionTables.js';
+import {
+  connectionRefreshes,
+  connectionSecrets,
+  connectionSignIns,
+} from '../adapters/persistence/connectionTables.js';
 import type { Database } from '../adapters/persistence/database.js';
 import {
   makeTestWorkspace,
@@ -9,8 +15,11 @@ import {
 } from '../adapters/persistence/database.test-helpers.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
 import { createSignInStateSigner, signInRandom } from '../adapters/relay/signInSecrets.js';
+import { sameSite } from '../adapters/relay/sites.js';
 import { createBoundSealer } from '../adapters/sealing/secretSealer.js';
 import { sealBinding } from '../domain/mcpConnections.js';
+import type { StoredConnection } from '../domain/mcpConnections.js';
+import { RUN_WAITS_MS, STARTS_PER_PERSON, STARTS_WINDOW_SECONDS } from '../domain/mcpSignIn.js';
 import type { SignInOffer } from '../domain/mcpSignIn.js';
 import type {
   BoundSealer,
@@ -18,9 +27,11 @@ import type {
   DiscoverAnswer,
   RelaySignIn,
   TokensAnswer,
+  Waits,
 } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
 import { createMcpCredentials } from './mcpCredentials.js';
+import type { McpCredentialPorts } from './mcpCredentials.js';
 import { createMcpSignIn } from './mcpSignIn.js';
 import type { McpSignInPorts } from './mcpSignIn.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
@@ -62,6 +73,12 @@ let now: number;
 let reported: string[];
 /** Connections made so far in a test: each gets the next id. */
 let made: number;
+/** Refreshes made so far, each with an id of its own. */
+let refreshIds: number;
+/** What ran after an answer, so a test can wait for it. */
+let after: Array<Promise<void>>;
+const later = (task: () => Promise<void>) => void after.push(task());
+const afterAnswers = () => Promise.all(after);
 
 const eli = () => callerAs('person-eli', 'admin', W);
 const fay = () => callerAs('person-fay', 'member', W);
@@ -75,6 +92,8 @@ type FakeRelay = {
   tokens: (n: number) => TokensAnswer;
   /** How long a refresh takes, so refreshes asked together overlap. */
   refreshMs: number;
+  /** What happens while the service is asked for tokens, before it answers. */
+  meanwhile: (route: 'exchange' | 'refresh') => Promise<void>;
   asked: Array<{ route: string; input: unknown }>;
   port: RelaySignIn;
 };
@@ -100,6 +119,7 @@ function fakeRelay(): FakeRelay {
     }),
     /** How long a refresh takes, so refreshes asked together overlap. */
     refreshMs: 0,
+    meanwhile: async () => {},
     asked,
     port: {
       async discover(url) {
@@ -112,12 +132,14 @@ function fakeRelay(): FakeRelay {
       },
       async exchange(input) {
         asked.push({ route: 'exchange', input });
+        await relay.meanwhile('exchange');
         issued += 1;
         return relay.tokens(issued);
       },
       async refresh(input) {
         asked.push({ route: 'refresh', input });
         await new Promise((done) => setTimeout(done, relay.refreshMs));
+        await relay.meanwhile('refresh');
         issued += 1;
         return relay.tokens(issued);
       },
@@ -132,18 +154,27 @@ function fakeRelay(): FakeRelay {
 
 let relay: ReturnType<typeof fakeRelay>;
 
-function credentialsWith(configured: McpSignInPorts['configured'] = []) {
+function credentialsWith(
+  configured: McpSignInPorts['configured'] = [],
+  overrides: Partial<McpCredentialPorts> = {},
+) {
   return createMcpCredentials({
     store,
     sealer,
     relay: relay.port,
     configured,
     clock: { nowSeconds: () => now },
+    ids: { newId: () => `refresh-${++refreshIds}` },
+    waits: systemWaits,
     report: (line) => reported.push(line),
+    ...overrides,
   });
 }
 
-function connections(configured: McpSignInPorts['configured'] = []) {
+function connections(
+  configured: McpSignInPorts['configured'] = [],
+  overrides: Partial<Parameters<typeof createMcpConnections>[0]> = {},
+) {
   return createMcpConnections({
     store,
     sealer,
@@ -159,7 +190,9 @@ function connections(configured: McpSignInPorts['configured'] = []) {
     clock: { nowSeconds: () => now },
     ids: { newId: () => `conn-${++made}` },
     loopback: false,
+    later,
     report: (line) => reported.push(line),
+    ...overrides,
   });
 }
 
@@ -176,10 +209,42 @@ function signInWith(overrides: Partial<McpSignInPorts> = {}) {
     publicUrl: PUBLIC_URL,
     configured: [],
     loopback: false,
+    sameSite,
+    credentials: credentialsWith(overrides.configured),
+    later,
     afterSignIn: (target) => mcp.afterSignIn(target),
     report: (line) => reported.push(line),
     ...overrides,
   });
+}
+
+/** What a person is shown of a connection at the tracker before they sign in. */
+const SHOWN = { url: SERVER, signInHost: 'auth.tracker.example' };
+
+/** The tokens the relay was asked to revoke, in order. */
+const revoked = () =>
+  relay.asked
+    .filter((each) => each.route === 'revoke')
+    .map((each) => (each.input as { token: string }).token);
+const refreshesAsked = () => relay.asked.filter((each) => each.route === 'refresh');
+
+/** A connection's sealed tokens as they are now. */
+async function secretsNow(connectionId: string) {
+  const now = await store.signInNow(W, connectionId);
+  if (now === null) throw new Error('gone');
+  return now.secrets;
+}
+
+/** A connection's refresh token, opened, or null when it holds none. */
+async function refreshTokenOf(connectionId: string): Promise<string | null> {
+  const { refresh } = await secretsNow(connectionId);
+  return refresh && sealer.open(refresh.sealed, sealBinding(W, connectionId, 'refresh_token'));
+}
+
+async function found(connectionId: string): Promise<StoredConnection> {
+  const connection = await store.findMcp(W, connectionId);
+  if (connection === null) throw new Error('gone');
+  return connection;
 }
 
 /** A workspace connection to sprocket's tracker that signs in, added by Eli. */
@@ -199,7 +264,8 @@ async function tracker(url = SERVER, name = 'tracker'): Promise<string> {
 
 /** Starts a sign-in to `connectionId` as Eli, and answers its address's parameters. */
 async function started(connectionId: string, signIn = signInWith()) {
-  const answer = await signIn.start(eli(), connectionId);
+  const { settings } = await found(connectionId);
+  const answer = await signIn.start(eli(), connectionId, { ...SHOWN, url: settings.url });
   if (answer.kind !== 'started') throw new Error(`not started: ${answer.kind}`);
   const url = new URL(answer.url);
   return { url, params: Object.fromEntries(url.searchParams), signIn };
@@ -217,6 +283,8 @@ beforeEach(async () => {
   now = START;
   reported = [];
   made = 0;
+  refreshIds = 0;
+  after = [];
   relay = fakeRelay();
 });
 
@@ -232,7 +300,26 @@ describe('whether a server offers a sign-in', () => {
       kind: 'options',
       offered: true,
       signInHost: 'auth.tracker.example',
+      sameSite: true,
     });
+  });
+
+  it('says whether the sign-in page and the server are one site, by the Public Suffix List', async () => {
+    const pages: Array<[string, boolean]> = [
+      ['https://login.accounts.example/authorize', false],
+      ['https://tracker.example/authorize', true],
+      ['https://mcp.tracker.example/authorize', true],
+    ];
+    for (const [authorizationEndpoint, same] of pages) {
+      relay.discovered = { kind: 'sign_in', ...OFFER, authorizationEndpoint };
+      expect(await signInWith().options(eli(), SERVER)).toMatchObject({ sameSite: same });
+    }
+    // Two customers of one hosting service are two sites.
+    expect(sameSite('sprocket.github.io', 'cobalt.github.io')).toBe(false);
+    expect(sameSite('a.sprocket.co.uk', 'b.sprocket.co.uk')).toBe(true);
+    expect(sameSite('sprocket.co.uk', 'cobalt.co.uk')).toBe(false);
+    expect(sameSite('localhost', 'localhost')).toBe(true);
+    expect(sameSite('localhost', 'tracker')).toBe(false);
   });
 
   it('says why not: the relay’s reason, or no client Consola can be', async () => {
@@ -297,7 +384,56 @@ describe('a sign-in’s start', () => {
     expect(JSON.stringify(row)).not.toContain('client-secret-registered');
     expect(row?.personId).toBe('person-eli');
     expect(row?.authSessionId).toBe('session-of-person-eli');
-    expect(params.state).not.toContain('person-eli');
+  });
+
+  it('sends the service a state that names the pending sign-in alone', async () => {
+    const connectionId = await tracker();
+    const { params } = await started(connectionId);
+    const [row] = await db.select().from(connectionSignIns);
+    const parts = (params.state ?? '').split('.');
+    expect(parts.slice(0, 2)).toEqual([row?.signInId, String(START + 600)]);
+    expect(parts).toHaveLength(3);
+    const read = parts.map((part) => Buffer.from(part, 'base64url').toString('latin1')).join(' ');
+    for (const id of ['person-eli', 'session-of-person-eli', W, connectionId]) {
+      expect(`${params.state} ${read}`).not.toContain(id);
+    }
+  });
+
+  it('is refused when the address or the sign-in page is not the one the person was shown', async () => {
+    const connectionId = await tracker();
+    const signIn = signInWith();
+    // The server signs people in elsewhere than it said as the person was asked.
+    relay.discovered = {
+      kind: 'sign_in',
+      ...OFFER,
+      authorizationEndpoint: 'https://login.accounts.example/authorize',
+    };
+    expect(await signIn.start(eli(), connectionId, SHOWN)).toEqual({ kind: 'sign-in-moved' });
+    await connections().edit(eli(), connectionId, { url: 'https://mcp.other.example/mcp' });
+    relay.asked.length = 0;
+    expect(await signIn.start(eli(), connectionId, SHOWN)).toEqual({ kind: 'address-changed' });
+    // Nothing was asked of the new address, and no client was registered anywhere.
+    expect(relay.asked).toEqual([]);
+    expect(await db.select().from(connectionSignIns)).toEqual([]);
+  });
+
+  it('is begun a few times by one person in ten minutes, and no more', async () => {
+    const connectionId = await tracker();
+    const signIn = signInWith();
+    for (let n = 0; n < STARTS_PER_PERSON; n++) {
+      expect((await signIn.start(eli(), connectionId, SHOWN)).kind).toBe('started');
+    }
+    relay.asked.length = 0;
+    expect(await signIn.start(eli(), connectionId, SHOWN)).toEqual({ kind: 'too-many' });
+    expect(relay.asked).toEqual([]);
+    // Another person has their own, and Eli's come back as time passes.
+    membership.put(W, 'person-gus', 'owner');
+    const gus = callerAs('person-gus', 'owner', W);
+    expect((await signIn.start(gus, connectionId, SHOWN)).kind).toBe('started');
+    now += STARTS_WINDOW_SECONDS;
+    expect((await signIn.start(eli(), connectionId, SHOWN)).kind).toBe('started');
+    // Each start replaced the one before: one is pending for each of them.
+    expect(await db.select().from(connectionSignIns)).toHaveLength(2);
   });
 
   it('uses Consola’s metadata document where the issuer takes one, then a client registered by hand', async () => {
@@ -334,22 +470,23 @@ describe('a sign-in’s start', () => {
       grants: [],
     });
     if (keyed.kind !== 'added') throw new Error('not added');
-    expect(await signInWith().start(eli(), keyed.connection.connectionId)).toEqual({
+    expect(await signInWith().start(eli(), keyed.connection.connectionId, SHOWN)).toEqual({
       kind: 'not-oauth',
     });
     const connectionId = await tracker();
     // Confused deputy: a connection is found in the caller's own workspace alone.
     await makeTestWorkspace(db, membership, 'cobalt', [['person-eli', 'admin']]);
     expect(
-      await signInWith().start(callerAs('person-eli', 'admin', 'cobalt'), connectionId),
+      await signInWith().start(callerAs('person-eli', 'admin', 'cobalt'), connectionId, SHOWN),
     ).toEqual({ kind: 'not-found' });
-    expect(await signInWith().start(fay(), connectionId)).toEqual({ kind: 'not-allowed' });
+    expect(await signInWith().start(fay(), connectionId, SHOWN)).toEqual({ kind: 'not-allowed' });
     relay.discovered = {
       kind: 'sign_in',
       ...OFFER,
       authorizationEndpoint: 'https://192.168.1.1/authorize',
     };
-    expect(await signInWith().start(eli(), connectionId)).toEqual({
+    const there = { ...SHOWN, signInHost: '192.168.1.1' };
+    expect(await signInWith().start(eli(), connectionId, there)).toEqual({
       kind: 'no-sign-in',
       reason: 'unsafe_address',
     });
@@ -509,7 +646,92 @@ describe('the callback', () => {
     expect(
       await down.signIn.finish(eliAsking, { code: 'c', state: down.params.state, iss: ISSUER }),
     ).toBe('unavailable');
-    expect((await store.signInSecrets(W, connectionId)).access).toBeNull();
+    expect((await secretsNow(connectionId)).access).toBeNull();
+  });
+
+  it('keeps nothing for someone who left while the service answered, and gives up what it gave', async () => {
+    const connectionId = await tracker();
+    const { params, signIn } = await started(connectionId);
+    relay.meanwhile = async () => membership.remove(W, 'person-eli');
+    expect(await signIn.finish(eliAsking, { code: 'c', state: params.state, iss: ISSUER })).toBe(
+      'not_allowed',
+    );
+    await afterAnswers();
+    expect((await secretsNow(connectionId)).access).toBeNull();
+    expect(revoked()).toEqual(['rt-1', 'at-1']);
+  });
+
+  it('forgets a sign-in saved just as its person left', async () => {
+    const connectionId = await tracker();
+    // They leave between the last question and the save.
+    const leaving: ConnectionStore = {
+      ...store,
+      saveSignIn: async (...args) => {
+        membership.remove(W, 'person-eli');
+        await store.forgetPerson(W, 'person-eli');
+        return store.saveSignIn(...args);
+      },
+    };
+    const { params, signIn } = await started(connectionId, signInWith({ store: leaving }));
+    expect(await signIn.finish(eliAsking, { code: 'c', state: params.state, iss: ISSUER })).toBe(
+      'not_allowed',
+    );
+    await afterAnswers();
+    expect((await secretsNow(connectionId)).access).toBeNull();
+    expect(await found(connectionId)).toMatchObject({
+      health: 'needs_reconnect',
+      reconnectReason: 'person_left',
+    });
+    expect(revoked()).toEqual(['rt-1', 'at-1']);
+  });
+
+  it('gives up the tokens it cannot keep: the connection moved or went, or the save failed', async () => {
+    const connectionId = await tracker();
+    const moved = await started(connectionId);
+    relay.meanwhile = async () => {
+      relay.meanwhile = async () => {};
+      await connections().edit(eli(), connectionId, { url: 'https://mcp.other.example/mcp' });
+    };
+    expect(
+      await moved.signIn.finish(eliAsking, { code: 'c', state: moved.params.state, iss: ISSUER }),
+    ).toBe('connection_changed');
+    await afterAnswers();
+    expect(revoked()).toEqual(['rt-1', 'at-1']);
+
+    relay.asked.length = 0;
+    const failing: ConnectionStore = {
+      ...store,
+      saveSignIn: async () => {
+        throw new Error('deadlock detected');
+      },
+    };
+    const lost = await started(connectionId, signInWith({ store: failing }));
+    await expect(
+      lost.signIn.finish(eliAsking, { code: 'c', state: lost.params.state, iss: ISSUER }),
+    ).rejects.toThrow('deadlock detected');
+    await afterAnswers();
+    expect(revoked()).toEqual(['rt-2', 'at-2']);
+  });
+
+  it('gives up the tokens a new sign-in replaced, but for one the service gave again', async () => {
+    const connectionId = await tracker();
+    const first = await started(connectionId);
+    await first.signIn.finish(eliAsking, { code: 'c', state: first.params.state, iss: ISSUER });
+    await afterAnswers();
+    expect(revoked()).toEqual([]);
+    relay.tokens = (n) => ({
+      kind: 'tokens',
+      accessToken: `at-${n}`,
+      refreshToken: 'rt-1',
+      expiresIn: 3600,
+    });
+    const again = await started(connectionId);
+    expect(
+      await again.signIn.finish(eliAsking, { code: 'c', state: again.params.state, iss: ISSUER }),
+    ).toBe('connected');
+    await afterAnswers();
+    expect(revoked()).toEqual(['at-1']);
+    expect(await refreshTokenOf(connectionId)).toBe('rt-1');
   });
 });
 
@@ -561,12 +783,251 @@ describe('a signed-in connection’s calls', () => {
       resource: SERVER,
       clientSecret: 'client-secret-registered',
     });
-    const held = await store.signInSecrets(W, connectionId);
+    expect(await refreshTokenOf(connectionId)).toBe('rt-1');
+    expect((await secretsNow(connectionId)).access?.grantedBy).toBe('person-eli');
+  });
+
+  it('share one refresh in a process: its callers claim the lease once between them', async () => {
+    const connectionId = await signedIn();
+    const connection = await found(connectionId);
+    now += 3600;
+    relay.refreshMs = 50;
+    let claims = 0;
+    const counting: ConnectionStore = {
+      ...store,
+      claimRefresh: (...args) => {
+        claims += 1;
+        return store.claimRefresh(...args);
+      },
+    };
+    const credentials = credentialsWith([], { store: counting });
+    await Promise.all(Array.from({ length: 6 }, () => credentials.secretFor(connection)));
+    expect(claims).toBe(1);
+  });
+
+  it('refresh once across processes: another waits out the lease and uses what was saved', async () => {
+    const connectionId = await signedIn();
+    const connection = await found(connectionId);
+    now += 3600;
+    relay.refreshMs = 300;
+    const answers = await Promise.all([
+      credentialsWith().secretFor(connection),
+      credentialsWith().secretFor(connection),
+    ]);
+    expect(answers).toEqual(Array.from({ length: 2 }, () => ({ kind: 'secret', secret: 'at-2' })));
+    expect(refreshesAsked()).toHaveLength(1);
+    expect(await db.select().from(connectionRefreshes)).toEqual([]);
+  });
+
+  it('wait a bounded time for a slow service, whose answer is saved all the same', async () => {
+    const connectionId = await signedIn();
+    const connection = await found(connectionId);
+    now += 3600;
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    relay.meanwhile = () => answered;
+    const waited: number[] = [];
+    const waits: Waits = {
+      wait: async (ms) => {
+        waited.push(ms);
+      },
+    };
+    const credentials = credentialsWith([], { waits });
+    // The caller gives up, and the refresh goes on: the relay gave up on the ask by then.
+    expect(await credentials.secretFor(connection)).toEqual({ kind: 'unavailable' });
+    expect(waited).toEqual([RUN_WAITS_MS]);
+    answer();
+    await credentials.settled();
+    expect(await refreshTokenOf(connectionId)).toBe('rt-2');
+    expect(await credentials.secretFor(connection)).toEqual({ kind: 'secret', secret: 'at-2' });
+    expect(refreshesAsked()).toHaveLength(1);
+  });
+
+  it('hold no lock or connection while the service answers', async () => {
+    const connectionId = await signedIn();
+    const connection = await found(connectionId);
+    now += 3600;
+    // PGlite runs one transaction at a time, so a refresh that held one would wait here for good.
+    relay.meanwhile = async () => {
+      await store.listMcp('another-workspace');
+      await store.setHealth(W, connectionId, 'unreachable');
+    };
+    expect(await credentialsWith().secretFor(connection)).toEqual({
+      kind: 'secret',
+      secret: 'at-2',
+    });
+  });
+
+  it('ask a service that could not be reached once in a few seconds, not once per call', async () => {
+    const connectionId = await signedIn();
+    const connection = await found(connectionId);
+    now += 3600;
+    relay.tokens = () => ({ kind: 'relay_unavailable' });
+    const credentials = credentialsWith();
+    for (let n = 0; n < 4; n++) {
+      expect(await credentials.secretFor(connection)).toEqual({ kind: 'unavailable' });
+    }
+    expect(refreshesAsked()).toHaveLength(1);
+    now += 6;
+    relay.tokens = (n) => ({
+      kind: 'tokens',
+      accessToken: `at-${n}`,
+      refreshToken: `rt-${n}`,
+      expiresIn: 3600,
+    });
+    expect((await credentials.secretFor(connection)).kind).toBe('secret');
+    expect(refreshesAsked()).toHaveLength(2);
+  });
+
+  it('save a refresh again when the database fails, and use no token that was not saved', async () => {
+    const connectionId = await signedIn();
+    const connection = await found(connectionId);
+    now += 3600;
+    let failures = 2;
+    const flaky: ConnectionStore = {
+      ...store,
+      saveRefresh: async (...args) => {
+        if (failures-- > 0) throw new Error('timeout exceeded when trying to connect');
+        return store.saveRefresh(...args);
+      },
+    };
+    const waits: Waits = { wait: (ms, signal) => systemWaits.wait(Math.min(ms, 5), signal) };
+    const patient: Waits = {
+      wait: (ms, signal) => (ms === RUN_WAITS_MS ? systemWaits.wait(ms, signal) : waits.wait(ms)),
+    };
     expect(
-      held.refresh &&
-        sealer.open(held.refresh.sealed, sealBinding(W, connectionId, 'refresh_token')),
-    ).toBe('rt-1');
-    expect(held.access?.grantedBy).toBe('person-eli');
+      await credentialsWith([], { store: flaky, waits: patient }).secretFor(connection),
+    ).toEqual({ kind: 'secret', secret: 'at-2' });
+    expect(await refreshTokenOf(connectionId)).toBe('rt-2');
+
+    now += 3600;
+    failures = 99;
+    expect(
+      await credentialsWith([], { store: flaky, waits: patient }).secretFor(
+        await found(connectionId),
+      ),
+    ).toEqual({ kind: 'unavailable' });
+    expect(reported.join('\n')).toContain('could not be saved');
+    expect(reported.join('\n')).not.toMatch(/at-3|rt-3/);
+  });
+
+  it('lose no new refresh token to a lease taken over, and need no reconnecting for it', async () => {
+    const connectionId = await signedIn();
+    const connection = await found(connectionId);
+    now += 3600;
+    relay.meanwhile = async () => {
+      relay.meanwhile = async () => {};
+      // The first holder stalls past its lease: another process takes it over, sends the same
+      // token, and the service, which has spent it, refuses.
+      await db.execute(sql`update connection_refresh set until = now() - interval '1 second'`);
+      const issue = relay.tokens;
+      relay.tokens = () => ({ kind: 'refused', code: 'invalid_grant' });
+      expect((await credentialsWith().secretFor(connection)).kind).toBe('needs_reconnect');
+      relay.tokens = issue;
+    };
+    const slow = await credentialsWith().secretFor(connection);
+    expect(slow.kind).toBe('secret');
+    expect(await refreshTokenOf(connectionId)).toMatch(/^rt-/);
+    // What the first holder saved works, so the connection does.
+    expect((await found(connectionId)).health).toBe('unchecked');
+    expect(await credentialsWith().secretFor(await found(connectionId))).toEqual(slow);
+  });
+
+  it('refresh with the settings the claim read, never those read before it', async () => {
+    const connectionId = await signedIn();
+    const before = await found(connectionId);
+    now += 3600;
+    const elsewhere = 'https://auth.elsewhere.example';
+    // Signed in to again, at another issuer, after the caller read the connection.
+    const again: ConnectionStore = {
+      ...store,
+      claimRefresh: async (...args) => {
+        const { access, refresh } = await secretsNow(connectionId);
+        if (!access || !refresh || !before.settings.oauth) throw new Error('no sign-in');
+        await store.saveSignIn(W, connectionId, {
+          settings: {
+            ...before.settings,
+            oauth: {
+              ...before.settings.oauth,
+              issuer: elsewhere,
+              tokenEndpoint: `${elsewhere}/token`,
+              client: { kind: 'registered', clientId: 'client-elsewhere', authMethod: 'none' },
+            },
+          },
+          tokens: { access, accessExpiresAt: access.expiresAt, refresh, grantedBy: 'person-eli' },
+          clientSecret: null,
+        });
+        return store.claimRefresh(...args);
+      },
+    };
+    expect((await credentialsWith([], { store: again }).secretFor(before)).kind).toBe('secret');
+    expect(refreshesAsked().map((each) => each.input)).toMatchObject([
+      { tokenEndpoint: `${elsewhere}/token`, clientId: 'client-elsewhere', clientSecret: null },
+    ]);
+  });
+
+  it('hand no token to a call made to another address than its own', async () => {
+    const connectionId = await signedIn();
+    const before = await found(connectionId);
+    const there = 'https://mcp.tracker.example/v2/mcp';
+    await connections().edit(eli(), connectionId, { url: there });
+    const { params, signIn } = await started(connectionId);
+    await signIn.finish(eliAsking, { code: 'c', state: params.state, iss: ISSUER });
+    expect(await credentialsWith().secretFor(before)).toEqual({ kind: 'unavailable' });
+    expect((await credentialsWith().secretFor(await found(connectionId))).kind).toBe('secret');
+  });
+
+  it('save no refresh over a sign-in forgotten meanwhile, and give up what came back', async () => {
+    const connectionId = await signedIn();
+    const connection = await found(connectionId);
+    now += 3600;
+    relay.meanwhile = async () => {
+      await connections().edit(eli(), connectionId, { url: 'https://mcp.tracker.example/v2/mcp' });
+    };
+    expect(await credentialsWith().secretFor(connection)).toEqual({ kind: 'unavailable' });
+    await afterAnswers();
+    expect((await secretsNow(connectionId)).access).toBeNull();
+    expect((await found(connectionId)).health).toBe('unchecked');
+    expect(revoked().sort()).toEqual(['at-1', 'at-2', 'rt-1', 'rt-2']);
+  });
+
+  it('carry nothing while it needs reconnecting, until a Check finds its sign-in works or it is signed in again', async () => {
+    const connectionId = await signedIn();
+    await store.setHealth(W, connectionId, 'needs_reconnect');
+    expect((await credentialsWith().secretFor(await found(connectionId))).kind).toBe(
+      'needs_reconnect',
+    );
+    expect(reported).toEqual([]);
+    expect(await connections().check(eli(), connectionId)).toMatchObject({
+      kind: 'checked',
+      connection: { health: 'ok' },
+    });
+    expect((await credentialsWith().secretFor(await found(connectionId))).kind).toBe('secret');
+    // Found so since the caller read the connection.
+    const before = await found(connectionId);
+    await store.setHealth(W, connectionId, 'needs_reconnect');
+    expect((await credentialsWith().secretFor(before)).kind).toBe('needs_reconnect');
+  });
+
+  it('are no one’s once the person they acted as left, whatever a Check says', async () => {
+    const connectionId = await signedIn();
+    const before = await found(connectionId);
+    await store.forgetPerson(W, 'person-eli');
+    membership.put(W, 'person-gus', 'owner');
+    const gus = callerAs('person-gus', 'owner', W);
+    expect((await credentialsWith().secretFor(before)).kind).toBe('needs_reconnect');
+    expect(await connections().check(gus, connectionId)).toMatchObject({
+      connection: { health: 'needs_reconnect', reconnectReason: 'person_left', actsAs: null },
+    });
+    const signIn = signInWith();
+    const answer = await signIn.start(gus, connectionId, SHOWN);
+    if (answer.kind !== 'started') throw new Error(answer.kind);
+    const state = new URL(answer.url).searchParams.get('state') ?? '';
+    const asking = { personId: 'person-gus', sessionId: 'session-of-person-gus' };
+    expect(await signIn.finish(asking, { code: 'c', state, iss: ISSUER })).toBe('connected');
+    expect(await found(connectionId)).toMatchObject({ health: 'ok', reconnectReason: null });
   });
 
   it('need reconnecting once the service refuses a refresh, and change nothing when it did not answer', async () => {
@@ -586,7 +1047,7 @@ describe('a signed-in connection’s calls', () => {
   it('open no token moved to another row or another connection (token substitution)', async () => {
     const connectionId = await signedIn();
     const other = await tracker('https://mcp.tracker.example/other', 'tracker-other');
-    const held = await store.signInSecrets(W, connectionId);
+    const held = await secretsNow(connectionId);
     if (!held.access || !held.refresh) throw new Error('no tokens');
     // The access token sealed for one connection, copied as another's, and as a refresh token.
     await store.saveSignIn(W, other, {
@@ -613,7 +1074,8 @@ describe('a signed-in connection’s calls', () => {
   it('forget its sign-in when its address changes, and revoke its tokens as it is removed', async () => {
     const connectionId = await signedIn();
     await connections().edit(eli(), connectionId, { url: 'https://mcp.tracker.example/v2/mcp' });
-    expect(await store.signInSecrets(W, connectionId)).toEqual({
+    await afterAnswers();
+    expect(await secretsNow(connectionId)).toEqual({
       access: null,
       refresh: null,
       clientSecret: null,
@@ -631,12 +1093,28 @@ describe('a signed-in connection’s calls', () => {
     const again = await signedIn([], 'tracker-again');
     relay.asked.length = 0;
     expect(await connections().remove(eli(), again)).toEqual({ kind: 'removed' });
+    await afterAnswers();
     expect(
       relay.asked.map((each) => [each.route, (each.input as { tokenKind: string }).tokenKind]),
     ).toEqual([
       ['revoke', 'refresh_token'],
       ['revoke', 'access_token'],
     ]);
+  });
+
+  it('revoke, as it is removed, the very tokens that went: one refreshed just before', async () => {
+    const connectionId = await signedIn();
+    now += 3600;
+    const refreshing: ConnectionStore = {
+      ...store,
+      remove: async (...args) => {
+        await credentialsWith().secretFor(await found(connectionId));
+        return store.remove(...args);
+      },
+    };
+    await connections([], { store: refreshing }).remove(eli(), connectionId);
+    await afterAnswers();
+    expect(revoked()).toEqual(['rt-2', 'at-2']);
   });
 
   it('take a key and another header from no edit', async () => {

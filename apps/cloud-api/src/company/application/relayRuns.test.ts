@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
+import { systemWaits } from '../adapters/clock/systemWaits.js';
 import { createConnectionStore } from '../adapters/persistence/connections.js';
 import { mcpCalls, relayTokens } from '../adapters/persistence/connectionTables.js';
 import type { Database } from '../adapters/persistence/database.js';
@@ -64,6 +65,8 @@ const credentialsWith = (with_: BoundSealer | null) =>
     relay: null,
     configured: [],
     clock: { nowSeconds: () => NOW },
+    ids: { newId: () => 'refresh-1' },
+    waits: systemWaits,
     report: (line) => reported.push(line),
   });
 
@@ -72,6 +75,7 @@ const connections = () =>
     store,
     sealer,
     credentials: credentialsWith(sealer),
+    later: (task) => void task(),
     probe: { probe: async () => next },
     ...createDrizzleStores(db),
     clock: { nowSeconds: () => NOW },
@@ -391,17 +395,28 @@ describe('resolve', () => {
     expect((await resolve(token)).kind).toBe('resolved');
   });
 
-  it('answers unavailable for a key that does not open, and marks it needs_reconnect', async () => {
+  it('answers as for a connection that is gone when its key does not open, and marks it needs_reconnect', async () => {
     const connectionId = await linear();
     const token = await runOf(connectionId);
     const answer = await runsWith({ sealer: createBoundSealer(OTHER_KEY) }).resolve(
       tokens.hashOf(token),
       'linear',
     );
-    expect(answer).toEqual({ kind: 'unavailable' });
+    expect(answer).toEqual({ kind: 'unknown' });
     expect((await store.findMcp(W, connectionId))?.health).toBe('needs_reconnect');
     expect(reported).toEqual([expect.stringContaining(connectionId)]);
     expect(reported.join('\n')).not.toMatch(/token-1|lin_api/);
+  });
+
+  it('gives a run nothing of a connection that needs reconnecting, until a Check finds it works', async () => {
+    const connectionId = await linear();
+    const token = await runOf(connectionId);
+    await store.setHealth(W, connectionId, 'needs_reconnect');
+    // Its key opens as it did: its health alone stops it, and says nothing again.
+    expect(await resolve(token)).toEqual({ kind: 'unknown' });
+    expect(reported).toEqual([]);
+    expect((await connections().check(eli(), connectionId)).kind).toBe('checked');
+    expect((await resolve(token)).kind).toBe('resolved');
   });
 
   it('answers unavailable without CONNECTION_SECRETS_KEY, and changes nothing', async () => {

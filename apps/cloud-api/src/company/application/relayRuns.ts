@@ -31,7 +31,7 @@ export type RelayRunPorts = {
    * What a connection's calls carry: its key, or its sign-in's token, refreshed. Without
    * `CONNECTION_SECRETS_KEY` nothing opens, and no server resolves.
    */
-  credentials: McpCredentials;
+  credentials: Pick<McpCredentials, 'secretFor'>;
   clock: Clock;
   /** A recorded call's id. */
   ids: Ids;
@@ -49,9 +49,9 @@ export type RelayRunStart = {
 
 /**
  * What a token reaches on a server: `resolved`, with the answer; `unknown` for a token or server
- * the run does not have, a connection gone or no longer granted to the run's factory, or none of
- * the run's tools left under the grant as it is now; `ended` once the run's session ended;
- * `unavailable` when the connection's key does not open.
+ * the run does not have, a connection gone, no longer granted to the run's factory or that needs
+ * reconnecting, or none of the run's tools left under the grant as it is now; `ended` once the
+ * run's session ended; `unavailable` when no credential can be had now, which may pass.
  */
 export type RelayResolving =
   | { kind: 'resolved'; answer: RelayResolve }
@@ -99,10 +99,11 @@ export function createRelayRuns(ports: RelayRunPorts) {
      * close to its end). The tools are those the run was given as it
      * started, never more, that the checked list still has: a grant lowered to `read`, or a server
      * the file named bare, keeps only those the list marks read-only, and no list read keeps none.
-     * The connection's health is not asked: it is the last check's word, and a server unreachable
-     * then may answer now. A key that does not open, a sign-in gone or a refresh refused leaves
-     * the connection `needs_reconnect`; a refresh the relay or the service did not answer changes
-     * nothing. Either way the relay gets no credential (`unavailable`).
+     * The connection's health is the last check's word, and a server unreachable then may answer
+     * now, so only `needs_reconnect` is asked: the run is told what it is told of a connection
+     * that is gone (`unknown`, which the relay says in words), until someone reconnects it. A key
+     * that does not open, a sign-in gone or a refresh refused leaves it so. A refresh the relay or
+     * the service did not answer in time changes nothing, and is `unavailable`: the run asks again.
      */
     async resolve(tokenHash: string, server: string): Promise<RelayResolving> {
       const run = await tokens.findByHash(tokenHash);
@@ -122,18 +123,19 @@ export function createRelayRuns(ports: RelayRunPorts) {
       ]);
       if (connection === null) return UNKNOWN;
       const [available] = availableToFactory(factoryId, [connection], grants, lists);
-      if (available === undefined) return UNKNOWN;
+      if (available === undefined || available.needsReconnect) return UNKNOWN;
       const tools = toolsUnderGrant(given, available);
       if (tools.length === 0) return UNKNOWN;
       const about = `MCP connection ${connectionId} (workspace ${workspaceId}, session ${sessionId})`;
       // One that needs reconnecting is set so, and said, by `secretFor`.
       const credential = await ports.credentials.secretFor(connection);
+      if (credential.kind === 'needs_reconnect') return UNKNOWN;
       if (credential.kind === 'unavailable') {
         ports.report(
           `${about}: no credential could be had for it (no CONNECTION_SECRETS_KEY, or a refresh not answered), so the relay got none.`,
         );
+        return UNAVAILABLE;
       }
-      if (credential.kind !== 'secret') return UNAVAILABLE;
       return {
         kind: 'resolved',
         answer: {

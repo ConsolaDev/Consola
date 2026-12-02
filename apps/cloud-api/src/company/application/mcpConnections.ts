@@ -22,6 +22,7 @@ import type {
   McpAuthKind,
   McpDraft,
   McpSettings,
+  ReconnectReason,
   ResolvedServer,
   ServerProblem,
   StoredConnection,
@@ -30,6 +31,8 @@ import type {
 import type {
   BoundSealer,
   ConnectionStore,
+  ForgottenSignIn,
+  Later,
   ProbeAnswer,
   RelayProbe,
   StoredSecret,
@@ -55,8 +58,10 @@ import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
  *
  * A connection may sign in instead (`auth: 'oauth'`, CON-270): it is added with no key, signed in
  * to by `mcpSignIn.ts`, and acts as the person who signed in, whose id its view names (`actsAs`).
- * Its calls carry its access token (`McpCredentials`, which refreshes it), its address changing
- * forgets its sign-in, and removing it revokes its tokens as far as the service answers.
+ * Its calls carry its access token (`McpCredentials`, which refreshes it). Its address changing,
+ * its removal, and that person leaving the workspace forget its sign-in, and the tokens that went
+ * are revoked as far as the service answers, after the answer. One that needs reconnecting is not
+ * used until it is.
  */
 
 /** What MCP connections need. */
@@ -72,7 +77,9 @@ export type McpConnectionPorts = {
   clock: Clock;
   ids: Ids;
   /** What a connection's calls carry: its key, or its sign-in's token, refreshed. */
-  credentials: McpCredentials;
+  credentials: Pick<McpCredentials, 'secretFor' | 'revoke'>;
+  /** Runs what need not hold the answer up, once it is sent. */
+  later: Later;
   /** Whether an address may be `http` to loopback (`RELAY_ALLOW_LOOPBACK`, in development). */
   loopback: boolean;
   /** Hears what went wrong on the relay's side or with a key, by ids alone, one line each. */
@@ -102,6 +109,8 @@ export type McpConnectionView = {
   actsAs: string | null;
   owner: Owner;
   health: ConnectionHealth;
+  /** Why it needs reconnecting, when the page says more than that; null otherwise. */
+  reconnectReason: ReconnectReason | null;
   /**
    * The tools its server listed when it was last checked, or null before any check read them.
    * `changed`: the relay has since seen the server list other tools.
@@ -250,6 +259,7 @@ function viewOf(
     actsAs: settings.auth === 'oauth' ? (actsAs.get(connection.connectionId) ?? null) : null,
     owner: ownerOf(connection),
     health: connection.health,
+    reconnectReason: connection.reconnectReason,
     tools:
       list === undefined
         ? null
@@ -408,11 +418,17 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       await needsReconnect(workspaceId, connectionId, 'its address or header cannot be read.');
       return 'needs-reconnect';
     }
-    const credential = await ports.credentials.secretFor(stored);
+    // A person's Check: what needed reconnecting is tried again, and may turn out to work.
+    const credential = await ports.credentials.secretFor(stored, { recheck: true });
     if (credential.kind === 'needs_reconnect') return 'needs-reconnect';
     if (credential.kind === 'unavailable') return 'unavailable';
     return probeAndSave(probe, workspaceId, connectionId, stored.settings, credential.secret);
   }
+
+  /** Revokes the tokens of a sign-in that went, after the answer: a slow service holds no one up. */
+  const revokeLater = (signIn: ForgottenSignIn | null) => {
+    if (signIn !== null) ports.later(() => ports.credentials.revoke(signIn));
+  };
 
   /**
    * Changes a connection that signs in: its name shown, or its address, which forgets its sign-in
@@ -443,11 +459,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       if (updated === 'not_found') return NOT_FOUND;
     }
     if (draft.url !== stored.settings.url) {
-      const held = await store.signInSecrets(workspaceId, connectionId);
-      await store.forgetSignIn(workspaceId, connectionId, settingsOf(draft));
-      await store.forgetTools(workspaceId, connectionId);
-      await store.setHealth(workspaceId, connectionId, 'unchecked');
-      await ports.credentials.revoke(stored, held);
+      revokeLater(await store.forgetSignIn(workspaceId, connectionId, settingsOf(draft)));
     }
     const connection = await viewFor(caller, connectionId);
     return connection === null ? NOT_FOUND : { kind: 'edited', connection };
@@ -523,6 +535,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
           displayName: draft.displayName.trim(),
           settings,
           health: 'unchecked',
+          reconnectReason: null,
           connectedBy: personId,
           connectedAt: at,
         },
@@ -601,7 +614,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         } else {
           // The key it has, when no new one came: one that does not open leaves it
           // `needs_reconnect` (`secretFor` says so).
-          const held = newKey === null ? await ports.credentials.secretFor(stored) : null;
+          const held =
+            newKey === null ? await ports.credentials.secretFor(stored, { recheck: true }) : null;
           const apiKey = newKey ?? (held?.kind === 'secret' ? held.secret : null);
           if (apiKey !== null) {
             probed = await probeAndSave(probe, workspaceId, connectionId, settings, apiKey);
@@ -678,21 +692,17 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     },
 
     /**
-     * Removes a connection, with its key or its sign-in, grants, tools and calls. A signed-in
-     * connection's tokens are forgotten first, then revoked as far as the service answers.
+     * Removes a connection, with its key or its sign-in, grants, tools and calls. The tokens that
+     * went with it are revoked as far as the service answers.
      */
     async remove(caller: Caller, connectionId: string): Promise<McpRemoving> {
       if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
       const { workspaceId } = caller;
       const stored = await store.findMcp(workspaceId, connectionId);
       if (stored === null) return NOT_FOUND;
-      const held =
-        stored.settings.auth === 'oauth'
-          ? await store.signInSecrets(workspaceId, connectionId)
-          : null;
       const removed = await store.remove(workspaceId, connectionId);
-      if (removed !== 'removed') return NOT_FOUND;
-      if (held !== null) await ports.credentials.revoke(stored, held);
+      if (removed.kind === 'not_found') return NOT_FOUND;
+      revokeLater(removed.signIn);
       return { kind: 'removed' };
     },
 
