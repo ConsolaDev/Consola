@@ -498,18 +498,43 @@ export function asksForSignIn(url: string): boolean {
 
 /**
  * How an address's sign-in stands in the Add dialog: not asked (no whole address yet), being
- * asked, offered (with the host of the service's page), not offered (and why), or not known
- * (the API did not answer, or has no relay): then the dialog offers an API key alone.
+ * asked, offered (with the host of the service's page: signing in is then the way, an API key the
+ * other), not offered (and why: an API key is the way), or not known (the API did not answer, or has
+ * no relay, `why`): then the dialog offers an API key, says why, and may ask again (`mayAskAgain`).
  */
 export type SignInOffer =
   | { kind: 'unasked' }
   | { kind: 'asking'; url: string }
   | ({ kind: 'offered' } & SignInTo)
   | { kind: 'not-offered'; url: string; reason: NoSignInReason }
-  | { kind: 'unknown'; url: string };
+  | { kind: 'unknown'; url: string; why: SignInUnknown };
 
 /** Why a server could not be asked how it is signed in to. */
 export type SignInUnknown = McpFailure | { kind: 'invalid'; message: string };
+
+/** What the API answered to how the server at `url` is signed in to, as the dialog holds it. */
+export function offerOf(
+  url: string,
+  answer:
+    | { kind: 'offered'; signInHost: string; sameSite: boolean }
+    | { kind: 'not-offered'; reason: NoSignInReason }
+    | SignInUnknown,
+): SignInOffer {
+  switch (answer.kind) {
+    case 'offered':
+    case 'not-offered':
+      return { ...answer, url };
+    default:
+      return { kind: 'unknown', url, why: answer };
+  }
+}
+
+/** Whether asking the server again could answer otherwise: it, or the relay, did not answer. */
+export function mayAskAgain(offer: SignInOffer): boolean {
+  return (
+    offer.kind === 'unknown' || (offer.kind === 'not-offered' && offer.reason === 'unreachable')
+  );
+}
 
 /** The offer for the address the draft holds now: an answer for another address is none. */
 export function offerFor(offer: SignInOffer, url: string): SignInOffer {
@@ -525,14 +550,6 @@ export function withAuth(draft: McpDraft, auth: McpAuth, start?: McpStart): McpD
   if (auth === 'oauth') return { ...draft, auth, apiKey: '', header: '', scheme: 'bearer' };
   if (draft.auth !== 'oauth' || start === undefined) return { ...draft, auth };
   return { ...draft, auth, header: start.draft.header, scheme: start.draft.scheme };
-}
-
-/**
- * Whether what a form starts with says the server takes a key. The form then opens on the key, and
- * a sign-in the server offers is a choice, never chosen for the person.
- */
-export function startsWithKey(start: McpStart | undefined): boolean {
-  return start !== undefined && (start.keyHint !== null || start.draft.header !== '');
 }
 
 /**

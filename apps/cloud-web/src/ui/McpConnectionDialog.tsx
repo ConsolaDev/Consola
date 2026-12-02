@@ -18,6 +18,7 @@ import {
   otherSiteWarning,
   signInLabel,
   signInStartWords,
+  signInUnknownWords,
   KEY_ADD_HINT,
   KEY_EDIT_HINT,
   MCP_PURPOSE,
@@ -36,6 +37,7 @@ import {
   accessOf,
   asksForSignIn,
   offerFor,
+  offerOf,
   changesOf,
   draftOf,
   editChanges,
@@ -46,7 +48,6 @@ import {
   mcpFormProblems,
   newMcpDraft,
   openMcpDialog,
-  startsWithKey,
   suggestMcpName,
   withAccess,
   withAuth,
@@ -106,8 +107,8 @@ const GRANT_CHOICES: ReadonlyArray<{ access: McpAccess | null; label: string }> 
  * sign-in page, which the API refuses unless it is the one said. A short list of well-known
  * services (`MCP_CATALOGUE`, the page's own, not the API's public plugin catalog) fills the form,
  * but for a plugin's server: its address is the plugin's. There the server's sign-in is offered the
- * same way, only for an address that keeps the plugin's rules, and a plugin that names its key's
- * header opens on the key. An edit sends only what changed (`changesOf`), so the API probes the
+ * same way, only for an address that keeps the plugin's rules, and chosen first too, whether or not
+ * the plugin names a key. An edit sends only what changed (`changesOf`), so the API probes the
  * server again only when its address, header or key did, then sets the grants when they changed. Once saved,
  * the dialog shows the tools the relay read, which are read-only and which change things, or the
  * health that says why it could not read them. `onSaved` reads the page's list again.
@@ -156,7 +157,7 @@ export function McpConnectionDialog({
   // Whether the address offers a sign-in, as the API answered for the address typed.
   const [asked, setAsked] = useState<SignInOffer>({ kind: 'unasked' });
   // Whether the person chose how it connects; until then a sign-in offered is chosen for them.
-  const [authChosen, setAuthChosen] = useState(editing || startsWithKey(start));
+  const [authChosen, setAuthChosen] = useState(editing);
   const [region, setRegion] = useState<Record<string, string>>({});
   // The field the keyboard goes to once the form is enabled again after a refusal.
   const [focusRequest, setFocusRequest] = useState<{ field: Field } | null>(null);
@@ -206,13 +207,7 @@ export function McpConnectionDialog({
       setAsked({ kind: 'asking', url });
       void mcpConnectionsService.signInOptions({ id: workspaceId }, url).then((answer) => {
         if (!current) return;
-        chooseOffered(
-          answer.kind === 'offered'
-            ? { kind: 'offered', url, signInHost: answer.signInHost, sameSite: answer.sameSite }
-            : answer.kind === 'not-offered'
-              ? { kind: 'not-offered', url, reason: answer.reason }
-              : { kind: 'unknown', url },
-        );
+        chooseOffered(offerOf(url, answer));
       });
     }, 600);
     return () => {
@@ -595,11 +590,13 @@ export function McpConnectionDialog({
                   </label>
                 </div>
                 <p className="hint" role="status">
-                  {offer.kind === 'asking'
-                    ? ASKING_SIGN_IN
-                    : offer.kind === 'not-offered'
-                      ? noSignInWords(offer.reason)
-                      : null}
+                  {offer.kind === 'asking' ? (
+                    ASKING_SIGN_IN
+                  ) : offer.kind === 'not-offered' ? (
+                    noSignInWords(offer.reason)
+                  ) : offer.kind === 'unknown' ? (
+                    <Words text={signInUnknownWords(offer.why)} />
+                  ) : null}
                 </p>
               </fieldset>
             )}
