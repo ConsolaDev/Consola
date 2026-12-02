@@ -93,7 +93,7 @@ describe('the relay probe', () => {
     expect(JSON.parse(asked[0]?.body ?? '')).toEqual(TARGET);
   });
 
-  it.each(['unreachable', 'refused', 'not_mcp', 'too_large'] as const)(
+  it.each(['unreachable', 'unauthorized', 'refused', 'not_mcp', 'too_large'] as const)(
     'reads why the relay could not read the server: %s',
     async (kind) => {
       const at = await standIn(json(200, { kind, message: 'The server said no.' }));

@@ -16,6 +16,7 @@ const ANSWER_MAX_BYTES = 4 * 1024 * 1024;
 type FailureKind = Exclude<ProbeAnswer['kind'], 'tools' | 'relay_unavailable'>;
 const FAILURE_KINDS: ReadonlySet<string> = new Set<FailureKind>([
   'unreachable',
+  'unauthorized',
   'refused',
   'not_mcp',
   'too_large',

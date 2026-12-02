@@ -289,7 +289,11 @@ export type RelayTokenStore = {
  */
 export type ProbeAnswer =
   | { kind: 'tools'; tools: McpTool[]; toolsHash: string }
-  | { kind: 'unreachable' | 'refused' | 'not_mcp' | 'too_large'; message: string }
+  /** `unauthorized`: the server answered 401, so it takes this key or token no more. */
+  | {
+      kind: 'unreachable' | 'unauthorized' | 'refused' | 'not_mcp' | 'too_large';
+      message: string;
+    }
   | { kind: 'relay_unavailable' };
 
 /**

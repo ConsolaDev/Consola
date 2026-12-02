@@ -227,6 +227,7 @@ const HEALTH_OF: Record<
   ConnectionHealth
 > = {
   unreachable: 'unreachable',
+  unauthorized: 'refused',
   refused: 'refused',
   not_mcp: 'refused',
   too_large: 'refused',
@@ -353,7 +354,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
    * saves what it said: the list and
    * `ok`, or the health a failure leaves (the list as it was). A relay that does not answer, or
    * a probe that throws, changes nothing and is reported. What the relay says of a failure is
-   * neither kept nor logged: it can quote the server.
+   * neither kept nor logged: it can quote the server. A token the server takes no more (a 401) is
+   * a sign-in to begin again, not a refusal of the connection: the sign-in it was sent by needs
+   * reconnecting, unless it was renewed meanwhile.
    */
   async function probeAndSave(
     probe: RelayProbe,
@@ -362,6 +365,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     settings: McpSettings,
     secret: string,
   ): Promise<Probed> {
+    const signsIn = settings.auth === 'oauth';
+    const sent = signsIn ? await store.signInNow(workspaceId, connectionId) : null;
     let answer: ProbeAnswer;
     try {
       answer = await probe.probe({
@@ -383,6 +388,16 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       });
       await store.setHealth(workspaceId, connectionId, 'ok');
       return 'listed';
+    }
+    if (signsIn && answer.kind === 'unauthorized') {
+      const token = sent?.secrets.access?.sealed ?? null;
+      const set = await store.needsReconnect(workspaceId, connectionId, token);
+      if (set === 'set') {
+        ports.report(
+          `${about(workspaceId, connectionId)} needs reconnecting: its server refused its token.`,
+        );
+      }
+      return 'failed';
     }
     await store.setHealth(workspaceId, connectionId, HEALTH_OF[answer.kind]);
     return 'failed';

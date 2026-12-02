@@ -336,7 +336,8 @@ describe('the probe', () => {
     const key = { header: 'authorization', value: 'Bearer sprocket-key' };
     const server = await stub({ key });
     const refused = await probeOf(server.url, { headers: { authorization: 'Bearer wrong' } });
-    expect(refused).toEqual({ kind: 'refused', message: UPSTREAM_WORDS.keyRefused(401) });
+    // A 401, and only a 401, says the credential is no longer one: a sign-in is asked for again.
+    expect(refused).toEqual({ kind: 'unauthorized', message: UPSTREAM_WORDS.keyRefused(401) });
     expect(JSON.stringify(refused)).not.toContain('sprocket-stub-refusal');
     expect(JSON.stringify(refused)).not.toContain(STUB_REFUSAL_BODY);
 

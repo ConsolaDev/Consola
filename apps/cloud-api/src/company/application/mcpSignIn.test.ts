@@ -1085,6 +1085,42 @@ describe('a signed-in connection’s calls', () => {
     expect((await credentialsWith().secretFor(before)).kind).toBe('needs_reconnect');
   });
 
+  it('need signing in again once the server takes their token no more, and only then', async () => {
+    const connectionId = await signedIn();
+    const answering = (kind: 'unauthorized' | 'refused') =>
+      connections([], { probe: { probe: async () => ({ kind, message: 'The server said no.' }) } });
+    expect(await answering('refused').check(eli(), connectionId)).toMatchObject({
+      connection: { health: 'refused', actsAs: 'person-eli' },
+    });
+    expect(await answering('unauthorized').check(eli(), connectionId)).toMatchObject({
+      connection: { health: 'needs_reconnect', actsAs: 'person-eli' },
+    });
+    expect(reported.at(-1)).toBe(
+      `MCP connection ${connectionId} (workspace ${W}) needs reconnecting: its server refused its token.`,
+    );
+    // Signing in again works, and so would the server taking the token after all.
+    expect(await connections().check(eli(), connectionId)).toMatchObject({
+      connection: { health: 'ok' },
+    });
+  });
+
+  it('are left as they are by a refusal of a token someone has replaced meanwhile', async () => {
+    const connectionId = await signedIn();
+    const replaced = connections([], {
+      probe: {
+        probe: async () => {
+          const again = await started(connectionId);
+          const { state } = again.params;
+          await again.signIn.finish(eliAsking, { code: 'c', state, iss: ISSUER });
+          return { kind: 'unauthorized', message: 'The server said no.' };
+        },
+      },
+    });
+    expect(await replaced.check(eli(), connectionId)).toMatchObject({
+      connection: { health: 'ok' },
+    });
+  });
+
   it('are no one’s once the person they acted as left, whatever a Check says', async () => {
     const connectionId = await signedIn();
     const before = await found(connectionId);
