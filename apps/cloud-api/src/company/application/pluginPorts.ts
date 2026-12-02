@@ -12,6 +12,7 @@ import type {
   SyncFacts,
   SyncFolder,
   SyncLimits,
+  SyncStop,
   WrittenRow,
 } from '../../shared/pluginSync.js';
 import type { PluginOfRun, ReadOfRun } from '../domain/agentRun.js';
@@ -235,8 +236,8 @@ export type SyncedListing = {
   most: Pick<SyncLimits, 'stored' | 'workspaceStored'>;
   now: string;
   nextSyncAt: string;
-  /** Why it left some for the next one, or null when it reached them all. */
-  cut: string | null;
+  /** Why it left some for the next one, and how that stands, or null when it reached them all. */
+  cut: Pick<SyncStop, 'state' | 'problem'> | null;
 };
 
 /**
@@ -383,10 +384,10 @@ export type PluginStore = {
    * Keeps what was stored, and says why that sync did not finish and when it tries again, and, when
    * it could tell, whether its repository can no longer be read (`lost`).
    */
-  saveSyncFailed(
+  saveSyncStopped(
     key: PrivateKey,
     startedAt: string,
-    failure: { problem: string; nextSyncAt: string; lost?: boolean },
+    stopped: Pick<SyncStop, 'state' | 'problem'> & { nextSyncAt: string; lost?: boolean },
   ): Promise<void>;
   /**
    * Bytes the workspace's other private marketplaces and all its installs make Consola keep, by the

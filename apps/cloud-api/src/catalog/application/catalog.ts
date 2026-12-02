@@ -20,6 +20,7 @@ import type {
   FolderState,
   ReadStop,
   SyncLimits,
+  SyncStop,
 } from '../../shared/pluginSync.js';
 import {
   NO_SUCH_REF,
@@ -377,17 +378,20 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     const { startedAt } = started;
     const failed = async (
       failure: Unreadable,
-      words: { problem: string; nextAt: number },
+      { state, problem, nextAt }: SyncStop,
     ): Promise<SyncAnswer> => {
-      const { problem, nextAt } = words;
-      await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt: isoOf(nextAt) });
+      await store.saveSyncStopped(key, startedAt, { state, problem, nextSyncAt: isoOf(nextAt) });
       return { kind: 'failed', failure };
     };
     const daily = () => nextDailySync(catalogKeyText(key), clock.nowSeconds());
     const lost = () =>
       failed(
         { kind: 'not-found' },
-        { problem: NOT_PUBLIC, nextAt: clock.nowSeconds() + DAILY_SYNC_SECONDS },
+        {
+          state: 'failed',
+          problem: NOT_PUBLIC,
+          nextAt: clock.nowSeconds() + DAILY_SYNC_SECONDS,
+        },
       );
 
     const before = await store.listing(key);
@@ -407,7 +411,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       case 'invalid': {
         const words = answer.problems[0]?.message ?? 'It is no plugin marketplace.';
         const problem = `Its list could not be read: ${words}`;
-        await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt: isoOf(daily()) });
+        const stopped = { state: 'failed', problem, nextSyncAt: isoOf(daily()) } as const;
+        await store.saveSyncStopped(key, startedAt, stopped);
         return answer;
       }
       case 'not-found':
@@ -447,7 +452,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       most: syncLimits,
       now: isoOf(now),
       nextSyncAt: isoOf(cut?.nextAt ?? daily()),
-      cut: cut?.problem ?? null,
+      cut,
     });
     if (saved === 'superseded') return { kind: 'busy' };
     if (now - cleanedAt >= CLEAN_UP_SECONDS) await cleanUp();
@@ -477,9 +482,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       ports.report?.(
         `A sync of public plugin listing ${catalogKeyText(key)} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
       );
-      const { problem, nextAt } = stopWords({ kind: 'unavailable' }, clock.nowSeconds());
-      const failure = { problem, nextSyncAt: isoOf(nextAt) };
-      await store.saveSyncFailed(key, started.startedAt, failure).catch(() => {});
+      const { state, problem, nextAt } = stopWords({ kind: 'unavailable' }, clock.nowSeconds());
+      const stopped = { state, problem, nextSyncAt: isoOf(nextAt) };
+      await store.saveSyncStopped(key, started.startedAt, stopped).catch(() => {});
       return { kind: 'failed', failure: { kind: 'unavailable' } };
     }
   }

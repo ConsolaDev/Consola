@@ -648,8 +648,8 @@ export function createCatalogStore(db: Database): CatalogStore {
                     syncRoundAt: null,
                   }
                 : {
-                    syncState: 'failed',
-                    syncProblem: synced.cut,
+                    syncState: synced.cut.state,
+                    syncProblem: synced.cut.problem,
                     syncRoundAt: sql`coalesce(${publicPluginListings.syncRoundAt}, ${publicPluginListings.syncStartedAt})`,
                   }),
             })
@@ -754,10 +754,10 @@ export function createCatalogStore(db: Database): CatalogStore {
       );
     },
 
-    async saveSyncFailed(key, startedAt, { problem, nextSyncAt }) {
+    async saveSyncStopped(key, startedAt, { state, problem, nextSyncAt }) {
       await db
         .update(publicPluginListings)
-        .set({ syncState: 'failed', syncProblem: problem, nextSyncAt: new Date(nextSyncAt) })
+        .set({ syncState: state, syncProblem: problem, nextSyncAt: new Date(nextSyncAt) })
         .where(itsSync(key, startedAt));
     },
 

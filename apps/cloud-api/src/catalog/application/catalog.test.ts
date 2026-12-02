@@ -313,7 +313,7 @@ describe('a sync', () => {
     const dying = { ...store, saveSync: () => Promise.reject(new Error('the process stopped')) };
     const catalog = createCatalog({
       reader: gitHub.reader,
-      store: { ...dying, saveSyncFailed: () => Promise.reject(new Error('the process stopped')) },
+      store: { ...dying, saveSyncStopped: () => Promise.reject(new Error('the process stopped')) },
       users: { listingsInUse: async () => added, contentsInUse: async () => [] },
       clock: { nowSeconds: () => now },
       run: createLanes(1),
@@ -341,7 +341,7 @@ describe('a sync', () => {
     expect(synced).toEqual({ kind: 'synced', cut: true });
     expect(await statesOf(key)).toEqual({ a: 'ready', b: 'ready' });
     const { sync } = await listingOf(key);
-    expect(sync).toMatchObject({ state: 'failed', syncedAt: null });
+    expect(sync).toMatchObject({ state: 'waiting', syncedAt: null });
     expect(sync.problem).toContain('3 plugins are still to read: c, d, e.');
 
     expect(await catalog.syncDue()).toBe(1);
@@ -506,7 +506,7 @@ describe('GitHub’s limit for reads with no credential', () => {
       failure: { kind: 'rate-limited' },
     });
     expect((await listingOf(key)).sync).toMatchObject({
-      state: 'failed',
+      state: 'waiting',
       problem: 'GitHub’s limit for reading repositories was reached.',
       nextSyncAt: resetsAt,
     });
@@ -577,6 +577,10 @@ describe('GitHub’s limit for reads with no credential', () => {
     // The asker's part of the calls: one repository for the list, and the rest for its entries.
     const first = Object.keys(await statesOf(key)).length;
     expect(first).toBe(PUBLIC_READS.asker.calls / 2 - 1);
+    // Nothing went wrong: it waits for more reads, and says from when there are some.
+    const { state, nextSyncAt } = (await listingOf(key)).sync;
+    expect(state).toBe('waiting');
+    expect(Date.parse(nextSyncAt ?? '') / 1000).toBeGreaterThan(now);
     let rounds = 0;
     for (; rounds < 10 && (await listingOf(key)).sync.state !== 'ok'; rounds++) {
       now += 3600;

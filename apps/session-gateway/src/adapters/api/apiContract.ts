@@ -11390,19 +11390,23 @@ export interface components {
              */
             readAt: string;
             pluginCount: number;
+            /** @description How many of its plugins a sync has read: those `ready` or `refused`. The rest are `pending`. */
+            readCount: number;
             problems: components["schemas"]["PluginProblem"][];
             /**
-             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why).
+             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong).
              * @enum {string}
              */
             syncState: "ok" | "syncing" | "failed";
+            /** @description True only beside `failed`: nothing went wrong. A limit stopped its last sync (GitHub’s, the share of reads it may use, or what one sync reads), and it goes on by itself at `nextSyncAt`. False beside `failed`: something went wrong. */
+            syncWaiting: boolean;
             /** @description When its last sync that finished did, or null before the first. */
             syncedAt: string | null;
             /** @description The commit its last sync that finished read, or null before the first. */
             syncedCommit: string | null;
             /** @description Why its last sync did not finish, in words, or null. */
             syncProblem: string | null;
-            /** @description When it syncs next on its own, or null while a sync runs. */
+            /** @description When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it. */
             nextSyncAt: string | null;
         };
         /** @description Something that could not be read, where and why. */
@@ -11562,19 +11566,23 @@ export interface components {
              */
             readAt: string;
             pluginCount: number;
+            /** @description How many of its plugins a sync has read: those `ready` or `refused`. The rest are `pending`. */
+            readCount: number;
             problems: components["schemas"]["PluginProblem"][];
             /**
-             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why).
+             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong).
              * @enum {string}
              */
             syncState: "ok" | "syncing" | "failed";
+            /** @description True only beside `failed`: nothing went wrong. A limit stopped its last sync (GitHub’s, the share of reads it may use, or what one sync reads), and it goes on by itself at `nextSyncAt`. False beside `failed`: something went wrong. */
+            syncWaiting: boolean;
             /** @description When its last sync that finished did, or null before the first. */
             syncedAt: string | null;
             /** @description The commit its last sync that finished read, or null before the first. */
             syncedCommit: string | null;
             /** @description Why its last sync did not finish, in words, or null. */
             syncProblem: string | null;
-            /** @description When it syncs next on its own, or null while a sync runs. */
+            /** @description When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it. */
             nextSyncAt: string | null;
             canManage: boolean;
             owner?: string;
