@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { schema as catalogSchema } from './catalog/adapters/persistence/schema.js';
 import { SCHEMA } from './persistence/database.js';
 
 /**
@@ -31,13 +32,19 @@ import { SCHEMA } from './persistence/database.js';
  * accounts': no Drizzle builder there declares a table or view named after an accounts table, and
  * no string or template literal names one as SQL does. Its fixtures are source texts.
  *
+ * The public plugin catalog (`src/catalog/`) is platform data, a level above workspaces, as accounts
+ * are, so its tables (`CATALOG_TABLES`) carry no workspace id: rule 1 is company's, and has no
+ * exception. What keeps them so is checked the same ways: a catalog table holds nothing of a
+ * workspace or a person and points at no other part's table, and no other part's table points at it,
+ * nor does another part's code name it, nor the catalog's code another part's.
+ *
  * Whom rule 2 covers: Consola's accounts, the people in `user`. What GitHub says about its own
  * users is the company's content, as it was in the cell: a push's commit authors in
  * `github_event.payload`, and `github_installation.account_login` on a personal account, stay
  * in company tables.
  */
 
-/** The accounts tables, the only ones without a `workspace_id`, each with why. */
+/** The accounts tables, which have no `workspace_id`, each with why. */
 const ACCOUNT_TABLES: Record<string, string> = {
   user: 'accounts: a person',
   account: 'accounts: the Google account a person signs in with',
@@ -50,6 +57,18 @@ const ACCOUNT_TABLES: Record<string, string> = {
 };
 
 /**
+ * The public plugin catalog's tables, which have no `workspace_id` either, each with why. Each holds
+ * only what anyone can read on GitHub, read with no credential, once for every workspace.
+ */
+const CATALOG_TABLES: Record<string, string> = {
+  public_plugin_listing: 'catalog: a public marketplace, by its repository’s id on GitHub and its ref',
+  public_plugin_entry: 'catalog: a plugin a public marketplace lists, and where it led',
+  public_plugin: 'catalog: a public plugin’s folder, of a repository at a commit',
+  public_plugin_file: 'catalog: a public file’s text, once, by its bytes’ digest',
+  public_plugin_file_path: 'catalog: which files a public plugin’s folder holds',
+};
+
+/**
  * The company columns named `name` or ending in `_name`, each with what it holds: never a
  * person's name. A new one is added here, with its reason, or renamed.
  */
@@ -58,6 +77,7 @@ const NAME_COLUMNS: Record<string, string> = {
   'factory.name': "the factory's name, which the workspace gives it",
   'connection.name': "the slug a factory's files use for the server",
   'connection.display_name': 'what an admin calls the connection on the page',
+  'plugin_entry.name': 'the name a marketplace lists a plugin under',
   'plugin_install.name': 'the name a marketplace lists a plugin under',
   'slack_app.team_name': "the Slack workspace's name, which its admins give it",
 };
@@ -75,11 +95,29 @@ function ruleBreaks(
   tables: readonly TableFacts[],
   accountTables: Record<string, string>,
   nameColumns: Record<string, string>,
+  catalogTables: Record<string, string> = {},
 ): string[] {
   const breaks: string[] = [];
   const accounts = new Set(Object.keys(accountTables));
+  const catalog = new Set(Object.keys(catalogTables));
   for (const table of tables) {
+    const inCatalog = catalog.has(table.name);
+    for (const target of new Set(table.references.values())) {
+      if (inCatalog !== catalog.has(target)) {
+        breaks.push(`${table.name}: has a foreign key into ${target}, across the catalog`);
+      }
+    }
     if (accounts.has(table.name)) continue;
+
+    // The catalog's: public content alone, of no workspace and no person.
+    if (inCatalog) {
+      for (const column of table.columns.keys()) {
+        if (/workspace|person|email|user|_by$/.test(column)) {
+          breaks.push(`${table.name}.${column}: may hold a workspace or a person`);
+        }
+      }
+      continue;
+    }
 
     // Rule 1.
     const workspaceId = table.columns.get('workspace_id');
@@ -359,14 +397,14 @@ const UNJUDGED_BUILDERS = new Set(['pgTableCreator', 'pgSchema']);
 const IDENTIFIER_BUILDERS = new Set(['identifier']);
 
 /**
- * The accounts tables `text` names as SQL does: quoted as an identifier (`"member"`, exactly,
+ * The tables of another part that `text` names as SQL does: quoted as an identifier (`"member"`, exactly,
  * since a quoted name keeps its case), or bare after a keyword a table's name follows (`from`,
  * `join`, `into`, `update`, `references`, `table`), with or without its schema, in any case, since
  * SQL folds a bare name to lower case. Never a longer name that starts with one (`team_member`,
  * `"cloud_session"`). The tables' names are plain words, so they go into the patterns as they are.
  */
-function accountsTablesNamedAsSql(text: string, accountTables: readonly string[]): string[] {
-  const alternatives = accountTables.join('|');
+function tablesNamedAsSql(text: string, tables: readonly string[]): string[] {
+  const alternatives = tables.join('|');
   const quoted = new RegExp(`"(${alternatives})"`, 'g');
   const bare = new RegExp(
     String.raw`\b(?:from|join|into|update|references|table)\s+(?:(?:"[^"]*"|\w+)\s*\.\s*)?(${alternatives})\b`,
@@ -378,19 +416,20 @@ function accountsTablesNamedAsSql(text: string, accountTables: readonly string[]
 }
 
 /**
- * Each way one company source file reaches an accounts table without importing accounts, as
+ * Each way one source file reaches another part's table without importing that part, as
  * `<file>:<line> <what>`: a builder that declares a table or a view named after one, or whose
  * name cannot be read, a builder this cannot judge, or a string or template literal that names one
  * as SQL. It reads the syntax tree, so a comment never counts, and nothing from disk, so a test
  * can feed it any source.
  */
-function accountsTablesReachedIn(
+function tablesReachedIn(
   file: string,
   source: string,
-  accountTables: Record<string, string>,
+  tables: Record<string, string>,
+  whose = 'accounts',
 ): string[] {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const accounts = Object.keys(accountTables);
+  const refused = Object.keys(tables);
   const breaks: string[] = [];
   const at = (node: ts.Node) =>
     `${file}:${tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1}`;
@@ -414,15 +453,15 @@ function accountsTablesReachedIn(
         breaks.push(`${at(node)} calls ${unjudged}, whose tables this cannot judge`);
       } else if (builder && named === null) {
         breaks.push(`${at(node)} declares a table with ${builder} whose name cannot be read`);
-      } else if (builder && named !== null && accounts.includes(named.toLowerCase())) {
-        breaks.push(`${at(node)} declares the accounts table ${named} with ${builder}`);
+      } else if (builder && named !== null && refused.includes(named.toLowerCase())) {
+        breaks.push(`${at(node)} declares the ${whose} table ${named} with ${builder}`);
       } else if (
         ts.isPropertyAccessExpression(callee) &&
         IDENTIFIER_BUILDERS.has(callee.name.text) &&
         named !== null &&
-        accounts.includes(named.toLowerCase())
+        refused.includes(named.toLowerCase())
       ) {
-        breaks.push(`${at(node)} names the accounts table ${named} with ${callee.name.text}`);
+        breaks.push(`${at(node)} names the ${whose} table ${named} with ${callee.name.text}`);
       }
     }
     if (
@@ -431,8 +470,8 @@ function accountsTablesReachedIn(
       ts.isTemplateMiddle(node) ||
       ts.isTemplateTail(node)
     ) {
-      for (const table of new Set(accountsTablesNamedAsSql(node.text, accounts))) {
-        breaks.push(`${at(node)} names the accounts table ${table} as SQL`);
+      for (const table of new Set(tablesNamedAsSql(node.text, refused))) {
+        breaks.push(`${at(node)} names the ${whose} table ${table} as SQL`);
       }
     }
     ts.forEachChild(node, visit);
@@ -443,11 +482,11 @@ function accountsTablesReachedIn(
 
 const SRC = import.meta.dirname;
 
-/** Every source file under `src/company/`, tests included, relative to `src/`. */
-function companyFiles(dir = 'company'): string[] {
+/** Every source file under a part, tests included, relative to `src/`. */
+function filesOf(dir: string): string[] {
   return readdirSync(join(SRC, dir), { withFileTypes: true }).flatMap((entry) => {
     const relative = `${dir}/${entry.name}`;
-    if (entry.isDirectory()) return companyFiles(relative);
+    if (entry.isDirectory()) return filesOf(relative);
     return /\.(?:[cm]?[jt]s|tsx)$/.test(entry.name) && !entry.name.endsWith('.d.ts')
       ? [relative]
       : [];
@@ -464,11 +503,14 @@ describe('the two rules, over the one schema', () => {
   });
 
   it('holds both: every company table has its workspace_id, and people only by id', () => {
-    expect(ruleBreaks(tables, ACCOUNT_TABLES, NAME_COLUMNS)).toEqual([]);
+    expect(ruleBreaks(tables, ACCOUNT_TABLES, NAME_COLUMNS, CATALOG_TABLES)).toEqual([]);
   });
 
-  it('names only accounts tables that exist, and only name columns that exist', () => {
-    expect(Object.keys(ACCOUNT_TABLES).filter((name) => !names(tables).includes(name))).toEqual([]);
+  it('names only accounts and catalog tables that exist, and only name columns that exist', () => {
+    const named = [...Object.keys(ACCOUNT_TABLES), ...Object.keys(CATALOG_TABLES)];
+    expect(named.filter((name) => !names(tables).includes(name))).toEqual([]);
+    // Every catalog table its part declares, and no other.
+    expect(names(tablesOfSchema(catalogSchema))).toEqual(Object.keys(CATALOG_TABLES).sort());
     const columns = new Set(
       tables.flatMap((table) =>
         [...table.columns.keys()].map((column) => `${table.name}.${column}`),
@@ -486,7 +528,7 @@ describe('the two rules, over every migration', () => {
   });
 
   it('holds both', () => {
-    expect(ruleBreaks(tables, ACCOUNT_TABLES, NAME_COLUMNS)).toEqual([]);
+    expect(ruleBreaks(tables, ACCOUNT_TABLES, NAME_COLUMNS, CATALOG_TABLES)).toEqual([]);
   });
 
   it('reads the same columns and foreign keys as the schema has', () => {
@@ -578,6 +620,32 @@ describe('each check fails when its rule is broken', () => {
     expect(ruleBreaks(tablesOfSchema(FIXTURE_SCHEMA), FIXTURE_ACCOUNTS, FIXTURE_NAMES)).toEqual(
       FIXTURE_BREAKS,
     );
+  });
+
+  it('on a catalog table that holds a workspace or a person, or a key across the catalog', () => {
+    const listing = pgTable('listing', { id: text('id').primaryKey() });
+    const run = pgTable('run', { id: text('id').primaryKey(), workspaceId: workspaceId() });
+    const fixture = {
+      listing,
+      run,
+      entry: pgTable('entry', {
+        listingId: text('listing_id').references(() => listing.id),
+        workspaceId: text('workspace_id'),
+        addedBy: text('added_by'),
+        runId: text('run_id').references(() => run.id),
+      }),
+      added: pgTable('added', {
+        workspaceId: workspaceId(),
+        listingId: text('listing_id').references(() => listing.id),
+      }),
+    };
+    const catalog = { listing: 'a listing', entry: 'an entry' };
+    expect(ruleBreaks(tablesOfSchema(fixture), {}, {}, catalog)).toEqual([
+      'added: has a foreign key into listing, across the catalog',
+      'entry.added_by: may hold a workspace or a person',
+      'entry.workspace_id: may hold a workspace or a person',
+      'entry: has a foreign key into run, across the catalog',
+    ]);
   });
 
   it('on a fixture migration, the changes after a table is made included', () => {
@@ -684,7 +752,7 @@ CREATE UNIQUE INDEX "note_workspace_unique" ON "note" USING btree ("workspace_id
 });
 
 describe('rule 2, over company code', () => {
-  const files = companyFiles();
+  const files = filesOf('company');
 
   it('reads every company file, its tables and its tests included', () => {
     expect(files.length).toBeGreaterThan(60);
@@ -699,9 +767,41 @@ describe('rule 2, over company code', () => {
 
   it('holds: no company file declares an accounts table or names one as SQL', () => {
     const breaks = files.flatMap((file) =>
-      accountsTablesReachedIn(file, readFileSync(join(SRC, file), 'utf8'), ACCOUNT_TABLES),
+      tablesReachedIn(file, readFileSync(join(SRC, file), 'utf8'), ACCOUNT_TABLES),
     );
     expect(breaks).toEqual([]);
+  });
+});
+
+describe('the catalog, over every part’s code', () => {
+  const reached = (part: string, tables: Record<string, string>, whose: string) =>
+    filesOf(part).flatMap((file) =>
+      tablesReachedIn(file, readFileSync(join(SRC, file), 'utf8'), tables, whose),
+    );
+
+  it.each(['company', 'accounts'])('is reached by none of %s’s files', (part) => {
+    // A builder this cannot judge is the accounts check's to refuse; only names count here.
+    const breaks = reached(part, CATALOG_TABLES, 'catalog');
+    expect(breaks.filter((each) => each.includes('the catalog table'))).toEqual([]);
+  });
+
+  it('reaches no other part’s tables', () => {
+    const others = Object.fromEntries(
+      names(tablesOfSchema(SCHEMA))
+        .filter((name) => !(name in CATALOG_TABLES))
+        .map((name) => [name, 'another part’s']),
+    );
+    expect(filesOf('catalog').length).toBeGreaterThan(5);
+    expect(reached('catalog', others, 'other')).toEqual([]);
+  });
+
+  it('is checked to fail: a table of its declared, or named as SQL, by company', () => {
+    const declares = "const t = pgTable('public_plugin_file', {});";
+    const named = 'await db.execute(sql`select content from public_plugin_file`);';
+    for (const source of [declares, named]) {
+      const file = 'company/adapters/persistence/x.ts';
+      expect(tablesReachedIn(file, source, CATALOG_TABLES, 'catalog')).toHaveLength(1);
+    }
   });
 });
 
@@ -813,7 +913,7 @@ describe('the check over company code fails when company reaches an accounts tab
       'names the accounts table user with identifier',
     ],
   ])('%s', (_case, source, what) => {
-    expect(accountsTablesReachedIn('company/x.ts', source, ACCOUNT_TABLES)).toEqual([
+    expect(tablesReachedIn('company/x.ts', source, ACCOUNT_TABLES)).toEqual([
       `company/x.ts:1 ${what}`,
     ]);
   });
@@ -821,7 +921,7 @@ describe('the check over company code fails when company reaches an accounts tab
   it('says on which line', () => {
     const source =
       'import { sql } from \'drizzle-orm\';\n\nconst q = sql`select email from "user"`;';
-    expect(accountsTablesReachedIn('company/x.ts', source, ACCOUNT_TABLES)).toEqual([
+    expect(tablesReachedIn('company/x.ts', source, ACCOUNT_TABLES)).toEqual([
       'company/x.ts:3 names the accounts table user as SQL',
     ]);
   });
@@ -847,6 +947,6 @@ describe('the check over company code fails when company reaches an accounts tab
     ['an alias of a company table', "const child = alias(runs, 'child');"],
     ['another method named table', 'console.table(rows);'],
   ])('passes %s', (_case, source) => {
-    expect(accountsTablesReachedIn('company/x.ts', source, ACCOUNT_TABLES)).toEqual([]);
+    expect(tablesReachedIn('company/x.ts', source, ACCOUNT_TABLES)).toEqual([]);
   });
 });

@@ -30,6 +30,9 @@ export type ContentKey = { repository: string; commit: string; path: string };
 /** A private plugin's, which are its marketplace's own: by a commit of its repository and a folder. */
 export type OwnContentKey = { commit: string; path: string };
 
+/** A ready entry: where it led, what its folder held there, and what was read of it. */
+export type ReadyEntry = ContentKey & { home: FolderHome; digest: string; summary: Plugin };
+
 /** Where an entry of a marketplace led at its last sync, and what was found there. */
 export type EntryState =
   | {

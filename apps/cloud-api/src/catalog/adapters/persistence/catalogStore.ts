@@ -12,7 +12,13 @@ import type {
 } from '../../application/ports.js';
 import { isReadAsAnyone } from '../../application/publicReads.js';
 import { catalogKeyText } from '../../domain/catalog.js';
-import type { CatalogEntry, CatalogKey, CatalogListing, ContentKey } from '../../domain/catalog.js';
+import type {
+  CatalogEntry,
+  CatalogKey,
+  CatalogListing,
+  ContentKey,
+  ReadyEntry,
+} from '../../domain/catalog.js';
 import type { Database, Transaction } from './database.js';
 import {
   publicPluginEntries,
@@ -532,10 +538,11 @@ export function createCatalogStore(db: Database): CatalogStore {
         .where(itsSync(key, startedAt));
     },
 
-    async summaries(key, names, commit) {
+    async ready(key, names, commit) {
       if (names.length === 0) return new Map();
+      // One statement, so each is as one sync left it, and of the list at that very commit.
       const rows = await db
-        .select({ name: publicPluginEntries.name, summary: publicPluginEntries.summary })
+        .select({ ...entryColumns, summary: publicPluginEntries.summary })
         .from(publicPluginEntries)
         .innerJoin(
           publicPluginListings,
@@ -545,18 +552,15 @@ export function createCatalogStore(db: Database): CatalogStore {
             eq(publicPluginListings.commit, commit),
           ),
         )
-        .where(
-          and(
-            itsEntries(key),
-            eq(publicPluginEntries.state, 'ready'),
-            inArray(publicPluginEntries.name, [...names]),
-          ),
-        );
-      return new Map(
-        rows.flatMap(({ name, summary }) =>
-          summary === null ? [] : [[name, parsed<Plugin>(summary, 'plugin')] as const],
-        ),
-      );
+        .where(and(itsEntries(key), inArray(publicPluginEntries.name, [...names])));
+      const found = new Map<string, ReadyEntry>();
+      for (const row of rows) {
+        const entry = entryOf(row);
+        if (entry.state !== 'ready' || row.summary === null) continue;
+        const { state: _state, ...at } = entry;
+        found.set(row.name, { ...at, summary: parsed<Plugin>(row.summary, 'plugin') });
+      }
+      return found;
     },
 
     async files(key) {
@@ -577,7 +581,7 @@ export function createCatalogStore(db: Database): CatalogStore {
           ),
         )
         .leftJoin(publicPluginFiles, eq(publicPluginFiles.sha256, publicPluginFilePaths.sha256))
-        .where(theFolder(key))
+        .where(and(theFolder(key), eq(publicPlugins.digest, key.digest)))
         .orderBy(asc(publicPluginFilePaths.filePath));
       if (rows[0]?.state !== 'read') return null;
       const texts: Array<{ path: string; content: string }> = [];

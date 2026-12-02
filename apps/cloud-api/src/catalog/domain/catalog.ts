@@ -1,4 +1,4 @@
-import type { Marketplace, PluginProblem } from '@consola/factory-spec';
+import type { Marketplace, Plugin, PluginProblem } from '@consola/factory-spec';
 import { SYNC_THROTTLE_SECONDS } from '../../shared/pluginSync.js';
 import type { SyncFacts } from '../../shared/pluginSync.js';
 
@@ -16,6 +16,12 @@ export type CatalogKey = { repositoryId: number; ref: string | null };
 
 /** A plugin's stored folder: a repository, a commit of it and the folder (`` for its root). */
 export type ContentKey = { repository: string; commit: string; path: string };
+
+/** A stored folder, only while it holds exactly what its digest says. */
+export type PinnedContent = ContentKey & { digest: string };
+
+/** A ready entry: where it led, what its folder held there, and what was read of it. */
+export type ReadyEntry = PinnedContent & { summary: Plugin };
 
 /** A listing's key as one text. */
 export const catalogKeyText = (key: CatalogKey): string => `${key.repositoryId} ${key.ref ?? ''}`;

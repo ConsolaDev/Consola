@@ -31,7 +31,13 @@ import {
   updateOf,
   webAddress,
 } from '../domain/plugins.js';
-import type { EntryState, Listing, PluginInstall, StoredMarketplace } from '../domain/plugins.js';
+import type {
+  EntryState,
+  Listing,
+  PluginInstall,
+  ReadyEntry,
+  StoredMarketplace,
+} from '../domain/plugins.js';
 import type {
   InstalledPlugin,
   KeptMarketplace,
@@ -106,6 +112,12 @@ const privateKeyOf = (marketplace: PrivateKey): PrivateKey => ({
   workspaceId: marketplace.workspaceId,
   marketplaceId: marketplace.marketplaceId,
 });
+
+/** What an approval of a private marketplace's plugins is held to: its list, at the commit shown. */
+const privateListOf = (marketplace: StoredMarketplace) =>
+  marketplace.private
+    ? { key: privateKeyOf(marketplace), commit: marketplace.listing.commit }
+    : null;
 
 /** A public listing as company reads it: every ready entry's files are the catalog's. */
 function listingOfPublic(listing: PublicListing): Listing {
@@ -345,54 +357,78 @@ type Refusal =
 
 type Plan = { kind: 'planned'; plugins: PlannedPlugin[]; missing: MissingPlugin[] } | Refusal;
 
-const invalidPlugin = (message: string, path = ''): Refusal => ({
+const invalidPlugin = (
+  message: string,
+  path = '',
+): Extract<Refusal, { kind: 'invalid-plugin' }> => ({
   kind: 'invalid-plugin',
   problems: [{ path, message }],
 });
 
-/** What a plugin installed or approved now would hold, as the marketplace's last sync stored it. */
+const TOO_MANY_PLUGINS = invalidPlugin(
+  `A workspace installs at most ${PLUGINS_INSTALLED_MAX} plugins: remove some first.`,
+);
+
+const TOO_MANY_MARKETPLACES = {
+  kind: 'invalid-marketplace' as const,
+  problems: [
+    {
+      path: 'repository',
+      message: `A workspace adds at most ${MARKETPLACES_MAX} marketplaces: remove one first.`,
+    },
+  ],
+};
+
+/** What a plugin installed or approved now would hold, as its marketplace's syncs stored it. */
 async function plannedOf(
   ports: PluginPorts,
   marketplace: StoredMarketplace,
   names: readonly string[],
 ): Promise<Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>> {
   const answers = new Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>();
-  const ready: string[] = [];
+  const wanted: string[] = [];
   for (const name of names) {
     const state = Object.hasOwn(marketplace.listing.entries, name)
       ? marketplace.listing.entries[name]
       : undefined;
     if (state === undefined) answers.set(name, { kind: 'not-synced' });
     else if (state.state === 'refused') answers.set(name, invalidPlugin(state.problem));
-    else ready.push(name);
+    else wanted.push(name);
   }
-  if (ready.length === 0) return answers;
-  // Only what was read for this very reading of the list: one that moved meanwhile answers none.
+  if (wanted.length === 0) return answers;
+  // Where each led and what was read of it come together, of one sync and of this very reading of
+  // the list. A sync since `marketplace` was read answers none that could be of two.
   const { commit: listCommit } = marketplace.listing;
-  const summaries = marketplace.private
-    ? await ports.store.privateSummaries(privateKeyOf(marketplace), ready, listCommit)
-    : await ports.catalog.summaries(publicKeyOf(marketplace), ready, listCommit);
-  for (const name of ready) {
-    const state = marketplace.listing.entries[name];
+  const ready: ReadonlyMap<string, ReadyEntry> = marketplace.private
+    ? await ports.store.privateReady(privateKeyOf(marketplace), wanted, listCommit)
+    : publicReady(await ports.catalog.ready(publicKeyOf(marketplace), wanted, listCommit));
+  for (const name of wanted) {
     const entry = entryOf(marketplace.listing.marketplace, name);
-    const plugin = summaries.get(name);
-    if (state?.state !== 'ready' || !entry || !plugin) {
+    const found = ready.get(name);
+    if (!entry || !found) {
       answers.set(name, { kind: 'not-synced' });
       continue;
     }
-    const key = { repository: state.repository, commit: state.commit, path: state.path };
+    const { home, repository, commit, path, digest, summary } = found;
+    const key = { repository, commit, path, digest };
     const files =
-      state.home === 'private'
+      home === 'private'
         ? await ports.store.privateFiles(privateKeyOf(marketplace), key)
         : await ports.catalog.files(key);
-    if (files === null) {
-      answers.set(name, { kind: 'not-synced' });
-      continue;
-    }
-    answers.set(name, { name, entry, home: state.home, ...key, digest: state.digest, plugin, files });
+    answers.set(
+      name,
+      files === null
+        ? { kind: 'not-synced' }
+        : { name, entry, home, repository, commit, path, digest, plugin: summary, files },
+    );
   }
   return answers;
 }
+
+const publicReady = (
+  found: ReadonlyMap<string, Omit<ReadyEntry, 'home'>>,
+): Map<string, ReadyEntry> =>
+  new Map([...found].map(([name, entry]) => [name, { ...entry, home: 'public' }]));
 
 /**
  * Everything installing `first` brings: it, then the plugins it needs that the same marketplace
@@ -572,10 +608,10 @@ const filesOfInstall = (
   },
   install: PluginInstall,
 ): Promise<PluginFiles | null> => {
-  const key = { repository: install.repository, commit: install.commit, path: install.path };
+  const { repository, commit, path, digest } = install;
   return install.home === 'private'
-    ? ports.store.privateFiles(privateKeyOf(install), key)
-    : ports.catalog.files(key);
+    ? ports.store.privateFiles(privateKeyOf(install), { commit, path, digest })
+    : ports.catalog.files({ repository, commit, path, digest });
 };
 
 const NO_FILES: PluginFiles = { texts: [], binaries: [] };
@@ -627,8 +663,10 @@ export function createPlugins(ports: PluginPorts): Plugins {
         addedAt: nowOf(ports),
       },
       list,
+      MARKETPLACES_MAX,
     );
     if (inserted === 'exists') return { kind: 'exists' } as const;
+    if (inserted === 'full') return TOO_MANY_MARKETPLACES;
     await waitedFor(ports.syncs.syncAdded(key, list));
     return { kind: 'added', marketplaceId: key.marketplaceId } as const;
   }
@@ -660,8 +698,10 @@ export function createPlugins(ports: PluginPorts): Plugins {
         addedAt: nowOf(ports),
       },
       null,
+      MARKETPLACES_MAX,
     );
     if (inserted === 'exists') return { kind: 'exists' } as const;
+    if (inserted === 'full') return TOO_MANY_MARKETPLACES;
     await waitedFor(opened.synced);
     return { kind: 'added', marketplaceId } as const;
   }
@@ -702,10 +742,8 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const held = marketplaces.find((each) => sameRepository(each.repository, repository));
       // One whose syncs fail may have lost its name to another repository: their ids will say.
       if (held && held.listing.sync.state !== 'failed') return { kind: 'exists' };
-      if (marketplaces.length >= MARKETPLACES_MAX) {
-        const message = `A workspace adds at most ${MARKETPLACES_MAX} marketplaces: remove one first.`;
-        return { kind: 'invalid-marketplace', problems: [{ path: 'repository', message }] };
-      }
+      // Before anything is read; counted again as it is written.
+      if (marketplaces.length >= MARKETPLACES_MAX) return TOO_MANY_MARKETPLACES;
 
       // One the workspace covers as private is read with its token. Any other as anyone could.
       const isCovered = await coversPrivate(ports, caller.workspaceId, repository);
@@ -806,16 +844,9 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (installed) return { kind: 'already-installed' };
       const plan = await planOf(ports, marketplace, all, name, approval);
       if (plan.kind !== 'planned') return plan;
-      if (all.installs.length + plan.plugins.length > PLUGINS_INSTALLED_MAX) {
-        return invalidPlugin(
-          `A workspace installs at most ${PLUGINS_INSTALLED_MAX} plugins: remove some first.`,
-        );
-      }
       const installs = plan.plugins.map((each) => installOf(ports, caller, marketplace, each));
-      const listing = marketplace.private
-        ? { key: privateKeyOf(marketplace), commit: marketplace.listing.commit }
-        : null;
-      switch (await store.insertInstalls(installs, listing)) {
+      const privateList = privateListOf(marketplace);
+      switch (await store.insertInstalls(installs, { privateList, most: PLUGINS_INSTALLED_MAX })) {
         case 'inserted':
           return {
             kind: 'installed',
@@ -826,6 +857,8 @@ export function createPlugins(ports: PluginPorts): Plugins {
           return { kind: 'already-installed' };
         case 'changed':
           return { kind: 'moved' };
+        case 'full':
+          return TOO_MANY_PLUGINS;
       }
     },
 
@@ -882,11 +915,11 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const added = newlyNeeded.map((each) => installOf(ports, caller, marketplace, each));
       const written = await store.replaceInstall(updated, added, {
         fromCommit: install.commit,
-        privateList: marketplace.private
-          ? { key: privateKeyOf(marketplace), commit: marketplace.listing.commit }
-          : null,
+        privateList: privateListOf(marketplace),
+        most: PLUGINS_INSTALLED_MAX,
       });
       if (written === 'changed') return { kind: 'moved' };
+      if (written === 'full') return TOO_MANY_PLUGINS;
       return {
         kind: 'updated',
         updated: [summaryOf(updated, marketplace)],

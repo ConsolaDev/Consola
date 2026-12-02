@@ -24,6 +24,7 @@ import type {
   Listing,
   OwnContentKey,
   PluginInstall,
+  ReadyEntry,
   StoredMarketplace,
 } from '../domain/plugins.js';
 
@@ -161,14 +162,17 @@ export type PublicPluginCatalog = {
   /** A person's Refresh: a sync, unless one began in the last ten minutes. */
   refresh(listing: PublicKey & { repository: string }, asker: string): Promise<SyncAnswer>;
   listings(keys: readonly PublicKey[]): Promise<PublicListing[]>;
-  /** What each named entry was read as, while its listing is of `commit`. */
-  summaries(
+  /**
+   * Each named ready entry as one sync left it, where it led and what was read there together, while
+   * its list is of `commit`.
+   */
+  ready(
     key: PublicKey,
     names: readonly string[],
     commit: string,
-  ): Promise<Map<string, Plugin>>;
-  /** A public plugin's stored files, or null when none are stored. */
-  files(key: ContentKey): Promise<PluginFiles | null>;
+  ): Promise<Map<string, Omit<ReadyEntry, 'home'>>>;
+  /** A public plugin's stored files, or null when none of that digest are stored. */
+  files(key: ContentKey & { digest: string }): Promise<PluginFiles | null>;
   /** Public repositories that a private marketplace's entries name, read as anyone could. */
   publicReads(asker: string): {
     /** Where another repository's ref leads now. */
@@ -251,12 +255,14 @@ export type PluginStore = {
   installs(workspaceId: string): Promise<PluginInstall[]>;
   /**
    * Adds a marketplace, with its list when it is private: `exists` when the workspace added the
-   * repository with its id already, whatever its name was then.
+   * repository with its id already, whatever its name was then; `full` when it has `most` already,
+   * counted so that no two adds at once pass it.
    */
   insertMarketplace(
     added: NewMarketplace,
     privateList: PrivateList | null,
-  ): Promise<'inserted' | 'exists'>;
+    most: number,
+  ): Promise<'inserted' | 'exists' | 'full'>;
   /**
    * Removes a marketplace, unless a plugin of it is installed. A private one's listing and files go
    * in the same transaction.
@@ -268,13 +274,14 @@ export type PluginStore = {
   /**
    * In one transaction, the installs, and, for a private marketplace, only while its list is of
    * `commit` and the files are stored: `already_installed` when the first is installed already,
-   * `changed` when one it needs is, or the list moved, or the marketplace is gone. Nothing is
-   * written unless all of it is.
+   * `changed` when one it needs is, or the list moved, or the marketplace is gone; `full` when the
+   * workspace would have more than `most`, counted so that no two installs at once pass it. Nothing
+   * is written unless all of it is.
    */
   insertInstalls(
     installs: readonly PluginInstall[],
-    privateList: { key: PrivateKey; commit: string } | null,
-  ): Promise<'inserted' | 'already_installed' | 'changed'>;
+    at: { privateList: { key: PrivateKey; commit: string } | null; most: number },
+  ): Promise<'inserted' | 'already_installed' | 'changed' | 'full'>;
   /**
    * In one transaction: moves an install to other stored files, and adds the installs it newly
    * needs. `changed`, and nothing written, when it is not at `fromCommit` any more, or for what
@@ -284,19 +291,29 @@ export type PluginStore = {
   replaceInstall(
     updated: PluginInstall,
     added: readonly PluginInstall[],
-    at: { fromCommit: string; privateList: { key: PrivateKey; commit: string } | null },
-  ): Promise<'replaced' | 'changed'>;
+    at: {
+      fromCommit: string;
+      privateList: { key: PrivateKey; commit: string } | null;
+      most: number;
+    },
+  ): Promise<'replaced' | 'changed' | 'full'>;
   /** A private one's files go with it, unless an entry or another install is of them. */
   removeInstall(workspaceId: string, installId: string): Promise<'removed' | 'not_found'>;
 
-  /** A private list's entries' summaries, by name, while it is of `commit`. */
-  privateSummaries(
+  /**
+   * Each named ready entry of a private list as one sync left it, where it led and what was read
+   * there together, while the list is of `commit`.
+   */
+  privateReady(
     key: PrivateKey,
     names: readonly string[],
     commit: string,
-  ): Promise<Map<string, Plugin>>;
-  /** A private plugin's stored files, or null when none are stored. */
-  privateFiles(key: PrivateKey, content: OwnContentKey): Promise<PluginFiles | null>;
+  ): Promise<Map<string, ReadyEntry>>;
+  /** A private plugin's stored files, or null when none of that digest are stored. */
+  privateFiles(
+    key: PrivateKey,
+    content: OwnContentKey & { digest: string },
+  ): Promise<PluginFiles | null>;
   /** A private listing, with the repository it is of. */
   privateListing(key: PrivateKey): Promise<PrivateListingOf | null>;
   /** A private listing's entries' rows, as a sync compares with them. */

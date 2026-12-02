@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_SUCH_REF, placeOf } from './pluginPlace.js';
-import { cutWords, folderKey, resetOf, stopWords, syncEntries } from './pluginSync.js';
+import { cutWords, folderKey, resetOf, stopWords, syncEntries, UNANSWERED } from './pluginSync.js';
 import type {
   AskedPlace,
   EntryToSync,
@@ -257,26 +257,47 @@ describe('syncEntries', () => {
       expect(read.stop).toEqual(limited);
       expect([own.reads, open.reads]).toEqual([[['own']], []]);
     });
+
+    it('that a limit stops still leaves what was asked before it to be read', async () => {
+      const { sync, open } = running();
+      const read = await sync([
+        asking('first', async () => ({ kind: 'folder', folder: folder('first') })),
+        asking('second', async () => ({ kind: 'spent', until: AT + 60 })),
+      ]);
+      expect(open.reads).toEqual([['first']]);
+      expect([...read.written.keys()]).toEqual(['first']);
+      expect(read.left).toEqual(['second']);
+    });
   });
 
-  it('goes on past a download GitHub does not answer, and stops asking after a few', async () => {
-    const { sync, open } = running({
-      limits: { foldersPerDownload: 1 },
-      refuses: ({ path }) => (path === 'p0' ? { kind: 'unavailable' } : null),
+  describe('that GitHub does not answer', () => {
+    it('for one entry goes on with the rest, and says so of that one', async () => {
+      const { sync } = running({
+        limits: { foldersPerDownload: 1 },
+        refuses: ({ path }) => (path === 'p0' || path === 'p1' ? { kind: 'unavailable' } : null),
+      });
+      const row = { ...rowOf('p1'), digest: 'old' };
+      const read = await sync([at('p0'), at('p1', row), at('p2')]);
+      expect(read.written.get('p0')).toEqual({
+        state: 'refused',
+        problem: UNANSWERED,
+        folder: null,
+      });
+      expect(read.unchanged).toEqual(['p1']);
+      expect(read.written.get('p2')).toMatchObject({ state: 'ready' });
+      expect(read.left).toEqual([]);
     });
-    const read = await sync(names(3).map((name) => at(name)));
-    expect(read.left).toEqual(['p0']);
-    expect([...read.written.keys()]).toEqual(['p1', 'p2']);
-    expect(read.stop).toEqual({ kind: 'unavailable' });
 
-    const down = running({
-      limits: { foldersPerDownload: 1, unanswered: 3 },
-      refuses: () => ({ kind: 'unavailable' }),
+    it('stops asking after a few, and leaves the rest', async () => {
+      const { sync, open } = running({
+        limits: { foldersPerDownload: 1, unanswered: 3 },
+        refuses: () => ({ kind: 'unavailable' }),
+      });
+      const read = await sync(names(9).map((name) => at(name)));
+      expect(open.reads).toHaveLength(3);
+      expect(read.left).toEqual(names(9).slice(3));
+      expect(read.stop).toEqual({ kind: 'unavailable' });
     });
-    const none = await down.sync(names(9).map((name) => at(name)));
-    expect(down.open.reads).toHaveLength(3);
-    expect(none.left).toHaveLength(9);
-    expect(open.reads).toHaveLength(3);
   });
 });
 

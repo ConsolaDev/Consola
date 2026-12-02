@@ -101,6 +101,9 @@ export function stopWords(stop: ReadStop, now: number): { problem: string; nextA
   }
 }
 
+/** What an entry GitHub did not answer for says, until a sync reads it. */
+export const UNANSWERED = 'GitHub did not answer for it. The next sync tries again.';
+
 /** The most names a sync's words give of the plugins it left. */
 const NAMED_MAX = 5;
 
@@ -144,7 +147,7 @@ export type SyncLimits = {
   seconds: number;
   /** How many folders one download reads, so few texts are held at once. */
   foldersPerDownload: number;
-  /** How many downloads GitHub may not answer before the sync stops asking. */
+  /** How many times GitHub may not answer a home's reads before the sync stops asking there. */
   unanswered: number;
 };
 
@@ -214,8 +217,8 @@ export type FolderSource<Files> = {
     | { kind: 'refused'; problem: string }
     | ReadStop
   >;
-  /** A stored folder's files. */
-  files(folder: SyncFolder): Promise<Files | null>;
+  /** A stored folder's files, only of that digest. */
+  files(folder: SyncFolder, digest: string): Promise<Files | null>;
 };
 
 /** An entry's row as a sync writes it. */
@@ -289,7 +292,23 @@ export async function syncEntries<Files, Summary>(
     leftStay: [],
     stop: null,
   };
-  const stopped = new Map<FolderHome, ReadStop>();
+  // An entry GitHub did not answer for goes behind the others next time, so a few that it never
+  // answers for keep no other from being read: its row stays, or one says so.
+  const unanswered = ({ name, row }: EntryToSync) => {
+    if (row) result.unchanged.push(name);
+    else result.written.set(name, { state: 'refused', problem: UNANSWERED, folder: null });
+  };
+  const isOut = (tally: Map<FolderHome, number>, home: FolderHome) => {
+    const times = (tally.get(home) ?? 0) + 1;
+    tally.set(home, times);
+    return times >= limits.unanswered;
+  };
+  const askTally = new Map<FolderHome, number>();
+  const readTally = new Map<FolderHome, number>();
+
+  // Asking which commit a ref names and downloading are limited apart, and each home's apart.
+  const askStopped = new Map<FolderHome, ReadStop>();
+  const readStopped = new Map<FolderHome, ReadStop>();
   const leave = ({ name, row }: EntryToSync) => {
     result.left.push(name);
     if (row) result.leftStay.push(name);
@@ -316,7 +335,7 @@ export async function syncEntries<Files, Summary>(
       result.reachedBefore.push(name);
       continue;
     }
-    if (stopped.has(place.home) || nowSeconds() >= deadline) {
+    if (askStopped.has(place.home) || nowSeconds() >= deadline) {
       leave(entry);
       continue;
     }
@@ -324,8 +343,11 @@ export async function syncEntries<Files, Summary>(
     if (asked.kind === 'folder') folded.push({ entry, folder: asked.folder });
     else if (asked.kind === 'refused') {
       result.written.set(name, { state: 'refused', problem: asked.problem, folder: null });
+    } else if (asked.kind === 'unavailable') {
+      if (isOut(askTally, place.home)) askStopped.set(place.home, asked);
+      unanswered(entry);
     } else {
-      stopped.set(place.home, asked);
+      askStopped.set(place.home, asked);
       leave(entry);
     }
   }
@@ -350,7 +372,8 @@ export async function syncEntries<Files, Summary>(
     if (same) same.push(folder);
     else groups.set(group, [folder]);
   }
-  const spent = { plugins: 0, bytes: 0, unanswered: { public: 0, private: 0 } };
+  const spent = { plugins: 0, bytes: 0 };
+  const unread = new Set<string>();
   for (const group of groups.values()) {
     for (let at = 0; at < group.length; ) {
       const [first] = group;
@@ -360,7 +383,7 @@ export async function syncEntries<Files, Summary>(
         room <= 0 ||
         spent.bytes >= limits.bytes ||
         nowSeconds() >= deadline ||
-        stopped.has(first.home)
+        readStopped.has(first.home)
       ) {
         break;
       }
@@ -376,11 +399,9 @@ export async function syncEntries<Files, Summary>(
           states.set(homeKey(folder), { state: 'refused', problem: read.problem });
         }
       } else if (read.kind === 'unavailable') {
-        // One download GitHub never answers must not keep the rest from being read.
-        spent.unanswered[first.home] += 1;
-        if (spent.unanswered[first.home] >= limits.unanswered) stopped.set(first.home, read);
-        else result.stop = read;
-      } else stopped.set(first.home, read);
+        for (const folder of batch) unread.add(homeKey(folder));
+        if (isOut(readTally, first.home)) readStopped.set(first.home, read);
+      } else readStopped.set(first.home, read);
     }
   }
 
@@ -390,7 +411,8 @@ export async function syncEntries<Files, Summary>(
     const { name, row } = entry;
     const state = states.get(homeKey(folder));
     if (!state) {
-      leave(entry);
+      if (unread.has(homeKey(folder))) unanswered(entry);
+      else leave(entry);
       continue;
     }
     if (state.state === 'refused') {
@@ -410,13 +432,14 @@ export async function syncEntries<Files, Summary>(
       leave(entry);
       continue;
     }
-    const read = sync.read(name, await sources[folder.home].files(folder), folder);
+    const source = sources[folder.home];
+    const read = sync.read(name, await source.files(folder, state.digest), folder);
     if (read.ok) {
       summaries += JSON.stringify(read.summary).length;
       const { summary } = read;
       result.written.set(name, { state: 'ready', folder, digest: state.digest, summary });
     } else result.written.set(name, { state: 'refused', problem: read.problem, folder });
   }
-  result.stop = worstStop([...stopped.values(), ...(result.stop ? [result.stop] : [])]);
+  result.stop = worstStop([...askStopped.values(), ...readStopped.values()]);
   return result;
 }

@@ -157,7 +157,7 @@ function ownSource(
       }
       return { kind: 'stored', states, bytes };
     },
-    files: (folder) => store.privateFiles(key, folder),
+    files: (folder, digest) => store.privateFiles(key, { ...folder, digest }),
   };
 }
 

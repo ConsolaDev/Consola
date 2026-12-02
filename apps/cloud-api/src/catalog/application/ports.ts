@@ -4,7 +4,13 @@
 import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import type { RunInLane } from '../../shared/lanes.js';
 import type { FolderState, RowFacts, SyncFacts, WrittenRow } from '../../shared/pluginSync.js';
-import type { CatalogKey, CatalogListing, ContentKey } from '../domain/catalog.js';
+import type {
+  CatalogKey,
+  CatalogListing,
+  ContentKey,
+  PinnedContent,
+  ReadyEntry,
+} from '../domain/catalog.js';
 
 /** A repository as GitHub describes it to anyone, and the commit a ref of it names now. */
 export type ResolvedRepository = {
@@ -149,14 +155,13 @@ export type CatalogStore = {
     startedAt: string,
     failure: { problem: string; nextSyncAt: string },
   ): Promise<void>;
-  /** What each named entry was read as, while the listing is of `commit`. */
-  summaries(
-    key: CatalogKey,
-    names: readonly string[],
-    commit: string,
-  ): Promise<Map<string, Plugin>>;
-  /** A stored folder's files, or null when none are stored. */
-  files(key: ContentKey): Promise<PluginFiles | null>;
+  /**
+   * Each named ready entry as one sync left it, where it led and what was read there together, while
+   * the listing's list is of `commit`.
+   */
+  ready(key: CatalogKey, names: readonly string[], commit: string): Promise<Map<string, ReadyEntry>>;
+  /** A stored folder's files, or null when none of that digest are stored. */
+  files(key: PinnedContent): Promise<PluginFiles | null>;
   /** Which of these folders are stored, by `folderKey`, each marked as used now. */
   contentsKnown(keys: readonly ContentKey[]): Promise<Map<string, FolderState>>;
   /** Keeps folders a read with no credential found, and says what each is: refuses anything else. */

@@ -27,7 +27,7 @@ import {
   PRIVATE_ELSEWHERE,
 } from '../../shared/pluginPlace.js';
 import { catalogKeyText, maySyncForPerson, NOT_PUBLIC } from '../domain/catalog.js';
-import type { CatalogKey, CatalogListing, ContentKey } from '../domain/catalog.js';
+import type { CatalogKey, CatalogListing, PinnedContent } from '../domain/catalog.js';
 import type { CatalogPorts, PublicList, Resolved } from './ports.js';
 import { CALLS_PER_RESOLVE, createPublicQuota, readsAsAnyone } from './publicReads.js';
 import type { AnyoneReader, Asker } from './publicReads.js';
@@ -186,7 +186,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         }
         return { kind: 'stored', states, bytes };
       },
-      files: (folder) => store.files(folder),
+      files: (folder, digest) => store.files({ ...folder, digest }),
     };
   }
 
@@ -464,9 +464,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     },
 
     listings: (keys: readonly CatalogKey[]) => store.listings(keys),
-    summaries: (key: CatalogKey, names: readonly string[], commit: string) =>
-      store.summaries(key, names, commit),
-    files: (key: ContentKey) => store.files(key),
+    ready: (key: CatalogKey, names: readonly string[], commit: string) =>
+      store.ready(key, names, commit),
+    files: (key: PinnedContent) => store.files(key),
 
     /**
      * Public repositories for a private marketplace's sync: where an entry's ref leads, and its

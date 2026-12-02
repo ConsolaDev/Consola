@@ -5,25 +5,27 @@ import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Keeps the two parts apart and the dependency rule inside each.
+ * Keeps the three parts apart and the dependency rule inside each.
  *
- * - **The parts.** `accounts/` (people, sign-in, sessions, workspaces, membership) and
- *   `company/` (what a workspace holds, GitHub included). `company` never imports `accounts`,
- *   Better Auth (`better-auth`, `@better-auth/*`), tests included; `accounts` never imports
- *   `company`. Both may import `shared/`, which imports nothing but itself and does no I/O.
- *   Only the composition ring (`compose.ts`, `main.ts`, `startupError.ts`, `seed.ts`, `http/`,
- *   `persistence/` and the suites' `testing/`) imports both parts.
+ * - **The parts.** `accounts/` (people, sign-in, sessions, workspaces, membership), `company/`
+ *   (what a workspace holds, GitHub included) and `catalog/` (the public plugin catalog, every
+ *   workspace's, read with no credential). None imports another, tests included, and only
+ *   `accounts` imports Better Auth (`better-auth`, `@better-auth/*`). All may import `shared/`,
+ *   which imports nothing but itself and does no I/O. Only the composition ring (`compose.ts`,
+ *   `main.ts`, `startupError.ts`, `seed.ts`, `http/`, `persistence/` and the suites' `testing/`)
+ *   imports more than one part.
  * - **Inside each part, imports point inward only.** `domain` holds rules and types,
  *   `application` the use cases and the ports they need, `adapters/*` what implements those ports
  *   with a library. `config.ts` is shared configuration that any adapter may read. `domain`,
  *   `application` and `shared` reach no global that touches the machine (`process`, `fetch`,
  *   timers).
  * - **Workspace packages.** Only `@consola/runner-protocol` and `@consola/factory-spec`, by their
- *   entry points, and only from `company` (and the ring's tests, which drive it).
+ *   entry points, and only from `company` (and the ring's tests, which drive it), and the latter
+ *   from `catalog`, which reads plugins with it.
  * - **Tests** are exempt from the layer rules, since they wire real pieces together the way the
- *   ring does, except that a part's files, tests or not, leave their part only for what both parts
- *   share (`PART_MAY_REACH`: `shared/` and `config.ts`): never the other part, and never the ring
- *   (`compose.ts`, `persistence/`, `http/`, `testing/`…), which brings the other part and Better
+ *   ring does, except that a part's files, tests or not, leave their part only for what the parts
+ *   share (`PART_MAY_REACH`: `shared/` and `config.ts`): never another part, and never the ring
+ *   (`compose.ts`, `persistence/`, `http/`, `testing/`…), which brings the other parts and Better
  *   Auth in. So company's tests use a fake `MembershipReader`. Nothing but a test imports
  *   `testing/`.
  * - **Test code** is a test (`*.test.ts`) or a test's helpers (`*.test-helpers.ts`), held alike.
@@ -88,10 +90,13 @@ const COMPANY_ADAPTERS = [
   'company/adapters/host',
   'company/adapters/relay',
 ];
+/** The catalog asks GitHub and the workspaces' use of it through ports alone: it has one adapter. */
+const CATALOG_ADAPTERS = ['catalog/adapters/persistence'];
 const ACCOUNTS = ['accounts/domain', 'accounts/application', ...ACCOUNTS_ADAPTERS];
 const COMPANY = ['company/domain', 'company/application', ...COMPANY_ADAPTERS];
+const CATALOG = ['catalog/domain', 'catalog/application', ...CATALOG_ADAPTERS];
 
-/** The ring's files and folders, where both parts meet. `testing/` is apart: tests alone use it. */
+/** The ring's files and folders, where the parts meet. `testing/` is apart: tests alone use it. */
 const RING = ['compose', 'main', 'startupError', 'seed', 'http', 'persistence'];
 
 /**
@@ -101,7 +106,9 @@ const RING = ['compose', 'main', 'startupError', 'seed', 'http', 'persistence'];
  * layer too, so of these only an adapter reads `config`.
  */
 const PART_MAY_REACH: Record<string, string> = {
-  shared: 'the regions and the workspace roles, which both parts use, with no I/O',
+  shared:
+    'the regions and the workspace roles, which both parts use, and how a plugin marketplace ' +
+    'syncs, which company and the catalog use, with no I/O',
   config:
     "shared configuration, which adapters read: Better Auth's, the GitHub App's and the pass key's",
 };
@@ -112,7 +119,7 @@ const partMayReach = (path: string): boolean =>
 
 /** An adapter of one part: its part's inner layers, its own folder, `shared` and `config`. */
 const adapter = (
-  part: 'accounts' | 'company',
+  part: 'accounts' | 'company' | 'catalog',
   at: string,
   refuses: string[],
   alsoReaches: string[] = [],
@@ -124,7 +131,7 @@ const adapter = (
 });
 
 const LAYERS: Layer[] = [
-  // Regions and roles, which both parts use: plain TypeScript, no I/O.
+  // What more than one part uses: plain TypeScript, no I/O.
   { at: 'shared', reaches: ['shared'], refuses: [ANY_PACKAGE], noGlobals: MACHINE_GLOBALS },
 
   // accounts.
@@ -255,6 +262,26 @@ const LAYERS: Layer[] = [
     ...TOKEN_LIBRARIES,
   ]),
 
+  // catalog. It holds no credential and reaches no network: the ring hands it a reader of GitHub
+  // that takes none.
+  {
+    at: 'catalog/domain',
+    reaches: ['catalog/domain', 'shared'],
+    refuses: [ANY_PACKAGE],
+    noGlobals: MACHINE_GLOBALS,
+  },
+  {
+    at: 'catalog/application',
+    reaches: ['catalog/domain', 'catalog/application', 'shared'],
+    refuses: [ANY_PACKAGE],
+    noGlobals: MACHINE_GLOBALS,
+  },
+  adapter('catalog', 'catalog/adapters/persistence', [
+    ...HTTP_LIBRARIES,
+    ...AUTH_LIBRARIES,
+    ...TOKEN_LIBRARIES,
+  ]),
+
   // A pure parser of the environment: no I/O, and nothing but `shared`, whose regions it checks.
   { at: 'config', reaches: ['shared'], refuses: [NODE_BUILTINS], noGlobals: [] },
 
@@ -265,13 +292,14 @@ const LAYERS: Layer[] = [
     refuses: [...DATABASE_LIBRARIES, ...AUTH_LIBRARIES, ...TOKEN_LIBRARIES],
     noGlobals: [],
   },
-  // The one database: both parts' tables and the hand-over of a workspace's transaction.
+  // The one database: every part's tables and the hand-over of a workspace's transaction.
   {
     at: 'persistence',
     reaches: [
       'persistence',
       'accounts/adapters/persistence',
       'company/adapters/persistence',
+      'catalog/adapters/persistence',
       'shared',
     ],
     refuses: [...HTTP_LIBRARIES, ...AUTH_LIBRARIES, ...TOKEN_LIBRARIES],
@@ -280,14 +308,14 @@ const LAYERS: Layer[] = [
   // Where everything meets.
   ...['compose', 'main', 'startupError', 'seed'].map((at) => ({
     at,
-    reaches: [...ACCOUNTS, ...COMPANY, 'shared', 'config', ...RING],
+    reaches: [...ACCOUNTS, ...COMPANY, ...CATALOG, 'shared', 'config', ...RING],
     refuses: [],
     noGlobals: [],
   })),
   // The HTTP suites' helpers: they build the app as the ring does. Only a test reaches them.
   {
     at: 'testing',
-    reaches: [...ACCOUNTS, ...COMPANY, 'shared', 'config', ...RING, 'testing'],
+    reaches: [...ACCOUNTS, ...COMPANY, ...CATALOG, 'shared', 'config', ...RING, 'testing'],
     refuses: [],
     noGlobals: [],
   },
@@ -297,7 +325,8 @@ const LAYERS: Layer[] = [
  * The workspace packages `company` may import, from any layer, by their entry point alone:
  * `@consola/runner-protocol`, what the app and its runners say to each other, and
  * `@consola/factory-spec`, the factory files' schema. Each does no I/O, which its own boundary
- * test proves. The ring's tests may import them too, to drive company as a runner would.
+ * test proves. The ring's tests may import them too, to drive company as a runner would. The
+ * catalog reads marketplaces and plugins with `@consola/factory-spec`, and imports nothing else.
  */
 const RUNNER_PROTOCOL = '@consola/runner-protocol';
 const FACTORY_SPEC = '@consola/factory-spec';
@@ -483,9 +512,10 @@ function layerOf(path: string): Layer | null {
 }
 
 /** Which part a path under `src/` is in, or null for `shared` and the ring. */
-function partOf(path: string): 'accounts' | 'company' | null {
-  if (path.startsWith('accounts/')) return 'accounts';
-  if (path.startsWith('company/')) return 'company';
+function partOf(path: string): 'accounts' | 'company' | 'catalog' | null {
+  for (const part of ['accounts', 'company', 'catalog'] as const) {
+    if (path.startsWith(`${part}/`)) return part;
+  }
   return null;
 }
 
@@ -513,10 +543,13 @@ function violationsOf(file: string, source: string): string[] {
       const reached = layerOf(target);
       return !reached || !own?.reaches.includes(reached.at);
     }
-    if (SHARED_PACKAGES.has(specifier)) return !(part === 'company' || (test && part === null));
+    if (SHARED_PACKAGES.has(specifier)) {
+      if (part === 'catalog') return specifier !== FACTORY_SPEC;
+      return !(part === 'company' || (test && part === null));
+    }
     if (NEVER.some((pattern) => matches(pattern, specifier))) return true;
-    // Company holds no accounts: not even its tests bring Better Auth in.
-    if (part === 'company' && AUTH_LIBRARIES.some((pattern) => matches(pattern, specifier))) {
+    // Only accounts holds accounts: not even another part's tests bring Better Auth in.
+    if (part !== null && part !== 'accounts' && AUTH_LIBRARIES.some((pattern) => matches(pattern, specifier))) {
       return true;
     }
     if (test) return false;
@@ -636,10 +669,11 @@ describe('the dependency rule', () => {
     expect(Object.keys(PART_MAY_REACH).filter((at) => layerOf(at)?.at !== at)).toEqual([]);
   });
 
-  it('the checker sees both parts and the ring', () => {
+  it('the checker sees every part and the ring', () => {
     const files = sourceFiles().filter((file) => !isTestFile(file));
     expect(files.filter((file) => file.startsWith('accounts/')).length).toBeGreaterThan(15);
     expect(files.filter((file) => file.startsWith('company/')).length).toBeGreaterThan(30);
+    expect(files.filter((file) => file.startsWith('catalog/')).length).toBeGreaterThan(5);
     expect(files).toEqual(expect.arrayContaining(['compose.ts', 'main.ts', 'config.ts']));
   });
 
@@ -716,7 +750,34 @@ describe('the dependency rule', () => {
     ['company/adapters/http/x.test.ts', 'better-auth/plugins', false],
     ['company/adapters/http/x.test.ts', '@better-auth/drizzle-adapter', false],
     ['accounts/adapters/auth/x.test.ts', 'better-auth/plugins', true],
-    // Only the ring meets both parts.
+    // The catalog is a part of its own: nothing in it, and nothing of another part, crosses.
+    ['catalog/application/x.ts', '../../company/application/pluginPorts.js', false],
+    ['catalog/domain/x.ts', '../../accounts/domain/person.js', false],
+    ['catalog/adapters/persistence/x.ts', '../../../company/adapters/github/tar.js', false],
+    ['company/application/x.ts', '../../catalog/application/catalog.js', false],
+    ['company/adapters/http/x.ts', '../../../catalog/application/ports.js', false],
+    [
+      'company/adapters/persistence/x.ts',
+      '../../../catalog/adapters/persistence/catalogTables.js',
+      false,
+    ],
+    ['accounts/application/x.ts', '../../catalog/domain/catalog.js', false],
+    ['catalog/application/x.test.ts', '../../company/application/plugins.test-helpers.js', false],
+    ['company/application/x.test.ts', '../../catalog/application/catalog.js', false],
+    ['catalog/application/x.test.ts', '../../compose.js', false],
+    ['catalog/application/x.test.ts', 'better-auth', false],
+    ['catalog/application/x.ts', '../../shared/pluginSync.js', true],
+    ['catalog/application/x.ts', '@consola/factory-spec', true],
+    ['catalog/application/x.ts', '@consola/runner-protocol', false],
+    ['catalog/application/x.ts', '../adapters/persistence/catalogStore.js', false],
+    ['catalog/application/x.ts', 'drizzle-orm', false],
+    ['catalog/adapters/persistence/x.ts', 'drizzle-orm', true],
+    ['catalog/adapters/persistence/x.ts', 'hono', false],
+    ['compose.ts', './catalog/application/catalog.js', true],
+    ['persistence/x.ts', '../catalog/adapters/persistence/schema.js', true],
+    ['persistence/x.ts', '../catalog/application/catalog.js', false],
+    ['http/x.ts', '../catalog/application/catalog.js', false],
+    // Only the ring meets the parts.
     ['compose.ts', './accounts/adapters/http/app.js', true],
     ['compose.ts', './company/adapters/http/app.js', true],
     ['main.ts', './persistence/database.js', true],
