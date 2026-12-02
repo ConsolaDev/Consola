@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addressPartsWords,
+  alsoInstalled,
+  changedPart,
   countsWords,
   dayWords,
   dependencyWords,
+  elsewhereWords,
   gitHubLink,
   hookTitle,
   installedNotice,
@@ -10,19 +14,27 @@ import {
   listed,
   marketplaceInUse,
   marketplaceMeta,
+  MAY_ASK_TO_SIGN_IN,
+  mcpStartOf,
   messageForPluginFailure,
   missingWords,
   needsWords,
   neededByWords,
   notRunWords,
+  previewMovedWords,
   problemWords,
   readWords,
   repositoryNotFound,
+  sameAddressWords,
+  serverNotes,
   serverReach,
   serverWords,
+  trustUpdateWords,
+  trustWords,
+  updatedNotice,
   versionWords,
 } from './pluginMessages';
-import type { PluginFailure, PluginPartsHeld, PluginSummary } from './plugins';
+import type { PluginFailure, PluginPartsHeld, PluginSummary, PreviewedPlugin } from './plugins';
 
 const COMMIT = '4f1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c';
 const NOW = new Date(2026, 11, 2, 12, 0);
@@ -105,11 +117,11 @@ describe('a plugin', () => {
 
   it('says where each plugin it needs stands', () => {
     const dependency = { name: 'base', installId: null };
-    expect(dependencyWords({ ...dependency, status: 'available' })).toBe('Installed with it');
     expect(dependencyWords({ ...dependency, status: 'installed' })).toBe('Installed');
-    expect(dependencyWords({ ...dependency, status: 'missing' })).toBe('Not in this marketplace');
+    expect(dependencyWords({ ...dependency, status: 'available' })).toContain('has it');
+    expect(dependencyWords({ ...dependency, status: 'missing' })).toContain('doesn’t have it');
     expect(dependencyWords({ ...dependency, status: 'missing', marketplace: 'sprocket' })).toBe(
-      'In sprocket: install it yourself',
+      'Not installed: it is in sprocket',
     );
   });
 
@@ -120,9 +132,52 @@ describe('a plugin', () => {
     expect(
       installedNotice({ installed: [summary('Review kit'), summary('Base')], missing: [] }),
     ).toBe('Review kit is installed, with 1 plugin it needs: Base.');
+    expect(updatedNotice({ updated: [summary('Review kit')], added: [], missing: [] })).toBe(
+      'Review kit is updated.',
+    );
+    expect(
+      updatedNotice({ updated: [summary('Review kit')], added: [summary('Base')], missing: [] }),
+    ).toBe('Review kit is updated, with 1 plugin it now needs: Base.');
     expect(missingWords({ name: 'base', neededBy: 'review-kit', message: 'It is\nprivate.' })).toBe(
       'base, which review-kit needs: It is private.',
     );
+  });
+});
+
+describe('a preview', () => {
+  const previewed = (title: string, repository = 'sprocket/claude-code-marketplace') =>
+    ({ name: title, title, repository, commit: COMMIT }) as PreviewedPlugin;
+
+  it('names every repository its instructions come from, each once', () => {
+    expect(trustWords([previewed('A'), previewed('B'), previewed('C', 'sprocket/base')])).toContain(
+      'from sprocket/claude-code-marketplace and sprocket/base, and your agents will follow them',
+    );
+    expect(trustUpdateWords([previewed('A')])).toContain('new instructions');
+  });
+
+  it('says what moved since the person saw it', () => {
+    const none = { moved: [], came: [], went: [] };
+    expect(previewMovedWords({ ...none, moved: [previewed('Review kit')] })).toBe(
+      'This changed since you opened it: Review kit is at a new commit. Nothing was installed. Look again, then go on.',
+    );
+    expect(
+      previewMovedWords({
+        moved: [previewed('A'), previewed('B')],
+        came: [previewed('C')],
+        went: [previewed('D')],
+      }),
+    ).toContain(
+      'A and B are at new commits; C would be installed too; D would no longer be installed',
+    );
+    expect(previewMovedWords(none)).toContain('the marketplace was read again');
+  });
+
+  it('names what an update changes, and the plugins that come with one', () => {
+    expect(changedPart({ kind: 'mcpServer', name: 'tracker' })).toBe('MCP server tracker');
+    expect(changedPart({ kind: 'agent', name: 'a\nb' })).toBe('subagent a b');
+    expect(alsoInstalled(1)).toBe('Also installs 1 plugin it needs');
+    expect(alsoInstalled(2)).toBe('Also installs 2 plugins it needs');
+    expect(elsewhereWords('sprocket/tools')).toBe('Its files are in sprocket/tools');
   });
 });
 
@@ -172,6 +227,7 @@ describe('an MCP server of a plugin', () => {
     expect(serverWords({ kind: 'stdio' })).toContain('can’t start it yet');
     expect(serverWords({ kind: 'incomplete' })).toContain('without saying how');
     expect(serverWords({ kind: 'address' })).toContain('https');
+    expect(serverWords({ kind: 'sse' })).toContain('SSE');
     expect(needsWords([])).toBeNull();
     expect(needsWords(['A_TOKEN', 'B_TOKEN'])).toBe('Needs A_TOKEN and B_TOKEN');
     expect(serverReach({ transport: 'http', url: 'https://x.example', args: [] })).toBe(
@@ -179,6 +235,58 @@ describe('an MCP server of a plugin', () => {
     );
     expect(serverReach({ transport: 'stdio', command: 'npx', args: ['-y', 'x'] })).toBe('npx -y x');
     expect(serverReach({ transport: 'incomplete', args: [] })).toBeNull();
+  });
+});
+
+describe('connecting a plugin’s server', () => {
+  const row = {
+    installId: 'i-1',
+    plugin: 'Tracker',
+    marketplace: 'Sprocket',
+    name: 'Tracker',
+    transport: 'http' as const,
+    url: 'https://api.${SPROCKET_REGION}.sprocket.example/mcp',
+    headers: { Authorization: 'Bearer ${TRACKER_TOKEN}' },
+    args: [],
+    needs: ['SPROCKET_REGION', 'TRACKER_TOKEN'],
+    connectable: true,
+  };
+
+  it('names the key, and starts the form with everything but it', () => {
+    expect(mcpStartOf(row)).toEqual({
+      id: 'i-1 Tracker',
+      draft: {
+        displayName: 'Tracker',
+        name: 'tracker',
+        url: 'https://api.${SPROCKET_REGION}.sprocket.example/mcp',
+        header: '',
+        scheme: 'bearer',
+      },
+      keyHint: 'The plugin calls this key `TRACKER_TOKEN`.',
+      notes: [],
+    });
+    expect(mcpStartOf({ ...row, headers: { Authorization: 'Token ${KEY}' } }).keyHint).toBe(
+      'The plugin calls this key `KEY`, and sends it as `Token ${KEY}`: type it whole, the same way.',
+    );
+  });
+
+  it('promises no sign-in, and no second key', () => {
+    expect(serverNotes({ headers: {} })).toEqual([MAY_ASK_TO_SIGN_IN]);
+    expect(mcpStartOf({ ...row, headers: {} })).toMatchObject({
+      keyHint: null,
+      notes: ['This server may ask you to sign in. Consola connects with an API key for now.'],
+    });
+    expect(serverNotes({ headers: { 'X-Api': '${A}', 'X-App': '${B}' } })).toEqual([
+      'This server takes 2 keys, in `X-Api` and `X-App`. Consola sends one, so it may refuse to connect.',
+    ]);
+  });
+
+  it('says which parts of the address to fill in, and who shares it', () => {
+    expect(addressPartsWords(row.url)).toBe('You fill in SPROCKET_REGION in its address');
+    expect(addressPartsWords('https://api.${REGION:-eu}.example')).toBeNull();
+    expect(addressPartsWords(undefined)).toBeNull();
+    expect(sameAddressWords(['Atlas', 'Jig'])).toBe('Same address as Atlas and Jig');
+    expect(sameAddressWords([])).toBeNull();
   });
 });
 

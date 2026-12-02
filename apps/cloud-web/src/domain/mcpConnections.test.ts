@@ -13,6 +13,7 @@ import {
   mcpReadAnswered,
   mcpReadAsked,
   mcpDialogClosed,
+  fillInWords,
   mcpDialogKey,
   newMcpDraft,
   openMcpDialog,
@@ -462,12 +463,63 @@ describe('the list a page shows', () => {
   });
 });
 
+describe('an address with parts left to fill in', () => {
+  const filled = {
+    ...newMcpDraft({ kind: 'workspace' }),
+    name: 'tracker',
+    displayName: 'Tracker',
+    apiKey: 'sk-1',
+  };
+
+  it('is refused, saying which, until none is left', () => {
+    const url = (address: string) => checkMcpDraft({ ...filled, url: address }, false).url;
+    expect(url('https://api.${REGION}.sprocket.example/mcp')).toBe(
+      'Replace `${REGION}` with your own value.',
+    );
+    expect(url('https://${HOST}/mcp?team=${TEAM}')).toBe(
+      'Replace `${HOST}` and `${TEAM}` with your own values.',
+    );
+    expect(url('https://sprocket.example/${TEAM')).toBe('Finish the part that starts with `${`.');
+    expect(url('https://api.eu2.sprocket.example/mcp')).toBeUndefined();
+    expect(fillInWords('https://api.eu2.sprocket.example/mcp')).toBeNull();
+    // An edit is held to it too.
+    expect(checkMcpDraft({ ...filled, url: 'https://${HOST}/mcp' }, true).url).toBeDefined();
+  });
+
+  it('starts the form with what a plugin says, and never with a key', () => {
+    const draft = newMcpDraft(
+      { kind: 'workspace' },
+      {
+        id: 'i-1 tracker',
+        draft: {
+          displayName: 'Tracker',
+          name: 'tracker',
+          url: 'https://${HOST}/mcp',
+          header: 'x-api-key',
+          scheme: 'raw',
+        },
+        keyHint: null,
+        notes: [],
+      },
+    );
+    expect(draft).toMatchObject({
+      displayName: 'Tracker',
+      url: 'https://${HOST}/mcp',
+      header: 'x-api-key',
+      scheme: 'raw',
+      apiKey: '',
+      grants: [],
+    });
+  });
+});
+
 describe('mcpDialogKey', () => {
   it('mounts a fresh dialog for each Add and each connection edited', () => {
     expect(mcpDialogKey({ kind: 'add' })).toBe('add');
     expect(mcpDialogKey({ kind: 'add', owner: { kind: 'factory', factoryId: 'f-1' } })).toBe(
       'add:f-1',
     );
+    expect(mcpDialogKey({ kind: 'add', start: { id: 'i-1 tracker' } })).toBe('add:i-1 tracker');
     expect(mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-1' } })).toBe('edit:c-1');
     expect(mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-2' } })).not.toBe(
       mcpDialogKey({ kind: 'edit', connection: { connectionId: 'c-1' } }),

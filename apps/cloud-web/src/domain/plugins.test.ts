@@ -1,21 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { McpConnection } from './mcpConnections';
 import {
+  approvalOf,
   bringsNothing,
-  changesBetween,
   checkMarketplace,
   commitUrl,
-  connectionOf,
-  countsOf,
   describe as describeText,
+  elsewhere,
   entryState,
   matchesSearch,
-  mcpPrefill,
+  mayPreview,
+  movesBetween,
   NAME_SHOWN_MAX,
-  noNames,
   notUsedYet,
   oneLine,
-  pluginServerState,
   previewOffers,
   refProblem,
   repositoryOf,
@@ -29,6 +26,7 @@ import {
   suggestionsLeft,
   textOf,
   textPath,
+  updateOffers,
 } from './plugins';
 import type {
   HookPart,
@@ -36,6 +34,7 @@ import type {
   McpPart,
   PluginPartsHeld,
   PluginSummary,
+  PreviewedPlugin,
   SkillPart,
 } from './plugins';
 
@@ -83,19 +82,6 @@ const entry = (over: Partial<MarketplaceEntry> = {}): MarketplaceEntry => ({
   installId: null,
   ...over,
 });
-const connection: McpConnection = {
-  connectionId: 'c-1',
-  name: 'tracker',
-  displayName: 'Tracker',
-  url: 'https://mcp.sprocket.example/mcp/',
-  header: 'authorization',
-  scheme: 'bearer',
-  owner: { kind: 'workspace' },
-  health: 'ok',
-  tools: null,
-  grants: [],
-};
-
 describe('oneLine', () => {
   it('puts someone else’s text on one line, with nothing in it that hides or reorders', () => {
     expect(oneLine('  Review\n\n  kit\t2 ')).toBe('Review kit 2');
@@ -204,13 +190,6 @@ describe('what a plugin brings', () => {
       hooks: [hook()],
       agents: [{ name: 'reader', description: '', path: 'agents/reader.md', text: '' }],
     });
-    expect(countsOf(parts)).toEqual({
-      skills: 2,
-      mcpServers: 2,
-      agents: 1,
-      commands: 0,
-      hooks: 1,
-    });
     expect(notUsedYet(parts)).toEqual({
       personOnly: 1,
       stdio: 1,
@@ -218,34 +197,83 @@ describe('what a plugin brings', () => {
       commands: 0,
       hooks: 1,
     });
-    expect(bringsNothing(countsOf(parts))).toBe(false);
-    expect(bringsNothing(countsOf(held()))).toBe(true);
+    const none = { skills: 0, mcpServers: 0, agents: 0, commands: 0, hooks: 0 };
+    expect(bringsNothing(none)).toBe(true);
+    expect(bringsNothing({ ...none, hooks: 1 })).toBe(false);
+  });
+});
+
+describe('a preview', () => {
+  const plugin = (name: string, commit: string): PreviewedPlugin => ({
+    name,
+    title: name,
+    description: '',
+    keywords: [],
+    neededBy: name === 'review-kit' ? null : 'review-kit',
+    repository: 'sprocket/claude-code-marketplace',
+    path: `plugins/${name}`,
+    visibility: 'public',
+    commit,
+    dependencies: [],
+    counts: { skills: 0, mcpServers: 0, agents: 0, commands: 0, hooks: 0 },
+    ...held(),
+    unused: [],
+    problems: [],
+  });
+  const seen = {
+    marketplaceCommit: COMMIT,
+    plugins: [plugin('review-kit', 'a'), plugin('base', 'b')],
+  };
+
+  it('is approved exactly: each plugin at the commit it showed', () => {
+    expect(approvalOf(seen)).toEqual({
+      marketplaceCommit: COMMIT,
+      commits: { 'review-kit': 'a', base: 'b' },
+    });
+    // A plugin may be called anything a marketplace writes.
+    const odd = approvalOf({ marketplaceCommit: COMMIT, plugins: [plugin('__proto__', 'x')] });
+    expect(Object.entries(odd.commits)).toEqual([['__proto__', 'x']]);
   });
 
-  it('changes by what an update adds and takes away', () => {
-    const changes = changesBetween(
-      held({ skills: [skill('review'), skill('old')], hooks: [hook()] }),
-      held({ skills: [skill('review'), skill('new')], hooks: [hook({ command: 'pnpm lint' })] }),
-    );
-    expect(changes.added.skills).toEqual(['new']);
-    expect(changes.removed.skills).toEqual(['old']);
-    expect(changes.added.hooks).toEqual(['PostToolUse Edit pnpm lint']);
-    expect(changes.removed.hooks).toEqual(['PostToolUse Edit pnpm format']);
-    const same = changesBetween(held({ skills: [skill('a')] }), held({ skills: [skill('a')] }));
-    expect(noNames(same.added) && noNames(same.removed)).toBe(true);
-    expect(noNames(changes.added)).toBe(false);
+  it('says what moved since, came or went', () => {
+    const now = {
+      marketplaceCommit: 'other',
+      plugins: [plugin('review-kit', 'a2'), plugin('more', 'm')],
+    };
+    const moves = movesBetween(seen, now);
+    expect(moves.moved.map((p) => p.name)).toEqual(['review-kit']);
+    expect(moves.came.map((p) => p.name)).toEqual(['more']);
+    expect(moves.went.map((p) => p.name)).toEqual(['base']);
+    expect(movesBetween(seen, seen)).toEqual({ moved: [], came: [], went: [] });
   });
 
-  it('can be installed, updated, or neither', () => {
-    expect(previewOffers({ installId: null, installedCommit: null, commit: COMMIT })).toBe(
-      'install',
-    );
-    expect(previewOffers({ installId: 'i-1', installedCommit: COMMIT, commit: COMMIT })).toBe(
-      'nothing',
-    );
-    expect(previewOffers({ installId: 'i-1', installedCommit: 'old', commit: COMMIT })).toBe(
-      'update',
-    );
+  it('offers an install to a manager while it is not installed', () => {
+    expect(previewOffers({ installId: null, canManage: true })).toBe('install');
+    expect(previewOffers({ installId: 'i-1', canManage: true })).toBe('nothing');
+    expect(previewOffers({ installId: null, canManage: false })).toBe('nothing');
+  });
+
+  it('of an update offers it while it would change something', () => {
+    expect(updateOffers({ from: 'a', to: 'b', plugins: [] })).toBe(true);
+    expect(updateOffers({ from: 'a', to: 'a', plugins: [plugin('x', 'a')] })).toBe(false);
+    expect(
+      updateOffers({ from: 'a', to: 'a', plugins: [plugin('x', 'a'), plugin('y', 'b')] }),
+    ).toBe(true);
+  });
+
+  it('of a private marketplace is its managers’ alone', () => {
+    expect(mayPreview({ canManage: false, visibility: 'public' })).toBe(true);
+    expect(mayPreview({ canManage: false, visibility: 'private' })).toBe(false);
+    expect(mayPreview({ canManage: true, visibility: 'private' })).toBe(true);
+  });
+
+  it('names the other repository an entry’s files are in', () => {
+    const marketplace = { repository: 'sprocket/claude-code-marketplace' };
+    const github = (repository: string) =>
+      entry({ source: { kind: 'github', repository, path: 'x' } });
+    expect(elsewhere(entry(), marketplace)).toBeNull();
+    expect(elsewhere(github('Sprocket/Claude-code-marketplace'), marketplace)).toBeNull();
+    expect(elsewhere(github('sprocket/tools'), marketplace)).toBe('sprocket/tools');
   });
 });
 
@@ -318,61 +346,5 @@ describe('a row’s text', () => {
     });
     expect(textOf(detail, 'commands', { path: 'commands/x.md', name: 'x' })).toBeNull();
     expect(textPath('skills', { path: '' })).toBe('SKILL.md');
-  });
-});
-
-describe('a plugin’s MCP server', () => {
-  it('is connected when a connection reaches its address, slash or not', () => {
-    expect(connectionOf(server(), [connection])).toBe(connection);
-    expect(connectionOf(server({ url: 'https://other.sprocket.example/' }), [connection])).toBeNull();
-    expect(connectionOf(server({ url: undefined }), [connection])).toBeNull();
-    expect(connectionOf(server(), null)).toBeNull();
-  });
-
-  it('says where it stands', () => {
-    expect(pluginServerState(server(), [connection])).toEqual({ kind: 'connected', connection });
-    expect(pluginServerState(server(), [])).toEqual({ kind: 'connectable' });
-    expect(
-      pluginServerState(server({ transport: 'stdio', connectable: false, url: undefined }), []),
-    ).toEqual({ kind: 'stdio' });
-    expect(
-      pluginServerState(
-        server({ transport: 'incomplete', connectable: false, url: undefined }),
-        null,
-      ),
-    ).toEqual({ kind: 'incomplete' });
-    expect(
-      pluginServerState(server({ url: 'http://mcp.sprocket.example', connectable: false }), []),
-    ).toEqual({ kind: 'address' });
-  });
-
-  it('fills in the dialog: its name, its address and the header its key goes in', () => {
-    expect(mcpPrefill(server({ name: 'Sprocket Tracker' }))).toEqual({
-      displayName: 'Sprocket Tracker',
-      name: 'sprocket-tracker',
-      url: 'https://mcp.sprocket.example/mcp',
-      header: '',
-      scheme: 'bearer',
-    });
-    expect(mcpPrefill(server({ headers: { Authorization: 'Bearer ${TOKEN}' } }))).toMatchObject({
-      header: '',
-      scheme: 'bearer',
-    });
-    expect(mcpPrefill(server({ headers: { 'X-Api-Key': '${KEY}' } }))).toMatchObject({
-      header: 'x-api-key',
-      scheme: 'raw',
-    });
-    expect(mcpPrefill(server({ headers: { Authorization: '${TOKEN}' } }))).toMatchObject({
-      header: 'authorization',
-      scheme: 'raw',
-    });
-    // Two headers to fill, or a value the plugin wrote itself: the person says which is the key's.
-    expect(
-      mcpPrefill(server({ headers: { 'X-A': '${A}', 'X-B': '${B}' } })),
-    ).toMatchObject({ header: '', scheme: 'bearer' });
-    expect(mcpPrefill(server({ headers: { 'X-Team': 'sprocket' } }))).toMatchObject({
-      header: '',
-      scheme: 'bearer',
-    });
   });
 });

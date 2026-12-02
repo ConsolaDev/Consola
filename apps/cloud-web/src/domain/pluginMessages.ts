@@ -1,5 +1,6 @@
 import { whenConnected } from './connections';
-import { messageForRefusal } from './refusal';
+import type { McpStart } from './mcpConnections';
+import { placeholdersIn, withDefaults } from './placeholders';
 import {
   bringsNothing,
   describe,
@@ -12,18 +13,25 @@ import type {
   GitHubStanding,
   HookRow,
   MarketplaceView,
+  McpRow,
+  MissingPlugin,
   NamedPlugin,
   PluginCounts,
   PluginDependency,
   PluginFailure,
   PluginInstalled,
   PluginPart,
+  PluginPartName,
   PluginPartsHeld,
-  PluginPreview,
   PluginProblem,
-  PluginServerState,
   PluginSummary,
+  PluginUpdated,
+  PreviewedPlugin,
+  PreviewMoves,
 } from './plugins';
+import { serverKey, serverStart } from './pluginServers';
+import type { PluginServerState } from './pluginServers';
+import { messageForRefusal } from './refusal';
 
 /*
  * What Customize's plugin pages say (CON-268). Plain, short sentences, as the other pages say
@@ -46,7 +54,7 @@ export function listed(names: readonly string[]): string {
 export const PLUGINS_TITLE = 'Plugins';
 
 export function pluginsIntro(workspaceName: string): string {
-  return `Plugins give ${workspaceName}’s agents new skills and connect them to more servers. Each comes from a marketplace: a GitHub repository that lists plugins.`;
+  return `Plugins give ${workspaceName}’s agents new skills and name MCP servers to connect. Each comes from a marketplace: a GitHub repository that lists plugins.`;
 }
 
 /** Each kind of part: its heading, and one of it in a sentence. */
@@ -207,6 +215,20 @@ export function unusedWords(unused: readonly string[]): string {
 export const PERSON_ONLY = 'Only for people';
 export const PERSON_ONLY_HINT = 'Only a person may run this skill, so agents don’t get it.';
 
+/** Where a plugin an installed one needs stands. */
+export function dependencyWords(dependency: PluginDependency): string {
+  switch (dependency.status) {
+    case 'installed':
+      return 'Installed';
+    case 'available':
+      return 'Not installed: its marketplace has it';
+    case 'missing':
+      return dependency.marketplace === undefined
+        ? 'Not installed: its marketplace doesn’t have it'
+        : `Not installed: it is in ${oneLine(dependency.marketplace, 60)}`;
+  }
+}
+
 // Marketplaces.
 
 export const NO_MARKETPLACES_MANAGE =
@@ -284,39 +306,77 @@ export function updateTitle(name: string): string {
 }
 
 /** Whose instructions these are, said before anyone installs them. */
-export function trustWords(preview: Pick<PluginPreview, 'repository'>): string {
-  return `Its instructions come from ${preview.repository}, and your agents will follow them. Install it only if you trust who writes there.`;
+export function trustWords(plugins: ReadonlyArray<Pick<PreviewedPlugin, 'repository'>>): string {
+  const repositories = [...new Set(plugins.map((plugin) => plugin.repository))];
+  return `Its instructions come from ${listed(repositories)}, and your agents will follow them. Install it only if you trust who writes there.`;
 }
 
-/** What is pinned: the commit. */
-export function pinWords(commit: string): string {
-  return `Pinned to commit ${shortCommit(commit)}. It changes only when an owner or admin updates it.`;
+/** The same, of an update. */
+export function trustUpdateWords(
+  plugins: ReadonlyArray<Pick<PreviewedPlugin, 'repository'>>,
+): string {
+  const repositories = [...new Set(plugins.map((plugin) => plugin.repository))];
+  return `Its new instructions come from ${listed(repositories)}, and your agents will follow them.`;
 }
 
-/** "From 4f1c2d3 to 9a8b7c6". */
+/** What is pinned. */
+export const PINNED =
+  'Each stays at the commit shown here until an owner or admin updates it.';
+
+/** "From commit 4f1c2d3 to 9a8b7c6." */
 export function movesWords(from: string, to: string): string {
   return `From commit ${shortCommit(from)} to ${shortCommit(to)}.`;
 }
 
-/** Where a plugin this one needs stands. */
-export function dependencyWords(dependency: PluginDependency): string {
-  switch (dependency.status) {
-    case 'installed':
-      return 'Installed';
-    case 'available':
-      return 'Installed with it';
-    case 'missing':
-      return dependency.marketplace === undefined
-        ? 'Not in this marketplace'
-        : `In ${oneLine(dependency.marketplace, 60)}: install it yourself`;
-  }
+/** Why a plugin is in the preview, for one another plugin needs. */
+export function neededWords(neededBy: string): string {
+  return `${oneLine(neededBy)} needs it`;
 }
 
-/** The preview moved between the read and the press: what the dialog says over the new one. */
-export const PREVIEW_MOVED =
-  'The plugin changed on GitHub since you opened this. This is how it is now: look again, then go on.';
+/** The heading over the plugins that come with the one asked for. */
+export function alsoInstalled(count: number): string {
+  return count === 1 ? 'Also installs 1 plugin it needs' : `Also installs ${count} plugins it needs`;
+}
 
-export const PREVIEW_UP_TO_DATE = 'This is the commit that is installed. There is nothing to update.';
+/** The heading over what would not come, though it is needed. */
+export const NOT_INSTALLED_TITLE = 'Needed, and not installed with it';
+
+/** The preview was not what would be installed any more: what the dialog says over the new one. */
+export function previewMovedWords(moves: PreviewMoves): string {
+  const names = (plugins: readonly PreviewedPlugin[]) =>
+    listed(plugins.map((plugin) => oneLine(plugin.title)));
+  const said: string[] = [];
+  if (moves.moved.length > 0) {
+    said.push(
+      `${names(moves.moved)} ${moves.moved.length === 1 ? 'is at a new commit' : 'are at new commits'}`,
+    );
+  }
+  if (moves.came.length > 0) said.push(`${names(moves.came)} would be installed too`);
+  if (moves.went.length > 0) said.push(`${names(moves.went)} would no longer be installed`);
+  const what = said.length === 0 ? 'the marketplace was read again' : said.join('; ');
+  return `This changed since you opened it: ${what}. Nothing was installed. Look again, then go on.`;
+}
+
+export const ALREADY_INSTALLED = 'This plugin is installed.';
+export const NOTHING_TO_UPDATE = 'Nothing to update: this is the commit that is installed.';
+
+/** What an update does to the plugin, kind by kind; none when only files inside it changed. */
+export const CHANGE_WORDS = { added: 'Adds', removed: 'Removes', changed: 'Changes' } as const;
+
+const KIND_WORDS: Record<PluginPartName['kind'], string> = {
+  skill: 'skill',
+  mcpServer: 'MCP server',
+  agent: 'subagent',
+  command: 'command',
+  hook: 'hook',
+};
+
+/** "the skill review". */
+export function changedPart(part: PluginPartName): string {
+  return `${KIND_WORDS[part.kind]} ${oneLine(part.name, 160)}`;
+}
+
+export const NO_CHANGES = 'It adds, removes and changes no skill, server, subagent, command or hook.';
 
 /** Said once it is installed. */
 export function installedNotice(answer: PluginInstalled): string {
@@ -326,15 +386,32 @@ export function installedNotice(answer: PluginInstalled): string {
   return `${first} is installed, with ${plural(others.length, 'plugin')} it needs: ${listed(others)}.`;
 }
 
-/** A plugin it needs that was not installed, and why. */
-export function missingWords(missing: PluginInstalled['missing'][number]): string {
+/** Said once it is updated. */
+export function updatedNotice(answer: PluginUpdated): string {
+  const title = oneLine(answer.updated[0]?.title ?? '');
+  const added = answer.added.map((plugin) => oneLine(plugin.title));
+  const said = title === '' ? 'Updated.' : `${title} is updated.`;
+  if (added.length === 0) return said;
+  return `${said.slice(0, -1)}, with ${plural(added.length, 'plugin')} it now needs: ${listed(added)}.`;
+}
+
+/** A plugin it needs that is not installed, and why. */
+export function missingWords(missing: MissingPlugin): string {
   return `${oneLine(missing.name)}, which ${oneLine(missing.neededBy)} needs: ${describe(missing.message)}`;
 }
 
-export const UPDATED = 'Updated.';
+/** Why a member sees only an entry's own words. */
+export const PREVIEW_MANAGERS_ONLY =
+  'This marketplace is private, so only owners and admins can look inside its plugins.';
 
-/** An update changed only what is inside the files, so no name was added or taken away. */
-export const SAME_NAMES = 'The same parts, with changes inside their files.';
+/** An entry whose files are in another repository. */
+export function elsewhereWords(repository: string): string {
+  return `Its files are in ${repository}`;
+}
+
+/** What to do about a plugin in another private repository, beside why it can't be read. */
+export const ADD_ITS_REPOSITORY =
+  'If it is in a private repository of its own, add that repository as a marketplace.';
 
 /** Remove's question, asked in place. */
 export function removePluginQuestion(title: string): string {
@@ -344,22 +421,85 @@ export function removePluginQuestion(title: string): string {
 // MCP servers.
 
 export const FROM_PLUGINS = 'From plugins';
-export const FROM_PLUGINS_INTRO =
-  'The servers the installed plugins name. Connect one to let your factories use its tools.';
+export const FROM_PLUGINS_INTRO = 'The servers the installed plugins name.';
+
+/** Said once wherever a plugin's servers are listed, so a connected one promises nothing more. */
+export const CLOUD_SERVERS_LATER = 'Agents in the cloud can’t use connected servers yet.';
+
+/** When the plugins could not be read, so their servers are not listed. */
+export const PLUGIN_SERVERS_UNREAD = 'The servers your plugins name couldn’t be read.';
+
+export const CONNECT = 'Connect';
+export const CONNECT_ELSEWHERE = 'Connect in MCPs';
+export const SERVER_CONNECTED = 'Connected';
+export const SERVER_NOT_CONNECTED = 'Not connected';
 
 /** Why a plugin's server has no Connect, or null when it has one or is connected. */
 export function serverWords(state: PluginServerState): string | null {
   switch (state.kind) {
     case 'stdio':
       return 'It runs as a program on a computer. The cloud can’t start it yet.';
+    case 'sse':
+      return 'It uses SSE, an older way to connect that Consola doesn’t have.';
     case 'incomplete':
       return 'The plugin names this server without saying how to reach it.';
     case 'address':
-      return 'Its address isn’t one Consola can connect to: it needs a full https address.';
+      return 'Its address isn’t one Consola can connect to: it must start with https.';
     case 'connected':
     case 'connectable':
       return null;
   }
+}
+
+/** A server whose plugin says nothing of a key may want a browser sign-in, which Consola lacks. */
+export const MAY_ASK_TO_SIGN_IN =
+  'This server may ask you to sign in. Consola connects with an API key for now.';
+
+/** What a person should know before connecting a plugin's server, a sentence each. */
+export function serverNotes(server: Pick<McpRow, 'headers'>): string[] {
+  const key = serverKey(server);
+  switch (key.kind) {
+    case 'unsaid':
+      return [MAY_ASK_TO_SIGN_IN];
+    case 'many':
+      return [
+        `This server takes ${key.headers.length} keys, in ${listed(key.headers.map((header) => `\`${oneLine(header, 60)}\``))}. Consola sends one, so it may refuse to connect.`,
+      ];
+    case 'header':
+      return [];
+  }
+}
+
+/** "Same address as Atlassian": plugins that share a server share its connection. */
+export function sameAddressWords(plugins: readonly string[]): string | null {
+  if (plugins.length === 0) return null;
+  return `Same address as ${listed(plugins.map((plugin) => oneLine(plugin, 60)))}`;
+}
+
+/** The parts of a server's address the person fills in as they connect it. */
+export function addressPartsWords(url: string | undefined): string | null {
+  const names = placeholdersIn(withDefaults(url ?? ''));
+  if (names.length === 0) return null;
+  return `You fill in ${listed(names.map((name) => oneLine(name, 80)))} in its address`;
+}
+
+/** What the MCP dialog starts with, and says, for a plugin's server. Never a key. */
+export function mcpStartOf(row: McpRow): McpStart {
+  const key = serverKey(row);
+  return {
+    id: `${row.installId} ${row.name}`,
+    draft: serverStart(row),
+    keyHint: key.kind === 'header' ? keyHint(key.name, key.written) : null,
+    notes: serverNotes(row),
+  };
+}
+
+/** What the key is, beside its field: the name the plugin gives it, and how it is written. */
+function keyHint(name: string, written: string | null): string | null {
+  const said = oneLine(name, 80);
+  if (said === '') return null;
+  if (written === null) return `The plugin calls this key \`${said}\`.`;
+  return `The plugin calls this key \`${said}\`, and sends it as \`${oneLine(written, 120)}\`: type it whole, the same way.`;
 }
 
 /** "Needs TRACKER_TOKEN": the values a person fills in. */
@@ -455,7 +595,7 @@ export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubSt
     case 'invalid-plugin':
       return withFirst('This plugin can’t be read.', failure.problems);
     case 'plugin-moved':
-      return PREVIEW_MOVED;
+      return 'The plugin changed since you opened this. Nothing was changed. Open it again to see it as it is now.';
     case 'already-installed':
       return 'This plugin is installed already.';
     case 'plugin-unlisted':

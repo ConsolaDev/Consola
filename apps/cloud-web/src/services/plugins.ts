@@ -1,22 +1,29 @@
 import type {
   MarketplaceDetail,
   MarketplaceView,
+  MissingPlugin,
   NamedPlugin,
+  PluginApproval,
   PluginDetail,
   PluginFailure,
   PluginInstalled,
+  PluginPartName,
   PluginPreview,
   PluginProblem,
   PluginSummary,
   PluginsView,
+  PluginUpdated,
+  PluginUpdatePreview,
+  PreviewedPlugin,
 } from '../domain/plugins';
 import type { ApiOptions } from './api';
 import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
 
 /*
  * Agent plugins (CON-268), from the API: the workspace's marketplaces and installed plugins, one
- * marketplace and one plugin, what a plugin would bring, and adding, reading again, installing,
- * updating and removing. Every call names the workspace the page shows, through `workspaceCalls`,
+ * marketplace and one plugin, what a plugin or an update would bring, and adding, reading again,
+ * installing, updating and removing. An install or an update sends back exactly what its preview
+ * showed. Every call names the workspace the page shows, through `workspaceCalls`,
  * answers in domain types and never throws; anything it does not expect is `unavailable`. Nothing
  * of a plugin is logged.
  */
@@ -177,20 +184,49 @@ function isPlugins(value: unknown): value is PluginsView {
   );
 }
 
-function isPreview(value: unknown): value is PluginPreview {
-  return (
-    isObject(value) &&
-    hasTexts(value, 'marketplaceId', 'marketplace', 'name', 'title', 'description') &&
-    hasTexts(value, 'repository', 'path', 'commit') &&
-    isTextOrNull(value.installId) &&
-    isTextOrNull(value.installedCommit) &&
-    [value.version, value.author, value.homepage, value.license].every(isTextOrNone) &&
-    listOf(value.dependencies, isDependency) &&
-    isCounts(value.counts) &&
-    holdsParts(value) &&
-    listOf(value.problems, isProblem)
-  );
-}
+const isPreviewed = (value: unknown): value is PreviewedPlugin =>
+  isObject(value) &&
+  hasTexts(value, 'name', 'title', 'description', 'repository', 'path', 'commit', 'visibility') &&
+  isTextOrNull(value.neededBy) &&
+  [value.version, value.author, value.homepage, value.license].every(isTextOrNone) &&
+  listOf(value.dependencies, isDependency) &&
+  isCounts(value.counts) &&
+  holdsParts(value) &&
+  listOf(value.problems, isProblem);
+
+const isMissing = (value: unknown): value is MissingPlugin =>
+  isObject(value) && hasTexts(value, 'name', 'neededBy', 'message');
+
+/** What every preview holds: what was read, and the plugins it would bring, the plugin first. */
+const isWhole = (value: Row): boolean =>
+  hasTexts(value, 'marketplaceId', 'marketplace', 'marketplaceCommit', 'name', 'title') &&
+  typeof value.canManage === 'boolean' &&
+  listOf(value.missing, isMissing) &&
+  listOf(value.plugins, isPreviewed) &&
+  value.plugins.length > 0;
+
+const isPreview = (value: unknown): value is PluginPreview =>
+  isObject(value) &&
+  isWhole(value) &&
+  isTextOrNull(value.installId) &&
+  isTextOrNull(value.installedCommit);
+
+const KINDS: ReadonlySet<unknown> = new Set(['skill', 'mcpServer', 'agent', 'command', 'hook']);
+
+const isPartName = (value: unknown): value is PluginPartName =>
+  isObject(value) && KINDS.has(value.kind) && isText(value.name);
+
+const isChanges = (value: unknown): boolean =>
+  isObject(value) &&
+  listOf(value.added, isPartName) &&
+  listOf(value.removed, isPartName) &&
+  listOf(value.changed, isPartName);
+
+const isUpdatePreview = (value: unknown): value is PluginUpdatePreview =>
+  isObject(value) &&
+  isWhole(value) &&
+  hasTexts(value, 'installId', 'from', 'to') &&
+  isChanges(value.changes);
 
 const isDetail = (value: unknown): value is PluginDetail =>
   isObject(value) &&
@@ -203,11 +239,14 @@ const isDetail = (value: unknown): value is PluginDetail =>
   listOf(value.problemList, isProblem) &&
   isSummary(value);
 
-const isMissing = (value: unknown): value is PluginInstalled['missing'][number] =>
-  isObject(value) && hasTexts(value, 'name', 'neededBy', 'message');
-
 const isInstalled = (value: unknown): value is PluginInstalled =>
   isObject(value) && listOf(value.installed, isSummary) && listOf(value.missing, isMissing);
+
+const isUpdated = (value: unknown): value is PluginUpdated =>
+  isObject(value) &&
+  listOf(value.updated, isSummary) &&
+  listOf(value.added, isSummary) &&
+  listOf(value.missing, isMissing);
 
 // What went wrong.
 
@@ -284,22 +323,26 @@ export type PluginsService = {
     marketplaceId: string,
     name: string,
   ): Promise<{ kind: 'loaded'; preview: PluginPreview } | PluginFailure>;
-  /** `sha` is the commit the person saw in the preview. */
+  /** `approval` is exactly what the preview showed. */
   install(
     workspace: Workspace,
     marketplaceId: string,
     name: string,
-    sha: string,
+    approval: PluginApproval,
   ): Promise<{ kind: 'installed'; answer: PluginInstalled } | PluginFailure>;
   loadPlugin(
     workspace: Workspace,
     installId: string,
   ): Promise<{ kind: 'loaded'; plugin: PluginDetail } | PluginFailure>;
+  previewUpdate(
+    workspace: Workspace,
+    installId: string,
+  ): Promise<{ kind: 'loaded'; preview: PluginUpdatePreview } | PluginFailure>;
   update(
     workspace: Workspace,
     installId: string,
-    sha: string,
-  ): Promise<{ kind: 'updated'; plugin: PluginDetail } | PluginFailure>;
+    approval: PluginApproval,
+  ): Promise<{ kind: 'updated'; answer: PluginUpdated } | PluginFailure>;
   remove(workspace: Workspace, installId: string): Promise<{ kind: 'removed' } | PluginFailure>;
 };
 
@@ -388,14 +431,14 @@ export function createPluginsService(options: ApiOptions = {}): PluginsService {
         (data) => (isPreview(data) ? { kind: 'loaded', preview: data } : null),
       ),
 
-    install: (workspace, marketplaceId, name, sha) =>
+    install: (workspace, marketplaceId, name, approval) =>
       reading(
         workspace,
         201,
         (api) =>
           api.POST('/api/plugin-marketplaces/{marketplaceId}/plugins/{name}/install', {
             params: { path: { marketplaceId, name } },
-            body: { sha },
+            body: approval,
           }),
         (data) => (isInstalled(data) ? { kind: 'installed', answer: data } : null),
       ),
@@ -408,16 +451,24 @@ export function createPluginsService(options: ApiOptions = {}): PluginsService {
         (data) => (isDetail(data) ? { kind: 'loaded', plugin: data } : null),
       ),
 
-    update: (workspace, installId, sha) =>
+    previewUpdate: (workspace, installId) =>
+      reading(
+        workspace,
+        200,
+        (api) => api.GET('/api/plugins/{installId}/update', { params: { path: { installId } } }),
+        (data) => (isUpdatePreview(data) ? { kind: 'loaded', preview: data } : null),
+      ),
+
+    update: (workspace, installId, approval) =>
       reading(
         workspace,
         200,
         (api) =>
           api.POST('/api/plugins/{installId}/update', {
             params: { path: { installId } },
-            body: { sha },
+            body: approval,
           }),
-        (data) => (isDetail(data) ? { kind: 'updated', plugin: data } : null),
+        (data) => (isUpdated(data) ? { kind: 'updated', answer: data } : null),
       ),
 
     remove: (workspace, installId) =>

@@ -1,5 +1,6 @@
 import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
 import type { components } from './apiContract';
+import { hasPlaceholder, placeholdersIn } from './placeholders';
 import type { Refusal } from './refusal';
 
 /**
@@ -81,7 +82,18 @@ const OWN_HEADERS = new Set([
 /** What a key may hold, as the relay sends it: visible ASCII, space and tab. */
 const KEY_CHARACTERS = /^[\t\x20-\x7e]*$/;
 
+/** "Replace `${REGION}` with your own value.", for an address a plugin left parts of to fill in. */
+export function fillInWords(url: string): string | null {
+  if (!hasPlaceholder(url)) return null;
+  const names = placeholdersIn(url).map((name) => `\`\${${name}}\``);
+  if (names.length === 0) return 'Finish the part that starts with `${`.';
+  if (names.length === 1) return `Replace ${names[0]} with your own value.`;
+  return `Replace ${names.slice(0, -1).join(', ')} and ${names.at(-1)} with your own values.`;
+}
+
 function urlProblem(url: string): string | null {
+  const unfilled = fillInWords(url);
+  if (unfilled !== null) return unfilled;
   if (url.length > MAX_URL_CHARS) return `Use an address of at most ${MAX_URL_CHARS} characters.`;
   let parsed: URL;
   try {
@@ -172,8 +184,21 @@ export function changesOf(connection: McpConnection, draft: McpDraft): McpChange
 /** A factory as the pages name it: its id and its name. */
 export type FactoryName = { id: string; name: string };
 
+/**
+ * What a new connection's form starts with when something else says where the server is, such as a
+ * plugin: its name, address and how its key is sent (never the key), and what the dialog says of
+ * it: lines under its title (`notes`), and what the key is (`keyHint`). `id` tells one start from
+ * another.
+ */
+export type McpStart = {
+  id: string;
+  draft: Pick<McpDraft, 'displayName' | 'name' | 'url' | 'header' | 'scheme'>;
+  keyHint: string | null;
+  notes: string[];
+};
+
 /** A new connection's form: nothing typed, the key in `Authorization: Bearer`, read for its own. */
-export function newMcpDraft(owner: Owner): McpDraft {
+export function newMcpDraft(owner: Owner, start?: McpStart): McpDraft {
   return {
     name: '',
     displayName: '',
@@ -183,6 +208,7 @@ export function newMcpDraft(owner: Owner): McpDraft {
     apiKey: '',
     owner,
     grants: owner.kind === 'factory' ? [{ factoryId: owner.factoryId, access: 'read' }] : [],
+    ...start?.draft,
   };
 }
 
@@ -378,14 +404,20 @@ export function mcpConnectionChecked(list: McpList, connection: McpConnection): 
 
 /**
  * The key a dialog is mounted under: a connection's own for Edit, `add` (or the owner it adds
- * for) for Add, so a new open always mounts a fresh dialog and never reuses a closed one's state.
+ * for, or what it starts with) for Add, so a new open always mounts a fresh dialog and never
+ * reuses a closed one's state.
  */
 export function mcpDialogKey(
   mode:
-    | { kind: 'add'; owner?: { kind: 'workspace' } | { kind: 'factory'; factoryId: string } }
+    | {
+        kind: 'add';
+        owner?: { kind: 'workspace' } | { kind: 'factory'; factoryId: string };
+        start?: { id: string };
+      }
     | { kind: 'edit'; connection: { connectionId: string } },
 ): string {
   if (mode.kind === 'edit') return `edit:${mode.connection.connectionId}`;
+  if (mode.start !== undefined) return `add:${mode.start.id}`;
   return mode.owner?.kind === 'factory' ? `add:${mode.owner.factoryId}` : 'add';
 }
 

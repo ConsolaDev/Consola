@@ -1,6 +1,4 @@
 import type { components } from './apiContract';
-import { suggestMcpName } from './mcpConnections';
-import type { McpConnection, McpDraft } from './mcpConnections';
 import {
   COMMANDS_SECTION_ID,
   HOOKS_SECTION_ID,
@@ -27,7 +25,16 @@ export type MarketplaceView = Schemas['MarketplaceView'];
 export type MarketplaceDetail = Schemas['MarketplaceDetail'];
 export type MarketplaceEntry = Schemas['MarketplaceEntryView'];
 export type SuggestedMarketplace = Schemas['SuggestedMarketplace'];
+/** What installing a plugin would bring: the plugin, then each plugin it needs, each pinned. */
 export type PluginPreview = Schemas['PluginPreview'];
+/** What updating an installed plugin would do: what it adds, removes and changes first. */
+export type PluginUpdatePreview = Schemas['PluginUpdatePreview'];
+export type PreviewedPlugin = Schemas['PreviewedPlugin'];
+export type MissingPlugin = Schemas['MissingPlugin'];
+export type PluginUpdated = Schemas['PluginUpdated'];
+export type PluginPartName = Schemas['PluginPartName'];
+/** Exactly what the person saw in a preview, and approves. */
+export type PluginApproval = Schemas['PluginApproval'];
 export type PluginDetail = Schemas['PluginDetail'];
 export type PluginInstalled = Schemas['PluginInstalled'];
 export type PluginDependency = Schemas['PluginDependencyView'];
@@ -61,7 +68,7 @@ export type PluginFailure =
   | { kind: 'marketplace-exists' }
   | { kind: 'invalid-marketplace'; problems: PluginProblem[] }
   | { kind: 'invalid-plugin'; problems: PluginProblem[] }
-  /** The plugin is at another commit than the one the person saw. */
+  /** What would be installed is not exactly what the person saw. */
   | { kind: 'plugin-moved' }
   | { kind: 'already-installed' }
   /** Its marketplace no longer lists it. */
@@ -89,24 +96,13 @@ export type TextPart = 'skills' | 'agents' | 'commands';
 
 /** What a plugin brings, as an installed one and a preview both answer it. */
 export type PluginPartsHeld = Pick<
-  PluginPreview,
+  PreviewedPlugin,
   'skills' | 'mcpServers' | 'agents' | 'commands' | 'hooks'
 >;
 
 /** Whether it brings nothing Consola reads at all. */
 export function bringsNothing(counts: PluginCounts): boolean {
   return PLUGIN_PARTS.every((part) => counts[part] === 0);
-}
-
-/** How many of each kind are held. */
-export function countsOf(held: PluginPartsHeld): PluginCounts {
-  return {
-    skills: held.skills.length,
-    mcpServers: held.mcpServers.length,
-    agents: held.agents.length,
-    commands: held.commands.length,
-    hooks: held.hooks.length,
-  };
 }
 
 /** What a plugin brings that does nothing in Consola yet. */
@@ -336,122 +332,69 @@ export function textPath(part: TextPart, row: { path: string }): string {
   return row.path === '' ? 'SKILL.md' : `${row.path}/SKILL.md`;
 }
 
-// MCP servers.
+// Approving what a preview showed.
 
-/** The connection that reaches a plugin's server already, by its address, or null. */
-export function connectionOf(
-  server: Pick<McpPart, 'url'>,
-  connections: readonly McpConnection[] | null,
-): McpConnection | null {
-  const { url } = server;
-  if (url === undefined || connections === null) return null;
-  const wanted = addressOf(url);
-  return connections.find((connection) => addressOf(connection.url) === wanted) ?? null;
-}
+/** What a preview shows that an approval sends back: the marketplace's commit, and each plugin's. */
+export type Previewed = Pick<PluginPreview, 'marketplaceCommit' | 'plugins'>;
 
-/** An address to compare by: as a browser reads it, with no slash at its end. */
-function addressOf(url: string): string {
-  try {
-    return new URL(url).href.replace(/\/$/, '');
-  } catch {
-    return url;
-  }
-}
-
-/** Where a plugin's server stands: connected, one to connect, or why it cannot be. */
-export type PluginServerState =
-  | { kind: 'connected'; connection: McpConnection }
-  | { kind: 'connectable' }
-  | { kind: 'stdio' }
-  | { kind: 'incomplete' }
-  /** It has an address Consola cannot connect to: not `https`, or with a part left to fill in. */
-  | { kind: 'address' };
-
-export function pluginServerState(
-  server: Pick<McpPart, 'url' | 'transport' | 'connectable'>,
-  connections: readonly McpConnection[] | null,
-): PluginServerState {
-  const connection = connectionOf(server, connections);
-  if (connection !== null) return { kind: 'connected', connection };
-  if (server.connectable) return { kind: 'connectable' };
-  if (server.transport === 'stdio' || server.transport === 'incomplete') {
-    return { kind: server.transport };
-  }
-  return { kind: 'address' };
-}
-
-/** What the MCP dialog starts with for a plugin's server. */
-export type McpPrefill = Pick<McpDraft, 'displayName' | 'name' | 'url' | 'header' | 'scheme'>;
-
-/** A header whose value is one placeholder, alone or after `Bearer`: where the key goes. */
-const KEY_PLACEHOLDER = /^(bearer\s+)?\$\{[^}]*\}$/i;
-
-/**
- * The MCP dialog's form for a plugin's server: its name, its address, and where its key goes when
- * the plugin says so in one header. The key itself is always the person's to type.
- */
-export function mcpPrefill(server: Pick<McpPart, 'name' | 'url' | 'headers'>): McpPrefill {
-  const keys = Object.entries(server.headers).filter(([, value]) =>
-    KEY_PLACEHOLDER.test(value.trim()),
-  );
-  const [only] = keys;
-  const start: McpPrefill = {
-    displayName: oneLine(server.name, 100),
-    name: suggestMcpName(server.name),
-    url: server.url ?? '',
-    header: '',
-    scheme: 'bearer',
+/** The approval of exactly what a preview showed: each plugin at exactly its commit. */
+export function approvalOf(preview: Previewed): PluginApproval {
+  return {
+    marketplaceCommit: preview.marketplaceCommit,
+    commits: Object.fromEntries(preview.plugins.map(({ name, commit }) => [name, commit])),
   };
-  if (only === undefined || keys.length > 1) return start;
-  const header = only[0].toLowerCase();
-  const bearer = /^bearer\s/i.test(only[1].trim());
-  if (bearer && header === 'authorization') return start;
-  return { ...start, header, scheme: bearer ? 'bearer' : 'raw' };
 }
 
-// What an update changes.
+/** What differs between the preview the person saw and the one read since. */
+export type PreviewMoves = {
+  /** Plugins at another commit now. */
+  moved: PreviewedPlugin[];
+  /** Plugins that would come now and did not before. */
+  came: PreviewedPlugin[];
+  /** Plugins that would have come and no longer would. */
+  went: PreviewedPlugin[];
+};
 
-/** What an update adds and takes away, by name. A part changed in place is in neither. */
-export type PluginChanges = { added: PartNames; removed: PartNames };
-export type PartNames = Record<PluginPart, string[]>;
-
-const namesOf = (held: PluginPartsHeld): PartNames => ({
-  skills: held.skills.map((skill) => skill.name),
-  mcpServers: held.mcpServers.map((server) => server.name),
-  agents: held.agents.map((agent) => agent.name),
-  commands: held.commands.map((command) => command.name),
-  hooks: held.hooks.map((hook) =>
-    [hook.event, hook.matcher, hook.command ?? hook.type].filter(Boolean).join(' '),
-  ),
-});
-
-/** What moving from one read of a plugin to another adds and takes away. */
-export function changesBetween(before: PluginPartsHeld, after: PluginPartsHeld): PluginChanges {
-  const held = namesOf(before);
-  const next = namesOf(after);
-  const less = (names: PartNames, without: PartNames): PartNames => ({
-    skills: names.skills.filter((name) => !without.skills.includes(name)),
-    mcpServers: names.mcpServers.filter((name) => !without.mcpServers.includes(name)),
-    agents: names.agents.filter((name) => !without.agents.includes(name)),
-    commands: names.commands.filter((name) => !without.commands.includes(name)),
-    hooks: names.hooks.filter((name) => !without.hooks.includes(name)),
-  });
-  return { added: less(next, held), removed: less(held, next) };
+export function movesBetween(before: Previewed, after: Previewed): PreviewMoves {
+  const was = new Map(before.plugins.map((plugin) => [plugin.name, plugin]));
+  const now = new Set(after.plugins.map((plugin) => plugin.name));
+  return {
+    moved: after.plugins.filter((plugin) => {
+      const held = was.get(plugin.name);
+      return held !== undefined && held.commit !== plugin.commit;
+    }),
+    came: after.plugins.filter((plugin) => !was.has(plugin.name)),
+    went: before.plugins.filter((plugin) => !now.has(plugin.name)),
+  };
 }
 
-/** Whether a set of names holds none at all. */
-export function noNames(names: PartNames): boolean {
-  return PLUGIN_PARTS.every((part) => names[part].length === 0);
+/** What a preview of an install offers: to install it, or nothing, since it is installed. */
+export function previewOffers(
+  preview: Pick<PluginPreview, 'installId' | 'canManage'>,
+): 'install' | 'nothing' {
+  return preview.installId === null && preview.canManage ? 'install' : 'nothing';
 }
 
-/**
- * Whether a plugin in the preview can be installed or updated from it: not installed yet, or
- * installed at another commit.
- */
-export function previewOffers(preview: Pick<PluginPreview, 'installId' | 'installedCommit' | 'commit'>):
-  | 'install'
-  | 'update'
-  | 'nothing' {
-  if (preview.installId === null) return 'install';
-  return preview.installedCommit === preview.commit ? 'nothing' : 'update';
+/** Whether an update would change anything: the commit it is at is the one it would move to. */
+export function updateOffers(preview: Pick<PluginUpdatePreview, 'from' | 'to' | 'plugins'>): boolean {
+  return preview.from !== preview.to || preview.plugins.length > 1;
+}
+
+/** Whether a person may ask what a plugin would bring: a private repository is its managers' to read. */
+export function mayPreview(
+  marketplace: Pick<MarketplaceDetail, 'canManage' | 'visibility'>,
+): boolean {
+  return marketplace.canManage || marketplace.visibility === 'public';
+}
+
+/** Whether a problem of a plugin is that its own repository is out of reach. */
+export function elsewhere(
+  entry: Pick<MarketplaceEntry, 'source'>,
+  marketplace: Pick<MarketplaceDetail, 'repository'>,
+): string | null {
+  const { source } = entry;
+  if (source.kind !== 'github' || sameRepository(source.repository, marketplace.repository)) {
+    return null;
+  }
+  return source.repository;
 }

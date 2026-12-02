@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type {
   MarketplaceDetail,
   MarketplaceView,
+  PluginApproval,
   PluginDetail,
   PluginInstalled,
   PluginPreview,
   PluginSummary,
   PluginsView,
+  PluginUpdated,
+  PluginUpdatePreview,
+  PreviewedPlugin,
 } from '../domain/plugins';
 import { createPluginsService } from './plugins';
 
@@ -90,24 +94,41 @@ const parts = {
   hooks: [hook],
   unused: ['themes'],
 };
-const preview: PluginPreview = {
-  marketplaceId: 'm-1',
-  marketplace: 'Sprocket',
+const previewed: PreviewedPlugin = {
   name: 'review-kit',
   title: 'Review kit',
   description: '',
   keywords: [],
+  neededBy: null,
   repository: REPOSITORY,
   path: 'plugins/review-kit',
   visibility: 'private',
   commit: COMMIT,
-  installId: null,
-  installedCommit: null,
   dependencies: [{ name: 'base', status: 'available', installId: null }],
   counts,
   ...parts,
   problems: [],
 };
+const whole = {
+  marketplaceId: 'm-1',
+  marketplace: 'Sprocket',
+  marketplaceCommit: COMMIT,
+  canManage: true,
+  name: 'review-kit',
+  title: 'Review kit',
+  missing: [{ name: 'gone', neededBy: 'review-kit', message: 'Not listed.' }],
+  plugins: [previewed, { ...previewed, name: 'base', neededBy: 'review-kit' }],
+};
+const preview: PluginPreview = { ...whole, installId: null, installedCommit: null };
+const updatePreview: PluginUpdatePreview = {
+  ...whole,
+  installId: 'i-1',
+  from: COMMIT,
+  to: COMMIT,
+  changes: { added: [{ kind: 'skill', name: 'new' }], removed: [], changed: [] },
+};
+const approval: PluginApproval = { marketplaceCommit: COMMIT, commits: { 'review-kit': COMMIT } };
+const updated: PluginUpdated = { updated: [summary], added: [], missing: [] };
 const plugin: PluginDetail = {
   ...summary,
   canManage: true,
@@ -231,11 +252,11 @@ describe('every call', () => {
     },
     {
       name: 'install',
-      run: (service) => service.install(SPROCKET, 'm-1', 'review-kit', COMMIT),
+      run: (service) => service.install(SPROCKET, 'm-1', 'review-kit', approval),
       sends: {
         method: 'POST',
         path: '/api/plugin-marketplaces/m-1/plugins/review-kit/install',
-        body: { sha: COMMIT },
+        body: approval,
       },
       reply: { status: 201, body: installed },
       answers: { kind: 'installed', answer: installed },
@@ -248,11 +269,18 @@ describe('every call', () => {
       answers: { kind: 'loaded', plugin },
     },
     {
+      name: 'previewUpdate',
+      run: (service) => service.previewUpdate(SPROCKET, 'i-1'),
+      sends: { method: 'GET', path: '/api/plugins/i-1/update' },
+      reply: { status: 200, body: updatePreview },
+      answers: { kind: 'loaded', preview: updatePreview },
+    },
+    {
       name: 'update',
-      run: (service) => service.update(SPROCKET, 'i-1', COMMIT),
-      sends: { method: 'POST', path: '/api/plugins/i-1/update', body: { sha: COMMIT } },
-      reply: { status: 200, body: plugin },
-      answers: { kind: 'updated', plugin },
+      run: (service) => service.update(SPROCKET, 'i-1', approval),
+      sends: { method: 'POST', path: '/api/plugins/i-1/update', body: approval },
+      reply: { status: 200, body: updated },
+      answers: { kind: 'updated', answer: updated },
     },
     {
       name: 'remove',
@@ -327,7 +355,7 @@ describe('a failure', () => {
     [409, { error: 'plugin_needed', plugins: [1] }, { kind: 'plugin-needed', plugins: [] }],
   ])('%d %j', async (status, body, failure) => {
     expect(
-      await harness({ status, body }).service.install(SPROCKET, 'm-1', 'review-kit', COMMIT),
+      await harness({ status, body }).service.install(SPROCKET, 'm-1', 'review-kit', approval),
     ).toEqual(failure);
   });
 });
@@ -351,6 +379,21 @@ describe('what the page is handed', () => {
         status: 200,
         body: { ...detail, entries: [{ ...detail.entries[0], source: { kind: 'npm' } }] },
       }).service.loadMarketplace(SPROCKET, 'm-1'),
+    ).toEqual({ kind: 'unavailable' });
+    for (const body of [
+      { ...preview, plugins: [] },
+      { ...preview, plugins: [{ ...previewed, commit: null }] },
+      { ...preview, missing: undefined },
+    ]) {
+      expect(
+        await harness({ status: 200, body }).service.preview(SPROCKET, 'm-1', 'review-kit'),
+      ).toEqual({ kind: 'unavailable' });
+    }
+    expect(
+      await harness({
+        status: 200,
+        body: { ...updatePreview, changes: { added: [{ kind: 'theme', name: 'x' }] } },
+      }).service.previewUpdate(SPROCKET, 'i-1'),
     ).toEqual({ kind: 'unavailable' });
     expect(
       await harness({ status: 200, body: { ...plugin, skills: [{ ...skill, text: 1 }] } })
