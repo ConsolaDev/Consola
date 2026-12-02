@@ -5,8 +5,11 @@
  * link made before the rail existed, or before a section joined it, still opens its page.
  */
 
-/** The rail's sections, in its order. A new one is one id here and one entry in `ui/railSections.tsx`. */
-export const RAIL_SECTION_IDS = ['agents'] as const;
+/**
+ * The rail's sections, in its order: Agents, then Customize (drawn at the rail's foot). A new one
+ * is one id here and one entry in `ui/railSections.tsx`.
+ */
+export const RAIL_SECTION_IDS = ['agents', 'customize'] as const;
 
 export type RailSectionId = (typeof RAIL_SECTION_IDS)[number];
 

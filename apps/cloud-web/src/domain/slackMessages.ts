@@ -18,7 +18,7 @@ import type {
 
 /*
  * What the pages say of Slack: a factory's Slack app in its settings, the one-time link page,
- * and Slack on Settings › Connections. Plain, short sentences, as the other pages say theirs.
+ * and Slack's page on Settings › Connections. Plain, short sentences, as the other pages say theirs.
  */
 
 const NOT_ANSWERING = 'Consola Cloud’s service isn’t answering. Try again in a moment.';
@@ -267,7 +267,7 @@ export function linkQuestion(request: SlackLinkRequest, workspaceName: string): 
 
 /** What linking does, under the question. */
 export const LINK_EXPLAINED =
-  'Then the factories you can see in this workspace take your requests from Slack. You can unlink it in Settings › Connections.';
+  'Then the factories you can see in this workspace take your requests from Slack. You can unlink it in Settings › Connections › Slack.';
 
 /** What a link that no longer works says: why, and how to get a new one. */
 export function linkGoneWords(why: GoneWhy, factoryName: string | null): string {
@@ -323,7 +323,7 @@ export function messageForConfirmFailure(
   }
 }
 
-// ---- Settings › Connections ----
+// ---- Settings › Connections › Slack ----
 
 /** What Slack says on Connections while no factory has an app, to someone who may set one up. */
 export const SLACK_SET_UP_HINT = 'Set up a factory’s app in that factory’s Settings.';

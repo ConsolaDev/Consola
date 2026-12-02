@@ -50,15 +50,15 @@ function useNarrowWindow(): boolean {
  * top just right of the rail (`PanelToggle`), and the page the address names on a sheet of its
  * own beside the panel, which wraps around the toggle while the panel hides (`SheetNotch`).
  *
- * The rail holds the sections (`RAIL_SECTIONS`), Agents alone for now, and at its foot the
- * workspace's tile over the person's picture, which open the workspace and account menu
- * (`WorkspaceAccountMenu`: Settings, Members, switching workspaces, invites, a new workspace,
+ * The rail holds the sections (`RAIL_SECTIONS`): Agents under Consola's C, and Customize at its
+ * foot, over the workspace's tile and the person's picture, which open the workspace and account
+ * menu (`WorkspaceAccountMenu`: Settings, Members, switching workspaces, invites, a new workspace,
  * Sign out). The Agents panel lists Overview and Runs (`SECTIONS`), then the Factories
  * group, every factory the person sees with its pages under it (`FactoriesNav`,
- * `#/factories/<id>/<page>`). Every row is a link and the address picks the page, so a reload, a
- * shared link and the browser's back and forward all land where they point. The address names
- * pages, never a rail section: the page says which section is open (`railSectionOf`).
- * `workspaces` is null when they could not be listed.
+ * `#/factories/<id>/<page>`); the Customize panel lists MCPs. Every row is a link and the address
+ * picks the page, so a reload, a shared link and the browser's back and forward all land where
+ * they point. The address names pages, never a rail section: the page says which section is open
+ * (`railSectionOf`). `workspaces` is null when they could not be listed.
  *
  * The panel shows unless the person hid it, with its toggle or ⌘\ (Ctrl+\), and this
  * browser remembers which (`panelStore`). On a narrow window it never takes the page's room: it

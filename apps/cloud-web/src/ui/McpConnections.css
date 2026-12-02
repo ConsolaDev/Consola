@@ -1,7 +1,36 @@
-/* MCP connections (CON-228): their rows on Settings › Connections, which sit in the page's own
-   lists (`ConnectionsPage.css`), the Add and Edit dialog, drawn as New factory's
-   (`NewFactoryDialog.css`, `.factory-dialog`), and a factory's section, drawn as its Slack
-   section is. Every class here is `mcp-`. Nothing here moves but what the pages already move. */
+/* MCP connections (CON-228): the MCPs page under Customize, whose rows sit in the
+   connection pages' own lists (`ConnectionsPage.css`), the Add and Edit dialog, drawn as New
+   factory's (`NewFactoryDialog.css`, `.factory-dialog`), and a factory's section, drawn as its
+   Slack section is. Every class here is `mcp-`. Nothing here moves but what the pages already
+   move. */
+
+/* ---- The MCPs page: its header, then its groups ---- */
+
+.mcp-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.mcp-page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mcp-page-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3;
+}
+
+.mcp-page-intro {
+  margin: 0;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
 
 /* A name as files and servers say it: a connection's, a tool's, an agent's. */
 .mcp-code {
@@ -96,7 +125,7 @@
   margin-top: 2px;
 }
 
-/* ---- Settings › Connections: a row per connection ---- */
+/* ---- The MCPs page: a row per connection ---- */
 
 .mcp-row {
   align-items: start;

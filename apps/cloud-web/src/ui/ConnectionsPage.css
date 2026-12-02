@@ -1,6 +1,8 @@
-/* Settings' Connections page, after Notion's and the like: a service is a tile with its mark, its
-   name and what it is for; what is connected sits in one rounded group with each account under
-   its service, and what comes later is a grid of tiles. The page's title, buttons and chips are
+/* Settings' Connections, laid out as Devin's: the overview is a catalogue of groups, each a title
+   and a line of what it is for over a rounded card of its services, a service a row of its mark,
+   its name and where it stands; a service's own page opens on its head (back to Connections, its
+   mark, name, purpose and status), then its accounts in the same rounded cards. Customize's MCPs
+   page draws its rows with these lists too. The page's title, buttons and chips are
    Settings' own (`SettingsDialog.css`). Every animation here plays once, as a row arrives or an
    answer lands, and none plays for someone who asked for reduced motion. */
 
@@ -8,7 +10,8 @@
   gap: 28px;
 }
 
-/* The page's title and a group's heading take the keyboard only when what had it goes away. */
+/* The page's title and a group's heading take the keyboard only when a page opens, or when what
+   had it goes away. */
 .connections h2:focus,
 .connections h3:focus {
   outline: none;
@@ -108,10 +111,26 @@
   color: var(--gray-a10);
 }
 
-.connections-group-hint {
+.connections-group-head.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+/* A catalogue group's title, in the text's colour, over what the kind of service is for. */
+.connections-group-title {
   margin: 0;
+  padding-inline: 2px;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--gray-12);
+}
+
+.connections-group-purpose {
+  margin: 0;
+  padding-inline: 2px;
   font-size: var(--font-size-sm);
-  color: var(--gray-a9);
+  color: var(--gray-a10);
 }
 
 .connections-list {
@@ -159,18 +178,6 @@
 
 .connections-tile.quiet {
   color: var(--gray-a10);
-}
-
-/* The green dot of a service that is connected, ringed in the group's own colour. */
-.connections-presence {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 10px;
-  height: 10px;
-  border-radius: 999px;
-  background: var(--green-9);
-  box-shadow: 0 0 0 2px var(--gray-2);
 }
 
 .connections-text {
@@ -226,9 +233,147 @@
   white-space: nowrap;
 }
 
+.connections-status.quiet {
+  color: var(--gray-a10);
+}
+
 .connections-status-count {
   margin-left: -2px;
   color: var(--gray-a10);
+}
+
+/* Where a status line goes while the service is read. */
+.connections-status-bone {
+  width: 96px;
+  height: 10px;
+  margin-block: 3px;
+}
+
+/* ---- The catalogue: a service's row, a link to its page ---- */
+
+.connections-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 12px 16px;
+  color: inherit;
+  text-decoration: none;
+  transition: background 120ms ease;
+}
+
+.connections-entry .connections-tile {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.connections-entry .connections-text {
+  gap: 3px;
+}
+
+a.connections-entry:hover {
+  background: var(--gray-a3);
+}
+
+a.connections-entry:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: -2px;
+}
+
+/* Configure and the chevron: where the row goes, nudged on as it is pointed at. */
+.connections-entry-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--font-size-sm);
+  color: var(--gray-a10);
+  white-space: nowrap;
+}
+
+.connections-entry-go svg {
+  transition: transform 160ms ease;
+}
+
+a.connections-entry:hover .connections-entry-go {
+  color: var(--gray-12);
+}
+
+a.connections-entry:hover .connections-entry-go svg {
+  transform: translateX(2px);
+}
+
+/* A service that comes later: there, so the catalogue is whole, but quiet and no link. */
+.connections-entry.later .connections-tile {
+  opacity: 0.6;
+}
+
+.connections-entry.later .connections-name {
+  color: var(--gray-a11);
+  font-weight: var(--font-weight-normal);
+}
+
+/* ---- A service's page: back to Connections, then its head ---- */
+
+.connections-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.connections-back {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 2px;
+  margin-left: -6px;
+  padding: 3px 8px 3px 4px;
+  border-radius: 6px;
+  font-size: var(--font-size-sm);
+  color: var(--gray-a10);
+  text-decoration: none;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.connections-back:hover {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+.connections-back:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 1px;
+}
+
+/* Top-aligned, so the mark, the name and the status share a line however long the purpose. */
+.connections-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 14px;
+}
+
+.connections-head .connections-aside {
+  min-height: 24px;
+}
+
+.connections-head .connections-text {
+  gap: 4px;
+}
+
+.connections-head .connections-description {
+  margin: 0;
+}
+
+/* A card that only says something, with what to do beside it. */
+.connections-note {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.connections-note > p {
+  margin: 0;
 }
 
 .connections-status-dot {
@@ -383,6 +528,17 @@
   color: var(--red-11);
 }
 
+/* Busy with its own press (Unlink), a ghost keeps the keyboard (`aria-disabled`, not `disabled`)
+   and takes no hover. */
+.connections-ghost[aria-disabled="true"] {
+  cursor: default;
+}
+
+.connections-ghost[aria-disabled="true"]:hover {
+  background: none;
+  color: var(--gray-a10);
+}
+
 .connections-ghost:focus-visible,
 .connections-notice-close:focus-visible {
   outline: 2px solid var(--accent-8);
@@ -446,30 +602,19 @@
   color: var(--red-11);
 }
 
-/* ---- Slack: the factories with an app under it, then the person's own accounts ---- */
-
-.connections-subgroup {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.connections-subhead {
-  margin: 0;
-  padding-inline: 2px;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  color: var(--gray-a10);
-}
-
-/* An account with no service row above it sits at the list's own edge. */
+/* An account with no service row above it (a service's page lists its accounts under the page's
+   own head) sits at the list's own edge, divided from the next across the list, as every row of
+   such a list is. */
 .connections-account-row {
   padding-left: 16px;
 }
 
+.connections-list > .connections-account-row + .connections-account-row {
+  border-top: 1px solid var(--gray-a4);
+}
+
 .connections-account-row + .connections-account-row::before {
-  left: 16px;
+  content: none;
 }
 
 /* A factory's app's state: green once installed, yellow while it waits on someone. */
@@ -483,7 +628,7 @@
   color: var(--amber-11);
 }
 
-/* ---- Connect another account: the group's last row ---- */
+/* ---- Connect another account: the list's last row ---- */
 
 .connections-add {
   display: flex;
@@ -502,6 +647,10 @@
   transition:
     background 120ms ease,
     color 120ms ease;
+}
+
+.connections-add.flush {
+  padding-left: 16px;
 }
 
 .connections-add:hover:not(:disabled) {
@@ -545,28 +694,6 @@
 
 .connections-add:hover:not(:disabled) .connections-add-icon svg {
   transform: rotate(90deg);
-}
-
-/* ---- Coming later: a grid of tiles ---- */
-
-.connections-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* Top-aligned, so the names of the tiles in a row line up whatever their purpose's length. */
-.connections-card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  column-gap: 14px;
-  padding: 12px 14px;
-  border: 1px solid var(--gray-a4);
-  border-radius: 12px;
 }
 
 /* ---- While the connections load ---- */
@@ -715,6 +842,17 @@
 
 /* On a narrow screen the accounts lose their indent, and actions go under the text they act on. */
 @media (max-width: 640px) {
+  .connections-head {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    row-gap: 8px;
+  }
+
+  .connections-head .connections-aside {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
   .connections-service {
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
@@ -742,5 +880,14 @@
 
   .connections-add {
     padding-left: 16px;
+  }
+
+  /* A card that only says something keeps one column, what to do under what it says. */
+  .connections-note {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .connections-note .connections-aside {
+    grid-column: 1;
   }
 }

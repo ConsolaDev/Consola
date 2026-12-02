@@ -30,9 +30,12 @@ The app is built in layers, and imports point inward only.
   slug, a failed switch, an icon not set and the create form's hints;
   connections (`connections.ts`: the answers of `/api/connections`, a
   Connect's results and what the callback sent the page back with,
-  `readGitHubReturn`, the choice of an installation and its answers, the
-  services that come after GitHub and Slack) and their sentences
-  (`connectionMessages.ts`); why what a workspace holds could not be read,
+  `readGitHubReturn`, the choice of an installation and its answers), the
+  catalogue of them (`connectionsCatalogue.ts`: `CONNECTION_CATALOGUE`, a
+  service's page in the address, `connectionPageOfHash` and
+  `hashOfConnectionPage`, where a Connect that came back belongs,
+  `connectionPageOfReturn`, and each service's status, `gitHubStatus` and
+  `slackStatus`) and their sentences (`connectionMessages.ts`); why what a workspace holds could not be read,
   and its sentence (`refusal.ts`: `Refusal`, `messageForRefusal`); members and their invites (`members.ts`: `MembersState`,
   `MemberChange`, `InviteOutcome`, `splitAddresses`, `teamNamesOf`, with
   `memberMessages.ts`); an invite's link
@@ -94,8 +97,9 @@ The app is built in layers, and imports point inward only.
   and the dialog's form, `newMcpDraft`, `draftOf`, `suggestMcpName`,
   `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`, and how the
   dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
-  `mcpDialogClosed`) and their
-  sentences (`mcpConnectionMessages.ts`; see "MCP connections"); a
+  `mcpDialogClosed`, and the MCPs page's id, `MCPS_SECTION_ID`) and their
+  sentences (`mcpConnectionMessages.ts`, the page's name in them
+  `MCPS_PLACE`; see "MCP connections"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
   `throughGateway`, `ChatConnection`, and an
   ended session's record as the page words it, `RecordStanding`,
@@ -158,7 +162,8 @@ The app is built in layers, and imports point inward only.
   page that is not this app's, such as the running source;
   `settingsAddress.ts`:
   `currentSettingsPageId`, `openSettingsPage`, `onSettingsPageChange`;
-  `gitHubRedirect.ts`: `takeGitHubReturn`, `goToGitHub`; `runsAddress.ts`:
+  `gitHubRedirect.ts`: `takeGitHubReturn`, `goToGitHub`;
+  `connectionsAddress.ts`: `connectionPageReturnedTo`; `runsAddress.ts`:
   `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`,
   `showRunPlace`; `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`,
   `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
@@ -201,8 +206,10 @@ The app is built in layers, and imports point inward only.
   of `composerDrafts.ts` and the starred models of `useModelFavourites.ts`),
   loads only once there is a conversation to show (live, or from an ended
   session's record), and which shows `AgentRunReport` until then (see "A run's
-  session"), and its
-  Factories group
+  session"), Customize's `McpsPage.tsx` with
+  `McpConnections.tsx` and `McpConnectionDialog.tsx` (see "MCP connections"),
+  whose loading shape it shares with Connections (`ConnectionParts.tsx`), and
+  its Factories group
   `FactoriesNav.tsx` with `FactoryTile`, `useFactories`, `NewFactoryDialog`
   and a factory's pages, `FactoryView.tsx` with `FactorySessionPage` (the
   text it holds per factory while the person is away,
@@ -215,8 +222,10 @@ The app is built in layers, and imports point inward only.
   `FactorySettingsPage` with `FactorySlackSection` and `FactoryMcpSection`, and
   `SourceChoice`), Settings
   (`SettingsDialog.tsx`, its pages in `settingsPages.tsx`: `GeneralPage.tsx`
-  with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with `McpConnections.tsx`
-  and `McpConnectionDialog.tsx`, `MembersPage.tsx`, and `TeamsPage.tsx` with
+  with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with
+  `ConnectionsOverview.tsx`, `GitHubConnectionPage.tsx` and
+  `SlackConnectionPage.tsx`, drawn with `ConnectionParts.tsx`,
+  `MembersPage.tsx`, and `TeamsPage.tsx` with
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
   `WorkspaceIcon`, `BrandMark` on the sign-in screen) and `styles.css`. A hook
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`; `useSandboxLinks.ts`,
@@ -1351,15 +1360,17 @@ and the page sits on a sheet beside it:
 
 - **The rail** (`Rail`) runs down the window's left edge: Consola's C at its
   top, then the rail's sections, each an icon whose name shows beside it on
-  hover or focus, the open one filled and marked by a bar at the rail's edge.
-  Agents is the only one for now. At its foot the workspace's tile stands
-  over the person's picture, as Amp's does, and both are one button for one
-  menu (below). Its column (`--rail-column`, 52px and the sheet's gap) is the
+  hover or focus, the open one filled and marked by a bar at the rail's edge:
+  Agents under the C, and Customize at the rail's foot. Under Customize the
+  workspace's tile stands over the person's picture, as Amp's does, and both
+  are one button for one menu (below). Its column (`--rail-column`, 52px and the sheet's gap) is the
   rail as the eye reads it, from the window's edge to the sheet or to the
   panel's divider, so everything in it centres there.
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
   section's pages, laid out as the desktop's sidebar: for Agents, Overview
-  and Runs, then the Factories group (see "Factories"), under a head
+  and Runs, then the Factories group (see "Factories"); for
+  Customize, MCPs (see "MCP connections"), where its skills, plugins
+  and hooks will join as pages of their own; under a head
   row that holds the toggle's place and the section's name. A hairline parts
   it from the rail while it shows, fading at its ends (`.panel::before`, in
   `--line`); hidden, the sheet's own edge does. The C and the toggle share the
@@ -1390,10 +1401,14 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
 `WorkspaceSwitcher`.
 
 - **The rail's sections are one list.** `ui/railSections.tsx` holds
-  `RAIL_SECTIONS` (`{ id, label, icon, factories? }`), their ids in
+  `RAIL_SECTIONS` (`{ id, label, icon, factories?, foot? }`), their ids in
   `domain/shell.ts`'s `RAIL_SECTION_IDS`. Each page of the dashboard names
   the rail section that lists it (`Section.rail`), and one section lists the
-  factories (`factories`). The address never names a rail section: the page
+  factories (`factories`). A `foot` section's button (Customize) sits at the
+  rail's foot, directly above the workspace and account menu: the rail's one
+  navigation runs its height and holds two lists, the top one and the foot
+  one (`.rail-list-foot`, pushed down by its own margin). Agents keeps the
+  rhythm with its panel's rows; Customize, at the foot, does not. The address never names a rail section: the page
   open says which is open (`railSectionOf`), so every link made before the
   rail still lands. A new rail section is one id, one entry and its pages.
 - **The panel shows unless the person hid it.** The toggle (`aria-expanded`,
@@ -1612,21 +1627,67 @@ create form) shows the same link at its foot.
 ### Connections
 
 Settings' Connections page (`ui/ConnectionsPage.tsx`, with its own
-`ConnectionsPage.css`, at `#/settings/connections`) shows what the active
-workspace is connected to: GitHub, Slack (`ui/SlackConnection.tsx`; see
-"Slack"), and the services that come later (`LATER_SERVICES`), listed as not
-connected. Each of GitHub and Slack sits in the Connected group once it is
-connected, else in Available. The API is `cloud-api` (its
-`AGENTS.md`, "Connections"), and it decides everything: the page shows Connect
-and Disconnect only when the server says `canManage`, and the server refuses
-anyone else whatever the page shows.
+`ConnectionsPage.css`, at `#/settings/connections`) is a catalogue of every
+service Consola has or has planned, laid out as Devin's (CON-266, the Linear
+spec "Cloud · Spec: Connections as a catalogue, and MCP servers in Customize
+(CON-266)"), and each service a workspace can connect has a page of its own
+there, where it is connected, configured and disconnected. MCP servers are no
+connection: they are Customize's (see "MCP connections"). The API is
+`cloud-api` (its `AGENTS.md`, "Connections"), and it decides everything: a
+page shows Connect and Disconnect only when the server says `canManage`, and
+the server refuses anyone else whatever the page shows.
 
+- **The overview** (`ui/ConnectionsOverview.tsx`): the title and a line
+  naming the workspace (`connectionsIntro`), then the catalogue's groups
+  (`CONNECTION_CATALOGUE`, `domain/connectionsCatalogue.ts`): Git providers
+  (GitHub), Communication (Slack), Task management (Linear, Jira), each a
+  title and a line of what the kind is for over a rounded card of its
+  services. A service is its mark, its name and its status (`gitHubStatus`,
+  `slackStatus`, said by `STATUS_WORDS` and `connectedCount`): Connected in
+  green with how many accounts (GitHub) or factories with an app (Slack), Not
+  connected, or Not set up (GitHub without the app's settings on this server;
+  Slack off on the server or with no factory's app). One with a page is a link
+  to it with a chevron, and Configure once connected; one coming later is
+  quiet, says Coming later and is no link. Only services Consola has or has
+  planned are listed: a row for one it cannot connect would offer something
+  that does not exist. The catalogue is one list: a new service is one entry,
+  and a page and a status of its own once it can be connected.
+- **Its shape holds while it reads.** Every row shows at once; a status not
+  read yet is a bone where its line goes, and a service that could not be read
+  says why in its row (`unreadWords`), with Try again, while the others show
+  as usual.
+- **A service's page** is `#/settings/connections/<service>`
+  (`connectionPageOfHash`, `hashOfConnectionPage`; `CONNECTION_PAGES` are
+  `github` and `slack`, and a service this build has no page for opens the
+  overview). Settings leaves whatever follows its page id to the page, so
+  `ConnectionsPage` reads its own sub-path and needs nothing of the dialog. A
+  page opens on its head (`ServiceHead`, `ui/ConnectionParts.tsx`): "‹
+  Connections" back to the overview, then the service's mark, its name, what
+  it is for and its status; then all the page holds of it, as the list did
+  before it was a catalogue.
+- **One read for every page.** `ConnectionsPage` reads GitHub
+  (`loadConnections`) and Slack (`slackService.loadConnections`) once and
+  hands them to the overview and the pages, so a status and its page always
+  agree and moving between them reads nothing again.
+- **The keyboard** goes to the page's heading when a service's page opens and
+  when the person goes back, but not as Settings opens, which puts it on its
+  list. A row that leaves (an account disconnected, a Slack account unlinked)
+  hands it to its group's heading, or to the page's when the group goes, and a
+  notice or a choice dismissed hands it to the page's heading. A Disconnect
+  or Unlink on its way keeps it (`aria-disabled`, never `disabled`, which
+  drops it to the page's body), so a failure leaves it where it was.
 - **Every call names the workspace the page shows** (`loadConnections`,
   `startGitHubConnect`, `loadGitHubChoice`, `connectChosenGitHub` and
   `disconnectGitHub` take it), as every call about what a workspace holds
   does (see "What a workspace holds"). A load refused for another workspace,
   none, or one the person left is `switched`; a Connect, a choice made or a
   Disconnect refused so is `unavailable`, and changes nothing.
+- **GitHub's page** (`ui/GitHubConnectionPage.tsx`) lists the accounts the
+  workspace holds under Accounts, each with Choose repositories and
+  Disconnect, and Connect another account last; before any is connected, a
+  card says how (`GITHUB_CONNECT_HINT`), or that it is not set up on this
+  server (`GITHUB_NOT_CONFIGURED`), or who to ask (`GITHUB_ASK_HINT`), with
+  Connect for those who may.
 - **Connect** asks the server where to go and sends the person to GitHub's
   sign-in for the app (`url`, through `goToGitHub`), only if it is on
   `https://github.com`; the answer's install page (`installUrl`) is checked
@@ -1634,24 +1695,31 @@ anyone else whatever the page shows.
   GitHub sends no one back from an existing installation's settings
   (`apps/cloud-api/AGENTS.md`, "Connections"). GitHub sends them back through
   the API's callback to `/?github=<result>#/settings/connections`, an address
-  the two keep in step (`CONNECTIONS_PAGE` in `cloud-api`). The page reads it
-  once as it mounts (`takeGitHubReturn`), clears `github` and `choice` from
-  the address and says the result (`messageForGitHubResult`). A result it
-  does not know is `unknown`, never shown raw.
+  the two keep in step (`CONNECTIONS_PAGE` in `cloud-api`).
+- **The overview passes a Connect that came back on to its page.** Mounted on
+  the overview with `?github=` (or `&choice=`) or `?slack=` in the address
+  (`connectionPageReturnedTo`, which reads it without clearing it, decided by
+  `connectionPageOfReturn`), `ConnectionsPage` shows that service's page at
+  once and puts its address in place of the overview's (`replaceHash`, no new
+  entry), so back never lands on the overview only to be passed on again. The
+  service's page takes the result as it mounts (`takeGitHubReturn`,
+  `takeSlackResult`, which clear it), so it is said once: GitHub's in its
+  notice (`messageForGitHubResult`), a result it does not know as `unknown`,
+  never shown raw. No API change was needed.
 - **A choice of account** (`?github=choose&choice=<signed choice>`): the
   person signed in and owns accounts with the app installed already, which no
-  workspace holds. The page reads them from the API (`loadGitHubChoice`) and
-  shows them as a group above GitHub's, drawn as Connected is (GitHub, then
-  each account under it with **Connect <account>**, `connectAccountLabel`),
-  with **Install on another account** last, which goes to the install page
-  (`installUrl`), and Not now, which drops the choice. Choosing one sends it
-  back (`connectChosenGitHub`); connected, the choice goes and the page's
-  notice says `connected` (or `already_connected`) and marks the account, as
-  a fresh install's does. Every refusal (`messageForChoiceFailure`: another
-  session's, too late, for another workspace, no longer an owner or admin,
-  not offered, taken meanwhile) is said in the page's voice; one that comes
-  as the choice is read stands in the group's place, as a notice. A
-  `choose` with no choice is a Connect that did not finish.
+  workspace holds. GitHub's page reads them from the API (`loadGitHubChoice`)
+  and shows them as a group above its accounts (GitHub, then each account
+  under it with **Connect <account>**, `connectAccountLabel`), with **Install
+  on another account** last, which goes to the install page (`installUrl`),
+  and Not now, which drops the choice. Choosing one sends it back
+  (`connectChosenGitHub`); connected, the choice goes and the page's notice
+  says `connected` (or `already_connected`) and marks the account, as a fresh
+  install's does. Every refusal (`messageForChoiceFailure`: another session's,
+  too late, for another workspace, no longer an owner or admin, not offered,
+  taken meanwhile) is said in the page's voice; one that comes as the choice is
+  read stands in the group's place, as a notice. A `choose` with no choice is
+  a Connect that did not finish.
 - **Accounts another workspace holds** (`heldElsewhere`, which never says
   which workspace): in a choice, they follow the accounts to connect, marked
   "Connected to another workspace" (`HELD_ELSEWHERE`) with no Connect
@@ -1667,7 +1735,7 @@ anyone else whatever the page shows.
   `unavailable`. Both still show, so they can be disconnected. The page
   counts an installation's repositories and never lists them: their names
   are GitHub's to show, behind "Choose repositories".
-- **The page reads its connections again as it comes back into view**
+- **GitHub is read again as the page comes back into view**
   (`onPageVisibilityChange`), most often after the person changed an
   installation's repositories in GitHub's tab, but not within
   `CONNECTIONS_REFRESH_MIN_MS` (5 s) of its last read (`refreshesOnShow`).
@@ -1676,30 +1744,28 @@ anyone else whatever the page shows.
   own copy of an installation's repositories when GitHub's webhook reports
   the change (`apps/cloud-api/AGENTS.md`, "Connections"), so the read shows
   GitHub's list once that delivery has arrived.
-- **Its look is Notion's and the like.** A connected service sits in the
-  Connected group, a rounded list with each account indented under it; GitHub
-  before anything is connected sits in Available with Connect, and Slack with
-  where to set it up; the services
-  that come later are a grid of tiles. A service is known by its mark
-  (`ui/serviceMarks.tsx`: each owner's trademark, shown only to name the
-  service; GitHub's in the text colour), and an account by GitHub's picture of
-  it (`avatarUrl`), round for a person and square-cornered for an
+- **Its look is Devin's in Consola's colours.** Rounded cards of rows; a
+  service is known by its mark (`ui/serviceMarks.tsx`: each owner's
+  trademark, shown only to name the service; GitHub's in the text colour),
+  whose status line alone says it is connected (no dot on the tile), and an
+  account by GitHub's picture of it (`avatarUrl`), round for a person and
+  square-cornered for an
   organisation, with an icon under it if it never loads.
 - A Connect that GitHub sends back as `connected` marks the account it added
   ("Just connected", `justConnectedId`): the newest installation, only if it
   is minutes old. An installation says when it was connected in words for the
   last few days (`connectedSentence`).
-- **Slack is each factory's own**, so nothing is connected from this page: it
-  lists the factories with an app (`slackService.loadConnections`: the
-  factories the person sees, each one's app read, those not set up left out),
-  each its tile, name, `@handle in <Slack workspace>`, state and a link to the
-  factory's settings, where it is set up; then "Your Slack accounts", the
-  person's own links in the workspace, each its Slack workspace, its Slack id,
-  when it was linked (`linkedSentence`) and Unlink, which asks nothing: the bot
-  sends a new link at the next mention. Slack is connected once a factory has
-  an app or the person a link (`slackConnected`). Slack off on the server says
-  so, with no list. How an "Add to Slack" that named no factory ended
-  (`?slack=`) is said here.
+- **Slack's page** (`ui/SlackConnectionPage.tsx`): Slack is each factory's
+  own, so nothing is connected from it. Under Factories it lists the factories
+  with an app (`slackService.loadConnections`: the factories the person sees,
+  each one's app read, those not set up left out), each its tile, name,
+  `@handle in <Slack workspace>`, state and a link to the factory's settings,
+  where it is set up, or, with none, where to set one up or who to ask; then
+  "Your Slack accounts", the person's own links in the workspace, each its
+  Slack workspace, its Slack id, when it was linked (`linkedSentence`) and
+  Unlink, which asks nothing: the bot sends a new link at the next mention.
+  Slack off on the server says so, with no list. How an "Add to Slack" that
+  named no factory ended (`?slack=`) is said here.
 - Motion plays once, as a row arrives or an answer lands (a staggered rise,
   the success check drawing itself, the connected dot's ping), and none plays
   under `prefers-reduced-motion`. Escape inside Disconnect's question answers
@@ -1780,7 +1846,11 @@ everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
 `mcpConnectionsService`, which names the workspace as every service does. No
 answer holds a key, and the page never keeps one.
 
-- **On Settings › Connections** (`ui/McpConnections.tsx`) each connection the
+- **On Customize › MCPs** (`#/mcps`, `MCPS_SECTION_ID`, `ui/McpsPage.tsx`,
+  a page of the dashboard in the reading column,
+  listed by Customize's panel; its rows in `ui/McpConnections.tsx`, drawn with
+  Connections' lists, `ConnectionsPage.css`, and Settings' buttons and chips,
+  `SettingsDialog.css`, which the page imports) each connection the
   person sees is a row in Connected: its name and the name files use, whose it
   is and its tools (`connectionMeta`, `toolsSummary`), its address, who it is
   granted to (`grantsWords`), its health in words, "The server’s tools changed
@@ -1802,7 +1872,10 @@ answer holds a key, and the page never keeps one.
   edit sends only what changed (`changesOf`), then the grants when they did,
   so the API reads the server again only when its address, header or key
   changed. Once saved it shows the tools the relay read, which are read-only,
-  or the health that says why not. Escape closes it alone, never Settings.
+  or the health that says why not. Escape closes it alone, never what is
+  under it, and closing it hands the keyboard back to what opened it: it
+  closes in a layout effect's cleanup, while it is still in the page, since
+  a dialog React has already taken out restores nothing.
   The page's state follows the dialog's `close` event only while the dialog
   is still closed as it arrives (`mcpDialogClosed`): `close()` queues the
   event, so the one its own effect's cleanup sends under StrictMode arrives
@@ -1811,9 +1884,10 @@ answer holds a key, and the page never keeps one.
   connections it may use, with the access its grant gives, a workspace one its
   own of the same name overrides listed as not used (`shadowed`); then each
   agent that names a server, what each server gives it and its problems in
-  the API's words. Add there makes the factory's own; the rest is done in
-  Settings › Connections, and the section reads itself again as Settings
-  closes.
+  the API's words. Add there makes the factory's own; the rest is done on
+  Customize › MCPs, which its link opens (`CHECK_EDIT_GRANT`), and the
+  section reads itself afresh when the person comes back to the factory.
+  The API's own sentences in an agent's problems name Customize › MCPs too.
 
 ## Members and invites
 

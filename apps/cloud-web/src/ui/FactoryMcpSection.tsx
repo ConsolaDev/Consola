@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { Factory } from '../domain/factories';
 import {
   agentServerWords,
+  CHECK_EDIT_GRANT,
   FACTORY_ADD_HINT,
   FACTORY_MCP_PURPOSE,
   factoryConnectionMeta,
@@ -17,11 +18,9 @@ import {
   TOOLS_CHANGED,
 } from '../domain/mcpConnectionMessages';
 import type { FactoryMcpConnections, McpFailure } from '../domain/mcpConnections';
-import { mcpDialogKey } from '../domain/mcpConnections';
-import { sectionIdOfHash } from '../domain/sections';
-import { hashOfSettingsPage, SETTINGS_SECTION_ID } from '../domain/settings';
+import { MCPS_SECTION_ID, mcpDialogKey } from '../domain/mcpConnections';
+import { hashOfSection } from '../domain/sections';
 import type { MyWorkspace } from '../domain/workspace';
-import { currentHash, onHashChange } from '../services/address';
 import { mcpConnectionsService } from '../services/mcpConnections';
 import { McpConnectionDialog } from './McpConnectionDialog';
 import { Words } from './McpConnections';
@@ -42,9 +41,9 @@ type AgentServers = FactoryMcpConnections['agents'][number];
  * words.
  *
  * Every member who sees the factory sees this; owners and admins (`canManage`, the API's) add a
- * server of the factory's own here, and check, edit, grant and remove connections in Settings ›
- * Connections, after which the section reads them again. A member reads who to ask, and no
- * control.
+ * server of the factory's own here, and check, edit, grant and remove connections on Customize ›
+ * MCPs, a page of its own: coming back mounts the section again, which reads them afresh.
+ * A member reads who to ask, and no control.
  */
 export function FactoryMcpSection({
   factory,
@@ -72,16 +71,6 @@ export function FactoryMcpSection({
       latest.current++;
     };
   }, [load]);
-
-  // Settings opens over this page, and a server is checked, edited or granted there: the section
-  // reads the factory's servers again, quietly, as Settings closes.
-  useEffect(
-    () =>
-      onHashChange(() => {
-        if (sectionIdOfHash(currentHash()) !== SETTINGS_SECTION_ID) void load();
-      }),
-    [load],
-  );
 
   return (
     <section className="group" aria-labelledby={headingId}>
@@ -180,8 +169,8 @@ function FactoryView({ view, onAdd }: { view: FactoryMcpConnections; onAdd: () =
       {connections.length > 0 && (
         <div className="mcp-factory-body mcp-factory-foot">
           {canManage ? (
-            <a className="mcp-ghost" href={hashOfSettingsPage('connections')}>
-              Check, edit and grant in Settings › Connections
+            <a className="mcp-ghost" href={hashOfSection(MCPS_SECTION_ID)}>
+              {CHECK_EDIT_GRANT}
               <ArrowUpRight size={14} aria-hidden="true" />
             </a>
           ) : (
