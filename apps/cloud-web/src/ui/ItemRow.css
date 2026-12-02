@@ -1,0 +1,312 @@
+/* Customize's rows (`ItemRow`): no boxes and no rules, a tile beside a name and one line, two
+   columns where there is room. A row's edges sit 10px outside its group, so its tile lines up with
+   the group's title and the tint under the pointer has room. */
+
+.item-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.item-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 28px;
+}
+
+.item-group-title {
+  margin: 0;
+  color: var(--gray-12);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+
+/* A title takes the keyboard only when a page opens, or when what had it goes away. */
+.item-group-title:focus {
+  outline: none;
+}
+
+.item-group-count {
+  margin-left: 8px;
+  color: var(--gray-a10);
+  font-weight: var(--font-weight-normal);
+  font-variant-numeric: tabular-nums;
+}
+
+.item-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+
+/* As many columns as fit what holds the rows, which is two at the page's width. */
+.item-grid[data-columns="2"] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+}
+
+.item-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  transition: background 120ms ease;
+}
+
+.item-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+}
+
+.item-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.item-name {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--gray-12);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.4;
+  text-align: left;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-name[data-mono] {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+
+/* The whole row opens it. */
+.item-row[data-opens] .item-name {
+  cursor: pointer;
+}
+
+.item-row[data-opens] .item-name::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  content: "";
+}
+
+.item-row[data-opens]:hover {
+  background: var(--gray-a3);
+}
+
+.item-row .item-name:focus-visible {
+  outline: none;
+}
+
+.item-row .item-name:focus-visible::after {
+  outline: 2px solid var(--accent-8);
+  outline-offset: -2px;
+}
+
+.item-line {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-row > .item-text > .state-dot {
+  max-width: 100%;
+}
+
+/* Nothing to do with it, or not yet: its tile and its name step back. */
+.item-row[data-quiet] .brand-tile {
+  opacity: 0.55;
+}
+
+.item-row[data-quiet] .item-name {
+  color: var(--gray-a11);
+  font-weight: var(--font-weight-normal);
+}
+
+.item-matched {
+  border-radius: 2px;
+  background: var(--accent-a4);
+  color: inherit;
+}
+
+/* ---- What to do with a row, at its right, over the link the row is ---- */
+
+.item-aside {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (hover: hover) {
+  .item-row[data-aside="shows"] .item-aside {
+    position: absolute;
+    top: 0;
+    right: 10px;
+    bottom: 0;
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .item-row[data-aside="shows"]:is(:hover, :focus-within) .item-aside {
+    opacity: 1;
+  }
+
+  /* The words give way to it while it shows. */
+  .item-row[data-aside="shows"]:is(:hover, :focus-within) .item-text {
+    padding-right: var(--aside-width, 76px);
+  }
+}
+
+.item-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 3px 12px;
+  border: 1px solid var(--gray-a6);
+  border-radius: 6px;
+  background: var(--color-background);
+  color: var(--gray-12);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.item-button:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--gray-a8);
+  background: var(--gray-a4);
+}
+
+.item-button:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 1px;
+}
+
+.item-button:disabled,
+.item-button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* A button that is only its words until it is pointed at. */
+.item-button.bare {
+  border-color: transparent;
+  background: transparent;
+  color: var(--gray-a11);
+}
+
+.item-button.bare:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: transparent;
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+.item-button.primary {
+  border-color: var(--accent-9);
+  background: var(--accent-9);
+  color: var(--accent-contrast);
+}
+
+.item-button.primary:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--accent-10);
+  background: var(--accent-10);
+}
+
+.item-button.danger {
+  color: var(--red-11);
+}
+
+.item-button.danger:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--red-a3);
+  color: var(--red-11);
+}
+
+/* ---- Nothing found, and rows on their way ---- */
+
+.item-nothing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 40px 16px;
+  color: var(--gray-a11);
+  font-size: var(--font-size-md);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.item-nothing p {
+  margin: 0;
+}
+
+.item-bone {
+  display: block;
+  border-radius: 4px;
+  background: var(--gray-a3);
+}
+
+.item-bone.tile {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.item-bone.name {
+  width: 38%;
+  height: 12px;
+  margin-block: 4px 3px;
+}
+
+.item-bone.line {
+  width: 72%;
+  height: 10px;
+  margin-block: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item-row,
+  .item-aside {
+    transition: none;
+  }
+}

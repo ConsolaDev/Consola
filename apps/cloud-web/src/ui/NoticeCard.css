@@ -1,0 +1,52 @@
+/* A card with a coloured left edge (`NoticeCard`). Only the edge and the icon are coloured, so the
+   words read as any others do. */
+
+.detail-notice {
+  --edge: var(--gray-a8);
+
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--gray-a4);
+  border-left: 3px solid var(--edge);
+  border-radius: 8px;
+  background: var(--gray-a2);
+}
+
+.detail-notice[data-tone="caution"] {
+  --edge: var(--amber-9);
+}
+
+.detail-notice[data-tone="bad"] {
+  --edge: var(--red-9);
+}
+
+.detail-notice-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--gray-12);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.detail-notice-title svg {
+  flex-shrink: 0;
+  color: var(--edge);
+}
+
+.detail-notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--gray-a11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.detail-notice-body > p {
+  margin: 0;
+}

@@ -1,0 +1,48 @@
+/* A dot and a few words for how something stands (`StateDot`). */
+
+.state-dot {
+  --state: var(--gray-a9);
+
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--gray-a11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.state-dot::before {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  /* A literal radius: Radix's --radius-full is 0 inside its theme. */
+  border-radius: 999px;
+  background: var(--state);
+  content: "";
+  transform: translateY(-1px);
+}
+
+.state-dot[data-tone="good"] {
+  --state: var(--green-9);
+
+  color: var(--green-11);
+}
+
+.state-dot[data-tone="news"] {
+  --state: var(--accent-9);
+
+  color: var(--accent-11);
+}
+
+.state-dot[data-tone="waits"] {
+  --state: var(--amber-9);
+
+  color: var(--amber-11);
+}
+
+.state-dot[data-tone="bad"] {
+  --state: var(--red-9);
+
+  color: var(--red-11);
+}

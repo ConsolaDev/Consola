@@ -51,3 +51,23 @@ export function onEscape(listener: () => void): () => void {
   window.addEventListener('keydown', heard);
   return () => window.removeEventListener('keydown', heard);
 }
+
+/**
+ * Hears `/` anywhere on the page, with no modifier, unless the person is typing somewhere or a
+ * modal dialog is open over the page. Returns what stops it.
+ */
+export function onSlash(listener: () => void): () => void {
+  const heard = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.key !== '/') return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const at = event.target;
+    const typing =
+      at instanceof HTMLElement &&
+      (at.isContentEditable || at.matches('input, textarea, select, [role="textbox"]'));
+    if (typing || document.querySelector('dialog:modal')) return;
+    event.preventDefault();
+    listener();
+  };
+  window.addEventListener('keydown', heard);
+  return () => window.removeEventListener('keydown', heard);
+}

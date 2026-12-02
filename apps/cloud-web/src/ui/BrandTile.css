@@ -1,0 +1,83 @@
+/* The square a plugin, a marketplace or an MCP server wears (`BrandTile`): a logo on a plain tile,
+   or a letter on one of eight quiet tints. No tint is amber, red or green, which say how things
+   stand. */
+
+.brand-tile {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--tile);
+  height: var(--tile);
+  border: 1px solid var(--gray-a4);
+  border-radius: calc(var(--tile) / 4.5);
+  background: var(--gray-a2);
+  color: var(--gray-12);
+  font-size: calc(var(--tile) * 0.42);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
+
+.brand-tile > svg {
+  display: block;
+  width: 54%;
+  height: 54%;
+}
+
+/* A logo in its own colour, a little darker on white and a little lighter on black, so a pale or
+   a deep one can still be seen. */
+.brand-tile-coloured {
+  color: color-mix(in oklab, var(--brand) 88%, black);
+}
+
+@media (prefers-color-scheme: dark) {
+  .brand-tile-coloured {
+    color: color-mix(in oklab, var(--brand) 80%, white);
+  }
+}
+
+.brand-tile[data-tint] {
+  border-color: transparent;
+  background: var(--tint-fill);
+  color: var(--tint-ink);
+}
+
+.brand-tile[data-tint="0"] {
+  --tint-fill: var(--indigo-a3);
+  --tint-ink: var(--indigo-11);
+}
+
+.brand-tile[data-tint="1"] {
+  --tint-fill: var(--violet-a3);
+  --tint-ink: var(--violet-11);
+}
+
+.brand-tile[data-tint="2"] {
+  --tint-fill: var(--plum-a3);
+  --tint-ink: var(--plum-11);
+}
+
+.brand-tile[data-tint="3"] {
+  --tint-fill: var(--teal-a3);
+  --tint-ink: var(--teal-11);
+}
+
+.brand-tile[data-tint="4"] {
+  --tint-fill: var(--sky-a3);
+  --tint-ink: var(--sky-11);
+}
+
+.brand-tile[data-tint="5"] {
+  --tint-fill: var(--bronze-a3);
+  --tint-ink: var(--bronze-11);
+}
+
+.brand-tile[data-tint="6"] {
+  --tint-fill: var(--iris-a3);
+  --tint-ink: var(--iris-11);
+}
+
+.brand-tile[data-tint="7"] {
+  --tint-fill: var(--gray-a3);
+  --tint-ink: var(--gray-11);
+}
