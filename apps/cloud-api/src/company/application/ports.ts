@@ -306,6 +306,12 @@ export type SessionWithHost = { session: CloudSession; hostHeaders: Sealed | nul
 export type CloudSessionStore = {
   insert(session: CloudSession): Promise<void>;
   /**
+   * Inserts the session with its run, in one transaction: both are written, or neither. Any answer
+   * but `recorded` is the run's refusal (`RunStore.record`), and nothing was written. A throw wrote
+   * nothing either, unless the database kept both and its answer was lost on the way.
+   */
+  insertWithRun(session: CloudSession, run: CheckedRun): Promise<RunRecording>;
+  /**
    * One session by id, whoever's. For the runner's updates and the app's own follow-ups (which
    * check the workspace), never for a person's request.
    */

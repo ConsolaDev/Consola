@@ -1,5 +1,6 @@
 import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import { OpenAPIHono } from '@hono/zod-openapi';
+import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ZodType } from 'zod';
@@ -238,6 +239,21 @@ describe('POST /api/factories/{factoryId}/sessions', () => {
     await answered(`/api/factories/${bare.id}/sessions`, 409, { error: 'no_orchestrator' });
     // None of them left a session behind.
     expect(await answerOf(listRuns, await app.get('/api/runs'))).toMatchObject({ runs: [] });
+  });
+
+  it('is 503 not_saved when the run cannot be saved, with no row left, and starts once it can', async () => {
+    const app = build();
+    await db.execute(sql`alter table run add constraint refused check (false) not valid`);
+    const refused = await app.post(startPath(), { text: 'Price it.' });
+    expect(refused.status).toBe(503);
+    // The code alone: nothing of what the database said.
+    expect(await refused.clone().text()).toBe('{"error":"not_saved"}');
+    expect(await answerOf(postFactorySession, refused)).toEqual({ error: 'not_saved' });
+    expect((await app.get('/api/cloud-sessions/session-1')).status).toBe(404);
+    expect(await answerOf(listRuns, await app.get('/api/runs'))).toMatchObject({ runs: [] });
+
+    await db.execute(sql`alter table run drop constraint refused`);
+    expect((await app.post(startPath(), { text: 'Price it.' })).status).toBe(201);
   });
 
   it('refuses a body that is not JSON', async () => {

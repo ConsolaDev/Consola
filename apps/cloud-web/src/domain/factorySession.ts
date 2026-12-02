@@ -32,7 +32,9 @@ export type FactorySessionRefusal =
   /** The runner does not offer the agent CLI its orchestrator runs on. */
   | { code: 'harness_not_offered' }
   /** No runner is connected for the workspace. */
-  | { code: 'no_runner' };
+  | { code: 'no_runner' }
+  /** The session and its run could not be saved, so neither started. */
+  | { code: 'not_saved' };
 
 /**
  * What starting a session with a factory came to: started (the session as the API recorded it,

@@ -375,6 +375,7 @@ describe('startFactorySession', () => {
       { code: 'connections_unresolved', message: 'Linear is not connected.' },
     ],
     [503, { error: 'no_runner' }, { code: 'no_runner' }],
+    [503, { error: 'not_saved' }, { code: 'not_saved' }],
   ])('comes back refused for a %s %j', async (status, body, refusal) => {
     const { service } = harness({ [FACTORY_START]: { status, body } });
     expect(await service.startFactorySession(ACME, 'f/1', 'Go.')).toEqual({
@@ -390,6 +391,7 @@ describe('startFactorySession', () => {
       { status: 409, body: { error: 'connections_unresolved' } },
       { status: 409, body: { error: 'connections_unresolved', message: ' ' } },
       { status: 400, body: { error: 'no_runner' } },
+      { status: 500, body: { error: 'not_saved' } },
       { status: 404, body: { error: 'not_found' } },
       { status: 429, body: { error: 'too_many_sessions', limit: 5 } },
       { status: 400, body: { error: 'invalid_request' } },

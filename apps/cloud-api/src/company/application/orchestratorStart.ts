@@ -1,12 +1,12 @@
 import { hasAgentTeam, parseAgentTeam } from '@consola/factory-spec';
 import type { AgentTeam, TeamAgent } from '@consola/factory-spec';
 import type { AgentRun, Harness } from '@consola/runner-protocol';
-import { FAILURE_WORDS } from '../domain/agentRun.js';
+import { agentRunRecord, FAILURE_WORDS } from '../domain/agentRun.js';
 import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession, SessionOrigin } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
-import { isoOfSeconds } from '../domain/run.js';
+import { checkRun, isoOfSeconds } from '../domain/run.js';
 import { recordAgentRun } from './agentRuns.js';
 import type { RunKeeping } from './agentRuns.js';
 import { handToRunner } from './cloudSessions.js';
@@ -17,7 +17,9 @@ import { whatFailed } from './slackEvents.js';
  * What every request for a factory's orchestrator checks before it starts, whoever made it: a
  * person in Slack (`startSlackRequest`) or in the web app (`startWebSession`), and how it starts
  * once they pass. The checks record and send nothing: a refusal is the caller's to say, in its own
- * place.
+ * place. A request from Slack starts even when its run cannot be recorded
+ * (`startOrchestratorSession`); one from the web does not, since its run is the only way to its
+ * session (`startOrchestratorSessionWithRun`).
  */
 
 /** What a request for a factory's orchestrator starts with, once every check passed. */
@@ -106,6 +108,12 @@ export async function prepareOrchestratorStart(
   return { ok: true, value: { team, orchestrator, repository, harness, offer } };
 }
 
+/** What a session whose start failed ends with: `failed`, and the app's `runner_unreachable`. */
+function startFailure(session: CloudSession, now: number) {
+  const { status, endedAt } = transition(session, 'failed', now);
+  return { status, endedAt, errorCode: CELL_FAILURE_CODES.runnerUnreachable };
+}
+
 /**
  * Ends a session whose start failed after it was recorded: `failed`, from `starting` only (a
  * compare-and-set, so an end already written stands), with the app's `runner_unreachable`, since
@@ -117,22 +125,17 @@ export async function failStart(
   session: CloudSession,
   facts: AgentRunFacts,
 ): Promise<CloudSession> {
-  const ended = transition(session, 'failed', ports.clock.nowSeconds());
-  const changes = {
-    status: ended.status,
-    endedAt: ended.endedAt,
-    errorCode: CELL_FAILURE_CODES.runnerUnreachable,
-  };
+  const changes = startFailure(session, ports.clock.nowSeconds());
   try {
     await ports.sessions.update(session.id, 'starting', changes);
-    const held = (await ports.sessions.find(session.id)) ?? { ...ended, ...changes };
+    const held = (await ports.sessions.find(session.id)) ?? { ...session, ...changes };
     await recordAgentRun(ports, held, facts);
     return held;
   } catch (error) {
     ports.report(
       `Run ${session.id} could not be ended after its start failed: ${whatFailed(error)}.`,
     );
-    return { ...ended, ...changes };
+    return { ...session, ...changes };
   }
 }
 
@@ -156,11 +159,6 @@ export type OrchestratorSessionStart = {
   startedBy: string;
   /** The start the runner is handed, read back from its plan. */
   agentRun: AgentRun;
-  /**
-   * What the caller records of it once the session's row exists and before its run (a request
-   * from Slack's thread, whose foreign key needs the row). A throw fails the start.
-   */
-  afterInsert?: () => Promise<void>;
 };
 
 /**
@@ -172,47 +170,54 @@ export type OrchestratorSessionOutcome =
   | { kind: 'started'; session: CloudSession }
   | { kind: 'start-failed'; session: CloudSession };
 
+/** What a start records: its session, and what its run says that the session does not. */
+type StartRecord = { session: CloudSession; facts: AgentRunFacts };
+
+/** What a start records: a session `starting` on the runner the checks found, and its run's facts. */
+function recordOf(start: OrchestratorSessionStart): StartRecord {
+  const { id, now, workspaceId, factory, prepared } = start;
+  return {
+    session: {
+      id,
+      workspaceId,
+      personId: start.personId,
+      repository: prepared.repository,
+      harness: prepared.harness,
+      status: 'starting',
+      title: start.title,
+      hostUrl: null,
+      error: null,
+      errorCode: null,
+      runnerId: prepared.offer.runnerId,
+      createdAt: now,
+      endedAt: null,
+      origin: start.origin,
+      agentRun: null,
+    },
+    facts: {
+      factoryVersion: factory.latestVersion,
+      text: start.agentRun.prompt,
+      createdAt: isoOfSeconds(now),
+      startedBy: start.startedBy,
+    },
+  };
+}
+
 /**
- * Starts a request for a factory's orchestrator once every check passed: records its session
- * (`starting`, on the runner the checks found), then what the caller records with it
- * (`afterInsert`), then its run (a request its person started, `recordAgentRun`), and hands the
- * start to the runner (`handToRunner`). From the record on, a failure ends the session `failed`
- * (`failStart`), so it is never left `starting`. The log hears ids and the outcome alone.
+ * Hands a recorded session's start to its runner (`handToRunner`), after `first`. A failure of
+ * either ends the session `failed` (`failStart`), so it is never left `starting`. The log hears
+ * ids and the outcome alone.
  */
-export async function startOrchestratorSession(
+async function handStart(
   ports: AgentRunPorts,
   start: OrchestratorSessionStart,
+  { session, facts }: StartRecord,
+  first?: () => Promise<void>,
 ): Promise<OrchestratorSessionOutcome> {
-  const { id, now, about, workspaceId, factory, prepared } = start;
-  const session: CloudSession = {
-    id,
-    workspaceId,
-    personId: start.personId,
-    repository: prepared.repository,
-    harness: prepared.harness,
-    status: 'starting',
-    title: start.title,
-    hostUrl: null,
-    error: null,
-    errorCode: null,
-    runnerId: prepared.offer.runnerId,
-    createdAt: now,
-    endedAt: null,
-    origin: start.origin,
-    agentRun: null,
-  };
-  const facts: AgentRunFacts = {
-    factoryVersion: factory.latestVersion,
-    text: start.agentRun.prompt,
-    createdAt: isoOfSeconds(now),
-    startedBy: start.startedBy,
-  };
-  await ports.sessions.insert(session);
-  // From here on the session exists: a failure ends it, so it is never left `starting`.
+  const { id, about, prepared } = start;
   let held: CloudSession;
   try {
-    await start.afterInsert?.();
-    await recordAgentRun(ports, session, facts);
+    await first?.();
     held = await handToRunner(ports, session, prepared.offer.runnerId, {
       agentRun: start.agentRun,
     });
@@ -224,4 +229,84 @@ export async function startOrchestratorSession(
     `Started ${about} as run ${id}${held.status === 'failed' ? ', which its runner could not be told of' : ''}.`,
   );
   return { kind: 'started', session: held };
+}
+
+/**
+ * Starts a request for a factory's orchestrator once every check passed: records its session,
+ * then what the caller records with it (`afterInsert`: a request from Slack's thread, whose
+ * foreign key needs the session's row; a throw fails the start), then its run (a request its
+ * person started, `recordAgentRun`, which logs a run it cannot record and goes on), and hands the
+ * start to the runner (`handStart`).
+ */
+export async function startOrchestratorSession(
+  ports: AgentRunPorts,
+  start: OrchestratorSessionStart & { afterInsert?: () => Promise<void> },
+): Promise<OrchestratorSessionOutcome> {
+  const recorded = recordOf(start);
+  await ports.sessions.insert(recorded.session);
+  return handStart(ports, start, recorded, async () => {
+    await start.afterInsert?.();
+    await recordAgentRun(ports, recorded.session, recorded.facts);
+  });
+}
+
+/**
+ * Starts a request whose session is reached only through its run (one from the web app): saves
+ * the two together (`saveWithRun`), and only then hands the start to the runner (`handStart`).
+ * `not-saved` when they could not be saved: no session and no run is held, and the runner heard
+ * nothing.
+ */
+export async function startOrchestratorSessionWithRun(
+  ports: AgentRunPorts,
+  start: OrchestratorSessionStart,
+): Promise<OrchestratorSessionOutcome | { kind: 'not-saved' }> {
+  const recorded = recordOf(start);
+  const problem = await saveWithRun(ports, recorded.session, recorded.facts);
+  if (problem !== null) {
+    ports.report(`Did not start ${start.about} as run ${start.id}: not saved, ${problem}.`);
+    return { kind: 'not-saved' };
+  }
+  return handStart(ports, start, recorded);
+}
+
+/**
+ * Saves a session and its run, both or neither (`insertWithRun`). Null once they are saved, else
+ * why not, for the log alone: what the run's check refused (its fields), the store's refusal, or
+ * what failed. Never throws.
+ */
+async function saveWithRun(
+  ports: AgentRunPorts,
+  session: CloudSession,
+  facts: AgentRunFacts,
+): Promise<string | null> {
+  const record = agentRunRecord(session, facts, isoOfSeconds(ports.clock.nowSeconds()));
+  if (record === null) return 'not an agent run';
+  const checked = checkRun(record);
+  if (!checked.ok) return checked.problems.map((problem) => problem.field).join(', ');
+  try {
+    const recording = await ports.sessions.insertWithRun(session, checked.run);
+    return recording === 'recorded' ? null : recording;
+  } catch (error) {
+    await endIfSaved(ports, session);
+    return whatFailed(error);
+  }
+}
+
+/**
+ * Ends a session whose save threw, in case the database kept it and only its answer was lost: no
+ * runner will hear of it, so it must not read as starting. With no row, as nearly always, it
+ * changes nothing. Its run follows it (`keepingRunsInStep`). Never throws: while the database
+ * still does not answer, a row it kept is ended by the runner's next `hello`
+ * (`runner_restarted`).
+ */
+async function endIfSaved(
+  ports: Pick<AgentRunPorts, 'sessions' | 'clock' | 'report'>,
+  session: CloudSession,
+): Promise<void> {
+  try {
+    const failure = startFailure(session, ports.clock.nowSeconds());
+    await ports.sessions.update(session.id, 'starting', failure);
+  } catch (error) {
+    ports.report(`Run ${session.id} could not be ended after its save: ${whatFailed(error)}.`);
+  }
 }

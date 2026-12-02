@@ -124,12 +124,13 @@ describe("a factory's start", () => {
     back();
   });
 
-  it('says a session that ended at once, and the refusals every page shares, keeping the draft', async () => {
+  it('says a session that ended at once or was not saved, and the refusals every page shares, keeping the draft', async () => {
     const factory = aFactory();
     setFactorySessionDraft('w-1', factory.id, 'Price it');
     const hide = showFactorySessionPage('w-1', factory.id);
     for (const [answered, words] of [
       [{ kind: 'started', session: session('cs-2', 'failed') }, 'ended at once'],
+      [{ kind: 'refused', refusal: { code: 'not_saved' } }, 'nothing started. Try again.'],
       [{ kind: 'signed-out' }, 'signed out'],
     ] as const) {
       const { deps, opened, answer } = stand();

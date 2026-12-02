@@ -1,15 +1,18 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { paths } from './apiContract';
 import { isBlankMessage, opensStartedSession } from './factorySession';
-import type { FactorySessionTextProblem } from './factorySession';
+import type { FactorySessionRefusal, FactorySessionTextProblem } from './factorySession';
 
 type Start = paths['/api/factories/{factoryId}/sessions']['post'];
 type Refused = Start['responses'][400]['content']['application/json'];
 
 describe("the API's contract", () => {
-  it('is what the page names: the problems with a message', () => {
+  it('is what the page names: the problems with a message, and what a 503 says', () => {
     expectTypeOf<FactorySessionTextProblem>().toEqualTypeOf<
       Extract<Refused, { error: 'invalid_text' }>['problem']
+    >();
+    expectTypeOf<Start['responses'][503]['content']['application/json']['error']>().toEqualTypeOf<
+      Extract<FactorySessionRefusal['code'], 'no_runner' | 'not_saved'>
     >();
     expectTypeOf<Start['requestBody']['content']['application/json']>().toEqualTypeOf<{
       text: string;

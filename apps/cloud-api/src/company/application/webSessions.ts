@@ -6,7 +6,7 @@ import type { Factory } from '../domain/factory.js';
 import { checkRequestText } from '../domain/webRequests.js';
 import type { RequestTextProblem } from '../domain/webRequests.js';
 import { shownSession } from './cloudSessions.js';
-import { prepareOrchestratorStart, startOrchestratorSession } from './orchestratorStart.js';
+import { prepareOrchestratorStart, startOrchestratorSessionWithRun } from './orchestratorStart.js';
 import type { AgentRunPorts, CloudSessionPorts, TeamStore } from './ports.js';
 
 /*
@@ -26,9 +26,8 @@ export type WebSessionPorts = AgentRunPorts &
 /** What became of a start. */
 export type WebSessionStart =
   /**
-   * Started: the session, recorded and handed to the runner. When the runner could not be told,
-   * or what followed the record failed, it ended `failed` (`runner_unreachable`), and its run
-   * says so.
+   * Started: the session, saved with its run and handed to the runner. When the runner could not
+   * be told, it ended `failed` (`runner_unreachable`), and its run says so.
    */
   | { kind: 'ok'; session: CloudSession }
   /** The first message is refused, and why (`checkRequestText`). */
@@ -44,7 +43,9 @@ export type WebSessionStart =
   /** No runner is connected for the workspace. */
   | { kind: 'no_runner' }
   /** The connected runner does not offer the factory's repository, or its orchestrator's harness. */
-  | { kind: 'repository_not_offered' | 'harness_not_offered' };
+  | { kind: 'repository_not_offered' | 'harness_not_offered' }
+  /** The session and its run could not be saved: neither is held, and no runner heard of it. */
+  | { kind: 'not_saved' };
 
 /** The factory, if the caller sees it (`factoriesSeenBy`), as factories' use cases judge it. */
 async function seenFactory(
@@ -71,12 +72,13 @@ async function seenFactory(
  *    servers, the repository and the harness the runner offers);
  * 4. the plan reads (`webRequestStart`).
  *
- * Then it starts as every request for an orchestrator does (`startOrchestratorSession`): the
- * session recorded (the person's, `personId`, its origin `web`, titled by the first line of the
- * message), its run (a private request the person started, `agentRunRecord`), and the start
- * handed to the runner. From the record on, a failure ends the session `failed` with
- * `runner_unreachable` (`failStart`), and the start still answers with it. The log hears ids and
- * the outcome, never the message or the title.
+ * Then it starts (`startOrchestratorSessionWithRun`): the session (the person's, `personId`, its
+ * origin `web`, titled by the first line of the message) and its run (a private request the person
+ * started, `agentRunRecord`) are saved together, both or neither, since its run is the only way to
+ * the session; when they cannot be saved, nothing starts (`not_saved`). Once saved, the start is
+ * handed to the runner: a failure there ends the session `failed` with `runner_unreachable`
+ * (`failStart`), and the start still answers with it. The log hears ids and the outcome, never the
+ * message or the title.
  */
 export async function startWebSession(
   ports: WebSessionPorts,
@@ -118,7 +120,7 @@ export async function startWebSession(
   }
 
   const origin = webOrigin(factory, orchestrator.name, message);
-  const { session } = await startOrchestratorSession(ports, {
+  const started = await startOrchestratorSessionWithRun(ports, {
     id,
     now: ports.clock.nowSeconds(),
     about,
@@ -131,5 +133,6 @@ export async function startWebSession(
     startedBy: personId,
     agentRun: start.value,
   });
-  return { kind: 'ok', session: shownSession(session, ports.gateway) };
+  if (started.kind === 'not-saved') return { kind: 'not_saved' };
+  return { kind: 'ok', session: shownSession(started.session, ports.gateway) };
 }

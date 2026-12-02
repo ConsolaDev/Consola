@@ -457,18 +457,17 @@ sidebar.
   run opens (`openHash(hashOfRun(id))`: a run's id is its session's) only
   while that factory's New session page is still shown
   (`showFactorySessionPage`), else nothing moves and the run is in Runs. The
-  API records the run in the request that starts the session, but a run it
-  could not record is only logged there (`recordAgentRun`): the page it opens
-  then says the run isn't here, while the session runs on. A refusal keeps the text and says why under
-  the box, on the page or when the person comes back to it, until they
-  change the text or send again (`factorySessionRefusalWords`: the message
+  API saves the session and its run together or starts nothing (503
+  `not_saved`), so a session it took always has the run the page opens. A
+  refusal keeps the text and says why under the box, on the page or when the
+  person comes back to it, until they change the text or send again (`factorySessionRefusalWords`: the message
   empty, too long or unsendable, the factory gone, no orchestrator in its
   files, connections that do not resolve in the API's own words, files that
   cannot be turned into a session, a repository or harness the runner does
-  not offer, no runner), and so does a start the API recorded but that ended
-  `failed` at once because its runner could not be told
-  (`opensStartedSession`, `START_NOT_HANDED_WORDS`), and the caller's
-  refusals every page shares. What is typed is held in the page's memory per
+  not offer, no runner, a session that could not be saved), and so does a
+  start the API recorded but that ended `failed` at once because its runner
+  could not be told (`opensStartedSession`, `START_NOT_HANDED_WORDS`), and the
+  caller's refusals every page shares. What is typed is held in the page's memory per
   workspace and factory (`factorySessionDrafts.ts`, as `composerDrafts.ts`
   holds a session's), never in storage, and let go once a session starts.
   The page's words name the factory and say "session"; none says "agent".

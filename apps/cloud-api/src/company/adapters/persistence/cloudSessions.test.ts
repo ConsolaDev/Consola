@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CloudSessionStore } from '../../application/ports.js';
+import { agentRunRecord } from '../../domain/agentRun.js';
 import { isSeenBy } from '../../domain/cloudSession.js';
 import type { CloudSession, SessionOrigin } from '../../domain/cloudSession.js';
+import { checkRun, isoOfSeconds } from '../../domain/run.js';
+import type { CheckedRun } from '../../domain/run.js';
 import { createCloudSessionStore } from './cloudSessions.js';
 import type { Database } from './database.js';
 import { openTestDatabase } from './database.test-helpers.js';
 import { createFactoryStore } from './factories.js';
+import { createRunStore } from './runs.js';
 import { createTeamStore, openWorkspace } from './teams.js';
 
 let db: Database;
@@ -129,5 +133,39 @@ describe('who the store finds a session for', () => {
       'dana-repo',
       'dana-web',
     ]);
+  });
+});
+
+describe('a session inserted with its run', () => {
+  const starting = () => session('dana-web', 'person-dana', web(), { status: 'starting' });
+  const runOf = (each: CloudSession, factoryVersion = 1): CheckedRun => {
+    const at = isoOfSeconds(each.createdAt);
+    const facts = { factoryVersion, text: 'Price it.', createdAt: at, startedBy: each.personId };
+    const record = agentRunRecord(each, facts, at);
+    const checked = record && checkRun(record);
+    if (!checked?.ok) throw new Error(JSON.stringify(checked));
+    return checked.run;
+  };
+  const heldRun = () => createRunStore(db).get('acme', 'dana-web', null);
+
+  it('is held with it', async () => {
+    const each = starting();
+    expect(await sessions.insertWithRun(each, runOf(each))).toBe('recorded');
+    expect(await sessions.find('dana-web')).toEqual(each);
+    expect((await heldRun())?.run).toMatchObject({ id: 'dana-web', status: 'queued' });
+  });
+
+  it('is not held when the run is refused', async () => {
+    const each = starting();
+    expect(await sessions.insertWithRun(each, runOf(each, 9))).toBe('factory-not-found');
+    expect(await sessions.find('dana-web')).toBeNull();
+    expect(await heldRun()).toBeNull();
+  });
+
+  it('leaves no run when the session cannot be inserted', async () => {
+    const each = starting();
+    await sessions.insert(session('dana-web', 'person-dana', null));
+    await expect(sessions.insertWithRun(each, runOf(each))).rejects.toThrow();
+    expect(await heldRun()).toBeNull();
   });
 });

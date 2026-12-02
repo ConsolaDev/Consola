@@ -1,4 +1,5 @@
 import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
@@ -222,6 +223,104 @@ describe('startWebSession', () => {
     expect(answer.session).toMatchObject({ status: 'failed', errorCode: 'runner_unreachable' });
     const run = await createDrizzleStores(db).runs.get('sprocket', 'session-1', 'person-fay');
     expect(run?.run.status).toBe('failed');
+  });
+});
+
+describe('a session and its run are saved together, or nothing starts', () => {
+  /** Nothing was handed to the runner, no row of the start is held, and no log says what it said. */
+  async function nothingStarted() {
+    const stores = createDrizzleStores(db);
+    expect(starts).toEqual([]);
+    expect(await stores.cloudSessions.find('session-1')).toBeNull();
+    expect(await stores.runs.get('sprocket', 'session-1', null)).toBeNull();
+    expect(await heldSessions()).toBe(0);
+    expect(lines.join('\n')).toContain('session-1');
+    expect(lines.join('\n')).not.toContain('checkout');
+  }
+
+  it('hands the start to the runner only once both are held', async () => {
+    const stores = createDrizzleStores(db);
+    const held: unknown[] = [];
+    const built = ports();
+    const runners: RunnerChannel = {
+      ...built.runners,
+      startSession: async (runnerId, request) => {
+        held.push((await stores.cloudSessions.find(request.sessionId))?.status);
+        held.push((await stores.runs.get('sprocket', request.sessionId, null))?.run.status);
+        await built.runners.startSession(runnerId, request);
+      },
+    };
+    const answer = await startWebSession({ ...built, runners }, fay(), factory.id, TEXT);
+    expect(answer.kind).toBe('ok');
+    expect(held).toEqual(['starting', 'queued']);
+    expect(starts).toHaveLength(1);
+  });
+
+  it.each(['run', 'cloud_session'])(
+    'starts nothing when the %s row cannot be written',
+    async (table) => {
+      const refuse = sql.identifier(table);
+      await db.execute(sql`alter table ${refuse} add constraint refused check (false) not valid`);
+      expect(await startWebSession(ports(), fay(), factory.id, TEXT)).toEqual({
+        kind: 'not_saved',
+      });
+      await nothingStarted();
+      // Sent again once the database takes it, the same message starts.
+      await db.execute(sql`alter table ${refuse} drop constraint refused`);
+      expect((await startWebSession(ports(), fay(), factory.id, TEXT)).kind).toBe('ok');
+      expect(starts).toHaveLength(1);
+    },
+  );
+
+  it('starts nothing when the run is refused', async () => {
+    const built = ports();
+    const sessions = { ...built.sessions, insertWithRun: async () => 'factory-not-found' as const };
+    expect(await startWebSession({ ...built, sessions }, fay(), factory.id, TEXT)).toEqual({
+      kind: 'not_saved',
+    });
+    await nothingStarted();
+    expect(lines.join('\n')).toContain('factory-not-found');
+  });
+
+  it('starts nothing, and never throws, while the database does not answer', async () => {
+    const built = ports();
+    const down = async () => {
+      // As Drizzle words a failed query: its parameters, the message among them, in its own text.
+      throw new Error(`Failed query: insert into "run"\nparams: ${TEXT}`, {
+        cause: new Error('Connection terminated'),
+      });
+    };
+    const sessions = { ...built.sessions, insertWithRun: down, update: down };
+    expect(await startWebSession({ ...built, sessions }, fay(), factory.id, TEXT)).toEqual({
+      kind: 'not_saved',
+    });
+    await nothingStarted();
+    expect(lines.join('\n')).toContain('Connection terminated');
+  });
+
+  it('ends what the database kept when only its answer was lost', async () => {
+    const built = ports();
+    const sessions = {
+      ...built.sessions,
+      insertWithRun: async (...saved: Parameters<typeof built.sessions.insertWithRun>) => {
+        await built.sessions.insertWithRun(...saved);
+        throw new Error('Connection terminated');
+      },
+    };
+    expect(await startWebSession({ ...built, sessions }, fay(), factory.id, TEXT)).toEqual({
+      kind: 'not_saved',
+    });
+    expect(starts).toEqual([]);
+    const stores = createDrizzleStores(db);
+    expect(await stores.cloudSessions.find('session-1')).toMatchObject({
+      status: 'failed',
+      errorCode: 'runner_unreachable',
+      endedAt: NOW,
+    });
+    expect((await stores.runs.get('sprocket', 'session-1', 'person-fay'))?.run.status).toBe(
+      'failed',
+    );
+    expect(await heldSessions()).toBe(0);
   });
 });
 

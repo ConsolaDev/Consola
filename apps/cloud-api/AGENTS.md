@@ -222,7 +222,8 @@ Each part is built in rings, and imports point inward only.
   runs' in `runs.ts`; `seedDemoRuns` and `seedCodeReviewTeam`; the agent runs'
   `startAgentRunsFor` and `startAgentRun` in `agentRuns.ts`; what every request
   for a factory's orchestrator checks first and how it then starts,
-  `prepareOrchestratorStart`, `startOrchestratorSession` and `failStart`, in
+  `prepareOrchestratorStart`, `startOrchestratorSession`,
+  `startOrchestratorSessionWithRun` and `failStart`, in
   `orchestratorStart.ts`; a person's session with a factory,
   `startWebSession`, in `webSessions.ts`; the cloud
   sessions' `sessionOptions`, `startSession`, `listSessions`, `getSession`,
@@ -1606,7 +1607,8 @@ in `company/domain/agentRun.ts`, the use cases in
   session store every writer of a session gets (`compose.ts`), records it
   again after every change to the session that lands, from what the run
   holds (its version, its text, when it was made). A run that cannot be
-  recorded is logged and never stops the session.
+  recorded is logged and never stops the session, but for a start from the web
+  app, which is refused (below, "Requests from the web").
 - **The title** is the app's, `<automation> · <owner/name>#<number> <title>`
   on one line, at most `AGENT_RUN_TITLE_MAX` (200) characters
   (`agentRunTitle`); a runner's `title` never replaces it. A report is kept
@@ -2011,12 +2013,21 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
   lists, or none, 400 `repository_not_offered`, and the orchestrator's
   harness, 400 `harness_not_offered`); and the plan, factory-spec's
   `planWebRequest` read back with `readAgentRun` (`webRequestStart`; 409
-  `agent_run_invalid` when it cannot be composed). Then it starts as a
-  request from Slack does (`startOrchestratorSession`): the session is
-  recorded, its run, and the start handed to the runner (`handToRunner`); a
-  failure after the record ends the session `failed` (`runner_unreachable`,
-  `failStart`), and the start still answers 201 with it, as a person's
-  session on a repository does.
+  `agent_run_invalid` when it cannot be composed).
+- **Saved whole, or not started.** A person reaches this session only through
+  its run, so the start needs both (`startOrchestratorSessionWithRun`): the
+  session and its run are written in one transaction
+  (`CloudSessionStore.insertWithRun`), and only then is the start handed to
+  the runner (`handToRunner`). When they cannot be saved (the run refused, or
+  the database failing), neither row is held, the runner hears nothing, and
+  the answer is 503 `not_saved`, with nothing of why, so the person can send
+  the same message again. A save that throws also ends the session if its row
+  is there after all (the database kept it and its answer was lost), so it
+  never reads as starting. Once saved, a runner that cannot be told ends the
+  session `failed` (`runner_unreachable`), and the start still answers 201
+  with it, as a person's session on a repository does. A request from Slack
+  keeps the other rule: a run that cannot be recorded is logged, and it goes
+  on (`startOrchestratorSession`).
 - **The row** is a `cloud_session` with the caller's `person_id` and the
   origin `{ kind: 'web', factoryId, factoryName, agent, title }`
   (`WebOrigin`): the agent is the orchestrator, the title the first line of

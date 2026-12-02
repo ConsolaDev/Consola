@@ -37,7 +37,8 @@ export function webSessionRoutes(
       case 'connections_unresolved':
         return c.json({ error: 'connections_unresolved', message: answer.message } as const, 409);
       case 'no_runner':
-        return c.json({ error: 'no_runner' } as const, 503);
+      case 'not_saved':
+        return c.json({ error: answer.kind }, 503);
     }
   });
 }
