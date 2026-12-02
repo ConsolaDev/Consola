@@ -181,7 +181,7 @@ export function McpConnectionDialog({
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    return openMcpDialog(element);
+    return openMcpDialog(element, displayNameInput.current);
   }, []);
 
   // Asks whether the address offers a sign-in, once typing settles on a whole address: only a new
@@ -500,8 +500,6 @@ export function McpConnectionDialog({
                     name: nameTyped ? draft.name : suggestMcpName(displayName),
                   });
                 }}
-                // The dialog opens on the person's own click, so the field takes the keyboard.
-                autoFocus
               />
               <p id={`${id}-displayName-hint`} className="hint">
                 {DISPLAY_NAME_HINT}

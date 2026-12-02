@@ -597,6 +597,13 @@ describe('the MCP dialog opening and closing', () => {
     expect(page.open).toBe(true);
   });
 
+  it('gives the keyboard to the field it is told of, once it is open', () => {
+    const { dialog } = mounted();
+    const focused: boolean[] = [];
+    openMcpDialog(dialog, { focus: () => focused.push(dialog.open) });
+    expect(focused).toEqual([true]);
+  });
+
   it('closes the page state when the browser closes it, as a second Escape mid-save does', () => {
     const { page, dialog } = mounted();
     openMcpDialog(dialog);

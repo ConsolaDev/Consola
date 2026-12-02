@@ -56,7 +56,8 @@ export function AddMarketplaceDialog({
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    return openMcpDialog(element);
+    // The dialog opens on the person's own click, so the field takes the keyboard.
+    return openMcpDialog(element, repositoryInput.current);
   }, []);
 
   // A refusal comes back once the form is enabled again: the keyboard goes to its field.
@@ -142,8 +143,6 @@ export function AddMarketplaceDialog({
               failure !== null && `${id}-failure`,
             )}
             onChange={(event) => change({ repository: event.target.value, ref })}
-            // The dialog opens on the person's own click, so the field takes the keyboard.
-            autoFocus
           />
           <p id={`${id}-repository-hint`} className="hint">
             {REPOSITORY_HINT}

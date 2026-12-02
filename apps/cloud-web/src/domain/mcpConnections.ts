@@ -462,10 +462,16 @@ export type ModalDialog = { readonly open: boolean; showModal(): void; close(): 
 
 /**
  * Opens the dialog, modal, as it mounts, and answers what closes it as it unmounts: the setup and
- * the cleanup of the dialog's effect.
+ * the cleanup of the dialog's effect. `first` is the field that takes the keyboard: a field's own
+ * `autoFocus` comes before the dialog opens, when nothing in it can be focused, so the browser would
+ * give the keyboard to the first control, Close.
  */
-export function openMcpDialog(dialog: ModalDialog): () => void {
+export function openMcpDialog(
+  dialog: ModalDialog,
+  first: { focus(): void } | null = null,
+): () => void {
   if (!dialog.open) dialog.showModal();
+  first?.focus();
   return () => dialog.close();
 }
 
