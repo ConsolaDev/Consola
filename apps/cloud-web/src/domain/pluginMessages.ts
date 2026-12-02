@@ -1,4 +1,5 @@
 import { changedLines, connectableServers, givenFiles, onlyLineEndsDiffer } from './pluginGiven';
+import type { AgentsGet } from './pluginGiven';
 import type { FileChanges } from './pluginGiven';
 import { whenConnected } from './connections';
 import type { McpStart } from './mcpConnections';
@@ -608,13 +609,32 @@ export function updateTitle(name: string): string {
 
 /**
  * Whose instructions these are, said before anyone approves them: the marketplace's, since whoever
- * writes it chooses each plugin's commit. `updating` when the plugin is installed already.
+ * writes it chooses each plugin's commit. One with no file for agents has no instructions: then it
+ * says what its servers do, or only whom to trust. `updating` when the plugin is installed already.
  */
-export function trustWords(marketplaceRepository: string, updating: boolean): string {
-  const marketplace = oneLine(marketplaceRepository);
-  return updating
-    ? `The marketplace ${marketplace} lists this update, and your agents will follow its instructions. Update only if you trust who writes that marketplace.`
-    : `The marketplace ${marketplace} lists this plugin, and your agents will follow its instructions. Install it only if you trust who writes that marketplace.`;
+export function trustWords(
+  marketplaceRepository: string,
+  updating: boolean,
+  get: AgentsGet = { kind: 'files' },
+): string {
+  const listing = `The marketplace ${oneLine(marketplaceRepository)} lists this ${updating ? 'update' : 'plugin'}`;
+  const trust = updating
+    ? 'Update only if you trust who writes that marketplace.'
+    : 'Install it only if you trust who writes that marketplace.';
+  return `${listing}${agentsGetWords(get)} ${trust}`;
+}
+
+function agentsGetWords(get: AgentsGet): string {
+  switch (get.kind) {
+    case 'files':
+      return ', and your agents will follow its instructions.';
+    case 'servers':
+      return get.count === 1
+        ? '. Your agents can use its MCP server’s tools once you connect it.'
+        : `. Your agents can use its ${get.count} MCP servers’ tools once you connect them.`;
+    case 'nothing':
+      return '.';
+  }
 }
 
 /** The heading over them. */

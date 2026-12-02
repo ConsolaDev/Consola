@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONSOLA_MARKETPLACE } from './brands';
 import type { McpConnection } from './mcpConnections';
+import { agentsGet } from './pluginGiven';
 import type {
   AvailablePlugin,
   MarketplaceView,
@@ -288,5 +289,16 @@ describe('givesNothing', () => {
     expect(givesNothing({ carried: carried(), mcpServers: [server()] })).toBe(false);
     const program = server({ transport: 'stdio', url: undefined, connectable: false });
     expect(givesNothing({ carried: carried(), mcpServers: [program] })).toBe(true);
+  });
+
+  it('what agents get of plugins together is files first, then servers, then nothing', () => {
+    const empty = { carried: carried(), mcpServers: [] };
+    const named = { carried: carried(), mcpServers: [server()] };
+    const filed = { carried: carried({ shared: [file] }), mcpServers: [] };
+    expect(agentsGet([])).toEqual({ kind: 'nothing' });
+    expect(agentsGet([empty])).toEqual({ kind: 'nothing' });
+    expect(agentsGet([named, empty])).toEqual({ kind: 'servers', count: 1 });
+    // A plugin it needs may bring the instructions.
+    expect(agentsGet([named, filed])).toEqual({ kind: 'files' });
   });
 });

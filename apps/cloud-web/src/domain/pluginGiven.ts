@@ -39,6 +39,23 @@ export function connectableServers({ mcpServers }: Servers): PreviewedPlugin['mc
   return mcpServers.filter((server) => pluginServerState(server, []).kind === 'connectable');
 }
 
+/** What agents get of plugins together: files to follow, or only the tools of servers, or nothing. */
+export type AgentsGet =
+  | { kind: 'files' }
+  | { kind: 'servers'; count: number }
+  | { kind: 'nothing' };
+
+export function agentsGet(
+  plugins: ReadonlyArray<Pick<PreviewedPlugin, 'carried' | 'mcpServers'>>,
+): AgentsGet {
+  const files = plugins.some(
+    ({ carried }) => carried.refused === null && givenFiles(carried).length > 0,
+  );
+  if (files) return { kind: 'files' };
+  const count = plugins.reduce((total, plugin) => total + connectableServers(plugin).length, 0);
+  return count > 0 ? { kind: 'servers', count } : { kind: 'nothing' };
+}
+
 /** How much text files hold together. */
 export function charactersOf(files: readonly Placed[]): number {
   return files.reduce((total, file) => total + file.characters, 0);

@@ -218,6 +218,21 @@ describe('a preview', () => {
     );
   });
 
+  it('promises no instructions where there are none, and says what its servers do', () => {
+    const words = (get: Parameters<typeof trustWords>[2]) =>
+      trustWords('sprocket/claude-code-marketplace', false, get);
+    expect(words({ kind: 'files' })).toBe(trustWords('sprocket/claude-code-marketplace', false));
+    expect(words({ kind: 'servers', count: 1 })).toBe(
+      'The marketplace sprocket/claude-code-marketplace lists this plugin. Your agents can use its MCP server’s tools once you connect it. Install it only if you trust who writes that marketplace.',
+    );
+    expect(words({ kind: 'servers', count: 2 })).toContain(
+      'Your agents can use its 2 MCP servers’ tools once you connect them.',
+    );
+    expect(words({ kind: 'nothing' })).toBe(
+      'The marketplace sprocket/claude-code-marketplace lists this plugin. Install it only if you trust who writes that marketplace.',
+    );
+  });
+
   it('says in the API’s words that a commit elsewhere is not checked', () => {
     expect(uncheckedWords(null)).toBeNull();
     expect(

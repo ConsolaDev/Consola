@@ -55,7 +55,7 @@ import type {
   PreviewedPlugin,
 } from '../domain/plugins';
 import { givesNothing } from '../domain/pluginsBrowse';
-import { connectableServers } from '../domain/pluginGiven';
+import { agentsGet, connectableServers } from '../domain/pluginGiven';
 import { hashOfPlugin } from '../domain/pluginsRoute';
 import { standingOf } from '../domain/pluginUpdate';
 import type { InstalledGiven, UpdateStanding } from '../domain/pluginUpdate';
@@ -386,7 +386,8 @@ function Previewed({ shown }: { shown: Shown }) {
       <BlockFacts plugin={first} />
       <NoticeCard tone="caution" title={updating ? TRUST_UPDATE_TITLE : TRUST_INSTALL_TITLE}>
         <p>
-          {trustWords(marketplaceRepository, updating)} {unchecked !== null && `${unchecked} `}
+          {trustWords(marketplaceRepository, updating, agentsGet(plugins))}{' '}
+          {unchecked !== null && `${unchecked} `}
           {PINNED}
         </p>
       </NoticeCard>
