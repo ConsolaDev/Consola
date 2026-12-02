@@ -55,7 +55,7 @@ const { values, positionals } = (() => {
         'idle-minutes': { type: 'string' },
         // An agent run's, which the stand-in takes and does not run.
         'agent-run': { type: 'string' },
-        'agent-run-relay-token': { type: 'string' },
+        'agent-run-relay-tokens': { type: 'string' },
       },
     });
   } catch (error) {

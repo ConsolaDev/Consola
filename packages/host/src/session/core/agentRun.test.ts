@@ -288,22 +288,25 @@ describe('the tools', () => {
 
 describe('relayServersOf', () => {
   const token = `Sprocket${'t'.repeat(56)}`;
+  const other = `Sprocket${'r'.repeat(56)}`;
   const relay = {
     url: 'https://relay.sprocket.dev',
-    token,
-    servers: [
-      { name: 'tracker', agents: ['orchestrator', 'reviewer'] },
-      { name: 'docs', agents: ['reviewer'] },
+    agents: [
+      { agent: 'orchestrator', token, servers: ['tracker'] },
+      { agent: 'reviewer', token: other, servers: ['tracker', 'docs'] },
     ],
   };
-  const at = (name: string) => ({
+  const at = (name: string, bearer: string) => ({
     url: `https://relay.sprocket.dev/mcp/${name}`,
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${bearer}` },
   });
 
-  it("gives each agent exactly its own servers, at the relay's run door, with the run's token", () => {
-    expect(relayServersOf(relay, 'reviewer')).toEqual({ tracker: at('tracker'), docs: at('docs') });
-    expect(relayServersOf(relay, 'orchestrator')).toEqual({ tracker: at('tracker') });
+  it("gives each agent exactly its own servers, at the relay's run door, with its own token", () => {
+    expect(relayServersOf(relay, 'orchestrator')).toEqual({ tracker: at('tracker', token) });
+    expect(relayServersOf(relay, 'reviewer')).toEqual({
+      tracker: at('tracker', other),
+      docs: at('docs', other),
+    });
   });
 
   it('gives none to an agent that names none, a thread that is no agent of the run, or a run with no relay', () => {
@@ -313,7 +316,7 @@ describe('relayServersOf', () => {
   });
 
   it("never gives a server one of Consola's own names", () => {
-    const own = { ...relay, servers: [{ name: 't3-code-direct', agents: ['reviewer'] }] };
+    const own = { ...relay, agents: [{ agent: 'reviewer', token, servers: ['t3-code-direct'] }] };
     expect(relayServersOf(own, 'reviewer')).toEqual({});
   });
 });

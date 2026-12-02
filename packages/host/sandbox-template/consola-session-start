@@ -13,10 +13,10 @@
 # GIT_TOKEN (for a repository that needs one; never without a repository) and
 # the harness's API key. An agent run's sandbox also has CONSOLA_AGENT_RUN (the
 # run's file, which the runner wrote, handed to the host as --agent-run), and,
-# for a run whose agents name MCP servers, CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE
-# (where the runner wrote the run's relay token alone, handed to the host as
-# --agent-run-relay-token, which reads it once and deletes it; a path, never
-# the token),
+# for a run whose agents name MCP servers, CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE
+# (where the runner wrote its agents' relay tokens and nothing else, handed to
+# the host as --agent-run-relay-tokens, which reads it once and deletes it; a
+# path, never a token),
 # GH_TOKEN (gh reads it as it is: nothing to set up; never without a
 # repository), and, for a run on a commit, CONSOLA_CHECKOUT_REF and
 # CONSOLA_CHECKOUT_SHA: that ref is fetched after the clone and the commit
@@ -146,9 +146,9 @@ set -- \
 if [ -n "${CONSOLA_AGENT_RUN-}" ]; then
   [ -f "$CONSOLA_AGENT_RUN" ] || fail "CONSOLA_AGENT_RUN names $CONSOLA_AGENT_RUN, which is not a file."
   set -- "$@" --agent-run "$CONSOLA_AGENT_RUN"
-  if [ -n "${CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE-}" ]; then
-    [ -f "$CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE" ] || fail "CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE names $CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE, which is not a file."
-    set -- "$@" --agent-run-relay-token "$CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE"
+  if [ -n "${CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE-}" ]; then
+    [ -f "$CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE" ] || fail "CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE names $CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE, which is not a file."
+    set -- "$@" --agent-run-relay-tokens "$CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE"
   fi
 fi
 

@@ -277,20 +277,21 @@ left unsealed only for that runner's id ("Copying a session's record out",
     (`agentRunFilesFor`, eight at a time), all within `SANDBOX_CALL_TIMEOUT`. A
     write that fails or takes longer fails the session, naming the file, and
     stops its sandbox, like a failed `create`.
-  - **Its relay token** (a run whose agents name an MCP server, `AgentRun.relay`,
-    CON-269). `AGENT_RUN_FILE` holds the relay without its token; the token goes
-    alone in `AGENT_RUN_RELAY_TOKEN_FILE`
-    (`/workspace/.consola/agent-run-relay-token`), which the sandbox's
-    `CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE` names (a path, never the token) and the
-    start script hands the host as `--agent-run-relay-token`. The host reads it
+  - **Its relay tokens** (a run whose agents name MCP servers, `AgentRun.relay`,
+    CON-269): one for each agent that names one. `AGENT_RUN_FILE` holds the
+    relay with every token taken out; the tokens go alone, as one JSON object
+    from agent to token, in `AGENT_RUN_RELAY_TOKENS_FILE`
+    (`/workspace/.consola/agent-run-relay-tokens`), which the sandbox's
+    `CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE` names (a path, never a token) and the
+    start script hands the host as `--agent-run-relay-tokens`. The host reads it
     once and deletes it before any CLI starts (`packages/host/AGENTS.md`,
-    "Agent runs"), so the token sits in no file an agent can find, no variable
-    and no command line. The sandbox has one user, so nothing but that order
-    keeps an agent from the file: no agent runs before the host has read it.
-    A template older than this hands no token file, and its host refuses the
-    run's `relay` (a field it does not know), so the run fails rather than run
-    with fewer servers. The token is the session's own secret
-    (`sessionSecretValuesOf`): see "Secrets".
+    "Agent runs"), so no token sits in a file an agent can find, a variable or a
+    command line. The sandbox has one user, so nothing but that order keeps an
+    agent from the file: no agent runs before the host has read it. A template
+    older than this hands no tokens file, and its host refuses the run's `relay`
+    (a field it does not know), so the run fails rather than run with fewer
+    servers. Each token is the session's own secret (`sessionSecretValuesOf`):
+    see "Secrets".
   - The start script fetches the checkout's ref after the clone, through the same
     helper, checks its commit out detached and starts nothing unless `HEAD` is
     that commit (a failure is its one `clone-failed` line), then passes
@@ -423,7 +424,7 @@ left unsealed only for that runner's id ("Copying a session's record out",
   in every string and key (`JsonScrubber`, below). `hostUrl` is the provider's
   address, checked as an origin, never the sandbox's text. Stdout stays empty.
   A session's own secrets join the runner's for that session alone
-  (`sessionSecretValuesOf`: an agent run's relay token): its updates, its
+  (`sessionSecretValuesOf`: each agent's relay token): its updates, its
   agent run's reports, its stderr's tail and its record's copy (each copy's
   `JsonScrubber` is made with them as its head is taken) are scrubbed of both,
   and every log line of every live session's, since a log line may name any

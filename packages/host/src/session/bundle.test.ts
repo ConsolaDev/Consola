@@ -1125,20 +1125,20 @@ describe('consola-session-start', () => {
       writeCloningGit(scripted);
       writeRecordingNode(scripted);
       const agentRun = writeAgentRunFile(scripted);
-      const tokenFile = join(scripted.workspace, '.consola', 'agent-run-relay-token');
+      const tokenFile = join(scripted.workspace, '.consola', 'agent-run-relay-tokens');
       const token = `SprocketRelay${'k'.repeat(51)}`;
       writeFileSync(tokenFile, token);
 
       const ran = runScript(scripted, {
         CONSOLA_AGENT_RUN: agentRun,
-        CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE: tokenFile,
+        CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE: tokenFile,
       });
       expect(ran.status, ran.stderr).toBe(0);
       expect(scripted.argsOf('node')).toEqual([
         ...hostArgs(scripted, 'claude'),
         '--agent-run',
         agentRun,
-        '--agent-run-relay-token',
+        '--agent-run-relay-tokens',
         tokenFile,
       ]);
       for (const output of [ran.stdout, ran.stderr]) expect(output).not.toContain(token);
@@ -1155,11 +1155,11 @@ describe('consola-session-start', () => {
 
       const ran = runScript(scripted, {
         CONSOLA_AGENT_RUN: writeAgentRunFile(scripted),
-        CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE: join(scripted.workspace, '.consola', 'gone'),
+        CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE: join(scripted.workspace, '.consola', 'gone'),
       });
       expect(ran.status).toBe(1);
       expect(ran.stderr).toMatch(
-        /consola-session-start: CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE names .* not a file/,
+        /consola-session-start: CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE names .* not a file/,
       );
       expect(scripted.argsOf('node')).toBeNull();
     },

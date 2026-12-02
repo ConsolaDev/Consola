@@ -201,7 +201,7 @@ type StopReason =
 
 type Held = {
   readonly start: SessionStart;
-  /** The secrets its start holds of its own (an agent run's relay token: `sessionSecretValuesOf`). */
+  /** The secrets its start holds of its own (its agents' relay tokens: `sessionSecretValuesOf`). */
   readonly ownSecrets: readonly string[];
   /** Every secret taken out of what is said or logged of it: the runner's and its own. */
   readonly secretValues: readonly string[];

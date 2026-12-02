@@ -48,8 +48,8 @@ export const cut = (text: string, max: number): string =>
   text.length <= max ? text : text.slice(0, max);
 
 /**
- * An MCP server an agent's CLI reaches through the relay: `<relay>/mcp/<name>`, with the run's
- * token as its bearer. The headers hold the token: nothing logs them, and they reach the CLI over
+ * An MCP server an agent's CLI reaches through the relay: `<relay>/mcp/<name>`, with that agent's
+ * own token as its bearer. The headers hold the token: nothing logs them, and they reach the CLI over
  * its stdin alone (`packages/harness-claude`, `mcp_set_servers`).
  */
 export type RelayServer = {
@@ -59,21 +59,24 @@ export type RelayServer = {
 
 /**
  * The MCP servers one agent of a run is given, by the name its tools are called under: exactly
- * those the run's relay lists for that agent, each at the relay's run door. None for a run with no
- * relay, or for a thread that is no agent of the run (`agent` undefined), and never one with a
- * name Consola's own server goes by, which the protocol's reader refused already.
+ * those its own entry in the run's relay lists, each at the relay's run door, with that agent's own
+ * token. None for a run with no relay, for an agent with no entry, or for a thread that is no agent
+ * of the run (`agent` undefined), and never one with a name Consola's own server goes by, which the
+ * protocol's reader refused already.
  */
 export function relayServersOf(
   relay: AgentRunRelay | undefined,
   agent: string | undefined,
 ): Record<string, RelayServer> {
   if (relay === undefined || agent === undefined) return {};
+  const given = relay.agents.find((each) => each.agent === agent);
+  if (given === undefined) return {};
   const servers: Record<string, RelayServer> = {};
-  for (const server of relay.servers) {
-    if (!server.agents.includes(agent) || isOwnServerName(server.name)) continue;
-    servers[server.name] = {
-      url: `${relay.url}/mcp/${server.name}`,
-      headers: { Authorization: `Bearer ${relay.token}` },
+  for (const name of given.servers) {
+    if (isOwnServerName(name)) continue;
+    servers[name] = {
+      url: `${relay.url}/mcp/${name}`,
+      headers: { Authorization: `Bearer ${given.token}` },
     };
   }
   return servers;

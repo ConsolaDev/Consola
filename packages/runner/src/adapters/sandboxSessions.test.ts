@@ -1585,15 +1585,18 @@ describe('makeSandboxSessions, for an agent run', () => {
       }),
     ));
 
-  describe("its relay's token", () => {
-    /** A run token's shape: 64 base64url letters, the cell's. */
+  describe("its relay's tokens", () => {
+    /** A run token's shape: 64 base64url letters, the cell's. One for each of two agents. */
     const RELAY_TOKEN = `SprocketRelay${'k'.repeat(51)}`;
+    const OTHER_TOKEN = `SprocketOther${'j'.repeat(51)}`;
     const WITH_RELAY: AgentRun = {
       ...AGENT_RUN,
       relay: {
         url: 'https://relay.sprocket.dev',
-        token: RELAY_TOKEN,
-        servers: [{ name: 'tracker', agents: ['reviewer'] }],
+        agents: [
+          { agent: 'reviewer', token: RELAY_TOKEN, servers: ['tracker'] },
+          { agent: AGENT_RUN.agent, token: OTHER_TOKEN, servers: ['docs'] },
+        ],
       },
     };
     const relayStart = (sessionId: string): SessionStart => ({
@@ -1601,7 +1604,7 @@ describe('makeSandboxSessions, for an agent run', () => {
       agentRun: WITH_RELAY,
     });
 
-    it("goes in a file of its own, never the run's file or a variable, which the start script names", () =>
+    it("go in a file of their own, never the run's file or a variable, which the start script names", () =>
       run(
         Effect.gen(function* () {
           const seen: Record<string, string | undefined> = {};
@@ -1611,7 +1614,7 @@ describe('makeSandboxSessions, for an agent run', () => {
                 'consola-session-start': async (child) => {
                   for (const path of [
                     '/workspace/.consola/agent-run.json',
-                    '/workspace/.consola/agent-run-relay-token',
+                    '/workspace/.consola/agent-run-relay-tokens',
                   ]) {
                     seen[path] = child.files.readText(path);
                   }
@@ -1626,18 +1629,24 @@ describe('makeSandboxSessions, for an agent run', () => {
           const written = JSON.parse(seen['/workspace/.consola/agent-run.json'] ?? '{}');
           expect(written.relay).toEqual({
             url: 'https://relay.sprocket.dev',
-            servers: [{ name: 'tracker', agents: ['reviewer'] }],
+            agents: [
+              { agent: 'reviewer', servers: ['tracker'] },
+              { agent: AGENT_RUN.agent, servers: ['docs'] },
+            ],
           });
-          expect(seen['/workspace/.consola/agent-run.json']).not.toContain(RELAY_TOKEN);
-          expect(seen['/workspace/.consola/agent-run-relay-token']).toBe(RELAY_TOKEN);
+          const tokens = JSON.parse(seen['/workspace/.consola/agent-run-relay-tokens'] ?? '{}');
+          expect(tokens).toEqual({ reviewer: RELAY_TOKEN, [AGENT_RUN.agent]: OTHER_TOKEN });
+          for (const token of [RELAY_TOKEN, OTHER_TOKEN]) {
+            expect(seen['/workspace/.consola/agent-run.json']).not.toContain(token);
+          }
           const env = h.fake.sandboxes[0]?.env ?? {};
           expect(env).toMatchObject({
             CONSOLA_AGENT_RUN: '/workspace/.consola/agent-run.json',
-            CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE: '/workspace/.consola/agent-run-relay-token',
+            CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE: '/workspace/.consola/agent-run-relay-tokens',
           });
-          expect(JSON.stringify(env)).not.toContain(RELAY_TOKEN);
           yield* h.sessions.stopAll;
-          expect(JSON.stringify({ sent: h.sent, logged: h.logged })).not.toContain(RELAY_TOKEN);
+          const said = JSON.stringify({ env, sent: h.sent, logged: h.logged });
+          for (const token of [RELAY_TOKEN, OTHER_TOKEN]) expect(said).not.toContain(token);
         }),
       ));
 
@@ -1649,15 +1658,15 @@ describe('makeSandboxSessions, for an agent run', () => {
           });
           yield* h.sessions.start(agentRunStart('session-relay-none'));
           yield* h.next;
-          expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE');
+          expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE');
           expect(h.fake.sandboxes[0]?.files.paths()).not.toContain(
-            '/workspace/.consola/agent-run-relay-token',
+            '/workspace/.consola/agent-run-relay-tokens',
           );
           yield* h.sessions.stopAll;
         }),
       ));
 
-    it("is taken out of what its sandbox prints: a title, the run's report, the record, its failure and the log", () =>
+    it("are taken out of what its sandbox prints: a title, the run's report, the record, its failure and the log", () =>
       run(
         Effect.gen(function* () {
           const h = yield* harness({
@@ -1668,11 +1677,15 @@ describe('makeSandboxSessions, for an agent run', () => {
                   child.stdout(line({ type: 'ready', port: 4100 }));
                   child.stdout(line({ type: 'title', title: `Using ${RELAY_TOKEN}` }));
                   child.stdout(
-                    line({ type: 'agent-run', state: 'working', summary: `token ${RELAY_TOKEN}` }),
+                    line({
+                      type: 'agent-run',
+                      state: 'working',
+                      summary: `tokens ${RELAY_TOKEN} and ${OTHER_TOKEN}`,
+                    }),
                   );
                   child.stdout(line(recordHead(id)));
                   child.stdout(
-                    line({ type: 'record-event', event: { n: 1, output: `cat: ${RELAY_TOKEN}` } }),
+                    line({ type: 'record-event', event: { n: 1, output: `cat: ${OTHER_TOKEN}` } }),
                   );
                   child.stdout(
                     line({ type: 'record-done', copy: 'whole', events: 1, appDocuments: 0 }),
@@ -1690,10 +1703,11 @@ describe('makeSandboxSessions, for an agent run', () => {
           const said = JSON.stringify({ sent: h.sent, logged: h.logged, recorded: h.recorded() });
           expect(said).not.toContain(RELAY_TOKEN);
           expect(said).not.toContain(RELAY_TOKEN.slice(0, 20));
+          expect(said).not.toContain(OTHER_TOKEN.slice(0, 20));
           expect(h.sent).toContainEqual(expect.objectContaining({ title: 'Using [redacted]' }));
           expect(h.sent).toContainEqual(
             expect.objectContaining({
-              agentRun: { state: 'working', summary: 'token [redacted]' },
+              agentRun: { state: 'working', summary: 'tokens [redacted] and [redacted]' },
             }),
           );
           expect(finalsOf(h.sent, 'session-relay-2')).toEqual([
@@ -1706,7 +1720,7 @@ describe('makeSandboxSessions, for an agent run', () => {
         }),
       ));
 
-    it("is taken out of the runner's log of its session", () =>
+    it("are taken out of the runner's log of their session", () =>
       run(
         Effect.gen(function* () {
           let asked = 0;
@@ -1738,7 +1752,7 @@ describe('makeSandboxSessions, for an agent run', () => {
         }),
       ));
 
-    it("takes one run's token out of its own session alone: another's text is its own", () =>
+    it("are taken out of their own session alone: another's text is its own", () =>
       run(
         Effect.gen(function* () {
           const h = yield* harness({

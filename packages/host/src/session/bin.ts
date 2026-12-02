@@ -6,7 +6,7 @@
  *     [--port <n, default 7420>] [--bind <addr, default 127.0.0.1>]
  *     --pass-public-key <PEM file> | --dev
  *     [--idle-minutes <n, default 10>] [--state-dir <dir>]
- *     [--agent-run <JSON file> [--agent-run-relay-token <file>]]
+ *     [--agent-run <JSON file> [--agent-run-relay-tokens <file>]]
  *
  * It prints JSON lines on stdout and nothing else (`HostLine`,
  * `adapters/stdoutEvents.ts`, and the session's record, `adapters/stdoutRecord.ts`): the runner
@@ -85,7 +85,7 @@ const USAGE = `Usage:
     --pass-public-key <Ed25519 public key, SPKI PEM file> | --dev
     [--idle-minutes <n, default ${DEFAULT_IDLE_MINUTES}>] [--state-dir <dir, default a temporary one>]
     [--agent-run <JSON file: an agent run, which the host starts itself; never with --dev>]
-    [--agent-run-relay-token <file: the run's relay token, read once and deleted>]
+    [--agent-run-relay-tokens <file: its agents' relay tokens, read once and deleted>]
 
   --dev makes a key pair in memory, ignores --pass-public-key, defaults --session-id to
   ${DEV_SESSION_ID}, and prints a pass for the session after "ready".`;
@@ -124,10 +124,10 @@ export type SessionArgs = {
   /** `--agent-run`: the JSON file of an agent run (`AgentRun`), read as the session starts. */
   readonly agentRunFile?: string;
   /**
-   * `--agent-run-relay-token`: the file the runner wrote the run's relay token in, alone, for a
-   * run whose agents name an MCP server. Read once as the session starts, and deleted.
+   * `--agent-run-relay-tokens`: the file the runner wrote the run's relay tokens in, one for each
+   * agent that names an MCP server, and nothing else. Read once as the session starts, and deleted.
    */
-  readonly agentRunRelayTokenFile?: string;
+  readonly agentRunRelayTokensFile?: string;
 };
 
 /** Why `--agent-run` never runs with `--dev`, on the person's own machine. */
@@ -158,7 +158,7 @@ export const parseSessionArgs = (argv: readonly string[]): Effect.Effect<Session
             'state-dir': { type: 'string' },
             dev: { type: 'boolean' },
             'agent-run': { type: 'string' },
-            'agent-run-relay-token': { type: 'string' },
+            'agent-run-relay-tokens': { type: 'string' },
           },
         }),
       catch: (error) =>
@@ -208,11 +208,11 @@ export const parseSessionArgs = (argv: readonly string[]): Effect.Effect<Session
     const agentRunFile = values['agent-run'];
     if (agentRunFile !== undefined && dev) return yield* refuse(AGENT_RUN_NEEDS_SANDBOX);
     if (agentRunFile === '') return yield* refuse('--agent-run must name a file.');
-    const relayTokenFile = values['agent-run-relay-token'];
+    const relayTokenFile = values['agent-run-relay-tokens'];
     if (relayTokenFile !== undefined && agentRunFile === undefined) {
-      return yield* refuse('--agent-run-relay-token needs --agent-run.');
+      return yield* refuse('--agent-run-relay-tokens needs --agent-run.');
     }
-    if (relayTokenFile === '') return yield* refuse('--agent-run-relay-token must name a file.');
+    if (relayTokenFile === '') return yield* refuse('--agent-run-relay-tokens must name a file.');
 
     const args: SessionArgs = {
       spec: { sessionId, harness, cwd: resolve(values.cwd) },
@@ -222,7 +222,7 @@ export const parseSessionArgs = (argv: readonly string[]): Effect.Effect<Session
       idleMinutes,
       stateDir: values['state-dir'] === undefined ? null : resolve(values['state-dir']),
       ...(agentRunFile === undefined ? {} : { agentRunFile: resolve(agentRunFile) }),
-      ...(relayTokenFile === undefined ? {} : { agentRunRelayTokenFile: resolve(relayTokenFile) }),
+      ...(relayTokenFile === undefined ? {} : { agentRunRelayTokensFile: resolve(relayTokenFile) }),
     };
     return args;
   });
@@ -255,44 +255,89 @@ const parsedJson = (
 };
 
 /**
- * The run's relay token, from the file the runner wrote it in alone (`--agent-run-relay-token`),
- * which is deleted as soon as it is read, before any CLI starts, so no agent of the run finds it
- * there. A file that cannot be read or deleted is a start failure: the host never starts with the
- * token left where an agent could read it. Its one trailing line break, if any, is not the token's.
+ * The run's relay tokens, each agent's by its name, from the file the runner wrote them in
+ * (`--agent-run-relay-tokens`), which is deleted as soon as it is read, before any CLI starts, so
+ * no agent of the run finds it there. A file that cannot be read, deleted or understood is a start
+ * failure: the host never starts with the tokens left where an agent could read them. No reason
+ * holds a token.
  */
-const takeRelayToken = (file: string): Effect.Effect<string, StartFailed> =>
+const takeRelayTokens = (
+  file: string,
+): Effect.Effect<Readonly<Record<string, unknown>>, StartFailed> =>
   Effect.gen(function* () {
     const text = yield* Effect.try({
       try: () => readFileSync(file, 'utf8'),
-      catch: () => new StartFailed({ problem: `Cannot read the relay token file ${file}.` }),
+      catch: () => new StartFailed({ problem: `Cannot read the relay tokens file ${file}.` }),
     });
     yield* Effect.try({
       try: () => rmSync(file),
       catch: () =>
         new StartFailed({
-          problem: `Cannot delete the relay token file ${file}; the host does not start with it left there.`,
+          problem: `Cannot delete the relay tokens file ${file}; the host does not start with it left there.`,
         }),
     });
-    return text.endsWith('\n') ? text.slice(0, -1) : text;
+    const json = parsedJson(text);
+    if (!json.ok || !isPlainObject(json.value)) {
+      return yield* new StartFailed({
+        problem: `The relay tokens file ${file} is not an agent's token for each agent.`,
+      });
+    }
+    return json.value;
   });
 
-/** Why an agent run's relay is no run's own: it holds the token, which only its file may. */
-const RELAY_FILE_HOLDS_TOKEN = 'its `relay` holds a token, which only the relay token file may';
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Why an agent run's relay is no run's own: it holds a token, which only the tokens file may. */
+const RELAY_FILE_HOLDS_TOKEN = 'its `relay` holds a token, which only the relay tokens file may';
+
+/**
+ * A run file's `relay` with each agent's token put back, or why the two files do not match. What is
+ * not the shape the protocol reads is left as it is, for `readAgentRun` to refuse.
+ */
+const relayWithTokens = (
+  relay: unknown,
+  tokens: Readonly<Record<string, unknown>>,
+):
+  | { readonly ok: true; readonly relay: unknown }
+  | { readonly ok: false; readonly reason: string } => {
+  if (!isPlainObject(relay) || !Array.isArray(relay.agents)) return { ok: true, relay };
+  if ('token' in relay) return { ok: false, reason: RELAY_FILE_HOLDS_TOKEN };
+  const named = new Set<string>();
+  const agents: unknown[] = [];
+  for (const each of relay.agents as unknown[]) {
+    if (!isPlainObject(each)) {
+      agents.push(each);
+      continue;
+    }
+    if ('token' in each) return { ok: false, reason: RELAY_FILE_HOLDS_TOKEN };
+    const { agent } = each;
+    if (typeof agent !== 'string' || !Object.hasOwn(tokens, agent)) {
+      return { ok: false, reason: 'an agent of its `relay` has no token in the relay tokens file' };
+    }
+    named.add(agent);
+    agents.push({ ...each, token: tokens[agent] });
+  }
+  if (Object.keys(tokens).some((agent) => !named.has(agent))) {
+    return { ok: false, reason: 'the relay tokens file names an agent its `relay` does not' };
+  }
+  return { ok: true, relay: { ...relay, agents } };
+};
 
 /**
  * An agent run's file (`--agent-run`), read with the protocol's `readAgentRun` before any CLI
  * starts: a file that cannot be read, is not JSON or is no agent run is a start failure. The
  * reason names a field, never what the file held. A run whose agents name MCP servers has its
- * `relay` there without the token, which comes from `tokenFile` (read once, and deleted), and runs
+ * `relay` there without the tokens, which come from `tokensFile` (read once, and deleted), and runs
  * only on Claude, the one harness whose agents reach servers in the cloud.
  */
 export const readAgentRunFile = (
   file: string,
-  tokenFile: string | undefined,
+  tokensFile: string | undefined,
   harness: SessionSpec['harness'],
 ): Effect.Effect<AgentRun, StartFailed> =>
   Effect.gen(function* () {
-    const token = tokenFile === undefined ? undefined : yield* takeRelayToken(tokenFile);
+    const tokens = tokensFile === undefined ? undefined : yield* takeRelayTokens(tokensFile);
     const text = yield* Effect.try({
       try: () => readFileSync(file, 'utf8'),
       catch: () => new StartFailed({ problem: `Cannot read the agent run file ${file}.` }),
@@ -304,19 +349,17 @@ export const readAgentRunFile = (
     const notARun = (reason: string) =>
       new StartFailed({ problem: `The agent run file ${file} is not an agent run: ${reason}.` });
     let value = json.value;
-    if (typeof value === 'object' && value !== null && !Array.isArray(value) && 'relay' in value) {
-      const { relay } = value;
-      if (typeof relay === 'object' && relay !== null && !Array.isArray(relay)) {
-        if ('token' in relay) return yield* notARun(RELAY_FILE_HOLDS_TOKEN);
-        if (token === undefined) {
-          return yield* new StartFailed({
-            problem: `The agent run file ${file} names MCP servers, and no --agent-run-relay-token file was given.`,
-          });
-        }
-        value = { ...value, relay: { ...relay, token } };
+    if (isPlainObject(value) && 'relay' in value) {
+      if (tokens === undefined) {
+        return yield* new StartFailed({
+          problem: `The agent run file ${file} names MCP servers, and no --agent-run-relay-tokens file was given.`,
+        });
       }
-    } else if (token !== undefined) {
-      return yield* notARun('a relay token was given for a run that names no MCP server');
+      const put = relayWithTokens(value.relay, tokens);
+      if (!put.ok) return yield* notARun(put.reason);
+      value = { ...value, relay: put.relay };
+    } else if (tokens !== undefined) {
+      return yield* notARun('relay tokens were given for a run that names no MCP server');
     }
     const read = readAgentRun(value);
     if (!read.ok) return yield* notARun(read.reason);
@@ -456,7 +499,7 @@ export const runSession = (
             ...args.spec,
             agentRun: yield* readAgentRunFile(
               args.agentRunFile,
-              args.agentRunRelayTokenFile,
+              args.agentRunRelayTokensFile,
               args.spec.harness,
             ),
           };

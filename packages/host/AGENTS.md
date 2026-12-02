@@ -1351,7 +1351,7 @@ consola-host session --session-id <id> --harness <claude|codex|opencode|pi|acp> 
   --pass-public-key <Ed25519 public key, SPKI PEM file> | --dev
   [--idle-minutes <n, default 10; fractions allowed>] [--state-dir <dir>]
   [--agent-run <JSON file: an AgentRun; never with --dev>]
-  [--agent-run-relay-token <file: the run's relay token, read once and deleted>]
+  [--agent-run-relay-tokens <file: its agents' relay tokens, read once and deleted>]
 ```
 
 The runner (`@consola/runner`, "The runner") starts it in a sandbox and reads its stdout. It
@@ -1585,35 +1585,38 @@ and nobody approves.
   itself (`AgentRunHandle.start`), past `decideCommand`, which governs RPC clients alone.
 - **Its MCP servers** (CON-269; the protocol's `AgentRun.relay`). A run whose agents name MCP
   servers reaches them through the relay (`apps/relay`), and only so:
-  - **The token comes alone, and goes.** The run's file holds its `relay` without the token,
-    which the runner wrote alone in the file `--agent-run-relay-token` names (the start script
-    passes it from `CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE`). `readAgentRunFile` (`session/bin.ts`)
-    reads that file and deletes it before anything else, before any CLI starts, puts the token
-    back in the relay and reads the whole with the protocol's `readAgentRun`, so no agent finds it
-    on disk; a token file it cannot read or delete is a start failure (the host never starts with
-    it left there), and so are a run that names servers with no token file, a token with no
-    servers, a run file whose relay holds a token, and servers on a harness other than Claude,
-    whose agents alone reach them in the cloud. No reason holds the token. The token then lives in
-    the host's memory and reaches a CLI over its stdin alone (below); it is never in a command
-    line, an environment variable, a log, a tool row or the record. The sandbox has one user, so
-    an agent that reads the host's memory reaches it: the bound the design accepts (§7).
+  - **The tokens come alone, and go.** Each agent that names a server has a token of its own. The
+    run's file holds its `relay` with no token; the runner wrote them alone, one JSON object from
+    agent to token, in the file `--agent-run-relay-tokens` names (the start script passes it from
+    `CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE`). `readAgentRunFile` (`session/bin.ts`) reads that file and
+    deletes it before anything else, before any CLI starts, gives each agent its own back and reads
+    the whole with the protocol's `readAgentRun`, so no agent finds one on disk. A tokens file it
+    cannot read, understand or delete is a start failure (the host never starts with it left there).
+    So are a run that names servers with no tokens file, tokens with no servers, an agent with no
+    token or a token for no agent, a run file that holds a token anywhere in its relay, and servers on
+    a harness other than Claude, whose agents alone reach them in the cloud. No reason holds a token.
+    A token then lives in the host's memory and reaches its agent's CLI over that CLI's stdin alone
+    (below); it is never in a command line, an environment variable, a log, a tool row or the record.
   - **Each agent gets exactly its own servers.** The run's `McpSessionRegistry` (`makeConsolaMcp`
     with `ThreadServers`) issues each thread's credential with its agent's servers
-    (`relayServersOf`, `session/core/agentRun.ts`: each server the relay lists for that agent,
-    at `<relay>/mcp/<name>` with `Authorization: Bearer <token>`, never one of Consola's own
-    names), read as the credential is issued: the session's own thread is the orchestrator's
-    (its id is the session's), and each dispatched thread is named before it is made
+    (`relayServersOf`, `session/core/agentRun.ts`: each server that agent's own entry in the relay
+    names, at `<relay>/mcp/<name>` with `Authorization: Bearer <that agent's token>`, never one of
+    Consola's own names), read as the credential is issued: the session's own thread is the
+    orchestrator's (its id is the session's), and each dispatched thread is named before it is made
     (`AgentRunInput.onAgentThread`), so its first credential carries its agent's. A thread named
     nowhere gets none. Claude's adapter hands them to the CLI beside Consola's own server, which
     no other server may replace (`packages/harness-claude/AGENTS.md`, "MCP servers a session
-    alone may use").
+    alone may use"). So two agents that name one server differently each see their own list.
+  - **Known limit, until project 41 runs each agent in its own sandbox.** One sandbox has one user
+    and one memory. A hostile agent can read another agent's CLI, or the host, and take its token,
+    and so reach that agent's servers. The relay still admits that run's servers and tools and no
+    others, and nothing once the run ends. The separate tokens keep each agent to its own list in
+    normal use; they are not a wall between agents that share a sandbox.
   - **Nothing else loads, on every turn.** Every credential of an agent run says its CLI loads no
     other server (`onlyTheseServers`), with servers or none: Claude runs with `strictMcpConfig`
     and `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so no checkout's `.mcp.json`, user config or
     claude.ai connector adds one (what else a checkout loads, its hooks and settings, is
-    CON-129's). A thread's agents share one sandbox, so each can read the token and reach every
-    server of the run through the relay, which admits the run's servers alone; the per-agent
-    lists are what each CLI is told, not a wall, until project 41.
+    CON-129's).
 - **Full access.** Every thread of the run opens in `full-access` (`AGENT_RUN_RUNTIME_MODE`),
   the one exception to the session host's `approval-required` ("The host never moves a thread's
   access mode"): the sandbox is the boundary. No client may change it: the session host offers
@@ -1720,11 +1723,11 @@ start of a queued report the host dispatched refused), `adapters/mcpHttp.test.ts
 alone, and through `listenSessionHost` with a pass signed as the cell signs one), and
 `session/adapters/stdoutEvents.test.ts` (the `simple` replay as an agent run, without the MCP
 server its recording lacks: `openSessionForTests(spec, { agentRunMcp: false })`). Its MCP servers:
-`session/bin.test.ts` (`readAgentRunFile`: the token put back and its file deleted, every refusal
-naming no token), `session/core/agentRun.test.ts` (`relayServersOf`),
+`session/bin.test.ts` (`readAgentRunFile`: each token put back and their file deleted, every
+refusal naming no token), `session/core/agentRun.test.ts` (`relayServersOf`),
 `runtime/consolaMcp.test.ts` (a credential carries its thread's servers and says nothing else
 loads), `session/runtime/agentRun.test.ts` (a dispatched thread named before it is made) and
-`session/bundle.test.ts` (the start script hands on the token file's path, never the token).
+`session/bundle.test.ts` (the start script hands on the tokens file's path, never a token).
 `testing/relayCliSession.ts` is the session command over a stand-in CLI that writes down the
 servers it is handed and whether it is told to load no other, for
 `@consola/cloud-session-e2e`'s relay case, which then reaches the relay as the CLI would.
@@ -1970,7 +1973,7 @@ own the same way.
   session … --cwd /workspace/repo --bind 0.0.0.0 --port 7420 --pass-public-key
   … --idle-minutes ${CONSOLA_SESSION_IDLE_MINUTES:-10}`, with `--agent-run
   "$CONSOLA_AGENT_RUN"` added for an agent run (the file must be there), and
-  `--agent-run-relay-token "$CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE"` for one whose agents name MCP
+  `--agent-run-relay-tokens "$CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE"` for one whose agents name MCP
   servers (that file must be there too; "Agent runs"), having
   written its pid (`exec` keeps it, so it is the host's) to
   `/workspace/.consola/host.pid`. Bound past loopback,

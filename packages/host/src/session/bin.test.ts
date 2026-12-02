@@ -829,6 +829,7 @@ describe('temporaryStateDir', () => {
 
 describe('readAgentRunFile', () => {
   const TOKEN = `SprocketRelay${'k'.repeat(51)}`;
+  const OTHER = `SprocketOther${'j'.repeat(51)}`;
   const run = {
     agent: 'orchestrator',
     prompt: 'Answer the Slack request from Sprocket.',
@@ -837,80 +838,102 @@ describe('readAgentRunFile', () => {
   };
   const relay = {
     url: 'https://relay.sprocket.dev',
-    servers: [{ name: 'tracker', agents: ['reviewer'] }],
+    agents: [
+      { agent: 'orchestrator', servers: ['tracker'] },
+      { agent: 'reviewer', servers: ['tracker', 'docs'] },
+    ],
   };
-  /** A run file and a token file in a folder of the test's own, as the runner writes them. */
-  const written = (value: unknown, token: string | null = TOKEN) => {
+  const TOKENS = { orchestrator: TOKEN, reviewer: OTHER };
+  /** A run file and a tokens file in a folder of the test's own, as the runner writes them. */
+  const written = (value: unknown, tokens: unknown = TOKENS) => {
     const dir = mkdtempSync(join(tmpdir(), 'consola-agent-run-'));
     const file = join(dir, 'agent-run.json');
     writeFileSync(file, `${JSON.stringify(value)}\n`);
-    const tokenFile = join(dir, 'agent-run-relay-token');
-    if (token !== null) writeFileSync(tokenFile, token);
-    return { file, tokenFile };
+    const tokensFile = join(dir, 'agent-run-relay-tokens');
+    if (tokens !== null) {
+      writeFileSync(tokensFile, typeof tokens === 'string' ? tokens : JSON.stringify(tokens));
+    }
+    return { file, tokensFile };
   };
   const read = (
     file: string,
-    tokenFile: string | undefined,
+    tokensFile: string | undefined,
     harness: 'claude' | 'codex' = 'claude',
-  ) => Effect.runSync(Effect.result(readAgentRunFile(file, tokenFile, harness)));
+  ) => Effect.runSync(Effect.result(readAgentRunFile(file, tokensFile, harness)));
   const problemOf = (result: ReturnType<typeof read>) => {
     if (result._tag !== 'Failure') throw new Error('it was read');
     expect(result.failure).toBeInstanceOf(StartFailed);
-    expect(result.failure.message).not.toContain(TOKEN);
+    for (const token of [TOKEN, OTHER]) expect(result.failure.message).not.toContain(token);
     return result.failure.message;
   };
 
-  it('puts the token back in the relay, and deletes its file once read', () => {
-    const { file, tokenFile } = written({ ...run, relay });
-    const result = read(file, tokenFile);
-    expect(result).toMatchObject({
+  it('gives each agent its own token back, and deletes their file once read', () => {
+    const { file, tokensFile } = written({ ...run, relay });
+    expect(read(file, tokensFile)).toMatchObject({
       _tag: 'Success',
-      success: { relay: { ...relay, token: TOKEN } },
+      success: {
+        relay: {
+          agents: [
+            { agent: 'orchestrator', token: TOKEN, servers: ['tracker'] },
+            { agent: 'reviewer', token: OTHER, servers: ['tracker', 'docs'] },
+          ],
+        },
+      },
     });
-    expect(existsSync(tokenFile)).toBe(false);
+    expect(existsSync(tokensFile)).toBe(false);
   });
 
-  it('reads a run that names no server with no token file, as before', () => {
+  it('reads a run that names no server with no tokens file, as before', () => {
     const { file } = written(run, null);
     expect(read(file, undefined)).toMatchObject({ _tag: 'Success', success: run });
   });
 
-  it('refuses a run that names servers when no token file is given', () => {
+  it('refuses a run that names servers when no tokens file is given', () => {
     const { file } = written({ ...run, relay }, null);
-    expect(problemOf(read(file, undefined))).toMatch(/no --agent-run-relay-token file/);
+    expect(problemOf(read(file, undefined))).toMatch(/no --agent-run-relay-tokens file/);
   });
 
-  it("refuses a run file whose relay holds a token: only the token's file may", () => {
-    const { file, tokenFile } = written({ ...run, relay: { ...relay, token: TOKEN } });
-    expect(problemOf(read(file, tokenFile))).toMatch(/holds a token/);
-    expect(existsSync(tokenFile)).toBe(false);
+  it.each([
+    ['its relay', { ...relay, token: TOKEN }],
+    [
+      "an agent's entry",
+      { ...relay, agents: [{ ...relay.agents[0], token: TOKEN }, relay.agents[1]] },
+    ],
+  ])('refuses a run file that holds a token in %s: only the tokens file may', (_where, held) => {
+    const { file, tokensFile } = written({ ...run, relay: held });
+    expect(problemOf(read(file, tokensFile))).toMatch(/holds a token/);
+    expect(existsSync(tokensFile)).toBe(false);
   });
 
-  it('refuses a token for a run that names no server, and deletes it all the same', () => {
-    const { file, tokenFile } = written(run);
-    expect(problemOf(read(file, tokenFile))).toMatch(/names no MCP server/);
-    expect(existsSync(tokenFile)).toBe(false);
+  it('refuses tokens for a run that names no server, and deletes them all the same', () => {
+    const { file, tokensFile } = written(run);
+    expect(problemOf(read(file, tokensFile))).toMatch(/names no MCP server/);
+    expect(existsSync(tokensFile)).toBe(false);
   });
 
-  it('refuses a token the protocol does not read as one, never quoting it', () => {
-    const { file, tokenFile } = written({ ...run, relay }, `${TOKEN}x`);
-    expect(problemOf(read(file, tokenFile))).toMatch(/not an agent run/);
+  it.each([
+    ['an agent with no token', { orchestrator: TOKEN }, /has no token/],
+    ['a token for no agent of the relay', { ...TOKENS, tests: TOKEN }, /names an agent/],
+    ['a token the protocol does not read as one', { ...TOKENS, reviewer: `${OTHER}x` }, /not an/],
+    ['one token for two agents', { orchestrator: TOKEN, reviewer: TOKEN }, /gives a token twice/],
+    ['a token that is no text', { ...TOKENS, reviewer: [OTHER] }, /not an agent run/],
+    ['a bare token', TOKEN, /is not an agent's token/],
+    ['a list of tokens', [TOKEN, OTHER], /is not an agent's token/],
+  ])('refuses %s, never quoting one, and deletes their file', (_what, tokens, problem) => {
+    const { file, tokensFile } = written({ ...run, relay }, tokens);
+    expect(problemOf(read(file, tokensFile))).toMatch(problem);
+    expect(existsSync(tokensFile)).toBe(false);
   });
 
   it('refuses servers on a harness whose agents do not reach them in the cloud', () => {
-    const { file, tokenFile } = written({ ...run, relay });
-    expect(problemOf(read(file, tokenFile, 'codex'))).toMatch(/only Claude's agents/);
-    expect(existsSync(tokenFile)).toBe(false);
+    const { file, tokensFile } = written({ ...run, relay });
+    expect(problemOf(read(file, tokensFile, 'codex'))).toMatch(/only Claude's agents/);
+    expect(existsSync(tokensFile)).toBe(false);
   });
 
-  it('fails to start when the token file is not there', () => {
-    const { file, tokenFile } = written({ ...run, relay }, null);
-    expect(problemOf(read(file, tokenFile))).toMatch(/Cannot read the relay token file/);
-  });
-
-  it('takes the token without the one line break a file may end in', () => {
-    const { file, tokenFile } = written({ ...run, relay }, `${TOKEN}\n`);
-    expect(read(file, tokenFile)).toMatchObject({ success: { relay: { token: TOKEN } } });
+  it('fails to start when the tokens file is not there', () => {
+    const { file, tokensFile } = written({ ...run, relay }, null);
+    expect(problemOf(read(file, tokensFile))).toMatch(/Cannot read the relay tokens file/);
   });
 });
 
@@ -1008,13 +1031,13 @@ describe('parseSessionArgs', () => {
     ['--dev on a name', [...required, '--dev', '--bind', 'acme.example'], /--dev listens only/],
     [
       'a relay token file with no agent run',
-      [...required, '--agent-run-relay-token', '/workspace/.consola/agent-run-relay-token'],
-      /--agent-run-relay-token needs --agent-run/,
+      [...required, '--agent-run-relay-tokens', '/workspace/.consola/agent-run-relay-tokens'],
+      /--agent-run-relay-tokens needs --agent-run/,
     ],
     [
       'an empty relay token file',
-      [...required, '--agent-run', '/run.json', '--agent-run-relay-token', ''],
-      /--agent-run-relay-token must name a file/,
+      [...required, '--agent-run', '/run.json', '--agent-run-relay-tokens', ''],
+      /--agent-run-relay-tokens must name a file/,
     ],
   ])('refuses %s', (_case, argv, message) => {
     const error = refusal(argv);

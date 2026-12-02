@@ -189,7 +189,7 @@ type Copy = {
   readonly sessionId: string;
   /**
    * What takes the secrets out of what its lines carry: the runner's, and its own session's (an
-   * agent run's relay token), fixed as its head is taken.
+   * agent run's relay tokens), fixed as its head is taken.
    */
   readonly scrubber: JsonScrubber;
   /** The head the host printed, scrubbed, as JSON: batch 0 carries it. */
@@ -387,7 +387,7 @@ export class RecordCopies {
    * document joins the next batch, the host's `record-done` ends what is taken. A line the copy
    * cannot take (an event before the head or after the host's last word, a second head) is left
    * out, and the seal says so when the host's counts do not match what was taken.
-   * `sessionSecrets` are the session's own (an agent run's relay token), which its copy takes out
+   * `sessionSecrets` are the session's own (an agent run's relay tokens), which its copy takes out
    * beside the runner's, from its head on.
    */
   take(

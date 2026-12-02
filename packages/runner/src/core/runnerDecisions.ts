@@ -56,18 +56,18 @@ export const AGENT_RUN_FILE = '/workspace/.consola/agent-run.json';
 export type SandboxFile = { readonly path: string; readonly content: string };
 
 /**
- * Where the runner writes an agent run's relay token, alone, for a run whose agents name an MCP
- * server (`CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE` names it): the host reads it once and deletes it
- * before any CLI starts, so no agent finds it there, and it is never in the run's file, a
- * variable or a command line.
+ * Where the runner writes the relay tokens of an agent run whose agents name MCP servers: one JSON
+ * object, each agent's token by its name, and nothing else (`CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE`
+ * names it). The host reads it once and deletes it before any CLI starts, so no agent finds it
+ * there, and no token is ever in the run's file, a variable or a command line.
  */
-export const AGENT_RUN_RELAY_TOKEN_FILE = '/workspace/.consola/agent-run-relay-token';
+export const AGENT_RUN_RELAY_TOKENS_FILE = '/workspace/.consola/agent-run-relay-tokens';
 
 /**
  * What the runner writes into an agent run's sandbox before its start script runs: each of the
  * run's files under `AGENT_RUN_FACTORY_DIR` (their paths are relative, checked by
  * `readAgentRun`), then the run itself as JSON at `AGENT_RUN_FILE`, which the host reads. A run's
- * relay goes in that file without its token, which goes alone in `AGENT_RUN_RELAY_TOKEN_FILE`.
+ * relay goes in that file without its tokens, which go alone in `AGENT_RUN_RELAY_TOKENS_FILE`.
  */
 export function agentRunFilesFor(run: AgentRun): SandboxFile[] {
   const files = run.files.map((file) => ({
@@ -78,21 +78,28 @@ export function agentRunFilesFor(run: AgentRun): SandboxFile[] {
   if (relay === undefined) {
     return [...files, { path: AGENT_RUN_FILE, content: `${JSON.stringify(run)}\n` }];
   }
-  const { token, ...withoutToken } = relay;
+  const withoutTokens = {
+    ...rest,
+    relay: {
+      url: relay.url,
+      agents: relay.agents.map(({ agent, servers }) => ({ agent, servers })),
+    },
+  };
+  const tokens = Object.fromEntries(relay.agents.map(({ agent, token }) => [agent, token]));
   return [
     ...files,
-    { path: AGENT_RUN_FILE, content: `${JSON.stringify({ ...rest, relay: withoutToken })}\n` },
-    { path: AGENT_RUN_RELAY_TOKEN_FILE, content: token },
+    { path: AGENT_RUN_FILE, content: `${JSON.stringify(withoutTokens)}\n` },
+    { path: AGENT_RUN_RELAY_TOKENS_FILE, content: JSON.stringify(tokens) },
   ];
 }
 
 /**
  * The secrets a session's start holds of its own, which the runner takes out of everything about
- * that session it logs or reports, beside its own (`secretValuesOf`): an agent run's relay token.
+ * that session it logs or reports, beside its own (`secretValuesOf`): each agent's relay token.
  */
 export function sessionSecretValuesOf(start: SessionStart): string[] {
-  const token = start.agentRun?.relay?.token;
-  return token === undefined || token === '' ? [] : [token];
+  const agents = start.agentRun?.relay?.agents ?? [];
+  return agents.map((each) => each.token).filter((token) => token !== '');
 }
 
 /**
@@ -737,8 +744,8 @@ export type SandboxSecrets = {
  * The variables a session's sandbox is created with: the session, its harness and repository, the
  * key its host checks passes with, its idle minutes, the git token, and the API key of its own
  * harness and no other. An agent run's also gets where its run is (`CONSOLA_AGENT_RUN`, the file
- * the runner writes, `agentRunFilesFor`), where its relay token is when it has one
- * (`CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE`), the commit to check out when it names one
+ * the runner writes, `agentRunFilesFor`), where its relay tokens are when it has any
+ * (`CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE`), the commit to check out when it names one
  * (`CONSOLA_CHECKOUT_REF`, `CONSOLA_CHECKOUT_SHA`), and the git token as `GH_TOKEN`, so `gh` acts
  * as the token's user for the agent.
  *
@@ -773,9 +780,9 @@ export function sandboxEnvFor(
       env.CONSOLA_CHECKOUT_REF = run.checkout.ref;
       env.CONSOLA_CHECKOUT_SHA = run.checkout.sha;
     }
-    // Where its relay token is, never the token.
+    // Where its relay tokens are, never a token.
     if (run.relay !== undefined)
-      env.CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE = AGENT_RUN_RELAY_TOKEN_FILE;
+      env.CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE = AGENT_RUN_RELAY_TOKENS_FILE;
     if (gitToken !== null) env.GH_TOKEN = gitToken;
   }
   return env;
