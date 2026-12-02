@@ -2431,8 +2431,12 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   is for the address it was signed in at: a caller that read another gets
   `unavailable`. A token whose end the service never said is used until a call
   fails. A Check whose token the server answers 401 to (the relay's
-  `unauthorized`) sets `needs_reconnect` too, while the token is still the one
-  sent, so the page asks to sign in again; a key's is `refused`.
+  `unauthorized`) renews it once, the same way (`secretFor`'s `refused`: the
+  sealed token that was sent, read with it), and asks the server once more. Only
+  a second 401, no refresh token, or a refresh the service refuses sets
+  `needs_reconnect`, while the token is still the one sent, so the page asks to
+  sign in again. A refresh that gets no answer changes nothing, and a key's 401
+  is `refused`.
 - **One lock order.** Every change of a sign-in locks the connection's row
   first, `FOR NO KEY UPDATE` (so a call or a tool list that points at it can
   still be added), then its secrets. It waits at most 5 s for a lock, and a

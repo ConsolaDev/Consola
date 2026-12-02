@@ -173,7 +173,7 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
       took(one.saveTools(W, 'c1', { tools: [], toolsHash: 'h', readAt: new Date().toISOString() })),
     ]);
     expect(Math.max(read, inserted, listed)).toBeLessThan(1000);
-    expect(await Promise.all(callers)).toEqual(
+    expect(await Promise.all(callers)).toMatchObject(
       Array.from({ length: 12 }, () => ({ kind: 'secret', secret: 'at-2' })),
     );
     expect(service).toEqual({ asked: 1, refused: 0 });
@@ -204,7 +204,7 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
         return Promise.all(Array.from({ length: 4 }, () => process.secretFor(connection)));
       }),
     );
-    expect(answers.flat()).toEqual(
+    expect(answers.flat()).toMatchObject(
       Array.from({ length: 12 }, () => ({ kind: 'secret', secret: 'at-2' })),
     );
     expect(service).toEqual({ asked: 1, refused: 0 });
@@ -220,16 +220,16 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
     await pool.query(`update connection_refresh set until = now() - interval '1 second'`);
     const thief = credentials(createConnectionStore(postgres.process(2).db), relay);
     await thief.secretFor(connection);
-    expect(await slow).toEqual({ kind: 'secret', secret: 'at-2' });
+    expect(await slow).toMatchObject({ kind: 'secret', secret: 'at-2' });
     expect(service).toEqual({ asked: 2, refused: 1 });
     expect((await found()).health).toBe('unchecked');
-    expect(await thief.secretFor(await found())).toEqual({ kind: 'secret', secret: 'at-2' });
+    expect(await thief.secretFor(await found())).toMatchObject({ kind: 'secret', secret: 'at-2' });
   });
 
   it('a lease a process that died left is waited out, or taken over once it ends', async () => {
     await store.claimRefresh(W, 'c1', { holder: 'dead', seconds: 1 });
     const { service, relay } = rotatingService(0);
-    expect(await credentials(store, relay).secretFor(await found())).toEqual({
+    expect(await credentials(store, relay).secretFor(await found())).toMatchObject({
       kind: 'secret',
       secret: 'at-2',
     });

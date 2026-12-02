@@ -10,6 +10,7 @@ import {
   tokenFresh,
 } from '../domain/mcpSignIn.js';
 import type { ConfiguredClient, OAuthSettings } from '../domain/mcpSignIn.js';
+import type { Sealed } from '../domain/slack.js';
 import type {
   BoundSealer,
   ClientIdentity,
@@ -63,23 +64,28 @@ export type McpCredentialPorts = {
 };
 
 /**
- * What a connection's calls carry: its key or access token (`secret`, for `credentialHeaders`);
- * that it needs reconnecting, and why, in words for a report line (a key that does not open, no
+ * What a connection's calls carry: its key or access token (`secret`, for `credentialHeaders`), and
+ * for a token the sealed text it was opened from (`sealed`, null for a key), which tells it from any
+ * saved since; that it needs reconnecting, and why, in words for a report line (a key that does not open, no
  * sign-in, a refresh refused, or its health says so already); or that nothing is known now
  * (`unavailable`: no key to open with, the relay or the service did not answer a refresh in time,
  * or the connection moved since it was read).
  */
 export type Credential =
-  | { kind: 'secret'; secret: string }
+  | { kind: 'secret'; secret: string; sealed: Sealed | null }
   | { kind: 'needs_reconnect'; why: string }
   | { kind: 'unavailable' };
 
 /** A refresh's end, as every caller that shares it reads it: the address its token is for. */
 type Refreshed = { credential: Credential; url: string | null };
 
+/** Why a connection needs reconnecting once its server answers 401 to its token. */
+export const SERVER_REFUSED = 'its server refused its token.';
+
 const UNAVAILABLE = { kind: 'unavailable' } as const;
 const reconnect = (why: string) => ({ kind: 'needs_reconnect', why }) as const;
-const secretOf = (secret: string) => ({ kind: 'secret', secret }) as const;
+const secretOf = (secret: string, sealed: Sealed | null) =>
+  ({ kind: 'secret', secret, sealed }) as const;
 
 /** When a token that lives `expiresIn` seconds from `nowSeconds` ends, as ISO 8601, or null. */
 export const endsAt = (nowSeconds: number, expiresIn: number | null): string | null =>
@@ -163,16 +169,21 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     }
   }
 
-  /** The connection's token as `now` holds it, when it may be used as it is; null when it ends. */
+  /**
+   * The connection's token as `now` holds it, when it may be used as it is; null when it ends, or is
+   * the one its server `refused`.
+   */
   function usable(
     sealer: BoundSealer,
     at: { workspaceId: string; connectionId: string },
     now: SignInNow,
+    refused: Sealed | null,
   ): Credential | null {
     const { access } = now.secrets;
-    if (access === null || !tokenFresh(access.expiresAt, ports.clock.nowSeconds())) return null;
+    if (access === null || access.sealed === refused) return null;
+    if (!tokenFresh(access.expiresAt, ports.clock.nowSeconds())) return null;
     const token = open(sealer, at, access, 'access_token');
-    return token === null ? reconnect('its token does not open.') : secretOf(token);
+    return token === null ? reconnect('its token does not open.') : secretOf(token, access.sealed);
   }
 
   /** Sets it `needs_reconnect` while its sign-in is still the one seen, and says so once. */
@@ -214,6 +225,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     at: { workspaceId: string; connectionId: string },
     holder: string,
     now: Extract<RefreshClaim, { kind: 'claimed' }>,
+    refused: Sealed | null,
   ): Promise<Credential> {
     const { secrets } = now;
     const { oauth, url } = now.settings;
@@ -221,7 +233,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       return stopped(at, now, 'it holds no sign-in.');
     }
     // Another process refreshed it before this one claimed it: use what it saved.
-    const saved = usable(sealer, at, now);
+    const saved = usable(sealer, at, now, refused);
     if (saved?.kind === 'needs_reconnect') return stopped(at, now, saved.why);
     if (saved !== null) return saved;
     const refreshToken = open(sealer, at, secrets.refresh, 'refresh_token');
@@ -256,11 +268,12 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       keyId: sealer.keyId,
     });
     const { accessToken, refreshToken: rotated } = answer;
+    const access = seal(accessToken, 'access_token');
     const outcome = await savedRefresh(
       at,
       { holder, url, issuer: oauth.issuer, refresh: secrets.refresh.sealed },
       {
-        access: seal(accessToken, 'access_token'),
+        access,
         accessExpiresAt: endsAt(asked, answer.expiresIn),
         refresh: rotated === null ? null : seal(rotated, 'refresh_token'),
         // A refresh renews the same person's sign-in.
@@ -269,11 +282,11 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     );
     switch (outcome) {
       case 'saved':
-        return secretOf(accessToken);
+        return secretOf(accessToken, access.sealed);
       case 'superseded': {
         const latest = await store.signInNow(at.workspaceId, at.connectionId);
         if (latest === null || latest.settings.url !== url) return UNAVAILABLE;
-        return usable(sealer, at, latest) ?? UNAVAILABLE;
+        return usable(sealer, at, latest, refused) ?? UNAVAILABLE;
       }
       case 'forgotten':
         // Its sign-in was forgotten while the service renewed it: nothing keeps what came back.
@@ -292,6 +305,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     sealer: BoundSealer,
     relay: RelaySignIn,
     at: { workspaceId: string; connectionId: string },
+    refused: Sealed | null,
   ): Promise<Refreshed> {
     const { workspaceId, connectionId } = at;
     const holder = ports.ids.newId();
@@ -308,13 +322,14 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
         const { url } = now.settings;
         if (now.kind === 'claimed') {
           try {
-            return { credential: await refreshClaimed(sealer, relay, at, holder, now), url };
+            const credential = await refreshClaimed(sealer, relay, at, holder, now, refused);
+            return { credential, url };
           } finally {
             // One that cannot be let go of ends by itself.
             await store.releaseRefresh(workspaceId, connectionId, holder).catch(() => undefined);
           }
         }
-        const saved = usable(sealer, at, now);
+        const saved = usable(sealer, at, now, refused);
         if (saved !== null) return { credential: saved, url };
         await ports.waits.wait(REFRESH_LOOK_MS);
       }
@@ -324,16 +339,20 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     return { credential: UNAVAILABLE, url: null };
   }
 
-  /** What every caller of a connection shares while its token is refreshed, as long as each waits. */
+  /**
+   * What every caller of a connection shares while its token is refreshed, as long as each waits. One
+   * whose token the server `refused` shares only with callers of that very refusal, since another's
+   * refresh may come to the same token: the lease keeps the two apart.
+   */
   async function refreshed(
     sealer: BoundSealer,
     relay: RelaySignIn,
     connection: StoredConnection,
     now: SignInNow,
-    waitMs: number,
+    { waitMs, refused }: { waitMs: number; refused: Sealed | null },
   ): Promise<Credential> {
     const at = { workspaceId: connection.workspaceId, connectionId: connection.connectionId };
-    const key = JSON.stringify([at.workspaceId, at.connectionId]);
+    const key = JSON.stringify([at.workspaceId, at.connectionId, refused]);
     let shared = refreshes.get(key);
     if (shared === undefined) {
       const seconds = ports.clock.nowSeconds();
@@ -341,7 +360,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       if (now.secrets.refresh !== null && failed.has(now.secrets.refresh.sealed)) {
         return UNAVAILABLE;
       }
-      shared = refreshOnce(sealer, relay, at).finally(() => refreshes.delete(key));
+      shared = refreshOnce(sealer, relay, at, refused).finally(() => refreshes.delete(key));
       refreshes.set(key, shared);
     }
     const done = new AbortController();
@@ -358,16 +377,18 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     /**
      * What `connection`'s calls carry now. One that is `needs_reconnect` carries nothing until it
      * is reconnected; `recheck`, a person's own Check or edit, tries what it holds all the same. A
-     * signed-in connection's token within `REFRESH_BEFORE_SECONDS` of its end is refreshed first.
-     * One found to need reconnecting is set so, and said in one report line by ids alone.
+     * signed-in connection's token within `REFRESH_BEFORE_SECONDS` of its end is refreshed first, as
+     * is one its server `refused` (its sealed text), while it is still the one held: one saved since
+     * is answered as it is, and one with nothing to renew it needs reconnecting. One found to need reconnecting is set so, and said in one report line by ids alone.
      */
     async secretFor(
       connection: StoredConnection,
-      options: { recheck?: boolean } = {},
+      options: { recheck?: boolean; refused?: Sealed | null } = {},
     ): Promise<Credential> {
       const { sealer } = ports;
       if (sealer === null) return UNAVAILABLE;
       const recheck = options.recheck === true;
+      const refused = options.refused ?? null;
       if (connection.health === 'needs_reconnect' && !recheck) {
         return reconnect('its health says so.');
       }
@@ -379,7 +400,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
           await store.secretOf(workspaceId, connectionId),
           'api_token',
         );
-        if (key !== null) return secretOf(key);
+        if (key !== null) return secretOf(key, null);
         await store.setHealth(workspaceId, connectionId, 'needs_reconnect');
         const why = 'its key does not open.';
         ports.report(`${about(connection)} needs reconnecting: ${why}`);
@@ -394,12 +415,15 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
         return stopped(connection, now, 'it has not been signed in to.');
       }
       if (now.secrets.access === null) return stopped(connection, now, 'it holds no sign-in.');
-      const usableNow = usable(sealer, connection, now);
+      const usableNow = usable(sealer, connection, now, refused);
       if (usableNow?.kind === 'needs_reconnect') return stopped(connection, now, usableNow.why);
       if (usableNow !== null) return usableNow;
+      if (now.secrets.access.sealed === refused && now.secrets.refresh === null) {
+        return stopped(connection, now, SERVER_REFUSED);
+      }
       if (ports.relay === null) return UNAVAILABLE;
       const waitMs = recheck ? CHECK_WAITS_MS : RUN_WAITS_MS;
-      return refreshed(sealer, ports.relay, connection, now, waitMs);
+      return refreshed(sealer, ports.relay, connection, now, { waitMs, refused });
     },
 
     /**

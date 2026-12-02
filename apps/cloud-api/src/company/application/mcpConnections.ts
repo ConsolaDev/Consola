@@ -38,6 +38,7 @@ import type {
   StoredSecret,
 } from './connectionPorts.js';
 import { seenFactory } from './factories.js';
+import { SERVER_REFUSED } from './mcpCredentials.js';
 import type { McpCredentials } from './mcpCredentials.js';
 import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
 
@@ -233,6 +234,9 @@ const HEALTH_OF: Record<
   too_large: 'refused',
 };
 
+/** What a server told the relay. */
+type Told = Exclude<ProbeAnswer, { kind: 'relay_unavailable' }>;
+
 /** What a probe came to, once saved. */
 type Probed = 'listed' | 'failed' | 'relay-unavailable';
 
@@ -350,23 +354,17 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   });
 
   /**
-   * Asks the relay to read the server's tools with `secret` (its key, or its sign-in's token), and
-   * saves what it said: the list and
-   * `ok`, or the health a failure leaves (the list as it was). A relay that does not answer, or
-   * a probe that throws, changes nothing and is reported. What the relay says of a failure is
-   * neither kept nor logged: it can quote the server. A token the server takes no more (a 401) is
-   * a sign-in to begin again, not a refusal of the connection: the sign-in it was sent by needs
-   * reconnecting, unless it was renewed meanwhile.
+   * Asks the relay to read the server's tools with `secret` (its key, or its sign-in's token). Null
+   * when the relay did not answer, or the probe threw, which is reported: nothing was learnt. What
+   * the relay says of a failure is neither kept nor logged: it can quote the server.
    */
-  async function probeAndSave(
+  async function ask(
     probe: RelayProbe,
     workspaceId: string,
     connectionId: string,
     settings: McpSettings,
     secret: string,
-  ): Promise<Probed> {
-    const signsIn = settings.auth === 'oauth';
-    const sent = signsIn ? await store.signInNow(workspaceId, connectionId) : null;
+  ): Promise<Told | null> {
     let answer: ProbeAnswer;
     try {
       answer = await probe.probe({
@@ -376,10 +374,13 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     } catch {
       answer = { kind: 'relay_unavailable' };
     }
-    if (answer.kind === 'relay_unavailable') {
-      ports.report(`The relay did not answer for ${about(workspaceId, connectionId)}.`);
-      return 'relay-unavailable';
-    }
+    if (answer.kind !== 'relay_unavailable') return answer;
+    ports.report(`The relay did not answer for ${about(workspaceId, connectionId)}.`);
+    return null;
+  }
+
+  /** Saves what a server told: its tools and `ok`, or the health a failure leaves (its tools as they were). */
+  async function save(workspaceId: string, connectionId: string, answer: Told): Promise<Probed> {
     if (answer.kind === 'tools') {
       await store.saveTools(workspaceId, connectionId, {
         tools: answer.tools,
@@ -389,18 +390,20 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       await store.setHealth(workspaceId, connectionId, 'ok');
       return 'listed';
     }
-    if (signsIn && answer.kind === 'unauthorized') {
-      const token = sent?.secrets.access?.sealed ?? null;
-      const set = await store.needsReconnect(workspaceId, connectionId, token);
-      if (set === 'set') {
-        ports.report(
-          `${about(workspaceId, connectionId)} needs reconnecting: its server refused its token.`,
-        );
-      }
-      return 'failed';
-    }
     await store.setHealth(workspaceId, connectionId, HEALTH_OF[answer.kind]);
     return 'failed';
+  }
+
+  /** Asks for the server's tools with an API key, and saves what it told. */
+  async function probeAndSave(
+    probe: RelayProbe,
+    workspaceId: string,
+    connectionId: string,
+    settings: McpSettings,
+    apiKey: string,
+  ): Promise<Probed> {
+    const answer = await ask(probe, workspaceId, connectionId, settings, apiKey);
+    return answer === null ? 'relay-unavailable' : save(workspaceId, connectionId, answer);
   }
 
   const needsReconnect = async (workspaceId: string, connectionId: string, why: string) => {
@@ -423,7 +426,12 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       policy,
     ).some((problem) => problem.field === 'url' || problem.field === 'header');
 
-  /** Reads the tools of a connection as it is now, with what its calls carry: the Check. */
+  /**
+   * Reads the tools of a connection as it is now, with what its calls carry: the Check. A sign-in's
+   * token that the server answers 401 to is renewed, once, and the server asked once more. Only when
+   * it takes neither, or there is no renewing it, does the connection need reconnecting, unless
+   * someone signed in again meanwhile: it is a sign-in to begin again, not a refusal of the connection.
+   */
   async function checkNow(
     probe: RelayProbe,
     stored: StoredConnection,
@@ -437,7 +445,27 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     const credential = await ports.credentials.secretFor(stored, { recheck: true });
     if (credential.kind === 'needs_reconnect') return 'needs-reconnect';
     if (credential.kind === 'unavailable') return 'unavailable';
-    return probeAndSave(probe, workspaceId, connectionId, stored.settings, credential.secret);
+    const { settings } = stored;
+    const answer = await ask(probe, workspaceId, connectionId, settings, credential.secret);
+    if (answer === null) return 'relay-unavailable';
+    if (answer.kind !== 'unauthorized' || credential.sealed === null) {
+      return save(workspaceId, connectionId, answer);
+    }
+
+    const renewed = await ports.credentials.secretFor(stored, {
+      recheck: true,
+      refused: credential.sealed,
+    });
+    if (renewed.kind === 'needs_reconnect') return 'needs-reconnect';
+    if (renewed.kind === 'unavailable') return 'unavailable';
+    const again = await ask(probe, workspaceId, connectionId, settings, renewed.secret);
+    if (again === null) return 'relay-unavailable';
+    if (again.kind !== 'unauthorized') return save(workspaceId, connectionId, again);
+    const set = await store.needsReconnect(workspaceId, connectionId, renewed.sealed);
+    if (set === 'set') {
+      ports.report(`${about(workspaceId, connectionId)} needs reconnecting: ${SERVER_REFUSED}`);
+    }
+    return 'failed';
   }
 
   /** Revokes the tokens of a sign-in that went, after the answer: a slow service holds no one up. */

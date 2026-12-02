@@ -860,7 +860,7 @@ describe('a signed-in connection’s calls', () => {
     const connectionId = await signedIn();
     const connection = await store.findMcp(W, connectionId);
     if (!connection) throw new Error('gone');
-    expect(await credentialsWith().secretFor(connection)).toEqual({
+    expect(await credentialsWith().secretFor(connection)).toMatchObject({
       kind: 'secret',
       secret: 'at-1',
     });
@@ -883,7 +883,9 @@ describe('a signed-in connection’s calls', () => {
     const answers = await Promise.all(
       Array.from({ length: 6 }, () => credentials.secretFor(connection)),
     );
-    expect(answers).toEqual(Array.from({ length: 6 }, () => ({ kind: 'secret', secret: 'at-2' })));
+    expect(answers).toMatchObject(
+      Array.from({ length: 6 }, () => ({ kind: 'secret', secret: 'at-2' })),
+    );
     const refreshes = relay.asked.filter((each) => each.route === 'refresh');
     expect(refreshes).toHaveLength(1);
     expect(refreshes[0]?.input).toMatchObject({
@@ -922,7 +924,9 @@ describe('a signed-in connection’s calls', () => {
       credentialsWith().secretFor(connection),
       credentialsWith().secretFor(connection),
     ]);
-    expect(answers).toEqual(Array.from({ length: 2 }, () => ({ kind: 'secret', secret: 'at-2' })));
+    expect(answers).toMatchObject(
+      Array.from({ length: 2 }, () => ({ kind: 'secret', secret: 'at-2' })),
+    );
     expect(refreshesAsked()).toHaveLength(1);
     expect(await db.select().from(connectionRefreshes)).toEqual([]);
   });
@@ -949,7 +953,10 @@ describe('a signed-in connection’s calls', () => {
     answer();
     await credentials.settled();
     expect(await refreshTokenOf(connectionId)).toBe('rt-2');
-    expect(await credentials.secretFor(connection)).toEqual({ kind: 'secret', secret: 'at-2' });
+    expect(await credentials.secretFor(connection)).toMatchObject({
+      kind: 'secret',
+      secret: 'at-2',
+    });
     expect(refreshesAsked()).toHaveLength(1);
   });
 
@@ -962,7 +969,7 @@ describe('a signed-in connection’s calls', () => {
       await store.listMcp('another-workspace');
       await store.setHealth(W, connectionId, 'unreachable');
     };
-    expect(await credentialsWith().secretFor(connection)).toEqual({
+    expect(await credentialsWith().secretFor(connection)).toMatchObject({
       kind: 'secret',
       secret: 'at-2',
     });
@@ -1007,7 +1014,7 @@ describe('a signed-in connection’s calls', () => {
     };
     expect(
       await credentialsWith([], { store: flaky, waits: patient }).secretFor(connection),
-    ).toEqual({ kind: 'secret', secret: 'at-2' });
+    ).toMatchObject({ kind: 'secret', secret: 'at-2' });
     expect(await refreshTokenOf(connectionId)).toBe('rt-2');
 
     now += 3600;
@@ -1136,6 +1143,126 @@ describe('a signed-in connection’s calls', () => {
     expect(await connections().check(eli(), connectionId)).toMatchObject({
       connection: { health: 'ok' },
     });
+  });
+
+  /** The tracker as a Check asks it: it takes each token `takes` does, and answers 401 to the rest. */
+  function checking(
+    takes: (token: string) => boolean,
+    overrides: Partial<Parameters<typeof createMcpConnections>[0]> = {},
+  ) {
+    const sent: string[] = [];
+    const mcp = connections([], {
+      probe: {
+        probe: async ({ headers }) => {
+          const token = (headers.authorization ?? '').replace('Bearer ', '');
+          sent.push(token);
+          return takes(token)
+            ? {
+                kind: 'tools',
+                tools: [{ name: 'list_tickets', inputSchema: {}, readOnly: true }],
+                toolsHash: 'a'.repeat(64),
+              }
+            : { kind: 'unauthorized', message: 'The server said 401.' };
+        },
+      },
+      ...overrides,
+    });
+    return { mcp, sent };
+  }
+
+  it('are refreshed once, and asked once more, when the server takes their token no more', async () => {
+    const connectionId = await signedIn();
+    const { mcp, sent } = checking((token) => token === 'at-2');
+    expect(await mcp.check(eli(), connectionId)).toMatchObject({
+      kind: 'checked',
+      connection: { health: 'ok' },
+    });
+    expect(sent).toEqual(['at-1', 'at-2']);
+    expect(refreshesAsked()).toHaveLength(1);
+    expect(await refreshTokenOf(connectionId)).toBe('rt-2');
+    expect(reported).toEqual([]);
+    expect(await credentialsWith().secretFor(await found(connectionId))).toMatchObject({
+      secret: 'at-2',
+    });
+  });
+
+  it('need signing in again once the server takes neither their token nor its renewal', async () => {
+    const connectionId = await signedIn();
+    const { mcp, sent } = checking(() => false);
+    expect(await mcp.check(eli(), connectionId)).toMatchObject({
+      connection: { health: 'needs_reconnect' },
+    });
+    expect(sent).toEqual(['at-1', 'at-2']);
+    expect(refreshesAsked()).toHaveLength(1);
+    expect(reported).toEqual([
+      `MCP connection ${connectionId} (workspace ${W}) needs reconnecting: its server refused its token.`,
+    ]);
+  });
+
+  it('need signing in again at a 401 with no way to renew their token, or one the service refuses', async () => {
+    relay.tokens = (n) => ({
+      kind: 'tokens',
+      accessToken: `at-${n}`,
+      refreshToken: null,
+      expiresIn: 3600,
+    });
+    const without = await signedIn();
+    const one = checking(() => false);
+    expect(await one.mcp.check(eli(), without)).toMatchObject({
+      connection: { health: 'needs_reconnect' },
+    });
+    expect(one.sent).toEqual(['at-1']);
+    expect(refreshesAsked()).toEqual([]);
+
+    relay.tokens = (n) => ({
+      kind: 'tokens',
+      accessToken: `at-${n}`,
+      refreshToken: `rt-${n}`,
+      expiresIn: 3600,
+    });
+    const withOne = await signedIn([], 'tracker-two');
+    relay.tokens = () => ({ kind: 'refused', code: 'invalid_grant' });
+    const two = checking(() => false);
+    expect(await two.mcp.check(eli(), withOne)).toMatchObject({
+      connection: { health: 'needs_reconnect' },
+    });
+    expect(two.sent).toEqual(['at-2']);
+    expect(refreshesAsked()).toHaveLength(1);
+  });
+
+  it('are left as they are at a 401 while the service that would renew their token does not answer', async () => {
+    const connectionId = await signedIn();
+    relay.tokens = () => ({ kind: 'unavailable' });
+    const { mcp, sent } = checking(() => false);
+    expect(await mcp.check(eli(), connectionId)).toEqual({ kind: 'relay-unavailable' });
+    expect(sent).toEqual(['at-1']);
+    expect((await found(connectionId)).health).toBe('ok');
+  });
+
+  it('are not called bad for an old token when someone signs in again as it is checked', async () => {
+    const connectionId = await signedIn();
+    const real = credentialsWith();
+    let first = true;
+    const { mcp, sent } = checking((token) => token === 'at-2', {
+      credentials: {
+        ...real,
+        // The new sign-in is saved between the token's reading and the server's answer to it.
+        secretFor: async (...args) => {
+          const credential = await real.secretFor(...args);
+          if (first) {
+            first = false;
+            const again = await started(connectionId);
+            const { state } = again.params;
+            await again.signIn.finish(eliAsking, { code: 'c', state, iss: ISSUER });
+          }
+          return credential;
+        },
+      },
+    });
+    expect(await mcp.check(eli(), connectionId)).toMatchObject({ connection: { health: 'ok' } });
+    expect(sent).toEqual(['at-1', 'at-2']);
+    expect(refreshesAsked()).toEqual([]);
+    expect(reported).toEqual([]);
   });
 
   it('are left as they are by a refusal of a token someone has replaced meanwhile', async () => {
