@@ -581,7 +581,10 @@ export function givenWords(
   if (carried.refused !== null) return describe(carried.refused);
   const files = givenFiles(carried).length;
   if (files === 0) return GIVES_NOTHING;
-  return `Agents get ${plural(files, 'file')}, ${textWords(carried.characters)} of text in all. Every one of them is listed here.`;
+  const text = `${textWords(carried.characters)} of text`;
+  return files === 1
+    ? `Agents get 1 file, ${text}. It is listed here.`
+    : `Agents get ${files} files, ${text} in all. Every one of them is listed here.`;
 }
 
 /** What of a skill's folder agents do not get, though the skill is there. */

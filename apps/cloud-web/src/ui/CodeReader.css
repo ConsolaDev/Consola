@@ -18,6 +18,15 @@
   border-bottom: 1px solid var(--gray-a4);
 }
 
+/* The path gives way, never the view's switch. */
+.code-reader-head > * {
+  flex-shrink: 0;
+}
+
+.code-reader-head > .code-reader-path {
+  flex-shrink: 1;
+}
+
 .code-reader-path {
   min-width: 0;
   overflow: hidden;

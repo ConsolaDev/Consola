@@ -284,6 +284,9 @@ describe('what agents get', () => {
     expect(givenWords(given)).toBe(
       'Agents get 2 files, 12,400 characters of text in all. Every one of them is listed here.',
     );
+    expect(givenWords({ ...given, characters: 549, shared: [] })).toBe(
+      'Agents get 1 file, 549 characters of text. It is listed here.',
+    );
     expect(filesWords(1, 1)).toBe('1 file · 1 character');
     expect(textWords(1_048_576)).toBe('1,048,576 characters');
     expect(showAllWords(30_000)).toBe('Show all (30,000 characters)');
