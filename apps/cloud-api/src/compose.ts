@@ -19,6 +19,7 @@ import { createGitHubApp, loadGitHubAppKey } from './company/adapters/github/git
 import { createInstallChoiceSigner } from './company/adapters/github/installChoiceSigner.js';
 import { createInstallStateSigner } from './company/adapters/github/installStateSigner.js';
 import { createHostChannel } from './company/adapters/host/hostChannel.js';
+import { createRepositoryReader } from './company/adapters/github/repositoryReader.js';
 import { createWebhookSignatures } from './company/adapters/github/webhookSignatures.js';
 import { COMPANY_ROUTES, registerCompanyRoutes } from './company/adapters/http/app.js';
 import {
@@ -48,6 +49,7 @@ import { createRunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { createSlackStores } from './company/adapters/persistence/slackStores.js';
 import { createBoundSealer, createSecretSealer } from './company/adapters/sealing/secretSealer.js';
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
+import { createPluginStore } from './company/adapters/persistence/plugins.js';
 import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
 import { createRelayProbe } from './company/adapters/relay/relayProbe.js';
 import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
@@ -451,7 +453,19 @@ export async function composeApi(
   registerMcpConnectionRoutes(app, { whoIsAsking, membership, connections: mcpConnections });
 
   // Agent plugins, read from GitHub repositories and kept at the commit they were installed at.
-  registerPluginRoutes(app, { whoIsAsking, membership, plugins: createPlugins() });
+  // A public repository needs no credential; a private one is read with a token of the workspace's
+  // own GitHub installation, narrowed to it.
+  const plugins = createPlugins({
+    store: createPluginStore(db.company),
+    reader: createRepositoryReader({ log: report }),
+    installations: gitHubStores.installations,
+    github,
+    mints: gitHubStores.mints,
+    clock: systemClock,
+    ids: randomIds,
+    log: console,
+  });
+  registerPluginRoutes(app, { whoIsAsking, membership, plugins });
 
   // The session gateway, which is no person and presents its secret: where a running session's
   // host is, and which of the sockets it holds may stay open.

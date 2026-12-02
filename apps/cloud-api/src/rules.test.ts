@@ -58,6 +58,7 @@ const NAME_COLUMNS: Record<string, string> = {
   'factory.name': "the factory's name, which the workspace gives it",
   'connection.name': "the slug a factory's files use for the server",
   'connection.display_name': 'what an admin calls the connection on the page',
+  'plugin_install.name': 'the name a marketplace lists a plugin under',
   'slack_app.team_name': "the Slack workspace's name, which its admins give it",
 };
 
