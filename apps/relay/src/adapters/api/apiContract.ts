@@ -7733,7 +7733,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in to an MCP connection
-         * @description Begins a sign-in to a connection that signs in, as the person asking: its client chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier kept sealed, and a state signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `/api/mcp-connections/oauth/callback`. Signing in again (Reconnect) replaces its sign-in once the new one finishes. Only an owner or admin may.
+         * @description Begins a sign-in to a connection that signs in, as the person asking: its client chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier kept sealed, and a state signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `/api/mcp-connections/oauth/callback`. The body is what the person was shown before they said yes (the connection’s address and the sign-in page’s host); either one different now is refused, so nobody signs in somewhere they were not told of. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -7744,7 +7744,11 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["McpSignInAsk"];
+                };
+            };
             responses: {
                 /** @description Where the browser goes to sign in. */
                 200: {
@@ -7755,7 +7759,7 @@ export interface paths {
                         "application/json": components["schemas"]["McpSignInStart"];
                     };
                 };
-                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description The body is not what the route takes. Or: No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -7809,13 +7813,19 @@ export interface paths {
                         };
                     };
                 };
-                /** @description It holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
+                            /** @enum {string} */
+                            error: "address_changed";
+                        } | {
+                            /** @enum {string} */
+                            error: "sign_in_moved";
+                        } | {
                             /** @enum {string} */
                             error: "not_oauth";
                         } | {
@@ -7832,6 +7842,30 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The person began 10 sign-ins in the last ten minutes. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_many_sign_ins";
                         };
                     };
                 };
@@ -7870,7 +7904,7 @@ export interface paths {
         };
         /**
          * Where a service sends a person back after signing in
-         * @description The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, this session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page with how it ended in `?mcp=`: one of `connected`, `denied`, `refused`, `bad_state`, `expired`, `signed_out`, `not_allowed`, `issuer_mismatch`, `connection_changed`, `unavailable`, `not_configured`.
+         * @description The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page with how it ended in `?mcp=`: one of `connected`, `denied`, `refused`, `bad_state`, `expired`, `signed_out`, `not_allowed`, `issuer_mismatch`, `connection_changed`, `unavailable`, `not_saved`, `not_configured`.
          */
         get: {
             parameters: {
@@ -9839,8 +9873,13 @@ export interface components {
             /** @description The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null for an API key, or before anyone signed in. */
             actsAs: string | null;
             owner: components["schemas"]["McpOwner"];
-            /** @enum {string} */
+            /**
+             * @description How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, or enters its key again.
+             * @enum {string}
+             */
             health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
+            /** @description Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`). */
+            reconnectReason: "person_left" | null;
             /** @description What the last check read, or null before any check read tools. */
             tools: {
                 names: {
@@ -9963,8 +10002,13 @@ export interface components {
             /** @description The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null for an API key, or before anyone signed in. */
             actsAs: string | null;
             owner: components["schemas"]["McpOwner"];
-            /** @enum {string} */
+            /**
+             * @description How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, or enters its key again.
+             * @enum {string}
+             */
             health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
+            /** @description Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`). */
+            reconnectReason: "person_left" | null;
             /** @description What the last check read, or null before any check read tools. */
             tools: {
                 names: {
@@ -9998,15 +10042,17 @@ export interface components {
         McpServerProblem: {
             server: string | null;
             /** @enum {string} */
-            code: "not_connected" | "tools_unread" | "unknown_tool" | "write_needs_grant" | "no_read_only_tools" | "not_in_cloud_runs_yet";
+            code: "not_connected" | "needs_reconnect" | "tools_unread" | "unknown_tool" | "write_needs_grant" | "no_read_only_tools" | "not_in_cloud_runs_yet";
             message: string;
         };
         /** @description Whether a server offers a sign-in Consola can use, as the relay read it: if not, the connection takes an API key. */
         McpSignInOptions: {
             /** @enum {boolean} */
             offered: true;
-            /** @description The host of the service’s sign-in page. */
+            /** @description The host of the service’s sign-in page: whose account the server will use. A start sends it back. */
             signInHost: string;
+            /** @description Whether that host and the server’s are one site (one registrable domain, by the Public Suffix List). Two sites may be run by different people. */
+            sameSite: boolean;
         } | {
             /** @enum {boolean} */
             offered: false;
@@ -10023,6 +10069,13 @@ export interface components {
         McpSignInStart: {
             /** @description The service’s sign-in page, https. */
             url: string;
+        };
+        /** @description What the person was shown: whose account which server will use. */
+        McpSignInAsk: {
+            /** @description The connection’s address, as the person was shown it. */
+            url: string;
+            /** @description The sign-in page’s host, as `sign-in-options` answered it. */
+            signInHost: string;
         };
         McpClientMetadata: {
             client_id: string;
