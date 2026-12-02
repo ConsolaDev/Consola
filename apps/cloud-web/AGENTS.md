@@ -102,7 +102,8 @@ The app is built in layers, and imports point inward only.
   `readMcpSignInResult`, `isSignInAddress`), the well-known
   services the dialog can start from (`mcpCatalogue.ts`: `MCP_CATALOGUE`,
   `catalogueAddress`, `draftFromCatalogue`; not the API's public plugin
-  catalog) and their sentences (`mcpConnectionMessages.ts`, the
+  catalog), the MCPs page's two lists (`mcpList.ts`) and addresses
+  (`mcpsRoute.ts`) and their sentences (`mcpConnectionMessages.ts`, the
   page's name in them `MCPS_PLACE`, and a sign-in's: `accountUseWords`,
   `otherSiteWarning`, `actsAsWords`, `signInResultWords`, `noSignInWords`; see "MCP
   connections"); agent plugins (`plugins.ts`: the
@@ -228,9 +229,8 @@ The app is built in layers, and imports point inward only.
   loads only once there is a conversation to show (live, or from an ended
   session's record), and which shows `AgentRunReport` until then (see "A run's
   session"), Customize's `McpsPage.tsx` with
-  `McpConnections.tsx`, `McpConnectionDialog.tsx` and `McpFromPlugins.tsx`
-  (see "MCP connections"), whose loading shape it shares with Connections
-  (`ConnectionParts.tsx`), Customize's plugin pages (`PluginsPage.tsx` with
+  `McpConnections.tsx`, `McpRows.tsx`, `McpDrawer.tsx`, `McpTools.tsx` and
+  `McpConnectionDialog.tsx` (see "MCP connections"), Customize's plugin pages (`PluginsPage.tsx` with
   `MarketplacePage`, `PluginPage`, `PluginDialog`, `AddMarketplaceDialog`,
   what agents get of one, `PluginGiven.tsx`,
   the pieces they share, `PluginParts.tsx`, a file's text to read,
@@ -1878,26 +1878,44 @@ everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
 answer holds a key, and the page never keeps one.
 
 - **On Customize › MCPs** (`#/mcps`, `MCPS_SECTION_ID`, `ui/McpsPage.tsx`,
-  a page of the dashboard in the reading column,
-  listed by Customize's panel; its rows in `ui/McpConnections.tsx`, drawn with
-  Connections' lists, `ConnectionsPage.css`, and Settings' buttons and chips,
-  `SettingsDialog.css`, which the page imports) each connection the
-  person sees is a row in Added (`ADDED_TITLE`, since one may wait for its
-  sign-in or its key): its name and the name files use, whose it
-  is and its tools (`connectionMeta`, `toolsSummary`), its address, who it is
-  granted to (`grantsWords`), its health in words, "The server’s tools changed
-  since they were checked" when they did, and the tools folded under it; for
-  owners and admins (`canManage`), Check, Edit and Remove, which asks first,
-  in place. The MCP server row sits in Available whatever is connected, with
-  Add for owners and admins and `MCP_ASK_HINT` for anyone else. Check is off,
-  saying why once, on a server with no relay (`relayConfigured`). The page
-  reads the factories beside the connections (`factoriesService`), to name
-  them and to offer them as owners and grants; the API already left out what
-  a member may not see, and the page guesses nothing.
+  listed by Customize's panel, drawn with what Customize's pages share,
+  `CustomizeHeader`, `ItemRow`, `DetailDrawer`, and `Mcps.css`) there are two
+  lists (`domain/mcpList.ts`), a server in one of them, once. **Added** is each
+  connection the person sees (`addedMcps`): its logo, its name, its host (and
+  the factory whose own it is) and how it stands (`connectionState`: Connected,
+  Sign in again, Key needed…), with the one thing it waits for at its right
+  (`needOf`: Sign in, Enter key) or Manage. **Available** is what is not added
+  (`availableMcps`): the servers installed plugins name that can be connected,
+  plugins that name one address sharing a row, then the well-known services no
+  plugin names, then those that can't be connected, each with Connect for
+  owners and admins; a member reads `MCP_ASK_HINT`. One search filters both.
+  A logo shows only where the server's own `https` host, as it is written, is
+  the vendor's (`brandOfMcp`), never for a name or a plugin. What is available
+  is not listed until the plugins were read too, since one may name a
+  well-known service; with the connections unread, only the plugins' servers
+  are, under "From plugins", and none opens.
+- **One MCP** (`ui/McpDrawer.tsx`, the shared drawer, two columns where there
+  is room) has an address of its own (`domain/mcpsRoute.ts`):
+  `#/mcps/<connectionId>`, `#/mcps/plugins/<installId>/<name>` and
+  `#/mcps/services/<id>`, the last two leading to the connection once there is
+  one (`mcpAt`). A connection's says its health in words when it is not ok, its
+  tools as chips (`ToolChips`: read-only, then those that can change things)
+  with when they were read, who it is granted to, what sharing it means, and
+  its facts; for owners and admins Check, Edit, its sign-in and Remove, the last
+  two asking first, in place, where Escape answers and goes no further. Check is
+  off, saying why, on a server with no relay (`relayConfigured`). A server that
+  is not added says what to weigh first (`trustServerWords`, by its host). Under
+  a dialog the drawer stays what it was, so what was just connected becomes its
+  connection's drawer only once the dialog closes, never over it. The page reads
+  the factories beside the connections (`factoriesService`), to name them and to
+  offer them as owners and grants; the API already left out what a member may
+  not see, and the page guesses nothing: only who may manage, and so sees every
+  grant, reads that no factory may use one.
 - **The dialog** (`ui/McpConnectionDialog.tsx`, a native modal `<dialog>`
   drawn as New factory's, at the page's root so a reload behind it never
-  closes it): the name, the name in files (suggested, `suggestMcpName`), the
-  address, how it connects (a sign-in or a key, below), the API key (a password field, write-only: empty in an edit keeps
+  closes it): the well-known services as logos to start from, the name, the
+  name in files (suggested, `suggestMcpName`), the address, how it is signed in
+  to (below), the API key (a password field, write-only: empty in an edit keeps
   it), how the key is sent (`Authorization: Bearer`, or another header), the
   owner, and who may use it (each factory None, Read or Read and write, none
   by default; a factory's own Read or Read and write, Read by default). An
@@ -1915,40 +1933,50 @@ answer holds a key, and the page never keeps one.
 - **Signing in** (CON-270; `apps/cloud-api/AGENTS.md`, "Signing in to an
   MCP server"). The Add dialog asks the API, once typing settles on a whole
   address (`asksForSignIn`), whether the server offers a sign-in Consola can
-  use (`signInOptions`: the relay asks it), and offers "Sign in at <host>"
-  where it does, chosen for the person until they choose, with API key beside
-  it; where it does not, API key alone, with why (`noSignInWords`). An answer
+  use (`signInOptions`: the relay asks it), and says how that stands on one line
+  under the address, whose room it keeps (`SignInStatus`). No key is asked for
+  until the server answered, unless the person chose a key or a plugin names its
+  header. Where it offers a sign-in, "Sign in with Notion" is the dialog's main
+  button (`signInWithLabel`: the vendor whose host the server's is, else that
+  host), chosen for the person until they choose, and "Use an API key instead"
+  a quiet link beside it; where it does not, the key's form, with why
+  (`noSignInWords`); where it could not be asked, the key's form and "try
+  again". An answer
   counts only for the address it was asked for (`offerFor`). Choosing a
   sign-in drops a key typed and its header (`withAuth`), so none is sent.
   Before the person leaves, the dialog says whose account which server will
-  use, by host and never by the name shown (`accountUseWords`: "Your account
-  at <sign-in host> will be used by the server at <server's host>. …"), and
+  use, by host and never by the name shown (`accountUseWords`: "You sign in at
+  <sign-in host>. The server at <server's host> then uses your account there,
+  …"), and
   warns, naming both, when the API says they are not one site
-  (`otherSiteWarning`); until the server has answered, Connect and sign in is
-  off. It adds the connection, starts the sign-in (`startSignIn`, with the
+  (`otherSiteWarning`); while the server is asked, the button is off. It adds the connection, starts the sign-in (`startSignIn`, with the
   address and host shown, which the API refuses if either changed:
   `address-changed`, `sign-in-moved`) and sends the browser to the
   service's page (`goToSignIn`, only an https page, or loopback in
   development: `isSignInAddress`). One that cannot start leaves the
-  connection listed, saying why. A row that signs in says who it acts as
+  connection listed, saying why. A connection that signs in says who it acts as
   (`actsAsWords`, the members' names read beside the list, someone no longer
-  in the workspace said so), with Sign in or Reconnect for owners and admins,
+  in the workspace said so), with Sign in or Sign in again for owners and admins,
   which asks the server first where its people sign in now, then the person,
   in place, with the same sentence and warning; its health says what
   its sign-in needs (`connectionHealthWords`), and why when the person it acted
   as left (`reconnectReason`). The API sends the person back
   to `/?mcp=<result>#/mcps`, which the page reads once and clears
   (`takeMcpSignInResult`) and says in words (`signInResultWords`), a result
-  this build does not know as `unknown`, never shown raw. `MCP_SIGN_IN_RESULTS`
+  this build does not know as `unknown`, never shown raw. That address does not
+  name the connection, so the tab remembers which one it left to sign in
+  (`services/mcpSignInMemory.ts`, `sessionStorage`) and says the result at the
+  top of its drawer, with Try again; without it, the page says it. `MCP_SIGN_IN_RESULTS`
   is a copy of the API's list (the callback answers no body, so the contract
   has no type of it): keep the two in step. No token reaches the page.
 - **Well-known services** (`domain/mcpCatalogue.ts`, `MCP_CATALOGUE`, a short
   list of the page's own: not the API's public plugin catalog, which holds
   plugins synced from GitHub, nor Connections' catalogue): Atlassian,
   Notion, Miro and Coralogix (with its regions), each its name, address, the
-  ways it takes and one line, read on each vendor's documentation and public
-  metadata on 2026-12-02. "Start from" in the Add dialog fills the form from
-  one (`draftFromCatalogue`); nothing else about them is special: the API
+  ways it takes, what it is for and who may connect it, read on each vendor's
+  documentation and public metadata on 2026-12-02. Available lists those that
+  are not added, and "Start from" in the Add dialog fills the form from one
+  (`draftFromCatalogue`); nothing else about them is special: the API
   asks each server how it is signed in to, as for any address. The list is not
   offered over a plugin's server, whose address is the plugin's.
 - **A factory's section** (`ui/FactoryMcpSection.tsx`, under its Slack): the
@@ -1959,23 +1987,19 @@ answer holds a key, and the page never keeps one.
   Customize › MCPs, which its link opens (`CHECK_EDIT_GRANT`), and the
   section reads itself afresh when the person comes back to the factory.
   The API's own sentences in an agent's problems name Customize › MCPs too.
-- **From plugins** (`ui/McpFromPlugins.tsx`, under Available): each MCP
-  server an installed plugin names, the plugin it came from (a link), how it
-  is reached, and, once a connection has its address (`connectionOf`), how that
-  connection stands in its own row's words (`connectionHealthLabel`: Connected
-  only when it is, `isConnected`; else also where its row is,
-  `connectionAboveWords`), whichever plugin named it, with "Same address as …"
-  when plugins share one (`sharedWith`); else, for owners and admins, Connect,
-  which opens the dialog started from what the plugin says (`mcpStartOf`:
+- **Plugins' servers**: each MCP server an installed plugin names is in
+  Available ("From the Jira plugin", its plugin's page a link in its drawer),
+  until a connection has its address (`connectionOf`), whichever plugin named
+  it: then that connection carries the plugin's name. Its Connect, for owners
+  and admins, opens the dialog started from what the plugin says (`mcpStartOf`:
   its name, its address with each `${NAME:-default}` filled with its
   default, and the header and scheme of its one placeholder header, the
-  dialog's own `Authorization: Bearer` otherwise; never a key), or why it
-  cannot be (a program, SSE, no address, not `https`). The dialog offers the
+  dialog's own `Authorization: Bearer` otherwise; never a key). One that can't
+  be connected says why (a program, SSE, no address, not `https`). The dialog offers the
   server's sign-in as for any address, asked only while the address keeps the
   plugin's rules; a plugin that names its key's header opens on the key
   (`startsWithKey`), and choosing the key again puts that header back
-  (`withAuth`). A server whose plugin names no header says both ways are open
-  (`SIGN_IN_OR_KEY`).
+  (`withAuth`).
   The dialog holds the address to the plugin's (`pluginAddressProblem`): a
   part inside the host takes one label, the whole host a host name, the
   address's start an `https` origin, and a part after the host no `/`,
@@ -1983,8 +2007,9 @@ answer holds a key, and the page never keeps one.
   written. An address whose fixed pieces are no longer the plugin's is the
   person's own, said under the field ("This address is not the plugin's."),
   and added as any other. Wherever a plugin's servers are listed, one line
-  says what it takes for an agent to use one (`HOW_AGENTS_USE_SERVERS`: it is
-  connected, granted to the factory and named in the agent's file).
+  says what it takes for an agent to use one (`HOW_AGENTS_USE_SERVERS`, and in a
+  drawer here `howAgentsUse`: it is connected, granted to the factory and named
+  in the agent's file).
 
 ## Plugins
 
@@ -2063,7 +2088,7 @@ strictly. Six pages under Customize, in this order:
   closes the dialog on the way.
 - **Skills, MCPs, Subagents, Commands and Hooks**: what every installed plugin
   brought, one list each (`PluginPartPages.tsx`; MCPs is "MCP connections"'s
-  page, its plugins' servers under From plugins), each row naming its plugin
+  page, its plugins' servers in Available), each row naming its plugin
   (a link), with a search from eight rows. A skill says "Given to agents" or
   "Only a person can run this". A row of a skill, subagent or command opens on
   its text, read then, once per plugin (`usePluginTexts`). An empty list says
