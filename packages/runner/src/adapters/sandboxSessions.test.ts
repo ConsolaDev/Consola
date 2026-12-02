@@ -1585,6 +1585,182 @@ describe('makeSandboxSessions, for an agent run', () => {
       }),
     ));
 
+  describe("its relay's token", () => {
+    /** A run token's shape: 64 base64url letters, the cell's. */
+    const RELAY_TOKEN = `SprocketRelay${'k'.repeat(51)}`;
+    const WITH_RELAY: AgentRun = {
+      ...AGENT_RUN,
+      relay: {
+        url: 'https://relay.sprocket.dev',
+        token: RELAY_TOKEN,
+        servers: [{ name: 'tracker', agents: ['reviewer'] }],
+      },
+    };
+    const relayStart = (sessionId: string): SessionStart => ({
+      ...startOf(sessionId),
+      agentRun: WITH_RELAY,
+    });
+
+    it("goes in a file of its own, never the run's file or a variable, which the start script names", () =>
+      run(
+        Effect.gen(function* () {
+          const seen: Record<string, string | undefined> = {};
+          const h = yield* harness({
+            fake: {
+              programs: {
+                'consola-session-start': async (child) => {
+                  for (const path of [
+                    '/workspace/.consola/agent-run.json',
+                    '/workspace/.consola/agent-run-relay-token',
+                  ]) {
+                    seen[path] = child.files.readText(path);
+                  }
+                  child.stdout(line({ type: 'ready', port: 4100 }));
+                  await child.killed;
+                },
+              },
+            },
+          });
+          yield* h.sessions.start(relayStart('session-relay-1'));
+          expect(yield* h.next).toMatchObject({ status: 'running' });
+          const written = JSON.parse(seen['/workspace/.consola/agent-run.json'] ?? '{}');
+          expect(written.relay).toEqual({
+            url: 'https://relay.sprocket.dev',
+            servers: [{ name: 'tracker', agents: ['reviewer'] }],
+          });
+          expect(seen['/workspace/.consola/agent-run.json']).not.toContain(RELAY_TOKEN);
+          expect(seen['/workspace/.consola/agent-run-relay-token']).toBe(RELAY_TOKEN);
+          const env = h.fake.sandboxes[0]?.env ?? {};
+          expect(env).toMatchObject({
+            CONSOLA_AGENT_RUN: '/workspace/.consola/agent-run.json',
+            CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE: '/workspace/.consola/agent-run-relay-token',
+          });
+          expect(JSON.stringify(env)).not.toContain(RELAY_TOKEN);
+          yield* h.sessions.stopAll;
+          expect(JSON.stringify({ sent: h.sent, logged: h.logged })).not.toContain(RELAY_TOKEN);
+        }),
+      ));
+
+    it('names no token file for a run whose agents name no server', () =>
+      run(
+        Effect.gen(function* () {
+          const h = yield* harness({
+            fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          });
+          yield* h.sessions.start(agentRunStart('session-relay-none'));
+          yield* h.next;
+          expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE');
+          expect(h.fake.sandboxes[0]?.files.paths()).not.toContain(
+            '/workspace/.consola/agent-run-relay-token',
+          );
+          yield* h.sessions.stopAll;
+        }),
+      ));
+
+    it("is taken out of what its sandbox prints: a title, the run's report, the record, its failure and the log", () =>
+      run(
+        Effect.gen(function* () {
+          const h = yield* harness({
+            fake: {
+              programs: {
+                'consola-session-start': (child) => {
+                  const id = child.env.CONSOLA_SESSION_ID ?? '';
+                  child.stdout(line({ type: 'ready', port: 4100 }));
+                  child.stdout(line({ type: 'title', title: `Using ${RELAY_TOKEN}` }));
+                  child.stdout(
+                    line({ type: 'agent-run', state: 'working', summary: `token ${RELAY_TOKEN}` }),
+                  );
+                  child.stdout(line(recordHead(id)));
+                  child.stdout(
+                    line({ type: 'record-event', event: { n: 1, output: `cat: ${RELAY_TOKEN}` } }),
+                  );
+                  child.stdout(
+                    line({ type: 'record-done', copy: 'whole', events: 1, appDocuments: 0 }),
+                  );
+                  // Split across chunks, as a pipe may hand it over.
+                  child.stderr(`Bearer ${RELAY_TOKEN.slice(0, 20)}`);
+                  child.stderr(`${RELAY_TOKEN.slice(20)} was refused\n`);
+                  return 1;
+                },
+              },
+            },
+          });
+          yield* h.sessions.start(relayStart('session-relay-2'));
+          yield* h.untilEnded('session-relay-2');
+          const said = JSON.stringify({ sent: h.sent, logged: h.logged, recorded: h.recorded() });
+          expect(said).not.toContain(RELAY_TOKEN);
+          expect(said).not.toContain(RELAY_TOKEN.slice(0, 20));
+          expect(h.sent).toContainEqual(expect.objectContaining({ title: 'Using [redacted]' }));
+          expect(h.sent).toContainEqual(
+            expect.objectContaining({
+              agentRun: { state: 'working', summary: 'token [redacted]' },
+            }),
+          );
+          expect(finalsOf(h.sent, 'session-relay-2')).toEqual([
+            expect.objectContaining({ status: 'failed', error: 'Bearer [redacted] was refused' }),
+          ]);
+          expect(recordOf(h, 'session-relay-2')).toMatchObject({
+            events: [{ n: 1, output: 'cat: [redacted]' }],
+          });
+          expectNoSecret(h);
+        }),
+      ));
+
+    it("is taken out of the runner's log of its session", () =>
+      run(
+        Effect.gen(function* () {
+          let asked = 0;
+          const h = yield* harness({
+            fake: {
+              capabilities: ['keepAlive'],
+              programs: { 'consola-session-start': readyUntilStopped() },
+            },
+            leaseRenewEvery: Duration.millis(50),
+            provider: (fake) => ({
+              ...byId(fake),
+              create: (options) => fake.create(options),
+              keepAlive: {
+                renew: async () => {
+                  asked += 1;
+                  throw new SandboxError('provider', `E2B: refused (${RELAY_TOKEN})`);
+                },
+              },
+            }),
+          });
+          yield* h.sessions.start(relayStart('session-relay-log'));
+          yield* h.next;
+          while (asked < 1) yield* Effect.sleep(Duration.millis(10));
+          expect(h.logged).toContain(
+            "session session-relay-log: its sandbox's lease was not renewed: E2B: refused ([redacted])",
+          );
+          yield* h.sessions.stopAll;
+          expect(JSON.stringify(h.logged)).not.toContain(RELAY_TOKEN);
+        }),
+      ));
+
+    it("takes one run's token out of its own session alone: another's text is its own", () =>
+      run(
+        Effect.gen(function* () {
+          const h = yield* harness({
+            fake: {
+              programs: {
+                'consola-session-start': async (child) => {
+                  child.stdout(line({ type: 'ready', port: 4100 }));
+                  child.stdout(line({ type: 'title', title: `Using ${RELAY_TOKEN}` }));
+                  await child.killed;
+                },
+              },
+            },
+          });
+          yield* h.sessions.start(agentRunStart('session-relay-other'));
+          yield* h.next;
+          // A session whose run has no relay knows no token to take out.
+          expect(yield* h.next).toMatchObject({ title: `Using ${RELAY_TOKEN}` });
+          yield* h.sessions.stopAll;
+        }),
+      ));
+  });
+
   it('writes nothing into the sandbox of an ordinary session', () =>
     run(
       Effect.gen(function* () {

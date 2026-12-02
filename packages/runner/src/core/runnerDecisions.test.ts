@@ -9,6 +9,7 @@ import type { AgentRun, SessionStart } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   AGENT_RUN_FILE,
+  AGENT_RUN_RELAY_TOKEN_FILE,
   agentRunFilesFor,
   cellUrlProblem,
   EndedSessions,
@@ -33,6 +34,7 @@ import {
   STDERR_TAIL_LENGTH,
   StderrTail,
   sandboxEnvFor,
+  sessionSecretValuesOf,
   sandboxLifetimeSeconds,
   sandboxLinkRefusal,
   scrubSecrets,
@@ -778,6 +780,40 @@ describe('sandboxEnvFor', () => {
       { path: '/workspace/factory/agents/reviewer.md', content: '# Reviewer\n' },
       { path: AGENT_RUN_FILE, content: `${JSON.stringify(run)}\n` },
     ]);
+  });
+
+  const relay = {
+    url: 'https://relay.sprocket.dev',
+    token: `SprocketRelay${'k'.repeat(51)}`,
+    servers: [{ name: 'tracker', agents: ['reviewer'] }],
+  };
+
+  it("writes a run's relay without its token, and the token alone in a file of its own", () => {
+    const withRelay: AgentRun = { ...run, relay };
+    const { token, ...withoutToken } = relay;
+    expect(agentRunFilesFor(withRelay)).toEqual([
+      { path: '/workspace/factory/agents/reviewer.md', content: '# Reviewer\n' },
+      { path: AGENT_RUN_FILE, content: `${JSON.stringify({ ...run, relay: withoutToken })}\n` },
+      { path: AGENT_RUN_RELAY_TOKEN_FILE, content: token },
+    ]);
+    expect(AGENT_RUN_RELAY_TOKEN_FILE).toBe('/workspace/.consola/agent-run-relay-token');
+  });
+
+  it('names where the relay token is, never the token, and only for a run with a relay', () => {
+    const env = sandboxEnvFor({ ...start('claude'), agentRun: { ...run, relay } }, secrets, 10);
+    expect(env.CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE).toBe(AGENT_RUN_RELAY_TOKEN_FILE);
+    expect(JSON.stringify(env)).not.toContain(relay.token);
+    expect(sandboxEnvFor({ ...start('claude'), agentRun: run }, secrets, 10)).not.toHaveProperty(
+      'CONSOLA_AGENT_RUN_RELAY_TOKEN_FILE',
+    );
+  });
+
+  it("counts a run's relay token among its session's own secrets, and nothing for another", () => {
+    expect(sessionSecretValuesOf({ ...start('claude'), agentRun: { ...run, relay } })).toEqual([
+      relay.token,
+    ]);
+    expect(sessionSecretValuesOf({ ...start('claude'), agentRun: run })).toEqual([]);
+    expect(sessionSecretValuesOf(start('claude'))).toEqual([]);
   });
 
   it('gives a session with no repository no repository and no git token, so it can push nowhere', () => {

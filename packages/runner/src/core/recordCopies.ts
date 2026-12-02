@@ -187,6 +187,11 @@ type ItemKind = 'events' | 'appDocuments' | 'appDocumentChunks';
 /** One session's copy. */
 type Copy = {
   readonly sessionId: string;
+  /**
+   * What takes the secrets out of what its lines carry: the runner's, and its own session's (an
+   * agent run's relay token), fixed as its head is taken.
+   */
+  readonly scrubber: JsonScrubber;
   /** The head the host printed, scrubbed, as JSON: batch 0 carries it. */
   head: string | null;
   /** What the record gained since the last batch, each item its JSON, and their bytes. */
@@ -316,7 +321,8 @@ class Steps {
  */
 export class RecordCopies {
   private readonly limits: RecordCopyLimits;
-  private readonly scrubber: JsonScrubber;
+  /** Every secret the runner holds, which every copy's scrubber takes out. */
+  private readonly secrets: readonly string[];
   private readonly copies = new Map<string, Copy>();
   /** When the socket's current connection was greeted, or null while there is none. */
   private connectedSince: number | null = null;
@@ -347,7 +353,7 @@ export class RecordCopies {
     } = {},
   ) {
     this.limits = { ...RECORD_COPY_LIMITS, ...options.limits };
-    this.scrubber = new JsonScrubber(options.secrets ?? []);
+    this.secrets = options.secrets ?? [];
   }
 
   /**
@@ -381,13 +387,20 @@ export class RecordCopies {
    * document joins the next batch, the host's `record-done` ends what is taken. A line the copy
    * cannot take (an event before the head or after the host's last word, a second head) is left
    * out, and the seal says so when the host's counts do not match what was taken.
+   * `sessionSecrets` are the session's own (an agent run's relay token), which its copy takes out
+   * beside the runner's, from its head on.
    */
-  take(sessionId: string, line: RecordLine, nowMs: number): RecordStep {
+  take(
+    sessionId: string,
+    line: RecordLine,
+    nowMs: number,
+    sessionSecrets: readonly string[] = [],
+  ): RecordStep {
     const steps = new Steps();
     let copy = this.copies.get(sessionId);
     if (copy === undefined) {
       if (line.type !== 'record-head') return steps.result();
-      copy = this.newCopy(sessionId, nowMs);
+      copy = this.newCopy(sessionId, nowMs, sessionSecrets);
       this.copies.set(sessionId, copy);
     }
     if (copy.dropped || copy.ended || copy.cut || copy.done !== null) return steps.result();
@@ -401,7 +414,7 @@ export class RecordCopies {
         }
         // Scrubbed like the rest: a head whose thread held a secret then names no session's,
         // and its own reader refuses the first batch.
-        const head = this.prepared(line.head);
+        const head = this.prepared(copy, line.head);
         if (head === null) {
           this.drop(copy, 'its head could not be written', steps);
           break;
@@ -563,9 +576,10 @@ export class RecordCopies {
     return steps.result();
   }
 
-  private newCopy(sessionId: string, nowMs: number): Copy {
+  private newCopy(sessionId: string, nowMs: number, sessionSecrets: readonly string[]): Copy {
     return {
       sessionId,
+      scrubber: new JsonScrubber([...this.secrets, ...sessionSecrets]),
       head: null,
       pending: emptyPending(),
       chunking: null,
@@ -611,11 +625,15 @@ export class RecordCopies {
    * bytes, as a batch holds it: measured after the scrub, which can make it longer or shorter.
    * Null for a value JSON cannot write, or one nested too deep to walk.
    */
-  private prepared(value: unknown): { readonly text: string; readonly bytes: number } | null {
+  private prepared(
+    copy: Copy,
+    value: unknown,
+  ): { readonly text: string; readonly bytes: number } | null {
     try {
       const raw = JSON.stringify(value);
       if (raw === undefined) return null;
-      const text = this.scrubber.mayHold(raw) ? JSON.stringify(this.scrubber.scrub(value)) : raw;
+      const { scrubber } = copy;
+      const text = scrubber.mayHold(raw) ? JSON.stringify(scrubber.scrub(value)) : raw;
       return { text, bytes: utf8Length(text) };
     } catch {
       return null;
@@ -682,7 +700,7 @@ export class RecordCopies {
     nowMs: number,
     steps: Steps,
   ): void {
-    const prepared = this.prepared(raw);
+    const prepared = this.prepared(copy, raw);
     const itemBytes = prepared?.bytes ?? Number.POSITIVE_INFINITY;
     if (prepared === null || !this.fits(copy, this.bytesWith(copy, kind, itemBytes))) {
       if (prepared !== null && this.hasPending(copy)) this.flush(copy, nowMs, steps);
@@ -730,14 +748,14 @@ export class RecordCopies {
       return;
     }
     const joined = held.tail + chunk.text;
-    if (this.scrubber.mayHold(joined)) {
+    if (copy.scrubber.mayHold(joined)) {
       this.chunkNext(copy, null);
       steps.log.push(
         `session ${copy.sessionId}: a chunk of an app document's bytes holds a secret; it is left out, and so is the document`,
       );
       return;
     }
-    const prepared = this.prepared(chunk);
+    const prepared = this.prepared(copy, chunk);
     const itemBytes = prepared?.bytes ?? Number.POSITIVE_INFINITY;
     if (
       prepared === null ||
@@ -762,7 +780,7 @@ export class RecordCopies {
     copy.pendingSince ??= nowMs;
     // The document's chunks end with its last, which its entry's length says. Until then the tail
     // is kept only while a secret could run past it.
-    const { reach } = this.scrubber;
+    const { reach } = copy.scrubber;
     const taken = held.taken + utf8Length(chunk.text);
     this.chunkNext(
       copy,

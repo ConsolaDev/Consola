@@ -51,6 +51,7 @@ import {
   sandboxLinkRefusal,
   scrubSecrets,
   scrubUpdate,
+  sessionSecretValuesOf,
   updateForExit,
   updateForLine,
 } from '../core/runnerDecisions.ts';
@@ -200,6 +201,10 @@ type StopReason =
 
 type Held = {
   readonly start: SessionStart;
+  /** The secrets its start holds of its own (an agent run's relay token: `sessionSecretValuesOf`). */
+  readonly ownSecrets: readonly string[];
+  /** Every secret taken out of what is said or logged of it: the runner's and its own. */
+  readonly secretValues: readonly string[];
   readonly stopSignal: Deferred.Deferred<StopReason>;
   /** Done once the session's end is said and its sandbox stopped. */
   readonly done: Deferred.Deferred<boolean>;
@@ -283,7 +288,17 @@ export const makeSandboxSessions = (
     /** A provider that renews a lifetime leases its sandboxes; any other gets the whole cap. */
     const keepAlive = options.sandboxes.keepAlive;
     const leaseSeconds = keepAlive === undefined ? null : SANDBOX_LEASE_SECONDS;
-    const log = (message: string) => options.log(scrubSecrets(message, options.secretValues));
+    /**
+     * A line for the runner's log, scrubbed of the runner's secrets and of every secret a session
+     * it holds has of its own: a line may name any session.
+     */
+    const log = (message: string) =>
+      options.log(
+        scrubSecrets(message, [
+          ...options.secretValues,
+          ...[...held.values()].flatMap((session) => session.ownSecrets),
+        ]),
+      );
 
     /** Returns at the shutdown's deadline, once the runner began stopping; never before. */
     const untilShutdownDeadline = Deferred.await(shutdownDeadline).pipe(
@@ -354,7 +369,7 @@ export const makeSandboxSessions = (
         if (isEnd) session.ended = true;
         if (update.title !== undefined) session.title = update.title;
         if (update.agentRun !== undefined) session.agentRun = update.agentRun;
-        const said = options.report(scrubUpdate(update, options.secretValues));
+        const said = options.report(scrubUpdate(update, session.secretValues));
         if (!isEnd || session.ending) return said;
         return said.pipe(
           Effect.andThen(Deferred.succeed(session.stopSignal, { kind: 'ended' })),
@@ -591,7 +606,11 @@ export const makeSandboxSessions = (
         // A record's line goes to this sandbox's own session's copy, whatever it says.
         if (read.kind === 'host' && isRecordLine(read.line)) {
           if (session.recordEnded) return Effect.void;
-          const taken = options.records.take(session.start.sessionId, read.line);
+          const taken = options.records.take(
+            session.start.sessionId,
+            read.line,
+            session.ownSecrets,
+          );
           // The host's last word on its record: a stop that asked it to finish may go on.
           return read.line.type === 'record-done'
             ? taken.pipe(Effect.andThen(Deferred.succeed(session.recordDone, undefined)))
@@ -750,7 +769,7 @@ export const makeSandboxSessions = (
         }
 
         const chunks = yield* Queue.unbounded<string, Cause.Done>();
-        const stderr = new StderrTail(options.secretValues);
+        const stderr = new StderrTail(session.secretValues);
         const command = yield* withinCallTimeout(
           () =>
             sandbox.start({
@@ -897,7 +916,7 @@ export const makeSandboxSessions = (
             state.title === undefined &&
             state.agentRun === undefined
             ? []
-            : [scrubUpdate(state, options.secretValues), ...links];
+            : [scrubUpdate(state, session.secretValues), ...links];
         }),
       };
     };
@@ -915,8 +934,11 @@ export const makeSandboxSessions = (
         if (held.has(start.sessionId)) {
           return yield* log(`session ${start.sessionId}: started already; the start is ignored`);
         }
+        const ownSecrets = sessionSecretValuesOf(start);
         const session: Held = {
           start,
+          ownSecrets,
+          secretValues: [...options.secretValues, ...ownSecrets],
           stopSignal: yield* Deferred.make<StopReason>(),
           done: yield* Deferred.make<boolean>(),
           sandbox: null,

@@ -50,8 +50,15 @@ export type RecordsOnSocket = {
 };
 
 export type RecordCopier = {
-  /** One record line `sessionId`'s own sandbox printed. */
-  readonly take: (sessionId: string, line: RecordLine) => Effect.Effect<void>;
+  /**
+   * One record line `sessionId`'s own sandbox printed; `secrets` are the session's own, which its
+   * copy takes out beside the runner's.
+   */
+  readonly take: (
+    sessionId: string,
+    line: RecordLine,
+    secrets?: readonly string[],
+  ) => Effect.Effect<void>;
   /** `sessionId`'s session ended, now: its record is sealed. */
   readonly end: (sessionId: string) => Effect.Effect<void>;
   /** The cell's answer to one of a record's messages. */
@@ -87,7 +94,8 @@ export const makeRecordCopier = (options: RecordCopierOptions): Effect.Effect<Re
       );
 
     const copier: RecordCopier = {
-      take: (sessionId, line) => step((nowMs) => copies.take(sessionId, line, nowMs)),
+      take: (sessionId, line, secrets) =>
+        step((nowMs) => copies.take(sessionId, line, nowMs, secrets)),
       end: (sessionId) =>
         step((nowMs) =>
           copies.end(sessionId, DateTime.formatIso(DateTime.makeUnsafe(nowMs)), nowMs),
