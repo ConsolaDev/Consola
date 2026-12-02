@@ -1,25 +1,20 @@
 import { ArrowUp, Lock } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import type { Factory } from '../domain/factories';
-import { isBlankMessage, opensStartedSession } from '../domain/factorySession';
+import { isBlankMessage } from '../domain/factorySession';
 import {
-  factorySessionFailedWords,
-  factorySessionRefusalWords,
   messagePlaceholder,
   NEW_SESSION_NOTE,
   PRIVATE_CHIP,
   PRIVATE_TITLE,
   SEND_WORDS,
   SENDING_WORDS,
-  START_NOT_HANDED_WORDS,
 } from '../domain/factorySessionMessages';
-import { hashOfSession } from '../domain/sessionsRoute';
 import type { MyWorkspace } from '../domain/workspace';
-import { openHash } from '../services/address';
-import { cloudSessionsService } from '../services/cloudSessions';
 import { FactoryTile } from './FactoryTile';
-import { clearFactorySessionDraft, useFactorySessionDraft } from './factorySessionDrafts';
+import { useFactorySessionDraft } from './factorySessionDrafts';
+import { useFactorySessionStart } from './factorySessionStarts';
 import './FactorySession.css';
 
 /** The tallest the box grows before it scrolls, in pixels. */
@@ -30,10 +25,13 @@ const BOX_MAX_HEIGHT = 320;
  * session with it starts from. The box is a plain text area that grows with what is typed (Enter
  * sends, Shift+Enter breaks the line, and Enter while a word is being composed with an input
  * method does neither), over a row that says the session is private to the person and its own
- * run, and the send button. The person's first message goes to the factory's orchestrator
- * (`startFactorySession`); once the session started, its page opens, and the text held for the
- * box (`factorySessionDrafts.ts`) is let go. The box takes the keyboard as the page opens. A refusal, or a session that ended at once, keeps the
- * text and says why under the box.
+ * run, and the send button. The box takes the keyboard as the page opens. The person's first
+ * message goes to the factory's orchestrator; the start belongs to the workspace and the factory,
+ * not to this page (`factorySessionStarts.ts`), so a page of the same factory shows it sending,
+ * whenever it is mounted. Once the session started, the text held for the box
+ * (`factorySessionDrafts.ts`) is let go, and its page opens if this one is still shown. A
+ * refusal, or a session that ended at once, keeps the text and says why under the box, however
+ * long after.
  */
 export function FactorySessionPage({
   factory,
@@ -45,10 +43,8 @@ export function FactorySessionPage({
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useFactorySessionDraft(workspace.id, factory.id);
-  const [sending, setSending] = useState(false);
-  // One start at a time, even for two presses of Enter before the page draws `sending`.
-  const inFlight = useRef(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { state, send: sendStart, clearProblem } = useFactorySessionStart(workspace.id, factory);
+  const { sending, problem } = state;
   const blank = isBlankMessage(text);
   const placeholder = messagePlaceholder(factory.name);
 
@@ -70,29 +66,11 @@ export function FactorySessionPage({
   }, [text]);
 
   async function send() {
-    if (blank || inFlight.current) return;
-    inFlight.current = true;
-    setSending(true);
-    setProblem(null);
-    const answer = await cloudSessionsService.startFactorySession(workspace, factory.id, text);
-    inFlight.current = false;
-    setSending(false);
-    if (answer.kind === 'started') {
-      if (opensStartedSession(answer.session)) {
-        clearFactorySessionDraft(workspace.id, factory.id);
-        openHash(hashOfSession(answer.session.id));
-      } else {
-        setProblem(START_NOT_HANDED_WORDS);
-      }
-      return;
-    }
-    setProblem(
-      answer.kind === 'refused'
-        ? factorySessionRefusalWords(answer.refusal, factory.name)
-        : factorySessionFailedWords(answer),
-    );
+    // The store sends one start at a time for the factory, however many presses reach it.
+    if (blank || sending) return;
+    const outcome = await sendStart(text);
     // The keyboard goes back to the box, with the text kept, to fix it or send it again.
-    box.current?.focus();
+    if (outcome === 'refused') box.current?.focus();
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -134,7 +112,7 @@ export function FactorySessionPage({
             readOnly={sending}
             onChange={(event) => {
               setText(event.target.value);
-              setProblem(null);
+              clearProblem();
             }}
             onKeyDown={onKeyDown}
           />

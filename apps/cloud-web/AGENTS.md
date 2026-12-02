@@ -203,9 +203,10 @@ The app is built in layers, and imports point inward only.
   agent run's session the same way), and its
   Factories group
   `FactoriesNav.tsx` with `FactoryTile`, `useFactories`, `NewFactoryDialog`
-  and a factory's pages, `FactoryView.tsx` with `FactorySessionPage` (and the
+  and a factory's pages, `FactoryView.tsx` with `FactorySessionPage` (the
   text it holds per factory while the person is away,
-  `factorySessionDrafts.ts`), `FactoryDefinitionPage` (its
+  `factorySessionDrafts.ts`, and the start on its way,
+  `factorySessionStarts.ts`), `FactoryDefinitionPage` (its
   `FactoryFileTree`, `EditorTabs`, `CodeEditor` with its languages,
   `editorLanguages.ts`, and its rendered view of Markdown,
   `markdownRendered.ts`, `MarkdownViewToggle`, `ProblemsPanel` and the
@@ -452,9 +453,16 @@ sidebar.
   `cloudSessionsService.startFactorySession`
   (`POST /api/factories/{factoryId}/sessions`, through `workspaceCalls`,
   every answer read strictly: a refusal only with the status and the fields
-  the contract gives it); once started, the session's page opens
-  (`openHash(hashOfSession(id))`) and the text goes. A refusal keeps the text
-  and says why under the box (`factorySessionRefusalWords`: the message
+  the contract gives it). A start belongs to the workspace and the factory,
+  not to the page that sent it (`factorySessionStarts.ts`, in the page's
+  memory, which the page subscribes to): while one is on its way, any page of
+  that factory shows it sending and sends no other, even after the person
+  left and came back; once the API took it, the text goes, and the session's
+  page opens (`openHash(hashOfSession(id))`) only while that factory's New
+  session page is still shown (`showFactorySessionPage`), else nothing moves
+  and the session is in Runs. A refusal keeps the text and says why under
+  the box, on the page or when the person comes back to it, until they
+  change the text or send again (`factorySessionRefusalWords`: the message
   empty, too long or unsendable, the factory gone, no orchestrator in its
   files, connections that do not resolve in the API's own words, files that
   cannot be turned into a session, a repository or harness the runner does
@@ -1876,7 +1884,9 @@ descriptor read), and one opened from the record alone asks no pass at all; a ch
 against a real host is the cloud
 session end-to-end test's (`packages/cloud-session-e2e`), which drives
 `conversation-client` as these services do. `ui/composerDrafts.test.ts`
-and `ui/factorySessionDrafts.test.ts` read the drafts' stores, with no React; `ui/markdownRendered.test.ts` reads
+and `ui/factorySessionDrafts.test.ts` read the drafts' stores, with no React,
+and `ui/factorySessionStarts.test.ts` the starts' store, with a stand-in start
+and address bar; `ui/markdownRendered.test.ts` reads
 the rendered view's decorations from an editor state, with no view;
 `sandboxLinks.test.ts` (the service's and the domain's) reads each answer
 strictly, an address on the page's host, `javascript:` or with credentials
