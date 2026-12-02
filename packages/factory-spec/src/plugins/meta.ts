@@ -1,6 +1,7 @@
 /*
  * What a manifest and a marketplace's entry both say about a plugin. Internal.
  */
+import { isSecretAddress } from './credentials';
 import { DEPENDENCIES_MAX, KEYWORDS_MAX, NAME_CHARS_MAX } from './limits';
 import { isRecord, lineOf, nameOf, own, quoted } from './text';
 import type { JsonRecord, Problems } from './text';
@@ -13,13 +14,14 @@ export function authorOf(value: unknown): string | undefined {
   return lineOf(name.split('<')[0].split('(')[0], NAME_CHARS_MAX);
 }
 
-/** A web address a person can open, or undefined: http or https, with no password in it. */
+/** A web address a person can open, or undefined: http or https, with no credential in it. */
 export function webAddress(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 500) return undefined;
   try {
     const url = new URL(value.trim());
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
-    return url.username === '' && url.password === '' ? url.href : undefined;
+    const isClean = url.username === '' && url.password === '' && !isSecretAddress(url.href);
+    return isClean ? url.href : undefined;
   } catch {
     return undefined;
   }
@@ -39,7 +41,7 @@ export function keywordsOf(...lists: unknown[]): string[] {
   const seen = new Set<string>();
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
-    for (const item of list) {
+    for (const item of list.slice(0, KEYWORDS_MAX)) {
       const keyword = typeof item === 'string' ? lineOf(item, NAME_CHARS_MAX) : undefined;
       if (keyword === undefined || seen.has(keyword.toLowerCase())) continue;
       seen.add(keyword.toLowerCase());
@@ -51,14 +53,14 @@ export function keywordsOf(...lists: unknown[]): string[] {
 }
 
 function dependencyOf(item: unknown): PluginDependency | undefined {
-  const [written, where] =
+  const [written, where, ...more]: unknown[] =
     typeof item === 'string'
-      ? [item.split('@')[0], item.split('@')[1]]
+      ? item.split('@', 3)
       : isRecord(item)
         ? [own(item, 'name'), own(item, 'marketplace')]
         : [undefined, undefined];
   const name = nameOf(written);
-  if (name === undefined) return undefined;
+  if (name === undefined || more.length > 0) return undefined;
   if (where === undefined || where === null) return { name };
   const marketplace = nameOf(where);
   return marketplace === undefined ? undefined : { name, marketplace };
@@ -77,7 +79,11 @@ export function dependenciesOf(
   }
   const dependencies: PluginDependency[] = [];
   const seen = new Set<string>();
-  for (const item of value) {
+  const items: unknown[] = value;
+  if (items.length > DEPENDENCIES_MAX) {
+    problems.add(path, `\`dependencies\` holds more than the ${DEPENDENCIES_MAX} Consola reads.`);
+  }
+  for (const item of items.slice(0, DEPENDENCIES_MAX)) {
     const dependency = dependencyOf(item);
     if (dependency === undefined) {
       const written: unknown = isRecord(item) ? own(item, 'name') : item;
@@ -87,10 +93,6 @@ export function dependenciesOf(
     const key = `${dependency.name}@${dependency.marketplace ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (dependencies.length === DEPENDENCIES_MAX) {
-      problems.add(path, `\`dependencies\` holds more than the ${DEPENDENCIES_MAX} Consola reads.`);
-      break;
-    }
     dependencies.push(dependency);
   }
   return dependencies;

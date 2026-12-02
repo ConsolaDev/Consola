@@ -2,6 +2,7 @@
  * Text that someone else wrote, made safe to keep and to show: no NUL, no half of a character, no
  * character that hides or reorders what is around it, and never longer than its cap. Internal.
  */
+import { redacted } from './credentials';
 import {
   DESCRIPTION_CHARS_MAX,
   JSON_DEPTH_MAX,
@@ -9,6 +10,7 @@ import {
   MARKETPLACE_TEXT_MAX,
   NAME_CHARS_MAX,
   PROBLEMS_MAX,
+  VALUE_CHARS_MAX,
 } from './limits';
 import type { PluginProblem } from './types';
 
@@ -20,6 +22,12 @@ export const isRecord = (value: unknown): value is JsonRecord =>
 /** The record's own value for a key: never one it inherits (`constructor`). */
 export const own = (record: JsonRecord, key: string): unknown =>
   Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+
+/** A key is set when it is there with a value: `null` sets nothing. */
+export const isSet = (record: JsonRecord, key: string): boolean => {
+  const value = own(record, key);
+  return value !== undefined && value !== null;
+};
 
 /** A name every object answers to (`constructor`, `__proto__`), which is no key to keep things by. */
 export const isObjectMember = (name: string): boolean =>
@@ -55,15 +63,18 @@ export const oneLine = (text: string, max: number = LINE_CHARS_MAX): string =>
     max,
   );
 
-/** The text as written, over its lines, visible and cut. */
-export const shownText = (text: string, max: number): string =>
-  cut(
-    wellFormed(text.slice(0, max * 4))
-      .replace(/\r\n?/g, '\n')
-      .replace(INVISIBLE, '')
-      .trim(),
-    max,
-  );
+/** The text over its lines, visible. At most `max` characters of it are read. */
+export const visibleText = (text: string, max: number): string =>
+  wellFormed(text.slice(0, max)).replace(/\r\n?/g, '\n').replace(INVISIBLE, '').trim();
+
+/**
+ * A value's text on one line, or undefined when it is no text or longer than one Consola keeps. Never
+ * cut, so a check on it is a check on the whole of what was written.
+ */
+export const wholeLine = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length <= VALUE_CHARS_MAX
+    ? oneLine(value, VALUE_CHARS_MAX)
+    : undefined;
 
 /** A value's text on one line, or undefined when it is no text or an empty one. */
 export function lineOf(value: unknown, max: number = LINE_CHARS_MAX): string | undefined {
@@ -75,9 +86,13 @@ export function lineOf(value: unknown, max: number = LINE_CHARS_MAX): string | u
 export const descriptionOf = (value: unknown): string | undefined =>
   lineOf(value, DESCRIPTION_CHARS_MAX);
 
-/** What someone wrote, quoted inside a problem. */
+/** What someone wrote, quoted inside a problem: never a credential it holds. */
 export const quoted = (value: unknown): string =>
-  `\`${typeof value === 'string' ? oneLine(value, 80).replace(/`/g, "'") : typeof value}\``;
+  `\`${
+    typeof value === 'string'
+      ? cut(redacted(oneLine(value, 320)).text, 80).replace(/`/g, "'")
+      : typeof value
+  }\``;
 
 /** A plugin's or a marketplace's name: one that is safe in an address and as a folder. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -108,19 +123,23 @@ export const foldName = (name: string): string => name.normalize('NFC').toLowerC
 export class Problems {
   private readonly found: PluginProblem[] = [];
   private readonly seen = new Set<string>();
+  /** How many came past the cap. They are counted and not kept. */
+  private more = 0;
 
   add(path: string, message: string): void {
     const key = JSON.stringify([path, message]);
     if (this.seen.has(key)) return;
+    if (this.found.length === PROBLEMS_MAX) {
+      this.more += 1;
+      return;
+    }
     this.seen.add(key);
     this.found.push({ path, message });
   }
 
   list(): PluginProblem[] {
-    if (this.found.length <= PROBLEMS_MAX) return [...this.found];
-    const shown = this.found.slice(0, PROBLEMS_MAX - 1);
-    const more = this.found.length - shown.length;
-    return [...shown, { path: '', message: `And ${more} more problems.` }];
+    if (this.more === 0) return [...this.found];
+    return [...this.found, { path: '', message: `There are ${this.more} more problems.` }];
   }
 }
 

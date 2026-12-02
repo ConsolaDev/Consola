@@ -37,7 +37,8 @@ function hostOf(address: string): string | undefined {
   const found = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/@\s]*@)?([A-Za-z0-9.-]{1,100})(?=[:/]|$)/i.exec(
     address.slice(0, 500),
   );
-  return found?.[1].toLowerCase();
+  // A host has a dot; without one it could be a name or a password.
+  return found?.[1].includes('.') ? found[1].toLowerCase() : undefined;
 }
 
 function notOnGitHub(address: string): PluginSource {
@@ -48,7 +49,7 @@ function notOnGitHub(address: string): PluginSource {
   return unsupported(
     host === undefined
       ? 'Its address is not a GitHub repository, and Consola fetches plugins from GitHub only.'
-      : `It is on \`${host}\`, and Consola fetches plugins from GitHub only.`,
+      : `It is on ${quoted(host)}, and Consola fetches plugins from GitHub only.`,
   );
 }
 
@@ -62,7 +63,7 @@ function gitHubSource(repository: string, given: Record<string, unknown>): Plugi
     }
     if (path !== '') source.path = path;
   }
-  if (given.ref !== undefined && given.ref !== null && given.ref !== '') {
+  if (given.ref !== undefined && given.ref !== null) {
     if (
       typeof given.ref !== 'string' ||
       given.ref.length > 255 ||
@@ -73,8 +74,8 @@ function gitHubSource(repository: string, given: Record<string, unknown>): Plugi
     }
     source.ref = given.ref;
   }
-  if (given.sha !== undefined && given.sha !== null && given.sha !== '') {
-    // A pin that cannot be read is never dropped: without it another commit would be installed.
+  if (given.sha !== undefined && given.sha !== null) {
+    // A pin that cannot be read (an empty one too) is never dropped: another commit would be installed.
     if (typeof given.sha !== 'string' || !SHA.test(given.sha)) {
       return unsupported(
         'Its `sha` is not a whole commit: 40 digits and lowercase letters a to f.',
@@ -91,23 +92,24 @@ const NOT_FETCHED: Readonly<Record<string, string>> = {
   command: 'It comes from a command run on a computer, which Consola does not run.',
 };
 
+/** A path as written, or no more than what it is when it is an address, which can hold a password. */
+const shownPath = (written: string): string =>
+  /[@:]/.test(written) ? 'an address' : quoted(written);
+
 /** A relative path, from the marketplace's root. */
 function relativeSource(written: string, pluginRoot: string | undefined): PluginSource {
   const bare = !written.includes('/') && written !== '.' && written !== '..';
-  if (!bare && written !== '.' && !written.startsWith('./')) {
+  const isFromRoot = written === '.' || written.startsWith('./');
+  if (!isFromRoot && !(bare && pluginRoot !== undefined)) {
     return unsupported(
-      `Its source ${quoted(written)} is not a path from the marketplace's root, which starts with \`./\`.`,
+      `Its source is ${shownPath(written)}, not a path from the marketplace's root, which starts with \`./\`.`,
     );
   }
-  const path = insidePath(written);
-  if (path === undefined) return unsupported(`Its source ${quoted(written)} ${OUTSIDE}.`);
-  if (!bare) return { kind: 'path', path };
-  if (pluginRoot === undefined) {
-    return unsupported(
-      `Its source ${quoted(written)} is not a path from the marketplace's root, which starts with \`./\`.`,
-    );
+  const path = written.includes('://') ? undefined : insidePath(written);
+  if (path === undefined) {
+    return unsupported(`Its source is ${shownPath(written)}, which ${OUTSIDE}.`);
   }
-  return { kind: 'path', path: joined(pluginRoot, path) };
+  return { kind: 'path', path: isFromRoot ? path : joined(pluginRoot ?? '', path) };
 }
 
 /**

@@ -3,9 +3,9 @@
  */
 import type { Folder } from './folder';
 import { COMPONENTS_MAX, PLUGIN_MANIFEST_PATH } from './limits';
-import { describedBy, isYes, readMarkdown } from './markdown';
+import { describedBy, isPersonOnly, readMarkdown } from './markdown';
 import { baseName, folderOf, joined } from './paths';
-import { descriptionOf, foldName, isRecord, labelOf, lineOf, own, quoted } from './text';
+import { descriptionOf, foldName, isRecord, isSet, labelOf, lineOf, own, quoted } from './text';
 import type { JsonRecord, Problems } from './text';
 import type { PluginAgent, PluginCommand, PluginSkill } from './types';
 
@@ -14,11 +14,22 @@ export type Declaration = { path: string; fields: JsonRecord };
 
 const SKILL_FILE = 'SKILL.md';
 
-/** A key is set when it is there with a value: `null` sets nothing. */
-export const isSet = (fields: JsonRecord, key: string): boolean => {
-  const value = own(fields, key);
-  return value !== undefined && value !== null;
-};
+type NamedFile = { path: string; name: string };
+
+/** Each path once and no more than the cap, settled before any of them is read. */
+function settled<F>(
+  files: readonly F[],
+  pathOf: (file: F) => string,
+  what: string,
+  problems: Problems,
+): F[] {
+  const byPath = new Map<string, F>();
+  for (const file of files) if (!byPath.has(pathOf(file))) byPath.set(pathOf(file), file);
+  if (byPath.size > COMPONENTS_MAX) {
+    problems.add('', `It has more than the ${COMPONENTS_MAX} ${what} Consola reads.`);
+  }
+  return [...byPath.values()].slice(0, COMPONENTS_MAX);
+}
 
 /** Keeps the first component of each name, where case is ignored. */
 function firstOfEachName<C extends { name: string; path: string }>(
@@ -48,12 +59,11 @@ function skillAt(
   problems: Problems,
 ): PluginSkill | undefined {
   const file = joined(path, SKILL_FILE);
-  const text = folder.text(file);
-  if (text === undefined) {
+  const read = folder.markdown(file);
+  if (read === undefined) {
     problems.add(file, 'It is not text.');
     return undefined;
   }
-  const read = readMarkdown(text);
   if (read.problem !== undefined) problems.add(file, read.problem);
   const name = labelOf(own(read.data, 'name')) ?? labelOf(path === '' ? ownName : baseName(path));
   if (name === undefined) {
@@ -64,7 +74,7 @@ function skillAt(
     name,
     description: describedBy(read),
     path,
-    personOnly: isYes(own(read.data, 'disable-model-invocation')),
+    personOnly: isPersonOnly(read),
     // A plugin that is itself a skill keeps its manifests to itself.
     files: folder.under(path).filter((one) => path !== '' || !one.startsWith('.claude-plugin/')),
   };
@@ -119,7 +129,7 @@ export function skillsOf(
   if (!isDeclared && folder.under('skills').length === 0 && folder.has(SKILL_FILE)) places.push('');
 
   const skills: PluginSkill[] = [];
-  for (const place of new Set(places)) {
+  for (const place of settled(places, (path) => path, 'skills', problems)) {
     const skill = skillAt(folder, place, options.pluginName, problems);
     if (skill !== undefined) skills.push(skill);
   }
@@ -144,8 +154,8 @@ function declaredFiles(
   key: string,
   { path: file, fields }: Declaration,
   problems: Problems,
-): Array<{ path: string; name: string }> {
-  const files: Array<{ path: string; name: string }> = [];
+): NamedFile[] {
+  const files: NamedFile[] = [];
   for (const path of folder.componentPaths(key, own(fields, key), file, problems)) {
     if (!folder.has(path)) {
       for (const inside of folder.under(path).filter(isMarkdown)) {
@@ -163,7 +173,7 @@ function defaultFiles(
   key: 'commands' | 'agents',
   declarations: readonly Declaration[],
   problems: Problems,
-): Array<{ path: string; name: string }> {
+): NamedFile[] {
   const files = folder
     .under(key)
     .filter(isMarkdown)
@@ -187,19 +197,18 @@ function defaultFiles(
 
 function commandAt(
   folder: Folder,
-  { path, name }: { path: string; name: string },
+  { path, name }: NamedFile,
   problems: Problems,
 ): PluginCommand | undefined {
-  const text = folder.text(path);
+  const read = folder.markdown(path);
   const label = labelOf(name);
-  if (text === undefined || label === undefined) {
+  if (read === undefined || label === undefined) {
     problems.add(
       path,
-      text === undefined ? 'It is not text.' : 'It has no name a command can have.',
+      read === undefined ? 'It is not text.' : 'It has no name a command can have.',
     );
     return undefined;
   }
-  const read = readMarkdown(text);
   if (read.problem !== undefined) problems.add(path, read.problem);
   return { name: label, description: describedBy(read), path };
 }
@@ -212,7 +221,11 @@ function mappedCommands(
   problems: Problems,
 ): PluginCommand[] {
   const commands: PluginCommand[] = [];
-  for (const [key, given] of Object.entries(map).slice(0, COMPONENTS_MAX)) {
+  const entries = Object.entries(map);
+  if (entries.length > COMPONENTS_MAX) {
+    problems.add('', `It has more than the ${COMPONENTS_MAX} commands Consola reads.`);
+  }
+  for (const [key, given] of entries.slice(0, COMPONENTS_MAX)) {
     const name = labelOf(key);
     if (name === undefined) {
       problems.add(declaredIn, `\`commands\` names ${quoted(key)}, which is not a name.`);
@@ -228,7 +241,7 @@ function mappedCommands(
         commands.push(described === undefined ? command : { ...command, description: described });
       }
     } else if (typeof content === 'string') {
-      const description = described ?? describedBy(readMarkdown(content));
+      const description = described ?? describedBy(readMarkdown(content, folder.budget));
       commands.push({ name, description, path: declaredIn });
     } else {
       problems.add(
@@ -245,32 +258,32 @@ export function commandsOf(
   declarations: readonly Declaration[],
   problems: Problems,
 ): PluginCommand[] {
-  const commands: PluginCommand[] = [];
-  const add = (file: { path: string; name: string }) => {
-    const command = commandAt(folder, file, problems);
-    if (command !== undefined) commands.push(command);
-  };
-  defaultFiles(folder, 'commands', declarations, problems).forEach(add);
+  const files = [...defaultFiles(folder, 'commands', declarations, problems)];
+  const mapped: PluginCommand[] = [];
   for (const declaration of declarations) {
     const value = own(declaration.fields, 'commands');
     if (isRecord(value)) {
-      commands.push(...mappedCommands(folder, value, declaration.path, problems));
-    } else declaredFiles(folder, 'commands', declaration, problems).forEach(add);
+      mapped.push(...mappedCommands(folder, value, declaration.path, problems));
+    } else files.push(...declaredFiles(folder, 'commands', declaration, problems));
   }
-  return firstOfEachName(commands, 'command', problems).slice(0, COMPONENTS_MAX);
+  const commands: PluginCommand[] = [];
+  for (const file of settled(files, (one) => one.path, 'commands', problems)) {
+    const command = commandAt(folder, file, problems);
+    if (command !== undefined) commands.push(command);
+  }
+  return firstOfEachName([...commands, ...mapped], 'command', problems).slice(0, COMPONENTS_MAX);
 }
 
 function agentAt(
   folder: Folder,
-  { path, name }: { path: string; name: string },
+  { path, name }: NamedFile,
   problems: Problems,
 ): PluginAgent | undefined {
-  const text = folder.text(path);
-  if (text === undefined) {
+  const read = folder.markdown(path);
+  if (read === undefined) {
     problems.add(path, 'It is not text.');
     return undefined;
   }
-  const read = readMarkdown(text);
   if (read.problem !== undefined) problems.add(path, read.problem);
   // Its own name takes the place of its file's; the folders it is in stay.
   const given = labelOf(own(read.data, 'name'));
@@ -283,7 +296,9 @@ function agentAt(
   const description = descriptionOf(own(read.data, 'description')) ?? '';
   if (description === '') problems.add(path, 'It has no `description`.');
   const model = lineOf(own(read.data, 'model'), 100);
-  return { name: label, description, ...(model === undefined ? {} : { model }), path };
+  return model === undefined
+    ? { name: label, description, path }
+    : { name: label, description, model, path };
 }
 
 export function agentsOf(
@@ -298,7 +313,7 @@ export function agentsOf(
     ),
   ];
   const agents: PluginAgent[] = [];
-  for (const file of files) {
+  for (const file of settled(files, (one) => one.path, 'subagents', problems)) {
     const agent = agentAt(folder, file, problems);
     if (agent !== undefined) agents.push(agent);
   }

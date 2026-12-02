@@ -143,7 +143,7 @@ export function readMarketplace(text: string): MarketplaceRead {
   const plugins: MarketplaceEntry[] = [];
   const named = new Map<string, string>();
   for (const [index, item] of listed.entries()) {
-    if (plugins.length === MARKETPLACE_PLUGINS_MAX) {
+    if (index === MARKETPLACE_PLUGINS_MAX) {
       problem(
         `It lists ${listed.length} plugins; Consola reads the first ${MARKETPLACE_PLUGINS_MAX}.`,
       );

@@ -25,7 +25,7 @@ export const DEPENDENCIES_MAX = 50;
 export const KEYWORDS_MAX = 30;
 /** The most paths one component key names. */
 export const PATHS_MAX = 200;
-/** Past this, the list ends with how many more there are. */
+/** Past this, problems are counted, and the list ends with how many more there are. */
 export const PROBLEMS_MAX = 100;
 
 export const PATH_CHARS_MAX = 400;
@@ -33,7 +33,9 @@ export const NAME_CHARS_MAX = 100;
 export const LINE_CHARS_MAX = 200;
 export const DESCRIPTION_CHARS_MAX = 2000;
 export const VALUE_CHARS_MAX = 4000;
-/** The longest frontmatter parsed as YAML. */
-export const FRONTMATTER_CHARS_MAX = 64 * 1024;
+/** The longest frontmatter read. */
+export const FRONTMATTER_CHARS_MAX = 32 * 1024;
+/** The most frontmatter one plugin has read as YAML, which is slow to read when it is hostile. */
+export const FRONTMATTER_TOTAL_MAX = 256 * 1024;
 /** How deep a JSON file's values may nest. */
 export const JSON_DEPTH_MAX = 32;

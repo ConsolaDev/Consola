@@ -1,7 +1,9 @@
 /*
  * A plugin's folder as it was read: its files by path, each once. Internal.
  */
-import { PATHS_MAX, PLUGIN_BYTES_MAX, PLUGIN_FILES_MAX } from './limits';
+import { FRONTMATTER_TOTAL_MAX, PATHS_MAX, PLUGIN_BYTES_MAX, PLUGIN_FILES_MAX } from './limits';
+import { readMarkdown } from './markdown';
+import type { Markdown, YamlBudget } from './markdown';
 import { byText, insidePath, isListedPath, isUnder, OUTSIDE } from './paths';
 import { foldPath } from '../skills';
 import { quoted } from './text';
@@ -14,6 +16,10 @@ export type Folder = {
   has(path: string): boolean;
   /** A file's text, or undefined when it is not text or not there. */
   text(path: string): string | undefined;
+  /** How much frontmatter of this plugin's may still be read as YAML. */
+  budget: YamlBudget;
+  /** A Markdown file, read once however many components name it; undefined as `text` is. */
+  markdown(path: string): Markdown | undefined;
   /** The files of a folder inside it, at any depth, sorted. `` is the whole plugin. */
   under(folder: string): string[];
   /** The paths a component key names, each a path inside the plugin; what is not one is a problem. */
@@ -31,9 +37,8 @@ export function tooLarge(files: PluginFiles): string | undefined {
   const encoder = new TextEncoder();
   let bytes = 0;
   for (const { content } of files.texts) {
-    bytes += content.length;
-    if (bytes > PLUGIN_BYTES_MAX) break;
-    bytes += encoder.encode(content).length - content.length;
+    // A text has at least as many bytes as characters, so one past the cap is never encoded.
+    bytes += content.length > PLUGIN_BYTES_MAX ? content.length : encoder.encode(content).length;
     if (bytes > PLUGIN_BYTES_MAX) break;
   }
   return bytes > PLUGIN_BYTES_MAX
@@ -86,6 +91,16 @@ export function folderOfFiles(files: PluginFiles, problems: Problems): Folder {
     }
   }
 
+  const budget: YamlBudget = { left: FRONTMATTER_TOTAL_MAX };
+  const read = new Map<string, Markdown>();
+  const markdown = (path: string) => {
+    const text = kept.get(path);
+    if (text === undefined) return undefined;
+    const file = read.get(path) ?? readMarkdown(text, budget);
+    read.set(path, file);
+    return file;
+  };
+
   const paths = [...kept.keys()];
   const under = (folder: string) => paths.filter((path) => isUnder(path, folder));
 
@@ -108,12 +123,14 @@ export function folderOfFiles(files: PluginFiles, problems: Problems): Folder {
 
   return {
     paths,
+    budget,
     has: (path) => kept.has(path),
     text: (path) => kept.get(path),
+    markdown,
     under,
     componentPaths(key, value, path, problems) {
       if (value === undefined || value === null) return [];
-      const items = Array.isArray(value) ? value : [value];
+      const items: unknown[] = [...new Set<unknown>(Array.isArray(value) ? value : [value])];
       if (items.length > PATHS_MAX) {
         problems.add(path, `\`${key}\` names more than the ${PATHS_MAX} paths Consola reads.`);
       }

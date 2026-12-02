@@ -2,7 +2,7 @@
  * A plugin: its folder, its `.claude-plugin/plugin.json` and the marketplace's entry for it. Pure,
  * and never throws: each problem is words, and what cannot be read leaves the rest alone.
  */
-import { agentsOf, commandsOf, isSet, skillsOf } from './components';
+import { agentsOf, commandsOf, skillsOf } from './components';
 import type { Declaration } from './components';
 import { folderOfFiles, tooLarge } from './folder';
 import type { Folder } from './folder';
@@ -14,6 +14,7 @@ import {
   BAD_NAME,
   descriptionOf,
   isRecord,
+  isSet,
   lineOf,
   nameOf,
   own,
@@ -69,10 +70,11 @@ function entryParts(
 ): JsonRecord | undefined {
   const parts = ENTRY_PARTS.filter((key) => isSet(entry, key));
   if (parts.length === 0) return undefined;
-  if (hasManifest && own(entry, 'strict') === false) {
+  // Anything but a yes is taken as the stricter answer.
+  if (hasManifest && isSet(entry, 'strict') && own(entry, 'strict') !== true) {
     problems.add(
       MARKETPLACE_PATH,
-      `The marketplace's entry names ${parts.map((key) => `\`${key}\``).join(', ')} and says \`strict: false\`, but the plugin has its own \`plugin.json\`: only that is read.`,
+      `The marketplace's entry names ${parts.map((key) => `\`${key}\``).join(', ')} and is \`strict: false\`, but the plugin has its own \`plugin.json\`: only that is read.`,
     );
     return undefined;
   }
