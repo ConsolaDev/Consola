@@ -265,10 +265,22 @@ one typing its first message or approving its commands.
   - The token is exactly 64 base64url letters, as the cell makes one. It is a
     secret: no reason of `readAgentRun` holds it, or the name of a field
     `relay` should not have, and whoever holds an `AgentRun` logs none of it.
-  - A server's name is the files' (`[a-z][a-z0-9-]{0,63}`), never `consola` or
-    `t3-code` (`OWN_SERVER_NAMES`), which Consola's own server goes by. Each
-    is named once, at least one, at most `AGENT_RUN_RELAY_SERVERS_MAX` (340:
-    the 20 a file may name, for the 17 agents a run may have).
+  - A server's name is the files' (`[a-z][a-z0-9-]{0,63}`), never one of
+    Consola's own (`isOwnServerName`, below). Each is named once, at least
+    one, at most `AGENT_RUN_RELAY_SERVERS_MAX` (340: the 20 a file may name,
+    for the 17 agents a run may have).
+  - **Consola's own server names** (`src/ownServers.ts`) are one list, which
+    every side reads: `consola`, `t3-code` (`CONSOLA_MCP_SERVER`, the name
+    every harness gives Consola's own server in its CLI, t3's), `t3code` (the
+    tool rows read it as Consola's too), and any name starting `consola-` or
+    `t3-code-` (Codex's `t3-code-direct`, `CONSOLA_MCP_DIRECT_SERVER`, and any
+    later): `OWN_SERVER_NAMES`, `OWN_SERVER_PREFIXES`, `isOwnServerName`. The
+    cloud app refuses a connection of such a name, this reader a run's server,
+    the host a relay server; and the harness adapters register Consola's
+    server under these constants, through `@consola/conversation`'s
+    re-export, so the two cannot drift. A server of such a name would take
+    the place of Consola's own in an agent's CLI, or have its tools shown as
+    Consola's.
   - `agents` is at least one, each once, and each the run's first `agent` or one
     of `agents`: an agent the run does not have is refused.
   - **Deploying it.** The reader goes first, as ever: the session template (the

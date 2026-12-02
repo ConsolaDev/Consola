@@ -31,11 +31,17 @@ export {
   DISPATCHED_AGENT_STATUSES,
   type DispatchedAgent,
   type DispatchedAgentStatus,
-  OWN_SERVER_NAMES,
   readAgentRun,
   readAgentRunReport,
   SESSION_REPOSITORY_DIR,
 } from './agentRun.js';
+export {
+  CONSOLA_MCP_DIRECT_SERVER,
+  CONSOLA_MCP_SERVER,
+  isOwnServerName,
+  OWN_SERVER_NAMES,
+  OWN_SERVER_PREFIXES,
+} from './ownServers.js';
 export {
   APP_DOCUMENT_POLICY_DOMAIN_MAX,
   APP_DOCUMENT_POLICY_DOMAINS_MAX,

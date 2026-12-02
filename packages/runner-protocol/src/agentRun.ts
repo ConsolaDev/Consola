@@ -1,3 +1,4 @@
+import { isOwnServerName } from './ownServers.js';
 import { isId, isOrigin, isRecord, read, refused } from './read.js';
 import type { ReadResult } from './read.js';
 
@@ -93,11 +94,6 @@ const SHA = /^[0-9a-f]{40}$/;
 /** A run token as the cell makes one: 48 bytes in base64url, so exactly 64 of its letters. */
 const RELAY_TOKEN = /^[A-Za-z0-9_-]{64}$/;
 const SERVER_NAME = /^[a-z][a-z0-9-]{0,63}$/;
-/**
- * The names no server of a run may have: what Consola's own MCP server goes by. A server of that
- * name would take its place in an agent's CLI.
- */
-export const OWN_SERVER_NAMES: readonly string[] = ['consola', 't3-code'];
 
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
@@ -238,7 +234,7 @@ function readRelayServer(
   if (typeof name !== 'string' || !SERVER_NAME.test(name)) {
     return refused("`name` is not a server's name");
   }
-  if (OWN_SERVER_NAMES.includes(name)) return refused("`name` is Consola's own server's");
+  if (isOwnServerName(name)) return refused("`name` is Consola's own server's");
   if (!Array.isArray(value.agents)) return refused('`agents` is not a list');
   if (value.agents.length === 0) return refused('`agents` names no agent');
   const names: string[] = [];

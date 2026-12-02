@@ -42,6 +42,8 @@ import type {
 } from '@consola/harness-core';
 import { defaultInstanceIdForDriver, ProviderMcpSignInError } from '@consola/harness-core';
 import {
+  CONSOLA_MCP_DIRECT_SERVER,
+  CONSOLA_MCP_SERVER,
   isOrchestrationV2WorkActive,
   OrchestrationV2ProviderGoal,
   parseGoalCommand,
@@ -1703,10 +1705,11 @@ export const CODEX_THREAD_CONFIG = {
 
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_CONSOLA_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
-const CODEX_T3_CODE_MCP_SERVER = 't3-code';
+// Both names are the one list's (`@consola/conversation`'s), which no other server may take.
+const CODEX_T3_CODE_MCP_SERVER = CONSOLA_MCP_SERVER;
 // Holds Consola tools Codex must call directly, never from Code Mode. Calls arrive as
 // `t3-code-direct.<tool>`; consolaMcpToolPresentation.ts must keep resolving that form.
-const CODEX_T3_CODE_DIRECT_MCP_SERVER = 't3-code-direct';
+const CODEX_T3_CODE_DIRECT_MCP_SERVER = CONSOLA_MCP_DIRECT_SERVER;
 // The names this adapter registers t3's MCP server (`t3-code`) under, and so the ones Codex
 // gives for it.
 const CODEX_T3_CODE_MCP_SERVERS: ReadonlySet<string> = new Set([

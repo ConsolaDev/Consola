@@ -106,6 +106,7 @@ import {
   resolveIdleCompaction,
 } from '@consola/harness-core';
 import {
+  CONSOLA_MCP_SERVER,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   TrimmedNonEmptyString,
   isCompactionCommandMessage,
@@ -2967,8 +2968,9 @@ export const CLAUDE_READ_ONLY_CONSOLA_MCP_ALLOWED_TOOLS: readonly string[] = [
 ];
 
 // The name this adapter registers t3's MCP server (`t3-code`) under, and so the one Claude
-// gives for it.
-const CLAUDE_T3_CODE_MCP_SERVER = 't3-code';
+// gives for it: the one list's (`@consola/conversation`'s `CONSOLA_MCP_SERVER`), which no other
+// server may take.
+const CLAUDE_T3_CODE_MCP_SERVER = CONSOLA_MCP_SERVER;
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_CONSOLA_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1000;
