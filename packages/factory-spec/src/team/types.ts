@@ -219,15 +219,22 @@ export type AgentRunCaps = {
 /** The skills of the plugins installed for the run's workspace, and the caps they must fit in. */
 export type InstalledSkills = {
   plugins: readonly InstalledPluginSkills[];
+  /** The installed plugins the caller could not offer, which the catalogue names with why. */
+  refused?: ReadonlyArray<
+    Pick<InstalledPluginSkills, 'id' | 'plugin' | 'repository'> & {
+      reason: PluginNotCarried;
+    }
+  >;
   caps: AgentRunCaps;
 };
 
 /**
  * Why a run does not carry an installed plugin's skills: they do not fit beside what it carries
  * already (`too-large`), a plugin before it in name order has its name where case is ignored
- * (`name-taken`), or one of its files cannot be carried under its path (`paths`).
+ * (`name-taken`), one of its files cannot be carried under its path (`paths`), its files are not
+ * stored (`missing`), or they are not the ones an admin approved (`not-approved`).
  */
-export type PluginNotCarried = 'too-large' | 'name-taken' | 'paths';
+export type PluginNotCarried = 'too-large' | 'name-taken' | 'paths' | 'missing' | 'not-approved';
 
 /** Which installed plugins a plan carries the skills of, by install id, and which not and why. */
 export type PluginsCarried = {

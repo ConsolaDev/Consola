@@ -964,6 +964,30 @@ describe('the skills of installed plugins', () => {
     );
   });
 
+  it('names the ones the caller could not offer, each with why, whatever else it carries', () => {
+    const plan = planAgentRun(team, automation, sprocketEvent, places, {
+      plugins: [reviewKit],
+      refused: [
+        { id: 'i-1', plugin: 'lost-kit', repository: MARKETPLACE, reason: 'missing' },
+        { id: 'i-2', plugin: 'odd-kit', repository: MARKETPLACE, reason: 'not-approved' },
+      ],
+      caps: ROOMY,
+    });
+    expect(listIn(plan.prompt)).toEqual([
+      `Plugin review-kit, from ${MARKETPLACE}:`,
+      expect.stringContaining('review-kit:checklist'),
+      `Plugin lost-kit, from ${MARKETPLACE}: not carried, its files are missing in Consola, and an admin should install it again.`,
+      `Plugin odd-kit, from ${MARKETPLACE}: not carried, its files are not the ones an admin approved.`,
+    ]);
+    expect(plan.plugins).toEqual({
+      carried: ['install-review-kit'],
+      leftOut: [
+        { id: 'i-1', plugin: 'lost-kit', reason: 'missing' },
+        { id: 'i-2', plugin: 'odd-kit', reason: 'not-approved' },
+      ],
+    });
+  });
+
   it("carries them for a request from Consola's web app too", () => {
     const request: WebRequest = { text: 'Check the widgets.', repository: 'sprocket/widgets' };
     const plan = planWebRequest(team, request, places, { plugins: [reviewKit], caps: ROOMY });

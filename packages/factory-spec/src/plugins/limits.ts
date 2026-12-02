@@ -25,6 +25,18 @@ export const DEPENDENCIES_MAX = 50;
 export const KEYWORDS_MAX = 30;
 /** The most paths one component key names. */
 export const PATHS_MAX = 200;
+/**
+ * The most files of servers and hooks a manifest and its entry name together: past it, none of the
+ * plugin's files is carried, since one of them could be one it names.
+ */
+export const SERVER_FILES_NAMED_MAX = 200;
+/** The most what is read of one plugin weighs, as JSON in UTF-16 units. */
+export const PLUGIN_SUMMARY_MAX = 256 * 1024;
+/** The most a marketplace's entry weighs, its author's own fields included, the same way. */
+export const ENTRY_MAX = 64 * 1024;
+/** The most one plugin's carried files hold together, in characters: a run carries no more. */
+export const CARRIED_CHARACTERS_MAX = 1024 * 1024;
+
 /** Past this, problems are counted, and the list ends with how many more there are. */
 export const PROBLEMS_MAX = 100;
 

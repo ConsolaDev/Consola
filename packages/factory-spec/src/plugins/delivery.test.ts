@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PLUGIN_SKILL_DESCRIPTION_MAX, pluginSkillFiles } from './delivery';
-import { PLUGIN_MANIFEST_PATH } from './limits';
+import { PLUGIN_SKILL_DESCRIPTION_MAX, pluginCarried, pluginSkillFiles } from './delivery';
+import { CARRIED_CHARACTERS_MAX, PLUGIN_MANIFEST_PATH, SERVER_FILES_NAMED_MAX } from './limits';
 import { entryOf, filesOf, pluginOf, reviewKit } from './testing';
 import type { PluginFiles } from './types';
 
@@ -360,5 +360,84 @@ describe('pluginSkillFiles', () => {
       'plugins/review-kit/skills/checklist/Rules.md',
       'plugins/review-kit/skills/checklist/SKILL.md',
     ]);
+  });
+});
+
+describe('pluginCarried', () => {
+  const carried = (files: PluginFiles) => pluginCarried(pluginOf(files), files);
+  const base = {
+    'skills/checklist/SKILL.md': skill(undefined, 'Run ${CLAUDE_SKILL_DIR}/../../scripts/run.sh.'),
+    'scripts/run.sh': 'echo one',
+  };
+
+  it('is exactly the files a run carries, by path, as they are written', () => {
+    const files = reviewKit({
+      ...base,
+      'hooks/hooks.json': '{}',
+      'agents/reviewer.md': skill(),
+      '.mcp.json': '{"mcpServers":{}}',
+      'skills/mine/SKILL.md': skill('description: Mine.\ndisable-model-invocation: true'),
+      'skills/checklist/logo.png': null,
+    });
+    const read = carried(files);
+    expect(read.files.map((file) => file.path)).toEqual([
+      'scripts/run.sh',
+      'skills/checklist/SKILL.md',
+    ]);
+    expect(read.files.map((file) => `plugins/review-kit/${file.path}`)).toEqual(pathsOf(files));
+    expect(read.characters).toBe(
+      base['scripts/run.sh'].length + base['skills/checklist/SKILL.md'].length,
+    );
+    expect(read.refused).toBeNull();
+  });
+
+  // An update that changes only a script must never read as changing nothing.
+  it('has another digest once any carried file is added, removed or changed', () => {
+    const digest = carried(reviewKit(base)).digest;
+    expect(carried(reviewKit(base)).digest).toBe(digest);
+    const others = [
+      { ...base, 'scripts/run.sh': 'echo two' },
+      { ...base, 'scripts/more.sh': '' },
+      { 'skills/checklist/SKILL.md': base['skills/checklist/SKILL.md'] },
+      { ...base, 'scripts/run.sh': undefined, 'scripts/ran.sh': 'echo one' },
+    ];
+    for (const contents of others) {
+      const kept = Object.fromEntries(
+        Object.entries(contents).filter((each): each is [string, string] => each[1] !== undefined),
+      );
+      expect(carried(reviewKit(kept)).digest).not.toBe(digest);
+    }
+    // One no run carries is none of it.
+    const hook = { ...base, 'hooks/check.sh': 'echo' };
+    expect(carried(reviewKit(hook)).digest).toBe(digest);
+  });
+
+  it('is none, in words, past what one run carries, whole files or none', () => {
+    const half = 'x'.repeat(CARRIED_CHARACTERS_MAX / 2);
+    const read = carried(reviewKit({ ...base, 'a.md': half, 'b.md': half }));
+    expect(read).toMatchObject({ files: [], characters: 0 });
+    expect(read.refused).toContain('hold more than the 1 MB one run carries');
+    expect(delivered(reviewKit({ ...base, 'a.md': half, 'b.md': half })).files).toEqual([]);
+  });
+
+  it('is none, in words, for a plugin that names too many files of servers, and soon', () => {
+    // Just under the longest manifest that is read.
+    const lspServers = Array.from({ length: 300_000 }, () => './a');
+    const files = reviewKit(base, { lspServers });
+    const plugin = pluginOf(files);
+    const started = performance.now();
+    const read = pluginCarried(plugin, files);
+    expect(performance.now() - started).toBeLessThan(1500);
+    expect(read.files).toEqual([]);
+    expect(read.refused).toContain(`more than ${SERVER_FILES_NAMED_MAX} files of servers or hooks`);
+    const some = Array.from({ length: SERVER_FILES_NAMED_MAX }, (_, index) => `./s${index}`);
+    expect(pluginCarried(plugin, reviewKit(base, { lspServers: some })).files).toHaveLength(2);
+  });
+
+  it('is none, and nothing to say, for a plugin with no skill an agent may use', () => {
+    expect(carried(reviewKit({ 'commands/go.md': skill() }))).toMatchObject({
+      files: [],
+      refused: null,
+    });
   });
 });

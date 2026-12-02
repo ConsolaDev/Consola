@@ -50,7 +50,10 @@ export type PluginSkill = {
   path: string;
   /** Only a person may run it (`disable-model-invocation: true`): never offered to an agent. */
   personOnly: boolean;
-  /** The folder's files, paths inside the plugin, sorted, `SKILL.md` included. */
+  /**
+   * The folder's files, paths inside the plugin, sorted, `SKILL.md` included, without those of
+   * another skill inside it.
+   */
   files: string[];
 };
 
@@ -89,6 +92,29 @@ export type PluginHook = {
 export type PluginFiles = {
   texts: ReadonlyArray<{ path: string; content: string }>;
   binaries: readonly string[];
+};
+
+/** A file an agent run carries of a plugin, as it is written in it. */
+export type CarriedFile = {
+  /** Its path in the plugin. */
+  path: string;
+  /** Of its text as UTF-8, in lowercase hex. */
+  sha256: string;
+  characters: number;
+};
+
+/**
+ * Exactly the files an agent run carries of a plugin (`pluginCarried`), which is what an admin
+ * approves: every other file of it stays out of every run.
+ */
+export type PluginCarried = {
+  /** Sorted by path. */
+  files: CarriedFile[];
+  characters: number;
+  /** Of every file's path and digest, so it is the same only for exactly these files. */
+  digest: string;
+  /** Why none is carried, when the plugin has skills for agents and none can be, in words. */
+  refused: string | null;
 };
 
 export type Plugin = {

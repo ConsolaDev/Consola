@@ -106,13 +106,19 @@ function emptyWorkspace(places: AgentRunPlaces): string {
 /** An installed plugin as the catalogue shows it: its skills carried, or left out and why. */
 type Shown =
   | { carried: true; plugin: InstalledPluginSkills }
-  | { carried: false; plugin: InstalledPluginSkills; reason: PluginNotCarried };
+  | {
+      carried: false;
+      plugin: Pick<InstalledPluginSkills, 'id' | 'plugin' | 'repository'>;
+      reason: PluginNotCarried;
+    };
 
 /** Why a plugin was not carried, as the catalogue says it. */
 const NOT_CARRIED_WORDS: Readonly<Record<PluginNotCarried, string>> = {
   'too-large': 'too large for one run',
   'name-taken': 'a plugin before it in name order has its name',
   paths: 'its files cannot be carried under their paths',
+  missing: 'its files are missing in Consola, and an admin should install it again',
+  'not-approved': 'its files are not the ones an admin approved',
 };
 
 /** The most plugins the catalogue names as not carried: past it, it says how many more there are. */
@@ -424,12 +430,18 @@ function planFor(
     .map(({ plugin }) => plugin);
   const unfit = unfitWhatever(offered, own, caps);
   const carried = new Set<number>();
-  const shownWith = (candidate?: number): Shown[] =>
-    offered.map((plugin, index) =>
-      carried.has(index) || index === candidate
-        ? { carried: true, plugin }
-        : { carried: false, plugin, reason: unfit.get(index) ?? 'too-large' },
-    );
+  const refused = (installed.refused ?? []).map(
+    ({ reason, ...plugin }): Shown => ({ carried: false, plugin, reason }),
+  );
+  const shownWith = (candidate?: number): Shown[] => [
+    ...offered.map(
+      (plugin, index): Shown =>
+        carried.has(index) || index === candidate
+          ? { carried: true, plugin }
+          : { carried: false, plugin, reason: unfit.get(index) ?? 'too-large' },
+    ),
+    ...refused,
+  ];
 
   let files = own.length;
   let characters = charactersOf(own);

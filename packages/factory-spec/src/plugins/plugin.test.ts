@@ -317,3 +317,49 @@ describe('the reader outside Node', () => {
     expect(importing).toEqual([]);
   });
 });
+
+describe('how much is kept of one plugin', () => {
+  const body = '---\nname: a\ndescription: A.\n---\nDo it.';
+
+  it('lists a file in the skill that holds it most closely, and in no other', () => {
+    const inner = Object.fromEntries(
+      Array.from({ length: 30 }, (_, index) => [
+        `skills/a/x${index}/SKILL.md`,
+        body.replace('name: a', `name: x${index}`),
+      ]),
+    );
+    const skills = ['./skills/a', ...Object.keys(inner).map((path) => `./${path}`)];
+    const files = reviewKit(
+      { 'skills/a/SKILL.md': body, 'skills/a/notes.md': 'N', ...inner },
+      { skills },
+    );
+    const plugin = pluginOf(files);
+    const listed = plugin.skills.flatMap((each) => each.files);
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(plugin.skills.find((each) => each.path === 'skills/a')?.files).toEqual([
+      'skills/a/SKILL.md',
+      'skills/a/notes.md',
+    ]);
+  });
+
+  it('refuses one that describes more than Consola keeps', () => {
+    const commands = Object.fromEntries(
+      Array.from({ length: 390 }, (_, index) => [
+        `commands/c${index}.md`,
+        `---\ndescription: ${'d'.repeat(1900)}\n---\nGo.`,
+      ]),
+    );
+    expect(readPlugin(reviewKit(commands))).toMatchObject({
+      ok: false,
+      problems: [{ message: expect.stringContaining('more parts than Consola keeps') }],
+    });
+  });
+
+  it('refuses one whose entry is too long', () => {
+    const entry = entryOf({ manifest: { description: 'x'.repeat(70 * 1024) } });
+    expect(readPlugin(reviewKit(), entry)).toMatchObject({
+      ok: false,
+      problems: [{ message: "The marketplace's entry for it is over 64 KB." }],
+    });
+  });
+});
