@@ -1607,18 +1607,19 @@ in `company/domain/agentRun.ts`, the use cases in
 - **Its way to its servers** (`handAgentRun`, `application/runServers.ts`, CON-269).
   A run whose agents (its first, and those it may dispatch: `serversOfRun`)
   name a server is handed to the runner with `AgentRun.relay`: the relay's run
-  door (`RELAY_URL`), a token of its own, made now (`relayRuns.mint`, below,
-  "The relay") and kept as its hash, and which of its agents uses which server.
-  The token reaches only those servers, each agent's entry kept apart
-  (`given`): two agents may name one server with different tools, and the
-  relay admits the two lists together, each by its own rule, so a bare name
-  never gains a tool that writes. A token that cannot be made (the database)
-  ends the run `failed`, `connections_unresolved` with
+  door (`RELAY_URL`), and, for each agent that names a server, its servers and a
+  token of its own, made now (`relayRuns.mint`, below, "The relay") and kept as
+  its hash. An agent's token reaches the servers and tools its own file names
+  and nothing more, so two agents that name one server differently each see
+  their own list. The tokens are made together or not at all. When they cannot
+  be made (the database), the run ends `failed`, `connections_unresolved` with
   `RUN_SERVERS_WORDS.notMade`, and a relay the protocol would refuse
-  `agent_run_invalid`; either way nothing is sent. The token is in the start
-  alone: no row, report line, error or answer holds it. The agents of one run
-  share one sandbox, so each can read the token and reach every server of the
-  run, until project 41 runs each agent apart.
+  `agent_run_invalid`; either way nothing is sent. The tokens are in the start
+  alone: no row, report line, error or answer holds one.
+  **Known limit:** the agents of one run share one sandbox, so a hostile agent
+  can read another's token from its memory and reach that agent's servers,
+  until project 41 runs each agent apart (`packages/host/AGENTS.md`, "Agent
+  runs"). Nothing outside the run's own servers and tools is reached.
 - **The row** is a `cloud_session` with no `person_id`, its `origin`
   (`{ kind: 'automation', factoryId, factoryName, automation, agent, item:
   { kind: 'pull_request', repository, number, url, title, headSha } }`) and
@@ -2132,7 +2133,7 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   call an agent made: which, when, how long and how it ended, never its
   arguments or result; `tool` null for a request that named none: a list, or
   an MCP app's document the relay read) and
-  `relay_token` (a run's token for the relay, by its hash; below, "The
+  `relay_token` (each agent's token for the relay, by its hash; below, "The
   relay").
 - **The key is sealed for its row** (`createBoundSealer`, sealing v2):
   `v2.<keyId>.<iv>.<ciphertext>.<tag>`, AES-256-GCM under
@@ -2640,7 +2641,7 @@ call out for MCP is the relay's internal door.
 
 - **Configuration.** `RELAY_SECRET` (at least 32 printable characters with no
   space, as the gateway's), `RELAY_URL` (the run door's origin, which every run
-  whose agents name a server is handed with its token: https, or http on
+  whose agents name a server is handed with their tokens: https, or http on
   loopback, `isRunDoorOrigin`; in development the tunnel's
   `https://relay-dev.consola.dev`) and `RELAY_INTERNAL_URL` (the internal
   door's origin) go together: all three, or none, or the app refuses to start.
@@ -2651,7 +2652,7 @@ call out for MCP is the relay's internal door.
   `RUNNER_SECRET` (the app refuses to start), or the internet-facing gateway
   could use the relay's routes. A `RELAY_INTERNAL_URL` that is not loopback must
   be https or on a private network: the probe's body carries a customer's key.
-  `RELAY_SECRET` is also the root of every run token's tag (below, "A run's
+  `RELAY_SECRET` is also the root of every run token's tag (below, "An agent's
   token"), so changing it makes the relay refuse every live run's token: this
   app and the relay change it together, and live sessions lose their
   servers.
@@ -2666,7 +2667,7 @@ call out for MCP is the relay's internal door.
   call gives up after `RELAY_PROBE_TIMEOUT_MS` (15 s), and every failure is
   `relay_unavailable`, reported in one line that quotes nothing the relay
   sent.
-- **A run's token** (`relay_token`; `adapters/relay/relayTokens.ts`,
+- **An agent's token** (`relay_token`; `adapters/relay/relayTokens.ts`,
   `createRelayTokens`): `base64url(random || tag)`, 48 bytes in 64 letters,
   where `random` is 32 random bytes and `tag` the first 16 bytes of
   HMAC-SHA256 of them under `HMAC-SHA256(RELAY_SECRET, "consola relay run
@@ -2677,14 +2678,13 @@ call out for MCP is the relay's internal door.
   `relayTokens.test.ts` holds a test vector the relay's own test holds too, so
   the two cannot drift. With no relay configured none is made. It is made by
   `createRelayRuns`'s `mint` as a run starts (`handAgentRun`, above, "Agent
-  runs"), only for a run whose agents name a server, and kept as the SHA-256
-  of the whole token alone,
-  one per session (`relay_token_pk`, and `relay_token_hash` unique), with what
-  the run was given, as JSON: `{ factoryId, servers: [{ name, connectionId,
-  tools, bare }] }`, what `serversForRun` resolved (`bare` when the file named
-  the server with no tools), read back strictly: a row of another shape reaches
-  nothing. A server two agents of the run name differently is there once for
-  each. It goes with its session. There is no `revoked_at`: a session that
+  runs"), one for each agent of the run that names a server, in one statement,
+  and kept as the SHA-256 of the whole token alone, one per agent of a session
+  (`relay_token_pk`: the workspace, session and agent; `relay_token_hash`
+  unique), with what that agent was given, as JSON: `{ factoryId, servers: [{
+  name, connectionId, tools, bare }] }`, what `serversForRun` resolved (`bare`
+  when its file named the server with no tools), read back strictly: a row of
+  another shape reaches nothing. It goes with its session. There is no `revoked_at`: a session that
   ended is the revocation, and so is time: a token stops resolving
   `RELAY_TOKEN_SECONDS` (12 hours, the owner's bound of 2026-12-02) after it
   was made, whatever its session says, for a run nobody ends (its runner never
@@ -2707,11 +2707,11 @@ call out for MCP is the relay's internal door.
     connectionId, url, headers, tools, until }` when, in this order: the token
     is one the app made (else 404 `not_found`); it is not past its 12 hours
     and its session has not ended, `starting` or `running` (else 410
-    `ended`); the run was given the server;
+    `ended`); the token's agent was given the server;
     its connection is still there and still granted to the run's factory
     (`availableToFactory`: a factory's own connection has its own grant); some
-    of the run's tools are left under the checked list and the grant as they
-    are now (`toolsUnderGrant`: only the run's tools the list still has, so
+    of that agent's tools are left under the checked list and the grant as they
+    are now (`toolsUnderGrant`: only its tools the list still has, so
     raising a grant gives nothing new, and none while no list is read, as after
     an address edit whose probe listed nothing; a `read` grant, or a server
     the file named bare, keeps only those the list marks read-only, so a grant
@@ -2720,9 +2720,8 @@ call out for MCP is the relay's internal door.
     the connection reads `needs_reconnect`; with no `CONNECTION_SECRETS_KEY`,
     503 and nothing changes). `headers` are `credentialHeaders(settings,
     key)`; `until` is now plus `RELAY_ANSWER_SECONDS` (60), never past the token's
-    12 hours, the longest the relay keeps the answer. A server two agents of
-    the run name is resolved as the two together, each entry by its own rule
-    (`runToolsUnderGrant`). The connection's health is not asked: it is the
+    12 hours, the longest the relay keeps the answer. Another agent's tools on
+    the same server are never in it. The connection's health is not asked: it is the
     last check's word. A database that does not answer is 503.
   - `POST /api/relay/calls` `{ calls }` (`recordCalls`): at most
     `RELAY_CALLS_MAX` (500), each exactly a `RelayCall` (`readRelayCalls`; 400
