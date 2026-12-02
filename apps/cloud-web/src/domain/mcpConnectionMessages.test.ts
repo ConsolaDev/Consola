@@ -12,6 +12,7 @@ import {
   availableSignInFact,
   agentServerWords,
   connectionHealthLabel,
+  connectionHealthTitle,
   connectionHealthWords,
   connectionLine,
   connectionState,
@@ -330,7 +331,7 @@ describe('signing in (CON-270)', () => {
       expect(words.length).toBeGreaterThan(10);
       expect(words).not.toContain('_');
       expect(signInResultTitle(result)).toBe(
-        result === 'connected' ? 'Signed in' : 'Not signed in',
+        result === 'connected' ? 'Signed in' : 'The sign-in didn’t finish',
       );
     }
   });
@@ -411,6 +412,8 @@ describe('signing in (CON-270)', () => {
     const lapsed = { ...oauth, actsAs: 'p-1', health: 'needs_reconnect' as const };
     expect(connectionHealthWords(lapsed, 'member')).toMatch(/owner or admin signs it in again/);
     expect(connectionHealthLabel(lapsed)).toBe('Sign in again');
+    expect(connectionHealthTitle(lapsed)).toBe('Signed out');
+    expect(connectionHealthTitle(oauth)).toBe('Not signed in');
     expect(signInActionLabel(null)).toBe('Sign in');
     expect(signInActionLabel('p-1')).toBe('Sign in again');
     const keyed = { ...lapsed, auth: 'api_key' as const, actsAs: null };

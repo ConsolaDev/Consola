@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Brand } from '../domain/brands';
 import {
   ENTRY_INSTALL,
@@ -36,11 +37,6 @@ export function InstalledRow({
   servers: readonly string[];
   query: string;
 }) {
-  const connect = connectWords(servers);
-  // One server's words open that server on the MCPs page. Several open the plugin, as the rest of
-  // the row does: each has its own link there.
-  const [only, ...more] = servers;
-  const server = only === undefined || more.length > 0 ? null : only;
   return (
     <ItemRow
       tile={<BrandTile brand={brand} name={plugin.title} />}
@@ -51,18 +47,9 @@ export function InstalledRow({
       state={
         <>
           {plugin.updateAvailable !== null && <StateDot tone="news">{UPDATE_AVAILABLE}</StateDot>}
-          {connect !== null && (
+          {servers.length > 0 && (
             <StateDot tone="waits">
-              {server === null ? (
-                connect
-              ) : (
-                <a
-                  className="item-state-link"
-                  href={hashOfMcps({ kind: 'plugin', installId: plugin.installId, server })}
-                >
-                  {connect}
-                </a>
-              )}
+              <ConnectLinks installId={plugin.installId} servers={servers} />
             </StateDot>
           )}
           {plugin.problems > 0 && (
@@ -71,6 +58,33 @@ export function InstalledRow({
         </>
       }
     />
+  );
+}
+
+/**
+ * The servers a plugin waits for, in `connectWords`' words. Each opens on the MCPs page: one by the
+ * whole sentence, two by their names. More open the plugin, as the rest of its row does, where each
+ * has its own link.
+ */
+function ConnectLinks({ installId, servers }: { installId: string; servers: readonly string[] }) {
+  const words = connectWords(servers);
+  const linkTo = (server: string, children: ReactNode) => (
+    <a
+      key={server}
+      className="item-state-link"
+      href={hashOfMcps({ kind: 'plugin', installId, server })}
+    >
+      {children}
+    </a>
+  );
+  const [first, second, ...more] = servers;
+  if (first === undefined || more.length > 0) return words;
+  if (second === undefined) return linkTo(first, words);
+  return (
+    <span>
+      Connect {linkTo(first, oneLine(first, 40))} and {linkTo(second, oneLine(second, 40))} to use
+      them
+    </span>
   );
 }
 

@@ -260,6 +260,12 @@
   font-size: var(--font-size-sm);
 }
 
+.mcp-known .mcp-code {
+  padding: 0;
+  border: none;
+  background: none;
+}
+
 /* How the server is signed in to: one line, whose room stays as it changes. */
 .mcp-sign-in {
   display: flex;
@@ -291,10 +297,15 @@
   white-space: normal;
 }
 
-/* Many factories scroll in their own list, so what follows it stays near. */
+/* Many factories scroll in their own list, five and a half at a time, so what follows it, the
+   warning and the button under it, stays in sight. */
 .mcp-dialog .mcp-grants {
-  max-height: 236px;
+  max-height: 222px;
   overflow-y: auto;
+}
+
+.mcp-dialog .mcp-grant {
+  padding-block: 4px;
 }
 
 .mcp-other-way {

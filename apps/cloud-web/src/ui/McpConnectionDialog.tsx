@@ -242,6 +242,8 @@ export function McpConnectionDialog({
     if (answer.kind !== 'offered') setDraft((last) => withAuth(last, 'api_key', start));
     else if (!authChosen) setDraft((last) => withAuth(last, 'oauth'));
   });
+  // An address already known is whole: it waits for no typing to settle.
+  const settles = useEffectEvent(() => (folded ? 0 : 600));
   const workspaceId = workspace.id;
   const template = start?.template ?? null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: Try again (`askAgain`) asks the same address again.
@@ -256,7 +258,7 @@ export function McpConnectionDialog({
         if (!current) return;
         chooseOffered(offerOf(url, answer));
       });
-    }, 600);
+    }, settles());
     return () => {
       current = false;
       clearTimeout(timer);

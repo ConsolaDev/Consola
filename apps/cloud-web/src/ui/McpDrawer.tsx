@@ -11,7 +11,7 @@ import {
   availableLine,
   CANNOT_TITLE,
   CHECK_FAILED,
-  connectionHealthLabel,
+  connectionHealthTitle,
   connectionHealthWords,
   connectionLine,
   connectionState,
@@ -415,7 +415,7 @@ export function ConnectionDrawer({
       setChecked(
         found.health === 'ok' && found.tools !== null
           ? toolsReadWords(found.tools.names)
-          : `Checked just now: ${connectionHealthLabel(found)}.`,
+          : `Checked just now: ${connectionHealthTitle(found)}.`,
       );
       onShow(found);
       return;
@@ -683,7 +683,7 @@ export function ConnectionDrawer({
         <NoticeCard
           role="status"
           tone={state.tone === 'bad' ? 'bad' : state.tone === 'waits' ? 'caution' : 'plain'}
-          title={connectionHealthLabel(connection)}
+          title={connectionHealthTitle(connection)}
         >
           <p>{connectionHealthWords(connection, place)}</p>
         </NoticeCard>

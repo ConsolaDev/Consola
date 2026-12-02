@@ -374,9 +374,9 @@ export function signInUnknownWords(why: SignInUnknown): string {
     case 'not-configured':
       return 'Signing in isn’t set up on this Consola: it has no `CONNECTION_SECRETS_KEY`. An API key needs it too, so ask whoever runs it.';
     case 'relay-unavailable':
-      return 'Consola’s relay didn’t answer, so the server couldn’t be asked how to sign in. Try again, or use an API key.';
+      return 'Consola’s relay didn’t answer, so Consola couldn’t ask this server how to sign in. You can use an API key instead.';
     case 'unavailable':
-      return 'Consola Cloud didn’t answer, so the server couldn’t be asked how to sign in. Try again, or use an API key.';
+      return 'Consola Cloud didn’t answer, so it couldn’t ask this server how to sign in. You can use an API key instead.';
     default:
       return messagesForMcpAnswer(why);
   }
@@ -545,6 +545,16 @@ export function connectionHealthLabel(
   return MCP_HEALTH_LABELS[health];
 }
 
+/** The same as a title over what to do about it, beside the button whose words the label is. */
+export function connectionHealthTitle(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
+): string {
+  const { auth, health } = connection;
+  return auth === 'oauth' && health === 'needs_reconnect'
+    ? 'Signed out'
+    : connectionHealthLabel(connection);
+}
+
 /** How a connection's dot is coloured: works, waits for a person, does not work, or not known. */
 export type McpTone = 'good' | 'waits' | 'bad' | 'quiet';
 
@@ -654,7 +664,7 @@ export const MCPS_UNREAD_TITLE = 'The connections couldn’t be read';
 
 /** How a sign-in the API sent the person back from ended, as its notice's title. */
 export function signInResultTitle(result: McpSignInResult | 'unknown'): string {
-  return result === 'connected' ? 'Signed in' : 'Not signed in';
+  return result === 'connected' ? 'Signed in' : 'The sign-in didn’t finish';
 }
 
 // One MCP, in its drawer.
