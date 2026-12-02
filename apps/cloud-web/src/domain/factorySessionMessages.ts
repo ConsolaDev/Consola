@@ -1,5 +1,6 @@
 import { FACTORY_SESSION_TEXT_MAX } from './factorySession';
 import type { FactorySessionRefusal, FactorySessionTextProblem } from './factorySession';
+import type { CloudSession } from './cloudSession';
 import { messageForRefusal } from './refusal';
 import type { Refusal } from './refusal';
 
@@ -60,6 +61,17 @@ export function factorySessionRefusalWords(
 /** A start the API recorded, but that ended at once: its runner could not be told of it. */
 export const START_NOT_HANDED_WORDS =
   'The session couldn’t be handed to the runner, so it ended at once. Try again.';
+
+/**
+ * Why a start the API recorded ended at once: the API's own sentence when its way to the MCP
+ * servers its agents use could not be made (`connections_unresolved`), and otherwise that its
+ * runner could not be told of it.
+ */
+export function startEndedWords(session: Pick<CloudSession, 'error' | 'errorCode'>): string {
+  return session.errorCode === 'connections_unresolved' && session.error
+    ? session.error
+    : START_NOT_HANDED_WORDS;
+}
 
 /** Why a start came to nothing for a reason every page of the workspace shares. */
 export function factorySessionFailedWords(refusal: Refusal): string {

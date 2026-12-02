@@ -4,7 +4,7 @@ import type { FactorySessionAnswer } from '../domain/factorySession';
 import {
   factorySessionFailedWords,
   factorySessionRefusalWords,
-  START_NOT_HANDED_WORDS,
+  startEndedWords,
 } from '../domain/factorySessionMessages';
 import { hashOfRun } from '../domain/runsRoute';
 import { openHash } from '../services/address';
@@ -100,8 +100,8 @@ const PAGE_DEPS: FactorySessionStartDeps = {
  * Starts a session with the factory with `text`, unless a start is already on its way for it
  * (`busy`, and nothing is sent). Once the API answers: a session it took clears the draft and
  * opens its run, whose id is the session's, if the factory's New session page is still shown
- * (`opened`; else `started`, and nothing moves); a refusal, or a session that ended at once because its runner could not be told, keeps
- * the draft and holds its sentence for the page (`refused`).
+ * (`opened`; else `started`, and nothing moves); a refusal, or a session that ended at once
+ * (`startEndedWords`), keeps the draft and holds its sentence for the page (`refused`).
  */
 export async function sendFactorySession(
   workspaceId: string,
@@ -128,7 +128,7 @@ export async function sendFactorySession(
   }
   const problem =
     answer.kind === 'started'
-      ? START_NOT_HANDED_WORDS
+      ? startEndedWords(answer.session)
       : answer.kind === 'refused'
         ? factorySessionRefusalWords(answer.refusal, factory.name)
         : factorySessionFailedWords(answer);

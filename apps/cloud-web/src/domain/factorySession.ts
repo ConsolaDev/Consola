@@ -23,7 +23,10 @@ export type FactorySessionRefusal =
   | { code: 'factory_not_found' }
   /** Its files hold no agent team with an orchestrator, or one with problems. */
   | { code: 'no_orchestrator' }
-  /** A server one of its agents names does not resolve: the API's sentence for the first. */
+  /**
+   * A server one of its agents names does not resolve, or the run cannot reach it: the API's
+   * sentence for the first.
+   */
   | { code: 'connections_unresolved'; message: string }
   /** Consola could not compose a start the runner reads from its files. */
   | { code: 'agent_run_invalid' }
@@ -38,7 +41,8 @@ export type FactorySessionRefusal =
 
 /**
  * What starting a session with a factory came to: started (the session as the API recorded it,
- * which may already have `failed` when its runner could not be told), refused with a reason, or
+ * which may already have `failed` when its runner could not be told, or its way to its servers
+ * could not be made), refused with a reason, or
  * one of the refusals every page shares.
  */
 export type FactorySessionAnswer =
@@ -53,8 +57,9 @@ export function isBlankMessage(text: string): boolean {
 
 /**
  * Whether a session the API answered 201 for is one the page opens: any but one that ended
- * `failed` at once (its runner could not be told), which the page says under the box instead,
- * keeping the text, so the person may send it again.
+ * `failed` at once (its runner could not be told, or its way to its servers could not be made),
+ * which the page says under the box instead (`startEndedWords`), keeping the text, so the person
+ * may send it again.
  */
 export function opensStartedSession(session: Pick<CloudSession, 'status'>): boolean {
   return session.status !== 'failed';

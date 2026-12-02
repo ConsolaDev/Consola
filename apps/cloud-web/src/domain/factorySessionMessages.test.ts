@@ -8,6 +8,7 @@ import {
   NEW_SESSION_NOTE,
   PRIVATE_CHIP,
   START_NOT_HANDED_WORDS,
+  startEndedWords,
 } from './factorySessionMessages';
 
 describe('the box', () => {
@@ -19,6 +20,17 @@ describe('the box', () => {
 
   it('says a session that ended at once could not be handed to the runner', () => {
     expect(START_NOT_HANDED_WORDS).toContain('Try again');
+  });
+
+  it('says why a session that ended at once did, in the API’s words when its servers are why', () => {
+    const told = 'Consola could not give this run its way to its MCP servers. Try again.';
+    expect(startEndedWords({ errorCode: 'connections_unresolved', error: told })).toBe(told);
+    expect(startEndedWords({ errorCode: 'runner_unreachable', error: null })).toBe(
+      START_NOT_HANDED_WORDS,
+    );
+    expect(startEndedWords({ errorCode: 'connections_unresolved', error: null })).toBe(
+      START_NOT_HANDED_WORDS,
+    );
   });
 });
 

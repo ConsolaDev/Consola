@@ -482,7 +482,8 @@ sidebar.
   cannot be turned into a session, a repository or harness the runner does
   not offer, no runner, a session that could not be saved), and so does a
   start the API recorded but that ended `failed` at once because its runner
-  could not be told (`opensStartedSession`, `START_NOT_HANDED_WORDS`), and the
+  could not be told, or its way to its MCP servers could not be made
+  (`opensStartedSession`, `startEndedWords`), and the
   caller's refusals every page shares. What is typed is held in the page's memory per
   workspace and factory (`factorySessionDrafts.ts`, as `composerDrafts.ts`
   holds a session's), never in storage, and let go once a session starts.
