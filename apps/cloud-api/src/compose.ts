@@ -33,6 +33,7 @@ import {
   MCP_CONNECTION_ROUTES,
   registerMcpConnectionRoutes,
 } from './company/adapters/http/mcpConnections.js';
+import { MCP_SIGN_IN_ROUTES, registerMcpSignInRoutes } from './company/adapters/http/mcpSignIn.js';
 import { RELAY_ROUTES, registerRelayRoutes } from './company/adapters/http/relay.js';
 import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
 import { registerSlackRoutes, SLACK_ROUTES } from './company/adapters/http/slack.js';
@@ -49,6 +50,8 @@ import { createBoundSealer, createSecretSealer } from './company/adapters/sealin
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
 import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
 import { createRelayProbe } from './company/adapters/relay/relayProbe.js';
+import { createRelaySignIn } from './company/adapters/relay/relaySignIn.js';
+import { createSignInStateSigner, signInRandom } from './company/adapters/relay/signInSecrets.js';
 import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
 import { createSlackInstallStateSigner } from './company/adapters/slack/installStateSigner.js';
 import { linkTokens } from './company/adapters/slack/linkTokens.js';
@@ -57,6 +60,8 @@ import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
+import { createMcpCredentials } from './company/application/mcpCredentials.js';
+import { createMcpSignIn } from './company/application/mcpSignIn.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
@@ -86,6 +91,7 @@ export const ROUTES = [
   ...SLACK_ROUTES,
   ...SLACK_EVENT_ROUTES,
   ...MCP_CONNECTION_ROUTES,
+  ...MCP_SIGN_IN_ROUTES,
   ...GATEWAY_ROUTES,
   ...RELAY_ROUTES,
   ...RING_ROUTES,
@@ -284,9 +290,24 @@ export async function composeApi(
     ? createBoundSealer(config.connectionSecretsKey)
     : null;
   const { relay } = config;
+  // A sign-in's requests go out through the relay too (CON-270): its internal door's sign-in
+  // routes, and nothing else.
+  const relaySignIn = relay
+    ? createRelaySignIn({ internalUrl: relay.internalUrl, secret: relay.secret, report })
+    : null;
+  // What a connection's calls carry: its key, or its sign-in's token, refreshed once at a time.
+  const mcpCredentials = createMcpCredentials({
+    store: connectionStore,
+    sealer: boundSealer,
+    relay: relaySignIn,
+    configured: config.mcpOAuthClients,
+    clock: systemClock,
+    report,
+  });
   const mcpConnections = createMcpConnections({
     store: connectionStore,
     sealer: boundSealer,
+    credentials: mcpCredentials,
     probe: relay
       ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, report })
       : null,
@@ -446,6 +467,27 @@ export async function composeApi(
   // MCP connections. With no relay configured, a connection is saved `unchecked` and a check
   // answers 503 `relay_not_configured`.
   registerMcpConnectionRoutes(app, { whoIsAsking, membership, connections: mcpConnections });
+  // Signing in to one (CON-270): its state signed under a key of its own, derived from
+  // `BETTER_AUTH_SECRET`; its tools read once its sign-in is saved.
+  registerMcpSignInRoutes(app, {
+    whoIsAsking,
+    membership,
+    publicUrl: config.publicUrl,
+    signIn: createMcpSignIn({
+      store: connectionStore,
+      sealer: boundSealer,
+      relay: relaySignIn,
+      states: createSignInStateSigner(config.authSecret),
+      random: signInRandom,
+      membership,
+      clock: systemClock,
+      publicUrl: config.publicUrl,
+      configured: config.mcpOAuthClients,
+      loopback: config.relayLoopback,
+      afterSignIn: (target) => mcpConnections.afterSignIn(target),
+      report,
+    }),
+  });
 
   // The session gateway, which is no person and presents its secret: where a running session's
   // host is, and which of the sockets it holds may stay open.
@@ -473,7 +515,7 @@ export async function composeApi(
       tokens: createRelayTokenStore(db.company),
       tokenMaker: relayTokens,
       sessions,
-      sealer: boundSealer,
+      credentials: mcpCredentials,
       clock: systemClock,
       ids: randomIds,
       report,

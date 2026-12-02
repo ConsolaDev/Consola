@@ -39,7 +39,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The answer's text, or null when it is longer than `max` bytes or cannot be read. */
-async function boundedText(response: Response, max: number): Promise<string | null> {
+export async function boundedText(response: Response, max: number): Promise<string | null> {
   const reader = response.body?.getReader();
   if (reader === undefined) return '';
   const decoder = new TextDecoder();
