@@ -111,7 +111,7 @@ beforeEach(async () => {
       factories: stores.factories,
       runs: stores.runs,
       serversForRun: async () => ({ problems: new Map() }),
-      installedPluginFiles: async () => [],
+      installedPlugins: async () => [],
       passes: null,
       hosts: { sendFollowUp: async () => 'failed' },
       sessionSecrets: null,

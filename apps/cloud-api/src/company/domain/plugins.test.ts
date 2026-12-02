@@ -1,3 +1,4 @@
+import { entryDigest } from '@consola/factory-spec';
 import type { MarketplaceEntry, Plugin, PluginMcpServer } from '@consola/factory-spec';
 import { describe, expect, it } from 'vitest';
 import {
@@ -6,6 +7,7 @@ import {
   connectable,
   dependencyState,
   entryStateOf,
+  installFactsOf,
   isAccessLost,
   mayReadMarketplace,
   neededBy,
@@ -114,8 +116,11 @@ const install = (over: Partial<PluginInstall> = {}): PluginInstall => ({
   path: 'plugins/review-kit',
   digest: 'digest-1',
   bytes: 100,
-  entry: entry('review-kit', { kind: 'path', path: 'plugins/review-kit' }),
-  plugin: plugin(),
+  marketplaceRepository: 'sprocket/claude-code-marketplace',
+  forRunDigest: '0'.repeat(64),
+  carried: 0,
+  entryDigest: entryDigest(entry('review-kit', { kind: 'path', path: 'plugins/review-kit' })),
+  facts: installFactsOf(plugin()),
   installedBy: 'ana',
   installedAt: '2026-12-02T09:00:00.000Z',
   ...over,
@@ -256,7 +261,9 @@ describe('what a plugin needs', () => {
 
   it('names the installs that need one, itself aside', () => {
     const diff = install({ installId: 'i2', name: 'diff-tools' });
-    const review = install({ plugin: plugin({ dependencies: [{ name: 'diff-tools' }] }) });
+    const review = install({
+      facts: installFactsOf(plugin({ dependencies: [{ name: 'diff-tools' }] })),
+    });
     expect(neededBy(diff, all([review, diff])).map((each) => each.installId)).toEqual(['i1']);
     expect(neededBy(review, all([review, diff]))).toEqual([]);
   });

@@ -20,8 +20,11 @@ import type {
   SyncLimits,
   WrittenRow,
 } from '../../shared/pluginSync.js';
+import type { PluginOfRun, ReadOfRun } from '../domain/agentRun.js';
 import type {
+  ApprovedInstall,
   ContentKey,
+  InstalledMax,
   Listing,
   OwnContentKey,
   PluginInstall,
@@ -264,6 +267,10 @@ export type PluginStore = {
   ): Promise<{ marketplaces: KeptMarketplace[]; installs: PluginInstall[] }>;
   /** The installs alone, in their names' order. */
   installs(workspaceId: string): Promise<PluginInstall[]>;
+  /** One install, with all that was approved of it, or null when the workspace has none of that id. */
+  approved(workspaceId: string, installId: string): Promise<ApprovedInstall | null>;
+  /** What was read of every install, by its id: what a workspace may install bounds it. */
+  installedPlugins(workspaceId: string): Promise<ReadonlyMap<string, Plugin>>;
   /**
    * Adds a marketplace, with its list when it is private: `exists` when the workspace added the
    * repository with its id already, whatever its name was then; `full` when it has `most` already,
@@ -286,13 +293,12 @@ export type PluginStore = {
    * In one transaction, the installs, and, for a private marketplace, only while its list is of
    * `commit` and the files are stored: `already_installed` when the first is installed already,
    * `changed` when one it needs is, or the list moved or can no longer be read, or the marketplace is
-   * gone; `full` when the
-   * workspace would have more than `most`, counted so that no two installs at once pass it. Nothing
-   * is written unless all of it is.
+   * gone; `full` when the workspace would have more than `most`, or its installs hold more together,
+   * counted so that no two installs at once pass it. Nothing is written unless all of it is.
    */
   insertInstalls(
-    installs: readonly PluginInstall[],
-    at: { privateList: { key: PrivateKey; commit: string } | null; most: number },
+    installs: readonly ApprovedInstall[],
+    at: { privateList: { key: PrivateKey; commit: string } | null; most: InstalledMax },
   ): Promise<'inserted' | 'already_installed' | 'changed' | 'full'>;
   /**
    * In one transaction: moves an install to other stored files, and adds the installs it newly
@@ -301,12 +307,12 @@ export type PluginStore = {
    * another install is of them.
    */
   replaceInstall(
-    updated: PluginInstall,
-    added: readonly PluginInstall[],
+    updated: ApprovedInstall,
+    added: readonly ApprovedInstall[],
     at: {
       fromCommit: string;
       privateList: { key: PrivateKey; commit: string } | null;
-      most: number;
+      most: InstalledMax;
     },
   ): Promise<'replaced' | 'changed' | 'full'>;
   /** A private one's files go with it, unless an entry or another install is of them. */
@@ -390,39 +396,17 @@ export type PluginStore = {
 };
 
 /**
- * A plugin installed for a workspace, with its stored files and the marketplace's entry it was
- * approved with, for the code that hands its skills to an agent run. Every text is untrusted: it
- * was written in someone else's repository.
+ * A plugin installed for a workspace, as an agent run's start finds it: what it would be given is
+ * known by its size before anything of it is read (`carried`). Every text of it is untrusted: it was
+ * written in someone else's repository.
  */
-export type InstalledPlugin = {
-  installId: string;
-  /**
-   * The name its marketplace's entry lists it under, which routes and installs use. The plugin's
-   * own manifest may give another (`plugin.name`); a page shows `plugin.displayName` when it has one.
-   */
-  name: string;
-  /** The GitHub repository its files came from, `owner/name`, and the commit they are of. */
-  repository: string;
-  commit: string;
-  /** The repository of the marketplace that lists it, as it was named when it was approved. */
-  marketplaceRepository: string;
-  /** Of everything a run is given of it, as it was approved. */
-  forRunDigest: string;
-  /** Its folder in that repository, `` for the root. */
-  path: string;
-  /** What factory-spec's `readPlugin` read of it, with `entry`, as it was approved. */
-  plugin: Plugin;
-  /**
-   * Its marketplace's entry as it was approved, the author's own fields included: internal, never
-   * answered or logged. A later sync that changes the entry changes nothing of an install.
-   */
-  entry: MarketplaceEntry;
-  /** Its files, by their paths inside the plugin, or null when they are not stored. */
-  files: PluginFiles | null;
+export type InstalledForRun = PluginOfRun & {
+  /** The rest of it, as it was approved, or null when its files are not stored. */
+  read(): Promise<ReadOfRun | null>;
 };
 
 /**
- * Every plugin installed for a workspace, with its stored files and approved entry, in their
- * names' order. It asks GitHub nothing and reads no other workspace's.
+ * Every plugin installed for a workspace, in their names' order, none of them read yet. It asks
+ * GitHub nothing and reads no other workspace's.
  */
-export type InstalledPluginFiles = (workspaceId: string) => Promise<InstalledPlugin[]>;
+export type InstalledPlugins = (workspaceId: string) => Promise<readonly InstalledForRun[]>;

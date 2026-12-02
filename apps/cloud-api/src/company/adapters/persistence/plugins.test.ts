@@ -5,7 +5,8 @@ import { folderKey } from '../../../shared/pluginSync.js';
 import type { SyncFolder, WrittenRow } from '../../../shared/pluginSync.js';
 import type { Plugin } from '@consola/factory-spec';
 import type { PluginStore, PrivateKey } from '../../application/pluginPorts.js';
-import type { PluginInstall } from '../../domain/plugins.js';
+import { installFactsOf } from '../../domain/plugins.js';
+import type { ApprovedInstall } from '../../domain/plugins.js';
 import type { OpenDatabase } from './database.js';
 import { openTestDatabase } from './database.test-helpers.js';
 import { createPluginCatalogUse, createPluginStore } from './plugins.js';
@@ -139,7 +140,7 @@ describe('what a workspace makes Consola keep', () => {
     return { all: keptOf(namings), namings };
   }
 
-  const install = (marketplaceId: string, folder: SyncFolder, at: number): PluginInstall => ({
+  const install = (marketplaceId: string, folder: SyncFolder, at: number): ApprovedInstall => ({
     workspaceId: WORKSPACE,
     installId: `i${at}`,
     marketplaceId,
@@ -147,6 +148,11 @@ describe('what a workspace makes Consola keep', () => {
     ...folder,
     digest: `${folder.commit} ${folder.path}`,
     bytes: sizeOf(folder.path),
+    marketplaceRepository: 'sprocket/claude-code-marketplace',
+    forRunDigest: '0'.repeat(64),
+    carried: 0,
+    entryDigest: '0'.repeat(64),
+    facts: installFactsOf(PLUGIN),
     entry: {
       name: `n${at}`,
       description: '',
@@ -252,10 +258,11 @@ describe('what a workspace makes Consola keep', () => {
 });
 
 /** An install's row, as the store writes one. */
-function installRowOf(install: PluginInstall): typeof pluginInstalls.$inferInsert {
+function installRowOf(install: ApprovedInstall): typeof pluginInstalls.$inferInsert {
   return {
     ...install,
     repositoryKey: install.repository.toLowerCase(),
+    facts: JSON.stringify(install.facts),
     entry: JSON.stringify(install.entry),
     plugin: JSON.stringify(install.plugin),
     installedAt: new Date(install.installedAt),

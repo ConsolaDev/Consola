@@ -63,7 +63,7 @@ import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
-import { createPlugins, installedPluginFiles } from './company/application/plugins.js';
+import { createPlugins, installedPlugins } from './company/application/plugins.js';
 import { createInstallationLimits } from './company/application/pluginRepositories.js';
 import { createPluginSyncs } from './company/application/pluginSync.js';
 import { createLanes } from './shared/lanes.js';
@@ -385,7 +385,7 @@ export async function composeApi(
   // Every agent run, whatever started it, carries the installed plugins' skills, from their stored
   // files.
   const pluginsForRuns = (workspaceId: string) =>
-    installedPluginFiles({ store: pluginStore, catalog }, workspaceId);
+    installedPlugins({ store: pluginStore, catalog }, workspaceId);
 
   // Saved app documents, which the gateway serves on an origin of their own (42.45, CON-213):
   // with its app origin configured and a pass key to sign their grants with, else none.
@@ -423,7 +423,7 @@ export async function composeApi(
       runs: company.runs,
       serversForRun: (workspaceId, factoryId, team) =>
         mcpConnections.serversForRun(workspaceId, factoryId, team),
-      installedPluginFiles: pluginsForRuns,
+      installedPlugins: pluginsForRuns,
       teams: company.teams,
       report,
     },
@@ -451,7 +451,7 @@ export async function composeApi(
         runs: company.runs,
         serversForRun: (workspaceId, factoryId, team) =>
           mcpConnections.serversForRun(workspaceId, factoryId, team),
-        installedPluginFiles: pluginsForRuns,
+        installedPlugins: pluginsForRuns,
         report,
       },
       // A push to a repository a workspace holds syncs its private marketplaces of it.
@@ -509,7 +509,7 @@ export async function composeApi(
                 runs: company.runs,
                 serversForRun: (workspaceId, factoryId, team) =>
                   mcpConnections.serversForRun(workspaceId, factoryId, team),
-                installedPluginFiles: pluginsForRuns,
+                installedPlugins: pluginsForRuns,
                 teams: company.teams,
                 membership,
                 apps: slackStores.apps,

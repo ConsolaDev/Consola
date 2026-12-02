@@ -403,17 +403,20 @@ export function pluginForRun(
 /**
  * The digest of everything a run gets of a plugin: the name it is installed under, where it is from,
  * every skill offered with its name, description and path and what the catalogue says of its files,
- * and every file with its path and text, placeholders filled in. As canonical JSON under a version,
+ * and every file with its path and text, placeholders filled in, in whatever order they come. As
+ * canonical JSON under a version,
  * so no two different objects have one.
  */
 export function forRunDigest(given: PluginForRun): string {
-  const skills = given.skills.map(({ name, description, path, binaries, withheld }) => [
-    name,
-    description,
-    path,
-    binaries,
-    withheld,
-  ]);
+  const skills = [...given.skills]
+    .sort((a, b) => byText(a.path, b.path) || byText(a.name, b.name))
+    .map(({ name, description, path, binaries, withheld }) => [
+      name,
+      description,
+      path,
+      binaries,
+      withheld,
+    ]);
   const files = [...given.files]
     .sort((a, b) => byText(a.path, b.path))
     .map(({ path, content }) => [path, sha256Hex(content)]);

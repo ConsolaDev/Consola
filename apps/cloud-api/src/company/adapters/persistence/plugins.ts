@@ -10,6 +10,7 @@ import {
   and,
   asc,
   count,
+  getTableColumns,
   eq,
   inArray,
   isNull,
@@ -41,6 +42,9 @@ import type {
   EntryState,
   Listing,
   OwnContentKey,
+  ApprovedInstall,
+  InstalledMax,
+  InstallFacts,
   PluginInstall,
   ReadyEntry,
 } from '../../domain/plugins.js';
@@ -175,7 +179,9 @@ const marketplaceOf = (row: MarketplaceRow) => ({
   addedAt: row.addedAt.toISOString(),
 });
 
-const installOf = (row: InstallRow): PluginInstall => ({
+const { entry: _entry, plugin: _plugin, ...installColumns } = getTableColumns(pluginInstalls);
+
+const installOf = (row: Omit<InstallRow, 'entry' | 'plugin'>): PluginInstall => ({
   workspaceId: row.workspaceId,
   installId: row.installId,
   marketplaceId: row.marketplaceId,
@@ -188,13 +194,14 @@ const installOf = (row: InstallRow): PluginInstall => ({
   bytes: row.bytes,
   marketplaceRepository: row.marketplaceRepository,
   forRunDigest: row.forRunDigest,
-  entry: parsed<MarketplaceEntry>(row.entry, 'entry'),
-  plugin: parsed<Plugin>(row.plugin, 'plugin'),
+  carried: row.carried,
+  entryDigest: row.entryDigest,
+  facts: parsed<InstallFacts>(row.facts, 'facts'),
   installedBy: row.installedBy,
   installedAt: row.installedAt.toISOString(),
 });
 
-const installRow = (install: PluginInstall): typeof pluginInstalls.$inferInsert => ({
+const installRow = (install: ApprovedInstall): typeof pluginInstalls.$inferInsert => ({
   workspaceId: install.workspaceId,
   installId: install.installId,
   marketplaceId: install.marketplaceId,
@@ -208,6 +215,9 @@ const installRow = (install: PluginInstall): typeof pluginInstalls.$inferInsert 
   bytes: install.bytes,
   marketplaceRepository: install.marketplaceRepository,
   forRunDigest: install.forRunDigest,
+  carried: install.carried,
+  entryDigest: install.entryDigest,
+  facts: JSON.stringify(install.facts),
   entry: JSON.stringify(install.entry),
   plugin: JSON.stringify(install.plugin),
   installedBy: install.installedBy,
@@ -339,13 +349,26 @@ async function storedOf(
   return stored;
 }
 
-/** Throws, and so writes nothing, once the workspace, held, has more plugins than it may. */
-async function holdRoom(tx: Transaction, workspaceId: string, most: number): Promise<void> {
+/**
+ * Throws, and so writes nothing, once the workspace, held, has more plugins than it may, or they
+ * hold more together.
+ */
+async function holdRoom(tx: Transaction, workspaceId: string, most: InstalledMax): Promise<void> {
+  const total = (of: SQL) => sql<number>`coalesce(sum(${of}), 0)`.mapWith(Number);
   const [held] = await tx
-    .select({ installs: count() })
+    .select({
+      installs: count(),
+      carried: total(sql`${pluginInstalls.carried}`),
+      read: total(
+        sql`octet_length(${pluginInstalls.plugin}) + octet_length(${pluginInstalls.entry})`,
+      ),
+    })
     .from(pluginInstalls)
     .where(eq(pluginInstalls.workspaceId, workspaceId));
-  if ((held?.installs ?? 0) > most) throw new Full();
+  if (!held) return;
+  if (held.installs > most.installs || held.carried > most.carried || held.read > most.read) {
+    throw new Full();
+  }
 }
 
 /** Holds a private marketplace while its list is of the commit approved and what is new is stored. */
@@ -527,7 +550,7 @@ async function dropTextsOf(tx: Transaction, key: PrivateKey): Promise<void> {
     );
 }
 
-async function addInstall(tx: Transaction, install: PluginInstall): Promise<boolean> {
+async function addInstall(tx: Transaction, install: ApprovedInstall): Promise<boolean> {
   const inserted = await tx
     .insert(pluginInstalls)
     .values(installRow(install))
@@ -596,7 +619,7 @@ export function createPluginStore(db: Database): PluginStore {
 
   const installsOf = async (from: Pick<Database, 'select'>, workspaceId: string) => {
     const rows = await from
-      .select()
+      .select(installColumns)
       .from(pluginInstalls)
       .where(eq(pluginInstalls.workspaceId, workspaceId))
       .orderBy(asc(pluginInstalls.name), asc(pluginInstalls.installId));
@@ -626,6 +649,29 @@ export function createPluginStore(db: Database): PluginStore {
       }),
 
     installs: (workspaceId) => installsOf(db, workspaceId),
+
+    async approved(workspaceId, installId) {
+      const [row] = await db
+        .select()
+        .from(pluginInstalls)
+        .where(theInstall(workspaceId, installId));
+      if (!row) return null;
+      return {
+        ...installOf(row),
+        entry: parsed<MarketplaceEntry>(row.entry, 'entry'),
+        plugin: parsed<Plugin>(row.plugin, 'plugin'),
+      };
+    },
+
+    async installedPlugins(workspaceId) {
+      const rows = await db
+        .select({ installId: pluginInstalls.installId, plugin: pluginInstalls.plugin })
+        .from(pluginInstalls)
+        .where(eq(pluginInstalls.workspaceId, workspaceId));
+      return new Map(
+        rows.map((row) => [row.installId, parsed<Plugin>(row.plugin, 'plugin')] as const),
+      );
+    },
 
     async insertMarketplace(added, privateList, most) {
       const { workspaceId, marketplaceId } = added;
@@ -709,7 +755,7 @@ export function createPluginStore(db: Database): PluginStore {
         if (!was) throw new Changed();
         await tx.update(pluginInstalls).set(changed).where(theInstall(workspaceId, installId));
         for (const each of added) if (!(await addInstall(tx, each))) throw new Changed();
-        if (added.length > 0) await holdRoom(tx, workspaceId, most);
+        await holdRoom(tx, workspaceId, most);
         await dropFilesOf(tx, was);
         return 'replaced';
       });

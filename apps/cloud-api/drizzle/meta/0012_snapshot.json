@@ -1,5 +1,5 @@
 {
-  "id": "576be6a2-7450-4584-a37d-93c04fb46a4b",
+  "id": "12df3f8a-0fb2-493a-af8c-ddc4dfa0b207",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -4248,6 +4248,24 @@
         },
         "for_run_digest": {
           "name": "for_run_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "carried": {
+          "name": "carried",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entry_digest": {
+          "name": "entry_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "facts": {
+          "name": "facts",
           "type": "text",
           "primaryKey": false,
           "notNull": true

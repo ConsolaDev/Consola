@@ -22,12 +22,13 @@ import {
   agentRunRecord,
   agentRunStart,
   installedSkillsOf,
+  offerOf,
   pluginsLeftOutLine,
   webOrigin,
   webRequestStart,
   webSessionTitle,
 } from './agentRun.js';
-import type { PluginOfRun } from './agentRun.js';
+import { pluginHeld } from './agentRun.test-helpers.js';
 import type { CloudSession } from './cloudSession.js';
 import { checkRun, isPrivateRun } from './run.js';
 
@@ -229,34 +230,9 @@ describe("an agent run's start, with the plugins installed for its workspace", (
   if (!automation || !event) throw new Error('the fixtures do not read');
 
   /** A plugin installed as `name` from Sprocket's marketplace, of these files beside its manifest. */
-  const installed = (
-    name: string,
-    contents: Readonly<Record<string, string>>,
-    manifestName = name,
-  ): PluginOfRun => {
-    const files: PluginFiles = {
-      texts: [
-        { path: PLUGIN_MANIFEST_PATH, content: JSON.stringify({ name: manifestName }) },
-        ...Object.entries(contents).map(([path, content]) => ({ path, content })),
-      ],
-      binaries: [],
-    };
-    const read = readPlugin(files);
-    if (!read.ok) throw new Error('the plugin does not read');
-    return {
-      installId: `install-${name}`,
-      name,
-      repository: 'sprocket/claude-code-marketplace',
-      plugin: read.plugin,
-      entry: {
-        name,
-        description: '',
-        keywords: [],
-        source: { kind: 'path', path: `plugins/${name}` },
-        manifest: {},
-      },
-      files,
-    };
+  const installed = (...of: Parameters<typeof pluginHeld>) => {
+    const { plugin, read } = pluginHeld(...of);
+    return offerOf(plugin, read);
   };
   const skill = '---\ndescription: Checks a pull request.\n---\nAt ${CLAUDE_PLUGIN_ROOT}.\n';
   /** A plugin of one skill and `count` more files of its folder. */
@@ -280,13 +256,18 @@ describe("an agent run's start, with the plugins installed for its workspace", (
 
   it('takes each plugin by the name it is installed under, its files kept at install', () => {
     const skills = installedSkillsOf([
-      installed('review-kit', { 'skills/check/SKILL.md': skill }, 'sprocket-review'),
+      installed(
+        'review-kit',
+        { 'skills/check/SKILL.md': skill },
+        { manifestName: 'sprocket-review' },
+      ),
     ]);
     expect(skills.caps).toBe(AGENT_RUN_CAPS);
     expect(skills.plugins).toEqual([
       {
         id: 'install-review-kit',
         repository: 'sprocket/claude-code-marketplace',
+        marketplace: 'sprocket/claude-code-marketplace',
         plugin: 'review-kit',
         skills: [
           {
@@ -311,38 +292,48 @@ describe("an agent run's start, with the plugins installed for its workspace", (
   });
 
   it('never carries what the marketplace entry names for servers, with no plugin.json', () => {
-    const files: PluginFiles = {
-      texts: [
-        { path: 'skills/check/SKILL.md', content: skill },
-        {
-          path: 'config/servers.json',
-          content: '{"tracker":{"url":"https://tracker.sprocket.dev"}}',
-        },
-      ],
-      binaries: [],
+    const contents = {
+      'skills/check/SKILL.md': skill,
+      'config/servers.json': '{"tracker":{"url":"https://tracker.sprocket.dev"}}',
     };
-    const entry = {
-      name: 'review-kit',
-      description: '',
-      keywords: [],
-      source: { kind: 'path' as const, path: 'plugins/review-kit' },
-      manifest: { mcpServers: './config/servers.json' },
-    };
-    const read = readPlugin(files, entry);
-    if (!read.ok) throw new Error('the plugin does not read');
+    const fields = { mcpServers: './config/servers.json' };
     const [carried] = installedSkillsOf([
-      {
-        installId: 'install-review-kit',
-        name: 'review-kit',
-        repository: 'sprocket/claude-code-marketplace',
-        plugin: read.plugin,
-        files,
-        entry,
-      },
+      installed('review-kit', contents, { manifestName: null, fields }),
     ]).plugins;
     expect(carried?.files.map((file) => file.path)).toEqual([
       'plugins/review-kit/skills/check/SKILL.md',
     ]);
+  });
+
+  it('gives a run nothing but what was approved, and says which plugin it refused and why', () => {
+    const { plugin, read } = pluginHeld('review-kit', { 'skills/check/SKILL.md': skill });
+    const about = {
+      ...{ id: 'install-review-kit', plugin: 'review-kit' },
+      repository: 'sprocket/claude-code-marketplace',
+      marketplace: 'sprocket/claude-code-marketplace',
+    };
+    const other = (content: string) => ({
+      ...read,
+      files: { ...read.files, texts: [...read.files.texts, { path: 'more.md', content }] },
+    });
+    const elsewhere = { ...plugin, marketplaceRepository: 'sprocket/another' };
+    const refusals = [
+      ['missing', offerOf(plugin, null)],
+      ['not-approved', offerOf(plugin, other('More.'))],
+      ['not-approved', offerOf({ ...plugin, forRunDigest: '0'.repeat(64) }, read)],
+    ] as const;
+    for (const [reason, offer] of refusals) {
+      expect(offer).toEqual({ kind: 'refused', plugin: { ...about, reason } });
+    }
+    expect(offerOf(elsewhere, read)).toMatchObject({ kind: 'refused' });
+
+    const kept = installed('notes-kit', { 'skills/notes/SKILL.md': skill });
+    const skills = installedSkillsOf([offerOf(plugin, null), kept]);
+    expect(skills.plugins.map((each) => each.plugin)).toEqual(['notes-kit']);
+    expect(skills.refused).toEqual([{ ...about, reason: 'missing' }]);
+    const start = agentRunStart(team, automation, event, 'run-1', skills);
+    if (!start.ok) throw new Error(start.reason);
+    expect(start.value.prompt).toContain('its files are missing in Consola');
   });
 
   it('carries their skills, and says which, never to the runner', () => {

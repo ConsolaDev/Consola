@@ -6955,6 +6955,10 @@
       "PluginCarriedChanges": {
         "type": "object",
         "properties": {
+          "unchanged": {
+            "type": "boolean",
+            "description": "What was approved is what is stored, and agents would be given the very same. While it is false, at least one of `facts`, `skills` and `files` says what is not."
+          },
           "beforeUnknown": {
             "anyOf": [
               {
@@ -6964,7 +6968,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why what agents are given now cannot be shown, in words: every file reads as added then."
+            "description": "Why what agents are given now cannot be compared, in words: what was approved is not what is stored. Every fact, skill and file reads as new then."
           },
           "facts": {
             "type": "array",
@@ -6974,6 +6978,7 @@
                 "what": {
                   "type": "string",
                   "enum": [
+                    "name",
                     "title",
                     "description",
                     "version",
@@ -7083,6 +7088,7 @@
           }
         },
         "required": [
+          "unchanged",
           "beforeUnknown",
           "facts",
           "skills",
@@ -7103,12 +7109,47 @@
           "personOnly": {
             "type": "boolean",
             "description": "Only a person may run it."
+          },
+          "given": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "binaries": {
+                    "type": "integer",
+                    "description": "How many files of its folder are not text, and are not given."
+                  },
+                  "withheld": {
+                    "type": "integer",
+                    "description": "How many files of servers or hooks it names, which are not given."
+                  }
+                },
+                "required": [
+                  "name",
+                  "description",
+                  "binaries",
+                  "withheld"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What agents are told of it, or null when they are not given it."
           }
         },
         "required": [
           "name",
           "description",
-          "personOnly"
+          "personOnly",
+          "given"
         ],
         "additionalProperties": false
       },

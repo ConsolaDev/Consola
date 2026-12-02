@@ -123,7 +123,7 @@ function build(connected: Offer | null = offer) {
     factories: stores.factories,
     runs: stores.runs,
     serversForRun: async () => ({ problems: serverProblems }),
-    installedPluginFiles: async () => {
+    installedPlugins: async () => {
       if (pluginsUnread) throw new Error('the database went away');
       return [];
     },

@@ -13,7 +13,8 @@ import { keepingRunsInStep } from './agentRuns.js';
 import { endSessionsOfFormerMember } from './cloudSessions.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
-import type { InstalledPlugin } from './pluginPorts.js';
+import { pluginHeld } from '../domain/agentRun.test-helpers.js';
+import type { InstalledForRun } from './pluginPorts.js';
 import type { Offer, RunnerChannel, SessionStartRequest } from './ports.js';
 import { listRuns, readRun } from './runs.js';
 import { holdSprocket } from './slack.test-helpers.js';
@@ -37,7 +38,7 @@ let lines: string[];
 let unreachable: boolean;
 let serverProblems: Map<string, ServerProblem[]>;
 /** What is installed for each workspace, or why it cannot be read. */
-let installedPlugins: Map<string, InstalledPlugin[]> | Error;
+let installedPlugins: Map<string, InstalledForRun[]> | Error;
 let sessionIds: number;
 
 const offer: Offer = {
@@ -85,7 +86,7 @@ function ports(connected: Offer | null = offer): WebSessionPorts {
     factories: stores.factories,
     runs: stores.runs,
     serversForRun: async () => ({ problems: serverProblems }),
-    installedPluginFiles: async (workspaceId) => {
+    installedPlugins: async (workspaceId) => {
       if (installedPlugins instanceof Error) throw installedPlugins;
       return installedPlugins.get(workspaceId) ?? [];
     },
@@ -110,36 +111,9 @@ async function heldSessions(): Promise<number> {
 }
 
 describe('a session with a factory carries the skills of installed plugins', () => {
-  const pluginInstalled = (
-    name: string,
-    contents: Readonly<Record<string, string>>,
-    manifest: Record<string, unknown> = {},
-  ): InstalledPlugin => {
-    const files: PluginFiles = {
-      texts: [
-        { path: PLUGIN_MANIFEST_PATH, content: JSON.stringify({ name }) },
-        ...Object.entries(contents).map(([path, content]) => ({ path, content })),
-      ],
-      binaries: [],
-    };
-    const read = readPlugin(files);
-    if (!read.ok) throw new Error('the plugin does not read');
-    return {
-      installId: `install-${name}`,
-      name,
-      repository: 'sprocket/claude-code-marketplace',
-      commit: 'c'.repeat(40),
-      path: `plugins/${name}`,
-      plugin: read.plugin,
-      entry: {
-        name,
-        description: '',
-        keywords: [],
-        source: { kind: 'path', path: `plugins/${name}` },
-        manifest,
-      },
-      files,
-    };
+  const pluginInstalled = (...of: Parameters<typeof pluginHeld>): InstalledForRun => {
+    const { plugin, read } = pluginHeld(...of);
+    return { ...plugin, read: async () => read };
   };
   const checklist =
     '---\ndescription: Checks a pull request.\n---\nRead ${CLAUDE_SKILL_DIR}/rules.md.\n';
@@ -175,9 +149,11 @@ describe('a session with a factory carries the skills of installed plugins', () 
 
   it('but no file of servers that its approved entry names', async () => {
     const servers = '{"tracker":{"url":"https://tracker.sprocket.dev/mcp"}}';
-    const named = { mcpServers: './config/servers.json' };
+    const fields = { mcpServers: './config/servers.json' };
     const contents = { 'skills/checklist/SKILL.md': checklist, 'config/servers.json': servers };
-    installedPlugins = new Map([['sprocket', [pluginInstalled('review-kit', contents, named)]]]);
+    installedPlugins = new Map([
+      ['sprocket', [pluginInstalled('review-kit', contents, { fields })]],
+    ]);
     await startWebSession(ports(), fay(), factory.id, TEXT);
     const paths = starts[0]?.[1].agentRun?.files.map((file) => file.path);
     expect(paths).toContain('plugins/review-kit/skills/checklist/SKILL.md');
@@ -187,7 +163,7 @@ describe('a session with a factory carries the skills of installed plugins', () 
   it('that fit, and starts all the same, naming the rest in one log line', async () => {
     const big = pluginInstalled('big-kit', {
       'skills/big/SKILL.md': checklist,
-      'skills/big/notes.md': 'x'.repeat(AGENT_RUN_FILES_MAX_BYTES),
+      'skills/big/notes.md': 'x'.repeat(AGENT_RUN_FILES_MAX_BYTES - 1000),
     });
     installedPlugins = new Map([['sprocket', [big, reviewKit()]]]);
     expect((await startWebSession(ports(), fay(), factory.id, TEXT)).kind).toBe('ok');

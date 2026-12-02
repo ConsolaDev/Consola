@@ -548,14 +548,35 @@ const SkillWritten = z
     name: z.string(),
     description: z.string(),
     personOnly: z.boolean().openapi({ description: 'Only a person may run it.' }),
+    given: z
+      .union([
+        z.strictObject({
+          name: z.string(),
+          description: z.string(),
+          binaries: z.number().int().openapi({
+            description: 'How many files of its folder are not text, and are not given.',
+          }),
+          withheld: z.number().int().openapi({
+            description: 'How many files of servers or hooks it names, which are not given.',
+          }),
+        }),
+        z.null(),
+      ])
+      .openapi({ description: 'What agents are told of it, or null when they are not given it.' }),
   })
   .openapi('PluginSkillWritten');
 
 const CarriedChangesView = z
   .strictObject({
+    unchanged: z.boolean().openapi({
+      description:
+        'What was approved is what is stored, and agents would be given the very same. While it is ' +
+        'false, at least one of `facts`, `skills` and `files` says what is not.',
+    }),
     beforeUnknown: z.union([z.string(), z.null()]).openapi({
       description:
-        'Why what agents are given now cannot be shown, in words: every file reads as added then.',
+        'Why what agents are given now cannot be compared, in words: what was approved is not what ' +
+        'is stored. Every fact, skill and file reads as new then.',
     }),
     facts: z
       .array(z.strictObject({ what: z.enum(PLUGIN_FACTS), from: z.string(), to: z.string() }))

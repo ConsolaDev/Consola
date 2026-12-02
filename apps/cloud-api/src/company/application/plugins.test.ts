@@ -14,13 +14,20 @@ import {
 import { createInstallationStore } from '../adapters/persistence/installationStore.js';
 import { createLanes } from '../../shared/lanes.js';
 import { SYNC_LIMITS } from '../../shared/pluginSync.js';
-import { MARKETPLACES_MAX, PLUGINS_INSTALLED_MAX } from '../domain/plugins.js';
+import {
+  BEFORE_UNKNOWN,
+  FILES_MISSING,
+  INSTALLED_MAX,
+  MARKETPLACES_MAX,
+  NOT_WHAT_WAS_APPROVED,
+  PLUGINS_INSTALLED_MAX,
+} from '../domain/plugins.js';
 import { callerAs } from './membership.test-helpers.js';
 import type { PluginStore, PublicPluginCatalog } from './pluginPorts.js';
 import { createInstallationLimits } from './pluginRepositories.js';
 import { createPluginSyncs } from './pluginSync.js';
 import type { PluginSyncs } from './pluginSync.js';
-import { createPlugins, installedPluginFiles } from './plugins.js';
+import { createPlugins, installedPlugins } from './plugins.js';
 import type { PluginPorts } from './plugins.js';
 import {
   commitNamed,
@@ -149,12 +156,27 @@ async function previewed(marketplaceId: string, name: string, caller = owner) {
   return answer.preview;
 }
 
+/** What a run's start reads of every install, one after another. */
+async function handedTo(workspaceId: string) {
+  const handed = [];
+  for (const { read, ...plugin } of await installedPlugins({ store, catalog }, workspaceId)) {
+    handed.push({ ...plugin, read: await read() });
+  }
+  return handed;
+}
+
+/** A digest of nothing a run is given. */
+const NO_DIGEST = '0'.repeat(64);
+const NOT_NAMED = { commit: '', digest: '' };
+
 /** What the person saw, approved whole. */
 const approvalOf = (
   preview: Pick<PluginPreview, 'marketplaceCommit' | 'plugins'>,
 ): PluginApproval => ({
   marketplaceCommit: preview.marketplaceCommit,
-  commits: Object.fromEntries(preview.plugins.map((each) => [each.name, each.commit])),
+  plugins: Object.fromEntries(
+    preview.plugins.map(({ name, commit, carried }) => [name, { commit, digest: carried.digest }]),
+  ),
 });
 
 async function installed(marketplaceId: string, name: string) {
@@ -360,8 +382,11 @@ describe('a plugin in another repository than the marketplace’s', () => {
       problems: [{ path: '', message: PRIVATE_WORDS }],
     });
     const marketplaceCommit = commitNamed(`${REPOSITORY} 1`);
-    const commits = { outside: commitNamed('sprocket/secrets 1') };
-    const answer = await plugins.install(owner, id, 'outside', { marketplaceCommit, commits });
+    const outside = { commit: commitNamed('sprocket/secrets 1'), digest: NO_DIGEST };
+    const answer = await plugins.install(owner, id, 'outside', {
+      marketplaceCommit,
+      plugins: { outside },
+    });
     expect(answer).toMatchObject({ kind: 'invalid-plugin' });
     expect(gitHub.minted).toEqual([]);
     expect(gitHub.asked.every((each) => each.credential === null)).toBe(true);
@@ -586,8 +611,8 @@ describe('a private marketplace whose repository can no longer be read', () => {
     expect(gitHub.askedSince()).toEqual([]);
 
     // What is installed keeps working, until someone removes it.
-    const [handed] = await installedPluginFiles({ store, catalog }, owner.workspaceId);
-    expect(handed?.plugin.skills[0]?.description).toBe('Use notes.');
+    const [handed] = await handedTo(owner.workspaceId);
+    expect(handed?.read?.plugin.skills[0]?.description).toBe('Use notes.');
     expect(await plugins.plugin(member, installId)).toMatchObject({ kind: 'found' });
     expect(await plugins.remove(owner, installId)).toEqual({ kind: 'removed' });
   });
@@ -659,7 +684,9 @@ describe('a member', () => {
       (id: string) =>
         plugins.install(member, id, 'review-kit', {
           marketplaceCommit: commitNamed(`${REPOSITORY} 1`),
-          commits: { 'review-kit': commitNamed(`${REPOSITORY} 1`) },
+          plugins: {
+            'review-kit': { commit: commitNamed(`${REPOSITORY} 1`), digest: NO_DIGEST },
+          },
         }),
     ],
     [
@@ -671,7 +698,7 @@ describe('a member', () => {
       (_id: string, installId: string) =>
         plugins.update(member, installId, {
           marketplaceCommit: commitNamed(`${REPOSITORY} 1`),
-          commits: { notes: commitNamed(`${REPOSITORY} 1`) },
+          plugins: { notes: { commit: commitNamed(`${REPOSITORY} 1`), digest: NO_DIGEST } },
         }),
     ],
     ['removes a plugin', (_id: string, installId: string) => plugins.remove(member, installId)],
@@ -1012,47 +1039,45 @@ describe('installing', () => {
   });
 
   describe('writes nothing when what it would bring is not exactly what was approved:', () => {
+    type Named = PluginApproval['plugins'];
+    /** The approval, with other plugins named. */
+    const naming =
+      (change: (named: Named) => Named) =>
+      (approved: PluginApproval): PluginApproval => ({
+        ...approved,
+        plugins: change(approved.plugins),
+      });
+    /** One of its plugins approved at another commit, or as giving agents something else. */
+    const other = (name: string, over: Partial<Named[string]>) =>
+      naming((named) => ({
+        ...named,
+        [name]: { ...(named[name] ?? NOT_NAMED), ...over },
+      }));
     const cases: Array<[string, (approved: PluginApproval) => PluginApproval]> = [
-      [
-        'a dependency is not named',
-        ({ commits: { 'diff-tools': _left, ...commits }, ...rest }) => ({ ...rest, commits }),
-      ],
-      [
-        'the plugin itself is not named',
-        ({ commits: { 'review-kit': _left, ...commits }, ...rest }) => ({ ...rest, commits }),
-      ],
+      ['a dependency is not named', naming(({ 'diff-tools': _left, ...named }) => named)],
+      ['the plugin itself is not named', naming(({ 'review-kit': _left, ...named }) => named)],
       [
         'one more is named',
-        ({ commits, ...rest }) => ({
-          ...rest,
-          commits: { ...commits, notes: commits['review-kit'] ?? '' },
-        }),
+        naming((named) => ({
+          ...named,
+          notes: named['review-kit'] ?? NOT_NAMED,
+        })),
       ],
       [
         'a dependency is at another commit',
-        ({ commits, ...rest }) => ({
-          ...rest,
-          commits: { ...commits, 'diff-tools': commitNamed('another') },
-        }),
+        other('diff-tools', { commit: commitNamed('another') }),
       ],
-      [
-        'the plugin is at another commit',
-        ({ commits, ...rest }) => ({
-          ...rest,
-          commits: { ...commits, 'review-kit': commitNamed('another') },
-        }),
-      ],
-      [
-        'a commit is no commit',
-        ({ commits, ...rest }) => ({ ...rest, commits: { ...commits, 'diff-tools': 'main' } }),
-      ],
+      ['the plugin is at another commit', other('review-kit', { commit: commitNamed('another') })],
+      ['a dependency gives agents something else', other('diff-tools', { digest: NO_DIGEST })],
+      ['the plugin gives agents something else', other('review-kit', { digest: NO_DIGEST })],
+      ['a commit is no commit', other('diff-tools', { commit: 'main' })],
       [
         'it is of another reading of the marketplace',
         (approved) => ({ ...approved, marketplaceCommit: commitNamed('another') }),
       ],
       [
         'a name an object has of its own is named',
-        ({ commits, ...rest }) => ({ ...rest, commits: { ...commits, constructor: 'x' } }),
+        naming((named) => ({ ...named, constructor: { commit: 'x', digest: 'x' } })),
       ],
     ];
     it.each(cases)('%s', async (_what, change) => {
@@ -1125,7 +1150,11 @@ describe('installing', () => {
     const id = await added();
     const preview = await previewed(id, 'outside');
     expect(preview.plugins[0]?.commit).toBe(outside.sha);
-    const approved = { ...approvalOf(preview), commits: { outside: other } };
+    const { plugins: named, ...rest } = approvalOf(preview);
+    const approved = {
+      ...rest,
+      plugins: { outside: { ...(named.outside ?? NOT_NAMED), commit: other } },
+    };
     expect(await plugins.install(owner, id, 'outside', approved)).toEqual({ kind: 'moved' });
     expect(await written()).toEqual(NOTHING);
   });
@@ -1143,7 +1172,7 @@ describe('installing', () => {
     });
     const id = await added();
     const approved = approvalOf(await previewed(id, 'review-kit'));
-    expect(Object.keys(approved.commits)).toEqual(['review-kit']);
+    expect(Object.keys(approved.plugins)).toEqual(['review-kit']);
     outside.repository.private = false;
     await refresh(owner, id);
     expect(await plugins.install(owner, id, 'review-kit', approved)).toEqual({ kind: 'moved' });
@@ -1324,8 +1353,8 @@ describe('updating', () => {
       ['diff-tools', 'notes'],
     ]);
     const approved = approvalOf(preview);
-    const { 'diff-tools': _left, ...commits } = approved.commits;
-    expect(await plugins.update(owner, installId, { ...approved, commits })).toEqual({
+    const { 'diff-tools': _left, ...named } = approved.plugins;
+    expect(await plugins.update(owner, installId, { ...approved, plugins: named })).toEqual({
       kind: 'moved',
     });
     expect(await written()).toEqual(before);
@@ -1344,7 +1373,12 @@ describe('updating', () => {
     await refresh(owner, id);
     const before = await written();
     const approved = approvalOf(await previewedUpdate(installId));
-    const other = { ...approved, commits: { notes: commitNamed('another') } };
+    const other = {
+      ...approved,
+      plugins: {
+        notes: { ...(approved.plugins.notes ?? NOT_NAMED), commit: commitNamed('another') },
+      },
+    };
     expect(await plugins.update(owner, installId, other)).toEqual({ kind: 'moved' });
     expect(await written()).toEqual(before);
   });
@@ -1456,9 +1490,7 @@ describe('what the workspace sees', () => {
   });
 });
 
-describe('installedPluginFiles', () => {
-  const handedTo = (workspaceId: string) => installedPluginFiles({ store, catalog }, workspaceId);
-
+describe('installedPlugins', () => {
   it.each([true, false])(
     'hands out each plugin with its files and the entry approved, of one workspace alone (private: %s)',
     async (isPrivate) => {
@@ -1469,15 +1501,16 @@ describe('installedPluginFiles', () => {
       const id = await added();
       await installed(id, 'review-kit');
       const handed = await handedTo(owner.workspaceId);
-      expect(handed.map((each) => [each.name, each.commit])).toEqual([
-        ['diff-tools', sha],
-        ['review-kit', sha],
-      ]);
-      expect(handed[0]?.files.texts.map((file) => file.path)).toEqual([
+      expect(handed.map((each) => each.name)).toEqual(['diff-tools', 'review-kit']);
+      expect(await written()).toEqual([`diff-tools@${sha}`, `review-kit@${sha}`]);
+      expect(handed[0]?.read?.files.texts.map((file) => file.path)).toEqual([
         '.claude-plugin/plugin.json',
         'skills/diff-tools/SKILL.md',
       ]);
-      expect(handed[1]?.entry).toMatchObject({ name: 'review-kit', displayName: 'Review kit' });
+      expect(handed[1]?.read?.entry).toMatchObject({
+        name: 'review-kit',
+        displayName: 'Review kit',
+      });
       expect(await handedTo(elsewhere.workspaceId)).toEqual([]);
     },
   );
@@ -1501,11 +1534,22 @@ describe('installedPluginFiles', () => {
     expect(await handedTo(owner.workspaceId)).toEqual(before);
   });
 
-  it('says so, and hands out none, when an install’s files are not stored', async () => {
+  it('hands out the others, and says which has none, when one’s files are not stored', async () => {
     gitHub.repository(REPOSITORY, standardFiles(), { private: true, coveredBy: INSTALLATION });
-    await installed(await added(), 'notes');
-    await database.db.execute(sql.raw('delete from plugin_content'));
-    await expect(handedTo(owner.workspaceId)).rejects.toThrow(/are not stored/);
+    const id = await added();
+    const { installed: made } = await installed(id, 'notes');
+    await installed(id, 'diff-tools');
+    await database.db.execute(
+      sql.raw("delete from plugin_content_file where path = 'plugins/notes'"),
+    );
+    await database.db.execute(sql.raw("delete from plugin_content where path = 'plugins/notes'"));
+    const handed = await handedTo(owner.workspaceId);
+    expect(handed.map((each) => [each.name, each.read !== null])).toEqual([
+      ['diff-tools', true],
+      ['notes', false],
+    ]);
+    const answer = await plugins.plugin(member, made[0]?.installId ?? '');
+    expect(answer).toMatchObject({ kind: 'found', plugin: { notGiven: FILES_MISSING } });
   });
 
   it('keeps a file that is not text by its path alone', async () => {
@@ -1520,7 +1564,7 @@ describe('installedPluginFiles', () => {
       filePath: 'logo.png',
     });
     const [handed] = await handedTo(owner.workspaceId);
-    expect(handed?.files.binaries).toEqual(['logo.png']);
+    expect(handed?.read?.files.binaries).toEqual(['logo.png']);
   });
 });
 
@@ -1613,9 +1657,9 @@ describe('a sync that lands between two reads', () => {
       const answer = await raced.install(owner, id, 'notes', approved);
       if (answer.kind === 'installed') {
         expect(await written()).toEqual([`notes@${market.sha}`]);
-        const [handed] = await installedPluginFiles({ store, catalog }, owner.workspaceId);
-        expect(handed?.plugin.skills[0]?.description).toBe('First.');
-        expect(JSON.stringify(handed?.files)).toContain('First.');
+        const [handed] = await handedTo(owner.workspaceId);
+        expect(handed?.read?.plugin.skills[0]?.description).toBe('First.');
+        expect(JSON.stringify(handed?.read?.files)).toContain('First.');
       } else {
         expect(['moved', 'not-synced']).toContain(answer.kind);
         expect(await written()).toEqual(NOTHING);
@@ -1649,6 +1693,11 @@ describe('how many a workspace may have', () => {
       path: '',
       digest: '',
       bytes: 0,
+      marketplaceRepository: REPOSITORY,
+      forRunDigest: NO_DIGEST,
+      carried: 0,
+      entryDigest: NO_DIGEST,
+      facts: JSON.stringify({ description: '', counts: {}, problems: 0, dependencies: [] }),
       entry: '{}',
       plugin: JSON.stringify({
         ...{ name: 'full', description: '', keywords: [], dependencies: [], skills: [] },
@@ -1806,8 +1855,8 @@ describe('how much a private marketplace may hold', () => {
     ]);
     expect(problems[0]?.message).toContain('two');
     expect(await plugins.preview(owner, id, 'two')).toMatchObject({ kind: 'read' });
-    const [handed] = await installedPluginFiles({ store, catalog }, owner.workspaceId);
-    expect(handed?.commit).toBe(market.sha);
+    expect((await handedTo(owner.workspaceId))[0]?.read).not.toBeNull();
+    expect((await written())[0]).toContain(`@${market.sha}`);
   });
 
   it('is counted for the whole workspace too, its installs included, and no other’s', async () => {
@@ -1927,8 +1976,8 @@ describe('how much a private marketplace may hold', () => {
       expect(await statesOf(id)).toEqual(['kit ready']);
       expect(await textBytes()).toBeLessThanOrEqual(9000);
     }
-    const [handed] = await installedPluginFiles({ store, catalog }, owner.workspaceId);
-    expect(handed?.commit).toBe(market.sha);
+    expect((await handedTo(owner.workspaceId))[0]?.read).not.toBeNull();
+    expect((await written())[0]).toContain(`@${market.sha}`);
   });
 
   it('counts a folder many entries lead to once', async () => {

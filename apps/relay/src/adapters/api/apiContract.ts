@@ -11443,12 +11443,14 @@ export interface components {
         };
         /** @description What agent runs would be given otherwise. */
         PluginCarriedChanges: {
-            /** @description Why what agents are given now cannot be shown, in words: every file reads as added then. */
+            /** @description What was approved is what is stored, and agents would be given the very same. While it is false, at least one of `facts`, `skills` and `files` says what is not. */
+            unchanged: boolean;
+            /** @description Why what agents are given now cannot be compared, in words: what was approved is not what is stored. Every fact, skill and file reads as new then. */
             beforeUnknown: string | null;
             /** @description What names, describes or places the plugin, changed. */
             facts: {
                 /** @enum {string} */
-                what: "title" | "description" | "version" | "repository" | "folder" | "marketplace";
+                what: "name" | "title" | "description" | "version" | "repository" | "folder" | "marketplace";
                 from: string;
                 to: string;
             }[];
@@ -11475,6 +11477,15 @@ export interface components {
             description: string;
             /** @description Only a person may run it. */
             personOnly: boolean;
+            /** @description What agents are told of it, or null when they are not given it. */
+            given: {
+                name: string;
+                description: string;
+                /** @description How many files of its folder are not text, and are not given. */
+                binaries: number;
+                /** @description How many files of servers or hooks it names, which are not given. */
+                withheld: number;
+            } | null;
         };
         PluginUpdated: {
             /** @description The plugin, updated. */
