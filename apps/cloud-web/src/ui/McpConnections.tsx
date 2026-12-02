@@ -4,17 +4,22 @@ import type { CSSProperties } from 'react';
 import { messageParts } from '../domain/factoryProblems';
 import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
 import {
+  actsAsWarning,
+  actsAsWords,
+  connectionHealthLabel,
+  connectionHealthWords,
   connectionMeta,
   grantsWords,
-  healthWords,
   MCP_ADD_HINT,
   MCP_ASK_HINT,
-  MCP_HEALTH_LABELS,
   MCP_LIST_STALE,
   MCP_PURPOSE,
   messagesForMcpAnswer,
   NO_RELAY_FOR_CHECK,
   removeQuestion,
+  serviceNameOf,
+  signInActionLabel,
+  signInStartWords,
   TOOLS_CHANGED,
   toolsReadWords,
 } from '../domain/mcpConnectionMessages';
@@ -33,6 +38,8 @@ import type {
 } from '../domain/mcpConnections';
 import { factoriesService } from '../services/factories';
 import { mcpConnectionsService } from '../services/mcpConnections';
+import { membersService } from '../services/members';
+import { goToSignIn } from '../services/mcpSignInAddress';
 import './McpConnections.css';
 import { ServiceMark } from './serviceMarks';
 
@@ -60,6 +67,20 @@ export type McpLoad = NonNullable<McpList['shown']>;
 export function useMcpConnections(workspaceId: string) {
   const list = useRef<McpList>(MCP_LIST_START);
   const [state, setState] = useState<McpLoad | null>(null);
+  // Who a signed-in connection acts as, by id: the members' names, read once with the page (a
+  // name reaches a page only from accounts' own route). Null until read, or when it could not be.
+  const [people, setPeople] = useState<ReadonlyMap<string, string> | null>(null);
+  useEffect(() => {
+    let current = true;
+    void membersService.loadMembers({ id: workspaceId }).then((answer) => {
+      if (current && answer.kind === 'listed') {
+        setPeople(new Map(answer.members.map((member) => [member.id, member.name])));
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [workspaceId]);
 
   const apply = useCallback((next: McpList) => {
     list.current = next;
@@ -110,7 +131,7 @@ export function useMcpConnections(workspaceId: string) {
     [answer, apply],
   );
 
-  return { state, reload, show };
+  return { state, reload, show, people };
 }
 
 /** Beside a list a quiet read could not refresh: it may be out of date, with Try again. */
@@ -263,6 +284,7 @@ export function McpConnected({
   connections,
   stale,
   nameOf,
+  personOf,
   onEdit,
   onShow,
   onChanged,
@@ -272,6 +294,8 @@ export function McpConnected({
   /** A quiet read since could not refresh the list: it says so beside it, with Try again. */
   stale: boolean;
   nameOf: (factoryId: string) => string;
+  /** A member's name by id: null for one no longer in the workspace, undefined while not read. */
+  personOf: (personId: string) => string | null | undefined;
   onEdit: (connection: McpConnection) => void;
   onShow: (connection: McpConnection) => void;
   onChanged: () => Promise<void>;
@@ -291,6 +315,7 @@ export function McpConnected({
             canManage={canManage}
             noRelayId={noRelay ? noRelayId : null}
             nameOf={nameOf}
+            personOf={personOf}
             onEdit={onEdit}
             onShow={onShow}
             onChanged={onChanged}
@@ -319,6 +344,7 @@ function McpRow({
   canManage,
   noRelayId,
   nameOf,
+  personOf,
   onEdit,
   onShow,
   onChanged,
@@ -330,6 +356,7 @@ function McpRow({
   /** The note that says why Check is off, or null when it can be pressed. */
   noRelayId: string | null;
   nameOf: (factoryId: string) => string;
+  personOf: (personId: string) => string | null | undefined;
   onEdit: (connection: McpConnection) => void;
   onShow: (connection: McpConnection) => void;
   onChanged: () => Promise<void>;
@@ -340,8 +367,11 @@ function McpRow({
     : noRelayId === null
       ? 'servers'
       : 'servers-no-relay';
-  const [pending, setPending] = useState<'check' | 'remove' | null>(null);
+  const [pending, setPending] = useState<'check' | 'remove' | 'sign-in' | null>(null);
   const [asking, setAsking] = useState(false);
+  // Signing in asks first, in place: whose account the connection will use.
+  const [signingIn, setSigningIn] = useState(false);
+  const signsIn = connection.auth === 'oauth';
   const [checked, setChecked] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const keep = useRef<HTMLButtonElement>(null);
@@ -366,12 +396,30 @@ function McpRow({
       setChecked(
         now.health === 'ok' && now.tools !== null
           ? toolsReadWords(now.tools.names)
-          : healthWords(now.health, place),
+          : connectionHealthWords(now, place),
       );
       onShow(now);
       return;
     }
     setFailure(messagesForMcpAnswer(answer));
+    if (answer.kind === 'not-found') await onChanged();
+  }
+
+  /** Starts a sign-in as the person, and leaves for the service's page; says why when it cannot. */
+  async function signIn() {
+    setPending('sign-in');
+    setFailure(null);
+    const answer = await mcpConnectionsService.startSignIn(
+      { id: workspaceId },
+      connection.connectionId,
+    );
+    if (answer.kind === 'started') {
+      if (goToSignIn(answer.url)) return;
+      setFailure(signInStartWords({ kind: 'unsafe-address' }));
+    } else {
+      setFailure(signInStartWords(answer));
+    }
+    setPending(null);
     if (answer.kind === 'not-found') await onChanged();
   }
 
@@ -408,9 +456,12 @@ function McpRow({
           {url}
         </span>
         <span className="connections-meta">{grantsWords(connection, nameOf)}</span>
-        {health !== 'ok' && (
+        {signsIn && (
+          <span className="connections-meta">{actsAsWords(connection.actsAs, personOf)}</span>
+        )}
+        {(health !== 'ok' || (signsIn && connection.actsAs === null)) && (
           <p className="mcp-health" data-health={health}>
-            {healthWords(health, place)}
+            {connectionHealthWords(connection, place)}
           </p>
         )}
         {tools?.changed && (
@@ -428,10 +479,24 @@ function McpRow({
       </div>
       <div className="mcp-aside">
         <span className="mcp-status" data-health={health}>
-          {MCP_HEALTH_LABELS[health]}
+          {connectionHealthLabel(connection)}
         </span>
-        {canManage && !asking && (
+        {canManage && !asking && !signingIn && (
           <div className="connections-actions mcp-actions">
+            {signsIn && (
+              <button
+                type="button"
+                className="connections-ghost"
+                disabled={busy}
+                aria-label={`${signInActionLabel(connection.actsAs)}: ${displayName}`}
+                onClick={() => {
+                  setChecked(null);
+                  setSigningIn(true);
+                }}
+              >
+                {signInActionLabel(connection.actsAs)}
+              </button>
+            )}
             <button
               type="button"
               className="connections-ghost"
@@ -471,8 +536,48 @@ function McpRow({
         )}
       </div>
 
-      {(asking || failure !== null || checked !== null) && (
+      {(asking || signingIn || failure !== null || checked !== null) && (
         <div className="mcp-row-body">
+          {signingIn && (
+            // Escape here answers Not now, and goes no further.
+            <fieldset
+              className="connections-confirm"
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (!busy) setSigningIn(false);
+              }}
+            >
+              <legend className="connections-sr">
+                {signInActionLabel(connection.actsAs)} to {displayName}?
+              </legend>
+              <p>{actsAsWarning(serviceNameOf(displayName, url))}</p>
+              <div className="connections-confirm-actions">
+                <button
+                  type="button"
+                  className="settings-button"
+                  disabled={busy}
+                  onClick={() => setSigningIn(false)}
+                  // The question takes the keyboard as it opens, on its safe answer.
+                  autoFocus
+                >
+                  Not now
+                </button>
+                <button
+                  type="button"
+                  className="settings-button accent"
+                  disabled={busy}
+                  onClick={() => void signIn()}
+                >
+                  {pending === 'sign-in' && (
+                    <LoaderCircle className="connections-spin" size={16} aria-hidden="true" />
+                  )}
+                  {pending === 'sign-in' ? 'Opening the sign-in…' : 'Continue to sign in'}
+                </button>
+              </div>
+            </fieldset>
+          )}
           {checked !== null && (
             <p className="connections-meta" role="status">
               {checked}

@@ -7,6 +7,7 @@ import type {
   McpFailure,
   McpGrant,
   McpProblems,
+  NoSignInReason,
 } from '../domain/mcpConnections';
 import type { ApiOptions } from './api';
 import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
@@ -15,7 +16,9 @@ import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
  * MCP connections (CON-228), from the API: the workspace's, one added, changed, granted, checked
  * and removed, and a factory's view of them. Every call names the workspace the page shows,
  * through `workspaceCalls`, answers in domain types and never throws; anything it does not expect
- * is `unavailable`. A key goes out in `add` and `edit` and is never kept or answered.
+ * is `unavailable`. A key goes out in `add` and `edit` and is never kept or answered. A sign-in
+ * (CON-270) is asked about (`signInOptions`) and started (`startSignIn`) here; its page is the
+ * service's, where the address service sends the browser, and no token ever reaches the page.
  */
 
 type Answer = { data?: unknown; error?: unknown; response: Response };
@@ -32,9 +35,38 @@ function isConnection(value: unknown): value is McpConnection {
     typeof value.connectionId === 'string' &&
     typeof value.name === 'string' &&
     typeof value.health === 'string' &&
+    (value.auth === 'api_key' || value.auth === 'oauth') &&
+    (value.actsAs === null || typeof value.actsAs === 'string') &&
     Array.isArray(value.grants)
   );
 }
+
+const NO_SIGN_IN_REASONS: ReadonlySet<unknown> = new Set<NoSignInReason>([
+  'no_sign_in',
+  'resource_mismatch',
+  'issuer_mismatch',
+  'no_pkce',
+  'unsupported',
+  'unsafe_address',
+  'unreachable',
+  'no_client',
+]);
+const isNoSignInReason = (value: unknown): value is NoSignInReason => NO_SIGN_IN_REASONS.has(value);
+
+/** Whether a server offers a sign-in, as `signInOptions` answers. */
+export type SignInOptionsAnswer =
+  | { kind: 'offered'; signInHost: string }
+  | { kind: 'not-offered'; reason: NoSignInReason }
+  | { kind: 'invalid'; message: string }
+  | Failure;
+
+/** A sign-in started (the service's page to go to), or why not. */
+export type SignInStartAnswer =
+  | { kind: 'started'; url: string }
+  | { kind: 'no-sign-in'; reason: NoSignInReason }
+  | { kind: 'not-oauth' }
+  | { kind: 'registration-refused' }
+  | Failure;
 
 function isConnections(value: unknown): value is McpConnections {
   return (
@@ -129,6 +161,10 @@ export type McpConnectionsService = {
     workspace: { id: string },
     factoryId: string,
   ): Promise<{ kind: 'found'; view: FactoryMcpConnections } | Failure>;
+  /** Whether the server at `url` offers a sign-in Consola can use: the relay asks it. */
+  signInOptions(workspace: { id: string }, url: string): Promise<SignInOptionsAnswer>;
+  /** Starts a sign-in to a connection that signs in, as the person: where the browser goes. */
+  startSignIn(workspace: { id: string }, connectionId: string): Promise<SignInStartAnswer>;
 };
 
 /** The MCP connections service. The page uses `mcpConnectionsService`; a test builds its own. */
@@ -151,20 +187,16 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
 
     async add(workspace, draft) {
       try {
-        const { name, displayName, url, scheme, apiKey, owner, grants } = draft;
+        const { name, displayName, url, scheme, auth, apiKey, owner, grants } = draft;
         const header = draft.header.trim();
+        // A connection that signs in sends no key and no header: it has none.
+        const reach =
+          auth === 'oauth'
+            ? { auth, apiKey: '' }
+            : { auth, ...(header === '' ? {} : { header }), scheme, apiKey };
         const answer = await onWorkspace(workspace.id, (api) =>
           api.POST('/api/mcp-connections', {
-            body: {
-              name,
-              displayName: displayName.trim(),
-              url,
-              ...(header === '' ? {} : { header }),
-              scheme,
-              apiKey,
-              owner,
-              grants,
-            },
+            body: { name, displayName: displayName.trim(), url, ...reach, owner, grants },
           }),
         );
         if ('kind' in answer) return answer;
@@ -270,6 +302,63 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
         if ('kind' in answer) return answer;
         if (answer.response.status === 200 && isFactoryView(answer.data)) {
           return { kind: 'found', view: answer.data };
+        }
+        return sharedAnswer(answer) ?? UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async signInOptions(workspace, url) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.POST('/api/mcp-connections/sign-in-options', { body: { url } }),
+        );
+        if ('kind' in answer) return answer;
+        const { data, error, response } = answer;
+        if (response.status === 200 && isObject(data)) {
+          if (data.offered === true && typeof data.signInHost === 'string') {
+            return { kind: 'offered', signInHost: data.signInHost };
+          }
+          if (data.offered === false && isNoSignInReason(data.reason)) {
+            return { kind: 'not-offered', reason: data.reason };
+          }
+          return UNAVAILABLE;
+        }
+        if (
+          response.status === 400 &&
+          isObject(error) &&
+          error.error === 'invalid_address' &&
+          typeof error.message === 'string'
+        ) {
+          return { kind: 'invalid', message: error.message };
+        }
+        return sharedAnswer(answer) ?? UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async startSignIn(workspace, connectionId) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.POST('/api/mcp-connections/{connectionId}/sign-in', {
+            params: { path: { connectionId } },
+          }),
+        );
+        if ('kind' in answer) return answer;
+        const { data, error, response } = answer;
+        if (response.status === 200 && isObject(data) && typeof data.url === 'string') {
+          return { kind: 'started', url: data.url };
+        }
+        if (response.status === 409) {
+          const code = codeOf(error);
+          const refusal: unknown = error;
+          if (code === 'not_oauth') return { kind: 'not-oauth' };
+          if (code === 'registration_refused') return { kind: 'registration-refused' };
+          if (code === 'no_sign_in' && isObject(refusal) && isNoSignInReason(refusal.reason)) {
+            return { kind: 'no-sign-in', reason: refusal.reason };
+          }
         }
         return sharedAnswer(answer) ?? UNAVAILABLE;
       } catch {

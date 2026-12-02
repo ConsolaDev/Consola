@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { factoryNamer, mcpsIntro } from '../domain/mcpConnectionMessages';
+import { factoryNamer, mcpsIntro, signInResultWords } from '../domain/mcpConnectionMessages';
+import type { McpSignInResult } from '../domain/mcpConnections';
+import { takeMcpSignInResult } from '../services/mcpSignInAddress';
 import { mcpDialogKey } from '../domain/mcpConnections';
 import { ConnectionsLoading } from './ConnectionParts';
 // The page is drawn with the connection pages' lists, and Settings' buttons and chips.
@@ -22,6 +24,9 @@ import type { SectionProps } from './sections';
 export function McpsPage({ workspace }: SectionProps) {
   const mcp = useMcpConnections(workspace.id);
   const [dialog, setDialog] = useState<McpDialogMode | null>(null);
+  // How a sign-in the API sent the person back from ended, said once (`?mcp=`, cleared as read).
+  const [signedIn, setSignedIn] = useState<McpSignInResult | 'unknown' | null>(null);
+  useEffect(() => setSignedIn(takeMcpSignInResult()), []);
   const connectedHeading = useRef<HTMLHeadingElement>(null);
   const availableHeading = useRef<HTMLHeadingElement>(null);
 
@@ -58,6 +63,18 @@ export function McpsPage({ workspace }: SectionProps) {
         <p className="mcp-page-intro">{mcpsIntro(workspace.name)}</p>
       </header>
 
+      {signedIn !== null && (
+        <p
+          className={signedIn === 'connected' ? 'connections-hint mcp-note' : 'connections-error'}
+          role={signedIn === 'connected' ? 'status' : 'alert'}
+        >
+          {signInResultWords(signedIn)}{' '}
+          <button type="button" className="mcp-link" onClick={() => setSignedIn(null)}>
+            Dismiss
+          </button>
+        </p>
+      )}
+
       {mcp.state === null ? (
         <ConnectionsLoading label="Loading the MCPs…" rows={1} />
       ) : (
@@ -72,6 +89,9 @@ export function McpsPage({ workspace }: SectionProps) {
                 connections={listed}
                 stale={mcp.state.stale}
                 nameOf={factoryNamer(factories)}
+                personOf={(personId) =>
+                  mcp.people === null ? undefined : (mcp.people.get(personId) ?? null)
+                }
                 onEdit={(connection) => setDialog({ kind: 'edit', connection })}
                 onShow={mcp.show}
                 onChanged={() => mcp.reload(true)}

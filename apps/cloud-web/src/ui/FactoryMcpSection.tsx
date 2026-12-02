@@ -7,9 +7,9 @@ import {
   FACTORY_ADD_HINT,
   FACTORY_MCP_PURPOSE,
   factoryConnectionMeta,
-  healthWords,
+  connectionHealthLabel,
+  connectionHealthWords,
   MCP_ASK_HINT,
-  MCP_HEALTH_LABELS,
   messagesForMcpAnswer,
   NO_AGENT_SERVERS,
   NO_FACTORY_CONNECTIONS,
@@ -216,7 +216,7 @@ function FactoryConnectionRow({ connection }: { connection: FactoryConnection })
         )}
         {!shadowed && health !== 'ok' && (
           <p className="mcp-health" data-health={health}>
-            {healthWords(health, 'factory')}
+            {connectionHealthWords(connection, 'factory')}
           </p>
         )}
         {!shadowed && tools?.changed && (
@@ -227,7 +227,7 @@ function FactoryConnectionRow({ connection }: { connection: FactoryConnection })
         )}
       </div>
       <span className="mcp-status" data-health={shadowed ? 'unused' : health}>
-        {shadowed ? 'Not used' : MCP_HEALTH_LABELS[health]}
+        {shadowed ? 'Not used' : connectionHealthLabel(connection)}
       </span>
     </li>
   );

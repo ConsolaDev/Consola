@@ -670,3 +670,15 @@
   outline: 2px solid var(--accent-8);
   outline-offset: 2px;
 }
+
+/* Whose account a connection that signs in will use, said before the person leaves for it. */
+.mcp-acts-as {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warning);
+  border-radius: 6px;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  color: var(--text);
+}
