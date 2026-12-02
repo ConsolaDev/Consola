@@ -91,6 +91,7 @@ import type { SyncPresses } from './MarketplaceSync';
 import { PluginDialog, pluginDialogKey } from './PluginDialog';
 import type { PluginDialogMode } from './PluginDialog';
 import { PluginDrawer } from './PluginDrawer';
+import type { DrawerFacts } from './PluginDrawer';
 import { FailureWords, ReadAgain, StaleNote, useLimited } from './PluginParts';
 import { InstalledRow, ListedRow } from './PluginRows';
 import type { SectionProps } from './sections';
@@ -110,6 +111,9 @@ function usePluginsRoute(): PluginsRoute {
   return last.current;
 }
 
+/** The dialog open, and what the drawer under it is drawn from until it closes. */
+type OpenDialog = { mode: PluginDialogMode; over: DrawerFacts };
+
 /**
  * Customize › Plugins (CON-268): the installed plugins, the marketplaces, and every plugin they have
  * to install (`#/plugins`), or one marketplace (`#/plugins/marketplaces/<id>`),
@@ -122,7 +126,7 @@ export function PluginsPage({ me, workspace }: SectionProps) {
   const plugins = usePlugins(workspace.id);
   const available = useAvailablePlugins(workspace.id);
   const [notice, setNotice] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<PluginDialogMode | null>(null);
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const view = plugins.state?.answer.kind === 'loaded' ? plugins.state.answer.plugins : null;
@@ -199,6 +203,18 @@ export function PluginsPage({ me, workspace }: SectionProps) {
     (drawer ?? title.current)?.focus({ preventScroll: true });
   }, [over, dialog]);
 
+  // Under a dialog the drawer stays what it was: a plugin just installed becomes the installed one's
+  // drawer once the dialog closes, never over it.
+  const facts: DrawerFacts = {
+    route,
+    view,
+    available: available.state?.answer ?? null,
+    connections,
+    changes,
+  };
+  const drawn = dialog === null ? facts : dialog.over;
+  const openDialog = (mode: PluginDialogMode) => setDialog({ mode, over: facts });
+
   function removed(name: string) {
     setNotice(removedNotice(name));
     replaceHash(hashUnder(route));
@@ -217,7 +233,7 @@ export function PluginsPage({ me, workspace }: SectionProps) {
           titleRef={titleRef.current}
           notice={notice}
           onDismiss={() => setNotice(null)}
-          onInstall={setDialog}
+          onInstall={openDialog}
           onChanged={() => void reload()}
           onRemoved={(name) => {
             setNotice(removedNotice(name));
@@ -237,29 +253,26 @@ export function PluginsPage({ me, workspace }: SectionProps) {
             setNotice(null);
             title.current?.focus();
           }}
-          onInstall={setDialog}
+          onInstall={openDialog}
           onChanged={reload}
         />
       )}
       <PluginDrawer
-        key={pluginsRouteKey(route)}
-        route={route}
+        key={pluginsRouteKey(drawn.route)}
+        facts={drawn}
         workspace={workspace}
         personId={me.user.id}
-        view={view}
-        available={available}
-        connections={connections}
-        changes={changes}
         gitHub={gitHub}
-        onDialog={setDialog}
+        onReadAvailable={() => available.reload()}
+        onDialog={openDialog}
         onClose={() => replaceHash(hashUnder(route))}
         onRemoved={removed}
       />
       {dialog !== null && (
         <PluginDialog
-          key={pluginDialogKey(dialog)}
+          key={pluginDialogKey(dialog.mode)}
           workspace={workspace}
-          mode={dialog}
+          mode={dialog.mode}
           gitHub={gitHub}
           onChanged={() => void reload()}
           onClose={() => setDialog(null)}

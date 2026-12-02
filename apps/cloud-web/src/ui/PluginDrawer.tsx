@@ -90,7 +90,7 @@ import {
   useAskFirst,
 } from './PluginParts';
 import { StateDot } from './StateDot';
-import type { useAvailablePlugins } from './usePlugins';
+import type { AvailableAnswer } from './usePlugins';
 import { useReading } from './useReading';
 
 type Shared = {
@@ -101,30 +101,35 @@ type Shared = {
   onClose: () => void;
 };
 
+/** What the drawer is drawn from. Kept as it was while a dialog is over it. */
+export type DrawerFacts = {
+  route: PluginsRoute;
+  /** The workspace's plugins; null until they were read. */
+  view: PluginsView | null;
+  /** Every plugin its marketplaces list, as they were last read; null until they were. */
+  available: AvailableAnswer | null;
+  /** The workspace's MCP connections, for an owner or admin; null while not read. */
+  connections: readonly McpConnection[] | null;
+  /** Counts the changes made here, each of which may have changed what the drawer shows. */
+  changes: number;
+};
+
 /**
  * One plugin, in a drawer over the list it was opened from: an installed one, with everything it
  * brought, Update and Remove, or one a marketplace lists, with what it would bring and Install. A
  * listed one that is installed, or becomes so while its drawer is open, is the installed one.
  */
 export function PluginDrawer({
-  route,
+  facts: { route, view, available, connections, changes },
   personId,
-  view,
-  available,
-  connections,
-  changes,
+  onReadAvailable,
   onRemoved,
   ...shared
 }: Shared & {
-  route: PluginsRoute;
+  facts: DrawerFacts;
   personId: string;
-  /** The workspace's plugins; null until they were read. */
-  view: PluginsView | null;
-  /** The workspace's MCP connections, for an owner or admin; null while not read. */
-  connections: readonly McpConnection[] | null;
-  available: ReturnType<typeof useAvailablePlugins>;
-  /** Counts the changes made here, each of which may have changed what the drawer shows. */
-  changes: number;
+  /** Reads the plugins the marketplaces list again, as the person asked. */
+  onReadAvailable: () => Promise<void>;
   onRemoved: (title: string) => void;
 }) {
   if (route.kind === 'list' || (route.kind === 'marketplace' && route.name === null)) return null;
@@ -142,18 +147,20 @@ export function PluginDrawer({
   );
   if (route.kind === 'plugin') return installed(route.installId);
 
-  const answer = available.state?.answer ?? null;
-  if (answer === null || view === null) {
+  if (available === null || view === null) {
     return <PlainDrawer title={LOADING_PLUGIN} onClose={shared.onClose} />;
   }
-  if (answer.kind !== 'loaded') {
+  if (available.kind !== 'loaded') {
     return (
-      <PlainDrawer title={messageForPluginFailure(answer, shared.gitHub)} onClose={shared.onClose}>
-        <ReadAgain onRetry={() => available.reload()} />
+      <PlainDrawer
+        title={messageForPluginFailure(available, shared.gitHub)}
+        onClose={shared.onClose}
+      >
+        <ReadAgain onRetry={onReadAvailable} />
       </PlainDrawer>
     );
   }
-  const plugin = answer.plugins.find(
+  const plugin = available.plugins.find(
     (each) => each.marketplaceId === route.marketplaceId && each.name === route.name,
   );
   const marketplace = view.marketplaces.find((each) => each.marketplaceId === route.marketplaceId);

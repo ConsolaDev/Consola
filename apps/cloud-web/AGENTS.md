@@ -2070,9 +2070,11 @@ strictly. Six pages under Customize, in this order:
   what of that does nothing in Consola yet, and its facts with its folder at its commit on GitHub
   (`sourceUrl`); an installed one has Update and Remove (asked in place) for owners and admins, a
   listed one Install and what its preview says. Each server that can be connected, or is, links
-  to itself on MCPs (`mcpOfServer`). A listed plugin that is installed is drawn as the installed
-  one, so its drawer changes
-  under the dialog that installed it. The page holds the install dialog and the drawer, so neither
+  to itself on MCPs (`mcpOfServer`). It reads its plugin again after every change made here
+  (`changes`), since one approved again stays at its commit. A listed plugin that is installed is
+  drawn as the installed one. Under a dialog the drawer stays what it was (`DrawerFacts`), and
+  changes once that closes: a drawer is a modal dialog too, so a new one would open over it and
+  take its keyboard. The page holds the install dialog and the drawer, so neither
   goes as a row does, and the keyboard goes to the drawer's or the page's title when what opened it
   is gone.
 - **A marketplace's page** is `#/plugins/marketplaces/<id>` (`MarketplacePage`): Remove (refused in
