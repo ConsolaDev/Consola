@@ -43,6 +43,7 @@ import type {
 } from '../domain/plugins.js';
 import type {
   FolderRead,
+  InstalledPlugin,
   InstallWithFiles,
   PluginStore,
   RepositoryReader,
@@ -1069,19 +1070,6 @@ export function createPlugins(ports: PluginPorts): Plugins {
   };
 }
 
-/** An installed plugin with the files kept of it, for the code that hands them to an agent run. */
-export type InstalledPlugin = {
-  installId: string;
-  /** The name its marketplace lists it under. */
-  name: string;
-  /** The marketplace's own name. */
-  marketplace: string;
-  repository: string;
-  commit: string;
-  plugin: Plugin;
-  files: PluginFiles;
-};
-
 /**
  * Every plugin installed for a workspace, with the files kept of each, in their names' order.
  * Nothing is asked of GitHub.
@@ -1104,6 +1092,7 @@ export async function installedPluginFiles(
     marketplace: names.get(install.marketplaceId) ?? '',
     repository: install.repository,
     commit: install.commit,
+    path: install.path,
     plugin: install.plugin,
     files: files.get(install.installId) ?? { texts: [], binaries: [] },
   }));

@@ -2,7 +2,7 @@
 // (`adapters/github`), and the marketplaces and installs a workspace keeps
 // (`adapters/persistence/plugins.ts`).
 
-import type { PluginFiles } from '@consola/factory-spec';
+import type { Plugin, PluginFiles } from '@consola/factory-spec';
 import type { PluginInstall, StoredMarketplace, MarketplaceReadNow } from '../domain/plugins.js';
 
 /** A repository as GitHub describes it, and the commit a ref of it names now. */
@@ -121,3 +121,34 @@ export type PluginStore = {
   /** Every install's files, by the install's id. */
   allFiles(workspaceId: string): Promise<Map<string, PluginFiles>>;
 };
+
+/**
+ * A plugin installed for a workspace, with the files kept of it when it was installed or last
+ * updated, for the code that hands its skills to an agent run. Every text is untrusted: it was
+ * written in someone else's repository.
+ */
+export type InstalledPlugin = {
+  installId: string;
+  /**
+   * The name its marketplace's entry lists it under, which routes and installs use. The plugin's
+   * own manifest may give another (`plugin.name`); a page shows `plugin.displayName` when it has one.
+   */
+  name: string;
+  /** Its marketplace's own name, as the marketplace's file gives it. */
+  marketplace: string;
+  /** The GitHub repository its files came from, `owner/name`, and the commit they are of. */
+  repository: string;
+  commit: string;
+  /** Its folder in that repository, `` for the root. */
+  path: string;
+  /** What factory-spec's `readPlugin` read of it. */
+  plugin: Plugin;
+  /** Its files, by their paths inside the plugin: the texts, and the paths of what is not text. */
+  files: PluginFiles;
+};
+
+/**
+ * Every plugin installed for a workspace, with its kept files, in their names' order. It asks
+ * GitHub nothing and reads no other workspace's.
+ */
+export type InstalledPluginFiles = (workspaceId: string) => Promise<InstalledPlugin[]>;
