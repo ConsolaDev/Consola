@@ -10,14 +10,19 @@ import type {
   InstalledSkills,
   SlackRequest as PlannedSlackRequest,
 } from '@consola/factory-spec';
-import { AGENT_RUN_FACTORY_DIR, SESSION_REPOSITORY_DIR } from '@consola/runner-protocol';
-import { AGENT_RUN_TITLE_MAX, agentRunError, readPlannedStart, standingOf } from './agentRun.js';
+import {
+  AGENT_RUN_TITLE_MAX,
+  agentRunError,
+  runPlaces,
+  standingOf,
+  startOfPlan,
+} from './agentRun.js';
 import type { PlannedStart } from './agentRun.js';
 import type { CloudSession, SlackOrigin } from './cloudSession.js';
 import { TITLE_MAX } from './run.js';
 import { SLACK_LINK_LIFETIME_SECONDS } from './slack.js';
 import type { SlackPosted } from './slack.js';
-import { firstLineOf } from './slackEvents.js';
+import { firstLineOf, oneLineOf } from './oneLine.js';
 import type { SlackMessage, SlackVia } from './slackEvents.js';
 
 /** A run's page in the web app (`#/runs/<id>`), on the web app's address (`PUBLIC_URL`). */
@@ -175,23 +180,15 @@ export const STOP_WORDS = {
   failed: "I couldn't stop the run in this thread. Try again in a moment.",
 } as const;
 
-/** A control character: a line break, a tab, an escape. */
-const CONTROL = /\p{Cc}+/gu;
-
 /**
  * A request from Slack's title, which the app gives its session: `<factory> · Slack: <the
  * message's first line>`, on one line, cut to `AGENT_RUN_TITLE_MAX`, as an automation's is.
  */
 export function slackRequestTitle(factoryName: string, text: string): string {
-  const whole = `${factoryName} · Slack: ${firstLineOf(text, AGENT_RUN_TITLE_MAX)}`
-    .replaceAll(CONTROL, ' ')
-    .trim();
-  const characters = [...whole];
-  if (characters.length <= AGENT_RUN_TITLE_MAX) return whole;
-  return `${characters
-    .slice(0, AGENT_RUN_TITLE_MAX - 1)
-    .join('')
-    .trimEnd()}…`;
+  return oneLineOf(
+    `${factoryName} · Slack: ${firstLineOf(text, AGENT_RUN_TITLE_MAX)}`,
+    AGENT_RUN_TITLE_MAX,
+  );
 }
 
 /** Where a request from Slack came from: the factory, its orchestrator, and the message. */
@@ -223,7 +220,7 @@ export function slackOrigin(
  * for the message (`planSlackRequest`), with the skills of the plugins `installed` for the
  * workspace that fit, on the repository's default branch (no `checkout`), or in an empty folder
  * for a request with no repository, read back with the protocol's reader so the app never sends
- * what a runner would refuse (`readPlannedStart`). A plan that cannot be made (no orchestrator)
+ * what a runner would refuse (`startOfPlan`). A plan that cannot be made (no orchestrator)
  * or that the reader refuses is `ok: false`, with the reason, for the log.
  */
 export function slackRequestStart(
@@ -232,14 +229,7 @@ export function slackRequestStart(
   runId: string,
   installed?: InstalledSkills,
 ): PlannedStart {
-  return readPlannedStart(() =>
-    planSlackRequest(
-      team,
-      request,
-      { factoryDir: AGENT_RUN_FACTORY_DIR, repositoryDir: SESSION_REPOSITORY_DIR, runId },
-      installed,
-    ),
-  );
+  return startOfPlan(() => planSlackRequest(team, request, runPlaces(runId), installed));
 }
 
 // Answering in the thread: once per state of each turn, as the session moves.

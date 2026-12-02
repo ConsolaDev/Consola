@@ -236,6 +236,7 @@ export {
   parseAgentTeam,
   planAgentRun,
   planSlackRequest,
+  planWebRequest,
   SLACK_NO_REPLY,
   SLACK_PLAIN_REPLY_RULE,
   pullRequestEventOf,
@@ -262,6 +263,7 @@ export {
   type TeamSkillsFromPlugin,
   type TeamTrigger,
   type TeamTriggerFilter,
+  type WebRequest,
 } from './team';
 // Agent plugins and their marketplaces, in Claude Code's format.
 export {

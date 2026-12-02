@@ -25,6 +25,7 @@ import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
+import { isoOfSeconds } from '../domain/run.js';
 import type { GitHubEvent } from '../domain/webhooks.js';
 import { handToRunner } from './cloudSessions.js';
 import type { AgentRunPorts, Clock, CloudSessionStore, RunStore } from './ports.js';
@@ -266,7 +267,7 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
   await recordAgentRun(ports, session, {
     factoryVersion: factory.latestVersion,
     text: start.ok ? start.value.prompt : automation.prompt,
-    createdAt: new Date(now * 1000).toISOString(),
+    createdAt: isoOfSeconds(now),
   });
   if (code !== null || !offer || !start.ok) return session;
   const leftOut = installed.ok ? pluginsLeftOutLine(id, start.plugins, installed.names) : null;
@@ -287,11 +288,7 @@ export async function recordAgentRun(
   session: CloudSession,
   facts: AgentRunFacts,
 ): Promise<void> {
-  const record = agentRunRecord(
-    session,
-    facts,
-    new Date(ports.clock.nowSeconds() * 1000).toISOString(),
-  );
+  const record = agentRunRecord(session, facts, isoOfSeconds(ports.clock.nowSeconds()));
   if (record === null) return;
   try {
     const answer = await recordRun(ports.runs, session.workspaceId, record);
@@ -339,7 +336,8 @@ async function followSession(
   try {
     const session = await sessions.find(sessionId);
     if (session === null || session.origin === null) return;
-    const found = await ports.runs.get(session.workspaceId, session.id);
+    // The app's own read: it keeps every agent run's run, a private one included.
+    const found = await ports.runs.get(session.workspaceId, session.id, null);
     if (found === null || found.request === null) {
       ports.report(`Agent run ${session.id} changed, but the cell holds no run of it to follow.`);
       return;

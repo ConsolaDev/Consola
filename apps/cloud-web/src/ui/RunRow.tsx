@@ -1,4 +1,4 @@
-import { ChevronRight, CircleDot, Factory, GitPullRequest, Link2 } from 'lucide-react';
+import { ChevronRight, CircleDot, Factory, GitPullRequest, Link2, Lock } from 'lucide-react';
 import { useId } from 'react';
 import { NO_CHILDREN_WORDS } from '../domain/runMessages';
 import { starterOf } from '../domain/runs';
@@ -8,10 +8,13 @@ import {
   agoInWords,
   durationInWords,
   fullTime,
+  isWebRequest,
   itemKindOf,
   itemLabel,
   progressWords,
   slackSourceOf,
+  WEB_SOURCE_TAG,
+  WEB_SOURCE_TITLE,
   workedFor,
 } from '../domain/runWords';
 import type { WorkspaceMember } from '../domain/teams';
@@ -61,6 +64,8 @@ export function RunRow({
   const ItemIcon = kind === 'pr' ? GitPullRequest : kind === 'issue' ? CircleDot : Link2;
   // A request from Slack says how it came, with its message's first line.
   const slack = slackSourceOf(run);
+  // A request from the web app is about no item: its tag says where it came from instead.
+  const web = item === null && isWebRequest(run);
 
   return (
     <li className="runs-entry" data-open={open || undefined}>
@@ -94,6 +99,13 @@ export function RunRow({
                   <ItemIcon size={12} aria-hidden="true" />
                 )}
                 <span className="runs-tag-text">{itemLabel(item)}</span>
+              </span>
+            )}
+            {web && (
+              <span className="runs-tag" title={WEB_SOURCE_TITLE}>
+                <Lock size={12} aria-hidden="true" />
+                <span className="runs-tag-text">{WEB_SOURCE_TAG}</span>
+                <span className="sr-only">, {WEB_SOURCE_TITLE}</span>
               </span>
             )}
             <span className="runs-tag runs-tag-factory" title={`Factory ${run.factory.name}`}>

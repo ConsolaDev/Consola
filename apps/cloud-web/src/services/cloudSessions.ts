@@ -3,28 +3,26 @@ import type {
   AgentRunReport,
   AgentRunState,
   CloudSession,
-  CloudSessionOptions,
   AgentRunOrigin,
   CloudSessionPass,
   DispatchedAgent,
   DispatchedAgentStatus,
-  Harness,
-  OptionsAnswer,
   PassAnswer,
   SessionAnswer,
-  SessionsAnswer,
-  StartAnswer,
-  StartRefusalCode,
   StopAnswer,
 } from '../domain/cloudSession';
+import type {
+  FactorySessionAnswer,
+  FactorySessionRefusal,
+  FactorySessionTextProblem,
+} from '../domain/factorySession';
 import type { ApiOptions } from './api';
 import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
 
 /*
- * The person's cloud sessions, from the API, reached through `workspaceCalls.ts` as runs and
- * teams are: the workspace the page shows named with every call. A session is the person's own,
- * or an agent run, which every member sees; the API answers another person's session as not
- * found.
+ * The cloud sessions runs' conversations are held in, from the API, reached through
+ * `workspaceCalls.ts` as runs and teams are: the workspace the page shows named with every call.
+ * The API answers a session the person does not see as not found.
  *
  * Every call answers in domain types and never throws. Only a 401 means signed out;
  * anything the calls do not expect, a proxy's error page or an API that does not answer
@@ -46,10 +44,18 @@ const isTime = (value: unknown): value is number =>
 
 /**
  * What started an agent run, with the parts the pages read: the automation and its pull request,
- * or the Slack message a person asked in.
+ * the Slack message a person asked in, or a person's first message to a factory from the web app.
  */
 function isOrigin(value: unknown): value is AgentRunOrigin {
   if (isObject(value) && value.kind === 'slack') return isSlackOrigin(value);
+  if (isObject(value) && value.kind === 'web') {
+    return (
+      isText(value.factoryId) &&
+      isText(value.factoryName) &&
+      isText(value.agent) &&
+      isText(value.title)
+    );
+  }
   if (!isObject(value) || value.kind !== 'automation') return false;
   const { item } = value;
   return (
@@ -161,22 +167,6 @@ function sessionOf(body: unknown): CloudSession | null {
   };
 }
 
-/** Every session of a list, or null when any is not one. */
-function sessionsOf(body: unknown): CloudSession[] | null {
-  if (!Array.isArray(body)) return null;
-  const sessions = body.map(sessionOf);
-  return sessions.every((session) => session !== null) ? sessions : null;
-}
-
-/** What a runner offers, keeping only the harnesses this page can name. */
-function optionsOf(body: unknown): CloudSessionOptions | null {
-  if (!isObject(body) || !Array.isArray(body.repositories) || !Array.isArray(body.harnesses)) {
-    return null;
-  }
-  if (!body.repositories.every(isText)) return null;
-  return { repositories: body.repositories, harnesses: body.harnesses.filter(isHarness) };
-}
-
 /** Whether an address is one the chat may connect to: an `http(s)` origin. */
 function isHostAddress(value: unknown): value is string {
   if (!isText(value)) return false;
@@ -200,23 +190,6 @@ function isPass(body: unknown): body is CloudSessionPass {
   );
 }
 
-const START_REFUSALS: Readonly<Record<StartRefusalCode, 400 | 503>> = {
-  no_runner: 503,
-  repository_not_offered: 400,
-  harness_not_offered: 400,
-  invalid_request: 400,
-};
-
-/** The API's refusal of a start, by its code and the status it comes with, if it is one. */
-function startRefusalOf(status: number, error: unknown): StartRefusalCode | null {
-  const code = codeOf(error);
-  return typeof code === 'string' &&
-    Object.hasOwn(START_REFUSALS, code) &&
-    START_REFUSALS[code as StartRefusalCode] === status
-    ? (code as StartRefusalCode)
-    : null;
-}
-
 /** The API's `no_runner`, which only comes as a 503. */
 const isNoRunner = (status: number, error: unknown): boolean =>
   status === 503 && codeOf(error) === 'no_runner';
@@ -225,19 +198,62 @@ const isNoRunner = (status: number, error: unknown): boolean =>
 const isNotFound = (status: number, error: unknown): boolean =>
   status === 404 && codeOf(error) === 'not_found';
 
+const TEXT_PROBLEMS: Readonly<Record<FactorySessionTextProblem, true>> = {
+  empty: true,
+  too_long: true,
+  invalid: true,
+};
+
+const isTextProblem = (value: unknown): value is FactorySessionTextProblem =>
+  typeof value === 'string' && Object.hasOwn(TEXT_PROBLEMS, value);
+
+/**
+ * The API's refusal of a start with a factory, by its status and body, if it is one: each code
+ * only with the status the contract gives it, and a refusal whose words the page shows only with
+ * those words. Anything else is no refusal the page can name.
+ */
+function factorySessionRefusalOf(status: number, error: unknown): FactorySessionRefusal | null {
+  const code = codeOf(error);
+  const body = isObject(error) ? error : {};
+  switch (code) {
+    case 'invalid_text':
+      return status === 400 && isTextProblem(body.problem) ? { code, problem: body.problem } : null;
+    case 'repository_not_offered':
+    case 'harness_not_offered':
+      return status === 400 ? { code } : null;
+    case 'factory_not_found':
+      return status === 404 ? { code } : null;
+    case 'no_orchestrator':
+    case 'agent_run_invalid':
+      return status === 409 ? { code } : null;
+    case 'connections_unresolved':
+      return status === 409 && isText(body.message) && body.message.trim() !== ''
+        ? { code, message: body.message }
+        : null;
+    case 'no_runner':
+    case 'plugins_unread':
+    case 'not_saved':
+      return status === 503 ? { code } : null;
+    default:
+      return null;
+  }
+}
+
 type Workspace = { id: string };
 
 export type CloudSessionsService = {
-  /** The person's own sessions in `workspace` and every agent run of it, newest first. */
-  loadSessions(workspace: Workspace): Promise<SessionsAnswer>;
   loadSession(workspace: Workspace, sessionId: string): Promise<SessionAnswer>;
-  /** The repositories and harnesses the workspace's runner offers a new session. */
-  loadOptions(workspace: Workspace): Promise<OptionsAnswer>;
-  /** Starts a session: the API records it and hands it to the runner, or refuses with a code. */
-  startSession(
+  /**
+   * Starts a session with a factory, for its orchestrator, with the person's first message: the
+   * person's alone, and a request of theirs in Runs. The API records it and hands it to the
+   * runner (answered `started`, even when it ended `failed` at once because the runner could not
+   * be told), or refuses with a reason, recording nothing.
+   */
+  startFactorySession(
     workspace: Workspace,
-    asked: { repository: string; harness: Harness },
-  ): Promise<StartAnswer>;
+    factoryId: string,
+    text: string,
+  ): Promise<FactorySessionAnswer>;
   /** Ends a session at once, whether or not its runner is connected. */
   stopSession(workspace: Workspace, sessionId: string): Promise<StopAnswer>;
   /**
@@ -310,19 +326,6 @@ export function createCloudSessionsService(options: ApiOptions = {}): CloudSessi
       }
     },
 
-    async loadSessions(workspace) {
-      try {
-        const answer = await onWorkspace(workspace.id, (api) => api.GET('/api/cloud-sessions'));
-        if ('kind' in answer) return answer;
-        const { data, response } = answer;
-        const sessions = response.status === 200 ? sessionsOf(data) : null;
-        if (sessions) return { kind: 'listed', sessions };
-        return UNAVAILABLE;
-      } catch {
-        return UNAVAILABLE;
-      }
-    },
-
     async loadSession(workspace, sessionId) {
       try {
         const answer = await onWorkspace(workspace.id, (api) =>
@@ -339,33 +342,20 @@ export function createCloudSessionsService(options: ApiOptions = {}): CloudSessi
       }
     },
 
-    async loadOptions(workspace) {
+    async startFactorySession(workspace, factoryId, text) {
       try {
         const answer = await onWorkspace(workspace.id, (api) =>
-          api.GET('/api/cloud-sessions/options'),
-        );
-        if ('kind' in answer) return answer;
-        const { data, error, response } = answer;
-        const options = response.status === 200 ? optionsOf(data) : null;
-        if (options) return { kind: 'offered', options };
-        if (isNoRunner(response.status, error)) return NO_RUNNER;
-        return UNAVAILABLE;
-      } catch {
-        return UNAVAILABLE;
-      }
-    },
-
-    async startSession(workspace, { repository, harness }) {
-      try {
-        const answer = await onWorkspace(workspace.id, (api) =>
-          api.POST('/api/cloud-sessions', { body: { repository, harness } }),
+          api.POST('/api/factories/{factoryId}/sessions', {
+            params: { path: { factoryId } },
+            body: { text },
+          }),
         );
         if ('kind' in answer) return answer;
         const { data, error, response } = answer;
         const session = response.status === 201 ? sessionOf(data) : null;
         if (session) return { kind: 'started', session };
-        const code = startRefusalOf(response.status, error);
-        return code ? { kind: 'refused', code } : UNAVAILABLE;
+        const refusal = factorySessionRefusalOf(response.status, error);
+        return refusal ? { kind: 'refused', refusal } : UNAVAILABLE;
       } catch {
         return UNAVAILABLE;
       }

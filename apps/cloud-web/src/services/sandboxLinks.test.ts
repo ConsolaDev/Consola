@@ -136,7 +136,7 @@ describe('linkAddress', () => {
   it.each([
     ['a javascript: address', 'javascript:alert(document.cookie)'],
     ['a data: address', 'data:text/html,<script>alert(1)</script>'],
-    ["an address on the page's own host", 'http://localhost:5175/#/sessions'],
+    ["an address on the page's own host", 'http://localhost:5175/#/runs'],
     ["the page's host on another port", 'http://localhost:3200/?consola_link_grant=a'],
     ['an address with credentials', 'http://ada:secret@cs-1-5173.links.localhost:3200/'],
     ['a relative address', '/links/cs-1/5173'],

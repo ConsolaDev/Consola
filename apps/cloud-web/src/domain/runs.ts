@@ -35,6 +35,8 @@ export type RunDetail = Schemas['RunDetail'];
 export type LineRange = Schemas['LineRange'];
 export type RunSource = Schemas['RunSource'];
 export type RunApproval = Schemas['RunApproval'];
+/** An agent of the team that takes an agent run, as its file says at the version it executed. */
+export type RunAgent = Schemas['RunAgent'];
 
 /** What the filter menus offer: the factories, teams and automations the person sees. */
 export type RunFacets = RunList['facets'];

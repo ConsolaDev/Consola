@@ -111,7 +111,7 @@ describe('seedDemoAgentRun', () => {
       );
 
     expect(await seed()).toBe('created');
-    const found = await stores.runs.get('acme', 'demo-agent-run-acme');
+    const found = await stores.runs.get('acme', 'demo-agent-run-acme', null);
     expect(found).toMatchObject({
       run: {
         kind: 'request',

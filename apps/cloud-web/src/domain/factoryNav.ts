@@ -3,8 +3,8 @@ import { hashOfSection } from './sections';
 
 /**
  * How the sidebar and the address name a factory. Each factory has pages of its own, listed
- * under it in the sidebar: its definition (its files) and its settings, at
- * `#/factories/<id>/<page>`. `#/factories` alone names no page of its own any more (there is no
+ * under it in the sidebar: a new session with it (its orchestrator takes the person's first
+ * message), its definition (its files) and its settings, at `#/factories/<id>/<page>`. `#/factories` alone names no page of its own any more (there is no
  * list page): it lands on the first factory's definition, or the dashboard's first section when
  * there is none (`factoryLanding`).
  *
@@ -15,10 +15,19 @@ import { hashOfSection } from './sections';
 /** What the address names where a section's id would be, for every factory page. */
 export const FACTORIES_ID = 'factories';
 
-/** A factory's pages, in the order the sidebar lists them; the first opens by default. */
-export const FACTORY_PAGES = ['definition', 'settings'] as const;
+/**
+ * A factory's pages, in the order the sidebar lists them: New session first, where the person
+ * starts something with it, then what it is made of.
+ */
+export const FACTORY_PAGES = ['session', 'definition', 'settings'] as const;
 
 export type FactoryPageId = (typeof FACTORY_PAGES)[number];
+
+/**
+ * The page a factory opens on when none is named (its row, `#/factories/<id>`, a page this build
+ * does not have): its definition.
+ */
+export const DEFAULT_FACTORY_PAGE: FactoryPageId = 'definition';
 
 /** What a hash names in the factories' part of the address. */
 export type FactoryRoute =
@@ -33,8 +42,8 @@ function isFactoryPage(value: string | undefined): value is FactoryPageId {
 
 /**
  * The factory page a hash names, `landing` for `#/factories` alone, or null for a hash outside
- * the factories. A factory with no page named, or one this build does not have, opens its first
- * page. An id that cannot be decoded lands as if none were named.
+ * the factories. A factory with no page named, or one this build does not have, opens its
+ * definition (`DEFAULT_FACTORY_PAGE`). An id that cannot be decoded lands as if none were named.
  */
 export function factoryRouteOfHash(hash: string): FactoryRoute | null {
   const match = FACTORIES_HASH.exec(hash);
@@ -47,16 +56,16 @@ export function factoryRouteOfHash(hash: string): FactoryRoute | null {
   } catch {
     return { kind: 'landing' };
   }
-  return { kind: 'page', factoryId, page: isFactoryPage(page) ? page : FACTORY_PAGES[0] };
+  return { kind: 'page', factoryId, page: isFactoryPage(page) ? page : DEFAULT_FACTORY_PAGE };
 }
 
-/** The hash that opens a factory's page, its first when none is named. */
-export function hashOfFactoryPage(factoryId: string, page: FactoryPageId = FACTORY_PAGES[0]) {
+/** The hash that opens a factory's page, its definition when none is named. */
+export function hashOfFactoryPage(factoryId: string, page: FactoryPageId = DEFAULT_FACTORY_PAGE) {
   return `${hashOfSection(FACTORIES_ID)}/${encodeURIComponent(factoryId)}/${page}`;
 }
 
 /**
- * Where `#/factories` alone lands: the first factory's first page, as the API lists them, or
+ * Where `#/factories` alone lands: the first factory's definition, as the API lists them, or
  * null for none, which the page sends to the dashboard's first section.
  */
 export function factoryLanding(factories: readonly Factory[]): string | null {

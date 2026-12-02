@@ -2,7 +2,6 @@ import {
   BotMessageSquare,
   FishingHook,
   LayoutGrid,
-  MessagesSquare,
   Puzzle,
   Server,
   Sparkles,
@@ -20,7 +19,6 @@ import {
   SKILLS_SECTION_ID,
   SUBAGENTS_SECTION_ID,
 } from '../domain/pluginsRoute';
-import { SESSIONS_SECTION_ID } from '../domain/sessionsRoute';
 import type { RailSectionId } from '../domain/shell';
 import type { MyWorkspace } from '../domain/workspace';
 import { McpsPage } from './McpsPage';
@@ -28,7 +26,6 @@ import { OverviewPage } from './OverviewPage';
 import { CommandsPage, HooksPage, SkillsPage, SubagentsPage } from './PluginPartPages';
 import { PluginsPage } from './PluginsPage';
 import { RunsSection } from './RunsSection';
-import { SessionsSection } from './SessionsSection';
 
 /**
  * What every section is shown with: the person, the workspace open (never null), and what to
@@ -74,14 +71,6 @@ export type Section = {
 export const SECTIONS: readonly [Section, ...Section[]] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid, rail: 'agents', View: OverviewPage },
   { id: 'runs', label: 'Runs', icon: Zap, rail: 'agents', View: RunsSection, layout: 'wide' },
-  {
-    id: SESSIONS_SECTION_ID,
-    label: 'Sessions',
-    icon: MessagesSquare,
-    rail: 'agents',
-    View: SessionsSection,
-    layout: 'wide',
-  },
   { id: PLUGINS_SECTION_ID, label: 'Plugins', icon: Puzzle, rail: 'customize', View: PluginsPage },
   { id: SKILLS_SECTION_ID, label: 'Skills', icon: Sparkles, rail: 'customize', View: SkillsPage },
   { id: MCPS_SECTION_ID, label: 'MCPs', icon: Server, rail: 'customize', View: McpsPage },

@@ -22,9 +22,9 @@ export type RailSection = {
  * id in `RAIL_SECTION_IDS` (`domain/shell.ts`), and its pages in `SECTIONS`. The address never
  * names one: a page or a factory says which section is open (`railSectionOf`).
  *
- * Agents holds the work: the Overview, Runs and Sessions, and the factories. Customize, at the
- * foot, holds what the workspace adds to its agents: its plugins, and what they bring (skills,
- * MCP servers beside the workspace's own MCPs, subagents, commands and hooks), each a page.
+ * Agents holds the work: the Overview and Runs, and the factories. Customize, at the foot, holds
+ * what the workspace adds to its agents: its plugins, and what they bring (skills, MCP servers
+ * beside the workspace's own MCPs, subagents, commands and hooks), each a page.
  */
 export const RAIL_SECTIONS: readonly [RailSection, ...RailSection[]] = [
   { id: 'agents', label: 'Agents', icon: Bot, factories: true },

@@ -346,36 +346,6 @@ export async function composeApi(
     publicUrl: config.publicUrl,
   });
 
-  // Saved app documents, which the gateway serves on an origin of their own (42.45, CON-213):
-  // with its app origin configured and a pass key to sign their grants with, else none.
-  const appDocumentsAt = gateway?.appDocumentsTemplate ?? null;
-  const appDocumentOrigins =
-    gateway && appDocumentsAt !== null ? gatewayAddresses(appDocumentsAt, gateway.secret) : null;
-  // Sandbox links, which the gateway serves on origins of their own (42.49, CON-217): listed with
-  // their origin under `SANDBOX_LINKS_URL`, and opened with a grant only with a pass key too.
-  const sandboxLinksAt = gateway?.sandboxLinksTemplate ?? null;
-  registerCompanyRoutes(app, {
-    whoIsAsking,
-    membership,
-    teams: company.teams,
-    factories: company.factories,
-    runs: company.runs,
-    cloudSessions,
-    records: company.conversationRecords,
-    appDocuments:
-      appDocumentOrigins && passKey
-        ? {
-            origins: { originOf: (sessionId) => appDocumentOrigins.addressOf(sessionId) },
-            grants: passKey.grants,
-          }
-        : null,
-    links: company.sandboxLinks,
-    sandboxLinks:
-      sandboxLinksAt === null
-        ? null
-        : { template: sandboxLinksAt, grants: passKey?.linkGrants ?? null },
-  });
-
   // Agent plugins. Only a marketplace's sync reads GitHub. A public one's listing and plugins are
   // the public plugin catalog's, read with no credential and kept once for every workspace; a
   // private one's are the workspace's own, read with a token of its own GitHub installation,
@@ -412,9 +382,52 @@ export async function composeApi(
     run: runPluginSync,
     report,
   });
-  // Every agent run carries the installed plugins' skills, from their stored files.
+  // Every agent run, whatever started it, carries the installed plugins' skills, from their stored
+  // files.
   const pluginsForRuns = (workspaceId: string) =>
     installedPluginFiles({ store: pluginStore, catalog }, workspaceId);
+
+  // Saved app documents, which the gateway serves on an origin of their own (42.45, CON-213):
+  // with its app origin configured and a pass key to sign their grants with, else none.
+  const appDocumentsAt = gateway?.appDocumentsTemplate ?? null;
+  const appDocumentOrigins =
+    gateway && appDocumentsAt !== null ? gatewayAddresses(appDocumentsAt, gateway.secret) : null;
+  // Sandbox links, which the gateway serves on origins of their own (42.49, CON-217): listed with
+  // their origin under `SANDBOX_LINKS_URL`, and opened with a grant only with a pass key too.
+  const sandboxLinksAt = gateway?.sandboxLinksTemplate ?? null;
+  registerCompanyRoutes(app, {
+    whoIsAsking,
+    membership,
+    teams: company.teams,
+    factories: company.factories,
+    runs: company.runs,
+    cloudSessions,
+    records: company.conversationRecords,
+    appDocuments:
+      appDocumentOrigins && passKey
+        ? {
+            origins: { originOf: (sessionId) => appDocumentOrigins.addressOf(sessionId) },
+            grants: passKey.grants,
+          }
+        : null,
+    links: company.sandboxLinks,
+    sandboxLinks:
+      sandboxLinksAt === null
+        ? null
+        : { template: sandboxLinksAt, grants: passKey?.linkGrants ?? null },
+    // A person's sessions with factories, from the web app: requests for each factory's
+    // orchestrator, on the cloud sessions' ports and the factories' servers.
+    webSessions: {
+      ...cloudSessions,
+      factories: company.factories,
+      runs: company.runs,
+      serversForRun: (workspaceId, factoryId, team) =>
+        mcpConnections.serversForRun(workspaceId, factoryId, team),
+      installedPluginFiles: pluginsForRuns,
+      teams: company.teams,
+      report,
+    },
+  });
 
   registerGitHubRoutes(app, {
     whoIsAsking,

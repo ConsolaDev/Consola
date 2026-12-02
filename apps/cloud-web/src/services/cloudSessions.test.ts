@@ -65,9 +65,6 @@ function harness(routes: Record<string, Answer | ((seen: Seen) => Answer)> = {})
   return { service, seen };
 }
 
-const LIST = 'GET /api/cloud-sessions';
-const START = 'POST /api/cloud-sessions';
-const OPTIONS = 'GET /api/cloud-sessions/options';
 const ONE = 'GET /api/cloud-sessions/cs-1';
 const STOP = 'POST /api/cloud-sessions/cs-1/stop';
 const PASS = 'POST /api/cloud-sessions/cs-1/pass';
@@ -75,13 +72,12 @@ const PASS = 'POST /api/cloud-sessions/cs-1/pass';
 describe('the workspace', () => {
   it('is named on every call: the one the page shows', async () => {
     const { service, seen } = harness({
-      [LIST]: { status: 200, body: [session] },
       [ONE]: { status: 200, body: session },
       [PASS]: { status: 200, body: pass },
     });
-    await service.loadSessions(ACME);
     await service.loadSession(ACME, 'cs-1');
     await service.issuePass(ACME, 'cs-1');
+    await service.stopSession(ACME, 'cs-1');
     expect(seen.map((entry) => entry.workspace)).toEqual(['ws-acme', 'ws-acme', 'ws-acme']);
   });
 
@@ -91,8 +87,8 @@ describe('the workspace', () => {
       { status: 409, body: { error: 'no_active_workspace' } },
       { status: 403, body: { error: 'not_a_member' } },
     ]) {
-      const { service } = harness({ [LIST]: answer, [STOP]: answer });
-      expect(await service.loadSessions(ACME), JSON.stringify(answer)).toEqual({
+      const { service } = harness({ [ONE]: answer, [STOP]: answer });
+      expect(await service.loadSession(ACME, 'cs-1'), JSON.stringify(answer)).toEqual({
         kind: 'switched',
       });
       expect(await service.stopSession(ACME, 'cs-1'), JSON.stringify(answer)).toEqual({
@@ -103,60 +99,27 @@ describe('the workspace', () => {
 
   it('is unavailable when the API refuses a change as not from the web app (`bad_origin`)', async () => {
     const refused = { status: 403, body: { error: 'bad_origin' } };
-    const { service } = harness({ [START]: refused, [STOP]: refused, [PASS]: refused });
-    expect(
-      await service.startSession(ACME, { repository: 'sprocket/catalog-portal', harness: 'codex' }),
-    ).toEqual({ kind: 'unavailable' });
+    const { service } = harness({ [STOP]: refused, [PASS]: refused });
     expect(await service.stopSession(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
     expect(await service.issuePass(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
   });
 
   it('is signed out only on a 401, and unavailable when the API does not answer', async () => {
-    const out = harness({ [LIST]: { status: 401, body: { error: 'signed_out' } } });
-    expect(await out.service.loadSessions(ACME)).toEqual({ kind: 'signed-out' });
-    const down = harness({ [LIST]: { status: 502, html: '<h1>Bad Gateway</h1>' } });
-    expect(await down.service.loadSessions(ACME)).toEqual({ kind: 'unavailable' });
+    const out = harness({ [ONE]: { status: 401, body: { error: 'signed_out' } } });
+    expect(await out.service.loadSession(ACME, 'cs-1')).toEqual({ kind: 'signed-out' });
+    const down = harness({ [ONE]: { status: 502, html: '<h1>Bad Gateway</h1>' } });
+    expect(await down.service.loadSession(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
     const unreachable = createCloudSessionsService({
       baseUrl: 'http://web.test',
       fetch: async () => {
         throw new TypeError('Failed to fetch');
       },
     });
-    expect(await unreachable.loadSessions(ACME)).toEqual({ kind: 'unavailable' });
+    expect(await unreachable.loadSession(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
   });
 });
 
-describe('loadSessions', () => {
-  it('lists the person’s sessions as the API answers them', async () => {
-    const stopped = { ...session, id: 'cs-2', status: 'stopped', endedAt: 1_795_000_600 };
-    const { service } = harness({ [LIST]: { status: 200, body: [stopped, session] } });
-    expect(await service.loadSessions(ACME)).toEqual({
-      kind: 'listed',
-      sessions: [stopped, session],
-    });
-  });
-
-  it('is unavailable for a body that is not a list of sessions', async () => {
-    for (const body of [{ sessions: [] }, [{ id: 'cs-1' }], [{ ...session, status: 'paused' }]]) {
-      const { service } = harness({ [LIST]: { status: 200, body } });
-      expect(await service.loadSessions(ACME)).toEqual({ kind: 'unavailable' });
-    }
-  });
-
-  it('is unavailable for a proxy’s error page, and for a 200 that is not JSON', async () => {
-    const proxy = harness({ [LIST]: { status: 502, html: '<h1>Bad Gateway</h1>' } });
-    expect(await proxy.service.loadSessions(ACME)).toEqual({ kind: 'unavailable' });
-    const page = harness({ [LIST]: { status: 200, html: '<!doctype html><p>Hi' } });
-    expect(await page.service.loadSessions(ACME)).toEqual({ kind: 'unavailable' });
-  });
-
-  it('is unavailable while the API cannot reach its database', async () => {
-    const { service } = harness({ [LIST]: { status: 503, body: { error: 'unavailable' } } });
-    expect(await service.loadSessions(ACME)).toEqual({ kind: 'unavailable' });
-  });
-});
-
-describe('an agent run, as the API lists it', () => {
+describe('an agent run, as the API answers it', () => {
   const origin = {
     kind: 'automation',
     factoryId: 'f-1',
@@ -185,12 +148,11 @@ describe('an agent run, as the API lists it', () => {
     },
   } satisfies CloudSession;
 
-  it('lists beside the person’s own sessions, with what started it and its report', async () => {
-    const { service } = harness({ [LIST]: { status: 200, body: [run, session] } });
-    expect(await service.loadSessions(ACME)).toEqual({ kind: 'listed', sessions: [run, session] });
-  });
+  /** A service whose API answers `body` for the session `cs-run`. */
+  const answering = (body: unknown) =>
+    harness({ 'GET /api/cloud-sessions/cs-run': { status: 200, body } }).service;
 
-  it('reads one, with its report, by its id', async () => {
+  it('reads one, with what started it and its report, by its id', async () => {
     const { service } = harness({ 'GET /api/cloud-sessions/cs-run': { status: 200, body: run } });
     expect(await service.loadSession(ACME, 'cs-run')).toEqual({ kind: 'found', session: run });
   });
@@ -218,31 +180,31 @@ describe('an agent run, as the API lists it', () => {
         ],
       },
     };
-    const newer = { ...run, id: 'cs-newer', agentRun: { state: 'thinking' } };
-    const { service } = harness({ [LIST]: { status: 200, body: [odd, newer] } });
-    expect(await service.loadSessions(ACME)).toEqual({
-      kind: 'listed',
-      sessions: [
-        {
-          ...odd,
-          agentRun: {
-            state: 'done',
-            agents: [{ id: 'c-2', agent: 'review', status: 'done', summary: 'LGTM.' }],
-          },
+    const newer = { ...run, agentRun: { state: 'thinking' } };
+    expect(await answering(odd).loadSession(ACME, 'cs-run')).toEqual({
+      kind: 'found',
+      session: {
+        ...odd,
+        agentRun: {
+          state: 'done',
+          agents: [{ id: 'c-2', agent: 'review', status: 'done', summary: 'LGTM.' }],
         },
-        { ...newer, agentRun: null },
-      ],
+      },
+    });
+    expect(await answering(newer).loadSession(ACME, 'cs-run')).toEqual({
+      kind: 'found',
+      session: { ...newer, agentRun: null },
     });
   });
 
-  it('is unavailable when what started it cannot be read: the page links what it names', async () => {
+  it('is unavailable when what started it cannot be read: the page says what it names', async () => {
     for (const broken of [
       { ...origin, item: { ...origin.item, number: '12' } },
       { ...origin, kind: 'schedule' },
       { ...origin, factoryId: undefined },
     ]) {
-      const { service } = harness({ [LIST]: { status: 200, body: [{ ...run, origin: broken }] } });
-      expect(await service.loadSessions(ACME)).toEqual({ kind: 'unavailable' });
+      const service = answering({ ...run, origin: broken });
+      expect(await service.loadSession(ACME, 'cs-run')).toEqual({ kind: 'unavailable' });
     }
   });
 
@@ -267,8 +229,10 @@ describe('an agent run, as the API lists it', () => {
         },
       },
     } satisfies CloudSession;
-    const { service } = harness({ [LIST]: { status: 200, body: [slack] } });
-    expect(await service.loadSessions(ACME)).toEqual({ kind: 'listed', sessions: [slack] });
+    expect(await answering(slack).loadSession(ACME, 'cs-run')).toEqual({
+      kind: 'found',
+      session: slack,
+    });
 
     for (const broken of [
       { ...slack.origin, message: { ...slack.origin.message, permalink: undefined } },
@@ -277,8 +241,8 @@ describe('an agent run, as the API lists it', () => {
       { ...slack.origin, factoryName: 7 },
       { ...slack.origin, via: undefined },
     ]) {
-      const refused = harness({ [LIST]: { status: 200, body: [{ ...slack, origin: broken }] } });
-      expect(await refused.service.loadSessions(ACME)).toEqual({ kind: 'unavailable' });
+      const refused = answering({ ...slack, origin: broken });
+      expect(await refused.loadSession(ACME, 'cs-run')).toEqual({ kind: 'unavailable' });
     }
   });
 
@@ -303,15 +267,15 @@ describe('an agent run, as the API lists it', () => {
         },
       },
     } satisfies CloudSession;
-    const { service } = harness({ [LIST]: { status: 200, body: [noRepository] } });
-    expect(await service.loadSessions(ACME)).toEqual({ kind: 'listed', sessions: [noRepository] });
+    expect(await answering(noRepository).loadSession(ACME, 'cs-run')).toEqual({
+      kind: 'found',
+      session: noRepository,
+    });
 
     // A repository is a name or null: anything else is not a session.
     for (const repository of [undefined, 7, {}]) {
-      const refused = harness({
-        [LIST]: { status: 200, body: [{ ...noRepository, repository }] },
-      });
-      expect(await refused.service.loadSessions(ACME)).toEqual({ kind: 'unavailable' });
+      const refused = answering({ ...noRepository, repository });
+      expect(await refused.loadSession(ACME, 'cs-run')).toEqual({ kind: 'unavailable' });
     }
   });
 
@@ -339,75 +303,116 @@ describe('loadSession', () => {
   });
 });
 
-describe('loadOptions', () => {
-  it('answers the repositories and the harnesses the runner offers', async () => {
-    const options = { repositories: ['sprocket/catalog-portal'], harnesses: ['claude'] };
-    const { service } = harness({ [OPTIONS]: { status: 200, body: options } });
-    expect(await service.loadOptions(ACME)).toEqual({ kind: 'offered', options });
+describe('loadSession, of what is not a session', () => {
+  it('is unavailable for a body that is none', async () => {
+    for (const body of [[session], { id: 'cs-1' }, { ...session, status: 'paused' }]) {
+      const { service } = harness({ [ONE]: { status: 200, body } });
+      expect(await service.loadSession(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
+    }
   });
 
-  it('leaves out a harness this page cannot name', async () => {
-    const { service } = harness({
-      [OPTIONS]: {
-        status: 200,
-        body: { repositories: ['sprocket/catalog-portal'], harnesses: ['claude', 'gemini'] },
-      },
-    });
-    expect(await service.loadOptions(ACME)).toEqual({
-      kind: 'offered',
-      options: { repositories: ['sprocket/catalog-portal'], harnesses: ['claude'] },
-    });
-  });
-
-  it('comes back as no runner when none is connected', async () => {
-    const { service } = harness({ [OPTIONS]: { status: 503, body: { error: 'no_runner' } } });
-    expect(await service.loadOptions(ACME)).toEqual({ kind: 'no-runner' });
+  it('is unavailable for a 200 that is not JSON, and while the API has no database', async () => {
+    for (const answer of [
+      { status: 200, html: '<!doctype html><p>Hi' },
+      { status: 503, body: { error: 'unavailable' } },
+    ]) {
+      const { service } = harness({ [ONE]: answer });
+      expect(await service.loadSession(ACME, 'cs-1')).toEqual({ kind: 'unavailable' });
+    }
   });
 });
 
-describe('startSession', () => {
-  it('sends exactly the repository and the harness, and answers the session started', async () => {
-    const starting = { ...session, status: 'starting', hostUrl: null };
-    const { service, seen } = harness({ [START]: { status: 201, body: starting } });
-    expect(
-      await service.startSession(ACME, {
-        repository: 'sprocket/catalog-portal',
-        harness: 'claude',
-      }),
-    ).toEqual({ kind: 'started', session: starting });
-    expect(JSON.parse(seen[0]?.body ?? '')).toEqual({
-      repository: 'sprocket/catalog-portal',
-      harness: 'claude',
+const FACTORY_START = 'POST /api/factories/f%2F1/sessions';
+
+describe('startFactorySession', () => {
+  const web = {
+    ...session,
+    status: 'starting',
+    hostUrl: null,
+    title: 'Price the catalog.',
+    origin: {
+      kind: 'web',
+      factoryId: 'f/1',
+      factoryName: 'Code review',
+      agent: 'orchestrator',
+      title: 'Price the catalog.',
+    },
+  } satisfies CloudSession;
+
+  it('sends the message as it was typed, for the factory named, and answers the session', async () => {
+    const { service, seen } = harness({ [FACTORY_START]: { status: 201, body: web } });
+    expect(await service.startFactorySession(ACME, 'f/1', '  Price the catalog.\n')).toEqual({
+      kind: 'started',
+      session: web,
+    });
+    expect(seen[0]?.workspace).toBe('ws-acme');
+    expect(JSON.parse(seen[0]?.body ?? '')).toEqual({ text: '  Price the catalog.\n' });
+  });
+
+  it('answers a session that ended at once as started: the page says so', async () => {
+    const failed = { ...web, status: 'failed', errorCode: 'runner_unreachable', endedAt: 1 };
+    const { service } = harness({ [FACTORY_START]: { status: 201, body: failed } });
+    expect(await service.startFactorySession(ACME, 'f/1', 'Go.')).toEqual({
+      kind: 'started',
+      session: failed,
     });
   });
 
   it.each([
-    [503, 'no_runner'],
-    [400, 'repository_not_offered'],
-    [400, 'harness_not_offered'],
-    [400, 'invalid_request'],
-  ])('comes back with the API’s code for a %s %s', async (status, code) => {
-    const { service } = harness({ [START]: { status, body: { error: code } } });
-    expect(
-      await service.startSession(ACME, { repository: 'sprocket/other', harness: 'codex' }),
-    ).toEqual({ kind: 'refused', code });
+    [
+      400,
+      { error: 'invalid_text', problem: 'too_long' },
+      { code: 'invalid_text', problem: 'too_long' },
+    ],
+    [400, { error: 'repository_not_offered' }, { code: 'repository_not_offered' }],
+    [400, { error: 'harness_not_offered' }, { code: 'harness_not_offered' }],
+    [404, { error: 'factory_not_found' }, { code: 'factory_not_found' }],
+    [409, { error: 'no_orchestrator' }, { code: 'no_orchestrator' }],
+    [409, { error: 'agent_run_invalid' }, { code: 'agent_run_invalid' }],
+    [
+      409,
+      { error: 'connections_unresolved', message: 'Linear is not connected.' },
+      { code: 'connections_unresolved', message: 'Linear is not connected.' },
+    ],
+    [503, { error: 'no_runner' }, { code: 'no_runner' }],
+    [503, { error: 'plugins_unread' }, { code: 'plugins_unread' }],
+    [503, { error: 'not_saved' }, { code: 'not_saved' }],
+  ])('comes back refused for a %s %j', async (status, body, refusal) => {
+    const { service } = harness({ [FACTORY_START]: { status, body } });
+    expect(await service.startFactorySession(ACME, 'f/1', 'Go.')).toEqual({
+      kind: 'refused',
+      refusal,
+    });
   });
 
-  it('is unavailable for a code it does not expect, or a proxy’s page', async () => {
+  it('is unavailable for a refusal it cannot read, or one with the wrong status', async () => {
     for (const answer of [
-      { status: 415, body: { error: 'unsupported_media_type' } },
+      { status: 400, body: { error: 'invalid_text', problem: 'rude' } },
+      { status: 400, body: { error: 'invalid_text' } },
+      { status: 409, body: { error: 'connections_unresolved' } },
+      { status: 409, body: { error: 'connections_unresolved', message: ' ' } },
       { status: 400, body: { error: 'no_runner' } },
-      { status: 502, html: '<h1>Bad Gateway</h1>' },
-      { status: 503, body: { error: 'unavailable' } },
+      { status: 500, body: { error: 'not_saved' } },
+      { status: 404, body: { error: 'not_found' } },
+      { status: 429, body: { error: 'too_many_sessions', limit: 5 } },
+      { status: 400, body: { error: 'invalid_request' } },
+      { status: 201, body: { id: 'cs-1' } },
+      { status: 404, html: '<h1>Not Found</h1>' },
     ]) {
-      const { service } = harness({ [START]: answer });
-      expect(
-        await service.startSession(ACME, {
-          repository: 'sprocket/catalog-portal',
-          harness: 'claude',
-        }),
-      ).toEqual({ kind: 'unavailable' });
+      const { service } = harness({ [FACTORY_START]: answer });
+      expect(await service.startFactorySession(ACME, 'f/1', 'Go.'), JSON.stringify(answer)).toEqual(
+        {
+          kind: 'unavailable',
+        },
+      );
     }
+  });
+
+  it('answers the caller’s refusals as every call does', async () => {
+    const { service } = harness({
+      [FACTORY_START]: { status: 409, body: { error: 'workspace_switched' } },
+    });
+    expect(await service.startFactorySession(ACME, 'f/1', 'Go.')).toEqual({ kind: 'switched' });
   });
 });
 

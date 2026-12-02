@@ -70,15 +70,68 @@
   box-sizing: border-box;
 }
 
+/* Where the thread stands, and what stands in for its items: in the items' own column (their
+   width and a row's gutter), in their type, so nothing moves sideways as the items come. */
+.consola-conversation .cui-timeline-status,
+.consola-conversation .cui-timeline-empty,
+.consola-conversation .cui-timeline-placeholder {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--cui-content-width) + 2 * var(--space-4));
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-4);
+}
+
 .consola-conversation .cui-timeline-status,
 .consola-conversation .cui-timeline-empty {
-  padding: var(--space-2) var(--space-4);
   color: var(--gray-11);
-  font-size: var(--font-size-1);
 }
 
 .consola-conversation .cui-timeline-status[data-status="failed"] {
   color: var(--red-11);
+}
+
+/* A message and the lines of its answer, as they will stand: it comes in once, after a moment, so
+   a conversation that loads fast never flashes it, and never scrolls a short view. */
+.consola-conversation .cui-timeline-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: 100%;
+  overflow: hidden;
+  animation: cui-fade-in 1ms 300ms both;
+}
+
+.consola-conversation .cui-placeholder-message {
+  flex: none;
+  align-self: flex-end;
+  width: min(15rem, 60%);
+  height: var(--space-8);
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-4);
+  background: var(--gray-a3);
+}
+
+.consola-conversation .cui-placeholder-line {
+  flex: none;
+  width: 88%;
+  height: var(--space-3);
+  border-radius: var(--radius-2);
+  background: var(--gray-a3);
+}
+
+.consola-conversation .cui-placeholder-line:nth-child(3) {
+  width: 94%;
+}
+
+.consola-conversation .cui-placeholder-line:last-child {
+  width: 52%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-timeline-placeholder {
+    animation-duration: 200ms;
+  }
 }
 
 .consola-conversation .cui-to-end {
@@ -796,7 +849,9 @@
   margin-inline: auto;
 }
 
-.consola-conversation .cui-composer-ended {
+.consola-conversation.cui-composer > .cui-composer-ended {
+  /* Words with no box around them: they keep the items' column. */
+  max-width: var(--cui-content-width);
   margin-block: 0;
   color: var(--gray-11);
 }

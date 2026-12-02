@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { FACTORY_SESSION_TEXT_MAX } from './factorySession';
+import type { FactorySessionRefusal } from './factorySession';
+import {
+  factorySessionFailedWords,
+  factorySessionRefusalWords,
+  messagePlaceholder,
+  NEW_SESSION_NOTE,
+  PRIVATE_CHIP,
+  START_NOT_HANDED_WORDS,
+} from './factorySessionMessages';
+
+describe('the box', () => {
+  it('asks for a message to the factory, private to the person, a session of its own', () => {
+    expect(messagePlaceholder('Code review')).toBe('Message Code review…');
+    expect(PRIVATE_CHIP).toBe('Private to you');
+    expect(NEW_SESSION_NOTE).toBe('A new session, its own run');
+  });
+
+  it('says a session that ended at once could not be handed to the runner', () => {
+    expect(START_NOT_HANDED_WORDS).toContain('Try again');
+  });
+});
+
+describe('the sentences', () => {
+  it('say every refusal in its own words, naming the factory where it helps', () => {
+    const said = (refusal: FactorySessionRefusal) =>
+      factorySessionRefusalWords(refusal, 'Code review');
+    expect(said({ code: 'invalid_text', problem: 'empty' })).toBe('Write a message first.');
+    expect(said({ code: 'invalid_text', problem: 'too_long' })).toBe(
+      `That message is too long. Keep it to ${FACTORY_SESSION_TEXT_MAX.toLocaleString('en-US')} characters.`,
+    );
+    expect(said({ code: 'invalid_text', problem: 'invalid' })).toContain('can’t be sent');
+    expect(said({ code: 'factory_not_found' })).toContain('deleted, or moved');
+    expect(said({ code: 'no_orchestrator' })).toContain('Code review has no orchestrator');
+    expect(said({ code: 'connections_unresolved', message: 'Linear is not connected.' })).toBe(
+      'Linear is not connected.',
+    );
+    expect(said({ code: 'agent_run_invalid' })).toContain('Code review’s files');
+    expect(said({ code: 'repository_not_offered' })).toContain('Code review’s repository');
+    expect(said({ code: 'harness_not_offered' })).toContain('no API key');
+    expect(said({ code: 'no_runner' })).toContain('No runner is connected');
+    expect(said({ code: 'plugins_unread' })).toBe(
+      'The plugins installed for this workspace couldn’t be read, so nothing started. Try again.',
+    );
+    expect(said({ code: 'not_saved' })).toBe(
+      'This session couldn’t be saved, so nothing started. Try again.',
+    );
+  });
+
+  it('say the refusals every page shares as every page does', () => {
+    expect(factorySessionFailedWords({ kind: 'signed-out' })).toContain('signed out');
+  });
+});

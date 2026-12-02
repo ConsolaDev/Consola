@@ -5,6 +5,7 @@ import type {
   RunStatus as EngineRunStatus,
   StepRunStatus,
 } from '@consola/factory-spec';
+import { CONTROLS, cutTo } from './oneLine.js';
 
 /**
  * A workspace's runs, held in Consola: what each factory's runners ran, for the web's
@@ -47,6 +48,29 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 /** How a run was started: a schedule, an event, a poll's check, or someone's act. */
 export const RUN_TRIGGERS = ['cron', 'event', 'poll', 'manual'] as const;
 export type RunTrigger = (typeof RUN_TRIGGERS)[number];
+
+/**
+ * The trigger detail of a request a person made in Consola's web app, by starting a session with a
+ * factory: its run is private (`isPrivateRun`).
+ */
+export const WEB_TRIGGER_DETAIL = 'web';
+
+/**
+ * Whether a run is private: a request a person made from the web app (`WEB_TRIGGER_DETAIL`), which
+ * only the person who started it sees, as only they see its session. Nobody else lists, counts,
+ * opens or answers it, owners and admins included (`mayViewRun`).
+ */
+export const isPrivateRun = (run: { readonly triggerDetail: string | null }): boolean =>
+  run.triggerDetail === WEB_TRIGGER_DETAIL;
+
+/**
+ * Whether `viewerId` may see a run, beyond seeing its factory: any run but a private one, and a
+ * private one only when they started it. The run store reads the same rule in SQL.
+ */
+export const mayViewRun = (
+  run: { readonly triggerDetail: string | null; readonly startedBy: string | null },
+  viewerId: string,
+): boolean => !isPrivateRun(run) || run.startedBy === viewerId;
 
 export const RUN_KINDS = ['request', 'automation'] as const;
 export type RunKind = (typeof RUN_KINDS)[number];
@@ -354,6 +378,13 @@ export type RunWrite = {
   /** The id of the person who started it, for a run a person started. */
   readonly startedBy: string | null;
   readonly item: RunItem | null;
+  /**
+   * The title the app gives a request that neither its item nor its text can name: a request a
+   * person made from the web app, whose text is the prompt Consola composed, and which has no
+   * item, is called by the first line of the person's message. Absent for any other run, whose
+   * title is `titleOf`'s.
+   */
+  readonly title?: string;
   /** Which runner ran it: `cloud` for now; the set grows. */
   readonly runner: string;
   /** An automation run's steps in file order; a request's one `orchestrator` step. */
@@ -499,19 +530,16 @@ export function childCountsOf(childPhases: readonly Phase[]): ChildCounts {
   };
 }
 
-/** A control character: a line break, a tab, an escape. No title shows one. */
-const CONTROLS = /\p{Cc}+/gu;
-
-/** `text` on one line, at most `TITLE_MAX` characters, an ellipsis ending one that was cut. */
+/**
+ * `text` on one line (no title shows a control character), its spaces collapsed, at most
+ * `TITLE_MAX` characters, an ellipsis ending one that was cut.
+ */
 function titleText(text: string): string {
-  const line = text.replaceAll(CONTROLS, ' ').replaceAll(/\s+/g, ' ').trim();
-  const chars = [...line];
-  if (chars.length <= TITLE_MAX) return line;
-  return `${chars
-    .slice(0, TITLE_MAX - 1)
-    .join('')
-    .trimEnd()}…`;
+  return cutTo(text.replaceAll(CONTROLS, ' ').replaceAll(/\s+/g, ' ').trim(), TITLE_MAX);
 }
+
+/** A time in whole seconds since the epoch as an ISO 8601 time, as a run records its times. */
+export const isoOfSeconds = (seconds: number): string => new Date(seconds * 1000).toISOString();
 
 /**
  * What the list calls a run. A request: its item's title, else its text's first line that holds
@@ -688,6 +716,10 @@ export function checkRun(
     refuse('automation', `\`${run.automation}\` is no automation's name.`);
   }
 
+  if (run.title !== undefined && !isRequest) {
+    refuse('title', 'Only a request is given a title of its own.');
+  }
+
   if (run.parent !== null) {
     if (isRequest) refuse('parent', 'A request is never started by another.');
     if (!RUN_ID_PATTERN.test(run.parent.runId)) refuse('parent.runId', 'That is no run id.');
@@ -786,7 +818,10 @@ export function checkRun(
     run: {
       ...run,
       kind: isRequest ? 'request' : 'automation',
-      title: titleOf(run),
+      title:
+        run.title !== undefined && titleText(run.title) !== ''
+          ? titleText(run.title)
+          : titleOf(run),
       ownPhase: phaseOf(run.status, run.waitingOn),
     },
   };

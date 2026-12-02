@@ -2119,6 +2119,13 @@
               }
             ]
           },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunAgent"
+            },
+            "description": "The agents of the factory's team, for an agent run (a request with a `conversation`): the one that takes the first turn and those it may dispatch, among others. Empty for any other run."
+          },
           "approval": {
             "anyOf": [
               {
@@ -2138,6 +2145,7 @@
           "children",
           "conversation",
           "source",
+          "agents",
           "approval"
         ],
         "additionalProperties": false
@@ -2693,6 +2701,33 @@
         "additionalProperties": false,
         "description": "The file behind an automation run, at the factory version it executed, and the automation's own lines in it (`range`: the whole file for `automations/<name>.yaml`). Null for a request (its orchestrator has no file in Consola yet), and when that version does not define the automation."
       },
+      "RunAgent": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name in the factory."
+          },
+          "file": {
+            "type": "string",
+            "description": "The file that defines it, in the factory."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model its file asks for, as written: never what it ran on. Null when its file names none, so it runs on its harness’s default."
+          }
+        },
+        "required": [
+          "name",
+          "file",
+          "model"
+        ],
+        "additionalProperties": false,
+        "description": "An agent of the team that takes an agent run, as its file says at the factory version the run executed."
+      },
       "CloudSessionOptions": {
         "type": "object",
         "properties": {
@@ -2736,7 +2771,7 @@
               "string",
               "null"
             ],
-            "description": "The id of the person who started it, the only one who sees it; null for an agent run, which every member of the workspace sees."
+            "description": "The id of the person who started it, the only one who sees it (a session with a factory, started from the web app, included); null for an agent run no person owns (an automation's, a request from Slack's), which every member of the workspace sees."
           },
           "repository": {
             "type": [
@@ -2829,10 +2864,13 @@
                 "$ref": "#/components/schemas/SlackSessionOrigin"
               },
               {
+                "$ref": "#/components/schemas/WebSessionOrigin"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "What started an agent run: an automation (`CloudSessionOrigin`) or a request from Slack (`SlackSessionOrigin`); null for a person's session."
+            "description": "What started an agent run: an automation (`CloudSessionOrigin`), a request from Slack (`SlackSessionOrigin`), or a person's session with a factory from the web app (`WebSessionOrigin`); null for a person's session on a repository."
           },
           "agentRun": {
             "anyOf": [
@@ -3017,6 +3055,40 @@
         ],
         "additionalProperties": false,
         "description": "What started a request from Slack: a person mentioned a factory's bot, or sent it a direct message, and its orchestrator takes it."
+      },
+      "WebSessionOrigin": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "web"
+            ]
+          },
+          "factoryId": {
+            "type": "string"
+          },
+          "factoryName": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string",
+            "description": "The agent that takes the first turn: the orchestrator."
+          },
+          "title": {
+            "type": "string",
+            "description": "The first line of the person's first message, cut: written by the person, shown as text."
+          }
+        },
+        "required": [
+          "kind",
+          "factoryId",
+          "factoryName",
+          "agent",
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "What started a person's session with a factory, from the web app, with their first message: its orchestrator takes it. The session and its run are the person's alone."
       },
       "AgentRunReport": {
         "type": "object",
@@ -3363,6 +3435,18 @@
           "expiresAt"
         ],
         "additionalProperties": false
+      },
+      "NewFactorySession": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "description": "The person's first message (trimmed, not empty, at most 20000 characters, no NUL or lone surrogate), for the factory's orchestrator."
       },
       "Connections": {
         "type": "object",
@@ -15306,6 +15390,377 @@
                     "error"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/factories/{factoryId}/sessions": {
+      "post": {
+        "summary": "Start a session with a factory, for its orchestrator, private to the caller",
+        "description": "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, the runner's offer of its repository and harness, and the plugins installed for the workspace. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "factoryId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFactorySession"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The session, recorded and handed to the runner.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the runner does not offer the factory's repository (`repository_not_offered`) or its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invalid_text"
+                          ]
+                        },
+                        "problem": {
+                          "type": "string",
+                          "enum": [
+                            "empty",
+                            "too_long",
+                            "invalid"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "problem"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "repository_not_offered"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "harness_not_offered"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invalid_request"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no factory with that id that the caller sees: none, or one of a team a member is not in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "factory_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), or Consola could not compose a start the runner reads from its files (`agent_run_invalid`). Nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_orchestrator"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "connections_unresolved"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "agent_run_invalid"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No runner is configured or connected for the workspace (`no_runner`), the plugins installed for the workspace could not be read (`plugins_unread`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_runner"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugins_unread"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_saved"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               }
             }

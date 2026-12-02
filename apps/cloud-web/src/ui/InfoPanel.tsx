@@ -141,6 +141,51 @@ export function InfoRow({
   );
 }
 
+/**
+ * Rows that each name a fact and say it, for a section that is a list of them (a model, a count):
+ * the name is quiet and the fact is read. Each is an `InfoFact`.
+ */
+export function InfoFacts({ children }: { children: ReactNode }) {
+  return <dl className="info-facts">{children}</dl>;
+}
+
+/**
+ * One fact by its name. One still to come keeps its row (`value` null), so nothing moves as it
+ * arrives; a long one is cut with an ellipsis, and its `title` says it whole.
+ */
+export function InfoFact({
+  icon,
+  label,
+  value,
+  title,
+}: {
+  icon?: ReactNode;
+  label: string;
+  value: string | null;
+  title?: string;
+}) {
+  return (
+    <div className="info-row info-fact" title={title ?? value ?? undefined}>
+      <dt className="info-fact-label">
+        {icon && (
+          <span className="info-row-icon" aria-hidden="true">
+            {icon}
+          </span>
+        )}
+        {label}
+      </dt>
+      <dd className="info-fact-value" data-pending={value === null || undefined}>
+        {value ?? (
+          <>
+            <span aria-hidden="true">–</span>
+            <span className="sr-only">Not known yet</span>
+          </>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 /** A quiet state in a section: one muted sentence, wrapped. */
 export function InfoQuiet({ children }: { children: ReactNode }) {
   return <p className="info-quiet">{children}</p>;

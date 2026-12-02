@@ -8,6 +8,7 @@ import {
   queryOfPlace,
   RUN_START,
   RUNS_SECTION_ID,
+  runsHashOfOldSession,
   runsRouteOfHash,
   traceOfPlace,
 } from './runsRoute';
@@ -115,5 +116,54 @@ describe('a place on a run’s page', () => {
       step: 'test',
       run: null,
     });
+  });
+});
+
+describe('the addresses sessions had', () => {
+  it('lead a session to its run, whatever follows it', () => {
+    for (const hash of [
+      '#/sessions/1a2b3c4d-5e6f',
+      '#/sessions/1a2b3c4d-5e6f/',
+      '#/sessions/1a2b3c4d-5e6f?x=1',
+    ]) {
+      expect(runsHashOfOldSession(hash), hash).toBe('#/runs/1a2b3c4d-5e6f');
+    }
+    expect(runsHashOfOldSession('#/sessions/a%2Fb%3Fc')).toBe('#/runs/a%2Fb%3Fc');
+    // An id that starts as the form's is a session's all the same.
+    expect(runsHashOfOldSession('#/sessions/newer')).toBe('#/runs/newer');
+  });
+
+  it('lead the list, the form and what cannot be read to the list of runs', () => {
+    for (const hash of [
+      '#/sessions',
+      '#/sessions/',
+      '#/sessions?x=1',
+      '#/sessions/new',
+      '#/sessions/new/',
+      '#/sessions/new?x',
+      '#/sessions/a/b',
+      '#/sessions/%E0%A4%A',
+    ]) {
+      expect(runsHashOfOldSession(hash), hash).toBe('#/runs');
+    }
+  });
+
+  it('are none for any other address, a sandbox link’s included', () => {
+    for (const hash of [
+      '',
+      '#/runs',
+      '#/runs/1',
+      '#/sessionsx',
+      '#/links/cs-1/3000',
+      '#/overview',
+    ]) {
+      expect(runsHashOfOldSession(hash), hash).toBeNull();
+    }
+  });
+
+  it('never lead to another old address', () => {
+    for (const hash of ['#/sessions/1a2b', '#/sessions', '#/sessions/new']) {
+      expect(runsHashOfOldSession(runsHashOfOldSession(hash) ?? '')).toBeNull();
+    }
   });
 });

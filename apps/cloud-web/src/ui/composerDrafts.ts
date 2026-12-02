@@ -5,9 +5,8 @@ import type { ComposerDraft, DraftUpdate } from '@consola/conversation-ui';
 /*
  * What a person left in a session's composer while they moved around the dashboard: the box's
  * text, the files attached to it, and the message the host has not confirmed yet, as the command
- * that was sent. It lives in
- * the page's memory, per session, so leaving the session's page (or its run's Conversation tab)
- * and coming back finds the text where it was, and a message sent again after a lost
+ * that was sent. It lives in the page's memory, per session, so leaving its run's Conversation
+ * tab and coming back finds the text where it was, and a message sent again after a lost
  * confirmation keeps its ids; nothing is written to storage, so a reload starts empty.
  */
 

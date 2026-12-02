@@ -17,7 +17,13 @@ import { starterOf } from '../domain/runs';
 import type { RunDetail, RunSummary } from '../domain/runs';
 import { placeOfTrace, traceOfPlace } from '../domain/runsRoute';
 import type { RunPlace } from '../domain/runsRoute';
-import { agoInWords, fullTime, triggerWords } from '../domain/runWords';
+import {
+  agoInWords,
+  fullTime,
+  isWebRequest,
+  triggerWords,
+  WEB_SOURCE_WORDS,
+} from '../domain/runWords';
 import type { WorkspaceMember } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { Avatar } from './Avatar';
@@ -213,7 +219,7 @@ function SessionHeld({
   members: WorkspaceMember[] | null;
   now: number;
 }) {
-  const { view, access, readNow, connect } = held;
+  const { view, access, readNow, connect, tellFacts } = held;
   // Whether the chat shows a conversation, which then holds the request as its first message.
   const [showsConversation, setShowsConversation] = useState(false);
   const session = view.kind === 'shown' ? view.session : null;
@@ -224,12 +230,14 @@ function SessionHeld({
       isEnded(session.status) &&
       (access.kind === 'live' || access.kind === 'stored'));
   const conversationShown = withChat && showsConversation;
+  // How the request reads is the session's to say, so it waits for the session: shown before, the
+  // whole prompt would fill the page for a moment, then fold.
   const framing = session !== null && isAgentRun(session) ? requestFramingOf(session.origin) : null;
   return (
     // The chat fills the pane while it runs and once it shows the conversation; an ended one whose
     // record is still read, or was never kept, keeps a frame of its own height under the request.
     <div className="run-conversation" data-chat={running || conversationShown ? '' : undefined}>
-      {!running && !conversationShown && (
+      {view.kind !== 'loading' && !running && !conversationShown && (
         <RequestMessage detail={detail} framing={framing} members={members} now={now} />
       )}
       {view.kind === 'loading' && (
@@ -260,7 +268,7 @@ function SessionHeld({
             connect={connect}
             onRetry={readNow}
             onShowsConversation={setShowsConversation}
-            inRun
+            onFacts={tellFacts}
           />
         </div>
       )}
@@ -288,15 +296,18 @@ function RequestMessage({
   const { run, request } = detail;
   if (!request) return null;
   const starter = starterOf(run, members);
-  // A request no person started was handed over by its trigger: an agent run's, by an event.
+  // A request no person started was handed over by its trigger: an agent run's, by an event. One
+  // from the web app always names its person; were it not to, it says where it came from.
   const name =
     starter.kind === 'member'
       ? starter.member.name
       : starter.kind === 'left'
         ? 'Someone who left'
-        : starter.kind === 'none' && run.trigger !== 'manual'
-          ? triggerWords(run.trigger)
-          : 'Someone';
+        : starter.kind === 'none' && isWebRequest(run)
+          ? WEB_SOURCE_WORDS
+          : starter.kind === 'none' && run.trigger !== 'manual'
+            ? triggerWords(run.trigger)
+            : 'Someone';
   return (
     <ol className="run-messages" aria-label="Conversation">
       <li className="run-message">

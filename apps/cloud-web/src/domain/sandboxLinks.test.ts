@@ -27,7 +27,7 @@ describe("a link's page address", () => {
   });
 
   it.each([
-    ['another page', '#/sessions/cs-1'],
+    ['another page', '#/runs/cs-1'],
     ['no port', `#/links/${SESSION}`],
     ['port 0', `#/links/${SESSION}/0`],
     ['a leading zero', `#/links/${SESSION}/080`],

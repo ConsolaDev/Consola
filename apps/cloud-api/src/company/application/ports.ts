@@ -157,10 +157,14 @@ export type FactoryStore = {
 
 /**
  * Which of a workspace's top-level runs the list reads. Only runs of `factoryIds` are ever read:
- * the use case names the factories the caller sees, narrowed by the query's factory and team.
+ * the use case names the factories the caller sees, narrowed by the query's factory and team. A
+ * private run (a request from the web app, `isPrivateRun`) is read only for its starter: the
+ * `viewerId`.
  */
 export type RunFilter = {
   readonly factoryIds: readonly string[];
+  /** Who reads: a private run is theirs to see only when they started it (`mayViewRun`). */
+  readonly viewerId: string;
   /** Started one of these ways; empty: any way. */
   readonly triggers: readonly RunTrigger[];
   /** Automation runs of this name, and requests that started one; null: any. */
@@ -220,13 +224,23 @@ export type RunStore = {
   ): Promise<RunPage>;
   /** How many top-level runs the filter keeps, in each phase. */
   count(workspaceId: string, filter: RunFilter): Promise<PhaseCounts>;
-  /** The automations the factories' runs ran, children's included: distinct, by name. */
+  /**
+   * The automations the factories' runs ran, children's included: distinct, by name, from the
+   * runs `viewerId` may see (`mayViewRun`).
+   */
   automations(
     workspaceId: string,
     factoryIds: readonly string[],
+    viewerId: string,
   ): Promise<Array<{ factoryId: string; name: string }>>;
-  /** One run, or null when the workspace has none with that id. */
-  get(workspaceId: string, runId: string): Promise<RunFound | null>;
+  /**
+   * One run, or null when the workspace has none with that id that `viewerId` may see: a private
+   * run is null for anyone but its starter, and so is a run whose request is (whoever sees a run
+   * sees its request). Its request's runs are those the viewer may see. `viewerId` null is the
+   * app's own read, which sees every run: keeping an agent run's run in step with its session
+   * (`keepingRunsInStep`), never a person's request.
+   */
+  get(workspaceId: string, runId: string, viewerId: string | null): Promise<RunFound | null>;
   /** The answer given to a run's request to be approved at `version`, or null while none was. */
   answerOf(workspaceId: string, runId: string, version: number): Promise<RunAnswer | null>;
   /**
@@ -293,20 +307,30 @@ export type SessionWithHost = { session: CloudSession; hostHeaders: Sealed | nul
 export type CloudSessionStore = {
   insert(session: CloudSession): Promise<void>;
   /**
+   * Inserts the session with its run, in one transaction: both are written, or neither. Any answer
+   * but `recorded` is the run's refusal (`RunStore.record`), and nothing was written. A throw wrote
+   * nothing either, unless the database kept both and its answer was lost on the way.
+   */
+  insertWithRun(session: CloudSession, run: CheckedRun): Promise<RunRecording>;
+  /**
    * One session by id, whoever's. For the runner's updates and the app's own follow-ups (which
    * check the workspace), never for a person's request.
    */
   find(sessionId: string): Promise<CloudSession | null>;
   /**
-   * The session if `personId` sees it in `workspaceId` (`isSeenBy`): their own, or one of the
-   * workspace's agent runs. Else null.
+   * The session if `personId` sees it in `workspaceId` (`isSeenBy`): their own (one with a
+   * factory included), or one of the workspace's agent runs no person owns. Else null.
    */
   findSeen(workspaceId: string, personId: string, sessionId: string): Promise<CloudSession | null>;
   /**
-   * The person's own sessions in the workspace, newest first. An agent run is not one: it is a
-   * run's conversation, listed with the runs (`agentRunRecord`), though `findSeen` finds it.
+   * The person's own sessions on a repository in the workspace, newest first: those with no
+   * origin. An agent run is not one: it is a run's conversation, listed with the runs
+   * (`agentRunRecord`), though `findSeen` finds it; and a session with a factory is a request,
+   * listed with the runs too, for its person alone (`isPrivateRun`).
    */
   listOwn(workspaceId: string, personId: string): Promise<CloudSession[]>;
+  /** Every session the person started in the workspace, whatever its origin, newest first. */
+  listOwned(workspaceId: string, personId: string): Promise<CloudSession[]>;
   /** The runner's sessions in its workspace that have not ended: `starting` or `running`. */
   listLive(runner: RunnerIdentity): Promise<CloudSession[]>;
   /**
@@ -621,9 +645,9 @@ export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'id
   /** Where each agent run's run is recorded, as a request of the Runs pages. */
   runs: RunStore;
   /**
-   * The plugins installed for a workspace, with the files kept of each when it was installed and
-   * its marketplace's entry (`installedPluginsForRuns`, over `installedPluginFiles`): every agent
-   * run carries their skills, and one whose read fails does not start.
+   * The plugins installed for a workspace, each with the files stored of it and its marketplace's
+   * entry, as they were approved (`installedPluginFiles`): every agent run carries their skills,
+   * and one whose read fails does not start.
    */
   installedPluginFiles: (workspaceId: string) => Promise<readonly PluginOfRun[]>;
   report: (line: string) => void;
