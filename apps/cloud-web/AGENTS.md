@@ -2002,18 +2002,23 @@ wait, so a preview loads at once. Every call goes through `pluginsService`
 (`services/plugins.ts`), which names the workspace and reads each answer
 strictly. Six pages under Customize, in this order:
 
-- **Plugins** (`#/plugins`, `ui/PluginsPage.tsx`): Installed, Available and Marketplaces. An
+- **Plugins** (`#/plugins`, `ui/PluginsPage.tsx`): Installed, Marketplaces, then Available, whose
+  list is long, so the syncs are above it. An
   installed plugin's row says how it stands only when there is something to see to: "Update
   available", "Connect jira to use it" (`serversToConnect`, for who may connect it), parts that
-  could not be read. Available is every plugin the workspace's marketplaces list and it has not
-  installed (`GET /api/plugins/available`, `pluginsService.available`), in the marketplaces' order,
-  the first `ENTRIES_SHOWN` until "Show all", with a filter for each marketplace when there is more
-  than one (`marketplaceFilters`). One no sync has read yet is quiet ("Not read yet"), and one that
-  can't be installed says why. One search filters both as the person types (`searchInstalled`,
+  could not be read. Marketplaces has a row each on one line (`ItemGrid`'s `dense`), then those the
+  API suggests with Add. Available is every plugin the workspace's marketplaces list and it has not
+  installed (`GET /api/plugins/available`, `pluginsService.available`), those that can be installed
+  first, then those no sync has read yet, then those that can't be, each in the marketplaces' order
+  (`searchListed`), the first `ENTRIES_SHOWN` until "Show all", with a filter for each marketplace
+  when there is more than one (`marketplaceFilters`), and the chosen one's sync under the filters.
+  One not read yet is quiet ("Not read yet"), and one that
+  can't be installed says why in one sentence (`unsupportedWords`). One search filters both lists of
+  plugins as the person types (`searchInstalled`,
   `searchListed`: name, title, description, keywords, category and author, those it named first);
   `/` goes to it, Escape empties it, the letters it matched are marked (`matchedParts`, which builds
-  no expression), and what it found is said for a screen reader. Marketplaces has a row each, then
-  those the API suggests with Add. Before any marketplace is added the page offers Consola's own
+  no expression), and what it found is said for a screen reader; the marketplaces are left out
+  while it does. Before any marketplace is added the page offers Consola's own
   first. Add marketplace opens `AddMarketplaceDialog` (`owner/name` or its GitHub address, and a
   branch, tag or commit).
 - **One plugin is a drawer** (`ui/PluginDrawer.tsx`) over the page it was opened from, by its
@@ -2030,7 +2035,8 @@ strictly. Six pages under Customize, in this order:
   is gone.
 - **A marketplace's page** is `#/plugins/marketplaces/<id>` (`MarketplacePage`): Remove (refused in
   words while a plugin of it is installed), and its plugins in the same rows, with the same search.
-- **A sync is shown where its marketplace is** (`ui/MarketplaceSync.tsx`, on the row and the page):
+- **A sync is shown where its marketplace is** (`ui/MarketplaceSync.tsx`, on the row, under its filter
+  and on its page; a page holds its presses once, `useSyncPresses`, so two places say the same):
   when it last synced (`syncWords`, the exact time as its title; before its first whole sync, when
   its list was read), and Sync now for owners and admins. Only what went wrong is amber
   (`syncFailed`): one a limit holds back (`syncWaiting`) says how much of it was read and that the

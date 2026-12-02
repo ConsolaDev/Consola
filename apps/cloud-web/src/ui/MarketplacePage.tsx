@@ -41,7 +41,13 @@ import { BrandTile } from './BrandTile';
 import { Notice, ReadFailed } from './ConnectionParts';
 import { CustomizeHeader, SearchBox } from './CustomizeHeader';
 import { ItemGrid, ItemGroup, ItemsLoading, NothingFound } from './ItemRow';
-import { SyncButton, SyncSaid, SyncWords, useMarketplaceSync } from './MarketplaceSync';
+import {
+  SyncButton,
+  SyncSaid,
+  SyncWords,
+  useMarketplaceSync,
+  useSyncPresses,
+} from './MarketplaceSync';
 import type { PluginDialogMode } from './PluginDialog';
 import {
   AskFirst,
@@ -164,7 +170,8 @@ function Loaded({
 }) {
   const [query, setQuery] = useState('');
   const [allOf, setAllOf] = useState<string | null>(null);
-  const sync = useMarketplaceSync({ workspace, marketplace, onSynced });
+  const presses = useSyncPresses();
+  const sync = useMarketplaceSync({ workspace, marketplace, presses, onSynced });
   const removal = useRemoval({ workspace, marketplace, onRemoved });
   const title = oneLine(marketplace.title);
   const description = describe(marketplace.description);

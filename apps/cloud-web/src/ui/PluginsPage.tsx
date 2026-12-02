@@ -1,6 +1,6 @@
 import { LoaderCircle, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { brandOfMarketplace } from '../domain/brands';
 import type { McpConnection } from '../domain/mcpConnections';
 import {
@@ -80,7 +80,14 @@ import { Notice, ReadFailed } from './ConnectionParts';
 import { CustomizeHeader, SearchBox } from './CustomizeHeader';
 import { ItemGrid, ItemGroup, ItemRow, ItemsLoading, NothingFound } from './ItemRow';
 import { MarketplacePage } from './MarketplacePage';
-import { SyncButton, SyncSaid, SyncWords, useMarketplaceSync } from './MarketplaceSync';
+import {
+  SyncButton,
+  SyncSaid,
+  SyncWords,
+  useMarketplaceSync,
+  useSyncPresses,
+} from './MarketplaceSync';
+import type { SyncPresses } from './MarketplaceSync';
 import { PluginDialog, pluginDialogKey } from './PluginDialog';
 import type { PluginDialogMode } from './PluginDialog';
 import { PluginDrawer } from './PluginDrawer';
@@ -104,8 +111,8 @@ function usePluginsRoute(): PluginsRoute {
 }
 
 /**
- * Customize › Plugins (CON-268): the installed plugins, every plugin there is to install and the
- * marketplaces they come from (`#/plugins`), or one marketplace (`#/plugins/marketplaces/<id>`),
+ * Customize › Plugins (CON-268): the installed plugins, the marketplaces, and every plugin they have
+ * to install (`#/plugins`), or one marketplace (`#/plugins/marketplaces/<id>`),
  * with a plugin in a drawer over either (`pluginsRouteOfHash`). What both show is read once, here.
  * The keyboard goes to a page's title as it opens from the other, and the page starts at its top; a
  * drawer gives it back to the row it opened from.
@@ -272,6 +279,7 @@ function Overview({
 }) {
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
+  const presses = useSyncPresses();
   const { state, reload } = plugins;
   const view = state?.answer.kind === 'loaded' ? state.answer.plugins : null;
   const listed = available.state?.answer.kind === 'loaded' ? available.state.answer.plugins : null;
@@ -353,12 +361,30 @@ function Overview({
             kept={kept}
             connections={connections}
             available={available}
+            marketplaces={
+              <Marketplaces
+                workspace={workspace}
+                view={view}
+                presses={presses}
+                onAdded={added}
+                onChanged={onChanged}
+              />
+            }
+            sync={({ marketplace, silent }) => (
+              <ChosenSync
+                key={marketplace.marketplaceId}
+                workspace={workspace}
+                marketplace={marketplace}
+                presses={presses}
+                gitHub={view.gitHub}
+                canManage={view.canManage}
+                silent={silent}
+                onChanged={onChanged}
+              />
+            )}
             onClear={() => setQuery('')}
             onInstall={onInstall}
           />
-          {query.trim() === '' && (
-            <Marketplaces workspace={workspace} view={view} onAdded={added} onChanged={onChanged} />
-          )}
         </>
       )}
       {adding && (
@@ -373,7 +399,13 @@ function Overview({
   );
 }
 
-/** The installed plugins, then every one there is to install, both as the search keeps them. */
+/** Draws a marketplace's sync beside the plugins it is chosen for; `silent` while a row says it too. */
+type DrawSync = (chosen: { marketplace: MarketplaceView; silent: boolean }) => ReactNode;
+
+/**
+ * The installed plugins, the marketplaces, then every plugin there is to install. A search keeps of
+ * the two lists of plugins what it matches, and leaves the marketplaces out.
+ */
 function Lists({
   view,
   query,
@@ -381,6 +413,8 @@ function Lists({
   kept,
   connections,
   available,
+  marketplaces,
+  sync,
   onClear,
   onInstall,
 }: {
@@ -391,6 +425,8 @@ function Lists({
   kept: readonly AvailablePlugin[] | null;
   connections: readonly McpConnection[] | null;
   available: ReturnType<typeof useAvailablePlugins>;
+  marketplaces: ReactNode;
+  sync: DrawSync;
   onClear: () => void;
   onInstall: (mode: PluginDialogMode) => void;
 }) {
@@ -427,6 +463,7 @@ function Lists({
           )}
         </ItemGroup>
       )}
+      {!searching && marketplaces}
       {answer === null ? (
         <ItemGroup title={AVAILABLE_TITLE}>
           <ItemsLoading label={LOADING_AVAILABLE} rows={8} />
@@ -445,6 +482,7 @@ function Lists({
             query={query}
             kept={kept}
             none={answer.plugins.length === 0 ? NO_PLUGINS_LISTED : NOTHING_LEFT}
+            sync={sync}
             onInstall={onInstall}
           />
         )
@@ -458,6 +496,7 @@ function Available({
   query,
   kept,
   none,
+  sync,
   onInstall,
 }: {
   view: PluginsView;
@@ -465,6 +504,7 @@ function Available({
   kept: readonly AvailablePlugin[];
   /** Said when there is none. */
   none: string;
+  sync: DrawSync;
   onInstall: (mode: PluginDialogMode) => void;
 }) {
   const [from, setFrom] = useState<string | null>(null);
@@ -479,6 +519,7 @@ function Available({
   const titles = new Set<string>();
   const twice = new Set<string>();
   for (const { title } of kept) (titles.has(title) ? twice : titles).add(title);
+  const only = chosen === null ? undefined : marketplaces.get(chosen);
   return (
     <ItemGroup
       title={AVAILABLE_TITLE}
@@ -504,6 +545,7 @@ function Available({
         )
       }
     >
+      {only !== undefined && sync({ marketplace: only, silent: query.trim() === '' })}
       {rows.length === 0 ? (
         <p className="plugins-quiet">{none}</p>
       ) : (
@@ -548,11 +590,13 @@ function Available({
 function Marketplaces({
   workspace,
   view,
+  presses,
   onAdded,
   onChanged,
 }: {
   workspace: { id: string };
   view: PluginsView;
+  presses: SyncPresses;
   onAdded: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -560,12 +604,13 @@ function Marketplaces({
   if (view.marketplaces.length + suggestions.length === 0) return null;
   return (
     <ItemGroup title={MARKETPLACES_TITLE}>
-      <ItemGrid columns={1}>
+      <ItemGrid columns={1} dense>
         {view.marketplaces.map((marketplace) => (
           <MarketplaceRow
             key={marketplace.marketplaceId}
             workspace={workspace}
             marketplace={marketplace}
+            presses={presses}
             gitHub={view.gitHub}
             canManage={view.canManage}
             onChanged={onChanged}
@@ -586,23 +631,51 @@ function Marketplaces({
   );
 }
 
-function MarketplaceRow({
-  workspace,
-  marketplace,
-  gitHub,
-  canManage,
-  onChanged,
-}: {
+type MarketplaceProps = {
   workspace: { id: string };
   marketplace: MarketplaceView;
+  presses: SyncPresses;
   gitHub: GitHubStanding;
   canManage: boolean;
   onChanged: () => Promise<void>;
-}) {
-  const sync = useMarketplaceSync({ workspace, marketplace, onSynced: () => void onChanged() });
+};
+
+/** The sync of the one marketplace whose plugins are shown, over them. */
+function ChosenSync({
+  workspace,
+  marketplace,
+  presses,
+  gitHub,
+  canManage,
+  silent,
+  onChanged,
+}: MarketplaceProps & { silent: boolean }) {
+  const onSynced = () => void onChanged();
+  const sync = useMarketplaceSync({ workspace, marketplace, presses, onSynced });
+  return (
+    <div className="plugins-chosen">
+      <SyncWords marketplace={marketplace} sync={sync} />
+      {canManage && <SyncButton marketplace={marketplace} sync={sync} silent={silent} />}
+      <SyncSaid sync={sync} gitHub={gitHub} silent={silent} />
+    </div>
+  );
+}
+
+function MarketplaceRow({
+  workspace,
+  marketplace,
+  presses,
+  gitHub,
+  canManage,
+  onChanged,
+}: MarketplaceProps) {
+  const onSynced = () => void onChanged();
+  const sync = useMarketplaceSync({ workspace, marketplace, presses, onSynced });
   return (
     <ItemRow
-      tile={<BrandTile brand={brandOfMarketplace(marketplace)} name={marketplace.title} />}
+      tile={
+        <BrandTile brand={brandOfMarketplace(marketplace)} name={marketplace.title} size={24} />
+      }
       name={oneLine(marketplace.title)}
       href={hashOfMarketplace(marketplace.marketplaceId)}
       beside={
@@ -687,7 +760,7 @@ function SuggestionRow({
   });
   return (
     <ItemRow
-      tile={<BrandTile brand={brandOfMarketplace(suggestion)} name={suggestion.title} />}
+      tile={<BrandTile brand={brandOfMarketplace(suggestion)} name={suggestion.title} size={24} />}
       name={oneLine(suggestion.title)}
       beside={
         <span className="plugins-model plugins-repository">{oneLine(suggestion.repository)}</span>
@@ -786,7 +859,7 @@ function Start({
       </div>
       {view.canManage && others.length > 0 && (
         <ItemGroup title={MARKETPLACES_TITLE}>
-          <ItemGrid columns={1}>
+          <ItemGrid columns={1} dense>
             {others.map((suggestion) => (
               <SuggestionRow
                 key={suggestion.repository}

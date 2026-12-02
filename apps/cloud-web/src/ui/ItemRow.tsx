@@ -48,10 +48,21 @@ export function ItemGroup({
   );
 }
 
-/** The rows of a group: two columns where there is room (`columns` 2), else one. */
-export function ItemGrid({ columns = 2, children }: { columns?: 1 | 2; children: ReactNode }) {
+/**
+ * The rows of a group: two columns where there is room (`columns` 2), else one. `dense` rows are one
+ * line where there is room: a small tile, the name, and at its right how it stands.
+ */
+export function ItemGrid({
+  columns = 2,
+  dense = false,
+  children,
+}: {
+  columns?: 1 | 2;
+  dense?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <ul className="item-grid" data-columns={columns}>
+    <ul className="item-grid" data-columns={columns} data-dense={dense || undefined}>
       {children}
     </ul>
   );

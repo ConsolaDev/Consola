@@ -97,7 +97,7 @@ export function ListedRow({
         state.kind === 'installed' ? (
           <StateDot tone="good">{ENTRY_INSTALLED}</StateDot>
         ) : state.kind === 'unsupported' ? (
-          <span className="item-line" title={unsupportedWords(state.message)}>
+          <span className="item-line plugins-why" title={unsupportedWords(state.message)}>
             {unsupportedWords(state.message)}
           </span>
         ) : undefined

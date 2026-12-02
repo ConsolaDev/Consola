@@ -93,6 +93,55 @@
   overflow-wrap: anywhere;
 }
 
+/* Why a plugin can't be installed, whose end says the most: on two lines before it is cut. */
+.item-line.plugins-why {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The sync of the marketplace its chip chose, under the chips and at their edge. */
+.plugins-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 4px;
+  min-height: 28px;
+  margin-top: -6px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.plugins-chosen > .item-button.bare {
+  margin-right: -8px;
+}
+
+.plugins-chosen > .sync-said {
+  flex-basis: 100%;
+  text-align: right;
+}
+
+/* Where the chips wrap they start at the left, and so does what is said under them. */
+@media (max-width: 640px) {
+  .plugins-chosen {
+    justify-content: flex-start;
+    gap: 0 12px;
+    margin-top: -2px;
+  }
+
+  .plugins-chosen > .item-button.bare {
+    margin-left: -8px;
+  }
+
+  .plugins-chosen > .sync-said {
+    text-align: left;
+  }
+}
+
 .plugins-start {
   display: flex;
   flex-direction: column;
@@ -623,6 +672,13 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* A heading's line is under it, as "What agents get" has it. */
+.plugins-dialog .connections-group-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
 }
 
 .plugins-dialog-body {

@@ -143,6 +143,30 @@
   max-width: 100%;
 }
 
+/* A row on one line: how it stands sits at the right of its name, or under it where that is too
+   long for the line. */
+.item-grid[data-dense] > .item-row {
+  gap: 10px;
+  padding-block: 3px;
+}
+
+.item-grid[data-dense] > .item-row > .brand-tile {
+  margin-top: 3px;
+}
+
+.item-grid[data-dense] > .item-row > .item-text {
+  flex-flow: row wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-height: 0;
+  padding-block: 5px;
+}
+
+.item-grid[data-dense] > .item-row > .item-aside {
+  min-height: 30px;
+}
+
 /* Nothing to do with it, or not yet: its tile and its name step back. */
 .item-row[data-quiet] .brand-tile {
   opacity: 0.65;
