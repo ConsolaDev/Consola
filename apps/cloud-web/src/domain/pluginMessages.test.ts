@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  connectionAboveWords,
   HOW_AGENTS_USE_PLUGIN_SERVERS,
   HOW_AGENTS_USE_SERVERS,
   addressFitWords,
@@ -44,7 +43,6 @@ import {
   rateLimitWords,
   refreshedWords,
   repositoryNotFound,
-  sameAddressWords,
   serverNotes,
   SIGN_IN_OR_KEY,
   serverReach,
@@ -642,8 +640,6 @@ describe('connecting a plugin’s server', () => {
     expect(addressPartsWords(row.url)).toBe('You fill in SPROCKET_REGION in its address');
     expect(addressPartsWords('https://api.${REGION:-eu}.example')).toBeNull();
     expect(addressPartsWords(undefined)).toBeNull();
-    expect(sameAddressWords(['Atlas', 'Jig'])).toBe('Same address as Atlas and Jig');
-    expect(sameAddressWords([])).toBeNull();
   });
 });
 
@@ -766,11 +762,5 @@ describe('what a page says of a plugin’s MCP servers', () => {
         expect(words).toContain(step);
       }
     }
-  });
-
-  it('says where a connection that is not in order is put right, on one line', () => {
-    expect(connectionAboveWords('Tracker\nof Sprocket')).toBe(
-      'Its connection is listed above, as Tracker of Sprocket.',
-    );
   });
 });

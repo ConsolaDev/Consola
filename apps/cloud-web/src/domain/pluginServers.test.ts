@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { McpConnection } from './mcpConnections';
 import type { McpRow } from './plugins';
-import {
-  connectionOf,
-  pluginServerState,
-  serverKey,
-  serverStart,
-  sharedWith,
-} from './pluginServers';
+import { connectionOf, pluginServerState, serverKey, serverStart } from './pluginServers';
 
 const row = (over: Partial<McpRow> = {}): McpRow => ({
   installId: 'i-1',
@@ -93,28 +87,6 @@ describe('where a plugin’s server stands', () => {
     expect(
       pluginServerState(row({ ...off, url: 'http://mcp.sprocket.example/mcp' }), null),
     ).toEqual({ kind: 'address' });
-  });
-});
-
-describe('plugins that name one address', () => {
-  it('are named to each other, each once, and share one connection', () => {
-    const wiki = row({ installId: 'i-2', plugin: 'Wiki', name: 'wiki' });
-    const again = row({ installId: 'i-2', plugin: 'Wiki', name: 'wiki-2' });
-    const apart = row({ installId: 'i-3', plugin: 'Boards', url: 'https://b.sprocket.example' });
-    const rows = [row(), wiki, again, apart];
-    expect(sharedWith(row(), rows)).toEqual(['Wiki']);
-    expect(sharedWith(wiki, rows)).toEqual(['Tracker']);
-    expect(sharedWith(apart, rows)).toEqual([]);
-    expect(sharedWith(row({ url: undefined }), rows)).toEqual([]);
-    // Once one is connected, both are.
-    const held = connection({ name: 'tracker' });
-    for (const each of [row(), wiki]) {
-      expect(pluginServerState(each, [held]).kind).toBe('connected');
-    }
-  });
-
-  it('are told apart from a plugin’s own second server', () => {
-    expect(sharedWith(row(), [row(), row({ name: 'tracker-2' })])).toEqual([]);
   });
 });
 

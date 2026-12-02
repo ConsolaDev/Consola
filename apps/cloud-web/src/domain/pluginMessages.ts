@@ -836,7 +836,6 @@ export function removePluginQuestion(title: string): string {
 // MCP servers.
 
 export const FROM_PLUGINS = 'From plugins';
-export const FROM_PLUGINS_INTRO = 'The servers the installed plugins name.';
 
 /** Said once wherever a plugin's servers are listed: what it takes for an agent to use one. */
 export const HOW_AGENTS_USE_SERVERS =
@@ -874,11 +873,6 @@ export function serverWords(state: PluginServerState): string | null {
 /** A server whose plugin says nothing of a key: Connect asks the server itself. */
 export const SIGN_IN_OR_KEY = 'Connect by signing in, if the server offers it, or with an API key.';
 
-/** Where a plugin's server that has a connection not in order is put right: its own row, above. */
-export function connectionAboveWords(displayName: string): string {
-  return `Its connection is listed above, as ${oneLine(displayName, 100)}.`;
-}
-
 /** What a person should know before connecting a plugin's server, a sentence each. */
 export function serverNotes(server: Pick<McpRow, 'headers'>): string[] {
   const key = serverKey(server);
@@ -892,12 +886,6 @@ export function serverNotes(server: Pick<McpRow, 'headers'>): string[] {
     case 'header':
       return [];
   }
-}
-
-/** "Same address as Atlassian": plugins that share a server share its connection. */
-export function sameAddressWords(plugins: readonly string[]): string | null {
-  if (plugins.length === 0) return null;
-  return `Same address as ${listed(plugins.map((plugin) => oneLine(plugin, 60)))}`;
 }
 
 /** The parts of a server's address the person fills in as they connect it. */

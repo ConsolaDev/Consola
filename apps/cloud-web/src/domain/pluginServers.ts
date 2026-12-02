@@ -3,7 +3,7 @@ import { suggestMcpName } from './mcpConnections';
 import { addressFit, addressTemplateOf, hostIsFixed } from './pluginAddress';
 import { placeholdersIn, withDefaults } from './placeholders';
 import { oneLine } from './plugins';
-import type { McpPart, McpRow } from './plugins';
+import type { McpPart } from './plugins';
 
 /**
  * A plugin's MCP servers and the workspace's own MCP connections (CON-268): which server is
@@ -46,7 +46,7 @@ function startsAsAddress(server: Server): boolean {
 }
 
 /** An address to compare by: as a browser reads it, with no slash at its end. */
-function addressOf(url: string): string {
+export function addressOf(url: string): string {
   try {
     return new URL(url).href.replace(/\/$/, '');
   } catch {
@@ -80,22 +80,6 @@ export function connectionOf(
         addressFit(template, addressOf(connection.url)).kind === 'plugin',
     ) ?? null
   );
-}
-
-/**
- * The other plugins that name a server's very address, by their titles in order, each once: they
- * share one connection.
- */
-export function sharedWith(row: McpRow, rows: readonly McpRow[]): string[] {
-  if (row.url === undefined) return [];
-  const address = addressOf(withDefaults(row.url));
-  const others = rows.filter(
-    (other) =>
-      other.installId !== row.installId &&
-      other.url !== undefined &&
-      addressOf(withDefaults(other.url)) === address,
-  );
-  return [...new Set(others.map((other) => other.plugin))];
 }
 
 /** Where a server's key goes, as its plugin says it. */
