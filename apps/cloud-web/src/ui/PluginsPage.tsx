@@ -133,7 +133,12 @@ export function PluginsPage({ me, workspace }: SectionProps) {
   const connections = useConnectionsHeld(workspace.id, servers);
   const key = pluginsPageKey(route);
 
+  // Every change made here: an install, an update, a removal, a sync. A plugin's drawer reads it
+  // again after each.
+  const [changes, setChanges] = useState(0);
+
   async function reload() {
+    setChanges((count) => count + 1);
     await Promise.all([plugins.reload(true), available.reload(true)]);
   }
 
@@ -244,6 +249,7 @@ export function PluginsPage({ me, workspace }: SectionProps) {
         view={view}
         available={available}
         connections={connections}
+        changes={changes}
         gitHub={gitHub}
         onDialog={setDialog}
         onClose={() => replaceHash(hashUnder(route))}

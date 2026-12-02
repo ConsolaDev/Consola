@@ -1,5 +1,5 @@
 import { RotateCw } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Brand } from '../domain/brands';
 import type { McpConnection } from '../domain/mcpConnections';
@@ -86,6 +86,7 @@ import {
   PartSections,
   Problems,
   ReadAgain,
+  StaleNote,
   useAskFirst,
 } from './PluginParts';
 import { StateDot } from './StateDot';
@@ -111,6 +112,7 @@ export function PluginDrawer({
   view,
   available,
   connections,
+  changes,
   onRemoved,
   ...shared
 }: Shared & {
@@ -121,6 +123,8 @@ export function PluginDrawer({
   /** The workspace's MCP connections, for an owner or admin; null while not read. */
   connections: readonly McpConnection[] | null;
   available: ReturnType<typeof useAvailablePlugins>;
+  /** Counts the changes made here, each of which may have changed what the drawer shows. */
+  changes: number;
   onRemoved: (title: string) => void;
 }) {
   if (route.kind === 'list' || (route.kind === 'marketplace' && route.name === null)) return null;
@@ -132,6 +136,7 @@ export function PluginDrawer({
       personId={personId}
       view={view}
       connections={connections}
+      changes={changes}
       onRemoved={onRemoved}
     />
   );
@@ -199,6 +204,7 @@ function InstalledDrawer({
   personId,
   view,
   connections,
+  changes,
   onDialog,
   onClose,
   onRemoved,
@@ -207,17 +213,27 @@ function InstalledDrawer({
   personId: string;
   view: PluginsView | null;
   connections: readonly McpConnection[] | null;
+  changes: number;
   onRemoved: (title: string) => void;
 }) {
-  // An update changes the installed plugin's commit in the list, which reads it again here.
   const summary = view?.plugins.find((each) => each.installId === installId) ?? null;
-  const commit = summary?.commit ?? null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another commit is another answer.
   const read = useCallback(
     (): Promise<Answer> => pluginsService.loadPlugin({ id: workspace.id }, installId),
-    [workspace.id, installId, commit],
+    [workspace.id, installId],
   );
   const { state, reload } = useReading(read);
+  // Read again after every change made here, since one approved again stays at its commit, and
+  // once the list has it at another commit than this does.
+  const commit = summary?.commit ?? null;
+  const shownCommit = state?.answer.kind === 'loaded' ? state.answer.plugin.commit : null;
+  const isBehind = commit !== null && shownCommit !== null && commit !== shownCommit;
+  const readAt = useRef({ changes, commit });
+  useEffect(() => {
+    const { current: last } = readAt;
+    if (last.changes === changes && (!isBehind || last.commit === commit)) return;
+    readAt.current = { changes, commit };
+    void reload(true);
+  }, [changes, commit, isBehind, reload]);
   const ask = useAskFirst();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<PluginFailure | null>(null);
@@ -317,6 +333,7 @@ function InstalledDrawer({
           onConfirm={() => void remove()}
         />
       )}
+      {state?.stale === true && <StaleNote onRetry={() => reload(true)} />}
       {plugin === null ? (
         <ItemsLoading label={LOADING_PLUGIN} rows={2} />
       ) : (
