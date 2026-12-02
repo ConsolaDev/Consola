@@ -9,11 +9,13 @@ import { foldPath } from '../skills';
 import { folderOfFiles } from './folder';
 import type { Folder } from './folder';
 import { CARRIED_CHARACTERS_MAX, PLUGIN_MANIFEST_PATH, SERVER_FILES_NAMED_MAX } from './limits';
-import { baseName, byText, insidePath, isUnder, joined } from './paths';
+import { baseName, byText, folderOf, insidePath, isUnder, joined } from './paths';
 import { sha256Hex } from '../sha256';
 import { isRecord, oneLine, own, Problems, readJsonObject } from './text';
 import type { JsonRecord } from './text';
 import type {
+  CarriedFile,
+  CarriedSkill,
   MarketplaceEntry,
   Plugin,
   PluginCarried,
@@ -377,22 +379,36 @@ export function forRunDigest(given: PluginForRun): string {
   );
 }
 
-/** What a run gets of a plugin, without its texts, as it is kept and shown before it is approved. */
-export function forRunOutline(given: PluginForRun): PluginCarried {
+/**
+ * What a run gets of a plugin, as a person is shown it before they approve it: the same texts, each
+ * file under the skill whose folder holds it most closely, the rest shared by them all. Nothing else
+ * is read for it, so what is shown is exactly what is carried.
+ */
+export function forRunShown(given: PluginForRun): PluginCarried {
   const start = `${PLUGINS_FOLDER}/${given.plugin}/`;
+  const skills = given.skills.map(({ path, ...skill }): CarriedSkill => {
+    return { ...skill, path: path.slice(start.length), files: [] };
+  });
+  const shared: CarriedFile[] = [];
+  const files = [...given.files].sort((a, b) => byText(a.path, b.path));
+  for (const { path, content } of files) {
+    const inPlugin = path.slice(start.length);
+    let holder: CarriedSkill | undefined;
+    for (const skill of skills) {
+      if (!isUnder(inPlugin, folderOf(skill.path))) continue;
+      if (holder === undefined || skill.path.length > holder.path.length) holder = skill;
+    }
+    (holder?.files ?? shared).push({
+      path: inPlugin,
+      sha256: sha256Hex(content),
+      characters: content.length,
+      text: content,
+    });
+  }
   return {
     digest: forRunDigest(given),
-    skills: given.skills.map(({ path, ...skill }) => ({
-      ...skill,
-      path: path.slice(start.length),
-    })),
-    files: [...given.files]
-      .sort((a, b) => byText(a.path, b.path))
-      .map(({ path, content }) => ({
-        path: path.slice(start.length),
-        sha256: sha256Hex(content),
-        characters: content.length,
-      })),
+    skills,
+    shared,
     characters: given.files.reduce((total, file) => total + file.content.length, 0),
     refused: given.refused,
   };

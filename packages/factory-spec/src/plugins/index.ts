@@ -10,7 +10,7 @@ export {
 } from './limits';
 export {
   forRunDigest,
-  forRunOutline,
+  forRunShown,
   PLUGIN_FOR_RUN_VERSION,
   PLUGIN_SKILL_DESCRIPTION_MAX,
   pluginForRun,
@@ -20,6 +20,7 @@ export { marketplaceOfOne, readMarketplace, readMarketplaceFolder } from './mark
 export { readPlugin } from './plugin';
 export type {
   CarriedFile,
+  CarriedSkill,
   Marketplace,
   MarketplaceEntry,
   MarketplaceRead,

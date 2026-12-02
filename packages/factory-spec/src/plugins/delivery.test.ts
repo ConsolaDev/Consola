@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   forRunDigest,
-  forRunOutline,
+  forRunShown,
   PLUGIN_SKILL_DESCRIPTION_MAX,
   pluginForRun,
   pluginSkillFiles,
@@ -385,7 +385,7 @@ describe('pluginForRun', () => {
     'scripts/run.sh': 'echo one',
   };
 
-  it('is the very object a run is planned with, and its outline names exactly its files', () => {
+  it('is the very object a run is planned with, and a person is shown exactly its files', () => {
     const files = reviewKit({
       ...base,
       'hooks/hooks.json': '{}',
@@ -398,16 +398,34 @@ describe('pluginForRun', () => {
     const { refused, repository, marketplace, ...carried } = object;
     expect(carried).toEqual(delivered(files));
     expect([refused, repository, marketplace]).toEqual([null, 'sprocket/kits', 'sprocket/market']);
-    const outline = forRunOutline(object);
-    expect(outline.files.map((file) => file.path)).toEqual([
-      'scripts/run.sh',
-      'skills/checklist/SKILL.md',
-    ]);
-    expect(outline.files.map((file) => `plugins/review-kit/${file.path}`)).toEqual(pathsOf(files));
-    expect(outline.skills.map((each) => [each.name, each.path])).toEqual([
+    const shown = forRunShown(object);
+    expect(shown.skills.map((each) => [each.name, each.path])).toEqual([
       ['review-kit:checklist', 'skills/checklist/SKILL.md'],
     ]);
-    expect(outline.digest).toBe(forRunDigest(object));
+    expect(shown.skills[0]?.files.map((file) => file.path)).toEqual(['skills/checklist/SKILL.md']);
+    expect(shown.shared.map((file) => file.path)).toEqual(['scripts/run.sh']);
+    const every = [...shown.shared, ...shown.skills.flatMap((each) => each.files)];
+    expect(every.map((file) => [`plugins/review-kit/${file.path}`, file.text])).toEqual(
+      object.files.map((file) => [file.path, file.content]),
+    );
+    expect(every.map((file) => file.text).join('\n')).not.toContain('${CLAUDE_SKILL_DIR}');
+    expect(shown.characters).toBe(every.reduce((total, file) => total + file.characters, 0));
+    expect(shown.digest).toBe(forRunDigest(object));
+  });
+
+  it('shows a file under the skill whose folder holds it most closely', () => {
+    const files = filesOf({
+      'SKILL.md': skill('description: The whole.'),
+      'notes.md': 'Notes.',
+      'skills/inner/SKILL.md': skill('description: The inner.'),
+      'skills/inner/deep/rules.md': 'Rules.',
+    });
+    const shown = forRunShown(given(files, entryOf({ manifest: { skills: ['./', './skills'] } })));
+    expect(shown.shared).toEqual([]);
+    expect(shown.skills.map((each) => [each.path, each.files.map((file) => file.path)])).toEqual([
+      ['skills/inner/SKILL.md', ['skills/inner/SKILL.md', 'skills/inner/deep/rules.md']],
+      ['SKILL.md', ['SKILL.md', 'notes.md']],
+    ]);
   });
 
   it('has another digest once anything an agent gets of it changes', () => {

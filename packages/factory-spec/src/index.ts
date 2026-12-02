@@ -269,7 +269,7 @@ export {
 export {
   CARRIED_CHARACTERS_MAX,
   forRunDigest,
-  forRunOutline,
+  forRunShown,
   MARKETPLACE_PATH,
   MARKETPLACE_PLUGINS_MAX,
   MARKETPLACE_TEXT_MAX,
@@ -286,6 +286,7 @@ export {
   readMarketplaceFolder,
   readPlugin,
   type CarriedFile,
+  type CarriedSkill,
   type Marketplace,
   type MarketplaceEntry,
   type MarketplaceRead,

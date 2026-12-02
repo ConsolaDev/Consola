@@ -110,20 +110,25 @@ export type PluginForRun = TeamSkillsFromPlugin & {
 export type CarriedFile = {
   /** Its path in the plugin. */
   path: string;
-  /** Of its text as a run gets it, as UTF-8, in lowercase hex. */
+  /** Of its text, as UTF-8, in lowercase hex. */
   sha256: string;
   characters: number;
+  /** As a run gets it, its placeholders filled in. */
+  text: string;
 };
 
-/** What a run gets of a plugin, without its texts (`forRunOutline`): what a person is shown of it. */
+/** A skill offered to agents, its `SKILL.md`'s path in the plugin, with the files of its folder. */
+export type CarriedSkill = PluginSkillEntry & { files: CarriedFile[] };
+
+/** What a run gets of a plugin, as a person is shown it before they approve it (`forRunShown`). */
 export type PluginCarried = {
   /** Of everything a run gets of it (`forRunDigest`): what an admin approves. */
   digest: string;
-  /** The skills offered to agents, each with its `SKILL.md`'s path in the plugin. */
-  skills: PluginSkillEntry[];
-  /** Sorted by path. */
-  files: CarriedFile[];
+  skills: CarriedSkill[];
+  /** The files of no skill's folder, which every skill may read. Sorted by path, as each skill's. */
+  shared: CarriedFile[];
   characters: number;
+  /** Why agents get none of it, when it has skills for them, in words. */
   refused: string | null;
 };
 
