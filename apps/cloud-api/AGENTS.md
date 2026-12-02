@@ -210,9 +210,12 @@ Each part is built in rings, and imports point inward only.
   factory's app and its states, the manifest, the credentials check, the
   "Add to Slack" state, one-time links; `slackEvents.ts`, `slackRequests.ts`
   and `slackThread.ts`: the messages taken, what the bot says, a request's
-  turns, and what a request is told of its thread), MCP connections (`mcpConnections.ts`)
-  and the relay (`relay.ts`: a run's `RelayRun`, `RelayResolve` and
-  `RelayCall`, `readRelayCalls`, `toolsUnderGrant`). It is plain TypeScript,
+  turns, and what a request is told of its thread), MCP connections (`mcpConnections.ts`),
+  the relay (`relay.ts`: a run's `RelayRun`, `RelayResolve` and
+  `RelayCall`, `readRelayCalls`, `toolsUnderGrant`) and agent plugins
+  (`plugins.ts`: where an entry's plugin is, `placeOf`, when an update is
+  offered, `updateOf`, what a plugin needs, `dependencyState`, who may have a
+  marketplace read, `mayReadMarketplace`; below, "Plugins"). It is plain TypeScript,
   with no I/O, and no package but the two shared ones (below).
 - `company/application/` holds the use cases: `checkHealth`; the teams' in
   `teams.ts`; the factories' in `factories.ts` (`factoryTemplates` too); the
@@ -249,7 +252,12 @@ Each part is built in rings, and imports point inward only.
   are `createMcpConnections` (`mcpConnections.ts`) and the relay's
   `createRelayRuns` (`relayRuns.ts`), whose ports are in `connectionPorts.ts`
   (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, `RelayTokens`
-  and the `RelayTokenStore`). A use case is a plain function that takes its
+  and the `RelayTokenStore`). Agent plugins' are `createPlugins` and
+  `installedPluginFiles` (`plugins.ts`), with what they answer in
+  `pluginViews.ts`, how a repository is read with or without the
+  workspace's credential in `pluginRepositories.ts`, and their ports in
+  `pluginPorts.ts` (the `RepositoryReader`, the `PluginStore` and
+  `InstalledPluginFiles`). A use case is a plain function that takes its
   ports first.
 - `company/adapters/` implements the ports with a library, one folder each:
   - `persistence/` is Drizzle: the tables (`tables.ts`, GitHub's
@@ -272,7 +280,10 @@ Each part is built in rings, and imports point inward only.
     installation (`installChoiceSigner.ts`), each on `createSignedTokens`
     (`signedTokens.ts`) under a key of its own, and the webhook signature
     check (`webhookSignatures.ts`). It is the only code that holds the GitHub
-    App's private key, client secret and webhook secret;
+    App's private key, client secret and webhook secret. It also reads
+    repositories for agent plugins (`repositoryReader.ts`, over GitHub's API
+    and archives, and `tar.ts`, which reads an archive in memory; below,
+    "Plugins");
   - `slack/` is Slack's Web API over `fetch` (`slackApi.ts`), the signed
     state of an "Add to Slack" (`installStateSigner.ts`) and the one-time
     links' tokens (`linkTokens.ts`), with `node:crypto`;
@@ -391,7 +402,8 @@ Each part is built in rings, and imports point inward only.
       never imports `hono` or a database library;
     - `adapters/github` never imports `hono`, a database library or `jose`. It
       signs its app token with `node:crypto`, and reaches the routes only as
-      the `GitHubApp`, `InstallStateSigner` and `InstallChoiceSigner` ports;
+      the `GitHubApp`, `InstallStateSigner`, `InstallChoiceSigner` and
+      `RepositoryReader` ports;
     - `adapters/slack` and `adapters/sealing` never import `hono`, a database
       library or `jose`; they reach the routes only as their ports, which
       `compose.ts` hands in. No file but `adapters/sealing` names a cipher
@@ -1119,16 +1131,17 @@ from a repository (9.4) or saved to one (37.2), or a run (epic 21)) asks
 through an in-app use case, `mintGitHubToken(ports, { workspaceId,
 installationId, purpose, repositoryIds })`, where `installationId` is the
 installation the workspace holds, by its id on GitHub, and `ports` the
-token-mint store, the GitHub App, the clock and, optionally, a log. No route mints a token, and
-nothing calls the use case yet.
+token-mint store, the GitHub App, the clock and, optionally, a log. No route mints a token. Agent
+plugins call it, for `plugin-read` (below, "Plugins"); nothing else does yet.
 
 **Proposed** (14.3, CON-71), not yet confirmed:
 
 - **The purposes fix the permissions** (`TOKEN_PURPOSES`): `review-run`,
   contents read and pull requests write, for at most 10 repositories;
-  `factory-pull`, contents read, and `factory-save`, contents write, each for
-  exactly one. A request names a purpose, never permissions. Pulling a
-  factory gets a read-only token: only saving writes.
+  `factory-pull`, contents read, `factory-save`, contents write, and
+  `plugin-read`, contents read, each for exactly one. A request names a
+  purpose, never permissions. Pulling a factory or reading a plugin gets a
+  read-only token: only saving writes.
 - **What is checked, in order, before anything is minted:** the purpose's
   rules: at least one repository, never a whole installation, no more than it
   allows, none twice (`invalid`, every problem named); the installation is one
@@ -2005,6 +2018,143 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   cases take `serversForRun` as a port (`AgentRunPorts`), never the use cases
   themselves; `compose.ts` passes it.
 
+## Plugins
+
+A workspace's agent plugins (CON-268), in Claude Code's own format, which
+factory-spec reads (`readMarketplace`, `marketplaceOfOne`, `readPlugin`): an
+owner or admin adds a marketplace, a GitHub repository with
+`.claude-plugin/marketplace.json` (or one that is itself a plugin, read as a
+marketplace of one), and installs plugins from it for the whole workspace;
+every member sees what they brought. The rules are in
+`company/domain/plugins.ts`, the use cases in `company/application/plugins.ts`
+(`createPlugins`), the routes in `company/adapters/http/plugins.ts`, their
+contract in `pluginsContract.ts`.
+
+- **The routes**, each behind `requireCaller`, every answer
+  `Cache-Control: no-store`:
+  - `GET /api/plugins`: the marketplaces, the suggested ones not added yet
+    (`SUGGESTED_MARKETPLACES`: Consola's own,
+    `ConsolaDev/consola-plugins-marketplace`, first, then
+    `anthropics/claude-plugins-official`, each read as any other is), the
+    installed plugins (`updateAvailable` included), everything they brought,
+    by kind (`components`), `canManage`, and `gitHub` (`connected`,
+    `not_connected` or `not_configured`);
+  - `POST /api/plugin-marketplaces` `{ repository, ref? }`: 201, or 400
+    `invalid_marketplace` with its problems, 403 `not_allowed`, 404
+    `repository_not_found`, 409 `marketplace_exists`, 503
+    `repository_unavailable`;
+  - `GET /api/plugin-marketplaces/{marketplaceId}`: its entries, as its last
+    read stored them;
+  - `POST …/refresh`: reads it again; a read that fails leaves it as it was;
+  - `DELETE …`: 204, or 409 `marketplace_in_use`, naming the installs;
+  - `GET …/plugins/{name}`: what installing it would bring, read from GitHub
+    and kept nowhere;
+  - `POST …/plugins/{name}/install` `{ marketplaceCommit, commits }`: 201
+    `{ installed, missing }`, or 409 `plugin_moved` or `already_installed`, 422
+    `invalid_plugin`;
+  - `GET /api/plugins/{installId}`: what it brought, with its texts, from the
+    files kept of it;
+  - `GET /api/plugins/{installId}/update`: what updating it would do (`from`,
+    `to`, `changes`, `plugins`), read from GitHub and kept nowhere;
+  - `POST /api/plugins/{installId}/update` `{ marketplaceCommit, commits }`:
+    200 `{ updated, added, missing }`;
+  - `DELETE /api/plugins/{installId}`: 204, or 409 `plugin_needed`, naming the
+    installs that need it.
+
+  `{name}` and the keys of `commits` are always an entry's name, the one its
+  marketplace lists the plugin under. A plugin's own manifest may name it
+  otherwise; a page shows its display name (`title`).
+- **Who may.** Owners and admins add, refresh and remove marketplaces, and
+  install, update and remove plugins (`mayManageConnections`); a member is
+  refused (403 `not_allowed`) before anything is read, so GitHub is never
+  asked. Every member reads the stored marketplaces and their entries, and the
+  installed plugins with their texts. A preview, of an install or of an
+  update, is any member's for a public marketplace and, for a private one, only
+  an owner's or admin's, since it takes the workspace's credential
+  (`mayReadMarketplace`), checked before anything is read too.
+- **GitHub, and only GitHub's two hosts.** `adapters/github/repositoryReader.ts`
+  asks `https://api.github.com` and `https://codeload.github.com` alone. It
+  follows a redirect itself, a few times and only to those two: an archive only
+  to the same repository's archive at the same commit, compared as whole
+  strings, and a repository only to itself by its id. It downloads a
+  repository's archive at a commit and reads it in memory (`tar.ts`): nothing
+  is written to a disk, no link is followed, and only the folders asked for are
+  kept, up to factory-spec's caps (`PLUGIN_FILES_MAX`, `PLUGIN_BYTES_MAX`), with
+  caps of its own on the download and the archive. A token goes to the API
+  alone. An entry whose source is npm, an archive's address, a command or
+  another git host is refused in words; nothing else is ever fetched.
+- **A credential reads a marketplace's own repository and no other.** Whoever
+  writes a marketplace chooses where its entries point, so no entry chooses
+  what the workspace's credential reads (`pluginRepositories.ts`). A
+  marketplace's own repository is the one an owner or admin named, kept with
+  its id on GitHub (`repository_id`), which a rename keeps, and recognised by
+  that id, and by its name in any case. It is read through `OwnRepository`,
+  whose reads name no repository: a private one with a token for it alone
+  (`plugin-read`, contents read, `mintGitHubToken`), found by its id among the
+  workspace's own installations, opened once per request when it is first read
+  and revoked when the request is done. Every other repository is read through
+  `AnyoneReader`, whose reads take no credential, and a private one is refused
+  in words (`PRIVATE_ELSEWHERE`: "This plugin is in a private repository of
+  its own. Add that repository as a marketplace to install it."). A new
+  marketplace is read as anyone could first, then with a token only for a
+  repository of exactly that name that the workspace's installations cover; a
+  refresh the same, by its id. A private repository the workspace does not
+  cover and one that does not exist are both 404 `repository_not_found`.
+- **What a person approves is what is installed.** A preview names every
+  plugin an install would bring, in order: the plugin, then the plugins it
+  needs that the same marketplace lists and the workspace lacks, and what those
+  need in turn, at most `DEPENDENCIES_INSTALLED_MAX` (20), each with its
+  repository, folder, commit and what it brings; and `missing`, every plugin it
+  needs that would not come with it, with why in words (another marketplace's,
+  not listed, an unsupported source, a private repository of its own). An
+  install takes `{ marketplaceCommit, commits: { <entry name>: <40 hex> } }`:
+  exactly those names, each read at exactly that commit, from the marketplace
+  as it was read at `marketplaceCommit`. A name missing, one more, another
+  commit, no commit, a plugin it needs installed since, or one that could not
+  be had then and can now, is 409 `plugin_moved`, and nothing is written. The
+  store writes the plugin and those it needs, with their files, in one
+  transaction that holds the marketplace's row at that commit (`for share`),
+  or writes nothing. An update is the same, from its own preview (what it moves
+  to, adds, removes and changes, and the plugins it newly needs), and answers
+  the plugins it updated and added. A ref is resolved once per request, and its
+  commit used for every plugin of it.
+- **Pinned.** An install keeps its files (`plugin_file`) at the commit it was
+  read at, and they change only when an owner or admin updates it.
+- **An update is offered from the last read.** A refresh records, for each
+  installed plugin, the commit its entry leads to now, a digest of its folder
+  there, and the commit the install was at (`latest`). `updateAvailable` is
+  that commit while the install is still at the one read and the folder holds
+  other files (`updateOf`); no clock is compared. No page's load asks GitHub.
+- **What the tables hold** (`adapters/persistence/pluginTables.ts`, each with
+  `workspace_id`): `plugin_marketplace` (the repository, its name in lower
+  case, once per workspace, its id on GitHub, the ref, whether it is private,
+  the commit and time of its last read, and what that read found: the
+  marketplace, its problems and `latest`), `plugin_install` (the entry's name,
+  once per marketplace, the repository, commit and folder its files came
+  from, their digest, and what factory-spec read of it; its marketplace stays
+  while it is installed) and `plugin_file` (each file kept, by its path, with
+  its text, or null for one that is not text). What was read is JSON as text,
+  since `json` and `jsonb` refuse `\u0000`. `plugin_install.name` is in the
+  rules test's allow-list: it names a plugin, never a person.
+- **Every text is untrusted.** A marketplace's and a plugin's texts were
+  written in someone else's repository: shown as text, never run and never in
+  a log line. An entry's own fields as its author wrote them
+  (`MarketplaceEntry.manifest`) are stored, to read a plugin with no
+  `plugin.json`, and never answered or logged. A homepage is answered only when
+  it is an http(s) address. A failed write never quotes its statement, whose
+  values hold files' texts. A plugin's MCP server is `connectable` only
+  over HTTP at an https address. Consola runs no plugin's hook, command or
+  server.
+- **What agent runs read.** `InstalledPluginFiles` (`pluginPorts.ts`,
+  implemented by `installedPluginFiles`): each installed plugin with its
+  entry's name, its marketplace's, its repository, commit and folder, what
+  factory-spec read of it and its kept files. It asks GitHub nothing.
+- **Tests.** `domain/plugins.test.ts` holds the rules;
+  `application/plugins.test.ts` the use cases on the real store, over a fake
+  GitHub that knows which token covers which repository;
+  `adapters/github/repositoryReader.test.ts` and `tar.test.ts` the reader; and
+  `src/pluginsApp.test.ts` the routes. No test reaches GitHub.
+
 ## The runner's socket
 
 A workspace's runner (`consola-runner`, `packages/runner`) connects out to the
@@ -2746,6 +2896,8 @@ against the contract:
   with Slack behind `fetch`;
 - `src/relayApp.test.ts`: the relay's resolve and calls, with its internal
   door stood in for on loopback;
+- `src/pluginsApp.test.ts`: agent plugins' routes, with GitHub's API and
+  archives behind `fetch` and the real repository reader;
 - `src/companyApp.test.ts`: teams, factories, runs, approvals and cloud
   sessions. Its "every route" test asks every route the app has without a
   session and expects 401 from all but the ones that need none
@@ -2788,7 +2940,7 @@ is not part of the suite yet.
 - `drizzle/` holds the one migration chain, for both parts, written by
   `pnpm --filter @consola/cloud-api db:generate --name <what>` after a schema
   changes. `drizzle.config.ts` reads accounts' `auth-schema.ts` and company's
-  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`. The migrations apply
+  `tables.ts`, `gitHubTables.ts`, `slackTables.ts`, `connectionTables.ts` and `pluginTables.ts`. The migrations apply
   when the API starts,
   and `db:generate` should then report no schema changes, which
   `src/persistence/database.test.ts` checks (above, "Tests"). The chain started
