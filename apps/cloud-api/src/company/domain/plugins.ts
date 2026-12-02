@@ -412,6 +412,25 @@ export function connectable(server: PluginMcpServer): boolean {
   return server.transport === 'http' && /^https:\/\//i.test(server.url ?? '');
 }
 
+/** A whole host name, with no placeholder left to fill in. */
+const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+
+/**
+ * The hosts of a plugin's remote MCP servers, in lowercase, each once. A page decides by them which
+ * vendor's logo to show, so only an https address whose host is certain counts: a placeholder in the
+ * host (`${TENANT}.sprocket.example`), or before an `@`, could be filled in to lead anywhere.
+ */
+export function serverHostsOf(plugin: Pick<Plugin, 'mcpServers'>): string[] {
+  const hosts = plugin.mcpServers.flatMap(({ transport, url }) => {
+    const isRemote = transport === 'http' || transport === 'sse';
+    if (!isRemote || url === undefined || !URL.canParse(url)) return [];
+    const { protocol, hostname, username, password } = new URL(url);
+    const isWhole = username === '' && password === '' && HOST_NAME.test(hostname);
+    return protocol === 'https:' && isWhole ? [hostname] : [];
+  });
+  return [...new Set(hosts)];
+}
+
 /** An address a page may link to, or undefined: someone else wrote it. */
 export function webAddress(written: string | undefined): string | undefined {
   if (written === undefined || !URL.canParse(written)) return undefined;

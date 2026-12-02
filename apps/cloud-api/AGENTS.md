@@ -2474,6 +2474,14 @@ what the syncs stored, and ask GitHub nothing.
     installed plugins (`updateAvailable` included), everything they brought,
     by kind (`components`), `canManage`, and `gitHub` (`connected`,
     `not_connected` or `not_configured`);
+  - `GET /api/plugins/available`: every plugin of every marketplace the
+    workspace added, in order, as each marketplace's own page lists it, with
+    `counts` and `serverHosts` (the https hosts of its remote MCP servers, only
+    where the host has nothing left to fill in: `serverHostsOf`). Both come from
+    what a sync read of it (`summary`), `INSIDES_PER_READ` (50) plugins a query,
+    with no file read; a member sees neither of a private marketplace's. It is
+    registered before `GET /api/plugins/{installId}`, which would take it for an
+    install's id;
   - `POST /api/plugin-marketplaces` `{ repository, ref? }`: 201, or 400
     `invalid_marketplace` with its problems, 403 `not_allowed`, 404
     `repository_not_found`, 409 `marketplace_exists`, 503

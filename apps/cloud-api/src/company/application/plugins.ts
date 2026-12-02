@@ -37,6 +37,7 @@ import {
   readRef,
   readRepository,
   REVIEW_BYTES_MAX,
+  serverHostsOf,
   shownSync,
   SUGGESTED_MARKETPLACES,
   textAt,
@@ -67,8 +68,10 @@ import type { RepositoryAccessPorts } from './pluginRepositories.js';
 import { readOwnList } from './pluginSync.js';
 import type { PluginSyncs } from './pluginSync.js';
 import type {
+  AvailablePlugin,
   DependencyView,
   MarketplaceDetail,
+  MarketplaceEntryView,
   MarketplaceView,
   MissingPlugin,
   NamedInstall,
@@ -218,35 +221,44 @@ function marketplaceView(marketplace: StoredMarketplace, now: number): Marketpla
   };
 }
 
+/** A marketplace's plugins, in its own order, as any member is shown them. */
+function entriesOf(
+  marketplace: StoredMarketplace,
+  installs: readonly PluginInstall[],
+): MarketplaceEntryView[] {
+  const installed = new Map(
+    installs
+      .filter((each) => each.marketplaceId === marketplace.marketplaceId)
+      .map((each) => [each.name, each.installId]),
+  );
+  const { plugins } = marketplace.listing.marketplace;
+  return plugins.map(({ manifest: _manifest, displayName, homepage, ...entry }) => {
+    const address = webAddress(homepage);
+    const state = entryStateOf(marketplace, entry.name);
+    return {
+      ...entry,
+      title: titleOf({ name: entry.name, displayName }),
+      ...(address === undefined ? {} : { homepage: address }),
+      installId: installed.get(entry.name) ?? null,
+      state: state?.state ?? 'pending',
+      commit: state?.commit ?? null,
+      problem: state?.state === 'refused' ? state.problem : null,
+    };
+  });
+}
+
 function marketplaceDetail(
   marketplace: StoredMarketplace,
   installs: readonly PluginInstall[],
   canManage: boolean,
   now: number,
 ): MarketplaceDetail {
-  const { owner, plugins } = marketplace.listing.marketplace;
-  const installed = new Map(
-    installs
-      .filter((each) => each.marketplaceId === marketplace.marketplaceId)
-      .map((each) => [each.name, each.installId]),
-  );
+  const { owner } = marketplace.listing.marketplace;
   return {
     ...marketplaceView(marketplace, now),
     canManage,
     ...(owner === undefined ? {} : { owner }),
-    entries: plugins.map(({ manifest: _manifest, displayName, homepage, ...entry }) => {
-      const address = webAddress(homepage);
-      const state = entryStateOf(marketplace, entry.name);
-      return {
-        ...entry,
-        title: titleOf({ name: entry.name, displayName }),
-        ...(address === undefined ? {} : { homepage: address }),
-        installId: installed.get(entry.name) ?? null,
-        state: state?.state ?? 'pending',
-        commit: state?.commit ?? null,
-        problem: state?.state === 'refused' ? state.problem : null,
-      };
-    }),
+    entries: entriesOf(marketplace, installs),
   };
 }
 
@@ -377,6 +389,42 @@ type PlannedPlugin = {
   forRunDigest: string;
   carried: number;
 };
+
+/** How many plugins one query reads, so that only so many are in memory at once. */
+export const INSIDES_PER_READ = 50;
+
+type Inside = Pick<AvailablePlugin, 'counts' | 'serverHosts'>;
+
+/**
+ * What is inside a marketplace's ready plugins, by their names: a few facts of each, from what its
+ * last sync read of it, with no file. A plugin that another sync changed after `marketplace` was
+ * read is left out, so nothing is said of a commit other than the one shown.
+ */
+async function insidesOf(
+  ports: Pick<PluginPorts, 'store' | 'catalog'>,
+  marketplace: StoredMarketplace,
+): Promise<Map<string, Inside>> {
+  const { commit: listCommit, marketplace: list } = marketplace.listing;
+  const wanted = list.plugins.flatMap(({ name }) => {
+    const state = entryStateOf(marketplace, name);
+    return state?.state === 'ready' ? [{ name, key: folderKey(state), digest: state.digest }] : [];
+  });
+  const insides = new Map<string, Inside>();
+  for (let at = 0; at < wanted.length; at += INSIDES_PER_READ) {
+    const batch = wanted.slice(at, at + INSIDES_PER_READ);
+    const names = batch.map(({ name }) => name);
+    const ready: ReadonlyMap<string, Omit<ReadyEntry, 'home'>> = marketplace.private
+      ? await ports.store.privateReady(privateKeyOf(marketplace), names, listCommit)
+      : await ports.catalog.ready(publicKeyOf(marketplace), names, listCommit);
+    for (const { name, key, digest } of batch) {
+      const found = ready.get(name);
+      if (found?.digest !== digest || folderKey(found) !== key) continue;
+      const { summary } = found;
+      insides.set(name, { counts: countsOf(summary), serverHosts: serverHostsOf(summary) });
+    }
+  }
+  return insides;
+}
 
 type Refusal =
   | { kind: 'invalid-plugin'; problems: PluginProblem[] }
@@ -830,6 +878,23 @@ export function createPlugins(ports: PluginPorts): Plugins {
         plugins: all.installs.map((each) => summaryOf(each, byId.get(each.marketplaceId))),
         components: componentsOf(all, plugins),
       };
+    },
+
+    async available(caller) {
+      const all = await everythingOf(ports, caller.workspaceId);
+      const plugins: AvailablePlugin[] = [];
+      for (const marketplace of all.marketplaces) {
+        const { marketplaceId } = marketplace;
+        // Every member sees what a marketplace lists; inside a private one, only who may preview it.
+        const insides = mayReadMarketplace(caller.role, marketplace)
+          ? await insidesOf(ports, marketplace)
+          : new Map<string, Inside>();
+        for (const { homepage: _homepage, ...entry } of entriesOf(marketplace, all.installs)) {
+          const inside = insides.get(entry.name) ?? { counts: null, serverHosts: [] };
+          plugins.push({ marketplaceId, ...entry, ...inside });
+        }
+      }
+      return { plugins };
     },
 
     async addMarketplace(caller, asked) {
