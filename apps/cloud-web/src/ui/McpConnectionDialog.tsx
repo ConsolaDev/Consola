@@ -368,6 +368,8 @@ export function McpConnectionDialog({
       refuse(problems);
       return;
     }
+    // Nothing is sent before the server said how it is signed in to: no key was asked for yet.
+    if (waiting) return;
     setMessages({});
     setPending(true);
     if (current === null) await add();
