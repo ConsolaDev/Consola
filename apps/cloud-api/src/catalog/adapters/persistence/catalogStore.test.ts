@@ -49,6 +49,7 @@ const readerOfAnyone = () =>
     {
       reader: {
         resolve: async () => ({ kind: 'not-found' }),
+        isPublic: async () => ({ kind: 'not-found' }),
         async readFolders(_repository, commit, folders): Promise<FoldersAnswer> {
           return {
             kind: 'read',
@@ -88,6 +89,7 @@ describe('what a public marketplace makes the catalog keep', () => {
       {
         reader: {
           resolve: async () => ({ kind: 'not-found' }),
+          isPublic: async () => ({ kind: 'not-found' }),
           readFolders: async () => ({ kind: 'read', folders: [] }),
         },
         clock: { nowSeconds: () => NOW },
@@ -144,7 +146,7 @@ describe('what a public marketplace makes the catalog keep', () => {
             paths: [path],
             read,
             readAt: iso(at),
-            keepEmpty: true,
+            arePathsPublic: true,
           });
           const bytes = sizeOf(path);
           if (random(4) === 0) {

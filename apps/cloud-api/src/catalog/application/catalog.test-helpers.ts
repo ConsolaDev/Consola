@@ -44,6 +44,15 @@ export function fakePublicGitHub() {
         resolved: { id, repository: name, private: false, defaultBranch: 'main', sha },
       };
     },
+    async isPublic(repository) {
+      asked.push(`see ${repository}`);
+      if (state.down) return { kind: 'unavailable' };
+      if (state.limitedUntil !== null) {
+        return { kind: 'rate-limited', resetsAt: state.limitedUntil };
+      }
+      const found = repositories.find((each) => same(each.name, repository));
+      return found && !found.private ? { kind: 'public' } : { kind: 'not-found' };
+    },
     async readFolders(repository, sha, folders) {
       asked.push(`read ${repository} ${folders.map(({ path }) => path || '.').join(' ')}`);
       if (state.gate) await state.gate;

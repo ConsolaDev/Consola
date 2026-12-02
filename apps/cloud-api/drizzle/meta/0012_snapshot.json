@@ -1,5 +1,5 @@
 {
-  "id": "12df3f8a-0fb2-493a-af8c-ddc4dfa0b207",
+  "id": "04455a77-fa2b-4c40-b313-7e36c036163b",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -5008,6 +5008,31 @@
           ]
         }
       },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.public_plugin_repository": {
+      "name": "public_plugin_repository",
+      "schema": "",
+      "columns": {
+        "repository_key": {
+          "name": "repository_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "public_at": {
+          "name": "public_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

@@ -316,31 +316,47 @@ export function createRepositoryReader(
     return { kind: 'unavailable' };
   }
 
+  /** What GitHub says a repository is. Throws when it does not answer. */
+  async function describe(repository: string, token: string | undefined) {
+    const about = 'what a repository is';
+    const found = await request(about, `${API}/repos/${repository}`, {
+      token,
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      mayLeadTo: REPOSITORY_BY_ID,
+    });
+    if (found.status !== 200) return refusal(about, found);
+    let answer: unknown;
+    try {
+      answer = JSON.parse(await textAnswered(about, found));
+    } catch (error) {
+      if (error instanceof Unanswered) throw error;
+      answer = undefined;
+    }
+    const parsed = REPOSITORY_ANSWER.safeParse(answer);
+    if (parsed.success) return { kind: 'described', repository: parsed.data } as const;
+    log(`GitHub answered ${about} with a body Consola does not know.`);
+    return { kind: 'unavailable' } as const;
+  }
+
   return {
+    async isPublic(repository) {
+      if (!REPOSITORY.test(repository)) return { kind: 'not-found' };
+      try {
+        const described = await describe(repository, undefined);
+        if (described.kind !== 'described') return described;
+        return described.repository.private ? { kind: 'not-found' } : { kind: 'public' };
+      } catch (error) {
+        if (error instanceof Unanswered) return { kind: 'unavailable' };
+        throw error;
+      }
+    },
+
     async resolve(repository, { ref, token }) {
       if (!REPOSITORY.test(repository)) return { kind: 'not-found' };
       try {
-        const signal = () => AbortSignal.timeout(CALL_TIMEOUT_MS);
-        const about = 'what a repository is';
-        const found = await request(about, `${API}/repos/${repository}`, {
-          token,
-          signal: signal(),
-          mayLeadTo: REPOSITORY_BY_ID,
-        });
-        if (found.status !== 200) return refusal(about, found);
-        let answer: unknown;
-        try {
-          answer = JSON.parse(await textAnswered(about, found));
-        } catch (error) {
-          if (error instanceof Unanswered) throw error;
-          answer = undefined;
-        }
-        const parsed = REPOSITORY_ANSWER.safeParse(answer);
-        if (!parsed.success) {
-          log(`GitHub answered ${about} with a body Consola does not know.`);
-          return { kind: 'unavailable' };
-        }
-        const { id, full_name, private: isPrivate, default_branch } = parsed.data;
+        const described = await describe(repository, token);
+        if (described.kind !== 'described') return described;
+        const { id, full_name, private: isPrivate, default_branch } = described.repository;
 
         const at = 'which commit a ref names';
         const asked = encodeURIComponent(ref ?? default_branch);
@@ -349,7 +365,7 @@ export function createRepositoryReader(
         const named = await request(at, `${API}/repos/${full_name}/commits/${asked}`, {
           token,
           accept: 'application/vnd.github.sha',
-          signal: signal(),
+          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
           mayLeadTo: NOWHERE,
         });
         // 422: no commit has that name. 409: the repository is empty.

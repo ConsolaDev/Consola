@@ -129,7 +129,10 @@ function ownSource(ports: SyncPorts, key: PrivateKey, opening: Opened): FolderSo
   // Asked once a sync, however many of its entries pin a commit that is not there.
   let stillThere: ReturnType<typeof own.resolve> | undefined;
   return {
-    known: (folders) => store.contentsKnown(key, folders, isoOf(clock.nowSeconds())),
+    async known(folders) {
+      const states = await store.contentsKnown(key, folders, isoOf(clock.nowSeconds()));
+      return { states, unasked: new Set<string>(), stop: null };
+    },
     async read(folders) {
       const [first] = folders;
       const states = new Map<string, FolderState>();

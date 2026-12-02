@@ -357,6 +357,7 @@ export async function composeApi(
     // The catalog's reader takes no credential, so none ever reaches it.
     reader: {
       resolve: (repository, ref) => repositoryReader.resolve(repository, { ref: ref ?? undefined }),
+      isPublic: (repository) => repositoryReader.isPublic(repository),
       readFolders: (repository, sha, folders) =>
         repositoryReader.readFolders(repository, sha, folders),
     },

@@ -101,6 +101,13 @@ export function fakeGitHub() {
         },
       };
     },
+    async isPublic(repository) {
+      if (state.down) return { kind: 'unavailable' };
+      const found = repositories.find(
+        (each) => each.name.toLowerCase() === repository.toLowerCase(),
+      );
+      return found && !found.private ? { kind: 'public' } : { kind: 'not-found' };
+    },
     async readFolders(repository, sha, folders, token) {
       const credential = token === undefined ? null : (tokens.get(token) ?? -1);
       asked.push({ what: 'read', repository, credential, sha });
@@ -339,7 +346,11 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
   };
 
   const source: FolderSource<PluginFiles> = {
-    known: async () => new Map<string, FolderState>(),
+    known: async () => ({
+      states: new Map<string, FolderState>(),
+      unasked: new Set<string>(),
+      stop: null,
+    }),
     async read(folders) {
       const states = new Map<string, FolderState>();
       for (const { repository, commit, path } of folders) {
@@ -378,6 +389,8 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
       const found = contents.get(folderKey(key));
       return found?.digest === key.digest ? found.files : null;
     },
+    // The real one's own rule, which its tests hold: here, all of them.
+    offered: async (repositories) => new Set(repositories.map((each) => each.toLowerCase())),
     publicReads: () => ({ place, source }),
   };
   return catalog;

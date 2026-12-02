@@ -20,14 +20,24 @@ function fakeSource(home: SyncFolder['home'], refuses: (folder: SyncFolder) => R
   const stored = new Map<string, FolderState>();
   const reads: string[][] = [];
   const opened: string[] = [];
+  /** Until when each check of what is public might go on. */
+  const asked: number[] = [];
+  /** Stored folders there is no asking of. */
+  const unasked = new Set<string>();
   const source: FolderSource<string> = {
-    known: async (folders) =>
-      new Map(
-        folders.flatMap((folder) => {
-          const state = stored.get(folderKey(folder));
-          return state ? [[folderKey(folder), state] as const] : [];
-        }),
-      ),
+    known: async (folders, until) => {
+      asked.push(until);
+      return {
+        states: new Map(
+          folders.flatMap((folder) => {
+            const state = stored.get(folderKey(folder));
+            return state ? [[folderKey(folder), state] as const] : [];
+          }),
+        ),
+        unasked: new Set(folders.map(folderKey).filter((key) => unasked.has(key))),
+        stop: null,
+      };
+    },
     async read(folders) {
       reads.push(folders.map(({ path }) => path));
       const [first] = folders;
@@ -47,7 +57,7 @@ function fakeSource(home: SyncFolder['home'], refuses: (folder: SyncFolder) => R
       return `files of ${folder.path}`;
     },
   };
-  return { home, source, stored, reads, opened };
+  return { home, source, stored, reads, opened, asked, unasked };
 }
 
 const folder = (path: string, home: SyncFolder['home'] = 'public'): SyncFolder => ({
@@ -231,6 +241,56 @@ describe('syncEntries', () => {
     expect(read.unchanged).toEqual(['kept']);
     expect(read.noRoom).toEqual(['three', 'kept']);
     expect(read.left).toEqual([]);
+  });
+
+  describe('asking', () => {
+    const asks = (count: number, ask: (name: string) => void): EntryToSync[] =>
+      names(count).map((name) => ({
+        name,
+        row: null,
+        place: {
+          kind: 'ask',
+          home: 'public',
+          ask: async () => {
+            ask(name);
+            return { kind: 'folder', folder: folder(name) };
+          },
+        },
+      }));
+
+    it('always leaves time to download, however long GitHub takes to answer', async () => {
+      let now = AT;
+      const { open, sync } = running({ now: () => now, limits: { seconds: 100 } });
+      let asked = 0;
+      const read = await sync(
+        asks(50, () => {
+          asked += 1;
+          now += 10;
+        }),
+      );
+      // 40 of its 100 seconds, then what it reached is downloaded.
+      expect(asked).toBe(4);
+      expect(open.reads.flat()).toHaveLength(4);
+      expect([read.written.size, read.left.length]).toEqual([4, 46]);
+    });
+
+    it('what is still public ends before the downloads too', async () => {
+      const { open, sync } = running({ limits: { seconds: 100 } });
+      await sync([at('one')]);
+      expect(open.asked).toEqual([AT + 60]);
+    });
+
+    it('leaves as it was an entry whose stored folder there was no asking of', async () => {
+      const { open, sync } = running();
+      open.stored.set(folderKey(folder('one')), { state: 'read', digest: 'new', bytes: 100 });
+      open.unasked.add(folderKey(folder('one')));
+      const read = await sync([at('one', rowOf('one')), at('two')]);
+      expect([read.left, read.leftStay, [...read.written.keys()]]).toEqual([
+        ['one'],
+        ['one'],
+        ['two'],
+      ]);
+    });
   });
 
   describe('a ref that has to be asked', () => {

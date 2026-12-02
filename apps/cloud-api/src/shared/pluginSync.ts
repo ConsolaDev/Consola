@@ -155,6 +155,10 @@ export type SyncLimits = {
   workspaceStored: number;
 };
 
+/** How much of a sync's time asking where entries lead may take, and then asking what is public. */
+const ASKS_PART = 0.4;
+const CHECKS_PART = 0.6;
+
 export const SYNC_LIMITS: SyncLimits = {
   plugins: 300,
   bytes: 64 * 1024 * 1024,
@@ -218,8 +222,12 @@ export type AskedPlace =
 
 /** The folders of one home: what is stored of them, and reading and storing what is not. */
 export type FolderSource<Files> = {
-  /** Which are stored already, by `folderKey`. They stay stored while the sync runs. */
-  known(folders: readonly SyncFolder[]): Promise<Map<string, FolderState>>;
+  /**
+   * Which are stored already, by `folderKey`. They stay stored while the sync runs. A public one's
+   * repository is asked for again first, until `until`: those there was no asking of (`unasked`) are
+   * left for the next sync, with what stopped it.
+   */
+  known(folders: readonly SyncFolder[], until: number): Promise<KnownFolders>;
   /** Reads folders of one repository and commit, and stores them. Holds none of their files. */
   read(folders: readonly SyncFolder[]): Promise<
     | { kind: 'stored'; states: Map<string, FolderState> }
@@ -229,6 +237,12 @@ export type FolderSource<Files> = {
   >;
   /** A stored folder's files, only of that digest. */
   files(folder: SyncFolder, digest: string): Promise<Files | null>;
+};
+
+export type KnownFolders = {
+  states: Map<string, FolderState>;
+  unasked: ReadonlySet<string>;
+  stop: ReadStop | null;
 };
 
 /** An entry's row as a sync writes it. */
@@ -302,7 +316,12 @@ export async function syncEntries<Files, Summary>(
 ): Promise<EntriesRead<Summary>> {
   const { sources, nowSeconds } = sync;
   const limits = { ...SYNC_LIMITS, ...sync.limits };
-  const deadline = nowSeconds() + limits.seconds;
+  const begun = nowSeconds();
+  const deadline = begun + limits.seconds;
+  // Asking where entries lead, then whether stored folders are still public, each ends while there
+  // is time left to download.
+  const asksEnd = begun + limits.seconds * ASKS_PART;
+  const checksEnd = begun + limits.seconds * CHECKS_PART;
   const result: EntriesRead<Summary> = {
     written: new Map(),
     unchanged: [],
@@ -359,7 +378,7 @@ export async function syncEntries<Files, Summary>(
       result.reachedBefore.push(name);
       continue;
     }
-    if (askStopped.has(place.home) || nowSeconds() >= deadline) {
+    if (askStopped.has(place.home) || nowSeconds() >= asksEnd) {
       leave(entry);
       continue;
     }
@@ -378,12 +397,15 @@ export async function syncEntries<Files, Summary>(
 
   // The folders, from what is stored and what is read now.
   const states = new Map<string, FolderState>();
+  /** Stored folders there was no asking of whether they are still public. */
+  const unasked = new Set<string>();
   for (const home of ['private', 'public'] as const) {
     const folders = folded.map(({ folder }) => folder).filter((folder) => folder.home === home);
     if (folders.length === 0) continue;
-    for (const [key, state] of await sources[home].known(folders)) {
-      states.set(`${home} ${key}`, state);
-    }
+    const known = await sources[home].known(folders, checksEnd);
+    for (const [key, state] of known.states) states.set(`${home} ${key}`, state);
+    for (const key of known.unasked) unasked.add(`${home} ${key}`);
+    if (known.stop && !askStopped.has(home)) askStopped.set(home, known.stop);
   }
   const groups = new Map<string, SyncFolder[]>();
   const wanted = new Set<string>();
@@ -456,6 +478,10 @@ export async function syncEntries<Files, Summary>(
   for (const { entry, folder } of folded) {
     const { name, row } = entry;
     const state = states.get(homeKey(folder));
+    if (unasked.has(homeKey(folder))) {
+      leave(entry);
+      continue;
+    }
     if (isRefusedAsBefore({ entry, folder })) {
       result.unchanged.push(name);
       result.dropped.push(name);

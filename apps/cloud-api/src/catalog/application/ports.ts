@@ -57,6 +57,10 @@ export type FoldersAnswer =
  */
 export type PublicRepositoryReader = {
   resolve(repository: string, ref: string | null): Promise<Resolved>;
+  /** Whether anyone can see the repository now: one call. */
+  isPublic(
+    repository: string,
+  ): Promise<{ kind: 'public' } | { kind: 'not-found' } | RateLimited | { kind: 'unavailable' }>;
   readFolders(
     repository: string,
     sha: string,
@@ -118,10 +122,10 @@ export type PublicContent = {
   read: ReadAsAnyone<FoldersAnswer>;
   readAt: string;
   /**
-   * Whether a folder that holds no file is kept as such. Not one a private marketplace's entry
-   * names: its path may be that marketplace's own word, and no public one's.
+   * Whether the paths are a public list's. One a private marketplace names may be its own word and
+   * no repository's: then only a folder that holds files, which is public itself, is kept.
    */
-  keepEmpty: boolean;
+  arePathsPublic: boolean;
 };
 
 /** The catalog's tables. A failure never carries a file's text in its message. */
@@ -172,6 +176,12 @@ export type CatalogStore = {
     names: readonly string[],
     commit: string,
   ): Promise<Map<string, ReadyEntry>>;
+  /** When each of these repositories was last found public, by its name in lowercase. */
+  publicSince(repositories: readonly string[]): Promise<Map<string, string>>;
+  /** Notes that anyone could see these repositories at `at`. */
+  notePublic(repositories: readonly string[], at: string): Promise<void>;
+  /** Notes that nobody could: nothing of it is offered any more. Its name is kept nowhere. */
+  noteNotPublic(repository: string): Promise<void>;
   /** A stored folder's files, or null when none of that digest are stored. */
   files(key: PinnedContent): Promise<PluginFiles | null>;
   /** Which of these folders are stored, by `folderKey`, each marked as used now. */

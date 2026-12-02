@@ -27,6 +27,7 @@ import {
   publicPluginFilePaths,
   publicPluginFiles,
   publicPluginListings,
+  publicPluginRepositories,
   publicPlugins,
 } from './catalogTables.js';
 
@@ -240,6 +241,55 @@ async function keepFolder(tx: Transaction, key: ContentKey, files: PluginFiles):
   );
 }
 
+/** Keeps one folder as a read found it: again only marked used, unless its files were dropped. */
+async function keepOne(
+  tx: Transaction,
+  key: ContentKey,
+  state: FolderState,
+  files: PluginFiles | null,
+  readAt: Date,
+): Promise<void> {
+  const [there] = await tx
+    .insert(publicPlugins)
+    .values({
+      repositoryKey: key.repository.toLowerCase(),
+      commit: key.commit,
+      path: key.path,
+      repository: key.repository,
+      readAt,
+      state: state.state,
+      problem: state.state === 'refused' ? state.problem : null,
+      digest: state.state === 'read' ? state.digest : null,
+      bytes: state.state === 'read' ? state.bytes : 0,
+    })
+    .onConflictDoUpdate({
+      target: [publicPlugins.repositoryKey, publicPlugins.commit, publicPlugins.path],
+      set: { unusedSince: null },
+    })
+    .returning({ isNew: sql<boolean>`(xmax = 0)`, state: publicPlugins.state });
+  if (files === null || !(there?.isNew || there?.state === 'dropped')) return;
+  if (!there.isNew) {
+    // Its files were dropped: these are them again.
+    await tx
+      .update(publicPlugins)
+      .set({ state: 'read', bytes: textBytesOf(files) })
+      .where(theFolder(key));
+  }
+  await keepFolder(tx, key, files);
+}
+
+/**
+ * Holds these folders' rows until the transaction ends, in one order wherever more than one is
+ * held, so no two transactions wait for each other.
+ */
+const holdFolders = (tx: Transaction, keys: readonly ContentKey[]) =>
+  tx
+    .select({ path: publicPlugins.path })
+    .from(publicPlugins)
+    .where(anyOf(keys))
+    .orderBy(asc(publicPlugins.repositoryKey), asc(publicPlugins.commit), asc(publicPlugins.path))
+    .for('update');
+
 const folderColumns = {
   repository: publicPlugins.repositoryKey,
   commit: publicPlugins.commit,
@@ -257,11 +307,14 @@ async function foldersKnown(
 ): Promise<Map<string, FolderState>> {
   const known = new Map<string, FolderState>();
   await inBatches(keys, KEYS_PER_LOOKUP, async (batch) => {
-    const rows = await db
-      .update(publicPlugins)
-      .set({ unusedSince: null })
-      .where(anyOf(batch))
-      .returning(folderColumns);
+    const rows = await db.transaction(async (tx) => {
+      await holdFolders(tx, batch);
+      return tx
+        .update(publicPlugins)
+        .set({ unusedSince: null })
+        .where(anyOf(batch))
+        .returning(folderColumns);
+    });
     for (const { state, digest, bytes, problem, ...key } of rows) {
       known.set(
         folderKey(key),
@@ -352,15 +405,17 @@ export function createCatalogStore(db: Database): CatalogStore {
       else if (!inUse && isOld && !refused.has(folderKey(key))) drop.push(key);
       else if (!inUse && isOld && state === 'read') empty.push(key);
     }
-    await inBatches(unmark, DROP_BATCH, (batch) =>
-      db.update(publicPlugins).set({ unusedSince: null }).where(anyOf(batch)),
-    );
-    await inBatches(mark, DROP_BATCH, (batch) =>
-      db.update(publicPlugins).set({ unusedSince: at }).where(anyOf(batch)),
-    );
+    const marked = (batch: readonly ContentKey[], unusedSince: Date | null) =>
+      db.transaction(async (tx) => {
+        await holdFolders(tx, batch);
+        await tx.update(publicPlugins).set({ unusedSince }).where(anyOf(batch));
+      });
+    await inBatches(unmark, DROP_BATCH, (batch) => marked(batch, null));
+    await inBatches(mark, DROP_BATCH, (batch) => marked(batch, at));
     let dropped = 0;
     await inBatches(empty, KEYS_PER_LOOKUP, async (batch) => {
       const gone = await db.transaction(async (tx) => {
+        await holdFolders(tx, batch);
         const emptied = await tx
           .update(publicPlugins)
           .set({ state: 'dropped', bytes: 0 })
@@ -403,11 +458,16 @@ export function createCatalogStore(db: Database): CatalogStore {
       dropped += gone.length;
     });
     await inBatches(drop, DROP_BATCH, async (batch) => {
-      const gone = await db
-        .delete(publicPlugins)
-        // Asked again: a sync may have found it, and marked it used, since it was read here.
-        .where(and(anyOf(batch), lte(publicPlugins.unusedSince, cutOff)))
-        .returning({ path: publicPlugins.path });
+      const gone = await db.transaction(async (tx) => {
+        await holdFolders(tx, batch);
+        return (
+          tx
+            .delete(publicPlugins)
+            // Asked again: a sync may have found it, and marked it used, since it was read here.
+            .where(and(anyOf(batch), lte(publicPlugins.unusedSince, cutOff)))
+            .returning({ path: publicPlugins.path })
+        );
+      });
       dropped += gone.length;
     });
     return dropped;
@@ -431,9 +491,21 @@ export function createCatalogStore(db: Database): CatalogStore {
       // A folder stored this moment that holds one refuses it (its foreign key): the whole batch
       // stays, and the next cleanup drops what is still held by none.
       const gone = await db
-        .delete(publicPluginFiles)
-        .where(and(inArray(publicPluginFiles.sha256, ids), notExists(isHeld)))
-        .returning({ sha256: publicPluginFiles.sha256 })
+        .transaction(async (tx) => {
+          // Held in the order syncs keep them in, and never waited for: one a sync holds stays.
+          const free = await tx
+            .select({ sha256: publicPluginFiles.sha256 })
+            .from(publicPluginFiles)
+            .where(inArray(publicPluginFiles.sha256, ids))
+            .orderBy(asc(publicPluginFiles.sha256))
+            .for('update', { skipLocked: true });
+          if (free.length === 0) return [];
+          const its = free.map(({ sha256 }) => sha256);
+          return tx
+            .delete(publicPluginFiles)
+            .where(and(inArray(publicPluginFiles.sha256, its), notExists(isHeld)))
+            .returning({ sha256: publicPluginFiles.sha256 });
+        })
         .catch(() => []);
       dropped += gone.length;
       if (gone.length < DROP_BATCH) return dropped;
@@ -731,63 +803,65 @@ export function createCatalogStore(db: Database): CatalogStore {
     contentsKnown: (keys) => foldersKnown(db, keys),
 
     async keepContent(content: PublicContent) {
-      const { read, repository, commit, paths, keepEmpty } = content;
+      const { read, repository, commit, paths, arePathsPublic } = content;
       // Whatever its type says, only an answer the catalog's reads with no credential made, of
       // this repository at this commit.
       const asAnyone = isReadAsAnyone(read, content);
       if (!asAnyone || (read.kind !== 'read' && read.kind !== 'too-large')) {
         throw new Error(NOT_READ_AS_ANYONE);
       }
-      const readAt = new Date(content.readAt);
       const states = new Map<string, FolderState>();
-      await quietly('Keeping public plugins', () =>
-        db.transaction(async (tx) => {
-          for (const [index, path] of paths.entries()) {
-            const key = { repository, commit, path };
-            const folder = read.kind === 'read' ? read.folders[index] : undefined;
-            const refusal = folder?.ok === false ? folder.message : 'It was not read.';
-            const state: FolderState =
-              folder?.ok === true
-                ? { state: 'read', digest: folder.digest, bytes: textBytesOf(folder.files) }
-                : { state: 'refused', problem: read.kind === 'too-large' ? read.message : refusal };
-            states.set(folderKey(key), state);
-            const isEmpty =
-              folder?.ok === true &&
-              folder.files.texts.length === 0 &&
-              folder.files.binaries.length === 0;
-            if (isEmpty && !keepEmpty) continue;
-            const inserted = await tx
-              .insert(publicPlugins)
-              .values({
-                repositoryKey: repository.toLowerCase(),
-                commit,
-                path,
-                repository,
-                readAt,
-                state: state.state,
-                problem: state.state === 'refused' ? state.problem : null,
-                digest: state.state === 'read' ? state.digest : null,
-                bytes: state.state === 'read' ? state.bytes : 0,
-              })
-              .onConflictDoUpdate({
-                target: [publicPlugins.repositoryKey, publicPlugins.commit, publicPlugins.path],
-                set: { unusedSince: null },
-              })
-              .returning({ isNew: sql<boolean>`(xmax = 0)`, state: publicPlugins.state });
-            const [there] = inserted;
-            if (folder?.ok !== true || !(there?.isNew || there?.state === 'dropped')) continue;
-            if (!there.isNew) {
-              // Its files were dropped: these are them again.
-              await tx
-                .update(publicPlugins)
-                .set({ state: 'read', bytes: textBytesOf(folder.files) })
-                .where(theFolder(key));
-            }
-            await keepFolder(tx, key, folder.files);
-          }
-        }),
-      );
+      for (const [index, path] of paths.entries()) {
+        const key = { repository, commit, path };
+        const folder = read.kind === 'read' ? read.folders[index] : undefined;
+        const refusal = folder?.ok === false ? folder.message : 'It was not read.';
+        const state: FolderState =
+          folder?.ok === true
+            ? { state: 'read', digest: folder.digest, bytes: textBytesOf(folder.files) }
+            : { state: 'refused', problem: read.kind === 'too-large' ? read.message : refusal };
+        states.set(folderKey(key), state);
+        const files = folder?.ok === true ? folder.files : null;
+        const holds = files !== null && files.texts.length + files.binaries.length > 0;
+        // A folder that holds files is the public repository's own. Any other path may be a private
+        // list's word.
+        if (!holds && !arePathsPublic) continue;
+        // One transaction a folder, so two syncs never hold one folder each and want the other's.
+        await quietly('Keeping public plugins', () =>
+          db.transaction((tx) => keepOne(tx, key, state, files, new Date(content.readAt))),
+        );
+      }
       return states;
+    },
+
+    async publicSince(repositories) {
+      const found = new Map<string, string>();
+      await inBatches(repositories, KEYS_PER_LOOKUP, async (batch) => {
+        const rows = await db
+          .select()
+          .from(publicPluginRepositories)
+          .where(inArray(publicPluginRepositories.repositoryKey, [...batch]));
+        for (const row of rows) found.set(row.repositoryKey, row.publicAt.toISOString());
+      });
+      return found;
+    },
+
+    async notePublic(repositories, at) {
+      const names = [...new Set(repositories.map((each) => each.toLowerCase()))].sort();
+      await inBatches(names, ROWS_PER_INSERT, (batch) =>
+        db
+          .insert(publicPluginRepositories)
+          .values(batch.map((repositoryKey) => ({ repositoryKey, publicAt: new Date(at) })))
+          .onConflictDoUpdate({
+            target: publicPluginRepositories.repositoryKey,
+            set: { publicAt: sql`excluded.public_at` },
+          }),
+      );
+    },
+
+    async noteNotPublic(repository) {
+      await db
+        .delete(publicPluginRepositories)
+        .where(eq(publicPluginRepositories.repositoryKey, repository.toLowerCase()));
     },
 
     async dropUnused(used, { now, before }) {
@@ -795,6 +869,9 @@ export function createCatalogStore(db: Database): CatalogStore {
       const cutOff = new Date(before);
       const listings = await dropListings(used, at, cutOff);
       const folders = await dropFolders(used, at, cutOff);
+      // A repository no sync has asked of for a week is named by nothing: none is offered by then.
+      const week = new Date(at.getTime() - 7 * 24 * 60 * 60 * 1000);
+      await db.delete(publicPluginRepositories).where(lte(publicPluginRepositories.publicAt, week));
       return listings + folders + (await dropFiles());
     },
 

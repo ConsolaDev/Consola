@@ -156,6 +156,11 @@ CREATE TABLE "public_plugin_listing" (
 	CONSTRAINT "public_plugin_listing_pk" PRIMARY KEY("repository_id","ref_key")
 );
 --> statement-breakpoint
+CREATE TABLE "public_plugin_repository" (
+	"repository_key" text PRIMARY KEY NOT NULL,
+	"public_at" timestamp (3) with time zone NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "public_plugin" (
 	"repository_key" text NOT NULL,
 	"commit" text NOT NULL,

@@ -112,6 +112,15 @@ export const publicPlugins = pgTable(
   ],
 );
 
+/**
+ * Public repositories, by their names in lowercase, and when each was last found public. One found
+ * not to be has no row: what is stored of it is offered to no workspace that does not have it.
+ */
+export const publicPluginRepositories = pgTable('public_plugin_repository', {
+  repositoryKey: text('repository_key').primaryKey(),
+  publicAt: at('public_at').notNull(),
+});
+
 /** A file's text, once, by the SHA-256 of its bytes, whichever public plugins hold it. */
 export const publicPluginFiles = pgTable('public_plugin_file', {
   sha256: text('sha256').primaryKey(),

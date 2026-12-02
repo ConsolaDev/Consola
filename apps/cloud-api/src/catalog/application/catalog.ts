@@ -3,6 +3,7 @@ import type { Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import {
   cutWords,
   DAILY_SYNC_SECONDS,
+  folderKey,
   isoOf,
   nextDailySync,
   stopWords,
@@ -28,7 +29,13 @@ import {
   PRIVATE_ELSEWHERE,
 } from '../../shared/pluginPlace.js';
 import { noRoomWords } from '../../shared/pluginRoom.js';
-import { catalogKeyText, maySyncForPerson, NOT_PUBLIC } from '../domain/catalog.js';
+import {
+  catalogKeyText,
+  maySyncForPerson,
+  NOT_PUBLIC,
+  PUBLIC_ASKED_AGAIN_SECONDS,
+  PUBLIC_HOLDS_SECONDS,
+} from '../domain/catalog.js';
 import type { CatalogKey, CatalogListing, PinnedContent } from '../domain/catalog.js';
 import type { CatalogPorts, PublicList, Resolved } from './ports.js';
 import { CALLS_PER_RESOLVE, createPublicQuota, readsAsAnyone } from './publicReads.js';
@@ -177,13 +184,102 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   const { store, clock, run } = ports;
   const quota = createPublicQuota(clock);
   let cleanedAt = Number.NEGATIVE_INFINITY;
-  const readerFor = (asker: Asker) => readsAsAnyone(ports, quota, asker);
+  const readerFor = (asker: Asker) => noting(readsAsAnyone(ports, quota, asker));
+
+  /** Reads that note, of each repository, whether anyone can see it now. */
+  function noting(anyone: AnyoneReader): AnyoneReader {
+    const noted = new Set<string>();
+    const found = async (...repositories: string[]) => {
+      const names = repositories
+        .map((each) => each.toLowerCase())
+        .filter((each) => !noted.has(each));
+      if (names.length === 0) return;
+      for (const each of names) noted.add(each);
+      await store.notePublic(names, isoOf(clock.nowSeconds()));
+    };
+    return {
+      async resolve(repository, ref) {
+        const answer = await anyone.resolve(repository, ref);
+        if (answer.kind === 'resolved') await found(repository, answer.resolved.repository);
+        else if (answer.kind === 'no-such-ref') await found(repository);
+        else if (answer.kind === 'not-found') await store.noteNotPublic(repository);
+        return answer;
+      },
+      async isPublic(repository) {
+        const answer = await anyone.isPublic(repository);
+        if (answer.kind === 'public') await found(repository);
+        else if (answer.kind === 'not-found') await store.noteNotPublic(repository);
+        return answer;
+      },
+      async readFolders(repository, commit, folders) {
+        const answer = await anyone.readFolders(repository, commit, folders);
+        if (answer.kind === 'read' || answer.kind === 'too-large') await found(repository);
+        return answer;
+      },
+    };
+  }
+
+  /**
+   * Of repositories whose folders are stored, those not found public lately are asked for again,
+   * the longest unasked first, until `until` or a limit: which nobody can see now, and which were
+   * not asked for.
+   */
+  async function askPublic(anyone: AnyoneReader, repositories: readonly string[], until: number) {
+    const names = [...new Set(repositories.map((each) => each.toLowerCase()))];
+    const since = await store.publicSince(names);
+    const askedBefore = isoOf(clock.nowSeconds() - PUBLIC_ASKED_AGAIN_SECONDS);
+    const at = (name: string) => since.get(name) ?? '';
+    const wanted = names
+      .filter((name) => at(name) < askedBefore)
+      .sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
+    const gone = new Set<string>();
+    const unasked = new Set<string>();
+    let stop: ReadStop | null = null;
+    for (const name of wanted) {
+      if (stop || clock.nowSeconds() >= until) {
+        unasked.add(name);
+        continue;
+      }
+      const answer = await anyone.isPublic(name);
+      if (answer.kind === 'not-found') gone.add(name);
+      else if (answer.kind !== 'public') {
+        stop = answer;
+        unasked.add(name);
+      }
+    }
+    return { gone, unasked, stop };
+  }
+
+  /** Which of these repositories' stored folders are offered: found public lately. */
+  async function offered(repositories: readonly string[]): Promise<Set<string>> {
+    const names = [...new Set(repositories.map((each) => each.toLowerCase()))];
+    const since = await store.publicSince(names);
+    const holds = isoOf(clock.nowSeconds() - PUBLIC_HOLDS_SECONDS);
+    return new Set([...since].flatMap(([name, at]) => (at >= holds ? [name] : [])));
+  }
   const laneOf = (asker: Asker) => (asker === null ? ROUND_LANE : `${ROUND_LANE} ${asker}`);
 
   /** Public folders, read with no credential and kept for every workspace. */
-  function publicSource(anyone: AnyoneReader, keepEmpty: boolean): FolderSource<PluginFiles> {
+  function publicSource(anyone: AnyoneReader, arePathsPublic: boolean): FolderSource<PluginFiles> {
     return {
-      known: (folders) => store.contentsKnown(folders),
+      async known(folders, until) {
+        const states = await store.contentsKnown(folders);
+        const held = folders.filter((each) => states.get(folderKey(each))?.state === 'read');
+        const asked = await askPublic(
+          anyone,
+          held.map((each) => each.repository),
+          until,
+        );
+        const unasked = new Set<string>();
+        for (const folder of held) {
+          const name = folder.repository.toLowerCase();
+          // Its files stay while an install is of them, and are offered to nobody else.
+          if (asked.gone.has(name)) {
+            states.set(folderKey(folder), { state: 'refused', problem: PRIVATE_ELSEWHERE });
+          } else if (asked.unasked.has(name)) unasked.add(folderKey(folder));
+        }
+        return { states, unasked, stop: asked.stop };
+      },
       async read(folders) {
         const [first] = folders;
         if (!first) return { kind: 'stored', states: new Map<string, FolderState>() };
@@ -205,7 +301,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
             break;
         }
         const readAt = isoOf(clock.nowSeconds());
-        const content = { repository, commit, paths, read, readAt, keepEmpty };
+        const content = { repository, commit, paths, read, readAt, arePathsPublic };
         return { kind: 'stored', states: await store.keepContent(content) };
       },
       files: (folder, digest) => store.files({ ...folder, digest }),
@@ -462,9 +558,32 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       return opened.kind === 'invalid' ? opened : { kind: 'failed', failure: opened };
     },
 
-    listings: (keys: readonly CatalogKey[]) => store.listings(keys),
-    ready: (key: CatalogKey, names: readonly string[], commit: string) =>
-      store.ready(key, names, commit),
+    /** As pages show them: an entry whose repository was not found public lately is pending. */
+    async listings(keys: readonly CatalogKey[]): Promise<CatalogListing[]> {
+      const listings = await store.listings(keys);
+      const isOffered = await offered(
+        listings.flatMap(({ entries }) =>
+          Object.values(entries).flatMap((each) =>
+            each.state === 'ready' ? [each.repository] : [],
+          ),
+        ),
+      );
+      return listings.map((listing) => ({
+        ...listing,
+        entries: Object.fromEntries(
+          Object.entries(listing.entries).filter(
+            ([, each]) => each.state !== 'ready' || isOffered.has(each.repository.toLowerCase()),
+          ),
+        ),
+      }));
+    },
+    async ready(key: CatalogKey, names: readonly string[], commit: string) {
+      const ready = await store.ready(key, names, commit);
+      const isOffered = await offered([...ready.values()].map((each) => each.repository));
+      return new Map([...ready].filter(([, each]) => isOffered.has(each.repository.toLowerCase())));
+    },
+    /** Which of these repositories' stored folders are offered, by their names in lowercase. */
+    offered,
     files: (key: PinnedContent) => store.files(key),
 
     /**

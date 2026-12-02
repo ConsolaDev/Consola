@@ -630,7 +630,7 @@ const installOf = (
 /** A workspace's marketplaces with their listings, wherever those are stored, and its installs. */
 async function everythingOf(
   ports: Pick<PluginPorts, 'store' | 'github' | 'installations'> & {
-    catalog: Pick<PublicPluginCatalog, 'listings'>;
+    catalog: Pick<PublicPluginCatalog, 'listings' | 'offered'>;
   },
   workspaceId: string,
 ): Promise<Everything> {
@@ -641,11 +641,31 @@ async function everythingOf(
   const heldIds = held.map((each) => each.id);
   const publicKeys = kept.filter((each) => !each.private).map(publicKeyOf);
   const listings = await ports.catalog.listings(publicKeys);
+  // A private marketplace's entries of public repositories, like a public one's, are offered only
+  // while those are public.
+  const isOffered = await ports.catalog.offered(
+    kept.flatMap(({ listing }) =>
+      Object.values(listing?.entries ?? {}).flatMap((entry) =>
+        entry.state === 'ready' && entry.home === 'public' ? [entry.repository] : [],
+      ),
+    ),
+  );
+  const offeredOf = (listing: Listing): Listing => ({
+    ...listing,
+    entries: Object.fromEntries(
+      Object.entries(listing.entries).filter(
+        ([, entry]) =>
+          entry.state !== 'ready' ||
+          entry.home === 'private' ||
+          isOffered.has(entry.repository.toLowerCase()),
+      ),
+    ),
+  });
   const marketplaces = kept.map((each): StoredMarketplace => {
     if (each.private) {
       const listing = each.listing ?? noListing(each);
       const isLost = listing.access !== undefined && isAccessLost(listing.access, heldIds);
-      return { ...each, listing, isLost };
+      return { ...each, listing: offeredOf(listing), isLost };
     }
     const found = listings.find(
       (listing) => listing.repositoryId === each.repositoryId && listing.ref === each.ref,
