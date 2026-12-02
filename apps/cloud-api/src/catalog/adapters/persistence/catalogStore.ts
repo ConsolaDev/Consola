@@ -50,17 +50,24 @@ function parsed<T>(json: string, what: string): T {
   }
 }
 
-/** A failed write, named by its SQLSTATE alone: the database's own words quote the files' texts. */
+/**
+ * The failure of a write that carries files or what was read of them, named by its SQLSTATE alone.
+ * The database's own error quotes every value of its statement, so none of it is passed on.
+ */
+function quiet(what: string, error: unknown): Error {
+  let code: unknown = null;
+  for (let current = error, depth = 0; current instanceof Error && depth < 5; depth++) {
+    code = (current as { code?: unknown }).code ?? code;
+    current = current.cause;
+  }
+  return new Error(`${what} failed${typeof code === 'string' ? ` (${code})` : ''}.`);
+}
+
 async function quietly<T>(what: string, write: () => Promise<T>): Promise<T> {
   try {
     return await write();
   } catch (error) {
-    let code: unknown = null;
-    for (let current = error, depth = 0; current instanceof Error && depth < 5; depth++) {
-      code = (current as { code?: unknown }).code ?? code;
-      current = current.cause;
-    }
-    throw new Error(`${what} failed${typeof code === 'string' ? ` (${code})` : ''}.`);
+    throw quiet(what, error);
   }
 }
 
@@ -212,7 +219,9 @@ async function keepFolder(tx: Transaction, key: ContentKey, files: PluginFiles):
   await inBatches(paths, ROWS_PER_INSERT, (batch) =>
     tx
       .insert(publicPluginFilePaths)
-      .values(batch.map((each) => ({ repositoryKey, commit: key.commit, path: key.path, ...each }))),
+      .values(
+        batch.map((each) => ({ repositoryKey, commit: key.commit, path: key.path, ...each })),
+      ),
   );
 }
 
@@ -257,7 +266,10 @@ export function createCatalogStore(db: Database): CatalogStore {
       async (tx) => {
         const [row] = await tx.select().from(publicPluginListings).where(theListing(key));
         if (!row) return null;
-        const entries = await tx.select(entryColumns).from(publicPluginEntries).where(itsEntries(key));
+        const entries = await tx
+          .select(entryColumns)
+          .from(publicPluginEntries)
+          .where(itsEntries(key));
         return listingOf(row, entries);
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },

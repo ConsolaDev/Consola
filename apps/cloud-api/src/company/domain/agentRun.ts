@@ -115,10 +115,10 @@ export type PluginOfRun = {
   plugin: Plugin;
   files: PluginFiles;
   /**
-   * Its entry in its marketplace, as the marketplace was last read, when it still lists it: what
-   * the entry names for servers or hooks is never carried, with or without a `plugin.json`.
+   * Its marketplace's entry, as it was approved: what the entry names for servers or hooks is never
+   * carried, with or without a `plugin.json`.
    */
-  entry?: MarketplaceEntry | undefined;
+  entry: MarketplaceEntry;
 };
 
 /**

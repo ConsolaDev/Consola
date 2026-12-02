@@ -8,8 +8,9 @@ import { startApi } from './testing/harness.js';
 import type { Harness, Member } from './testing/harness.js';
 
 // Agent plugins' routes on the app as `main.ts` composes it (`startApi`, through `composeApi`),
-// with GitHub behind `fetch`: its API and its archives, read by the real repository reader. This
-// server has no GitHub App, so no token can be made: a private repository is never read.
+// with GitHub behind `fetch`: its API and its archives, read by the real repository reader, and kept
+// by the real public plugin catalog. This server has no GitHub App, so no token can be made: a
+// private repository is never read.
 
 let harness: Harness;
 
@@ -230,6 +231,12 @@ async function addMarketplace(who = owner) {
   return ask('POST', MARKETPLACES, {}, who, { repository: REPOSITORY });
 }
 
+/** Every public marketplace's last sync, as long ago as a Refresh waits for. */
+const tenMinutesLater = () =>
+  harness.db.catalog.execute(
+    sql`update public_plugin_listing set sync_started_at = sync_started_at - interval '11 minutes'`,
+  );
+
 /** The preview's approval, whole: the marketplace's commit and every plugin's. */
 const approvalOf = (preview: {
   marketplaceCommit: string;
@@ -257,7 +264,14 @@ describe('a marketplace, and installing from it', () => {
     const added = await addMarketplace();
     expect(added).toMatchObject({
       status: 201,
-      body: { repository: REPOSITORY, visibility: 'public', commit: market.branches.main },
+      body: {
+        repository: REPOSITORY,
+        visibility: 'public',
+        commit: market.branches.main,
+        syncState: 'ok',
+        syncedCommit: market.branches.main,
+        syncProblem: null,
+      },
     });
     const marketplaceId: string = added.body.marketplaceId;
     expect(await addMarketplace()).toMatchObject({
@@ -267,11 +281,13 @@ describe('a marketplace, and installing from it', () => {
 
     const detail = await ask('GET', MARKETPLACE, { marketplaceId }, member);
     expect(detail.status).toBe(200);
-    expect(detail.body.entries.map((each: { name: string }) => each.name)).toEqual([
-      'review-kit',
-      'diff-tools',
+    expect(detail.body.entries).toMatchObject([
+      { name: 'review-kit', state: 'ready', commit: market.branches.main, problem: null },
+      { name: 'diff-tools', state: 'ready', commit: market.branches.main, problem: null },
     ]);
 
+    // From here on, everything is read from what the sync stored.
+    const askedSoFar = gitHub.asked.length;
     const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'review-kit' }, member);
     expect(preview.status).toBe(200);
     expect(preview.body.plugins.map((each: { name: string }) => each.name)).toEqual([
@@ -312,6 +328,8 @@ describe('a marketplace, and installing from it', () => {
     expect(shown).toMatchObject({ status: 200, body: { name: 'review-kit', canManage: false } });
     expect(shown.body.skills[0].text).toContain(SKILL_MARK);
 
+    expect(gitHub.asked).toHaveLength(askedSoFar);
+
     // What the author wrote beside an entry is never answered; a plugin's text, only as its own.
     expect(answered.join('\n')).not.toContain(MANIFEST_MARK);
     expect(lines()).not.toContain(SKILL_MARK);
@@ -334,10 +352,19 @@ describe('a marketplace, and installing from it', () => {
       ...standardFiles(),
       ...pluginAt('diff-tools', {}, 'Diff better.'),
     });
+    // Synced a moment ago: a Refresh now answers what is stored, and asks nothing.
+    const asked = gitHub.asked.length;
     expect(await ask('POST', REFRESH, { marketplaceId }, owner)).toMatchObject({
       status: 200,
-      body: { commit: to },
+      body: { commit: preview.body.marketplaceCommit, syncState: 'ok' },
     });
+    expect(gitHub.asked).toHaveLength(asked);
+    await tenMinutesLater();
+    expect(await ask('POST', REFRESH, { marketplaceId }, owner)).toMatchObject({
+      status: 200,
+      body: { commit: to, syncedCommit: to },
+    });
+    const askedToRefresh = gitHub.asked.length;
     const view = await ask('GET', PLUGINS, {}, member);
     expect(view.body.plugins[0].updateAvailable).toBe(to);
 
@@ -352,12 +379,11 @@ describe('a marketplace, and installing from it', () => {
       status: 200,
       body: { updated: [{ installId, commit: to, updateAvailable: null }], added: [] },
     });
-    // GitHub is asked only when a person reads it: a page's load asks nothing.
-    const asked = gitHub.asked.length;
+    // Only a sync asks GitHub: no page, preview or update does.
     await ask('GET', PLUGINS, {}, member);
     await ask('GET', PLUGIN, { installId }, member);
     await ask('GET', MARKETPLACE, { marketplaceId }, member);
-    expect(gitHub.asked).toHaveLength(asked);
+    expect(gitHub.asked).toHaveLength(askedToRefresh);
   });
 
   it('keeps a plugin another needs, and a marketplace while a plugin of it is installed', async () => {
@@ -417,6 +443,36 @@ describe('a marketplace, and installing from it', () => {
     expect((await ask('GET', PLUGINS, {}, owner)).body.marketplaces).toEqual([]);
   });
 
+  it('is stored once for every workspace that adds it, and each sees its own alone', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    const first: string = (await addMarketplace()).body.marketplaceId;
+    const downloads = () =>
+      gitHub.asked.filter((url) => url.startsWith('https://codeload.github.com')).length;
+    const downloaded = downloads();
+    const stranger = await harness.member('owner');
+    const second: string = (await addMarketplace(stranger)).body.marketplaceId;
+    expect(second).not.toBe(first);
+    expect(downloads()).toBe(downloaded);
+    const preview = await ask(
+      'GET',
+      PREVIEW,
+      { marketplaceId: second, name: 'diff-tools' },
+      stranger,
+    );
+    const installed = await ask(
+      'POST',
+      INSTALL,
+      { marketplaceId: second, name: 'diff-tools' },
+      stranger,
+      approvalOf(preview.body),
+    );
+    expect(installed.status).toBe(201);
+    expect((await ask('GET', PLUGINS, {}, owner)).body.plugins).toEqual([]);
+    expect((await ask('DELETE', MARKETPLACE, { marketplaceId: first }, owner)).status).toBe(204);
+    const { installId } = installed.body.installed[0];
+    expect((await ask('GET', PLUGIN, { installId }, stranger)).status).toBe(200);
+  });
+
   it('is another workspace’s to see, and to change, and none of this one’s', async () => {
     gitHub.repository(REPOSITORY, standardFiles());
     const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
@@ -460,91 +516,59 @@ describe('a member', () => {
     expect(await ask('DELETE', MARKETPLACE, { marketplaceId }, member)).toEqual(refused);
     expect(gitHub.asked).toHaveLength(asked);
   });
-
-  it('reads a private marketplace’s stored entries, and is refused its previews before GitHub is asked', async () => {
-    gitHub.repository(REPOSITORY, standardFiles());
-    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
-    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, owner);
-    const installed = await ask(
-      'POST',
-      INSTALL,
-      { marketplaceId, name: 'diff-tools' },
-      owner,
-      approvalOf(preview.body),
-    );
-    const installId: string = installed.body.installed[0].installId;
-    // As a refresh would find it once its repository went private.
-    await harness.db.company.execute(sql`update plugin_marketplace set private = true`);
-    const asked = gitHub.asked.length;
-
-    const detail = await ask('GET', MARKETPLACE, { marketplaceId }, member);
-    expect(detail).toMatchObject({
-      status: 200,
-      body: { visibility: 'private', canManage: false },
-    });
-    expect(detail.body.entries).toHaveLength(2);
-    expect((await ask('GET', PLUGIN, { installId }, member)).status).toBe(200);
-    const refused = { status: 403, body: { error: 'not_allowed' } };
-    expect(await ask('GET', PREVIEW, { marketplaceId, name: 'review-kit' }, member)).toEqual(
-      refused,
-    );
-    expect(await ask('GET', UPDATE, { installId }, member)).toEqual(refused);
-    expect(gitHub.asked).toHaveLength(asked);
-
-    // An owner may have it read, and this server has no GitHub App to read it with: it is never
-    // read as anyone could, nor named.
-    expect(await ask('GET', PREVIEW, { marketplaceId, name: 'review-kit' }, owner)).toEqual({
-      status: 404,
-      body: { error: 'repository_not_found' },
-    });
-    expect(gitHub.asked).toHaveLength(asked);
-  });
 });
 
-describe('the limits for reading public repositories', () => {
-  it('answer GitHub’s in words, with when it resets, and ask GitHub nothing more until then', async () => {
+describe('a limit for reading GitHub', () => {
+  it('is said on the marketplace, with when it syncs again, and stops no one reading what is stored', async () => {
     gitHub.repository(REPOSITORY, standardFiles());
     const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
     const reset = Math.floor(Date.now() / 1000) + 600;
     gitHub.state.limitedUntil = reset;
+    await tenMinutesLater();
+    const unavailable = { status: 503, body: { error: 'repository_unavailable' } };
+    expect(await ask('POST', REFRESH, { marketplaceId }, owner)).toEqual(unavailable);
     const asked = gitHub.asked.length;
     const resetsAt = new Date(reset * 1000).toISOString();
-    const words =
-      'GitHub’s limit for reading public repositories was reached. ' +
-      `It resets at ${resetsAt.slice(11, 16)} UTC.`;
-    const limited = {
-      status: 503,
-      body: { error: 'github_rate_limited', message: words, resetsAt },
-    };
-    expect(await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, member)).toEqual(
-      limited,
-    );
-    expect(gitHub.asked).toHaveLength(asked + 1);
-    expect(await ask('GET', PREVIEW, { marketplaceId, name: 'review-kit' }, owner)).toEqual(
-      limited,
-    );
-    expect(await ask('POST', REFRESH, { marketplaceId }, owner)).toEqual(limited);
-    expect(gitHub.asked).toHaveLength(asked + 1);
-  });
-
-  it('answer a workspace’s members past 20 reads a minute in the same words, and not its owners', async () => {
-    const names = Array.from({ length: 21 }, (_, i) => `kit-${String(i).padStart(2, '0')}`);
-    gitHub.repository(REPOSITORY, {
-      '.claude-plugin/marketplace.json': marketplaceFile(names.map((name) => ({ name }))),
-      ...Object.assign({}, ...names.map((name) => pluginAt(name))),
+    expect(await ask('GET', MARKETPLACE, { marketplaceId }, member)).toMatchObject({
+      status: 200,
+      body: {
+        syncState: 'failed',
+        syncProblem:
+          'GitHub’s limit for reading repositories was reached. ' +
+          `It syncs again at ${resetsAt.slice(11, 16)} UTC.`,
+        nextSyncAt: resetsAt,
+      },
     });
+    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, member);
+    expect(preview.status).toBe(200);
+    expect(
+      await ask(
+        'POST',
+        INSTALL,
+        { marketplaceId, name: 'diff-tools' },
+        owner,
+        approvalOf(preview.body),
+      ),
+    ).toMatchObject({ status: 201 });
+    await tenMinutesLater();
+    expect((await ask('POST', REFRESH, { marketplaceId }, owner)).status).toBe(200);
+    expect(gitHub.asked).toHaveLength(asked);
+  });
+});
+
+describe('a plugin no sync has stored yet', () => {
+  it('is said to be pending, and is neither previewed nor installed', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
     const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
-    for (const name of names.slice(0, 20)) {
-      expect((await ask('GET', PREVIEW, { marketplaceId, name }, member)).status).toBe(200);
-    }
-    const last = names[20] ?? '';
-    const refused = await ask('GET', PREVIEW, { marketplaceId, name: last }, member);
-    expect(refused).toMatchObject({ status: 503, body: { error: 'github_rate_limited' } });
-    expect(refused.body.message).toMatch(
-      /^This workspace’s limit for reading public repositories from GitHub was reached\. It resets at \d\d:\d\d UTC\.$/,
+    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, owner);
+    await harness.db.catalog.execute(
+      sql`delete from public_plugin_entry where name = 'diff-tools'`,
     );
-    // What was read already is kept, and costs nothing; an owner is not counted.
-    expect((await ask('GET', PREVIEW, { marketplaceId, name: 'kit-00' }, member)).status).toBe(200);
-    expect((await ask('GET', PREVIEW, { marketplaceId, name: last }, owner)).status).toBe(200);
+    const detail = await ask('GET', MARKETPLACE, { marketplaceId }, member);
+    expect(detail.body.entries[1]).toMatchObject({ state: 'pending', commit: null });
+    const notSynced = { status: 409, body: { error: 'plugin_not_synced' } };
+    const at = { marketplaceId, name: 'diff-tools' };
+    expect(await ask('GET', PREVIEW, at, member)).toEqual(notSynced);
+    expect(await ask('POST', INSTALL, at, owner, approvalOf(preview.body))).toEqual(notSynced);
   });
 });

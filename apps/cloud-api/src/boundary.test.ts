@@ -549,7 +549,11 @@ function violationsOf(file: string, source: string): string[] {
     }
     if (NEVER.some((pattern) => matches(pattern, specifier))) return true;
     // Only accounts holds accounts: not even another part's tests bring Better Auth in.
-    if (part !== null && part !== 'accounts' && AUTH_LIBRARIES.some((pattern) => matches(pattern, specifier))) {
+    if (
+      part !== null &&
+      part !== 'accounts' &&
+      AUTH_LIBRARIES.some((pattern) => matches(pattern, specifier))
+    ) {
       return true;
     }
     if (test) return false;

@@ -98,6 +98,13 @@ describe('slackRequestStart', () => {
           name: 'review-kit',
           repository: 'sprocket/claude-code-marketplace',
           plugin: read.plugin,
+          entry: {
+            name: 'review-kit',
+            description: '',
+            keywords: [],
+            source: { kind: 'path', path: 'plugins/review-kit' },
+            manifest: {},
+          },
           files,
         },
       ]),

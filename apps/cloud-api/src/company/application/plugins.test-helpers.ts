@@ -1,7 +1,19 @@
 import { createHash } from 'node:crypto';
+import { readMarketplaceFolder, readPlugin } from '@consola/factory-spec';
+import type { Plugin, PluginFiles } from '@consola/factory-spec';
+import { NO_SUCH_REF, noFilesWords, placeOf, PRIVATE_ELSEWHERE } from '../../shared/pluginPlace.js';
+import { folderKey } from '../../shared/pluginSync.js';
+import type { AskedPlace, FolderSource, FolderState } from '../../shared/pluginSync.js';
 import type { GitHubRepository } from '../domain/connections.js';
+import type { ReadyEntry } from '../domain/plugins.js';
 import type { GitHubApp, GitHubTokenMinter } from './gitHubPorts.js';
-import type { FolderRead, RepositoryReader } from './pluginPorts.js';
+import type {
+  FolderRead,
+  PublicListing,
+  PublicPluginCatalog,
+  RepositoryReader,
+  SyncAnswer,
+} from './pluginPorts.js';
 
 /** A repository of the fake GitHub. */
 export type FakeRepository = {
@@ -42,15 +54,22 @@ export function fakeGitHub() {
     [];
   const revoked: string[] = [];
   let nextId = 900;
-  /** `down`: GitHub answers nothing. `limitedUntil`: its rate limit for reads with no token. */
-  const state: { down: boolean; limitedUntil: string | null } = {
-    down: false,
-    limitedUntil: null,
+  /**
+   * `down`: GitHub answers nothing. `limitedUntil`: its rate limit for reads with no token, and
+   * `tokensLimitedUntil`: for reads with one, of the repositories in it.
+   */
+  const state: {
+    down: boolean;
+    limitedUntil: string | null;
+    tokensLimitedUntil: Map<number, string>;
+  } = { down: false, limitedUntil: null, tokensLimitedUntil: new Map() };
+  const limited = (token: string | undefined) => {
+    const resetsAt =
+      token === undefined
+        ? state.limitedUntil
+        : (state.tokensLimitedUntil.get(tokens.get(token) ?? -1) ?? null);
+    return resetsAt === null ? null : ({ kind: 'rate-limited', resetsAt } as const);
   };
-  const limited = (token: string | undefined) =>
-    state.limitedUntil !== null && token === undefined
-      ? ({ kind: 'rate-limited', resetsAt: state.limitedUntil, by: 'github' } as const)
-      : null;
 
   const reachable = (found: FakeRepository | undefined, token: string | undefined) =>
     found !== undefined &&
@@ -156,6 +175,8 @@ export function fakeGitHub() {
     minted,
     revoked,
     state,
+    /** The repositories each installation covers, by their ids. */
+    covered,
     /** A repository whose `main` holds `files`. */
     repository(
       name: string,
@@ -196,6 +217,166 @@ export function fakeGitHub() {
 }
 
 export type FakeGitHub = ReturnType<typeof fakeGitHub>;
+
+/**
+ * The public plugin catalog, as company sees it through its port, over the fake GitHub: it reads
+ * with no credential and keeps in memory what it read, for every workspace. The real one, with its
+ * limits and its tables, is another part, with tests of its own; the app's tests run both together.
+ */
+export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'>) {
+  type Kept = { listing: PublicListing; ready: Map<string, Omit<ReadyEntry, 'home'>> };
+  const kept = new Map<string, Kept>();
+  const contents = new Map<string, { digest: string; files: PluginFiles }>();
+  const { reader } = gitHub;
+  const textOf = (key: { repositoryId: number; ref: string | null }) =>
+    `${key.repositoryId} ${key.ref ?? ''}`;
+
+  async function keep(repository: string, commit: string, path: string): Promise<FolderState> {
+    const read = await reader.readFolders(repository, commit, [{ path, keep: 'files' }]);
+    if (read.kind !== 'read') return { state: 'refused', problem: PRIVATE_ELSEWHERE };
+    const [folder] = read.folders;
+    if (!folder?.ok) return { state: 'refused', problem: folder?.message ?? '' };
+    contents.set(folderKey({ repository, commit, path }), folder);
+    return { state: 'read', digest: folder.digest };
+  }
+
+  async function place(repository: string, ref: string | null, path: string): Promise<AskedPlace> {
+    const found = await reader.resolve(repository, { ref: ref ?? undefined });
+    if (found.kind === 'not-found') return { kind: 'refused', problem: PRIVATE_ELSEWHERE };
+    if (found.kind === 'no-such-ref') return { kind: 'refused', problem: NO_SUCH_REF };
+    if (found.kind !== 'resolved') return found;
+    const { repository: named, sha } = found.resolved;
+    return { kind: 'folder', folder: { home: 'public', repository: named, commit: sha, path } };
+  }
+
+  async function sync(repository: string, ref: string | null, onlyId?: number) {
+    const found = await reader.resolve(repository, { ref: ref ?? undefined });
+    if (found.kind === 'no-such-ref') {
+      return { kind: 'invalid' as const, problems: [{ path: '', message: NO_SUCH_REF }] };
+    }
+    if (found.kind !== 'resolved') return found;
+    const { id, repository: named, sha } = found.resolved;
+    if (onlyId !== undefined && id !== onlyId) return { kind: 'not-found' } as const;
+    const read = await reader.readFolders(named, sha, [{ path: '.claude-plugin', keep: 'files' }]);
+    if (read.kind === 'too-large') return { kind: 'unavailable' } as const;
+    if (read.kind !== 'read') return read;
+    const [folder] = read.folders;
+    const list = folder?.ok ? readMarketplaceFolder(folder.files) : null;
+    if (!list?.ok) return { kind: 'invalid' as const, problems: list?.problems ?? [] };
+    const ready: Kept['ready'] = new Map();
+    const entries: PublicListing['entries'] = {};
+    for (const entry of list.marketplace.plugins) {
+      const { name } = entry;
+      const at = placeOf({ repository: named, commit: sha, ref }, entry.source);
+      const refuse = (problem: string, commit: string | null = null) => {
+        entries[name] = { state: 'refused', problem, commit };
+      };
+      if (at.kind === 'unsupported') {
+        refuse(at.message);
+        continue;
+      }
+      const from = at.kind === 'own' ? named : at.repository;
+      const asked: AskedPlace =
+        at.sha === null
+          ? await place(from, at.ref, at.path)
+          : {
+              kind: 'folder',
+              folder: { home: 'public', repository: from, commit: at.sha, path: at.path },
+            };
+      if (asked.kind === 'refused') refuse(asked.problem);
+      if (asked.kind !== 'folder') continue;
+      const { home: _home, ...key } = asked.folder;
+      const state = await keep(key.repository, key.commit, key.path);
+      const files = contents.get(folderKey(key))?.files;
+      if (state.state === 'refused') refuse(state.problem, key.commit);
+      else if (!files || files.texts.length === 0) refuse(noFilesWords(key.path), key.commit);
+      else {
+        const parsed = readPlugin(files, entry);
+        if (!parsed.ok) refuse(parsed.problems[0]?.message ?? '', key.commit);
+        else {
+          const pinned = { ...key, digest: state.digest };
+          entries[name] = { state: 'ready', ...pinned };
+          ready.set(name, { ...pinned, summary: parsed.plugin satisfies Plugin });
+        }
+      }
+    }
+    const listing: PublicListing = {
+      repositoryId: id,
+      repository: named,
+      ref,
+      commit: sha,
+      readAt: '2026-12-02T09:00:00.000Z',
+      marketplace: list.marketplace,
+      problems: list.problems,
+      entries,
+      sync: {
+        state: 'ok',
+        problem: null,
+        syncedAt: '2026-12-02T09:00:00.000Z',
+        syncedCommit: sha,
+        nextSyncAt: '2026-12-03T09:00:00.000Z',
+        startedAt: '2026-12-02T09:00:00.000Z',
+      },
+    };
+    kept.set(textOf(listing), { listing, ready });
+    return { kind: 'kept', listing } as const;
+  }
+
+  const failed = (
+    failure: Extract<SyncAnswer, { kind: 'failed' }>['failure'],
+    key: { repositoryId: number; ref: string | null },
+  ): SyncAnswer => {
+    const known = kept.get(textOf(key));
+    if (known) {
+      known.listing = { ...known.listing, sync: { ...known.listing.sync, state: 'failed' } };
+    }
+    return { kind: 'failed', failure };
+  };
+
+  const source: FolderSource<PluginFiles> = {
+    known: async () => new Map<string, FolderState>(),
+    async read(folders) {
+      const states = new Map<string, FolderState>();
+      for (const { repository, commit, path } of folders) {
+        states.set(folderKey({ repository, commit, path }), await keep(repository, commit, path));
+      }
+      return { kind: 'stored', states, bytes: 0 };
+    },
+    files: async (folder) => contents.get(folderKey(folder))?.files ?? null,
+  };
+
+  const catalog: PublicPluginCatalog = {
+    async open(repository, ref) {
+      const answer = await sync(repository, ref);
+      if (answer.kind !== 'kept') return answer;
+      const { repositoryId, repository: named } = answer.listing;
+      const synced = Promise.resolve<SyncAnswer>({ kind: 'synced', cut: false });
+      return { kind: 'opened', repositoryId, repository: named, synced };
+    },
+    async refresh({ repository, ...key }) {
+      const named = kept.get(textOf(key))?.listing.repository ?? repository;
+      const answer = await sync(named, key.ref, key.repositoryId);
+      if (answer.kind === 'kept') return { kind: 'synced', cut: false };
+      return answer.kind === 'invalid' ? answer : failed(answer, key);
+    },
+    listings: async (keys) =>
+      keys.flatMap((key) => {
+        const found = kept.get(textOf(key));
+        return found ? [found.listing] : [];
+      }),
+    async ready(key, names, commit) {
+      const found = kept.get(textOf(key));
+      if (found?.listing.commit !== commit) return new Map();
+      return new Map([...found.ready].filter(([name]) => names.includes(name)));
+    },
+    async files(key) {
+      const found = contents.get(folderKey(key));
+      return found?.digest === key.digest ? found.files : null;
+    },
+    publicReads: () => ({ place, source }),
+  };
+  return catalog;
+}
 
 /** A marketplace's file, of plugins in folders of its own unless one says otherwise. */
 export const marketplaceFile = (

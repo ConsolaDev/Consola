@@ -9,12 +9,7 @@ import type {
 } from './gitHubPorts.js';
 import { mintGitHubToken } from './gitHubTokens.js';
 import type { TokenMintLog } from './gitHubTokens.js';
-import type {
-  FoldersAnswer,
-  RepositoryReader,
-  Unreadable,
-  WantedFolder,
-} from './pluginPorts.js';
+import type { FoldersAnswer, RepositoryReader, Unreadable, WantedFolder } from './pluginPorts.js';
 import type { Clock } from './ports.js';
 
 /*

@@ -7,7 +7,7 @@ import {
   pullRequestEventOf,
   readPlugin,
 } from '@consola/factory-spec';
-import type { PluginFiles } from '@consola/factory-spec';
+import type { MarketplaceEntry, PluginFiles } from '@consola/factory-spec';
 import {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_FILES_MAX_BYTES,
@@ -27,7 +27,7 @@ import type { PluginOfRun } from '../domain/agentRun.js';
 import type { Caller } from '../domain/caller.js';
 import type { FactoryFile } from '../domain/factory.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
-import { installedPluginsForRuns, keepingRunsInStep, startAgentRunsFor } from './agentRuns.js';
+import { keepingRunsInStep, startAgentRunsFor } from './agentRuns.js';
 import type { GitHubEvent } from './agentRuns.js';
 import { applyRunnerUpdate, getSession, listSessions, stopSession } from './cloudSessions.js';
 import type {
@@ -39,7 +39,7 @@ import type {
   SessionStartRequest,
   TeamStore,
 } from './ports.js';
-import type { InstalledPlugin, PluginStore } from './pluginPorts.js';
+import type { InstalledPlugin } from './pluginPorts.js';
 import { readRun } from './runs.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
@@ -452,14 +452,21 @@ describe('an agent run carries the skills of installed plugins', () => {
     };
     const read = readPlugin(files);
     if (!read.ok) throw new Error('the plugin does not read');
+    const entry: MarketplaceEntry = {
+      name,
+      description: '',
+      keywords: [],
+      source: { kind: 'path', path: `plugins/${name}` },
+      manifest: {},
+    };
     return {
       installId: `install-${name}`,
       name,
-      marketplace: 'sprocket-tools',
       repository: 'sprocket/claude-code-marketplace',
       commit: 'c'.repeat(40),
       path: `plugins/${name}`,
       plugin: read.plugin,
+      entry,
       files,
     };
   };
@@ -497,52 +504,15 @@ describe('an agent run carries the skills of installed plugins', () => {
     expect(lines.join('\n')).not.toContain('carries no skills');
   });
 
-  it("hands each plugin its own marketplace's entry, whose servers' files no run carries", async () => {
+  it("carries no file of servers that a plugin's approved entry names", async () => {
     const plugin = pluginInstalled('review-kit', {
       'skills/checklist/SKILL.md': checklist,
       'config/servers.json': '{"tracker":{"url":"https://tracker.sprocket.dev/mcp"}}',
     });
-    const entryIn = (manifest: Record<string, unknown>) => ({
-      name: 'review-kit',
-      description: '',
-      keywords: [],
-      source: { kind: 'path' as const, path: 'plugins/review-kit' },
-      manifest,
-    });
-    const named = entryIn({ mcpServers: './config/servers.json' });
-    const store: Pick<PluginStore, 'installs' | 'marketplaces' | 'allFiles'> = {
-      installs: async () =>
-        [
-          { ...plugin, workspaceId: 'acme', marketplaceId: 'sprocket-tools', digest: 'd' },
-          {
-            ...plugin,
-            installId: 'install-gone',
-            name: 'gone-kit',
-            workspaceId: 'acme',
-            marketplaceId: 'sprocket-tools',
-            digest: 'd',
-          },
-        ].map((install) => ({ ...install, installedBy: 'person-dana', installedAt: '' })) as never,
-      marketplaces: async () =>
-        [
-          { marketplaceId: 'other', marketplace: { name: 'other', plugins: [entryIn({})] } },
-          { marketplaceId: 'sprocket-tools', marketplace: { name: 'tools', plugins: [named] } },
-        ] as never,
-      allFiles: async () =>
-        new Map([
-          ['install-review-kit', plugin.files],
-          ['install-gone', plugin.files],
-        ]),
-    };
-    const read = await installedPluginsForRuns(store, 'acme');
-    expect(read.map((each) => [each.installId, each.entry])).toEqual([
-      ['install-review-kit', named],
-      ['install-gone', undefined],
-    ]);
-
+    const manifest = { mcpServers: './config/servers.json' };
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    installedPlugins = [{ ...plugin, entry: named }];
+    installedPlugins = [{ ...plugin, entry: { ...plugin.entry, manifest } }];
     const { ports, starts } = portsFor();
     await startAgentRunsFor(ports, eventOf());
     const agentRun = starts[0]?.[1].agentRun as AgentRun;

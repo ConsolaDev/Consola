@@ -173,6 +173,13 @@ describe("an agent run's start, with the plugins installed for its workspace", (
       name,
       repository: 'sprocket/claude-code-marketplace',
       plugin: read.plugin,
+      entry: {
+        name,
+        description: '',
+        keywords: [],
+        source: { kind: 'path', path: `plugins/${name}` },
+        manifest: {},
+      },
       files,
     };
   };

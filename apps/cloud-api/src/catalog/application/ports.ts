@@ -3,7 +3,7 @@
 
 import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import type { RunInLane } from '../../shared/lanes.js';
-import type { FolderState, RowFacts, SyncFacts, WrittenRow } from '../../shared/pluginSync.js';
+import type { FolderState, RowFacts, WrittenRow } from '../../shared/pluginSync.js';
 import type {
   CatalogKey,
   CatalogListing,
@@ -159,7 +159,11 @@ export type CatalogStore = {
    * Each named ready entry as one sync left it, where it led and what was read there together, while
    * the listing's list is of `commit`.
    */
-  ready(key: CatalogKey, names: readonly string[], commit: string): Promise<Map<string, ReadyEntry>>;
+  ready(
+    key: CatalogKey,
+    names: readonly string[],
+    commit: string,
+  ): Promise<Map<string, ReadyEntry>>;
   /** A stored folder's files, or null when none of that digest are stored. */
   files(key: PinnedContent): Promise<PluginFiles | null>;
   /** Which of these folders are stored, by `folderKey`, each marked as used now. */

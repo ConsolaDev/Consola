@@ -1,11 +1,18 @@
-import type {
-  Marketplace,
-  MarketplaceEntry,
-  Plugin,
-  PluginFiles,
-  PluginProblem,
-} from '@consola/factory-spec';
-import { and, asc, count, eq, inArray, isNull, lt, lte, notExists, notInArray, or, sql } from 'drizzle-orm';
+import type { Marketplace, MarketplaceEntry, Plugin, PluginProblem } from '@consola/factory-spec';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  notExists,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { folderKey } from '../../../shared/pluginSync.js';
 import type {
@@ -257,11 +264,6 @@ const anyContentOf = (key: PrivateKey, contents: readonly OwnContentKey[]): SQL 
 
 const ownKey = ({ commit, path }: OwnContentKey) => `${commit} ${path}`;
 
-const keyOf = (install: PluginInstall): PrivateKey => ({
-  workspaceId: install.workspaceId,
-  marketplaceId: install.marketplaceId,
-});
-
 /** What was approved is not what is there any more: the transaction is rolled back. */
 class Changed extends Error {}
 
@@ -391,6 +393,37 @@ async function addInstall(tx: Transaction, install: PluginInstall): Promise<bool
   return inserted.length > 0;
 }
 
+/** Private marketplaces' listings, each with its entries. */
+async function listingsOf(
+  tx: Transaction,
+  workspaceId: string,
+  marketplaceIds: readonly string[],
+): Promise<Map<string, Listing>> {
+  if (marketplaceIds.length === 0) return new Map();
+  const ids = [...marketplaceIds];
+  const rows = await tx
+    .select()
+    .from(pluginListings)
+    .where(
+      and(eq(pluginListings.workspaceId, workspaceId), inArray(pluginListings.marketplaceId, ids)),
+    );
+  const entries = await tx
+    .select(entryColumns)
+    .from(pluginEntries)
+    .where(
+      and(eq(pluginEntries.workspaceId, workspaceId), inArray(pluginEntries.marketplaceId, ids)),
+    );
+  const of = new Map<string, EntryRow[]>();
+  for (const entry of entries) {
+    const same = of.get(entry.marketplaceId);
+    if (same) same.push(entry);
+    else of.set(entry.marketplaceId, [entry]);
+  }
+  return new Map(
+    rows.map((row) => [row.marketplaceId, listingOf(row, of.get(row.marketplaceId) ?? [])]),
+  );
+}
+
 /** What a workspace keeps of its plugins: its marketplaces, its installs and its private listings. */
 export function createPluginStore(db: Database): PluginStore {
   /** Writes a workspace's installs, held, so no two writes of one workspace's are at once. */
@@ -415,36 +448,6 @@ export function createPluginStore(db: Database): PluginStore {
   /** Reads as everything was at one moment, so no two parts of it are of two syncs. */
   const atOneMoment = <T>(read: (tx: Transaction) => Promise<T>): Promise<T> =>
     db.transaction(read, { isolationLevel: 'repeatable read', accessMode: 'read only' });
-
-  async function listingsOf(
-    tx: Transaction,
-    workspaceId: string,
-    marketplaceIds: readonly string[],
-  ): Promise<Map<string, Listing>> {
-    if (marketplaceIds.length === 0) return new Map();
-    const ids = [...marketplaceIds];
-    const rows = await tx
-      .select()
-      .from(pluginListings)
-      .where(
-        and(eq(pluginListings.workspaceId, workspaceId), inArray(pluginListings.marketplaceId, ids)),
-      );
-    const entries = await tx
-      .select(entryColumns)
-      .from(pluginEntries)
-      .where(
-        and(eq(pluginEntries.workspaceId, workspaceId), inArray(pluginEntries.marketplaceId, ids)),
-      );
-    const of = new Map<string, EntryRow[]>();
-    for (const entry of entries) {
-      const same = of.get(entry.marketplaceId);
-      if (same) same.push(entry);
-      else of.set(entry.marketplaceId, [entry]);
-    }
-    return new Map(
-      rows.map((row) => [row.marketplaceId, listingOf(row, of.get(row.marketplaceId) ?? [])]),
-    );
-  }
 
   const installsOf = async (from: Pick<Database, 'select'>, workspaceId: string) => {
     const rows = await from
@@ -559,10 +562,7 @@ export function createPluginStore(db: Database): PluginStore {
           )
           .for('update');
         if (!was) throw new Changed();
-        await tx
-          .update(pluginInstalls)
-          .set(changed)
-          .where(theInstall(workspaceId, installId));
+        await tx.update(pluginInstalls).set(changed).where(theInstall(workspaceId, installId));
         for (const each of added) if (!(await addInstall(tx, each))) throw new Changed();
         if (added.length > 0) await holdRoom(tx, workspaceId, most);
         await dropFilesOf(tx, was);

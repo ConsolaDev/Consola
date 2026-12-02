@@ -221,7 +221,9 @@ describe('a public marketplace', () => {
     outside.repository.private = true;
     gitHub.repository(
       REPOSITORY,
-      marketplaceFile([{ name: 'outside', source: { source: 'github', repo: 'sprocket/secrets' } }]),
+      marketplaceFile([
+        { name: 'outside', source: { source: 'github', repo: 'sprocket/secrets' } },
+      ]),
     );
     const { key } = await open(catalogOf());
     expect((await listingOf(key)).entries.outside).toEqual({
@@ -334,7 +336,8 @@ describe('a sync', () => {
     const { commit, entries } = await listingOf(key);
     expect(commit).toBe(second);
     const commits = Object.values(entries).map((entry) => entry.commit);
-    expect(commits.sort()).toEqual([second, first, first].sort());
+    expect(commits.filter((each) => each === second)).toHaveLength(1);
+    expect(commits.filter((each) => each === first)).toHaveLength(2);
     const ready = await store.ready(key, names, commit);
     for (const [name, entry] of Object.entries(entries)) {
       const text = entry.commit === second ? 'Another text.' : `Use ${name}.`;
@@ -388,8 +391,7 @@ describe('GitHub’s limit for reads with no credential', () => {
     });
     expect((await listingOf(key)).sync).toMatchObject({
       state: 'failed',
-      problem:
-        'GitHub’s limit for reading repositories was reached. It syncs again at 09:30 UTC.',
+      problem: 'GitHub’s limit for reading repositories was reached. It syncs again at 09:30 UTC.',
       nextSyncAt: resetsAt,
     });
     gitHub.askedSince();

@@ -162,13 +162,7 @@ export const pluginContentFiles = pgTable(
   (table) => [
     primaryKey({
       name: 'plugin_content_file_pk',
-      columns: [
-        table.workspaceId,
-        table.marketplaceId,
-        table.commit,
-        table.path,
-        table.filePath,
-      ],
+      columns: [table.workspaceId, table.marketplaceId, table.commit, table.path, table.filePath],
     }),
     foreignKey({
       name: 'plugin_content_file_content_fk',

@@ -6,14 +6,17 @@ import {
   dependencyState,
   mayReadMarketplace,
   neededBy,
-  placeOf,
+  NOT_SYNCED_YET,
   readRef,
   readRepository,
+  shownSync,
   SUGGESTED_MARKETPLACES,
+  SYNC_CUT_OFF,
   updateOf,
   webAddress,
 } from './plugins.js';
-import type { PluginInstall, StoredMarketplace } from './plugins.js';
+import type { EntryState, Listing, PluginInstall, StoredMarketplace } from './plugins.js';
+import type { SyncFacts } from '../../shared/pluginSync.js';
 
 const SHA = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
@@ -41,13 +44,31 @@ const entry = (name: string, source: MarketplaceEntry['source']): MarketplaceEnt
   manifest: {},
 });
 
-const marketplace = (over: Partial<StoredMarketplace> = {}): StoredMarketplace => ({
-  workspaceId: 'acme',
-  marketplaceId: 'm1',
+const readyAt = (path: string, commit = SHA, digest = 'digest-1'): EntryState => ({
+  state: 'ready',
+  home: 'public',
   repository: 'sprocket/claude-code-marketplace',
-  repositoryId: 7,
-  ref: null,
-  private: false,
+  commit,
+  path,
+  digest,
+});
+
+const SYNCED: SyncFacts = {
+  state: 'ok',
+  problem: null,
+  syncedAt: '2026-12-02T09:00:00.000Z',
+  syncedCommit: SHA,
+  nextSyncAt: '2026-12-03T09:00:00.000Z',
+  startedAt: '2026-12-02T08:59:00.000Z',
+};
+
+const listing = (
+  entries: Record<string, EntryState> = {
+    'review-kit': readyAt('plugins/review-kit'),
+    'diff-tools': readyAt('plugins/diff-tools'),
+    packaged: { state: 'refused', problem: 'It is an npm package.', commit: null },
+  },
+): Listing => ({
   commit: SHA,
   readAt: '2026-12-02T09:00:00.000Z',
   marketplace: {
@@ -57,12 +78,24 @@ const marketplace = (over: Partial<StoredMarketplace> = {}): StoredMarketplace =
       entry('review-kit', { kind: 'path', path: 'plugins/review-kit' }),
       entry('diff-tools', { kind: 'path', path: 'plugins/diff-tools' }),
       entry('packaged', { kind: 'unsupported', message: 'It is an npm package.' }),
+      entry('unread', { kind: 'path', path: 'plugins/unread' }),
     ],
   },
   problems: [],
-  latest: {},
+  entries,
+  sync: SYNCED,
+});
+
+const marketplace = (over: Partial<StoredMarketplace> = {}): StoredMarketplace => ({
+  workspaceId: 'acme',
+  marketplaceId: 'm1',
+  repository: 'sprocket/claude-code-marketplace',
+  repositoryId: 7,
+  ref: null,
+  private: false,
   addedBy: 'ana',
   addedAt: '2026-12-02T09:00:00.000Z',
+  listing: listing(),
   ...over,
 });
 
@@ -71,10 +104,12 @@ const install = (over: Partial<PluginInstall> = {}): PluginInstall => ({
   installId: 'i1',
   marketplaceId: 'm1',
   name: 'review-kit',
+  home: 'public',
   repository: 'sprocket/claude-code-marketplace',
   commit: SHA,
   path: 'plugins/review-kit',
   digest: 'digest-1',
+  entry: entry('review-kit', { kind: 'path', path: 'plugins/review-kit' }),
   plugin: plugin(),
   installedBy: 'ana',
   installedAt: '2026-12-02T09:00:00.000Z',
@@ -113,76 +148,47 @@ describe('a repository as a person types it', () => {
   });
 });
 
-describe('where a plugin is', () => {
-  it('is the marketplace’s own repository for a folder of it, at its commit', () => {
-    expect(placeOf(marketplace(), entry('x', { kind: 'path', path: 'plugins/x' }))).toEqual({
-      kind: 'own',
-      sha: SHA,
-      ref: null,
-      path: 'plugins/x',
-    });
-  });
-
-  it('is the own repository for an entry naming it in another case, at what the entry says', () => {
-    const named = entry('x', {
-      kind: 'github',
-      repository: 'SPROCKET/Claude-Code-Marketplace',
-      ref: 'next',
-    });
-    expect(placeOf(marketplace(), named)).toEqual({
-      kind: 'own',
-      sha: null,
-      ref: 'next',
-      path: '',
-    });
-  });
-
-  it('is elsewhere for any other repository, and unsupported as its entry says', () => {
-    const other = entry('x', { kind: 'github', repository: 'sprocket/outside', sha: OTHER });
-    expect(placeOf(marketplace(), other)).toEqual({
-      kind: 'elsewhere',
-      repository: 'sprocket/outside',
-      sha: OTHER,
-      ref: null,
-      path: '',
-    });
-    const npm = entry('x', { kind: 'unsupported', message: 'It is an npm package.' });
-    expect(placeOf(marketplace(), npm)).toEqual(npm.source);
-  });
-});
-
 describe('an update', () => {
-  const AT = { repository: 'sprocket/claude-code-marketplace', path: 'plugins/review-kit' };
-  const read = (latest: StoredMarketplace['latest']) => marketplace({ latest });
+  const reading = (state: EntryState | undefined) =>
+    marketplace({ listing: listing(state ? { 'review-kit': state } : {}) });
 
-  it('is the commit the last read found, for the install it was read of', () => {
-    expect(
-      updateOf(install(), read({ 'review-kit': { commit: OTHER, digest: 'd2', of: SHA, ...AT } })),
-    ).toBe(OTHER);
+  it('is the commit the last sync found other files at', () => {
+    const moved = reading(readyAt('plugins/review-kit', OTHER, 'digest-2'));
+    expect(updateOf(install(), moved)).toBe(OTHER);
   });
 
-  it('is none for an install since, the same files, the same commit, or an unlisted plugin', () => {
-    const since = install({ commit: 'c'.repeat(40) });
-    expect(
-      updateOf(since, read({ 'review-kit': { commit: OTHER, digest: 'd2', of: SHA, ...AT } })),
-    ).toBeNull();
-    const same = read({ 'review-kit': { commit: OTHER, digest: 'digest-1', of: SHA, ...AT } });
+  it('is none for the same files, the same commit, one that cannot be had, or an unlisted one', () => {
+    const same = reading(readyAt('plugins/review-kit', OTHER, 'digest-1'));
     expect(updateOf(install(), same)).toBeNull();
-    expect(
-      updateOf(install(), read({ 'review-kit': { commit: SHA, digest: 'd2', of: SHA, ...AT } })),
-    ).toBeNull();
-    expect(
-      updateOf(
-        install({ name: 'gone' }),
-        read({ gone: { commit: OTHER, digest: null, of: SHA, ...AT } }),
-      ),
-    ).toBeNull();
-    expect(updateOf(install(), read({}))).toBeNull();
+    const at = reading(readyAt('plugins/review-kit', SHA, 'digest-2'));
+    expect(updateOf(install(), at)).toBeNull();
+    const refused = reading({ state: 'refused', problem: 'It is too large.', commit: OTHER });
+    expect(updateOf(install(), refused)).toBeNull();
+    expect(updateOf(install(), reading(undefined))).toBeNull();
     expect(updateOf(install(), undefined)).toBeNull();
   });
 
   it('reads no name an object has of its own', () => {
-    expect(updateOf(install({ name: 'constructor' }), read({}))).toBeNull();
+    expect(updateOf(install({ name: 'constructor' }), reading(undefined))).toBeNull();
+  });
+});
+
+describe('a sync, as it is shown', () => {
+  const now = Date.parse('2026-12-02T10:00:00.000Z') / 1000;
+  const started = (startedAt: string | null): SyncFacts => ({
+    ...SYNCED,
+    state: 'syncing',
+    startedAt,
+  });
+
+  it('is under way, until it has been for longer than one takes', () => {
+    expect(shownSync(started('2026-12-02T09:45:00.000Z'), now).state).toBe('syncing');
+    expect(shownSync(started(null), now).state).toBe('syncing');
+    expect(shownSync(started('2026-12-02T09:30:00.000Z'), now)).toMatchObject({
+      state: 'failed',
+      problem: SYNC_CUT_OFF,
+    });
+    expect(shownSync(SYNCED, now)).toEqual(SYNCED);
   });
 });
 
@@ -203,6 +209,10 @@ describe('what a plugin needs', () => {
     });
     expect(dependencyState({ name: 'nowhere' }, marketplace(), all())).toMatchObject({
       status: 'missing',
+    });
+    expect(dependencyState({ name: 'unread' }, marketplace(), all())).toEqual({
+      status: 'missing',
+      message: NOT_SYNCED_YET,
     });
     expect(dependencyState({ name: 'packaged' }, marketplace(), all())).toEqual({
       status: 'missing',

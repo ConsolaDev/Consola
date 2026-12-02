@@ -61,7 +61,8 @@ const ACCOUNT_TABLES: Record<string, string> = {
  * only what anyone can read on GitHub, read with no credential, once for every workspace.
  */
 const CATALOG_TABLES: Record<string, string> = {
-  public_plugin_listing: 'catalog: a public marketplace, by its repository’s id on GitHub and its ref',
+  public_plugin_listing:
+    'catalog: a public marketplace, by its repository’s id on GitHub and its ref',
   public_plugin_entry: 'catalog: a plugin a public marketplace lists, and where it led',
   public_plugin: 'catalog: a public plugin’s folder, of a repository at a commit',
   public_plugin_file: 'catalog: a public file’s text, once, by its bytes’ digest',

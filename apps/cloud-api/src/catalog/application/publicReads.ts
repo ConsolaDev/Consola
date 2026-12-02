@@ -41,7 +41,10 @@ export function isReadAsAnyone(value: unknown, of: ReadOf): boolean {
 function recorded(answer: FoldersAnswer, of: ReadOf): ReadAsAnyone<FoldersAnswer> {
   const copy: FoldersAnswer =
     answer.kind === 'read'
-      ? { kind: 'read', folders: Object.freeze(answer.folders.map((each) => Object.freeze({ ...each }))) }
+      ? {
+          kind: 'read',
+          folders: Object.freeze(answer.folders.map((each) => Object.freeze({ ...each }))),
+        }
       : { ...answer };
   answeredForAnyone.set(Object.freeze(copy), of);
   return copy as ReadAsAnyone<FoldersAnswer>;
@@ -189,7 +192,9 @@ export function readsAsAnyone(
       const stop = take({ calls: 0, downloads: 1 });
       if (stop?.kind === 'spent') return stop;
       const answer: FoldersAnswer =
-        stop?.kind === 'rate-limited' ? stop : await reader.readFolders(repository, commit, folders);
+        stop?.kind === 'rate-limited'
+          ? stop
+          : await reader.readFolders(repository, commit, folders);
       if (answer.kind === 'rate-limited' && !stop) quota.limited('downloads', answer.resetsAt);
       return recorded(answer, { repository, commit });
     },

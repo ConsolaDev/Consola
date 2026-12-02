@@ -141,6 +141,34 @@ export function pluginOf(
   return { ok: true, summary: read.plugin };
 }
 
+/** Where an entry's ref leads, for an entry that pins no commit. */
+async function askPlace(
+  anyone: AnyoneReader,
+  at: { repository: string; ref: string | null; path: string },
+  ownId: number | null,
+): Promise<AskedPlace> {
+  const found = await anyone.resolve(at.repository, at.ref);
+  switch (found.kind) {
+    case 'resolved': {
+      const { id, repository, sha } = found.resolved;
+      // The list's own name leads to another repository now.
+      if (ownId !== null && id !== ownId) return { kind: 'refused', problem: PRIVATE_ELSEWHERE };
+      return {
+        kind: 'folder',
+        folder: { home: 'public', repository, commit: sha, path: at.path },
+      };
+    }
+    case 'not-found':
+      return { kind: 'refused', problem: PRIVATE_ELSEWHERE };
+    case 'no-such-ref':
+      return { kind: 'refused', problem: NO_SUCH_REF };
+    case 'rate-limited':
+    case 'spent':
+    case 'unavailable':
+      return found;
+  }
+}
+
 /** The public plugin catalog, on the ports the deployment hands in. */
 export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> = {}) {
   const { store, clock, run } = ports;
@@ -150,10 +178,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   const laneOf = (asker: Asker) => (asker === null ? ROUND_LANE : `${ROUND_LANE} ${asker}`);
 
   /** Public folders, read with no credential and kept for every workspace. */
-  function publicSource(
-    anyone: AnyoneReader,
-    keepEmpty: boolean,
-  ): FolderSource<PluginFiles> {
+  function publicSource(anyone: AnyoneReader, keepEmpty: boolean): FolderSource<PluginFiles> {
     return {
       known: (folders) => store.contentsKnown(folders),
       async read(folders) {
@@ -188,34 +213,6 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       },
       files: (folder, digest) => store.files({ ...folder, digest }),
     };
-  }
-
-  /** Where an entry's ref leads, for an entry that pins no commit. */
-  async function askPlace(
-    anyone: AnyoneReader,
-    at: { repository: string; ref: string | null; path: string },
-    ownId: number | null,
-  ): Promise<AskedPlace> {
-    const found = await anyone.resolve(at.repository, at.ref);
-    switch (found.kind) {
-      case 'resolved': {
-        const { id, repository, sha } = found.resolved;
-        // The list's own name leads to another repository now.
-        if (ownId !== null && id !== ownId) return { kind: 'refused', problem: PRIVATE_ELSEWHERE };
-        return {
-          kind: 'folder',
-          folder: { home: 'public', repository, commit: sha, path: at.path },
-        };
-      }
-      case 'not-found':
-        return { kind: 'refused', problem: PRIVATE_ELSEWHERE };
-      case 'no-such-ref':
-        return { kind: 'refused', problem: NO_SUCH_REF };
-      case 'rate-limited':
-      case 'spent':
-      case 'unavailable':
-        return found;
-    }
   }
 
   function entriesToSync(

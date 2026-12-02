@@ -173,9 +173,7 @@ export const folderKey = (folder: Omit<SyncFolder, 'home'>): string =>
 const homeKey = (folder: SyncFolder) => `${folder.home} ${folderKey(folder)}`;
 
 /** What a stored folder is: files, with their digest, or why they were not kept. */
-export type FolderState =
-  | { state: 'read'; digest: string }
-  | { state: 'refused'; problem: string };
+export type FolderState = { state: 'read'; digest: string } | { state: 'refused'; problem: string };
 
 /** An entry's stored row, as the last sync that reached it left it. */
 export type RowFacts = {
@@ -209,9 +207,7 @@ export type FolderSource<Files> = {
   /** Which are stored already, by `folderKey`. They stay stored while the sync runs. */
   known(folders: readonly SyncFolder[]): Promise<Map<string, FolderState>>;
   /** Reads folders of one repository and commit, and stores them. Holds none of their files. */
-  read(
-    folders: readonly SyncFolder[],
-  ): Promise<
+  read(folders: readonly SyncFolder[]): Promise<
     | { kind: 'stored'; states: Map<string, FolderState>; bytes: number }
     /** None of them can be read, in words; nothing was stored. */
     | { kind: 'refused'; problem: string }

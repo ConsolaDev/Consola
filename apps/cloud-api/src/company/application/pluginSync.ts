@@ -1,12 +1,7 @@
 import { readMarketplaceFolder, readPlugin } from '@consola/factory-spec';
 import type { MarketplaceEntry, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import type { RunInLane } from '../../shared/lanes.js';
-import {
-  NO_SUCH_REF,
-  noFilesWords,
-  noRefWords,
-  placeOf,
-} from '../../shared/pluginPlace.js';
+import { NO_SUCH_REF, noFilesWords, noRefWords, placeOf } from '../../shared/pluginPlace.js';
 import {
   cutWords,
   DAILY_SYNC_SECONDS,
@@ -120,11 +115,7 @@ class MarketplaceGone extends Error {}
 const keyText = (key: PrivateKey) => `${key.workspaceId} ${key.marketplaceId}`;
 
 /** A private marketplace's folders, read with the workspace's token for its repository. */
-function ownSource(
-  ports: SyncPorts,
-  key: PrivateKey,
-  opening: Opened,
-): FolderSource<PluginFiles> {
+function ownSource(ports: SyncPorts, key: PrivateKey, opening: Opened): FolderSource<PluginFiles> {
   const { store, clock, limits } = ports;
   const { own, installationId } = opening;
   return {
@@ -174,7 +165,10 @@ async function askOwnPlace(
   switch (found.kind) {
     case 'resolved': {
       const { repository, sha } = found.resolved;
-      return { kind: 'folder', folder: { home: 'private', repository, commit: sha, path: at.path } };
+      return {
+        kind: 'folder',
+        folder: { home: 'private', repository, commit: sha, path: at.path },
+      };
     }
     case 'no-such-ref':
       return { kind: 'refused', problem: NO_SUCH_REF };

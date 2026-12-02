@@ -263,9 +263,7 @@ export function neededBy(
 ): PluginInstall[] {
   return all.installs.filter((other) => {
     if (other.installId === install.installId) return false;
-    const marketplace = all.marketplaces.find(
-      (each) => each.marketplaceId === other.marketplaceId,
-    );
+    const marketplace = all.marketplaces.find((each) => each.marketplaceId === other.marketplaceId);
     if (!marketplace) return false;
     return other.plugin.dependencies.some((needed) => {
       const state = dependencyState(needed, marketplace, all);

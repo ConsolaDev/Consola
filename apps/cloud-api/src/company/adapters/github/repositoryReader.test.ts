@@ -181,7 +181,6 @@ describe('GitHub’s rate limit', () => {
     expect(await reader.resolve(REPOSITORY, {})).toEqual({
       kind: 'rate-limited',
       resetsAt,
-      by: 'github',
     });
     // Asked once: nothing is tried again.
     expect(asked).toHaveLength(1);
@@ -197,7 +196,7 @@ describe('GitHub’s rate limit', () => {
     const download = readerOver({ [ARCHIVE]: limited(429, { 'retry-after': '30' }) });
     expect(
       await download.reader.readFolders(REPOSITORY, SHA, [{ path: '', keep: 'files' }]),
-    ).toEqual({ kind: 'rate-limited', resetsAt: '2026-12-02T09:00:30.000Z', by: 'github' });
+    ).toEqual({ kind: 'rate-limited', resetsAt: '2026-12-02T09:00:30.000Z' });
   });
 
   it('waits no longer than a day, whatever GitHub says', async () => {

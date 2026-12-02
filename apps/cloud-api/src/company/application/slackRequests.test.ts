@@ -4,7 +4,7 @@ import {
   readPlugin,
   SLACK_NO_REPLY,
 } from '@consola/factory-spec';
-import type { PluginFiles } from '@consola/factory-spec';
+import type { MarketplaceEntry, PluginFiles } from '@consola/factory-spec';
 import { AGENT_RUN_FILES_MAX_BYTES } from '@consola/runner-protocol';
 import type { AgentRun, FollowUp } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -701,14 +701,21 @@ describe('starting a request from Slack', () => {
     };
     const read = readPlugin(files);
     if (!read.ok) throw new Error('the plugin does not read');
+    const entry: MarketplaceEntry = {
+      name,
+      description: '',
+      keywords: [],
+      source: { kind: 'path', path: `plugins/${name}` },
+      manifest: {},
+    };
     return {
       installId: `install-${name}`,
       name,
-      marketplace: 'sprocket-tools',
       repository: 'sprocket/claude-code-marketplace',
       commit: 'c'.repeat(40),
       path: `plugins/${name}`,
       plugin: read.plugin,
+      entry,
       files,
     };
   };

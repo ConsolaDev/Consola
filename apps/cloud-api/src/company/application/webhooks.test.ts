@@ -112,6 +112,55 @@ const recorded = () =>
 
 const named = { deliveryId: DELIVERY_ID, event: 'pull_request' };
 
+describe('a push', () => {
+  const pushed = {
+    ref: 'refs/heads/main',
+    repository: { id: 4200, default_branch: 'main', full_name: 'sprocket/tools' },
+    installation: { id: 41 },
+  };
+  const heard: Array<[string, unknown]> = [];
+  const receivePush = (sent: WebhookDelivery) =>
+    receiveGitHubWebhook(
+      {
+        signatures,
+        installations,
+        events,
+        pushed: (workspaceId, push) => heard.push([workspaceId, push]),
+      },
+      sent,
+    );
+
+  beforeEach(() => {
+    heard.length = 0;
+  });
+
+  it('is heard once, for the workspace that holds its installation', async () => {
+    const sent = delivery(pushed, { event: 'push' });
+    expect(await receivePush(sent)).toMatchObject({ kind: 'recorded' });
+    // GitHub sends a delivery again when it is not sure it arrived.
+    await receivePush(sent);
+    expect(heard).toEqual([
+      ['sprocket', { repositoryId: 4200, ref: 'refs/heads/main', defaultBranch: 'main' }],
+    ]);
+  });
+
+  it('is not heard unsigned, of an installation no workspace holds, or of another event', async () => {
+    await receivePush(delivery(pushed, { event: 'push' }, 'another-secret-0123456789abcdef'));
+    await receivePush(delivery(pushed, { event: 'push', signature: undefined }));
+    await receivePush(delivery({ ...pushed, installation: { id: 99 } }, { event: 'push' }));
+    await receivePush(delivery(pushed, { event: 'create' }));
+    expect(heard).toEqual([]);
+  });
+
+  it('that cannot be recorded is not heard', async () => {
+    await client.close();
+    expect(await receivePush(delivery(pushed, { event: 'push' }))).toMatchObject({
+      kind: 'unavailable',
+    });
+    expect(heard).toEqual([]);
+  });
+});
+
 describe('receiveGitHubWebhook', () => {
   it('records a signed event for the workspace that holds its installation, as GitHub sent it', async () => {
     expect(await receive(delivery(pullRequestOpened))).toEqual({
