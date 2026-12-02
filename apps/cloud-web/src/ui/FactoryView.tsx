@@ -11,14 +11,16 @@ import {
 } from '../domain/factoryMessages';
 import type { FactoryPageId } from '../domain/factoryNav';
 import type { MyWorkspace } from '../domain/workspace';
+import { FactorySessionPage } from './FactorySessionPage';
 import { FactorySettingsPage } from './FactorySettingsPage';
 import { FactoryTile } from './FactoryTile';
 import './FactoryView.css';
 
 /**
- * A factory's page, as the address names it (`#/factories/<id>/<page>`): its definition, which
- * has the whole width and a bar of its own, or its settings, under the factory's tile and name
- * and a row of its facts (its team, where its files come from). The factory is the one the panel's list holds (`useFactories`),
+ * A factory's page, as the address names it (`#/factories/<id>/<page>`): a new session with it,
+ * a centred column of its own (`FactorySessionPage`); its definition, which has the whole width
+ * and a bar of its own; or its settings, under the factory's tile and name and a row of its facts
+ * (its team, where its files come from). The factory is the one the panel's list holds (`useFactories`),
  * so the two always agree: one missing from it is gone, or now belongs to a team the person is
  * not in, and the page says so. `onChanged` reads the list again.
  */
@@ -37,9 +39,9 @@ export function FactoryView({
   workspace: MyWorkspace;
   onChanged: () => Promise<void>;
 }) {
-  // The definition has the whole width (`factoryLayout`) and lays itself out; what stands in for
-  // it until the factory is listed keeps a margin of its own there.
-  const Frame = page === 'definition' ? WideFrame : Fragment;
+  // The definition and a new session have the whole width (`factoryLayout`) and lay themselves
+  // out; what stands in for them until the factory is listed keeps a margin of its own there.
+  const Frame = factoryLayout(page) === 'wide' ? WideFrame : Fragment;
 
   if (state === null) {
     return (
@@ -75,6 +77,10 @@ export function FactoryView({
         </div>
       </Frame>
     );
+  }
+
+  if (page === 'session') {
+    return <FactorySessionPage key={factory.id} factory={factory} workspace={workspace} />;
   }
 
   if (page === 'definition') {
@@ -150,8 +156,8 @@ function WideFrame({ children }: { children: ReactNode }) {
 
 /**
  * How a factory's page sits on the page's sheet: the definition takes the whole width, as Runs
- * does, and Settings the reading column.
+ * does, and so does a new session, which centres its own column; Settings the reading column.
  */
 export function factoryLayout(page: FactoryPageId): 'wide' | undefined {
-  return page === 'definition' ? 'wide' : undefined;
+  return page === 'definition' || page === 'session' ? 'wide' : undefined;
 }

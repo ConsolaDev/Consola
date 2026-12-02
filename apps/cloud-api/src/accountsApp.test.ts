@@ -2911,6 +2911,7 @@ describe('routes', () => {
       'GET /api/cloud-sessions/:sessionId/links',
       'PUT /api/cloud-sessions/:sessionId/links/:port/scope',
       'POST /api/cloud-sessions/:sessionId/links/:port/address',
+      'POST /api/factories/:factoryId/sessions',
       'GET /api/connections',
       'POST /api/connections/github/install',
       'GET /api/github/callback',

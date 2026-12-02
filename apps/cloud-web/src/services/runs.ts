@@ -150,7 +150,9 @@ export function createRunsService(options: ApiOptions = {}): RunsService {
         if ('kind' in answer) return answer;
         const { data, error, response } = answer;
         if (response.status === 200 && data && isRunDetail(data)) {
-          return { kind: 'found', detail: data };
+          // An API older than this page says nothing of the run's agents: the run still shows.
+          const agents = Array.isArray(data.agents) ? data.agents : [];
+          return { kind: 'found', detail: { ...data, agents } };
         }
         if (response.status === 404 && codeOf(error) === 'run_not_found') {
           return { kind: 'not-found' };

@@ -96,6 +96,22 @@ function scrollToEnd(element: HTMLElement, lastTop: { current: number }): void {
   lastTop.current = element.scrollTop;
 }
 
+/**
+ * The shape of a first message and its answer, under the line that says the conversation loads:
+ * still, and drawn only once the load has taken a moment, so a quick one never flashes it. The
+ * line says it all, so a screen reader is told nothing of it.
+ */
+function MessagesPlaceholder() {
+  return (
+    <div aria-hidden="true" className="cui-timeline-placeholder">
+      <div className="cui-placeholder-message" />
+      <div className="cui-placeholder-line" />
+      <div className="cui-placeholder-line" />
+      <div className="cui-placeholder-line" />
+    </div>
+  );
+}
+
 export function ConversationTimeline({
   projection,
   status,
@@ -228,6 +244,7 @@ export function ConversationTimeline({
         ? undefined
         : STATUS_LINES[status];
   const empty = rows.length === 0 && projection !== null && status !== 'loading';
+  const loading = projection === null && status === 'loading';
 
   return (
     <ConversationViewContext.Provider value={settings}>
@@ -245,6 +262,7 @@ export function ConversationTimeline({
           ref={scroller}
           tabIndex={-1}
         >
+          {loading ? <MessagesPlaceholder /> : null}
           {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
           <ul className="cui-timeline-rows" style={{ height: totalSize }}>
             {virtualizer.getVirtualItems().map((virtualRow) => {

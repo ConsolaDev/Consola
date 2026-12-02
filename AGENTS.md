@@ -437,7 +437,7 @@ definition page checks the files as the person edits them with the very rules
 the API saves them by. It holds no Node builtin, so it loads in a browser
 (its `sha256.test.ts`). Last, a running cloud session's chat: `cloud-web`'s
 `ui` imports `packages/conversation-ui` (`@consola/conversation-ui`), the
-conversation's view the session's page mounts, with its stylesheet, which
+conversation's view a run's page mounts, with its stylesheet, which
 opens no connection; and its `services` import `packages/conversation-client`
 (`@consola/conversation-client`, MIT) with the wire it speaks,
 `packages/conversation` (`@consola/conversation`, MIT), which hold the

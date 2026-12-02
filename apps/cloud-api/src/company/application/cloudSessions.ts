@@ -133,8 +133,10 @@ export async function handToRunner(
 }
 
 /**
- * The caller's own sessions, newest first. The workspace's agent runs are runs, listed with the
- * runs (`GET /api/runs`), whose page opens each one's session as its conversation.
+ * The caller's own sessions on a repository, newest first. The workspace's agent runs are runs,
+ * listed with the runs (`GET /api/runs`), whose page opens each one's session as its
+ * conversation; the caller's sessions with factories, started from the web app, are requests
+ * there too, which only they see (`isPrivateRun`).
  */
 export async function listSessions(
   ports: CloudSessionPorts,
@@ -222,14 +224,15 @@ const UPDATE_ATTEMPTS = 3;
  * one that has not ended becomes `stopped`, and its runner is told as a person's stop tells it
  * (`stopSession`), a runner that cannot be told changing nothing. A session whose status moves
  * as it is stopped is read again and stopped, up to `UPDATE_ATTEMPTS` looks, so none they started
- * runs on; one that ended meanwhile keeps its end. The workspace's agent runs are no person's,
- * and are left alone.
+ * runs on; one that ended meanwhile keeps its end. Their sessions with factories, started from the
+ * web app, are theirs and end too (`listOwned`); the workspace's agent runs no person owns are
+ * left alone.
  */
 export async function endSessionsOfFormerMember(
   ports: Pick<CloudSessionPorts, 'sessions' | 'runners' | 'clock'>,
   left: { workspaceId: string; personId: string },
 ): Promise<void> {
-  const sessions = await ports.sessions.listOwn(left.workspaceId, left.personId);
+  const sessions = await ports.sessions.listOwned(left.workspaceId, left.personId);
   for (const listed of sessions) {
     let session: CloudSession | null = listed;
     for (let look = 0; look < UPDATE_ATTEMPTS && session && !isEnded(session.status); look++) {

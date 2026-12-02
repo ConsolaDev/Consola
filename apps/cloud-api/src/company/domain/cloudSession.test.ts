@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   belongsToRunner,
   endReported,
+  isSeenBy,
   nextStatus,
   readStartRequest,
   runnerFailure,
@@ -130,5 +131,54 @@ describe('readStartRequest', () => {
     ['a number for a repository', { repository: 7, harness: 'claude' }],
   ])('refuses %s', (_name, body) => {
     expect(readStartRequest(body).ok).toBe(false);
+  });
+});
+
+describe('isSeenBy', () => {
+  const automation = {
+    kind: 'automation' as const,
+    factoryId: 'factory-1',
+    factoryName: 'Code review',
+    automation: 'review',
+    agent: 'orchestrator',
+    item: {
+      kind: 'pull_request' as const,
+      repository: 'sprocket/catalog-portal',
+      number: 7,
+      url: 'https://github.com/sprocket/catalog-portal/pull/7',
+      title: 'Prices',
+      headSha: 'a'.repeat(40),
+    },
+  };
+  const web = {
+    kind: 'web' as const,
+    factoryId: 'factory-1',
+    factoryName: 'Code review',
+    agent: 'orchestrator',
+    title: 'Price it',
+  };
+  const of = (personId: string | null, origin: CloudSession['origin']): CloudSession => ({
+    ...session('running'),
+    personId,
+    origin,
+  });
+  const dana = { workspaceId: 'acme', personId: 'person-dana' };
+  const fay = { workspaceId: 'acme', personId: 'person-fay' };
+
+  // The store's `seenBy` reads the same rule in SQL: `cloudSessions.test.ts` holds it to this table.
+  it.each([
+    ["a person's session on a repository, by them", of('person-dana', null), dana, true],
+    ["a person's session on a repository, by another", of('person-dana', null), fay, false],
+    ["an automation's run, by anyone of the workspace", of(null, automation), fay, true],
+    ["a person's session with a factory, by them", of('person-dana', web), dana, true],
+    ["a person's session with a factory, by another", of('person-dana', web), fay, false],
+    [
+      'anything, from another workspace',
+      of(null, automation),
+      { workspaceId: 'globex', personId: 'person-dana' },
+      false,
+    ],
+  ] as const)('%s: %s', (_what, held, viewer, seen) => {
+    expect(isSeenBy(held, viewer)).toBe(seen);
   });
 });

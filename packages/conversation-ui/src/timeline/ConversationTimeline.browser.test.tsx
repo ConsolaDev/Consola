@@ -5,6 +5,7 @@
  */
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import { act } from 'react';
+import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { assistantMessage, projectionOf, userMessage } from '../testing/items.ts';
@@ -196,5 +197,84 @@ describe('where the thread stands', () => {
       <ConversationTimeline projection={projectionOf([])} status="live" />,
     );
     expect(empty.container.textContent).toContain('Nothing has been said yet.');
+  });
+
+  /** An element's text column: its box, less its own padding. */
+  const columnOf = (container: HTMLElement, selector: string) => {
+    const element = container.querySelector(selector) as HTMLElement;
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return {
+      left: box.left + Number.parseFloat(style.paddingLeft),
+      right: box.right - Number.parseFloat(style.paddingRight),
+    };
+  };
+
+  it.each([1400, 320])('keeps the items’ column, in a pane %i pixels wide', async (width) => {
+    const drawn = async (ui: ReactNode, selector: string) => {
+      const { container } = await render(<div style={{ width, height: 600 }}>{ui}</div>);
+      await frames();
+      return columnOf(container, selector);
+    };
+    const item = await drawn(
+      <ConversationTimeline projection={projectionOf(conversation(2))} status="live" />,
+      '.cui-item',
+    );
+    // 52rem, and centred, where the pane has the room; a row's gutter from its edges where not.
+    expect(item.right - item.left).toBe(width === 1400 ? 832 : 288);
+    const loading = <ConversationTimeline projection={null} status="loading" />;
+    expect(await drawn(loading, '.cui-timeline-status')).toEqual(item);
+    expect(await drawn(loading, '.cui-timeline-placeholder')).toEqual(item);
+    expect(
+      await drawn(
+        <ConversationTimeline projection={projectionOf(conversation(2))} status="reconnecting" />,
+        '.cui-timeline-status',
+      ),
+    ).toEqual(item);
+    expect(
+      await drawn(
+        <ConversationTimeline projection={null} status="failed" />,
+        '.cui-timeline-status',
+      ),
+    ).toEqual(item);
+    expect(
+      await drawn(
+        <ConversationTimeline projection={projectionOf([])} status="live" />,
+        '.cui-timeline-empty',
+      ),
+    ).toEqual(item);
+  });
+
+  it('stands the shape of messages under the loading line, still, late and unsaid', async () => {
+    const view = await render(<ConversationTimeline projection={null} status="loading" />);
+    const placeholder = view.container.querySelector<HTMLElement>('.cui-timeline-placeholder');
+    // A screen reader hears the line alone.
+    expect(placeholder?.getAttribute('aria-hidden')).toBe('true');
+    expect(placeholder?.textContent).toBe('');
+    // It comes in once, after a moment, and nothing in it moves.
+    const motions = placeholder?.getAnimations({ subtree: true }) ?? [];
+    expect(motions.map((motion) => motion.effect?.getTiming().iterations)).toEqual([1]);
+    expect(motions[0]?.effect?.getTiming().delay).toBeGreaterThanOrEqual(200);
+    await expect
+      .poll(() => placeholder && getComputedStyle(placeholder).opacity, { timeout: 5000 })
+      .toBe('1');
+    // It is gone with the first items, and a line about a thread already shown has none.
+    await view.rerender(
+      <ConversationTimeline projection={projectionOf(conversation(2))} status="live" />,
+    );
+    expect(view.container.querySelector('.cui-timeline-placeholder')).toBeNull();
+    await view.rerender(
+      <ConversationTimeline projection={projectionOf(conversation(2))} status="reconnecting" />,
+    );
+    expect(view.container.querySelector('.cui-timeline-placeholder')).toBeNull();
+  });
+
+  it('never scrolls a view too short for the shape of messages', async () => {
+    const view = await render(<ConversationTimeline projection={null} status="loading" />, {
+      height: 120,
+    });
+    await frames();
+    const scroller = scrollerOf(view.container);
+    expect(scroller.scrollHeight).toBe(scroller.clientHeight);
   });
 });

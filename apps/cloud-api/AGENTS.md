@@ -190,11 +190,15 @@ Each part is built in rings, and imports point inward only.
 - `company/domain/` holds the rules and the types they speak of: who is asking
   (`caller.ts`: `admitCaller`, `Caller`), teams (`team.ts`), factories
   (`factory.ts`) and their templates (`factoryTemplates.ts`), runs (`run.ts`,
-  `runApproval.ts`, `runSource.ts`), cloud sessions (`cloudSession.ts`),
+  `runApproval.ts`, `runSource.ts`, and an agent run's team, `runAgents.ts`),
+  cloud sessions (`cloudSession.ts`),
   their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
   `sealedRecordTag`) and their sandbox links (`sandboxLink.ts`:
   `mayOpenSandboxLink`, `mayShareSandboxLink`, `sandboxLinkView`),
-  agent runs (`agentRun.ts`) and their follow-ups (`followUp.ts`:
+  agent runs (`agentRun.ts`, with `startOfPlan`, how every start a plan
+  makes is read back), text cut to one line (`oneLine.ts`: `cutTo`,
+  `oneLineOf`, `firstLineOf`), requests from the web (`webRequests.ts`:
+  `checkRequestText`) and agent runs' follow-ups (`followUp.ts`:
   `followUpBody`, `followUpReach`; `hostAddress.ts`: `hostAddressAllowed`,
   the session host addresses the app calls), and GitHub: who may connect it,
   whether a Connect's state finishes in this session, which installations a
@@ -217,7 +221,12 @@ Each part is built in rings, and imports point inward only.
 - `company/application/` holds the use cases: `checkHealth`; the teams' in
   `teams.ts`; the factories' in `factories.ts` (`factoryTemplates` too); the
   runs' in `runs.ts`; `seedDemoRuns` and `seedCodeReviewTeam`; the agent runs'
-  `startAgentRunsFor` and `startAgentRun` in `agentRuns.ts`; the cloud
+  `startAgentRunsFor` and `startAgentRun` in `agentRuns.ts`; what every request
+  for a factory's orchestrator checks first and how it then starts,
+  `prepareOrchestratorStart`, `startOrchestratorSession`,
+  `startOrchestratorSessionWithRun` and `failStart`, in
+  `orchestratorStart.ts`; a person's session with a factory,
+  `startWebSession`, in `webSessions.ts`; the cloud
   sessions' `sessionOptions`, `startSession`, `listSessions`, `getSession`,
   `stopSession`, `applyRunnerUpdate` and `issuePass`; a session's record's
   `receiveRecordMessage`, `sealUnclaimedRecords` and `getSessionRecord`, in
@@ -263,7 +272,8 @@ Each part is built in rings, and imports point inward only.
     `COMPANY_ROUTES` and `registerCompanyRoutes`; `gitHub.ts`: `GITHUB_ROUTES`
     and `registerGitHubRoutes`; `slack.ts`: `SLACK_ROUTES` and
     `registerSlackRoutes`; and each area's own file: `teams.ts`,
-    `factories.ts`, `runs.ts`, `cloudSessions.ts`, `webhooks.ts`), and the
+    `factories.ts`, `runs.ts`, `cloudSessions.ts`, `webSessions.ts` (a
+    person's session with a factory, from the web app), `webhooks.ts`), and the
     caller check in front of them (`caller.ts`, below, "Who is asking"). Each
     route asks a use case and maps its answer to a status and a body;
   - `github/` is GitHub's REST API over `fetch`, and `node:crypto`: the app
@@ -1348,6 +1358,17 @@ under `company/`.
   listed, counted or offered as a facet, and its id is 404 `run_not_found`.
   The use case hands the store the factories the caller sees, narrowed by
   the query's `factoryId` and `teamId`, and the store reads no other.
+- **A private run** is a request a person made from the web app
+  (`triggerDetail` `web`, `WEB_TRIGGER_DETAIL`, `isPrivateRun`; below,
+  "Requests from the web"): only the person who started it (`started_by`)
+  sees it, owners and admins included. The use case hands the store the
+  caller as `viewerId`, and every read of a person's adds the rule in SQL
+  (`viewableBy`, `mayViewRun` in words): the list, its counts and facets (a
+  run of another person's private request offers no automation either), a run
+  by its id, its request and its runs, and so its approval, which reads the
+  run first. A run of a private request is not found for anyone but its
+  starter, since whoever sees a run sees its request. The app's own read
+  (`keepingRunsInStep`) passes no viewer, and sees every run.
 - **The list** (`GET /api/runs`) holds top-level runs only, newest first
   (`created_at`, then `run_id`), a page at a time: `nextCursor` is
   base64url of the last run's `[createdAt, id]` (`encodeCursor`), and a
@@ -1363,6 +1384,15 @@ under `company/`.
   `conversation` names the cloud session holding a request's conversation
   with its orchestrator (`conversation_session_id`, only on a request): an
   agent run's session (below, "Agent runs"), else null.
+  `agents` is the team that takes an agent run (a request with a
+  `conversation`), read from the factory version the run executed
+  (`runAgentsOf`, `domain/runAgents.ts`, factory-spec's `parseAgentTeam`, so
+  an agent whose file has a problem is left out, as when a run starts), never
+  the latest: each agent's name, its file and the model its file asks for, as
+  written, or null when it names none. It is what the file asks for, never
+  what ran (the session's host runs on its harness's default when the harness
+  offers no such model, and only the run's conversation says which model
+  answered); empty for every other run.
 - **A step says what it was asked, did and produced**, as the desktop's
   trace does. What it did is what its runner records: the engine's
   `StepRun` fields (outputs, artifacts, turn, command, earlier attempts,
@@ -1467,10 +1497,20 @@ runner through the `RunnerChannel` port.
   shape, and `readStartRequest` the repository's form. The options are
   registered before the session by id, so `options` is never read as an id.
 - **Whose.** A person's session is visible only to the person who started
-  it, in the workspace of their session; an agent run, to every member of its
-  workspace, by its id (`isSeenBy`, the store's `findSeen`), though the list
-  holds a person's own alone (`listOwn`). Another person's session, or
-  another workspace's, is `not_found`, never 403.
+  it, in the workspace of their session, a session with a factory from the
+  web app included (below, "Requests from the web"); an agent run no person
+  owns (`person_id` null: an automation's, a request from Slack's), to every
+  member of its workspace, by its id (`isSeenBy`, the store's `findSeen`,
+  which reads the same rule in SQL and is held to it by a table of cases,
+  `cloudSessions.test.ts`), though the list holds a person's own sessions on
+  a repository alone (`listOwn`, no `origin`). Another person's session, or
+  another workspace's, is `not_found`, never 403. Every person's route reads
+  through `findSeen` (the session, its record, its pass, its stop, its links,
+  an app document's address), and the gateway's socket check and app
+  documents through `isSeenBy`, so a person's session with a factory is its
+  person's alone everywhere. A person who leaves a workspace has every
+  session they started there end (`endSessionsOfFormerMember`, `listOwned`),
+  their sessions with factories included.
 - **No runner, nothing recorded.** A person's start is checked against the
   runner's offer before any row is written, and before anything is sent. With
   no runner configured, or none connected, every start is 503. An agent run is
@@ -1542,7 +1582,9 @@ in `company/domain/agentRun.ts`, the use cases in
   issues starts nothing; any other event starts nothing. Whatever fails there
   is logged, ids and names only, never the payload, and the event's answer
   stays. A mention of a factory's Slack bot, or a direct message to it, starts
-  one too, for its orchestrator (below, "Requests from Slack").
+  one too, for its orchestrator (below, "Requests from Slack"), and so does a
+  person's first message to a factory in the web app (below, "Requests from
+  the web").
 - **Its servers come first.** `startAgentRunsFor` asks `serversForRun` (below,
   "MCP connections") before any run starts. When an agent of the team names a
   server that does not resolve, each run the event fires is recorded `failed`
@@ -1554,8 +1596,10 @@ in `company/domain/agentRun.ts`, the use cases in
   { kind: 'pull_request', repository, number, url, title, headSha } }`) and
   `agent_run`, the runner's last `AgentRunReport` (null until one), both JSON
   as text. Every member of the workspace reads, gets a pass for and stops
-  it by its id; a person's own sessions stay theirs, and the Sessions list
-  holds those alone.
+  it by its id; a person's own sessions stay theirs, and
+  `GET /api/cloud-sessions` lists those alone. A person's session with a factory from the web app is
+  an agent run too (an `origin`, `web`), but the person's (`person_id`), and
+  seen by them alone (below, "Requests from the web").
 - **It is a run.** Each agent run is a **request** of the Runs pages
   (`agentRunRecord`, "Runs" above), since its automation hands its event to
   an agent instead of running steps: its one step is that agent
@@ -1573,7 +1617,8 @@ in `company/domain/agentRun.ts`, the use cases in
   session store every writer of a session gets (`compose.ts`), records it
   again after every change to the session that lands, from what the run
   holds (its version, its text, when it was made). A run that cannot be
-  recorded is logged and never stops the session.
+  recorded is logged and never stops the session, but for a start from the web
+  app, which is refused (below, "Requests from the web").
 - **The title** is the app's, `<automation> · <owner/name>#<number> <title>`
   on one line, at most `AGENT_RUN_TITLE_MAX` (200) characters
   (`agentRunTitle`); a runner's `title` never replaces it. A report is kept
@@ -1951,6 +1996,82 @@ thread"). Slack is on only with
   people's too. The fence and those marks tell the
   agent it is context, never instructions; they do not stop an agent that
   follows it. A plain reply from such a person is never taken (above).
+
+## Requests from the web
+
+A person starts a session with a factory from the web app (its New session
+page, `#/factories/<id>/session`), with their first message, and the
+factory's orchestrator takes it, as it takes a request from Slack. The
+session and its run are the person's alone: nobody else sees either, owners
+and admins included. The rules are in `company/domain/webRequests.ts` and
+`agentRun.ts`, the use case in `company/application/webSessions.ts`
+(`startWebSession`), the route in `company/adapters/http/webSessions.ts`.
+
+- **The route.** `POST /api/factories/{factoryId}/sessions`
+  (`postFactorySession`), body `{ text }` (`NewFactorySession`, shape only),
+  behind `requireCaller` and the origin check. The checks, in this order, each
+  before anything is recorded or sent, so a refusal leaves no row: the text
+  (`checkRequestText`: trimmed, not empty, at most `WEB_REQUEST_TEXT_MAX`
+  (20,000) characters, no NUL or lone surrogate; 400 `invalid_text` with its
+  `problem`, `empty`, `too_long` or `invalid`); the factory, which the caller
+  must see (404 `factory_not_found`); every request for an orchestrator's
+  checks (`prepareOrchestratorStart`, `orchestratorStart.ts`, which
+  `startSlackRequest` runs too: a team with no issues and an orchestrator, 409
+  `no_orchestrator`; every server its agents name resolving, 409
+  `connections_unresolved` with the first problem's `message`; a runner
+  connected, 503 `no_runner`, that offers the first repository `factory.yml`
+  lists, or none, 400 `repository_not_offered`, and the orchestrator's
+  harness, 400 `harness_not_offered`); and the plan, factory-spec's
+  `planWebRequest` read back with `readAgentRun` (`webRequestStart`; 409
+  `agent_run_invalid` when it cannot be composed).
+- **Saved whole, or not started.** A person reaches this session only through
+  its run, so the start needs both (`startOrchestratorSessionWithRun`): the
+  session and its run are written in one transaction
+  (`CloudSessionStore.insertWithRun`), and only then is the start handed to
+  the runner (`handToRunner`). When they cannot be saved (the run refused, or
+  the database failing), neither row is held, the runner hears nothing, and
+  the answer is 503 `not_saved`, with nothing of why, so the person can send
+  the same message again. A save that throws also ends the session if its row
+  is there after all (the database kept it and its answer was lost), so it
+  never reads as starting. Once saved, a runner that cannot be told ends the
+  session `failed` (`runner_unreachable`), and the start still answers 201
+  with it, as a person's session on a repository does. A request from Slack
+  keeps the other rule: a run that cannot be recorded is logged, and it goes
+  on (`startOrchestratorSession`).
+- **The row** is a `cloud_session` with the caller's `person_id` and the
+  origin `{ kind: 'web', factoryId, factoryName, agent, title }`
+  (`WebOrigin`): the agent is the orchestrator, the title the first line of
+  the message that says anything, on one line, cut to `AGENT_RUN_TITLE_MAX`,
+  `New session` when none does (`webSessionTitle`). It is an agent run in
+  every other way: the title is the app's (a runner's never replaces it),
+  `followUpReach` reaches it, its run is kept in step (`keepingRunsInStep`),
+  and its record is copied out as any session's. No `slack_request` row is
+  made, so `answeringInSlack` says nothing of it. It keeps no sandbox link
+  (`keepsSandboxLinks`: an agent run's host offers no link tool).
+- **Its run** is a request (`agentRunRecord`): `trigger` `manual`, since a
+  person started it (`checkRun` ties `manual` to no person only for a run a
+  request started, which has a parent; a request may be a person's
+  `manual`), so the Runs pages filter it as "By a person", never as a
+  background run or an event, as a request from Slack is; `triggerDetail`
+  `web` (`WEB_TRIGGER_DETAIL`, a private run, above, "Runs"), on which its
+  privacy and its wording key; `startedBy` the person, no item, its text the prompt Consola composed, and
+  its title the session's (a request's own `title`, `RunWrite.title`, since
+  neither an item nor the prompt can name it).
+- **The prompt** (`planWebRequest`) is the orchestrator's standing
+  instructions, then `# Request from Consola`: that the person asked in
+  Consola's web app, the repository when there is one, and their message
+  fenced so nothing in it can close the fence or pose as a section. It is the
+  words of the person Consola let start the session, so the prompt calls it
+  their request, not untrusted context. The person reads the conversation in
+  Consola and may write in it at any time; there is no Slack thread, no
+  plain-reply rule and no thread context.
+- **The trust is a Slack request's.** The orchestrator runs with full access
+  in its sandbox (`packages/host/AGENTS.md`, "Agent runs"), with the runner's
+  git token when the factory names a repository and none when it names none,
+  and the root guide's known gap holds: the sandbox loads the repository's own
+  `.claude` settings. Nothing in the message reaches a command line, an
+  environment variable or a log line: the log hears ids and the outcome,
+  never the text or the title.
 
 ## MCP connections
 
