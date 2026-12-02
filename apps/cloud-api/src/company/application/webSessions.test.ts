@@ -134,7 +134,7 @@ describe('startWebSession', () => {
     expect(run?.run).toMatchObject({
       kind: 'request',
       title: 'Why does the checkout test flake?',
-      trigger: 'event',
+      trigger: 'manual',
       triggerDetail: 'web',
       startedBy: 'person-fay',
       item: null,
@@ -264,6 +264,29 @@ describe('a session with a factory is its person’s alone', () => {
     ).toBe('found');
     // Nor found as a session by anyone else.
     expect(await stores.cloudSessions.findSeen('sprocket', 'person-dana', 'session-1')).toBeNull();
+  });
+
+  it('is filtered as started by a person, never as a background run', async () => {
+    await startWebSession(ports(), fay(), factory.id, TEXT);
+    const stores = createDrizzleStores(db);
+    const ids = async (triggers: Array<'cron' | 'event' | 'poll' | 'manual'>) => {
+      const listing = await listRuns(stores.teams, stores.factories, stores.runs, fay(), {
+        phases: [],
+        triggers,
+        factoryId: null,
+        teamId: null,
+        automation: null,
+        mine: false,
+        q: null,
+        cursor: null,
+        limit: 50,
+      });
+      if (listing.kind !== 'listed') throw new Error(listing.kind);
+      return listing.runs.map((run) => run.id);
+    };
+    expect(await ids(['manual'])).toEqual(['session-1']);
+    expect(await ids(['cron', 'event', 'poll'])).toEqual([]);
+    expect(await ids(['event'])).toEqual([]);
   });
 
   it('ends when its person leaves the workspace, and no one else’s does', async () => {

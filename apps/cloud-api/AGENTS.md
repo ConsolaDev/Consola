@@ -2027,9 +2027,13 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
   and its record is copied out as any session's. No `slack_request` row is
   made, so `answeringInSlack` says nothing of it. It keeps no sandbox link
   (`keepsSandboxLinks`: an agent run's host offers no link tool).
-- **Its run** is a request (`agentRunRecord`): `trigger` `event`,
-  `triggerDetail` `web` (`WEB_TRIGGER_DETAIL`, a private run, above, "Runs"),
-  `startedBy` the person, no item, its text the prompt Consola composed, and
+- **Its run** is a request (`agentRunRecord`): `trigger` `manual`, since a
+  person started it (`checkRun` ties `manual` to no person only for a run a
+  request started, which has a parent; a request may be a person's
+  `manual`), so the Runs pages filter it as "By a person", never as a
+  background run or an event, as a request from Slack is; `triggerDetail`
+  `web` (`WEB_TRIGGER_DETAIL`, a private run, above, "Runs"), on which its
+  privacy and its wording key; `startedBy` the person, no item, its text the prompt Consola composed, and
   its title the session's (a request's own `title`, `RunWrite.title`, since
   neither an item nor the prompt can name it).
 - **The prompt** (`planWebRequest`) is the orchestrator's standing

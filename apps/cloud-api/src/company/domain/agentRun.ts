@@ -249,6 +249,15 @@ export function agentRunError(session: CloudSession): string | null {
 }
 
 /**
+ * How a run was started, as the Runs pages filter it: a request a person made in the web app is
+ * `manual` ("By a person"), never a background run; an automation's run and a request from Slack
+ * came on an event (a pull request's, a Slack message), `event`.
+ */
+function triggerOf(origin: SessionOrigin): RunWrite['trigger'] {
+  return origin.kind === 'web' ? 'manual' : 'event';
+}
+
+/**
  * What started a run, as the Runs pages name it: the event (`pull_request`), Slack's way, or the
  * web app (`web`, a private run: `isPrivateRun`).
  */
@@ -292,8 +301,8 @@ function itemOf(origin: SessionOrigin): RunItem | null {
  * run"), since an automation of a team hands its event to an agent (by default the orchestrator)
  * rather than running steps of its own, and a request from Slack hands a person's message to the
  * orchestrator, as a session a person starts with a factory from the web app does. Its one step is
- * that agent (`orchestrator`), its trigger the event (`pull_request`, `slack_mention`, `slack_dm`
- * and `slack_reply`, or `web`, a private run), its item the pull request or the Slack message (a
+ * that agent (`orchestrator`), its trigger `event` (`pull_request`, `slack_mention`, `slack_dm`
+ * and `slack_reply`), or `manual` for a request from the web app (`web`, a private run), its item the pull request or the Slack message (a
  * request from the web app has none, and is called by its origin's title instead), its text what
  * the agent was sent, who started it (the person who asked in Slack or on the web, else nobody),
  * and its
@@ -322,7 +331,7 @@ export function agentRunRecord(
     automation: null,
     status,
     waitingOn,
-    trigger: 'event',
+    trigger: triggerOf(origin),
     triggerDetail: triggerDetailOf(origin),
     startedBy: facts.startedBy ?? null,
     item: itemOf(origin),

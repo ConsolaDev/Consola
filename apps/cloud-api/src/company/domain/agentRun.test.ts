@@ -136,7 +136,7 @@ describe('a session with a factory, from the web app', () => {
     expect(record).toMatchObject({
       id: 'session-1',
       automation: null,
-      trigger: 'event',
+      trigger: 'manual',
       triggerDetail: 'web',
       startedBy: 'person-alice',
       item: null,

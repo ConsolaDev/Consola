@@ -815,9 +815,9 @@ the factory's orchestrator; the automations it starts are its children.
   Consola" with "Private to you", and the request as it was sent, before the
   chat has a conversation, is "From you, privately" over its first line, the
   prompt folded under it (`requestFramingOf`). Its Conversation tab holds its
-  session as any agent run's does. Its trigger is `event`, as a Slack
-  request's is, so the Filter menu's Event and Background runs hold it with
-  them, and My runs holds it as the person's.
+  session as any agent run's does. Its trigger is `manual`, so the Filter
+  menu's "By a person" and My runs hold it, and Background runs and Event
+  never do (a request from Slack stays `event`).
 - **A session's origin is read by its kind, never assumed.** An agent run is
   started by an automation on a pull request (`kind: 'automation'`, with an
   `item`), by a request from Slack (`kind: 'slack'`: its factory, its
