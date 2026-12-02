@@ -32,7 +32,7 @@ export function McpsPage({ workspace }: SectionProps) {
   // A removed connection leaves with the button that had the keyboard, and the dialog closing on
   // an Edit whose row went meanwhile (removed in another tab) has nothing to hand it back to: the
   // keyboard goes to the heading of the group that holds the rows now, rather than to the page's
-  // body. Otherwise the dialog hands it back to what opened it.
+  // body. Otherwise the dialog, closing, has handed it back to what opened it already.
   const count = listed?.connections.length ?? null;
   const lastCount = useRef(count);
   const giveFocus = useEffectEvent(() => {

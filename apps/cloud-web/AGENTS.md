@@ -1751,7 +1751,9 @@ answer holds a key, and the page never keeps one.
   so the API reads the server again only when its address, header or key
   changed. Once saved it shows the tools the relay read, which are read-only,
   or the health that says why not. Escape closes it alone, never what is
-  under it.
+  under it, and closing it hands the keyboard back to what opened it: it
+  closes in a layout effect's cleanup, while it is still in the page, since
+  a dialog React has already taken out restores nothing.
   The page's state follows the dialog's `close` event only while the dialog
   is still closed as it arrives (`mcpDialogClosed`): `close()` queues the
   event, so the one its own effect's cleanup sends under StrictMode arrives

@@ -1,5 +1,5 @@
 import { TriangleAlert, X } from 'lucide-react';
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
 import {
@@ -139,8 +139,11 @@ export function McpConnectionDialog({
   };
 
   // A modal dialog, so the page behind it is inert; it opens on the person's own click, so the
-  // keyboard starts in it.
-  useEffect(() => {
+  // keyboard starts in it. A layout effect, whose cleanup runs while the dialog is still in the
+  // page: closing it there hands the keyboard back to what opened it (Edit, Add), where a passive
+  // effect's cleanup would close it only once React had taken it out, and leave the keyboard on
+  // the page's body.
+  useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
     return openMcpDialog(element);
