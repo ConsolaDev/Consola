@@ -1,18 +1,31 @@
-import { planAgentRun, planWebRequest } from '@consola/factory-spec';
+import { planAgentRun, planWebRequest, pluginSkillFiles } from '@consola/factory-spec';
 import type {
+  AgentRunCaps,
   AgentRunPlaces,
+  AgentRunPlan,
   AgentTeam,
+  InstalledSkills,
+  MarketplaceEntry,
+  Plugin,
+  PluginFiles,
+  PluginNotCarried,
+  PluginsCarried,
   PullRequestEvent,
   TeamAutomation,
   WebRequest,
 } from '@consola/factory-spec';
 import {
   AGENT_RUN_FACTORY_DIR,
+  AGENT_RUN_FILE_PATH_MAX,
+  AGENT_RUN_FILES_MAX,
+  AGENT_RUN_FILES_MAX_BYTES,
+  AGENT_RUN_MAX_BYTES,
+  AGENT_RUN_PROMPT_MAX,
   readAgentRun,
   SESSION_REPOSITORY_DIR,
   AGENT_RUN_FAILED_PREFIX,
 } from '@consola/runner-protocol';
-import type { AgentRun, Harness } from '@consola/runner-protocol';
+import type { AgentRun, AgentRunCheckout, Harness } from '@consola/runner-protocol';
 import type { CellFailureCode, CloudSession, SessionOrigin, WebOrigin } from './cloudSession.js';
 import { CONTROLS, cutTo, firstLineOf, oneLineOf } from './oneLine.js';
 import { isoOfSeconds, REQUEST_TEXT_MAX_BYTES, stepRecordOf, WEB_TRIGGER_DETAIL } from './run.js';
@@ -95,8 +108,71 @@ export function webOrigin(
   };
 }
 
-/** A start for the runner, or why there is none (for the log). */
-export type PlannedStart = { ok: true; value: AgentRun } | { ok: false; reason: string };
+/**
+ * The room a run's plan leaves for what the app adds to it after: a pull request's `checkout`
+ * (a ref of at most 200 characters and a commit), well within a kibibyte of JSON.
+ */
+const CHECKOUT_ROOM_BYTES = 1024;
+
+/**
+ * The room a run's plan leaves for its way to its agents' MCP servers (`AgentRun.relay`), which the
+ * app adds as it hands the run over: the relay's address and, for 17 agents, a token and the names
+ * of 20 servers each, under 28 KiB of JSON at the longest names. So the skills a run carries never
+ * keep it from being given its servers.
+ */
+export const RELAY_ROOM_BYTES = 32 * 1024;
+
+/**
+ * What one agent run may carry, as the protocol caps it (`readAgentRun`): the plan carries an
+ * installed plugin's skills only while all of these hold, so a plugin never fails a start.
+ */
+export const AGENT_RUN_CAPS: AgentRunCaps = {
+  files: AGENT_RUN_FILES_MAX,
+  characters: AGENT_RUN_FILES_MAX_BYTES,
+  pathCharacters: AGENT_RUN_FILE_PATH_MAX,
+  promptCharacters: AGENT_RUN_PROMPT_MAX,
+  bytes: AGENT_RUN_MAX_BYTES - CHECKOUT_ROOM_BYTES - RELAY_ROOM_BYTES,
+};
+
+/** A plugin installed for the run's workspace, with the files kept of it when it was installed. */
+export type PluginOfRun = {
+  installId: string;
+  /**
+   * The name it is installed under, its marketplace entry's: its folder in the sandbox and its
+   * skills' names (`<name>:<skill>`), never its manifest's own.
+   */
+  name: string;
+  /** The GitHub repository its files came from, `owner/name`. */
+  repository: string;
+  plugin: Plugin;
+  files: PluginFiles;
+  /**
+   * Its marketplace's entry, as it was approved: what the entry names for servers or hooks is never
+   * carried, with or without a `plugin.json`.
+   */
+  entry: MarketplaceEntry;
+};
+
+/**
+ * The skills of the plugins installed for a workspace, as a run's plan takes them: each plugin's
+ * skills an agent may use and the files they need, from the files kept at install (so a run uses
+ * the commit an admin approved, and nothing is fetched), within `AGENT_RUN_CAPS`.
+ */
+export function installedSkillsOf(plugins: readonly PluginOfRun[]): InstalledSkills {
+  return {
+    plugins: plugins.map((each) => ({
+      ...pluginSkillFiles(each.plugin, each.files, AGENT_RUN_FACTORY_DIR, each.name, each.entry),
+      id: each.installId,
+      repository: each.repository,
+    })),
+    caps: AGENT_RUN_CAPS,
+  };
+}
+
+/** What becomes of a run's plan: the start a runner is handed, and which plugins it carries. */
+export type PlannedStart =
+  | { ok: true; value: AgentRun; plugins: PluginsCarried | undefined }
+  | { ok: false; reason: string };
 
 /** Where a run's sandbox holds its factory's files and its repository, as every plan is told. */
 export const runPlaces = (runId: string): AgentRunPlaces => ({
@@ -109,10 +185,13 @@ export const runPlaces = (runId: string): AgentRunPlaces => ({
  * The start a plan makes, read back with the protocol's reader so the app never sends what a
  * runner would refuse. A plan that cannot be made (factory-spec throws: an automation's agent not
  * in the team, a team with no orchestrator) or that the reader refuses is `ok: false`, with the
- * reason, for the log. Every start the app hands a runner is read here.
+ * reason, for the log. Which plugins it carries is the app's to know, never the runner's: it is
+ * taken out before the plan is read. Every start the app hands a runner is read here.
  */
-export function startOfPlan(plan: () => object): PlannedStart {
-  let planned: object;
+export function startOfPlan(
+  plan: () => AgentRunPlan & { checkout?: AgentRunCheckout },
+): PlannedStart {
+  let planned: AgentRunPlan & { checkout?: AgentRunCheckout };
   try {
     planned = plan();
   } catch (error) {
@@ -121,36 +200,68 @@ export function startOfPlan(plan: () => object): PlannedStart {
       reason: `the run could not be planned: ${error instanceof Error ? error.message : 'an unexpected error'}`,
     };
   }
-  const read = readAgentRun(planned);
+  const { plugins, ...start } = planned;
+  const read = readAgentRun(start);
   return read.ok
-    ? { ok: true, value: read.value }
+    ? { ok: true, value: read.value, plugins }
     : { ok: false, reason: `the protocol refuses the start: ${read.reason}` };
 }
 
 /**
  * The start the runner is handed for a person's session with a factory, with id `runId`:
- * factory-spec's plan for the person's message (`planWebRequest`), with no checkout, so the
- * default branch is used, read back as every start is (`startOfPlan`).
+ * factory-spec's plan for the person's message (`planWebRequest`), with the skills of the plugins
+ * `installed` for the workspace that fit, with no checkout, so the default branch is used, read back
+ * as every start is (`startOfPlan`).
  */
-export function webRequestStart(team: AgentTeam, request: WebRequest, runId: string): PlannedStart {
-  return startOfPlan(() => planWebRequest(team, request, runPlaces(runId)));
+export function webRequestStart(
+  team: AgentTeam,
+  request: WebRequest,
+  runId: string,
+  installed?: InstalledSkills,
+): PlannedStart {
+  return startOfPlan(() => planWebRequest(team, request, runPlaces(runId), installed));
 }
 
 /**
  * The start the runner is handed for an agent run with id `runId`: factory-spec's plan for the
- * automation on the event, with the pull request's head to check out, read back as every start is
- * (`startOfPlan`).
+ * automation on the event, with the skills of the plugins `installed` for the workspace that fit,
+ * and the pull request's head to check out, read back as every start is (`startOfPlan`).
  */
 export function agentRunStart(
   team: AgentTeam,
   automation: TeamAutomation,
   event: PullRequestEvent,
   runId: string,
+  installed?: InstalledSkills,
 ): PlannedStart {
   return startOfPlan(() => ({
-    ...planAgentRun(team, automation, event, runPlaces(runId)),
+    ...planAgentRun(team, automation, event, runPlaces(runId), installed),
     checkout: { ref: `refs/pull/${event.number}/head`, sha: event.headSha },
   }));
+}
+
+/** Why a run did not carry a plugin's skills, as the log says it. */
+const NOT_CARRIED_LOG: Readonly<Record<PluginNotCarried, string>> = {
+  'too-large': 'too large for one run',
+  'name-taken': "its name is an earlier plugin's",
+  paths: 'its paths cannot be carried',
+};
+
+/**
+ * The one log line that says which installed plugins' skills a run left out and why, by install id
+ * and the name its marketplace lists it under (`names`), never anything a plugin wrote; null when
+ * it left none out.
+ */
+export function pluginsLeftOutLine(
+  runId: string,
+  carried: PluginsCarried | undefined,
+  names: ReadonlyMap<string, string>,
+): string | null {
+  if (carried === undefined || carried.leftOut.length === 0) return null;
+  const each = carried.leftOut.map(
+    ({ id, reason }) => `${id} (${names.get(id) ?? 'unnamed'}): ${NOT_CARRIED_LOG[reason]}`,
+  );
+  return `The agent run ${runId} carries no skills of ${carried.leftOut.length} installed plugin(s): ${each.join('; ')}.`;
 }
 
 /** What the app knows of an agent run's run that its session does not say. */
@@ -186,6 +297,13 @@ export const FAILURE_WORDS: Record<CellFailureCode, string> = {
   agent_run_invalid: 'The run could not be planned from its factory files, so nothing ran.',
   connections_unresolved: "An agent's MCP servers do not all resolve, so nothing ran.",
 };
+
+/**
+ * Why an agent run did not start when the plugins installed for its workspace could not be read,
+ * as its error: a run never starts with fewer skills than its workspace installed.
+ */
+export const PLUGINS_UNREAD_WORDS =
+  'The plugins installed for this workspace could not be read, so nothing ran.';
 
 /** `text` cut to at most `REQUEST_TEXT_MAX_BYTES` of UTF-8, at a whole character. */
 function fitRequestText(text: string): string {

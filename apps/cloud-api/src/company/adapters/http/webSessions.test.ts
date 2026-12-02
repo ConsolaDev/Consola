@@ -48,6 +48,7 @@ let membership: FakeMembership;
 let factory: Factory;
 let serverProblems: Map<string, ServerProblem[]>;
 let serversResolved: Map<string, ResolvedServer[]>;
+let pluginsUnread: boolean;
 
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
@@ -59,6 +60,7 @@ beforeEach(async () => {
   await createDrizzleStores(db).teams.addMember('sprocket', factory.teamId, 'person-eve');
   serverProblems = new Map();
   serversResolved = new Map();
+  pluginsUnread = false;
 });
 afterEach(async () => {
   await close();
@@ -125,6 +127,10 @@ function build(connected: Offer | null = offer) {
     runs: stores.runs,
     serversForRun: async () => ({ resolved: serversResolved, problems: serverProblems }),
     relay: null,
+    installedPluginFiles: async () => {
+      if (pluginsUnread) throw new Error('the database went away');
+      return [];
+    },
     teams: stores.teams,
     gateway: null,
     report,
@@ -252,6 +258,18 @@ describe('POST /api/factories/{factoryId}/sessions', () => {
     await answered(`/api/factories/${bare.id}/sessions`, 409, { error: 'no_orchestrator' });
     // None of them left a session behind.
     expect(await answerOf(listRuns, await app.get('/api/runs'))).toMatchObject({ runs: [] });
+  });
+
+  it('is 503 plugins_unread when the installed plugins cannot be read, with no row left', async () => {
+    const app = build();
+    pluginsUnread = true;
+    const refused = await app.post(startPath(), { text: 'Price it.' });
+    expect(refused.status).toBe(503);
+    expect(await answerOf(postFactorySession, refused)).toEqual({ error: 'plugins_unread' });
+    expect((await app.get('/api/cloud-sessions/session-1')).status).toBe(404);
+    expect(await answerOf(listRuns, await app.get('/api/runs'))).toMatchObject({ runs: [] });
+    pluginsUnread = false;
+    expect((await app.post(startPath(), { text: 'Price it.' })).status).toBe(201);
   });
 
   it('is 503 not_saved when the run cannot be saved, with no row left, and starts once it can', async () => {

@@ -20,6 +20,7 @@ import { createGitHubApp, loadGitHubAppKey } from './company/adapters/github/git
 import { createInstallChoiceSigner } from './company/adapters/github/installChoiceSigner.js';
 import { createInstallStateSigner } from './company/adapters/github/installStateSigner.js';
 import { createHostChannel } from './company/adapters/host/hostChannel.js';
+import { createRepositoryReader } from './company/adapters/github/repositoryReader.js';
 import { createWebhookSignatures } from './company/adapters/github/webhookSignatures.js';
 import { COMPANY_ROUTES, registerCompanyRoutes } from './company/adapters/http/app.js';
 import {
@@ -35,6 +36,7 @@ import {
   registerMcpConnectionRoutes,
 } from './company/adapters/http/mcpConnections.js';
 import { MCP_SIGN_IN_ROUTES, registerMcpSignInRoutes } from './company/adapters/http/mcpSignIn.js';
+import { PLUGIN_ROUTES, registerPluginRoutes } from './company/adapters/http/plugins.js';
 import { RELAY_ROUTES, registerRelayRoutes } from './company/adapters/http/relay.js';
 import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
 import { registerSlackRoutes, SLACK_ROUTES } from './company/adapters/http/slack.js';
@@ -49,6 +51,10 @@ import { createRunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { createSlackStores } from './company/adapters/persistence/slackStores.js';
 import { createBoundSealer, createSecretSealer } from './company/adapters/sealing/secretSealer.js';
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
+import {
+  createPluginCatalogUse,
+  createPluginStore,
+} from './company/adapters/persistence/plugins.js';
 import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
 import { createRelayProbe } from './company/adapters/relay/relayProbe.js';
 import { createRelaySignIn } from './company/adapters/relay/relaySignIn.js';
@@ -65,6 +71,12 @@ import type { ForgottenSignIn } from './company/application/connectionPorts.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
 import { createMcpCredentials } from './company/application/mcpCredentials.js';
 import { createMcpSignIn } from './company/application/mcpSignIn.js';
+import { createPlugins, installedPluginFiles } from './company/application/plugins.js';
+import { createInstallationLimits } from './company/application/pluginRepositories.js';
+import { createPluginSyncs } from './company/application/pluginSync.js';
+import { createLanes } from './shared/lanes.js';
+import { createCatalogStore } from './catalog/adapters/persistence/catalogStore.js';
+import { createCatalog } from './catalog/application/catalog.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
@@ -82,8 +94,8 @@ import type { AppDatabase } from './persistence/database.js';
 
 /**
  * Every route the app serves through its contract, in the order `composeApi` registers them:
- * accounts', company's, GitHub's, Slack's, MCP connections', the session gateway's, the relay's and
- * the ring's health check.
+ * accounts', company's, GitHub's, Slack's, MCP connections', plugins', the session gateway's, the
+ * relay's and the ring's health check.
  * `openapi.test.ts` checks that the composed app serves these and nothing else but
  * `OUTSIDE_THE_CONTRACT`.
  */
@@ -95,6 +107,7 @@ export const ROUTES = [
   ...SLACK_EVENT_ROUTES,
   ...MCP_CONNECTION_ROUTES,
   ...MCP_SIGN_IN_ROUTES,
+  ...PLUGIN_ROUTES,
   ...GATEWAY_ROUTES,
   ...RELAY_ROUTES,
   ...RING_ROUTES,
@@ -135,6 +148,12 @@ const afterTheAnswer =
 /** The machine's clock, as accounts reads it. */
 const accountsClock: Clock = { now: () => new Date() };
 
+/** How many plugin syncs run at once in this process, each of another lane. */
+const PLUGIN_SYNCS_AT_ONCE = 3;
+
+/** How often the plugin syncs look for what is due: every listing syncs about once a day. */
+const PLUGIN_SYNC_ROUND_MS = 10 * 60 * 1000;
+
 /** The app, assembled. */
 export type Api = {
   app: OpenAPIHono;
@@ -151,6 +170,12 @@ export type Api = {
   sweep: () => Promise<void>;
   /** Once nothing under way would lose what it holds if the database closed: a token's refresh. */
   settled: () => Promise<void>;
+  /**
+   * Starts the plugin marketplaces' daily round: every few minutes, the public plugin catalog's
+   * listings and the workspaces' private ones that are due sync, one at a time. `main.ts` calls it
+   * once and the answer stops it; a test never does.
+   */
+  startPluginSyncs: () => () => void;
 };
 
 /**
@@ -393,6 +418,47 @@ export async function composeApi(
     publicUrl: config.publicUrl,
   });
 
+  // Agent plugins. Only a marketplace's sync reads GitHub. A public one's listing and plugins are
+  // the public plugin catalog's, read with no credential and kept once for every workspace; a
+  // private one's are the workspace's own, read with a token of its own GitHub installation,
+  // narrowed to that repository. Each workspace's syncs wait in a lane of their own.
+  const pluginStore = createPluginStore(db.company);
+  const repositoryReader = createRepositoryReader({ log: report });
+  const runPluginSync = createLanes(PLUGIN_SYNCS_AT_ONCE);
+  const catalog = createCatalog({
+    // The catalog's reader takes no credential, so none ever reaches it.
+    reader: {
+      resolve: (repository, ref) => repositoryReader.resolve(repository, { ref: ref ?? undefined }),
+      readFolders: (repository, sha, folders) =>
+        repositoryReader.readFolders(repository, sha, folders),
+    },
+    store: createCatalogStore(db.catalog),
+    users: createPluginCatalogUse(db.company),
+    clock: systemClock,
+    run: runPluginSync,
+    report,
+  });
+  const pluginRepositories = {
+    reader: repositoryReader,
+    installations: gitHubStores.installations,
+    github,
+    mints: gitHubStores.mints,
+    clock: systemClock,
+    limits: createInstallationLimits(systemClock),
+    log: console,
+  };
+  const pluginSyncs = createPluginSyncs({
+    ...pluginRepositories,
+    store: pluginStore,
+    catalog,
+    run: runPluginSync,
+    report,
+  });
+  // Every agent run, whatever started it, carries the installed plugins' skills, from their stored
+  // files.
+  const pluginsForRuns = (workspaceId: string) =>
+    installedPluginFiles({ store: pluginStore, catalog }, workspaceId);
+
   // Saved app documents, which the gateway serves on an origin of their own (42.45, CON-213):
   // with its app origin configured and a pass key to sign their grants with, else none.
   const appDocumentsAt = gateway?.appDocumentsTemplate ?? null;
@@ -428,6 +494,7 @@ export async function composeApi(
       factories: company.factories,
       runs: company.runs,
       ...runServers,
+      installedPluginFiles: pluginsForRuns,
       teams: company.teams,
       report,
     },
@@ -454,7 +521,12 @@ export async function composeApi(
         factories: company.factories,
         runs: company.runs,
         ...runServers,
+        installedPluginFiles: pluginsForRuns,
         report,
+      },
+      // A push to a repository a workspace holds syncs its private marketplaces of it.
+      pushed: (workspaceId, push) => {
+        later(() => pluginSyncs.pushed(workspaceId, push));
       },
     },
   });
@@ -502,6 +574,7 @@ export async function composeApi(
                 factories: company.factories,
                 runs: company.runs,
                 ...runServers,
+                installedPluginFiles: pluginsForRuns,
                 teams: company.teams,
                 membership,
                 apps: slackStores.apps,
@@ -552,6 +625,19 @@ export async function composeApi(
     }),
   });
 
+  const plugins = createPlugins({
+    ...pluginRepositories,
+    store: pluginStore,
+    catalog,
+    syncs: pluginSyncs,
+    ids: randomIds,
+    wait: (ms) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms).unref();
+      }),
+  });
+  registerPluginRoutes(app, { whoIsAsking, membership, plugins });
+
   // The session gateway, which is no person and presents its secret: where a running session's
   // host is, and which of the sockets it holds may stay open.
   registerGatewayRoutes(app, {
@@ -597,5 +683,25 @@ export async function composeApi(
       }
     },
     settled: () => mcpCredentials.settled(),
+    startPluginSyncs() {
+      // Each on its own: none waits for another, nor for what an earlier round still runs.
+      const work = [
+        () => catalog.syncDue(),
+        () => pluginSyncs.syncDue(),
+        () => catalog.cleanUp(),
+        () => pluginSyncs.cleanUp(),
+      ];
+      const round = () => {
+        for (const each of work) {
+          each().catch((error: unknown) => {
+            const what = error instanceof Error ? error.name : 'error';
+            report(`The plugin syncs' round stopped on an error (${what}).`);
+          });
+        }
+      };
+      const timer = setInterval(round, PLUGIN_SYNC_ROUND_MS);
+      timer.unref();
+      return () => clearInterval(timer);
+    },
   };
 }

@@ -1664,7 +1664,7 @@ export const postFactorySession = createRoute({
   path: '/api/factories/{factoryId}/sessions',
   summary: 'Start a session with a factory, for its orchestrator, private to the caller',
   description:
-    "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers (each resolves, and the run can reach it), and the runner's offer of its repository and harness. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`), and so is one whose way to its servers could not be made (`connections_unresolved`, why in `error`).",
+    "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers (each resolves, and the run can reach it), the runner's offer of its repository and harness, and the plugins installed for the workspace. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`), and so is one whose way to its servers could not be made (`connections_unresolved`, why in `error`).",
   request: { params: factoryParams, ...body(NewFactorySession) },
   responses: {
     ...changeFailures,
@@ -1690,8 +1690,8 @@ export const postFactorySession = createRoute({
     ),
     415: unsupportedMediaType,
     503: json(
-      z.union([failure('no_runner'), failure('not_saved')]),
-      'No runner is configured or connected for the workspace (`no_runner`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.',
+      z.union([failure('no_runner'), failure('plugins_unread'), failure('not_saved')]),
+      'No runner is configured or connected for the workspace (`no_runner`), the plugins installed for the workspace could not be read (`plugins_unread`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.',
     ),
   },
 });

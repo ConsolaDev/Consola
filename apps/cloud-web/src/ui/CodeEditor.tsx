@@ -308,7 +308,7 @@ const problemLinesField = StateField.define<RangeSet<GutterMarker>>({
  * quoted string green, a number or literal warm, punctuation and comments quiet. Markdown keeps
  * its headings and emphasis in weight and style, never in colour, but for links.
  */
-const shading = HighlightStyle.define([
+export const shading = HighlightStyle.define([
   { tag: [t.definition(t.propertyName), t.propertyName], color: 'var(--cyan-text)' },
   { tag: [t.string, t.special(t.string)], color: 'var(--success)' },
   { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--warning)' },
@@ -328,7 +328,7 @@ const shading = HighlightStyle.define([
  * search bar drawn as the app's menus and fields. A theme outranks CodeMirror's base styles,
  * which a stylesheet would have to out-specify; the page's layout is in `FactoryDefinition.css`.
  */
-const look = EditorView.theme({
+export const look = EditorView.theme({
   '&': {
     height: '100%',
     backgroundColor: 'var(--bg)',

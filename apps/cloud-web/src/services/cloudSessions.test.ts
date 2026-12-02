@@ -375,6 +375,7 @@ describe('startFactorySession', () => {
       { code: 'connections_unresolved', message: 'Linear is not connected.' },
     ],
     [503, { error: 'no_runner' }, { code: 'no_runner' }],
+    [503, { error: 'plugins_unread' }, { code: 'plugins_unread' }],
     [503, { error: 'not_saved' }, { code: 'not_saved' }],
   ])('comes back refused for a %s %j', async (status, body, refusal) => {
     const { service } = harness({ [FACTORY_START]: { status, body } });

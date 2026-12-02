@@ -15,6 +15,7 @@ import type {
   SandboxLinkGrantClaims,
   Repository,
 } from '@consola/runner-protocol';
+import type { PluginOfRun } from '../domain/agentRun.js';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
@@ -661,5 +662,11 @@ export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'id
   } | null;
   /** Where each agent run's run is recorded, as a request of the Runs pages. */
   runs: RunStore;
+  /**
+   * The plugins installed for a workspace, each with the files stored of it and its marketplace's
+   * entry, as they were approved (`installedPluginFiles`): every agent run carries their skills,
+   * and one whose read fails does not start.
+   */
+  installedPluginFiles: (workspaceId: string) => Promise<readonly PluginOfRun[]>;
   report: (line: string) => void;
 };

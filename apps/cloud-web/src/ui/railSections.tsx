@@ -23,8 +23,8 @@ export type RailSection = {
  * names one: a page or a factory says which section is open (`railSectionOf`).
  *
  * Agents holds the work: the Overview and Runs, and the factories. Customize, at the foot, holds
- * what the workspace adds to its agents: its MCPs (remote MCP servers) for now, and later its
- * skills, plugins and hooks, each a page of its own.
+ * what the workspace adds to its agents: its plugins, and what they bring (skills, MCP servers
+ * beside the workspace's own MCPs, subagents, commands and hooks), each a page.
  */
 export const RAIL_SECTIONS: readonly [RailSection, ...RailSection[]] = [
   { id: 'agents', label: 'Agents', icon: Bot, factories: true },

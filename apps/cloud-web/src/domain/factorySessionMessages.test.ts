@@ -52,6 +52,9 @@ describe('the sentences', () => {
     expect(said({ code: 'repository_not_offered' })).toContain('Code review’s repository');
     expect(said({ code: 'harness_not_offered' })).toContain('no API key');
     expect(said({ code: 'no_runner' })).toContain('No runner is connected');
+    expect(said({ code: 'plugins_unread' })).toBe(
+      'The plugins installed for this workspace couldn’t be read, so nothing started. Try again.',
+    );
     expect(said({ code: 'not_saved' })).toBe(
       'This session couldn’t be saved, so nothing started. Try again.',
     );

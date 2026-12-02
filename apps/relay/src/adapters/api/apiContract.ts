@@ -4822,7 +4822,7 @@ export interface paths {
         put?: never;
         /**
          * Start a session with a factory, for its orchestrator, private to the caller
-         * @description Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers (each resolves, and the run can reach it), and the runner's offer of its repository and harness. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`), and so is one whose way to its servers could not be made (`connections_unresolved`, why in `error`).
+         * @description Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers (each resolves, and the run can reach it), the runner's offer of its repository and harness, and the plugins installed for the workspace. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`), and so is one whose way to its servers could not be made (`connections_unresolved`, why in `error`).
          */
         post: {
             parameters: {
@@ -4947,7 +4947,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No runner is configured or connected for the workspace (`no_runner`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent. */
+                /** @description No runner is configured or connected for the workspace (`no_runner`), the plugins installed for the workspace could not be read (`plugins_unread`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -4956,6 +4956,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "no_runner";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugins_unread";
                         } | {
                             /** @enum {string} */
                             error: "not_saved";
@@ -7984,6 +7987,1275 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The workspace’s plugins
+         * @description The marketplaces the workspace added, the plugins installed for it, and what they brought. Any member may read it. Nothing is asked of GitHub.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The plugins and marketplaces. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginsView"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugin-marketplaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a plugin marketplace
+         * @description Reads a GitHub repository’s `.claude-plugin/marketplace.json`, or takes a repository that is itself one plugin as a marketplace of one, and syncs it: stores the files of every plugin it lists. A large one answers once its list is stored, with `syncState` `syncing`, and syncs on. A private repository is read only when the workspace’s own GitHub connection covers it. Only an owner or admin may.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewMarketplace"];
+                };
+            };
+            responses: {
+                /** @description The marketplace, added. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MarketplaceView"];
+                    };
+                };
+                /** @description The repository’s name is not one, or it is no plugin marketplace Consola can read (`invalid_marketplace`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidMarketplace"] | {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "repository_not_found";
+                        };
+                    };
+                };
+                /** @description The workspace has added the repository already (`marketplace_exists`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "marketplace_exists";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "repository_unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugin-marketplaces/{marketplaceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A plugin marketplace
+         * @description The plugins it listed when it was last read. Any member may read it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    marketplaceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The marketplace. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MarketplaceDetail"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The workspace has no marketplace with that id (`marketplace_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "marketplace_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /**
+         * Remove a plugin marketplace
+         * @description Forgets the marketplace, once no plugin of it is installed. Only an owner or admin may.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    marketplaceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no marketplace with that id (`marketplace_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "marketplace_not_found";
+                        };
+                    };
+                };
+                /** @description Plugins of it are installed (`marketplace_in_use`, naming them). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MarketplaceInUse"] | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugin-marketplaces/{marketplaceId}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync a plugin marketplace now
+         * @description Reads the repository again and stores what changed, as its daily sync would, and so says which installed plugins have an update. No installed plugin changes. A sync that does not finish leaves the marketplace as it was, saying why. A long one answers with `syncState` `syncing`, and syncs on. Only an owner or admin may.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    marketplaceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The marketplace, as it was read now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MarketplaceDetail"];
+                    };
+                };
+                /** @description The repository’s name is not one, or it is no plugin marketplace Consola can read (`invalid_marketplace`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidMarketplace"] | {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), or the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "marketplace_not_found";
+                        } | {
+                            /** @enum {string} */
+                            error: "repository_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "repository_unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugin-marketplaces/{marketplaceId}/plugins/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a marketplace’s plugin would bring
+         * @description The plugin and the plugins it needs, from the files its marketplace’s last sync stored, each at the commit an install would pin. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    marketplaceId: string;
+                    /** @description The plugin’s name, as the marketplace’s entry writes it. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Everything an install would bring. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginPreview"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "marketplace_not_found";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugin_not_found";
+                        };
+                    };
+                };
+                /** @description No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "plugin_not_synced";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidPlugin"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugin-marketplaces/{marketplaceId}/plugins/{name}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install a plugin for the workspace
+         * @description Installs the plugin and the plugins it needs, each with exactly the stored files of the commit the preview showed, and the marketplace’s entry it was approved with. Nothing is asked of GitHub, and nothing of them changes until an owner or admin updates them. Only an owner or admin may.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    marketplaceId: string;
+                    /** @description The plugin’s name, as the marketplace’s entry writes it. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PluginApproval"];
+                };
+            };
+            responses: {
+                /** @description Installed. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginInstalled"];
+                    };
+                };
+                /** @description The body is not what the route takes. Or: No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "marketplace_not_found";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugin_not_found";
+                        };
+                    };
+                };
+                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "plugin_moved";
+                        } | {
+                            /** @enum {string} */
+                            error: "already_installed";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugin_not_synced";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidPlugin"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/{installId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An installed plugin
+         * @description What it brought, with the texts of its skills, subagents and commands, from the files kept when it was installed. Any member may read it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    installId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The plugin. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginDetail"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The workspace has no installed plugin with that id. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "plugin_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /**
+         * Remove an installed plugin
+         * @description Forgets the plugin and its files. One that another installed plugin needs stays until that one is removed. Only an owner or admin may.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    installId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no installed plugin with that id. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "plugin_not_found";
+                        };
+                    };
+                };
+                /** @description Installed plugins need it (`plugin_needed`, naming them). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginNeeded"] | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/{installId}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What updating an installed plugin would do
+         * @description The plugin as an update would leave it, from the files its marketplace’s last sync stored: what that adds, removes and changes, and the plugins it newly needs. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    installId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the update would do. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginUpdatePreview"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The workspace has no installed plugin with that id. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "plugin_not_found";
+                        };
+                    };
+                };
+                /** @description Its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "plugin_unlisted";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugin_not_synced";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidPlugin"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Update an installed plugin
+         * @description Moves the plugin to exactly the stored files of the commit the preview of the update showed, with its marketplace’s entry then, and installs the plugins it newly needs, each at the commit shown. Nothing is asked of GitHub. Only an owner or admin may.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    installId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PluginApproval"];
+                };
+            };
+            responses: {
+                /** @description Updated. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginUpdated"];
+                    };
+                };
+                /** @description The body is not what the route takes. Or: No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no installed plugin with that id. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "plugin_not_found";
+                        };
+                    };
+                };
+                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "plugin_moved";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugin_unlisted";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugin_not_synced";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidPlugin"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gateway/sessions/{sessionId}/route": {
         parameters: {
             query?: never;
@@ -10083,6 +11355,520 @@ export interface components {
             response_types: string[];
             /** @enum {string} */
             token_endpoint_auth_method: "none";
+        };
+        /** @description The workspace’s plugins and marketplaces. */
+        PluginsView: {
+            /** @description Whether the person may add and remove marketplaces, and install, update and remove plugins: an owner or admin. */
+            canManage: boolean;
+            /**
+             * @description Whether a private repository can be read: the workspace has GitHub connected, has not, or this server has no GitHub App.
+             * @enum {string}
+             */
+            gitHub: "connected" | "not_connected" | "not_configured";
+            marketplaces: components["schemas"]["MarketplaceView"][];
+            /** @description Marketplaces the workspace has not added. */
+            suggested: components["schemas"]["SuggestedMarketplace"][];
+            plugins: components["schemas"]["PluginSummary"][];
+            components: components["schemas"]["PluginComponents"];
+        };
+        /** @description A plugin marketplace the workspace added, as its syncs stored it. Only a sync reads GitHub. */
+        MarketplaceView: {
+            marketplaceId: string;
+            /** @description On GitHub, as `owner/name`. */
+            repository: string;
+            /** @description The branch, tag or commit it is read at, or left out for the repository’s default branch. */
+            ref?: string;
+            title: string;
+            description: string;
+            /** @enum {string} */
+            visibility: "public" | "private";
+            /** @description The commit its list of plugins was last read at, 40 hex digits. */
+            commit: string;
+            /**
+             * Format: date-time
+             * @description When its list of plugins was last read.
+             */
+            readAt: string;
+            pluginCount: number;
+            problems: components["schemas"]["PluginProblem"][];
+            /**
+             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why).
+             * @enum {string}
+             */
+            syncState: "ok" | "syncing" | "failed";
+            /** @description When its last sync that finished did, or null before the first. */
+            syncedAt: string | null;
+            /** @description The commit its last sync that finished read, or null before the first. */
+            syncedCommit: string | null;
+            /** @description Why its last sync did not finish, in words, or null. */
+            syncProblem: string | null;
+            /** @description When it syncs next on its own, or null while a sync runs. */
+            nextSyncAt: string | null;
+        };
+        /** @description Something that could not be read, where and why. */
+        PluginProblem: {
+            /** @description Where, inside the repository or the plugin. */
+            path: string;
+            message: string;
+        };
+        /** @description A marketplace the workspace could add. */
+        SuggestedMarketplace: {
+            repository: string;
+            title: string;
+            description: string;
+        };
+        /** @description A plugin installed for the workspace. */
+        PluginSummary: {
+            installId: string;
+            /** @description The name its marketplace lists it under. */
+            name: string;
+            /** @description Its display name, or its name when it has none. */
+            title: string;
+            description: string;
+            version?: string;
+            marketplaceId: string;
+            /** @description The GitHub repository its files came from, as `owner/name`. */
+            repository: string;
+            /** @description The commit its files were read at, 40 hex digits. */
+            commit: string;
+            /**
+             * Format: date-time
+             * @description When it was installed, or last updated.
+             */
+            installedAt: string;
+            /** @description The id of the person who installed it, or last updated it. */
+            installedBy: string;
+            /** @description The commit an update would move it to, or null when the marketplace’s last read held nothing new. */
+            updateAvailable: string | null;
+            counts: components["schemas"]["PluginCounts"];
+            /** @description How many parts of it could not be read. */
+            problems: number;
+        };
+        /** @description How many of each a plugin brings. */
+        PluginCounts: {
+            skills: number;
+            mcpServers: number;
+            agents: number;
+            commands: number;
+            hooks: number;
+        };
+        /** @description What every installed plugin brought, by kind. */
+        PluginComponents: {
+            skills: components["schemas"]["PluginSkillRow"][];
+            mcpServers: components["schemas"]["PluginMcpRow"][];
+            agents: components["schemas"]["PluginAgentRow"][];
+            commands: components["schemas"]["PluginCommandRow"][];
+            hooks: components["schemas"]["PluginHookRow"][];
+        };
+        PluginSkillRow: {
+            installId: string;
+            /** @description The plugin’s title. */
+            plugin: string;
+            /** @description The marketplace’s title. */
+            marketplace: string;
+            name: string;
+            description: string;
+            /** @description Its folder inside the plugin. */
+            path: string;
+            /** @description Only a person may run it: it is never offered to an agent. */
+            personOnly: boolean;
+        };
+        PluginMcpRow: {
+            installId: string;
+            /** @description The plugin’s title. */
+            plugin: string;
+            /** @description The marketplace’s title. */
+            marketplace: string;
+            name: string;
+            /**
+             * @description `incomplete`: the plugin names a server without saying how to reach it.
+             * @enum {string}
+             */
+            transport: "http" | "sse" | "stdio" | "incomplete";
+            url?: string;
+            /** @description As written, placeholders unfilled. A literal credential is left out. */
+            headers: {
+                [key: string]: string;
+            };
+            command?: string;
+            args: string[];
+            /** @description The placeholder names a person has to fill. */
+            needs: string[];
+            /** @description Whether the server can be connected as an MCP connection: one reached over HTTP at an `https` address. */
+            connectable: boolean;
+        };
+        PluginAgentRow: {
+            installId: string;
+            /** @description The plugin’s title. */
+            plugin: string;
+            /** @description The marketplace’s title. */
+            marketplace: string;
+            name: string;
+            description: string;
+            /** @description Its file inside the plugin. */
+            path: string;
+            model?: string;
+        };
+        PluginCommandRow: {
+            installId: string;
+            /** @description The plugin’s title. */
+            plugin: string;
+            /** @description The marketplace’s title. */
+            marketplace: string;
+            name: string;
+            description: string;
+            /** @description Its file inside the plugin. */
+            path: string;
+        };
+        PluginHookRow: {
+            installId: string;
+            /** @description The plugin’s title. */
+            plugin: string;
+            /** @description The marketplace’s title. */
+            marketplace: string;
+            event: string;
+            matcher?: string;
+            type: string;
+            /** @description What it would run, for a person to read. Consola runs no plugin hook. */
+            command?: string;
+        };
+        InvalidMarketplace: {
+            /** @enum {string} */
+            error: "invalid_marketplace";
+            problems: components["schemas"]["PluginProblem"][];
+        };
+        NewMarketplace: {
+            /** @description A GitHub repository: `owner/name`, or its https://github.com address. */
+            repository: string;
+            /** @description A branch, tag or commit. Left out or empty, its default branch. */
+            ref?: string;
+        };
+        /** @description A marketplace, and the plugins it lists. */
+        MarketplaceDetail: {
+            marketplaceId: string;
+            /** @description On GitHub, as `owner/name`. */
+            repository: string;
+            /** @description The branch, tag or commit it is read at, or left out for the repository’s default branch. */
+            ref?: string;
+            title: string;
+            description: string;
+            /** @enum {string} */
+            visibility: "public" | "private";
+            /** @description The commit its list of plugins was last read at, 40 hex digits. */
+            commit: string;
+            /**
+             * Format: date-time
+             * @description When its list of plugins was last read.
+             */
+            readAt: string;
+            pluginCount: number;
+            problems: components["schemas"]["PluginProblem"][];
+            /**
+             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why).
+             * @enum {string}
+             */
+            syncState: "ok" | "syncing" | "failed";
+            /** @description When its last sync that finished did, or null before the first. */
+            syncedAt: string | null;
+            /** @description The commit its last sync that finished read, or null before the first. */
+            syncedCommit: string | null;
+            /** @description Why its last sync did not finish, in words, or null. */
+            syncProblem: string | null;
+            /** @description When it syncs next on its own, or null while a sync runs. */
+            nextSyncAt: string | null;
+            canManage: boolean;
+            owner?: string;
+            entries: components["schemas"]["MarketplaceEntryView"][];
+        };
+        /** @description A plugin a marketplace lists. */
+        MarketplaceEntryView: {
+            name: string;
+            title: string;
+            description: string;
+            version?: string;
+            category?: string;
+            keywords: string[];
+            author?: string;
+            /** @description Only ever an http(s) address. */
+            homepage?: string;
+            source: components["schemas"]["PluginSource"];
+            /** @description The install, when the workspace has it installed from this marketplace. */
+            installId: string | null;
+            /**
+             * @description `ready`: a sync stored its files, which a preview reads. `refused`: it cannot be installed (`problem` says why). `pending`: no sync has stored it yet.
+             * @enum {string}
+             */
+            state: "ready" | "refused" | "pending";
+            /** @description The commit its stored files are of, or null when none are stored. */
+            commit: string | null;
+            /** @description Why it cannot be installed, in words, or null. */
+            problem: string | null;
+        };
+        /** @description Where a plugin’s files are: a folder of the marketplace’s own repository, another GitHub repository, or somewhere Consola does not read from, and why. */
+        PluginSource: {
+            /** @enum {string} */
+            kind: "path";
+            path: string;
+        } | {
+            /** @enum {string} */
+            kind: "github";
+            repository: string;
+            path?: string;
+            ref?: string;
+            sha?: string;
+        } | {
+            /** @enum {string} */
+            kind: "unsupported";
+            message: string;
+        };
+        MarketplaceInUse: {
+            /** @enum {string} */
+            error: "marketplace_in_use";
+            plugins: {
+                installId: string;
+                title: string;
+            }[];
+        };
+        /** @description Everything installing a plugin would bring. */
+        PluginPreview: {
+            marketplaceId: string;
+            /** @description The marketplace’s title. */
+            marketplace: string;
+            /** @description The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve. */
+            marketplaceCommit: string;
+            canManage: boolean;
+            name: string;
+            title: string;
+            /** @description The plugins it needs that would not be installed with it, and why. */
+            missing: components["schemas"]["MissingPlugin"][];
+            /** @description The install, when the workspace has it installed from this marketplace. */
+            installId: string | null;
+            installedCommit: string | null;
+            /** @description Every plugin an install would bring, in order: the plugin, then the plugins it needs. */
+            plugins: components["schemas"]["PreviewedPlugin"][];
+        };
+        /** @description A plugin another needs that cannot be installed. */
+        MissingPlugin: {
+            name: string;
+            /** @description The name of the plugin that needs it. */
+            neededBy: string;
+            /** @description Why it is not installed. */
+            message: string;
+        };
+        /** @description A plugin as its repository holds it at one commit, before it is installed. Nothing of it is kept. */
+        PreviewedPlugin: {
+            name: string;
+            title: string;
+            description: string;
+            version?: string;
+            author?: string;
+            /** @description Only ever an http(s) address. */
+            homepage?: string;
+            license?: string;
+            keywords: string[];
+            /** @description The name of the plugin that needs it, or null for the plugin itself. */
+            neededBy: string | null;
+            repository: string;
+            /** @description Its folder in the repository, empty for the root. */
+            path: string;
+            /** @enum {string} */
+            visibility: "public" | "private";
+            /** @description The commit read, 40 hex digits. Sent back under its name in `commits`. */
+            commit: string;
+            dependencies: components["schemas"]["PluginDependencyView"][];
+            counts: components["schemas"]["PluginCounts"];
+            skills: components["schemas"]["PluginSkillPart"][];
+            mcpServers: components["schemas"]["PluginMcpPart"][];
+            agents: components["schemas"]["PluginAgentPart"][];
+            commands: components["schemas"]["PluginCommandPart"][];
+            hooks: components["schemas"]["PluginHookPart"][];
+            /** @description Other parts it holds that Consola does not use. */
+            unused: string[];
+            problems: components["schemas"]["PluginProblem"][];
+        };
+        /** @description A plugin this one needs. */
+        PluginDependencyView: {
+            name: string;
+            /** @description The marketplace the plugin says it is in, when it says one. */
+            marketplace?: string;
+            /**
+             * @description `installed` for the workspace; `available` in the same marketplace, so it is installed with the plugin; `missing`: neither.
+             * @enum {string}
+             */
+            status: "installed" | "available" | "missing";
+            installId: string | null;
+        };
+        PluginSkillPart: {
+            name: string;
+            description: string;
+            /** @description Its folder inside the plugin. */
+            path: string;
+            /** @description Only a person may run it: it is never offered to an agent. */
+            personOnly: boolean;
+            /** @description Its files’ paths in the plugin. */
+            files: string[];
+            /** @description Its SKILL.md, untrusted. */
+            text: string;
+        };
+        PluginMcpPart: {
+            name: string;
+            /**
+             * @description `incomplete`: the plugin names a server without saying how to reach it.
+             * @enum {string}
+             */
+            transport: "http" | "sse" | "stdio" | "incomplete";
+            url?: string;
+            /** @description As written, placeholders unfilled. A literal credential is left out. */
+            headers: {
+                [key: string]: string;
+            };
+            command?: string;
+            args: string[];
+            /** @description The placeholder names a person has to fill. */
+            needs: string[];
+            /** @description Whether the server can be connected as an MCP connection: one reached over HTTP at an `https` address. */
+            connectable: boolean;
+        };
+        PluginAgentPart: {
+            name: string;
+            description: string;
+            /** @description Its file inside the plugin. */
+            path: string;
+            model?: string;
+            /** @description Its file, untrusted. */
+            text: string;
+        };
+        PluginCommandPart: {
+            name: string;
+            description: string;
+            /** @description Its file inside the plugin. */
+            path: string;
+            /** @description Its file, untrusted. */
+            text: string;
+        };
+        PluginHookPart: {
+            event: string;
+            matcher?: string;
+            type: string;
+            /** @description What it would run, for a person to read. Consola runs no plugin hook. */
+            command?: string;
+        };
+        InvalidPlugin: {
+            /** @enum {string} */
+            error: "invalid_plugin";
+            problems: components["schemas"]["PluginProblem"][];
+        };
+        PluginInstalled: {
+            /** @description The plugin, then the plugins it needs that were installed with it. */
+            installed: components["schemas"]["PluginSummary"][];
+            missing: components["schemas"]["MissingPlugin"][];
+        };
+        /** @description Exactly what the person saw in a preview, and approves. */
+        PluginApproval: {
+            /** @description The preview’s `marketplaceCommit`. */
+            marketplaceCommit: string;
+            /** @description Each plugin of the preview’s `plugins`, by name, with its commit: exactly those, each installed at exactly that commit. */
+            commits: {
+                [key: string]: string;
+            };
+        };
+        /** @description An installed plugin, and everything it brought. */
+        PluginDetail: {
+            installId: string;
+            /** @description The name its marketplace lists it under. */
+            name: string;
+            /** @description Its display name, or its name when it has none. */
+            title: string;
+            description: string;
+            version?: string;
+            marketplaceId: string;
+            /** @description The GitHub repository its files came from, as `owner/name`. */
+            repository: string;
+            /** @description The commit its files were read at, 40 hex digits. */
+            commit: string;
+            /**
+             * Format: date-time
+             * @description When it was installed, or last updated.
+             */
+            installedAt: string;
+            /** @description The id of the person who installed it, or last updated it. */
+            installedBy: string;
+            /** @description The commit an update would move it to, or null when the marketplace’s last read held nothing new. */
+            updateAvailable: string | null;
+            counts: components["schemas"]["PluginCounts"];
+            /** @description How many parts of it could not be read. */
+            problems: number;
+            author?: string;
+            /** @description Only ever an http(s) address. */
+            homepage?: string;
+            license?: string;
+            keywords: string[];
+            canManage: boolean;
+            /** @description The marketplace’s title. */
+            marketplace: string;
+            /** @description Its folder in the repository, empty for the root. */
+            path: string;
+            dependencies: components["schemas"]["PluginDependencyView"][];
+            /** @description The installed plugins that need it. */
+            neededBy: {
+                installId: string;
+                title: string;
+            }[];
+            skills: components["schemas"]["PluginSkillPart"][];
+            mcpServers: components["schemas"]["PluginMcpPart"][];
+            agents: components["schemas"]["PluginAgentPart"][];
+            commands: components["schemas"]["PluginCommandPart"][];
+            hooks: components["schemas"]["PluginHookPart"][];
+            /** @description Other parts it holds that Consola does not use. */
+            unused: string[];
+            problemList: components["schemas"]["PluginProblem"][];
+        };
+        /** @description What updating an installed plugin would do. */
+        PluginUpdatePreview: {
+            marketplaceId: string;
+            /** @description The marketplace’s title. */
+            marketplace: string;
+            /** @description The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve. */
+            marketplaceCommit: string;
+            canManage: boolean;
+            name: string;
+            title: string;
+            /** @description The plugins it needs that would not be installed with it, and why. */
+            missing: components["schemas"]["MissingPlugin"][];
+            installId: string;
+            /** @description The commit it is at, 40 hex digits. */
+            from: string;
+            /** @description The commit it would move to, 40 hex digits. */
+            to: string;
+            /** @description What the plugin itself would gain, lose and have written again. */
+            changes: {
+                added: components["schemas"]["PluginPartName"][];
+                removed: components["schemas"]["PluginPartName"][];
+                changed: components["schemas"]["PluginPartName"][];
+            };
+            /** @description The plugin as it would be, then the plugins it newly needs. */
+            plugins: components["schemas"]["PreviewedPlugin"][];
+        };
+        PluginPartName: {
+            /** @enum {string} */
+            kind: "skill" | "mcpServer" | "agent" | "command" | "hook";
+            /** @description Its name. A hook has none, so its event, with what it matches and runs. */
+            name: string;
+        };
+        PluginUpdated: {
+            /** @description The plugin, updated. */
+            updated: components["schemas"]["PluginSummary"][];
+            /** @description The plugins it newly needs, installed with the update. */
+            added: components["schemas"]["PluginSummary"][];
+            missing: components["schemas"]["MissingPlugin"][];
+        };
+        PluginNeeded: {
+            /** @enum {string} */
+            error: "plugin_needed";
+            plugins: {
+                installId: string;
+                title: string;
+            }[];
         };
         /** @description Where the gateway forwards a running session's traffic. */
         GatewayRoute: {

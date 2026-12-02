@@ -1,5 +1,12 @@
-import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
-import type { FollowUp } from '@consola/runner-protocol';
+import {
+  CODE_REVIEW_TEAM_FILES,
+  PLUGIN_MANIFEST_PATH,
+  readPlugin,
+  SLACK_NO_REPLY,
+} from '@consola/factory-spec';
+import type { MarketplaceEntry, PluginFiles } from '@consola/factory-spec';
+import { AGENT_RUN_FILES_MAX_BYTES } from '@consola/runner-protocol';
+import type { AgentRun, FollowUp } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
@@ -18,6 +25,7 @@ import type {
   RunnerChannel,
   SessionStartRequest,
 } from './ports.js';
+import type { InstalledPlugin } from './pluginPorts.js';
 import type { LinkTokens } from './slackPorts.js';
 import {
   countingTokens,
@@ -67,6 +75,10 @@ let hostKeys: Set<string>;
 /** What the stand-in host answers instead, when a test says so. */
 let hostAnswer: HostFollowUpAnswer | null;
 let passes: PassSigner | null;
+/** The plugins installed for the workspace: none, unless a test installs some. */
+let installedPlugins: InstalledPlugin[];
+/** Whether reading them fails. */
+let pluginsFail: boolean;
 
 /** Signs nothing: a pass here is its claims, as JSON, so a test can read what was signed. */
 const passSigner: PassSigner = { sign: async (claims) => `pass:${JSON.stringify(claims)}` };
@@ -98,6 +110,8 @@ beforeEach(async () => {
   hostKeys = new Set();
   hostAnswer = null;
   passes = passSigner;
+  installedPlugins = [];
+  pluginsFail = false;
 });
 afterEach(async () => {
   await close();
@@ -125,6 +139,10 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
     runs: stores.runs,
     serversForRun: async () => ({ resolved: serversResolved, problems: serverProblems }),
     relay,
+    installedPluginFiles: async () => {
+      if (pluginsFail) throw new Error('the database went away');
+      return installedPlugins;
+    },
     passes,
     // A session's host, answering as t3's does: `delivered` once per key, then `already-delivered`.
     hosts: {
@@ -721,6 +739,88 @@ describe('starting a request from Slack', () => {
       "I couldn't read this message's link from Slack, so nothing started. Try again in a moment.",
     ]);
     expect(starts).toEqual([]);
+  });
+
+  /** A plugin installed from Sprocket's marketplace as `name`, of these files beside its manifest. */
+  const pluginInstalled = (
+    name: string,
+    contents: Readonly<Record<string, string>>,
+  ): InstalledPlugin => {
+    const files: PluginFiles = {
+      texts: [
+        { path: PLUGIN_MANIFEST_PATH, content: JSON.stringify({ name }) },
+        ...Object.entries(contents).map(([path, content]) => ({ path, content })),
+      ],
+      binaries: [],
+    };
+    const read = readPlugin(files);
+    if (!read.ok) throw new Error('the plugin does not read');
+    const entry: MarketplaceEntry = {
+      name,
+      description: '',
+      keywords: [],
+      source: { kind: 'path', path: `plugins/${name}` },
+      manifest: {},
+    };
+    return {
+      installId: `install-${name}`,
+      name,
+      repository: 'sprocket/claude-code-marketplace',
+      commit: 'c'.repeat(40),
+      path: `plugins/${name}`,
+      plugin: read.plugin,
+      entry,
+      files,
+    };
+  };
+
+  it('hands the runner the skills of the plugins installed for the workspace', async () => {
+    await saveFiles(TEAM_FILES);
+    installedPlugins = [
+      pluginInstalled('review-kit', {
+        'skills/checklist/SKILL.md': '---\ndescription: Checks a pull request.\n---\nCheck.\n',
+      }),
+    ];
+    expect(await handle(mention())).toMatchObject({ kind: 'started' });
+    const agentRun = starts[0]?.[1].agentRun as AgentRun;
+    expect(agentRun.files.map((file) => file.path)).toContain(
+      'plugins/review-kit/skills/checklist/SKILL.md',
+    );
+    expect(agentRun.prompt).toContain('- review-kit:checklist — Checks a pull request.');
+  });
+
+  it('says in the thread that the plugins could not be read, and starts nothing', async () => {
+    await saveFiles(TEAM_FILES);
+    pluginsFail = true;
+    expect(await handle(mention())).toEqual({ kind: 'plugins-unread' });
+    expect(postedInThreads().map(([, , text]) => text)).toEqual([
+      "I couldn't read the plugins installed for this workspace, so nothing started. Try again in a moment.",
+    ]);
+    expect(starts).toEqual([]);
+    expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
+    expect(lines.join('\n')).toContain(
+      'the plugins installed for workspace sprocket could not be read: the database went away',
+    );
+  });
+
+  it('leaves out whole a plugin too large for the run, in one line of ids and names', async () => {
+    await saveFiles(TEAM_FILES);
+    installedPlugins = [
+      pluginInstalled('huge-kit', {
+        'skills/huge/SKILL.md': '---\ndescription: SPROCKET-SECRET-NOTE\n---\nBig.\n',
+        'skills/huge/data.md': 'x'.repeat(AGENT_RUN_FILES_MAX_BYTES),
+      }),
+    ];
+    expect(await handle(mention())).toMatchObject({ kind: 'started' });
+    const agentRun = starts[0]?.[1].agentRun as AgentRun;
+    expect(agentRun.files.some((file) => file.path.startsWith('plugins/'))).toBe(false);
+    expect(agentRun.prompt).toContain(
+      'Plugin huge-kit, from sprocket/claude-code-marketplace: not carried, too large for one run.',
+    );
+    expect(lines.filter((line) => line.includes('carries no skills'))).toEqual([
+      'The agent run session-1 carries no skills of 1 installed plugin(s): install-huge-kit (huge-kit): too large for one run.',
+    ]);
+    expect(lines.join('\n')).not.toContain('SPROCKET-SECRET-NOTE');
   });
 
   it('starts nothing when the plan cannot be read, and logs why', async () => {

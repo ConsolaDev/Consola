@@ -99,12 +99,24 @@ The app is built in layers, and imports point inward only.
   dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
   `mcpDialogClosed`, and the MCPs page's id, `MCPS_SECTION_ID`; signing in
   to one: `withAuth`, `asksForSignIn`, `offerFor`, `SignInOffer`,
-  `readMcpSignInResult`, `isSignInAddress`), the catalogue of servers
-  (`mcpCatalogue.ts`: `MCP_CATALOGUE`, `catalogueAddress`,
-  `draftFromCatalogue`) and their sentences (`mcpConnectionMessages.ts`, the
+  `readMcpSignInResult`, `isSignInAddress`), the well-known
+  services the dialog can start from (`mcpCatalogue.ts`: `MCP_CATALOGUE`,
+  `catalogueAddress`, `draftFromCatalogue`; not the API's public plugin
+  catalog) and their sentences (`mcpConnectionMessages.ts`, the
   page's name in them `MCPS_PLACE`, and a sign-in's: `accountUseWords`,
   `otherSiteWarning`, `actsAsWords`, `signInResultWords`, `noSignInWords`; see "MCP
-  connections"); a
+  connections"); agent plugins (`plugins.ts`: the
+  contract's types, `PLUGIN_PARTS`, `oneLine`, `repositoryOf`,
+  `checkMarketplace`, `sourceUrl`, the lists' order and search, `entryState`,
+  `textOf`, and an install's approval, `approvalOf` and `movesBetween`), where
+  their pages are (`pluginsRoute.ts`), a plugin's MCP servers against the
+  workspace's connections (`pluginServers.ts`: `pluginServerState`,
+  `connectionOf`, `sharedWith`, `serverKey`, `serverStart`), an address a
+  plugin leaves parts of to fill in (`placeholders.ts`, `pluginAddress.ts`:
+  `addressTemplateOf`, `addressFit`), the characters a person cannot see
+  (`unseen.ts`: `UNSEEN_SPECIAL_CHARS`, `writeOutUnseen`, `holdsDeceiving`),
+  a page's reads of one thing (`reading.ts`) and their sentences
+  (`pluginMessages.ts`; see "Plugins"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
   `throughGateway`, `ChatConnection`, and an
   ended session's record as the page words it, `RecordStanding`,
@@ -155,8 +167,8 @@ The app is built in layers, and imports point inward only.
   (`threadFacts.ts`: `threadFactsOf`, see "How a run ran"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
   chat before it kept in the browser; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
-  `mcpConnections.ts`: `mcpConnectionsService`; `sandboxLinks.ts`:
-  `sandboxLinksService`), Better
+  `mcpConnections.ts`: `mcpConnectionsService`; `plugins.ts`:
+  `pluginsService`; `sandboxLinks.ts`: `sandboxLinksService`), Better
   Auth's client (`authClient.ts`: `signInWith` a provider, `sendSignInCode`,
   `signInWithCode`, `enterAfterSignIn`, `lastSignInMethod`, `signOut`,
   `signInWithAnotherAccount`), the
@@ -213,8 +225,14 @@ The app is built in layers, and imports point inward only.
   loads only once there is a conversation to show (live, or from an ended
   session's record), and which shows `AgentRunReport` until then (see "A run's
   session"), Customize's `McpsPage.tsx` with
-  `McpConnections.tsx` and `McpConnectionDialog.tsx` (see "MCP connections"),
-  whose loading shape it shares with Connections (`ConnectionParts.tsx`), and
+  `McpConnections.tsx`, `McpConnectionDialog.tsx` and `McpFromPlugins.tsx`
+  (see "MCP connections"), whose loading shape it shares with Connections
+  (`ConnectionParts.tsx`), Customize's plugin pages (`PluginsPage.tsx` with
+  `MarketplacePage`, `PluginPage`, `PluginDialog`, `AddMarketplaceDialog`,
+  the pieces they share, `PluginParts.tsx`, a file's text to read,
+  `CodeReader.tsx`, and the hooks `usePlugins.ts` and `useReading.ts`; and
+  `PluginPartPages.tsx`: Skills, Subagents, Commands and Hooks; see
+  "Plugins"), and
   its Factories group
   `FactoriesNav.tsx` with `FactoryTile`, `useFactories`, `NewFactoryDialog`
   and a factory's pages, `FactoryView.tsx` with `FactorySessionPage` (the
@@ -1376,8 +1394,8 @@ and the page sits on a sheet beside it:
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
   section's pages, laid out as the desktop's sidebar: for Agents, Overview
   and Runs, then the Factories group (see "Factories"); for
-  Customize, MCPs (see "MCP connections"), where its skills, plugins
-  and hooks will join as pages of their own; under a head
+  Customize, Plugins, Skills, MCPs (see "MCP connections"), Subagents,
+  Commands and Hooks (see "Plugins"); under a head
   row that holds the toggle's place and the section's name. A hairline parts
   it from the rail while it shows, fading at its ends (`.panel::before`, in
   `--line`); hidden, the sheet's own edge does. The C and the toggle share the
@@ -1548,7 +1566,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactorySession.css`, `ui/FactoryDefinition.css`,
   `ui/NewFactoryDialog.css`,
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
-  `ui/McpConnections.css`,
+  `ui/McpConnections.css`, `ui/Plugins.css`, `ui/CodeReader.css`,
+  `ui/MarkdownViewToggle.css`,
   `ui/GeneralPage.css`,
   `ui/ConnectionsPage.css`,
   `ui/TeamsPage.css`, `ui/MembersPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
@@ -1932,6 +1951,112 @@ answer holds a key, and the page never keeps one.
   Customize › MCPs, which its link opens (`CHECK_EDIT_GRANT`), and the
   section reads itself afresh when the person comes back to the factory.
   The API's own sentences in an agent's problems name Customize › MCPs too.
+- **From plugins** (`ui/McpFromPlugins.tsx`, under Available): each MCP
+  server an installed plugin names, the plugin it came from (a link), how it
+  is reached, and Connected once a connection has its address
+  (`connectionOf`), whichever plugin named it, with "Same address as …" when
+  plugins share one (`sharedWith`); else, for owners and admins, Connect,
+  which opens the dialog started from what the plugin says (`mcpStartOf`:
+  its name, its address with each `${NAME:-default}` filled with its
+  default, and the header and scheme of its one placeholder header, the
+  dialog's own `Authorization: Bearer` otherwise; never a key), or why it
+  cannot be (a program, SSE, no address, not `https`). A server whose plugin
+  names no header says it may ask to sign in, which Consola does not do yet.
+  The dialog holds the address to the plugin's (`pluginAddressProblem`): a
+  part inside the host takes one label, the whole host a host name, the
+  address's start an `https` origin, and a part after the host no `/`,
+  `..`, `?`, `#` or `%`; the browser must then read the scheme and host as
+  written. An address whose fixed pieces are no longer the plugin's is the
+  person's own, said under the field ("This address is not the plugin's."),
+  and added as any other. No page says a connected server works for agents in
+  the cloud: it does not yet (CON-269).
+
+## Plugins
+
+Claude Code plugins an owner or admin installs for the whole workspace from
+marketplaces, GitHub repositories in Claude Code's format (CON-268). The API
+is the authority on everything (`apps/cloud-api`'s `pluginsContract.ts`):
+it syncs each marketplace from GitHub (as it is added, on Refresh, once a day
+and on a push) and stores what it lists, pins every install to a commit and
+keeps its files, and answers whether the person may manage (`canManage`),
+which every page shows its controls by. Every page reads what the API
+stored: only an owner's or admin's Add and Refresh read GitHub while they
+wait, so a preview loads at once. Every call goes through `pluginsService`
+(`services/plugins.ts`), which names the workspace and reads each answer
+strictly. Six pages under Customize, in this order:
+
+- **Plugins** (`#/plugins`, `ui/PluginsPage.tsx`): Installed (each plugin,
+  what it brings, its repository, "Update available", parts that could not be
+  read), Marketplaces with Add a marketplace (`AddMarketplaceDialog`:
+  `owner/name` or its GitHub address, and a branch, tag or commit), and the
+  suggestions the API offers that the workspace has not added, each added with
+  one press. An installed plugin's page is `#/plugins/<installId>`
+  (`PluginPage`): its facts, where its files are (`SourceLink`, its folder at
+  the pinned commit on GitHub), what it needs and what needs it, what of it
+  does nothing in Consola yet, and its skills, MCP servers, subagents,
+  commands and hooks in sections; Update and Remove (asked in place) for
+  owners and admins. A marketplace's page is `#/plugins/marketplaces/<id>`
+  (`MarketplacePage`): Refresh (sync it now), Remove (refused in words while
+  a plugin of it is installed), and its plugins with a search, each Install
+  (View for a member), Installed (a link), "Not synced yet" (no sync stored it,
+  `pending`) or why it cannot be (`refused`, in the API's words). A
+  marketplace's sync is one quiet line on its page and its row (`SyncLine`,
+  `syncWords`): "Synced 3 hours ago" (with the commit it read, on its page),
+  "Syncing…", or, in amber, "Last sync failed: <the API's words>. Next try at
+  14:00."; while one syncs, its page and the list read themselves again every
+  few seconds, quietly. A member is never shown a
+  private marketplace's plugins inside (`mayPreview`): only each entry's own
+  words. The address is read by `pluginsRouteOfHash`, and Settings open over
+  the section leaves it where it was. A page opened from another takes the
+  keyboard to its title, once it has one, and starts at its top.
+- **An install shows everything first** (`PluginDialog`, a native modal
+  dialog drawn as New factory's, its head and foot fixed and its body
+  scrolled): whose instructions these are, then each plugin that would be
+  installed, the one asked for and then each it needs, as a block of its own
+  with its facts, its folder at its commit, what it brings and what of that
+  does nothing yet, every text readable in place, and what is needed and would
+  not come. Install sends exactly that list of commits (`approvalOf`); a 409
+  `plugin_moved` reads the preview again and says what moved
+  (`movesBetween`, `previewMovedWords`), and nothing was installed; a 409
+  `plugin_not_synced` says it is ready after the marketplace's next sync. An
+  update is the same, with what it adds, removes and changes first. A
+  repository GitHub would not show says why with what would fix it: connect
+  GitHub, or have the connection cover it, linked to Settings › Connections'
+  GitHub page, which closes the dialog on the way.
+- **Skills, MCPs, Subagents, Commands and Hooks**: what every installed plugin
+  brought, one list each (`PluginPartPages.tsx`; MCPs is "MCP connections"'s
+  page, its plugins' servers under From plugins), each row naming its plugin
+  (a link), with a search from eight rows. A skill says "Given to agents" or
+  "Only a person can run this". A row of a skill, subagent or command opens on
+  its text, read then, once per plugin (`usePluginTexts`). An empty list says
+  what would fill it, with a link to Plugins.
+- **A plugin's text is someone else's.** It is shown as text, never run, never
+  logged. On a row, a name, a description, an address or a hook's command is
+  one line (`oneLine`) with every character a person cannot see written out
+  (`[U+202E]`, `writeOutUnseen`), never dropped. A file is read in
+  `CodeReader` (CodeMirror, read only), which marks each such character
+  (`highlightSpecialChars` with `UNSEEN_SPECIAL_CHARS`) and says "This text
+  holds characters you cannot see." over a text with tag characters or
+  bidirectional controls (`holdsDeceiving`). A preview's texts open in Source,
+  whatever this browser keeps; read only, the rendered view hides no link or
+  image title, no HTML comment and no target but a plain web address
+  (`markdownRendered.ts`'s `keepsTarget`). No regular expression is built from
+  a plugin's text: a placeholder address is matched by a scan of its fixed
+  pieces (`pluginAddress.ts`), with the parts and the length capped.
+- **A limit for reading GitHub is said in the API's words.** The contract
+  no longer answers it (syncs read GitHub, not people), but should a 503
+  `github_rate_limited` come, with `message` and `resetsAt`, the page shows
+  `message` as text on one line (`rateLimitWords`) and holds Try again, Add,
+  Refresh, Install and Update until `resetsAt` passes (`limitedUntil`,
+  `useLimited`).
+- **Every read keeps what it showed** (`useReading`, `domain/reading.ts`): a
+  quiet read after a change that found Consola Cloud not answering marks the
+  page stale with Try again rather than emptying it, and only the latest read
+  asked is shown. Each page has its loading shape, its failure with Try again,
+  and its empty words.
+
+Its classes are `plugins-*`, in `ui/Plugins.css`, beside Connections' lists,
+the MCPs page's head and Settings' buttons and chips, which it reuses.
 
 ## Members and invites
 
@@ -2058,7 +2183,8 @@ is told it (a host's listed models, cut to what is read), `threadFacts.test.ts`
 a thread's projection, in the shapes real agent runs' records hold, and
 `domain/runFacts.test.ts` every row the panel says, while a run starts, runs,
 ends, never ran or lost its conversation; `ui/markdownRendered.test.ts` reads
-the rendered view's decorations from an editor state, with no view;
+the rendered view's decorations from an editor state, with no view, a
+read-only state's included;
 `sandboxLinks.test.ts` (the service's and the domain's) reads each answer
 strictly, an address on the page's host, `javascript:` or with credentials
 refused, the link page's states and when links are read;

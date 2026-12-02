@@ -36,6 +36,8 @@ export type FactorySessionRefusal =
   | { code: 'harness_not_offered' }
   /** No runner is connected for the workspace. */
   | { code: 'no_runner' }
+  /** The plugins installed for the workspace could not be read: nothing starts without them. */
+  | { code: 'plugins_unread' }
   /** The session and its run could not be saved, so neither started. */
   | { code: 'not_saved' };
 

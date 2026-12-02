@@ -1,0 +1,206 @@
+// What the public plugin catalog needs from the world outside (CON-268): GitHub as anyone sees it,
+// its own store, and which of its rows the workspaces use. The composition ring hands each in.
+
+import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
+import type { RunInLane } from '../../shared/lanes.js';
+import type { FolderState, RowFacts, WrittenRow } from '../../shared/pluginSync.js';
+import type {
+  CatalogKey,
+  CatalogListing,
+  ContentKey,
+  PinnedContent,
+  ReadyEntry,
+} from '../domain/catalog.js';
+
+/** A repository as GitHub describes it to anyone, and the commit a ref of it names now. */
+export type ResolvedRepository = {
+  id: number;
+  /** As GitHub writes it now, `owner/name`. */
+  repository: string;
+  private: boolean;
+  defaultBranch: string;
+  sha: string;
+};
+
+/** GitHub's rate limit: when it resets, or null when GitHub did not say. */
+export type RateLimited = { kind: 'rate-limited'; resetsAt: string | null };
+
+export type Resolved =
+  | { kind: 'resolved'; resolved: ResolvedRepository }
+  | { kind: 'not-found' }
+  | { kind: 'no-such-ref' }
+  | RateLimited
+  | { kind: 'unavailable' };
+
+export type WantedFolder = { path: string; keep: 'files' | 'digest' };
+
+/** What a folder held, with the paths of its files relative to it, or why it was refused. */
+export type FolderRead =
+  | {
+      ok: true;
+      files: PluginFiles;
+      digest: string;
+      leftOut: ReadonlyArray<{ path: string; message: string }>;
+    }
+  | { ok: false; message: string };
+
+export type FoldersAnswer =
+  | { kind: 'read'; folders: readonly FolderRead[] }
+  | { kind: 'not-found' }
+  | { kind: 'too-large'; message: string }
+  | RateLimited
+  | { kind: 'unavailable' };
+
+/**
+ * GitHub as anyone sees it. No read takes a credential: none is ever handed to the catalog, so
+ * nothing it stores was read with one.
+ */
+export type PublicRepositoryReader = {
+  resolve(repository: string, ref: string | null): Promise<Resolved>;
+  readFolders(
+    repository: string,
+    sha: string,
+    folders: readonly WantedFolder[],
+  ): Promise<FoldersAnswer>;
+};
+
+declare const readAsAnyone: unique symbol;
+
+/**
+ * An answer the catalog's own reads with no credential made (`readsAsAnyone`, `publicReads.ts`),
+ * and nothing else: the store takes no other, by its type and at run time.
+ */
+export type ReadAsAnyone<T> = T & { readonly [readAsAnyone]: true };
+
+/** A list as one read with no credential found it. */
+export type PublicList = {
+  repositoryId: number;
+  repository: string;
+  commit: string;
+  readAt: string;
+  marketplace: Marketplace;
+  problems: PluginProblem[];
+  /** The read it came from. */
+  proof: ReadAsAnyone<FoldersAnswer>;
+};
+
+/** What a sync found: its list, and what it made of the list's entries. */
+export type SyncedListing = {
+  list: PublicList;
+  written: ReadonlyMap<string, WrittenRow<Plugin>>;
+  /** Rows this sync reached and found right as they are. */
+  unchanged: readonly string[];
+  /** Rows it did not reach, which stay as they are. Every other row goes. */
+  kept: readonly string[];
+  now: string;
+  nextSyncAt: string;
+  /** Why it left some for the next one, or null when it reached them all. */
+  cut: string | null;
+};
+
+/**
+ * Plugins' folders of one repository at one commit, as one read with no credential found them:
+ * each wanted path (`paths`) is `read.folders` at its index, or, for a read that refused the whole
+ * repository, a folder refused in its words.
+ */
+export type PublicContent = {
+  repository: string;
+  commit: string;
+  paths: readonly string[];
+  read: ReadAsAnyone<FoldersAnswer>;
+  readAt: string;
+  /**
+   * Whether a folder that holds no file is kept as such. Not one a private marketplace's entry
+   * names: its path may be that marketplace's own word, and no public one's.
+   */
+  keepEmpty: boolean;
+};
+
+/** The catalog's tables. A failure never carries a file's text in its message. */
+export type CatalogStore = {
+  listing(key: CatalogKey): Promise<CatalogListing | null>;
+  /** Each with the entries its list then had: one sync's, never parts of two. */
+  listings(keys: readonly CatalogKey[]): Promise<CatalogListing[]>;
+  /** Which of these listings are there. */
+  listingsThere(keys: readonly CatalogKey[]): Promise<CatalogKey[]>;
+  /** Keeps a listing just read, unless there is one already. */
+  createListing(key: CatalogKey, list: PublicList): Promise<void>;
+  /** Marks a listing as used now, so it is not dropped before its workspace names it. */
+  touchListing(key: CatalogKey): Promise<'touched' | 'missing'>;
+  /**
+   * Marks a listing's sync started: `busy` while another runs (one started after `cutOff` that has
+   * not ended), or, with `notSince`, when one started after it. `startedAt` names this sync, and
+   * `roundAt` says when the round of syncs it goes on with began, null when it begins one.
+   */
+  startSync(
+    key: CatalogKey,
+    at: { now: string; cutOff: string; notSince?: string | undefined },
+  ): Promise<
+    { kind: 'started'; startedAt: string; roundAt: string | null } | { kind: 'busy' | 'missing' }
+  >;
+  /** A listing's entries' rows, as a sync compares with them. */
+  rows(key: CatalogKey): Promise<Map<string, RowFacts>>;
+  /**
+   * Saves what the sync that started at `startedAt` found, in one transaction: `superseded`, and
+   * nothing written, when another took over. An entry whose folder is not stored is left pending.
+   */
+  saveSync(
+    key: CatalogKey,
+    startedAt: string,
+    synced: SyncedListing,
+  ): Promise<'saved' | 'superseded'>;
+  /** Keeps what was stored, and says why that sync did not finish and when it tries again. */
+  saveSyncFailed(
+    key: CatalogKey,
+    startedAt: string,
+    failure: { problem: string; nextSyncAt: string },
+  ): Promise<void>;
+  /**
+   * Each named ready entry as one sync left it, where it led and what was read there together, while
+   * the listing's list is of `commit`.
+   */
+  ready(
+    key: CatalogKey,
+    names: readonly string[],
+    commit: string,
+  ): Promise<Map<string, ReadyEntry>>;
+  /** A stored folder's files, or null when none of that digest are stored. */
+  files(key: PinnedContent): Promise<PluginFiles | null>;
+  /** Which of these folders are stored, by `folderKey`, each marked as used now. */
+  contentsKnown(keys: readonly ContentKey[]): Promise<Map<string, FolderState>>;
+  /** Keeps folders a read with no credential found, and says what each is: refuses anything else. */
+  keepContent(content: PublicContent): Promise<Map<string, FolderState>>;
+  /**
+   * Marks the rows no listing and no workspace uses as unused since `now`, takes the mark off those
+   * used again, and drops, in batches, those unused since before `before`. How many went.
+   */
+  dropUnused(used: CatalogUse, at: { now: string; before: string }): Promise<number>;
+  /** Listings whose next sync is due, the most overdue first. */
+  due(now: string, cutOff: string): Promise<CatalogKey[]>;
+};
+
+/** Which of the catalog's rows the workspaces use. */
+export type CatalogUse = { listings: readonly CatalogKey[]; contents: readonly ContentKey[] };
+
+/**
+ * What the workspaces use of the catalog: the public marketplaces they added, with the name each
+ * had, and the folders their installs and their private marketplaces' entries are of, by the
+ * catalog's keys alone. Company keeps them; the ring hands this in.
+ */
+export type CatalogUsers = {
+  listingsInUse(): Promise<Array<CatalogKey & { repository: string }>>;
+  contentsInUse(): Promise<ContentKey[]>;
+};
+
+export type Clock = { nowSeconds(): number };
+
+export type CatalogPorts = {
+  reader: PublicRepositoryReader;
+  store: CatalogStore;
+  users: CatalogUsers;
+  clock: Clock;
+  /** The queue every plugin sync of the process runs in. */
+  run: RunInLane;
+  /** Logs a line: ids and codes only, never a repository's text. */
+  report?: (line: string) => void;
+};

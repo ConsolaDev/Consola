@@ -4,9 +4,15 @@
  *
  * - `review-run`: a run of the review automation, on its repositories;
  * - `factory-pull`: pulling a repo-backed factory's files, from its one repository;
- * - `factory-save`: saving a repo-backed factory's files, to its one repository.
+ * - `factory-save`: saving a repo-backed factory's files, to its one repository;
+ * - `plugin-read`: reading a plugin or a plugin marketplace, from its one repository.
  */
-export const GITHUB_TOKEN_PURPOSES = ['review-run', 'factory-pull', 'factory-save'] as const;
+export const GITHUB_TOKEN_PURPOSES = [
+  'review-run',
+  'factory-pull',
+  'factory-save',
+  'plugin-read',
+] as const;
 
 export type GitHubTokenPurpose = (typeof GITHUB_TOKEN_PURPOSES)[number];
 
@@ -37,6 +43,7 @@ export type GrantedPermissions = GitHubPermissions & { metadata?: 'read' };
  * - A run of the review automation reads its repositories and writes its review (epic 21).
  * - A repo-backed factory reads its one repository to pull its files (9.4) and writes it to save
  *   them (37.2). Pulling never needs write, so it gets its own, read-only purpose.
+ * - A plugin, or a marketplace of them, is only ever read, from its one repository (CON-268).
  */
 export const TOKEN_PURPOSES: Record<
   GitHubTokenPurpose,
@@ -45,6 +52,7 @@ export const TOKEN_PURPOSES: Record<
   'review-run': { permissions: { contents: 'read', pull_requests: 'write' }, maxRepositories: 10 },
   'factory-pull': { permissions: { contents: 'read' }, maxRepositories: 1 },
   'factory-save': { permissions: { contents: 'write' }, maxRepositories: 1 },
+  'plugin-read': { permissions: { contents: 'read' }, maxRepositories: 1 },
 };
 
 /** What can be wrong with the repositories a request names, in the order they are checked. */

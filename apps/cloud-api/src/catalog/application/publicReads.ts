@@ -1,0 +1,202 @@
+import { isoOf, resetOf } from '../../shared/pluginSync.js';
+import type { ReadStop } from '../../shared/pluginSync.js';
+import { PUBLIC_READS } from '../domain/catalog.js';
+import type {
+  Clock,
+  FoldersAnswer,
+  PublicRepositoryReader,
+  ReadAsAnyone,
+  Resolved,
+  WantedFolder,
+} from './ports.js';
+
+/*
+ * The one way an answer of GitHub becomes one the catalog keeps. The catalog's reader takes no
+ * credential, and each answer of its reads of folders is copied here and recorded with the
+ * repository and commit it is of, so the store can ask whether what it is handed is one: a value
+ * any other code made, an answer read with a workspace's token above all, never is, whatever its
+ * type says.
+ */
+
+type ReadOf = { repository: string; commit: string };
+
+const answeredForAnyone = new WeakMap<object, ReadOf>();
+
+/** What a value is a read with no credential of, or null when it is none. */
+export function readAsAnyoneOf(value: unknown): ReadOf | null {
+  return typeof value === 'object' && value !== null
+    ? (answeredForAnyone.get(value) ?? null)
+    : null;
+}
+
+/** Whether a value is the answer of a read with no credential of this repository and commit. */
+export function isReadAsAnyone(value: unknown, of: ReadOf): boolean {
+  const read = readAsAnyoneOf(value);
+  return (
+    read?.commit === of.commit && read.repository.toLowerCase() === of.repository.toLowerCase()
+  );
+}
+
+/** An answer of this module's own, that nothing can change after. */
+function recorded(answer: FoldersAnswer, of: ReadOf): ReadAsAnyone<FoldersAnswer> {
+  const copy: FoldersAnswer =
+    answer.kind === 'read'
+      ? {
+          kind: 'read',
+          folders: Object.freeze(answer.folders.map((each) => Object.freeze({ ...each }))),
+        }
+      : { ...answer };
+  answeredForAnyone.set(Object.freeze(copy), of);
+  return copy as ReadAsAnyone<FoldersAnswer>;
+}
+
+type Spent = { calls: number; downloads: number };
+const nothingSpent = (): Spent => ({ calls: 0, downloads: 0 });
+
+/** What one asker, or one sync, may read. Null is the daily round, every workspace's. */
+export type Asker = string | null;
+
+/**
+ * The reads with no credential this process may make, shared out (`PUBLIC_READS`): one GitHub
+ * limit serves every workspace, so one workspace's adds and Refreshes get a part of it, and once
+ * GitHub says its limit is reached nothing is asked again until it resets. Kept in memory, an hour
+ * at a time.
+ */
+export function createPublicQuota(clock: Clock) {
+  let windowAt = Number.NEGATIVE_INFINITY;
+  let round = nothingSpent();
+  let askers = nothingSpent();
+  let byAsker = new Map<string, Spent>();
+  /** Until when GitHub's own limits stop its calls, and its downloads, which it counts apart. */
+  const limitedUntil: Spent = nothingSpent();
+
+  function windowNow(): number {
+    const now = clock.nowSeconds();
+    if (now - windowAt >= PUBLIC_READS.seconds) {
+      windowAt = now;
+      round = nothingSpent();
+      askers = nothingSpent();
+      byAsker = new Map();
+    }
+    return now;
+  }
+
+  /** What stops this many reads now, or null when nothing does. */
+  function stopOf(asker: Asker, wanted: Spent): ReadStop | null {
+    const now = windowNow();
+    const until = Math.max(
+      wanted.calls > 0 ? limitedUntil.calls : 0,
+      wanted.downloads > 0 ? limitedUntil.downloads : 0,
+    );
+    if (now < until) return { kind: 'rate-limited', resetsAt: isoOf(until) };
+    const fits = (spent: Spent, most: Spent) =>
+      spent.calls + wanted.calls <= most.calls &&
+      spent.downloads + wanted.downloads <= most.downloads;
+    const allowed =
+      asker === null
+        ? fits(round, PUBLIC_READS.round)
+        : fits(askers, PUBLIC_READS.askers) &&
+          fits(byAsker.get(asker) ?? nothingSpent(), PUBLIC_READS.asker);
+    return allowed ? null : { kind: 'spent', until: windowAt + PUBLIC_READS.seconds };
+  }
+
+  return {
+    stopOf,
+    /** Takes this many reads for the asker, or says what stops it and takes none. */
+    take(asker: Asker, wanted: Spent): ReadStop | null {
+      const stop = stopOf(asker, wanted);
+      if (stop) return stop;
+      const spend = (spent: Spent) => {
+        spent.calls += wanted.calls;
+        spent.downloads += wanted.downloads;
+      };
+      if (asker === null) spend(round);
+      else {
+        const own = byAsker.get(asker) ?? nothingSpent();
+        byAsker.set(asker, own);
+        spend(own);
+        spend(askers);
+      }
+      return null;
+    },
+    /** GitHub said its limit for reads with no credential is reached. */
+    limited(what: 'calls' | 'downloads', resetsAt: string | null) {
+      limitedUntil[what] = Math.max(limitedUntil[what], resetOf(resetsAt, clock.nowSeconds()));
+    },
+  };
+}
+
+export type PublicQuota = ReturnType<typeof createPublicQuota>;
+
+/** GitHub's calls for one resolve: the repository, then the commit its ref names. */
+export const CALLS_PER_RESOLVE = 2;
+
+type Stopped = Extract<ReadStop, { kind: 'spent' }>;
+type RateStop = Exclude<ReadStop, { kind: 'unavailable' }>;
+/** The reader for one asker's one sync or add. */
+export type AnyoneReader = {
+  /** A repository is asked for a ref once, whatever asks again. A private one is not there. */
+  resolve(repository: string, ref: string | null): Promise<Resolved | Stopped>;
+  /** With each answer recorded as read with no credential, and of what. */
+  readFolders(
+    repository: string,
+    commit: string,
+    folders: readonly WantedFolder[],
+  ): Promise<ReadAsAnyone<FoldersAnswer> | Stopped>;
+};
+
+export function readsAsAnyone(
+  ports: { reader: PublicRepositoryReader; clock: Clock },
+  quota: PublicQuota,
+  asker: Asker,
+): AnyoneReader {
+  const { reader, clock } = ports;
+  const asked = new Map<string, Promise<Resolved | Stopped>>();
+  const own = nothingSpent();
+
+  function take(wanted: Spent): RateStop | null {
+    if (asker === null) {
+      const most = PUBLIC_READS.roundSync;
+      const over =
+        own.calls + wanted.calls > most.calls || own.downloads + wanted.downloads > most.downloads;
+      if (over) return { kind: 'spent', until: clock.nowSeconds() + PUBLIC_READS.seconds };
+    }
+    const stop = quota.take(asker, wanted);
+    if (stop === null) {
+      own.calls += wanted.calls;
+      own.downloads += wanted.downloads;
+    }
+    return stop?.kind === 'unavailable' ? null : stop;
+  }
+
+  async function resolved(repository: string, ref: string | null): Promise<Resolved | Stopped> {
+    const stop = take({ calls: CALLS_PER_RESOLVE, downloads: 0 });
+    if (stop) return stop;
+    const found = await reader.resolve(repository, ref);
+    if (found.kind === 'rate-limited') quota.limited('calls', found.resetsAt);
+    // Nobody without a credential sees a private one. Were one ever answered, it is not there.
+    if (found.kind === 'resolved' && found.resolved.private) return { kind: 'not-found' };
+    return found;
+  }
+
+  return {
+    resolve(repository, ref) {
+      const key = `${repository.toLowerCase()} ${ref ?? ''}`;
+      const known = asked.get(key);
+      if (known) return known;
+      const asking = resolved(repository, ref);
+      asked.set(key, asking);
+      return asking;
+    },
+    async readFolders(repository, commit, folders) {
+      const stop = take({ calls: 0, downloads: 1 });
+      if (stop?.kind === 'spent') return stop;
+      const answer: FoldersAnswer =
+        stop?.kind === 'rate-limited'
+          ? stop
+          : await reader.readFolders(repository, commit, folders);
+      if (answer.kind === 'rate-limited' && !stop) quota.limited('downloads', answer.resetsAt);
+      return recorded(answer, { repository, commit });
+    },
+  };
+}

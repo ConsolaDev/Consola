@@ -99,6 +99,13 @@
       "when": 1796207496424,
       "tag": "0013_mcp_sign_in",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796207925335,
+      "tag": "0014_plugins",
+      "breakpoints": true
     }
   ]
 }

@@ -69,6 +69,8 @@ const server = serve({ fetch: api.app.fetch, hostname: '127.0.0.1', port: config
 });
 // The runner's socket (`GET /api/runner`) is a WebSocket upgrade, which never reaches `fetch`.
 api.injectWebSocket(server);
+// The plugin marketplaces' daily round, every few minutes, one sync at a time.
+const stopPluginSyncs = api.startPluginSyncs();
 
 // Only a failure to start listening (the port in use, say); later server errors are not this.
 function cannotListen(error: Error) {
@@ -88,6 +90,7 @@ function stop() {
   if (stopping) return;
   stopping = true;
   clearInterval(sweeping);
+  stopPluginSyncs();
   // The server waits for every open socket, a runner's included, before it closes; the database
   // goes last, once nothing is left to ask it, a token's refresh under way included.
   api.closeRunnerSockets();

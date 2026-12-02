@@ -8,14 +8,28 @@
 /** Drawn as it reads, edited in place (`rendered`), or the Markdown as written (`source`). */
 export type MarkdownView = 'rendered' | 'source';
 
-/** The two views, in the order the switch shows them, with what each does. */
+/**
+ * The two views, in the order the switch shows them, with what each does to a file the person
+ * edits (`hint`) and to one they only read (`readHint`).
+ */
 export const MARKDOWN_VIEWS: ReadonlyArray<{
   readonly view: MarkdownView;
   readonly label: string;
   readonly hint: string;
+  readonly readHint: string;
 }> = [
-  { view: 'rendered', label: 'Rendered', hint: 'Edit the file as it reads' },
-  { view: 'source', label: 'Source', hint: 'Edit the Markdown as written' },
+  {
+    view: 'rendered',
+    label: 'Rendered',
+    hint: 'Edit the file as it reads',
+    readHint: 'Show the file as it reads',
+  },
+  {
+    view: 'source',
+    label: 'Source',
+    hint: 'Edit the Markdown as written',
+    readHint: 'Show the Markdown as written',
+  },
 ];
 
 /** Whether a file is Markdown, by its name, and so has the two views. */

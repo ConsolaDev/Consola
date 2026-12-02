@@ -273,14 +273,17 @@ with one database and one migration chain. Every workspace keeps its region
 (`eu` or `us`) on its record, and every new workspace takes the deployment's
 (`REGION`, `eu` when unset); no route moves one.
 
-The app has two parts, each with its own domain, application and adapters
+The app has three parts, each with its own domain, application and adapters
 layers: `src/accounts/` (people, sign-in, sessions, workspaces and who is in
-them) and `src/company/` (what a workspace holds, GitHub included).
-`src/shared/` holds the regions and the workspace roles, which both use.
+them), `src/company/` (what a workspace holds, GitHub included) and
+`src/catalog/` (the public plugin catalog: what public GitHub repositories hold
+of agent plugins, read with no credential and kept once for every workspace).
+`src/shared/` holds what more than one uses: the regions, the workspace roles
+and how a plugin marketplace syncs.
 Only the composition ring (`src/*.ts`, with `src/persistence/`, which opens
-the one database, and the HTTP suites' `src/testing/`) imports both parts:
-`company` never imports `accounts` or Better Auth, and `accounts` never
-imports `company` (`src/boundary.test.ts`). The seam is there so that a later split stays a
+the one database, and the HTTP suites' `src/testing/`) imports more than one
+part: none of the three imports another, and only `accounts` imports Better
+Auth (`src/boundary.test.ts`). The seam is there so that a later split stays a
 data move, not a rewrite, and two rules keep it so, each a failing test
 (`src/rules.test.ts`, with the boundary test):
 
@@ -288,7 +291,9 @@ data move, not a rewrite, and two rules keep it so, each a failing test
   `workspace_id`. Only the accounts tables do not, each named in the test
   with its reason: `user`, `account`, `session`, `verification`,
   `organization` (the workspace registry, whose id is the workspace id),
-  `member` and `invitation`.
+  `member` and `invitation`; and the catalog's (`CATALOG_TABLES`), which hold
+  public content alone: no workspace and no person, no foreign key to or from
+  another part's table, and no other part's code names one.
 - **Company data refers to people only by id.** No company table has a
   foreign key into an accounts table, no company column holds an email or a
   person's name, and no company file imports accounts' files or Better Auth,

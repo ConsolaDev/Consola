@@ -9,11 +9,17 @@ export {
 } from './plan';
 export { matchPullRequestAutomations, pullRequestEventOf } from './pullRequest';
 export type {
+  AgentRunCaps,
   AgentRunPlaces,
   AgentRunPlan,
   AgentTeam,
   AgentType,
+  InstalledPluginSkills,
+  InstalledSkills,
   ListFilter,
+  PluginNotCarried,
+  PluginsCarried,
+  PluginSkillEntry,
   PullRequestEvent,
   SlackRequest,
   SlackThread,
@@ -23,6 +29,7 @@ export type {
   TeamFile,
   TeamIssue,
   TeamSkill,
+  TeamSkillsFromPlugin,
   TeamTrigger,
   TeamTriggerFilter,
   WebRequest,

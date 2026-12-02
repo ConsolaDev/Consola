@@ -12,7 +12,7 @@ describe("the API's contract", () => {
       Extract<Refused, { error: 'invalid_text' }>['problem']
     >();
     expectTypeOf<Start['responses'][503]['content']['application/json']['error']>().toEqualTypeOf<
-      Extract<FactorySessionRefusal['code'], 'no_runner' | 'not_saved'>
+      Extract<FactorySessionRefusal['code'], 'no_runner' | 'plugins_unread' | 'not_saved'>
     >();
     expectTypeOf<Start['requestBody']['content']['application/json']>().toEqualTypeOf<{
       text: string;

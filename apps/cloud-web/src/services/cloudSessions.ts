@@ -231,6 +231,7 @@ function factorySessionRefusalOf(status: number, error: unknown): FactorySession
         ? { code, message: body.message }
         : null;
     case 'no_runner':
+    case 'plugins_unread':
     case 'not_saved':
       return status === 503 ? { code } : null;
     default:

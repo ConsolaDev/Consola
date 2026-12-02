@@ -1,4 +1,6 @@
-import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, PLUGIN_MANIFEST_PATH, readPlugin } from '@consola/factory-spec';
+import type { PluginFiles } from '@consola/factory-spec';
+import { AGENT_RUN_FACTORY_DIR, AGENT_RUN_FILES_MAX_BYTES } from '@consola/runner-protocol';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
@@ -12,6 +14,7 @@ import { keepingRunsInStep } from './agentRuns.js';
 import { endSessionsOfFormerMember } from './cloudSessions.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
+import type { InstalledPlugin } from './pluginPorts.js';
 import type { Offer, RunnerChannel, SessionStartRequest } from './ports.js';
 import { listRuns, readRun } from './runs.js';
 import { holdSprocket } from './slack.test-helpers.js';
@@ -38,6 +41,8 @@ let serverProblems: Map<string, ServerProblem[]>;
 let serversResolved: Map<string, ResolvedServer[]>;
 /** The relay runs reach their servers through: none, unless a test sets one up. */
 let relay: WebSessionPorts['relay'];
+/** What is installed for each workspace, or why it cannot be read. */
+let installedPlugins: Map<string, InstalledPlugin[]> | Error;
 let sessionIds: number;
 
 const offer: Offer = {
@@ -57,6 +62,7 @@ beforeEach(async () => {
   serverProblems = new Map();
   serversResolved = new Map();
   relay = null;
+  installedPlugins = new Map();
   sessionIds = 0;
 });
 afterEach(async () => {
@@ -87,6 +93,10 @@ function ports(connected: Offer | null = offer): WebSessionPorts {
     runs: stores.runs,
     serversForRun: async () => ({ resolved: serversResolved, problems: serverProblems }),
     relay,
+    installedPluginFiles: async (workspaceId) => {
+      if (installedPlugins instanceof Error) throw installedPlugins;
+      return installedPlugins.get(workspaceId) ?? [];
+    },
     teams: stores.teams,
     gateway: null,
     report,
@@ -106,6 +116,111 @@ async function heldSessions(): Promise<number> {
     })
   ).length;
 }
+
+describe('a session with a factory carries the skills of installed plugins', () => {
+  const pluginInstalled = (
+    name: string,
+    contents: Readonly<Record<string, string>>,
+    manifest: Record<string, unknown> = {},
+  ): InstalledPlugin => {
+    const files: PluginFiles = {
+      texts: [
+        { path: PLUGIN_MANIFEST_PATH, content: JSON.stringify({ name }) },
+        ...Object.entries(contents).map(([path, content]) => ({ path, content })),
+      ],
+      binaries: [],
+    };
+    const read = readPlugin(files);
+    if (!read.ok) throw new Error('the plugin does not read');
+    return {
+      installId: `install-${name}`,
+      name,
+      repository: 'sprocket/claude-code-marketplace',
+      commit: 'c'.repeat(40),
+      path: `plugins/${name}`,
+      plugin: read.plugin,
+      entry: {
+        name,
+        description: '',
+        keywords: [],
+        source: { kind: 'path', path: `plugins/${name}` },
+        manifest,
+      },
+      files,
+    };
+  };
+  const checklist =
+    '---\ndescription: Checks a pull request.\n---\nRead ${CLAUDE_SKILL_DIR}/rules.md.\n';
+  const reviewKit = () =>
+    pluginInstalled('review-kit', {
+      'skills/checklist/SKILL.md': checklist,
+      'skills/checklist/rules.md': 'Rules.',
+    });
+
+  it('as installed for its workspace alone, listed in its first message', async () => {
+    installedPlugins = new Map([
+      ['sprocket', [reviewKit()]],
+      ['umbrella', [pluginInstalled('other-kit', { 'skills/other/SKILL.md': checklist })]],
+    ]);
+    expect((await startWebSession(ports(), fay(), factory.id, TEXT)).kind).toBe('ok');
+    const agentRun = starts[0]?.[1].agentRun;
+    const files = new Map(agentRun?.files.map((file) => [file.path, file.content]));
+    expect(files.get('plugins/review-kit/skills/checklist/SKILL.md')).toContain(
+      `Read ${AGENT_RUN_FACTORY_DIR}/plugins/review-kit/skills/checklist/rules.md.`,
+    );
+    expect(files.get('plugins/review-kit/skills/checklist/rules.md')).toBe('Rules.');
+    expect([...files.keys()].some((path) => path.includes('other-kit'))).toBe(false);
+    expect(agentRun?.prompt).toContain(
+      `- review-kit:checklist — Checks a pull request. — ${AGENT_RUN_FACTORY_DIR}/plugins/review-kit/skills/checklist/SKILL.md`,
+    );
+    // Which plugins it carries is the app's to know, and the request is last all the same.
+    expect(Object.keys(agentRun ?? {})).not.toContain('plugins');
+    expect(agentRun?.prompt.indexOf('# Request from Consola')).toBeGreaterThan(
+      agentRun?.prompt.indexOf('review-kit:checklist') ?? Number.POSITIVE_INFINITY,
+    );
+    expect(lines.join('\n')).not.toContain('carries no skills');
+  });
+
+  it('but no file of servers that its approved entry names', async () => {
+    const servers = '{"tracker":{"url":"https://tracker.sprocket.dev/mcp"}}';
+    const named = { mcpServers: './config/servers.json' };
+    const contents = { 'skills/checklist/SKILL.md': checklist, 'config/servers.json': servers };
+    installedPlugins = new Map([['sprocket', [pluginInstalled('review-kit', contents, named)]]]);
+    await startWebSession(ports(), fay(), factory.id, TEXT);
+    const paths = starts[0]?.[1].agentRun?.files.map((file) => file.path);
+    expect(paths).toContain('plugins/review-kit/skills/checklist/SKILL.md');
+    expect(paths).not.toContain('plugins/review-kit/config/servers.json');
+  });
+
+  it('that fit, and starts all the same, naming the rest in one log line', async () => {
+    const big = pluginInstalled('big-kit', {
+      'skills/big/SKILL.md': checklist,
+      'skills/big/notes.md': 'x'.repeat(AGENT_RUN_FILES_MAX_BYTES),
+    });
+    installedPlugins = new Map([['sprocket', [big, reviewKit()]]]);
+    expect((await startWebSession(ports(), fay(), factory.id, TEXT)).kind).toBe('ok');
+    const paths = starts[0]?.[1].agentRun?.files.map((file) => file.path) ?? [];
+    expect(paths.some((path) => path.startsWith('plugins/review-kit/'))).toBe(true);
+    expect(paths.some((path) => path.startsWith('plugins/big-kit/'))).toBe(false);
+    const said = lines.filter((line) => line.includes('carries no skills'));
+    expect(said).toEqual([
+      'The agent run session-1 carries no skills of 1 installed plugin(s): install-big-kit (big-kit): too large for one run.',
+    ]);
+  });
+
+  it('or does not start: plugins that cannot be read leave no session, run or start', async () => {
+    installedPlugins = new Error('the database went away\nwith a second line');
+    expect(await startWebSession(ports(), fay(), factory.id, TEXT)).toEqual({
+      kind: 'plugins_unread',
+    });
+    expect(starts).toEqual([]);
+    expect(await heldSessions()).toBe(0);
+    const said = lines.join('\n');
+    expect(said).toContain('the plugins installed for workspace sprocket could not be read');
+    expect(said).not.toContain('a second line');
+    expect(said).not.toContain(TEXT);
+  });
+});
 
 describe('startWebSession', () => {
   it("starts the factory's orchestrator for the person, as their own session, and its run", async () => {

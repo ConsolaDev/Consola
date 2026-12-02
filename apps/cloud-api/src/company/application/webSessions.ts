@@ -1,10 +1,11 @@
 import type { Caller } from '../domain/caller.js';
-import { webOrigin, webRequestStart } from '../domain/agentRun.js';
+import { pluginsLeftOutLine, webOrigin, webRequestStart } from '../domain/agentRun.js';
 import type { CloudSession } from '../domain/cloudSession.js';
 import { factoriesSeenBy } from '../domain/factory.js';
 import type { Factory } from '../domain/factory.js';
 import { checkRequestText } from '../domain/webRequests.js';
 import type { RequestTextProblem } from '../domain/webRequests.js';
+import { readInstalledSkills } from './agentRuns.js';
 import { shownSession } from './cloudSessions.js';
 import { prepareOrchestratorStart, startOrchestratorSessionWithRun } from './orchestratorStart.js';
 import type { AgentRunPorts, CloudSessionPorts, TeamStore } from './ports.js';
@@ -49,6 +50,11 @@ export type WebSessionStart =
   | { kind: 'no_runner' }
   /** The connected runner does not offer the factory's repository, or its orchestrator's harness. */
   | { kind: 'repository_not_offered' | 'harness_not_offered' }
+  /**
+   * The plugins installed for the workspace could not be read: a run never starts with fewer
+   * skills than its workspace installed.
+   */
+  | { kind: 'plugins_unread' }
   /** The session and its run could not be saved: neither is held, and no runner heard of it. */
   | { kind: 'not_saved' };
 
@@ -75,11 +81,14 @@ async function seenFactory(
  *    exist);
  * 3. every request for an orchestrator's checks (`prepareOrchestratorStart`: its team, its
  *    servers, the repository and the harness the runner offers);
- * 4. the plan reads (`webRequestStart`);
- * 5. the run reaches the MCP servers its agents use, as every start checks
+ * 4. the plugins installed for the workspace are read (`readInstalledSkills`): a run never starts
+ *    with fewer skills than its workspace installed (`plugins_unread`);
+ * 5. the plan reads (`webRequestStart`), with the skills of the installed plugins that fit (the
+ *    others named in one log line);
+ * 6. the run reaches the MCP servers its agents use, as every start checks
  *    (`connections_unresolved`, in words).
  *
- * Then it starts (`startOrchestratorSessionWithRun`, which makes the fifth check): the session (the person's, `personId`, its
+ * Then it starts (`startOrchestratorSessionWithRun`, which makes the sixth check): the session (the person's, `personId`, its
  * origin `web`, titled by the first line of the message) and its run (a private request the person
  * started, `agentRunRecord`) are saved together, both or neither, since its run is the only way to
  * the session; when they cannot be saved, nothing starts (`not_saved`). Once saved, the start is
@@ -119,12 +128,17 @@ export async function startWebSession(
   }
   const { team, orchestrator, repository } = prepared.value;
 
+  const installed = await readInstalledSkills(ports, workspaceId, `Did not start ${about}`);
+  if (!installed.ok) return { kind: 'plugins_unread' };
+
   const id = ports.ids.newId();
-  const start = webRequestStart(team, { text: message, repository }, id);
+  const start = webRequestStart(team, { text: message, repository }, id, installed.skills);
   if (!start.ok) {
     ports.report(`Did not start ${about}: ${start.reason}`);
     return { kind: 'agent_run_invalid' };
   }
+  const leftOut = pluginsLeftOutLine(id, start.plugins, installed.names);
+  if (leftOut !== null) ports.report(leftOut);
 
   const origin = webOrigin(factory, orchestrator.name, message);
   const started = await startOrchestratorSessionWithRun(ports, {

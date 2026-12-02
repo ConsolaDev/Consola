@@ -3,6 +3,7 @@ import {
   installationOfEvent,
   isGitHubDeliveryId,
   isGitHubEventName,
+  pushOf,
   readDeliveryHeaders,
 } from './webhooks.js';
 
@@ -92,5 +93,31 @@ describe('isGitHubEventName', () => {
     ['a number', 1],
   ])('refuses %s', (_what, value) => {
     expect(isGitHubEventName(value)).toBe(false);
+  });
+});
+
+describe('pushOf', () => {
+  const repository = { id: 4200, default_branch: 'main' };
+
+  it('is the repository by its id, the ref pushed and the default branch', () => {
+    expect(pushOf({ ref: 'refs/heads/next', repository })).toEqual({
+      repositoryId: 4200,
+      ref: 'refs/heads/next',
+      defaultBranch: 'main',
+    });
+    expect(pushOf({ repository: { id: 4200 } })).toEqual({
+      repositoryId: 4200,
+      ref: null,
+      defaultBranch: null,
+    });
+  });
+
+  it.each([
+    ['no repository', {}],
+    ['one with no id', { repository: { full_name: 'sprocket/tools' } }],
+    ['one whose id is no number', { repository: { id: '4200' } }],
+    ['one whose id is not whole', { repository: { id: 4.2 } }],
+  ])('is null for %s', (_what, payload) => {
+    expect(pushOf({ ref: 'refs/heads/main', ...payload })).toBeNull();
   });
 });

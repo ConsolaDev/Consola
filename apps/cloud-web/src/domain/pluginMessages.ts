@@ -1,0 +1,881 @@
+import { whenConnected } from './connections';
+import type { McpStart } from './mcpConnections';
+import { placeholdersIn, withDefaults } from './placeholders';
+import { bringsNothing, describe, notUsedYet, oneLine, PLUGIN_PARTS, shortCommit } from './plugins';
+import type {
+  GitHubStanding,
+  HookRow,
+  MarketplaceEntry,
+  MarketplaceView,
+  McpRow,
+  MissingPlugin,
+  NamedPlugin,
+  PluginCounts,
+  PluginDependency,
+  PluginFailure,
+  PluginInstalled,
+  PluginPart,
+  PluginPartName,
+  PluginPartsHeld,
+  PluginProblem,
+  PluginSummary,
+  PluginUpdated,
+  PreviewedPlugin,
+  PreviewMoves,
+} from './plugins';
+import { addressFit, addressTemplateOf } from './pluginAddress';
+import type { AddressFit, SlotKind } from './pluginAddress';
+import { serverKey, serverStart } from './pluginServers';
+import type { PluginServerState } from './pluginServers';
+import { messageForRefusal } from './refusal';
+
+/*
+ * What Customize's plugin pages say (CON-268). Plain, short sentences, as the other pages say
+ * theirs. A name or a description from a plugin is put on one line first (`oneLine`, `describe`).
+ */
+
+/** "1 skill", "3 skills". */
+export function plural(count: number, word: string, many = `${word}s`): string {
+  return `${count} ${count === 1 ? word : many}`;
+}
+
+/** Names as a sentence lists them: "a", "a and b", "a, b and c". */
+export function listed(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+// The pages.
+
+export const PLUGINS_TITLE = 'Plugins';
+export const INSTALLED_TITLE = 'Installed';
+export const MARKETPLACES_TITLE = 'Marketplaces';
+export const SUGGESTED_TITLE = 'Suggested marketplaces';
+
+/** Said on the list once something was removed from its own page. */
+export function removedNotice(title: string): string {
+  return `${oneLine(title)} was removed.`;
+}
+
+export function pluginsIntro(workspaceName: string): string {
+  return `Plugins give ${workspaceName}’s agents new skills and name MCP servers to connect. Each comes from a marketplace: a GitHub repository that lists plugins.`;
+}
+
+/** Each kind of part: its heading, and one of it in a sentence. */
+export const PART_WORDS: Record<PluginPart, { title: string; one: string; many: string }> = {
+  skills: { title: 'Skills', one: 'skill', many: 'skills' },
+  mcpServers: { title: 'MCP servers', one: 'MCP server', many: 'MCP servers' },
+  agents: { title: 'Subagents', one: 'subagent', many: 'subagents' },
+  commands: { title: 'Commands', one: 'command', many: 'commands' },
+  hooks: { title: 'Hooks', one: 'hook', many: 'hooks' },
+};
+
+/** The pages that list one kind across every plugin. */
+export type PartPage = 'skills' | 'agents' | 'commands' | 'hooks';
+
+/** What each of those pages says under its title. */
+export const PART_INTROS: Record<PartPage, string> = {
+  skills:
+    'What the installed plugins teach your agents. A factory’s agents get these skills in every run.',
+  agents:
+    'The helpers the installed plugins define. Consola shows them, and does not run them yet.',
+  commands:
+    'The commands the installed plugins define. Consola shows them, and does not run them yet.',
+  hooks:
+    'What the installed plugins would run on their own, at set moments. Consola shows them, and never runs them.',
+};
+
+/** What each of those pages says when no plugin brings any. */
+export const PART_EMPTY: Record<PartPage, string> = {
+  skills: 'No skills yet. They come with the plugins you install.',
+  agents: 'No subagents yet. They come with the plugins you install.',
+  commands: 'No commands yet. They come with the plugins you install.',
+  hooks: 'No hooks yet. They come with the plugins you install.',
+};
+
+export const GO_TO_PLUGINS = 'Go to Plugins';
+
+/** What the search over a list is called. */
+export function searchLabel(many: string): string {
+  return `Search ${many}`;
+}
+
+/** What a list says when a search keeps nothing. */
+export function nothingMatches(query: string): string {
+  return `Nothing matches “${oneLine(query, 60)}”.`;
+}
+
+export const PLUGINS_STALE = 'Consola Cloud didn’t answer, so this may be out of date.';
+
+// What the pages' buttons and loading shapes say.
+
+export const LOADING_PLUGINS = 'Loading the plugins…';
+export const LOADING_MARKETPLACES = 'Loading the marketplaces…';
+export const LOADING_MARKETPLACE = 'Loading the marketplace…';
+export const LOADING_PLUGIN = 'Loading the plugin…';
+/** "Loading the skills…". */
+export function loadingWords(many: string): string {
+  return `Loading the ${many}…`;
+}
+
+export const ADD = 'Add';
+export const ADDING = 'Adding…';
+export const ADDING_MARKETPLACE = 'Reading the repository…';
+export const REFRESH = 'Refresh';
+export const REFRESHING = 'Syncing…';
+export const REMOVE = 'Remove';
+export const REMOVING = 'Removing…';
+export const KEEP = 'Keep';
+export const INSTALL = 'Install';
+export const INSTALLING = 'Installing…';
+export const UPDATE = 'Update';
+export const UPDATING = 'Updating…';
+export const OPEN_IT = 'Open it';
+export const DONE = 'Done';
+export const CANCEL = 'Cancel';
+export const CLOSE = 'Close';
+export const TRY_AGAIN = 'Try again';
+export const TRYING_AGAIN = 'Trying again…';
+export const WEBSITE = 'Website';
+export const CLEAR_SEARCH = 'Clear the search';
+export const OPENS_GITHUB = ' (opens GitHub in a new tab)';
+export const OPENS_TAB = ' (opens in a new tab)';
+
+/** "Add Agent recipes", for a screen reader: what a row's Add adds. */
+export function addWords(title: string): string {
+  return `Add ${oneLine(title)}`;
+}
+
+/** "Remove Review kit": what Remove's question removes. */
+export function removeWords(title: string): string {
+  return `Remove ${oneLine(title)}`;
+}
+
+/** "Update to b7e9a01". */
+export function updateToWords(commit: string): string {
+  return `Update to ${shortCommit(commit)}`;
+}
+
+// Installed plugins.
+
+export const NO_PLUGINS_MANAGE =
+  'No plugin is installed yet. Open a marketplace and choose one to install.';
+export const NO_PLUGINS_ASK = 'No plugin is installed yet. Ask an owner or admin to install one.';
+
+/** "3 skills · 1 MCP server", or that it brings nothing. */
+export function countsWords(counts: PluginCounts): string {
+  if (bringsNothing(counts)) return 'Nothing Consola uses';
+  return PLUGIN_PARTS.filter((part) => counts[part] > 0)
+    .map((part) => plural(counts[part], PART_WORDS[part].one, PART_WORDS[part].many))
+    .join(' · ');
+}
+
+/** "Review kit 1.2.0". */
+export function versionWords(version: string | undefined): string | null {
+  if (version === undefined || version.trim() === '') return null;
+  const said = oneLine(version, 40);
+  return /^\d/.test(said) ? `v${said}` : said;
+}
+
+/** An installed plugin's line: what it brings, then where it came from. */
+export function pluginMeta(plugin: PluginSummary): string {
+  return [countsWords(plugin.counts), oneLine(plugin.repository)].join(' · ');
+}
+
+export const UPDATE_AVAILABLE = 'Update available';
+
+/** "2 parts of it couldn’t be read". */
+export function problemsWords(count: number): string {
+  return `${plural(count, 'part')} couldn’t be read`;
+}
+
+// English like every other sentence on the page, so "3 days ago" never reads in another language.
+const DAYS_AGO = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const ON_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+/** "today", "yesterday", "3 days ago", "on Nov 2, 2026"; null for a time that cannot be read. */
+export function dayWords(at: string, now: Date): string | null {
+  const when = whenConnected(at, now);
+  if (when === null) return null;
+  switch (when.kind) {
+    case 'today':
+      return 'today';
+    case 'days-ago':
+      return DAYS_AGO.format(-when.days, 'day');
+    case 'on':
+      return `on ${ON_DATE.format(when.date)}`;
+  }
+}
+
+/** "Installed today by you". The day is of the install, or of the last update. */
+export function installedWords(
+  plugin: Pick<PluginSummary, 'installedAt' | 'installedBy'>,
+  personId: string,
+  now: Date,
+): string | null {
+  const day = dayWords(plugin.installedAt, now);
+  if (day === null) return null;
+  return `Installed ${day}${plugin.installedBy === personId ? ' by you' : ''}`;
+}
+
+/** Where a plugin's files came from, for its page: its repository and folder. */
+export function folderWords(path: string): string | null {
+  return path === '' ? null : `in ${oneLine(path, 200)}`;
+}
+
+/** "sprocket/claude-code-marketplace/plugins/review-kit at 4f1c2d3": where its files are. */
+export function sourceWords(plugin: { repository: string; path: string; commit: string }): string {
+  const where = plugin.path === '' ? plugin.repository : `${plugin.repository}/${plugin.path}`;
+  return `${oneLine(where, 300)} at ${shortCommit(plugin.commit)}`;
+}
+
+/** An installed plugin's facts on one line: "v1.2.0 · By Sprocket · MIT · Installed today by you". */
+export function pluginFacts(
+  plugin: Pick<PluginSummary, 'version' | 'installedAt' | 'installedBy'> & {
+    author?: string;
+    license?: string;
+  },
+  personId: string,
+  now: Date,
+): string {
+  return [
+    versionWords(plugin.version),
+    plugin.author === undefined ? null : `By ${oneLine(plugin.author, 80)}`,
+    plugin.license === undefined ? null : oneLine(plugin.license, 40),
+    installedWords(plugin, personId, now),
+  ]
+    .filter((fact) => fact !== null && fact !== '')
+    .join(' · ');
+}
+
+/** A previewed plugin's facts on one line: why it comes, its version, and who may read it. */
+export function previewFacts(
+  plugin: Pick<PreviewedPlugin, 'neededBy' | 'version' | 'author' | 'license' | 'visibility'>,
+): string {
+  return [
+    plugin.neededBy === null ? null : neededWords(plugin.neededBy),
+    versionWords(plugin.version),
+    plugin.author === undefined ? null : `By ${oneLine(plugin.author, 80)}`,
+    plugin.license === undefined ? null : oneLine(plugin.license, 40),
+    plugin.visibility === 'private' ? VISIBILITY_WORDS.private : null,
+  ]
+    .filter((fact) => fact !== null && fact !== '')
+    .join(' · ');
+}
+
+/** "Needed by Review kit and Release kit". */
+export function neededByWords(plugins: readonly NamedPlugin[]): string {
+  return `Needed by ${listed(plugins.map((plugin) => oneLine(plugin.title)))}.`;
+}
+
+// What does not run yet.
+
+/** The heading over them. */
+export const NOT_RUN_TITLE = 'What won’t work yet';
+
+/** What a plugin another one needs folds its parts under. */
+export const BRINGS_TITLE = 'What it brings';
+export const NEEDS_TITLE = 'Needs';
+export const BRINGS_NOTHING = 'This plugin brings nothing Consola uses.';
+
+/**
+ * What a plugin brings that Consola does nothing with yet, a sentence each, so nobody installs one
+ * for a part that will not work.
+ */
+export function notRunWords(held: PluginPartsHeld): string[] {
+  const not = notUsedYet(held);
+  const words: string[] = [];
+  if (not.hooks > 0) {
+    words.push(`${plural(not.hooks, 'hook')}: Consola never runs a plugin’s hooks.`);
+  }
+  if (not.agents > 0) {
+    words.push(`${plural(not.agents, 'subagent')}: shown, and not run yet.`);
+  }
+  if (not.commands > 0) {
+    words.push(`${plural(not.commands, 'command')}: shown, and not run yet.`);
+  }
+  if (not.stdio > 0) {
+    words.push(
+      `${plural(not.stdio, 'MCP server')} that ${not.stdio === 1 ? 'runs' : 'run'} as a program: the cloud can’t start ${not.stdio === 1 ? 'it' : 'them'} yet.`,
+    );
+  }
+  if (not.personOnly > 0) {
+    words.push(
+      `${plural(not.personOnly, 'skill')} only a person may run: agents don’t get ${not.personOnly === 1 ? 'it' : 'them'}.`,
+    );
+  }
+  return words;
+}
+
+/** The parts of a plugin Consola has no use for, in its words. */
+export function unusedWords(unused: readonly string[]): string {
+  return `It also holds ${listed(unused.map((name) => oneLine(name, 60)))}, which Consola doesn’t use.`;
+}
+
+/** Beside a skill agents are given, and one they are not. */
+export const GIVEN_TO_AGENTS = 'Given to agents';
+export const GIVEN_TO_AGENTS_HINT = 'A factory’s agents get this skill in every run.';
+export const PERSON_ONLY = 'Only a person can run this';
+export const PERSON_ONLY_HINT = 'Its author made it a person’s to run, so agents don’t get it.';
+
+/** Where a plugin an installed one needs stands. */
+export function dependencyWords(dependency: PluginDependency): string {
+  switch (dependency.status) {
+    case 'installed':
+      return 'Installed';
+    case 'available':
+      return 'Not installed: its marketplace has it';
+    case 'missing':
+      return dependency.marketplace === undefined
+        ? 'Not installed: its marketplace doesn’t have it'
+        : `Not installed: it is in ${oneLine(dependency.marketplace, 60)}`;
+  }
+}
+
+// Marketplaces.
+
+export const NO_MARKETPLACES_MANAGE =
+  'No marketplace is added yet. Add one to see the plugins it lists.';
+export const NO_MARKETPLACES_ASK = 'No marketplace is added yet. Ask an owner or admin to add one.';
+export const ADD_MARKETPLACE = 'Add a marketplace';
+
+export const VISIBILITY_WORDS: Record<MarketplaceView['visibility'], string> = {
+  public: 'Public',
+  private: 'Private',
+};
+
+/** "sprocket/claude-code-marketplace · Private · 12 plugins", and who keeps it when it says. */
+export function marketplaceMeta(
+  marketplace: Pick<MarketplaceView, 'repository' | 'ref' | 'visibility' | 'pluginCount'> & {
+    owner?: string;
+  },
+): string {
+  const { repository, ref, visibility, pluginCount, owner } = marketplace;
+  return [
+    ref === undefined ? oneLine(repository) : `${oneLine(repository)} at ${oneLine(ref, 60)}`,
+    VISIBILITY_WORDS[visibility],
+    plural(pluginCount, 'plugin'),
+    ...(owner === undefined || owner.trim() === '' ? [] : [`By ${oneLine(owner, 80)}`]),
+  ].join(' · ');
+}
+
+export const REFRESHED = 'Synced from GitHub.';
+
+/** Where a marketplace's sync with GitHub stands, as the API answers it. */
+export type SyncFacts = Pick<
+  MarketplaceView,
+  'syncState' | 'syncedAt' | 'syncProblem' | 'nextSyncAt'
+>;
+
+/** "commit 4f1c2d3": the commit a marketplace's last finished sync read. */
+export function syncedCommitWords(commit: string): string {
+  return `commit ${shortCommit(commit)}`;
+}
+
+const SINCE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const AT_TIME = new Intl.DateTimeFormat('en', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** "just now", "5 minutes ago", "3 hours ago", then as `dayWords`; null for a time unread. */
+export function agoWords(at: string, now: Date): string | null {
+  const then = new Date(at);
+  if (Number.isNaN(then.getTime())) return null;
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return SINCE.format(-minutes, 'minute');
+  if (minutes < 24 * 60) return SINCE.format(-Math.floor(minutes / 60), 'hour');
+  return dayWords(at, now);
+}
+
+/** "at 14:00" today, "on Dec 3, 2026 at 14:00" another day; null for a time unread. */
+export function atWords(at: string, now: Date): string | null {
+  const when = new Date(at);
+  if (Number.isNaN(when.getTime())) return null;
+  const sameDay = when.toDateString() === now.toDateString();
+  const time = AT_TIME.format(when);
+  return sameDay ? `at ${time}` : `on ${ON_DATE.format(when)} at ${time}`;
+}
+
+/**
+ * A marketplace's sync, on one quiet line: "Synced 3 hours ago", "Syncing…", or "Last sync
+ * failed: GitHub didn't answer. Next try at 14:00." The problem is the API's words, on one line.
+ */
+export function syncWords(sync: SyncFacts, now: Date): string {
+  switch (sync.syncState) {
+    case 'syncing':
+      return 'Syncing…';
+    case 'ok': {
+      const ago = sync.syncedAt === null ? null : agoWords(sync.syncedAt, now);
+      return ago === null ? 'Not synced yet' : `Synced ${ago}`;
+    }
+    case 'failed': {
+      const problem = sync.syncProblem === null ? '' : oneLine(sync.syncProblem, 300);
+      const said = problem.replace(/[.!?…]+$/u, '');
+      const failed = said === '' ? 'Last sync failed.' : `Last sync failed: ${said}.`;
+      const next = sync.nextSyncAt === null ? null : atWords(sync.nextSyncAt, now);
+      return next === null ? failed : `${failed} Next try ${next}.`;
+    }
+  }
+}
+export const NO_ENTRIES = 'This marketplace lists no plugin.';
+
+/** Remove's question, asked in place. */
+export function removeMarketplaceQuestion(title: string): string {
+  return `Remove ${oneLine(title)}? Its plugins can’t be installed from here any more. Nothing changes on GitHub.`;
+}
+
+/** What stands in the way before anything is asked: the plugins installed from it. */
+export function marketplaceInUse(plugins: ReadonlyArray<{ title: string }>): string {
+  const names = listed(plugins.map((plugin) => oneLine(plugin.title)));
+  return plugins.length === 1
+    ? `${names} is installed from it. Remove that plugin first.`
+    : `${names} are installed from it. Remove those plugins first.`;
+}
+
+/** "2 things in this marketplace couldn’t be read". */
+export function marketplaceProblems(count: number): string {
+  return `${plural(count, 'thing')} in this marketplace couldn’t be read`;
+}
+
+/** A problem on one line: where it is, then what. */
+export function problemWords(problem: PluginProblem): { where: string; what: string } {
+  return { where: oneLine(problem.path, 200), what: describe(problem.message) };
+}
+
+// Adding a marketplace.
+
+export const ADD_MARKETPLACE_INTRO =
+  'A marketplace is a GitHub repository that lists plugins, in the format Claude Code reads.';
+export const REPOSITORY_HINT = 'Its owner and name, or its address on GitHub.';
+export const REF_HINT = 'Leave it empty for the repository’s default branch.';
+
+// Installing and updating.
+
+export function installTitle(name: string): string {
+  return `Install ${oneLine(name)}`;
+}
+
+export function updateTitle(name: string): string {
+  return `Update ${oneLine(name)}`;
+}
+
+/** Whose instructions these are, said before anyone installs them. */
+export function trustWords(plugins: ReadonlyArray<Pick<PreviewedPlugin, 'repository'>>): string {
+  const repositories = [...new Set(plugins.map((plugin) => oneLine(plugin.repository)))];
+  return `Its instructions come from ${listed(repositories)}, and your agents will follow them. Install it only if you trust who writes there.`;
+}
+
+/** The same, of an update. */
+export function trustUpdateWords(
+  plugins: ReadonlyArray<Pick<PreviewedPlugin, 'repository'>>,
+): string {
+  const repositories = [...new Set(plugins.map((plugin) => oneLine(plugin.repository)))];
+  return `Its new instructions come from ${listed(repositories)}, and your agents will follow them.`;
+}
+
+/** What is pinned. */
+export const PINNED = 'Each stays at the commit shown here until an owner or admin updates it.';
+
+/** "From commit 4f1c2d3 to 9a8b7c6." */
+export function movesWords(from: string, to: string): string {
+  return `From commit ${shortCommit(from)} to ${shortCommit(to)}.`;
+}
+
+/** Why a plugin is in the preview, for one another plugin needs. */
+export function neededWords(neededBy: string): string {
+  return `${oneLine(neededBy)} needs it`;
+}
+
+/** The heading over the plugins that come with the one asked for. */
+export function alsoInstalled(count: number): string {
+  return count === 1
+    ? 'Also installs 1 plugin it needs'
+    : `Also installs ${count} plugins it needs`;
+}
+
+/** The heading over what would not come, though it is needed. */
+export const NOT_INSTALLED_TITLE = 'Needed, and not installed with it';
+
+/** The preview was not what would be installed any more: what the dialog says over the new one. */
+export function previewMovedWords(moves: PreviewMoves): string {
+  const names = (plugins: readonly PreviewedPlugin[]) =>
+    listed(plugins.map((plugin) => oneLine(plugin.title)));
+  const said: string[] = [];
+  if (moves.moved.length > 0) {
+    said.push(
+      `${names(moves.moved)} ${moves.moved.length === 1 ? 'is at a new commit' : 'are at new commits'}`,
+    );
+  }
+  if (moves.came.length > 0) said.push(`${names(moves.came)} would be installed too`);
+  if (moves.went.length > 0) said.push(`${names(moves.went)} would no longer be installed`);
+  const what = said.length === 0 ? 'the marketplace was read again' : said.join('; ');
+  return `This changed since you opened it: ${what}. Nothing was installed. Look again, then go on.`;
+}
+
+export const ALREADY_INSTALLED = 'This plugin is installed.';
+export const NOTHING_TO_UPDATE = 'Nothing to update: this is the commit that is installed.';
+
+/** What an update does to the plugin, kind by kind; none when only files inside it changed. */
+export const CHANGE_WORDS = { added: 'Adds', removed: 'Removes', changed: 'Changes' } as const;
+
+const KIND_WORDS: Record<PluginPartName['kind'], string> = {
+  skill: 'skill',
+  mcpServer: 'MCP server',
+  agent: 'subagent',
+  command: 'command',
+  hook: 'hook',
+};
+
+/** "skill `review`": its kind, then its name as files say it. */
+export function changedPart(part: PluginPartName): string {
+  return `${KIND_WORDS[part.kind]} \`${oneLine(part.name, 160).replaceAll('`', "'")}\``;
+}
+
+export const NO_CHANGES =
+  'It adds, removes and changes no skill, server, subagent, command or hook.';
+
+/** Said once it is installed. */
+export function installedNotice(answer: PluginInstalled): string {
+  const [first, ...others] = answer.installed.map((plugin) => oneLine(plugin.title));
+  if (first === undefined) return 'Installed.';
+  if (others.length === 0) return `${first} is installed.`;
+  return `${first} is installed, with ${plural(others.length, 'plugin')} it needs: ${listed(others)}.`;
+}
+
+/** Said once it is updated. */
+export function updatedNotice(answer: PluginUpdated): string {
+  const title = oneLine(answer.updated[0]?.title ?? '');
+  const added = answer.added.map((plugin) => oneLine(plugin.title));
+  const said = title === '' ? 'Updated.' : `${title} is updated.`;
+  if (added.length === 0) return said;
+  return `${said.slice(0, -1)}, with ${plural(added.length, 'plugin')} it now needs: ${listed(added)}.`;
+}
+
+/** A plugin it needs that is not installed, and why. */
+export function missingWords(missing: MissingPlugin): string {
+  return `${oneLine(missing.name)}, which ${oneLine(missing.neededBy)} needs: ${describe(missing.message)}`;
+}
+
+/** Why a member sees only an entry's own words. */
+export const PREVIEW_MANAGERS_ONLY =
+  'This marketplace is private, so only owners and admins can look inside its plugins.';
+
+/** An entry whose files are in another repository. */
+export function elsewhereWords(repository: string): string {
+  return `Its files are in ${oneLine(repository)}`;
+}
+
+// A marketplace's entries.
+
+export const ENTRY_INSTALL = 'Install';
+export const ENTRY_VIEW = 'View';
+export const ENTRY_INSTALLED = 'Installed';
+export const ENTRY_UNSUPPORTED = 'Can’t install';
+export const ENTRY_PENDING = 'Not synced yet';
+export const ENTRY_PENDING_HINT = 'Its files are read at its marketplace’s next sync.';
+
+/** ": open Review kit", after Installed, for a screen reader. */
+export function openWords(title: string): string {
+  return `: open ${oneLine(title)}`;
+}
+
+/** An entry's version and kind, beside its name. */
+export function entryMeta(entry: Pick<MarketplaceEntry, 'version' | 'category'>): string {
+  return [
+    versionWords(entry.version),
+    entry.category === undefined ? null : oneLine(entry.category, 40),
+  ]
+    .filter((part) => part !== null && part !== '')
+    .join(' · ');
+}
+
+/** The button under a list cut short. */
+export function showMoreWords(left: number): string {
+  return `Show more (${left} left)`;
+}
+
+/** Remove's question, asked in place. */
+export function removePluginQuestion(title: string): string {
+  return `Remove ${oneLine(title)}? Agents lose its skills from their next run. You can install it again.`;
+}
+
+// MCP servers.
+
+export const FROM_PLUGINS = 'From plugins';
+export const FROM_PLUGINS_INTRO = 'The servers the installed plugins name.';
+
+/** Said once wherever a plugin's servers are listed, so a connected one promises nothing more. */
+export const CLOUD_SERVERS_LATER = 'Agents in the cloud can’t use connected servers yet.';
+
+/** When the plugins could not be read, so their servers are not listed. */
+export const PLUGIN_SERVERS_UNREAD = 'The servers your plugins name couldn’t be read.';
+
+export const CONNECT = 'Connect';
+export const CONNECT_ELSEWHERE = 'Connect in MCPs';
+/** The same link for a member, who connects nothing. */
+export const SEE_IN_MCPS = 'See them in MCPs';
+export const SERVER_CONNECTED = 'Connected';
+export const SERVER_NOT_CONNECTED = 'Not connected';
+
+/** Why a plugin's server has no Connect, or null when it has one or is connected. */
+export function serverWords(state: PluginServerState): string | null {
+  switch (state.kind) {
+    case 'stdio':
+      return 'It runs as a program on a computer. The cloud can’t start it yet.';
+    case 'sse':
+      return 'It uses SSE, an older way to connect that Consola doesn’t have.';
+    case 'incomplete':
+      return 'The plugin names this server without saying how to reach it.';
+    case 'address':
+      return 'Its address isn’t one Consola can connect to: it must start with https.';
+    case 'connected':
+    case 'connectable':
+      return null;
+  }
+}
+
+/** A server whose plugin says nothing of a key may want a browser sign-in, which Consola lacks. */
+export const MAY_ASK_TO_SIGN_IN =
+  'This server may ask you to sign in. Consola connects with an API key for now.';
+
+/** What a person should know before connecting a plugin's server, a sentence each. */
+export function serverNotes(server: Pick<McpRow, 'headers'>): string[] {
+  const key = serverKey(server);
+  switch (key.kind) {
+    case 'unsaid':
+      return [MAY_ASK_TO_SIGN_IN];
+    case 'many':
+      return [
+        `This server takes ${key.headers.length} keys, in ${listed(key.headers.map((header) => `\`${oneLine(header, 60)}\``))}. Consola sends one, so it may refuse to connect.`,
+      ];
+    case 'header':
+      return [];
+  }
+}
+
+/** "Same address as Atlassian": plugins that share a server share its connection. */
+export function sameAddressWords(plugins: readonly string[]): string | null {
+  if (plugins.length === 0) return null;
+  return `Same address as ${listed(plugins.map((plugin) => oneLine(plugin, 60)))}`;
+}
+
+/** The parts of a server's address the person fills in as they connect it. */
+export function addressPartsWords(url: string | undefined): string | null {
+  const names = placeholdersIn(withDefaults(url ?? ''));
+  if (names.length === 0) return null;
+  return `You fill in ${listed(names.map((name) => oneLine(name, 80)))} in its address`;
+}
+
+/** What the MCP dialog starts with, and says, for a plugin's server. Never a key. */
+export function mcpStartOf(row: McpRow): McpStart {
+  const key = serverKey(row);
+  return {
+    id: `${row.installId} ${row.name}`,
+    draft: serverStart(row),
+    template: row.url ?? null,
+    keyHint: key.kind === 'header' ? keyHint(key.name, key.written) : null,
+    notes: serverNotes(row),
+  };
+}
+
+/** What the key is, beside its field: the name the plugin gives it, and how it is written. */
+function keyHint(name: string, written: string | null): string | null {
+  const said = oneLine(name, 80);
+  if (said === '') return null;
+  if (written === null) return `The plugin calls this key \`${said}\`.`;
+  return `The plugin calls this key \`${said}\`, and sends it as \`${oneLine(written, 120)}\`: type it whole, the same way.`;
+}
+
+// An address filled in from a plugin's.
+
+/** Under an address the person changed from the plugin's: it is theirs now, and may be added. */
+export const NOT_THE_PLUGINS_ADDRESS = 'This address is not the plugin’s.';
+
+/** What a part of a plugin's address may hold, by where it stands. */
+const SLOT_WORDS: Record<SlotKind, string> = {
+  label: 'one part of a host name: letters, digits and hyphens',
+  host: 'a host name, like `mcp.example.com`',
+  origin: 'the start of an `https` address, like `https://mcp.example.com`',
+  segment: 'one part of the path, with no `/`, `..`, `?`, `#` or `%`',
+};
+
+/** What is wrong with an address filled in from a plugin's, or null when nothing is. */
+export function addressFitWords(fit: AddressFit): string | null {
+  switch (fit.kind) {
+    case 'plugin':
+    case 'own':
+      return null;
+    case 'refused':
+      return `Fill \`\${${oneLine(fit.slot.name, 80)}}\` with ${SLOT_WORDS[fit.slot.kind]}.`;
+    case 'differs':
+      return `Fill \`\${${oneLine(fit.name, 80)}}\` with the same value each time it appears.`;
+    case 'elsewhere':
+      return 'With what you filled in, the address goes somewhere other than the plugin’s. Check each part.';
+  }
+}
+
+/** How an address stands against the plugin's (`template`), or null when there is none to read. */
+function fitAgainst(template: string | null, url: string): AddressFit | null {
+  if (template === null) return null;
+  const read = addressTemplateOf(template);
+  return read === null ? null : addressFit(read, url.trim());
+}
+
+/** Why Save is refused for an address filled in from a plugin's, or null when it is not. */
+export function pluginAddressProblem(template: string | null, url: string): string | null {
+  const fit = fitAgainst(template, url);
+  return fit === null ? null : addressFitWords(fit);
+}
+
+/** What the address's hint says once the person made it their own, or null. */
+export function pluginAddressNote(template: string | null, url: string): string | null {
+  if (url.trim() === '') return null;
+  return fitAgainst(template, url)?.kind === 'own' ? NOT_THE_PLUGINS_ADDRESS : null;
+}
+
+/** "Needs TRACKER_TOKEN": the values a person fills in. */
+export function needsWords(needs: readonly string[]): string | null {
+  if (needs.length === 0) return null;
+  return `Needs ${listed(needs.map((name) => oneLine(name, 80)))}`;
+}
+
+/** How a plugin's server is reached. */
+export function serverReach(server: {
+  transport: 'http' | 'sse' | 'stdio' | 'incomplete';
+  url?: string;
+  command?: string;
+  args: readonly string[];
+}): string | null {
+  if (server.url !== undefined) return oneLine(server.url, 300);
+  if (server.command === undefined) return null;
+  return oneLine([server.command, ...server.args].join(' '), 300);
+}
+
+// Hooks.
+
+/** "PostToolUse on Edit". */
+export function hookTitle(hook: Pick<HookRow, 'event' | 'matcher'>): string {
+  const event = oneLine(hook.event, 80);
+  return hook.matcher === undefined || hook.matcher.trim() === ''
+    ? event
+    : `${event} on ${oneLine(hook.matcher, 120)}`;
+}
+
+/** What a hook is, when it runs no command the page can show. */
+export function hookTypeWords(type: string): string {
+  return `A hook of type ${oneLine(type, 40)}`;
+}
+
+// A row's text.
+
+export const TEXT_LOADING = 'Loading the text…';
+export const TEXT_GONE = 'The plugin no longer has this file. Reload to see what it has now.';
+export const TEXT_EMPTY = 'This file is empty.';
+
+/** Over a text that holds tag characters or bidirectional controls, which the reader marks. */
+export const TEXT_HOLDS_UNSEEN = 'This text holds characters you cannot see.';
+
+// What went wrong.
+
+/** Whether a failure is a private repository GitHub could let Consola read. */
+export function pointsAtGitHub(failure: PluginFailure): boolean {
+  return failure.kind === 'repository-not-found';
+}
+
+/**
+ * Why a repository cannot be read, with what to do about it: connect GitHub, or have the
+ * connection cover it. GitHub never says whether a repository is private or not there at all.
+ */
+export function repositoryNotFound(gitHub: GitHubStanding): string {
+  switch (gitHub) {
+    case 'not_connected':
+      return 'No public repository has that name. If it is private, Consola can read it once GitHub is connected.';
+    case 'connected':
+      return 'No public repository has that name, and it isn’t one your GitHub connection covers. If it is private, let the connection cover it.';
+    case 'not_configured':
+      return 'No public repository has that name. Private ones can’t be read: GitHub isn’t set up on this server.';
+  }
+}
+
+/** The link beside it, or null when there is nothing to connect. */
+export function gitHubLink(gitHub: GitHubStanding): string | null {
+  switch (gitHub) {
+    case 'not_connected':
+      return 'Connect GitHub';
+    case 'connected':
+      return 'See your GitHub connection';
+    case 'not_configured':
+      return null;
+  }
+}
+
+/** What a page says when a call for plugins came to nothing. */
+export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubStanding): string {
+  switch (failure.kind) {
+    case 'not-allowed':
+      return 'Only this workspace’s owners and admins can change its plugins.';
+    case 'marketplace-not-found':
+      return 'This marketplace is gone: someone removed it.';
+    case 'plugin-not-found':
+      return 'This plugin is gone: someone removed it, or its marketplace no longer lists it.';
+    case 'repository-not-found':
+      return repositoryNotFound(gitHub);
+    case 'repository-unavailable':
+      return 'GitHub didn’t answer, and nothing changed. Try again in a moment.';
+    case 'github-rate-limited':
+      return rateLimitWords(failure.message);
+    case 'marketplace-exists':
+      return 'That marketplace is added already.';
+    case 'invalid-marketplace':
+      return withFirst('That repository isn’t a marketplace Consola can read.', failure.problems);
+    case 'invalid-plugin':
+      return withFirst('This plugin can’t be read.', failure.problems);
+    case 'plugin-moved':
+      return 'The plugin changed since you opened this. Nothing was changed. Open it again to see it as it is now.';
+    case 'already-installed':
+      return 'This plugin is installed already.';
+    case 'plugin-unlisted':
+      return 'Its marketplace no longer lists this plugin, so it can’t be updated. It keeps working as it is.';
+    case 'plugin-not-synced':
+      return 'Consola hasn’t synced this plugin from GitHub yet. It is ready after its marketplace’s next sync.';
+    case 'marketplace-in-use':
+      return marketplaceInUse(failure.plugins);
+    case 'plugin-needed': {
+      const names = listed(failure.plugins.map((plugin) => oneLine(plugin.title)));
+      return failure.plugins.length === 1
+        ? `${names} needs this plugin. Remove that one first.`
+        : `${names} need this plugin. Remove those first.`;
+    }
+    case 'switched':
+    case 'signed-out':
+    case 'unavailable':
+      return messageForRefusal(failure);
+  }
+}
+
+/**
+ * A limit for reading GitHub, in the API's words, which say whose limit it is (GitHub's, or the
+ * workspace's for its members) and when it resets: someone else's text, so on one line. Nothing
+ * was changed; with no words of the API's, the page says its own.
+ */
+export function rateLimitWords(message: string | null): string {
+  const said = message === null ? '' : oneLine(message, 400);
+  if (said === '') {
+    return 'GitHub can’t be read for now: a limit for reading it was reached. Nothing changed.';
+  }
+  return `${said} Nothing changed.`;
+}
+
+/** Why Try again, Add, Refresh, Install or Update waits: the limit has not reset. */
+export const UNTIL_LIMIT_RESETS = 'Available again once the limit resets';
+
+/** A sentence, then the first problem's own words when there is one. */
+function withFirst(sentence: string, problems: readonly PluginProblem[]): string {
+  const [first] = problems;
+  if (first === undefined) return sentence;
+  const { where, what } = problemWords(first);
+  return where === '' ? `${sentence} ${what}` : `${sentence} ${where}: ${what}`;
+}

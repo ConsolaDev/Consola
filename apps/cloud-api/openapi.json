@@ -5234,6 +5234,1843 @@
         ],
         "additionalProperties": false
       },
+      "PluginsView": {
+        "type": "object",
+        "properties": {
+          "canManage": {
+            "type": "boolean",
+            "description": "Whether the person may add and remove marketplaces, and install, update and remove plugins: an owner or admin."
+          },
+          "gitHub": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "not_connected",
+              "not_configured"
+            ],
+            "description": "Whether a private repository can be read: the workspace has GitHub connected, has not, or this server has no GitHub App."
+          },
+          "marketplaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceView"
+            }
+          },
+          "suggested": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedMarketplace"
+            },
+            "description": "Marketplaces the workspace has not added."
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginSummary"
+            }
+          },
+          "components": {
+            "$ref": "#/components/schemas/PluginComponents"
+          }
+        },
+        "required": [
+          "canManage",
+          "gitHub",
+          "marketplaces",
+          "suggested",
+          "plugins",
+          "components"
+        ],
+        "additionalProperties": false,
+        "description": "The workspace’s plugins and marketplaces."
+      },
+      "MarketplaceView": {
+        "type": "object",
+        "properties": {
+          "marketplaceId": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string",
+            "description": "On GitHub, as `owner/name`."
+          },
+          "ref": {
+            "type": "string",
+            "description": "The branch, tag or commit it is read at, or left out for the repository’s default branch."
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit its list of plugins was last read at, 40 hex digits."
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its list of plugins was last read."
+          },
+          "pluginCount": {
+            "type": "integer"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginProblem"
+            }
+          },
+          "syncState": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "syncing",
+              "failed"
+            ],
+            "description": "`ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why)."
+          },
+          "syncedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its last sync that finished did, or null before the first."
+          },
+          "syncedCommit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A commit’s full id, 40 hex digits."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit its last sync that finished read, or null before the first."
+          },
+          "syncProblem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why its last sync did not finish, in words, or null."
+          },
+          "nextSyncAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it syncs next on its own, or null while a sync runs."
+          }
+        },
+        "required": [
+          "marketplaceId",
+          "repository",
+          "title",
+          "description",
+          "visibility",
+          "commit",
+          "readAt",
+          "pluginCount",
+          "problems",
+          "syncState",
+          "syncedAt",
+          "syncedCommit",
+          "syncProblem",
+          "nextSyncAt"
+        ],
+        "additionalProperties": false,
+        "description": "A plugin marketplace the workspace added, as its syncs stored it. Only a sync reads GitHub."
+      },
+      "PluginProblem": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Where, inside the repository or the plugin."
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "Something that could not be read, where and why."
+      },
+      "SuggestedMarketplace": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "title",
+          "description"
+        ],
+        "additionalProperties": false,
+        "description": "A marketplace the workspace could add."
+      },
+      "PluginSummary": {
+        "type": "object",
+        "properties": {
+          "installId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name its marketplace lists it under."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its display name, or its name when it has none."
+          },
+          "description": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "marketplaceId": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string",
+            "description": "The GitHub repository its files came from, as `owner/name`."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit its files were read at, 40 hex digits."
+          },
+          "installedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was installed, or last updated."
+          },
+          "installedBy": {
+            "type": "string",
+            "description": "The id of the person who installed it, or last updated it."
+          },
+          "updateAvailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit an update would move it to, or null when the marketplace’s last read held nothing new."
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PluginCounts"
+          },
+          "problems": {
+            "type": "integer",
+            "description": "How many parts of it could not be read."
+          }
+        },
+        "required": [
+          "installId",
+          "name",
+          "title",
+          "description",
+          "marketplaceId",
+          "repository",
+          "commit",
+          "installedAt",
+          "installedBy",
+          "updateAvailable",
+          "counts",
+          "problems"
+        ],
+        "additionalProperties": false,
+        "description": "A plugin installed for the workspace."
+      },
+      "PluginCounts": {
+        "type": "object",
+        "properties": {
+          "skills": {
+            "type": "integer"
+          },
+          "mcpServers": {
+            "type": "integer"
+          },
+          "agents": {
+            "type": "integer"
+          },
+          "commands": {
+            "type": "integer"
+          },
+          "hooks": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "skills",
+          "mcpServers",
+          "agents",
+          "commands",
+          "hooks"
+        ],
+        "additionalProperties": false,
+        "description": "How many of each a plugin brings."
+      },
+      "PluginComponents": {
+        "type": "object",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginSkillRow"
+            }
+          },
+          "mcpServers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginMcpRow"
+            }
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginAgentRow"
+            }
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginCommandRow"
+            }
+          },
+          "hooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginHookRow"
+            }
+          }
+        },
+        "required": [
+          "skills",
+          "mcpServers",
+          "agents",
+          "commands",
+          "hooks"
+        ],
+        "additionalProperties": false,
+        "description": "What every installed plugin brought, by kind."
+      },
+      "PluginSkillRow": {
+        "type": "object",
+        "properties": {
+          "installId": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "string",
+            "description": "The plugin’s title."
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace’s title."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its folder inside the plugin."
+          },
+          "personOnly": {
+            "type": "boolean",
+            "description": "Only a person may run it: it is never offered to an agent."
+          }
+        },
+        "required": [
+          "installId",
+          "plugin",
+          "marketplace",
+          "name",
+          "description",
+          "path",
+          "personOnly"
+        ],
+        "additionalProperties": false
+      },
+      "PluginMcpRow": {
+        "type": "object",
+        "properties": {
+          "installId": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "string",
+            "description": "The plugin’s title."
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace’s title."
+          },
+          "name": {
+            "type": "string"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "http",
+              "sse",
+              "stdio",
+              "incomplete"
+            ],
+            "description": "`incomplete`: the plugin names a server without saying how to reach it."
+          },
+          "url": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "As written, placeholders unfilled. A literal credential is left out."
+          },
+          "command": {
+            "type": "string"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The placeholder names a person has to fill."
+          },
+          "connectable": {
+            "type": "boolean",
+            "description": "Whether the server can be connected as an MCP connection: one reached over HTTP at an `https` address."
+          }
+        },
+        "required": [
+          "installId",
+          "plugin",
+          "marketplace",
+          "name",
+          "transport",
+          "headers",
+          "args",
+          "needs",
+          "connectable"
+        ],
+        "additionalProperties": false
+      },
+      "PluginAgentRow": {
+        "type": "object",
+        "properties": {
+          "installId": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "string",
+            "description": "The plugin’s title."
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace’s title."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its file inside the plugin."
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "installId",
+          "plugin",
+          "marketplace",
+          "name",
+          "description",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "PluginCommandRow": {
+        "type": "object",
+        "properties": {
+          "installId": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "string",
+            "description": "The plugin’s title."
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace’s title."
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its file inside the plugin."
+          }
+        },
+        "required": [
+          "installId",
+          "plugin",
+          "marketplace",
+          "name",
+          "description",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "PluginHookRow": {
+        "type": "object",
+        "properties": {
+          "installId": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "string",
+            "description": "The plugin’s title."
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace’s title."
+          },
+          "event": {
+            "type": "string"
+          },
+          "matcher": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "description": "What it would run, for a person to read. Consola runs no plugin hook."
+          }
+        },
+        "required": [
+          "installId",
+          "plugin",
+          "marketplace",
+          "event",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "InvalidMarketplace": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_marketplace"
+            ]
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginProblem"
+            }
+          }
+        },
+        "required": [
+          "error",
+          "problems"
+        ],
+        "additionalProperties": false
+      },
+      "NewMarketplace": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "A GitHub repository: `owner/name`, or its https://github.com address."
+          },
+          "ref": {
+            "type": "string",
+            "maxLength": 250,
+            "description": "A branch, tag or commit. Left out or empty, its default branch."
+          }
+        },
+        "required": [
+          "repository"
+        ]
+      },
+      "MarketplaceDetail": {
+        "type": "object",
+        "properties": {
+          "marketplaceId": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string",
+            "description": "On GitHub, as `owner/name`."
+          },
+          "ref": {
+            "type": "string",
+            "description": "The branch, tag or commit it is read at, or left out for the repository’s default branch."
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit its list of plugins was last read at, 40 hex digits."
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its list of plugins was last read."
+          },
+          "pluginCount": {
+            "type": "integer"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginProblem"
+            }
+          },
+          "syncState": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "syncing",
+              "failed"
+            ],
+            "description": "`ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why)."
+          },
+          "syncedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its last sync that finished did, or null before the first."
+          },
+          "syncedCommit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A commit’s full id, 40 hex digits."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit its last sync that finished read, or null before the first."
+          },
+          "syncProblem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why its last sync did not finish, in words, or null."
+          },
+          "nextSyncAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it syncs next on its own, or null while a sync runs."
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceEntryView"
+            }
+          }
+        },
+        "required": [
+          "marketplaceId",
+          "repository",
+          "title",
+          "description",
+          "visibility",
+          "commit",
+          "readAt",
+          "pluginCount",
+          "problems",
+          "syncState",
+          "syncedAt",
+          "syncedCommit",
+          "syncProblem",
+          "nextSyncAt",
+          "canManage",
+          "entries"
+        ],
+        "additionalProperties": false,
+        "description": "A marketplace, and the plugins it lists."
+      },
+      "MarketplaceEntryView": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "author": {
+            "type": "string"
+          },
+          "homepage": {
+            "type": "string",
+            "description": "Only ever an http(s) address."
+          },
+          "source": {
+            "$ref": "#/components/schemas/PluginSource"
+          },
+          "installId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The install, when the workspace has it installed from this marketplace."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "refused",
+              "pending"
+            ],
+            "description": "`ready`: a sync stored its files, which a preview reads. `refused`: it cannot be installed (`problem` says why). `pending`: no sync has stored it yet."
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A commit’s full id, 40 hex digits."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit its stored files are of, or null when none are stored."
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot be installed, in words, or null."
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "keywords",
+          "source",
+          "installId",
+          "state",
+          "commit",
+          "problem"
+        ],
+        "additionalProperties": false,
+        "description": "A plugin a marketplace lists."
+      },
+      "PluginSource": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "path"
+                ]
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "github"
+                ]
+              },
+              "repository": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "sha": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "repository"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "unsupported"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Where a plugin’s files are: a folder of the marketplace’s own repository, another GitHub repository, or somewhere Consola does not read from, and why."
+      },
+      "MarketplaceInUse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "marketplace_in_use"
+            ]
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "installId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "installId",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "error",
+          "plugins"
+        ],
+        "additionalProperties": false
+      },
+      "PluginPreview": {
+        "type": "object",
+        "properties": {
+          "marketplaceId": {
+            "type": "string"
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace’s title."
+          },
+          "marketplaceCommit": {
+            "type": "string",
+            "description": "The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve."
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingPlugin"
+            },
+            "description": "The plugins it needs that would not be installed with it, and why."
+          },
+          "installId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The install, when the workspace has it installed from this marketplace."
+          },
+          "installedCommit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewedPlugin"
+            },
+            "description": "Every plugin an install would bring, in order: the plugin, then the plugins it needs."
+          }
+        },
+        "required": [
+          "marketplaceId",
+          "marketplace",
+          "marketplaceCommit",
+          "canManage",
+          "name",
+          "title",
+          "missing",
+          "installId",
+          "installedCommit",
+          "plugins"
+        ],
+        "additionalProperties": false,
+        "description": "Everything installing a plugin would bring."
+      },
+      "MissingPlugin": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "neededBy": {
+            "type": "string",
+            "description": "The name of the plugin that needs it."
+          },
+          "message": {
+            "type": "string",
+            "description": "Why it is not installed."
+          }
+        },
+        "required": [
+          "name",
+          "neededBy",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "A plugin another needs that cannot be installed."
+      },
+      "PreviewedPlugin": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "homepage": {
+            "type": "string",
+            "description": "Only ever an http(s) address."
+          },
+          "license": {
+            "type": "string"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "neededBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the plugin that needs it, or null for the plugin itself."
+          },
+          "repository": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its folder in the repository, empty for the root."
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit read, 40 hex digits. Sent back under its name in `commits`."
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginDependencyView"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PluginCounts"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginSkillPart"
+            }
+          },
+          "mcpServers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginMcpPart"
+            }
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginAgentPart"
+            }
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginCommandPart"
+            }
+          },
+          "hooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginHookPart"
+            }
+          },
+          "unused": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other parts it holds that Consola does not use."
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginProblem"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "keywords",
+          "neededBy",
+          "repository",
+          "path",
+          "visibility",
+          "commit",
+          "dependencies",
+          "counts",
+          "skills",
+          "mcpServers",
+          "agents",
+          "commands",
+          "hooks",
+          "unused",
+          "problems"
+        ],
+        "additionalProperties": false,
+        "description": "A plugin as its repository holds it at one commit, before it is installed. Nothing of it is kept."
+      },
+      "PluginDependencyView": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace the plugin says it is in, when it says one."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "installed",
+              "available",
+              "missing"
+            ],
+            "description": "`installed` for the workspace; `available` in the same marketplace, so it is installed with the plugin; `missing`: neither."
+          },
+          "installId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "installId"
+        ],
+        "additionalProperties": false,
+        "description": "A plugin this one needs."
+      },
+      "PluginSkillPart": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its folder inside the plugin."
+          },
+          "personOnly": {
+            "type": "boolean",
+            "description": "Only a person may run it: it is never offered to an agent."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its files’ paths in the plugin."
+          },
+          "text": {
+            "type": "string",
+            "description": "Its SKILL.md, untrusted."
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "path",
+          "personOnly",
+          "files",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "PluginMcpPart": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "http",
+              "sse",
+              "stdio",
+              "incomplete"
+            ],
+            "description": "`incomplete`: the plugin names a server without saying how to reach it."
+          },
+          "url": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "As written, placeholders unfilled. A literal credential is left out."
+          },
+          "command": {
+            "type": "string"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The placeholder names a person has to fill."
+          },
+          "connectable": {
+            "type": "boolean",
+            "description": "Whether the server can be connected as an MCP connection: one reached over HTTP at an `https` address."
+          }
+        },
+        "required": [
+          "name",
+          "transport",
+          "headers",
+          "args",
+          "needs",
+          "connectable"
+        ],
+        "additionalProperties": false
+      },
+      "PluginAgentPart": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its file inside the plugin."
+          },
+          "model": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "Its file, untrusted."
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "path",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "PluginCommandPart": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its file inside the plugin."
+          },
+          "text": {
+            "type": "string",
+            "description": "Its file, untrusted."
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "path",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "PluginHookPart": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string"
+          },
+          "matcher": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "description": "What it would run, for a person to read. Consola runs no plugin hook."
+          }
+        },
+        "required": [
+          "event",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "InvalidPlugin": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_plugin"
+            ]
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginProblem"
+            }
+          }
+        },
+        "required": [
+          "error",
+          "problems"
+        ],
+        "additionalProperties": false
+      },
+      "PluginInstalled": {
+        "type": "object",
+        "properties": {
+          "installed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginSummary"
+            },
+            "description": "The plugin, then the plugins it needs that were installed with it."
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingPlugin"
+            }
+          }
+        },
+        "required": [
+          "installed",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      "PluginApproval": {
+        "type": "object",
+        "properties": {
+          "marketplaceCommit": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The preview’s `marketplaceCommit`."
+          },
+          "commits": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Each plugin of the preview’s `plugins`, by name, with its commit: exactly those, each installed at exactly that commit."
+          }
+        },
+        "required": [
+          "marketplaceCommit",
+          "commits"
+        ],
+        "description": "Exactly what the person saw in a preview, and approves."
+      },
+      "PluginDetail": {
+        "type": "object",
+        "properties": {
+          "installId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name its marketplace lists it under."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its display name, or its name when it has none."
+          },
+          "description": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "marketplaceId": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string",
+            "description": "The GitHub repository its files came from, as `owner/name`."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit its files were read at, 40 hex digits."
+          },
+          "installedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was installed, or last updated."
+          },
+          "installedBy": {
+            "type": "string",
+            "description": "The id of the person who installed it, or last updated it."
+          },
+          "updateAvailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit an update would move it to, or null when the marketplace’s last read held nothing new."
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PluginCounts"
+          },
+          "problems": {
+            "type": "integer",
+            "description": "How many parts of it could not be read."
+          },
+          "author": {
+            "type": "string"
+          },
+          "homepage": {
+            "type": "string",
+            "description": "Only ever an http(s) address."
+          },
+          "license": {
+            "type": "string"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace’s title."
+          },
+          "path": {
+            "type": "string",
+            "description": "Its folder in the repository, empty for the root."
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginDependencyView"
+            }
+          },
+          "neededBy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "installId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "installId",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The installed plugins that need it."
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginSkillPart"
+            }
+          },
+          "mcpServers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginMcpPart"
+            }
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginAgentPart"
+            }
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginCommandPart"
+            }
+          },
+          "hooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginHookPart"
+            }
+          },
+          "unused": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other parts it holds that Consola does not use."
+          },
+          "problemList": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginProblem"
+            }
+          }
+        },
+        "required": [
+          "installId",
+          "name",
+          "title",
+          "description",
+          "marketplaceId",
+          "repository",
+          "commit",
+          "installedAt",
+          "installedBy",
+          "updateAvailable",
+          "counts",
+          "problems",
+          "keywords",
+          "canManage",
+          "marketplace",
+          "path",
+          "dependencies",
+          "neededBy",
+          "skills",
+          "mcpServers",
+          "agents",
+          "commands",
+          "hooks",
+          "unused",
+          "problemList"
+        ],
+        "additionalProperties": false,
+        "description": "An installed plugin, and everything it brought."
+      },
+      "PluginUpdatePreview": {
+        "type": "object",
+        "properties": {
+          "marketplaceId": {
+            "type": "string"
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace’s title."
+          },
+          "marketplaceCommit": {
+            "type": "string",
+            "description": "The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve."
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingPlugin"
+            },
+            "description": "The plugins it needs that would not be installed with it, and why."
+          },
+          "installId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "description": "The commit it is at, 40 hex digits."
+          },
+          "to": {
+            "type": "string",
+            "description": "The commit it would move to, 40 hex digits."
+          },
+          "changes": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginPartName"
+                }
+              },
+              "removed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginPartName"
+                }
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginPartName"
+                }
+              }
+            },
+            "required": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "additionalProperties": false,
+            "description": "What the plugin itself would gain, lose and have written again."
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewedPlugin"
+            },
+            "description": "The plugin as it would be, then the plugins it newly needs."
+          }
+        },
+        "required": [
+          "marketplaceId",
+          "marketplace",
+          "marketplaceCommit",
+          "canManage",
+          "name",
+          "title",
+          "missing",
+          "installId",
+          "from",
+          "to",
+          "changes",
+          "plugins"
+        ],
+        "additionalProperties": false,
+        "description": "What updating an installed plugin would do."
+      },
+      "PluginPartName": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "skill",
+              "mcpServer",
+              "agent",
+              "command",
+              "hook"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name. A hook has none, so its event, with what it matches and runs."
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "PluginUpdated": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginSummary"
+            },
+            "description": "The plugin, updated."
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginSummary"
+            },
+            "description": "The plugins it newly needs, installed with the update."
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingPlugin"
+            }
+          }
+        },
+        "required": [
+          "updated",
+          "added",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      "PluginNeeded": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "plugin_needed"
+            ]
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "installId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "installId",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "error",
+          "plugins"
+        ],
+        "additionalProperties": false
+      },
       "GatewayRoute": {
         "type": "object",
         "properties": {
@@ -13828,7 +15665,7 @@
     "/api/factories/{factoryId}/sessions": {
       "post": {
         "summary": "Start a session with a factory, for its orchestrator, private to the caller",
-        "description": "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers (each resolves, and the run can reach it), and the runner's offer of its repository and harness. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`), and so is one whose way to its servers could not be made (`connections_unresolved`, why in `error`).",
+        "description": "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers (each resolves, and the run can reach it), the runner's offer of its repository and harness, and the plugins installed for the workspace. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`), and so is one whose way to its servers could not be made (`connections_unresolved`, why in `error`).",
         "parameters": [
           {
             "schema": {
@@ -14138,7 +15975,7 @@
             }
           },
           "503": {
-            "description": "No runner is configured or connected for the workspace (`no_runner`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.",
+            "description": "No runner is configured or connected for the workspace (`no_runner`), the plugins installed for the workspace could not be read (`plugins_unread`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14150,6 +15987,21 @@
                           "type": "string",
                           "enum": [
                             "no_runner"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugins_unread"
                           ]
                         }
                       },
@@ -19467,6 +21319,2340 @@
                     "error"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins": {
+      "get": {
+        "summary": "The workspace’s plugins",
+        "description": "The marketplaces the workspace added, the plugins installed for it, and what they brought. Any member may read it. Nothing is asked of GitHub.",
+        "responses": {
+          "200": {
+            "description": "The plugins and marketplaces.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_a_member"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugin-marketplaces": {
+      "post": {
+        "summary": "Add a plugin marketplace",
+        "description": "Reads a GitHub repository’s `.claude-plugin/marketplace.json`, or takes a repository that is itself one plugin as a marketplace of one, and syncs it: stores the files of every plugin it lists. A large one answers once its list is stored, with `syncState` `syncing`, and syncs on. A private repository is read only when the workspace’s own GitHub connection covers it. Only an owner or admin may.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMarketplace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The marketplace, added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The repository’s name is not one, or it is no plugin marketplace Consola can read (`invalid_marketplace`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidMarketplace"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invalid_request"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "repository_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The workspace has added the repository already (`marketplace_exists`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "marketplace_exists"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "repository_unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugin-marketplaces/{marketplaceId}": {
+      "get": {
+        "summary": "A plugin marketplace",
+        "description": "The plugins it listed when it was last read. Any member may read it.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "marketplaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The marketplace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_a_member"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no marketplace with that id (`marketplace_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "marketplace_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a plugin marketplace",
+        "description": "Forgets the marketplace, once no plugin of it is installed. Only an owner or admin may.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "marketplaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no marketplace with that id (`marketplace_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "marketplace_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Plugins of it are installed (`marketplace_in_use`, naming them). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MarketplaceInUse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugin-marketplaces/{marketplaceId}/refresh": {
+      "post": {
+        "summary": "Sync a plugin marketplace now",
+        "description": "Reads the repository again and stores what changed, as its daily sync would, and so says which installed plugins have an update. No installed plugin changes. A sync that does not finish leaves the marketplace as it was, saying why. A long one answers with `syncState` `syncing`, and syncs on. Only an owner or admin may.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "marketplaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The marketplace, as it was read now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The repository’s name is not one, or it is no plugin marketplace Consola can read (`invalid_marketplace`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidMarketplace"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invalid_request"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no marketplace with that id (`marketplace_not_found`), or the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "marketplace_not_found"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "repository_not_found"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "repository_unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugin-marketplaces/{marketplaceId}/plugins/{name}": {
+      "get": {
+        "summary": "What a marketplace’s plugin would bring",
+        "description": "The plugin and the plugins it needs, from the files its marketplace’s last sync stored, each at the commit an install would pin. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "marketplaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The plugin’s name, as the marketplace’s entry writes it."
+            },
+            "required": true,
+            "description": "The plugin’s name, as the marketplace’s entry writes it.",
+            "name": "name",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Everything an install would bring.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "marketplace_not_found"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_not_found"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_not_synced"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidPlugin"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugin-marketplaces/{marketplaceId}/plugins/{name}/install": {
+      "post": {
+        "summary": "Install a plugin for the workspace",
+        "description": "Installs the plugin and the plugins it needs, each with exactly the stored files of the commit the preview showed, and the marketplace’s entry it was approved with. Nothing is asked of GitHub, and nothing of them changes until an owner or admin updates them. Only an owner or admin may.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "marketplaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The plugin’s name, as the marketplace’s entry writes it."
+            },
+            "required": true,
+            "description": "The plugin’s name, as the marketplace’s entry writes it.",
+            "name": "name",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginApproval"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Installed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInstalled"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not what the route takes. Or: No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "marketplace_not_found"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_not_found"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_moved"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "already_installed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_not_synced"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidPlugin"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/{installId}": {
+      "get": {
+        "summary": "An installed plugin",
+        "description": "What it brought, with the texts of its skills, subagents and commands, from the files kept when it was installed. Any member may read it.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "installId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plugin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_a_member"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no installed plugin with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "plugin_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove an installed plugin",
+        "description": "Forgets the plugin and its files. One that another installed plugin needs stays until that one is removed. Only an owner or admin may.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "installId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no installed plugin with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "plugin_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Installed plugins need it (`plugin_needed`, naming them). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PluginNeeded"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/{installId}/update": {
+      "get": {
+        "summary": "What updating an installed plugin would do",
+        "description": "The plugin as an update would leave it, from the files its marketplace’s last sync stored: what that adds, removes and changes, and the plugins it newly needs. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "installId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the update would do.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginUpdatePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no installed plugin with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "plugin_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_unlisted"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_not_synced"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidPlugin"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Update an installed plugin",
+        "description": "Moves the plugin to exactly the stored files of the commit the preview of the update showed, with its marketplace’s entry then, and installs the plugins it newly needs, each at the commit shown. Nothing is asked of GitHub. Only an owner or admin may.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "installId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginApproval"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginUpdated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not what the route takes. Or: No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no installed plugin with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "plugin_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_moved"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_unlisted"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_not_synced"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidPlugin"
                 }
               }
             }

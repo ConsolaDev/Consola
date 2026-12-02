@@ -53,6 +53,8 @@ export function factorySessionRefusalWords(
       return `The runner has no API key for the harness ${factoryName}’s orchestrator runs on, so nothing started.`;
     case 'no_runner':
       return 'No runner is connected for this workspace, so nothing started.';
+    case 'plugins_unread':
+      return 'The plugins installed for this workspace couldn’t be read, so nothing started. Try again.';
     case 'not_saved':
       return 'This session couldn’t be saved, so nothing started. Try again.';
   }
