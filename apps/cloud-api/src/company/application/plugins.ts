@@ -191,8 +191,12 @@ function marketplaceView(marketplace: StoredMarketplace, now: number): Marketpla
   const { listing, isLost } = marketplace;
   const synced = shownSync(listing.sync, now);
   // Known from what is stored before a sync says so, when GitHub was disconnected.
-  const sync: SyncFacts =
-    isLost && synced.state === 'ok' ? { ...synced, state: 'failed', problem: NOT_COVERED } : synced;
+  const isLostUnsaid = isLost && (synced.state === 'ok' || synced.state === 'waiting');
+  const sync: SyncFacts = isLostUnsaid
+    ? { ...synced, state: 'failed', problem: NOT_COVERED }
+    : synced;
+  const { plugins } = listing.marketplace;
+  const isWaiting = sync.state === 'waiting';
   return {
     marketplaceId: marketplace.marketplaceId,
     repository: marketplace.repository,
@@ -202,9 +206,11 @@ function marketplaceView(marketplace: StoredMarketplace, now: number): Marketpla
     visibility: marketplace.private ? 'private' : 'public',
     commit: listing.commit,
     readAt: listing.readAt,
-    pluginCount: listing.marketplace.plugins.length,
+    pluginCount: plugins.length,
+    readCount: plugins.filter(({ name }) => entryStateOf(marketplace, name) !== undefined).length,
     problems: listing.problems,
-    syncState: sync.state,
+    syncState: sync.state === 'waiting' ? 'failed' : sync.state,
+    syncWaiting: isWaiting,
     syncedAt: sync.syncedAt,
     syncedCommit: sync.syncedCommit,
     syncProblem: sync.problem,
@@ -839,8 +845,9 @@ export function createPlugins(ports: PluginPorts): Plugins {
       }
       const { marketplaces } = await everythingOf(ports, caller.workspaceId);
       const held = marketplaces.find((each) => sameRepository(each.repository, repository));
-      // One whose syncs fail may have lost its name to another repository: their ids will say.
-      if (held && held.listing.sync.state !== 'failed') return { kind: 'exists' };
+      // One whose syncs do not finish may have lost its name to another repository: their ids say.
+      const isSettled = held?.listing.sync.state === 'ok' || held?.listing.sync.state === 'syncing';
+      if (isSettled) return { kind: 'exists' };
       // Before anything is read; counted again as it is written.
       if (marketplaces.length >= MARKETPLACES_MAX) return TOO_MANY_MARKETPLACES;
 

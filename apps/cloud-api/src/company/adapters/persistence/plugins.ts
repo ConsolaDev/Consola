@@ -960,8 +960,8 @@ export function createPluginStore(db: Database): PluginStore {
                     syncRoundAt: null,
                   }
                 : {
-                    syncState: 'failed',
-                    syncProblem: synced.cut,
+                    syncState: synced.cut.state,
+                    syncProblem: synced.cut.problem,
                     syncRoundAt: sql`coalesce(${pluginListings.syncRoundAt}, ${pluginListings.syncStartedAt})`,
                   }),
             })
@@ -1081,11 +1081,11 @@ export function createPluginStore(db: Database): PluginStore {
       );
     },
 
-    async saveSyncFailed(key, startedAt, { problem, nextSyncAt, lost }) {
+    async saveSyncStopped(key, startedAt, { state, problem, nextSyncAt, lost }) {
       await db
         .update(pluginListings)
         .set({
-          syncState: 'failed',
+          syncState: state,
           syncProblem: problem,
           nextSyncAt: new Date(nextSyncAt),
           ...(lost === undefined ? {} : { accessLost: lost }),

@@ -28,6 +28,7 @@ import type {
   FolderState,
   ReadStop,
   SyncLimits,
+  SyncStop,
 } from '../../shared/pluginSync.js';
 import { noRoomWords } from '../../shared/pluginRoom.js';
 import { NOT_COVERED } from '../domain/plugins.js';
@@ -261,12 +262,17 @@ async function syncStarted(
   const now = () => clock.nowSeconds();
   const unread = async (failure: Unreadable): Promise<SyncAnswer> => {
     const isLost = failure.kind === 'not-found';
-    const { problem, nextAt } = isLost
-      ? { problem: NOT_COVERED, nextAt: now() + DAILY_SYNC_SECONDS }
+    const { state, problem, nextAt }: SyncStop = isLost
+      ? { state: 'failed', problem: NOT_COVERED, nextAt: now() + DAILY_SYNC_SECONDS }
       : stopWords(failure, now());
     // A GitHub that did not answer says nothing of whether it can be read.
-    const lost = isLost ? { lost: true } : {};
-    await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt: isoOf(nextAt), ...lost });
+    const stopped = {
+      state,
+      problem,
+      nextSyncAt: isoOf(nextAt),
+      ...(isLost ? { lost: true } : {}),
+    };
+    await store.saveSyncStopped(key, startedAt, stopped);
     return { kind: 'failed', failure };
   };
 
@@ -282,7 +288,8 @@ async function syncStarted(
       const words = answer.problems[0]?.message ?? 'It is no plugin marketplace.';
       const problem = `Its list could not be read: ${words}`;
       const nextSyncAt = isoOf(nextDailySync(keyText(key), now()));
-      await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt, lost: false });
+      const stopped = { state: 'failed', problem, nextSyncAt, lost: false } as const;
+      await store.saveSyncStopped(key, startedAt, stopped);
       return answer;
     }
     if (answer.kind === 'rate-limited') limits.reached(opening.installationId, answer.resetsAt);
@@ -316,7 +323,7 @@ async function syncStarted(
       most: syncLimits,
       now: isoOf(now()),
       nextSyncAt: isoOf(cut?.nextAt ?? nextDailySync(keyText(key), now())),
-      cut: cut?.problem ?? null,
+      cut,
     });
     if (saved === 'superseded') return { kind: 'busy' };
     // What this sync did not find and nothing uses goes now: only this marketplace's own syncs
@@ -374,9 +381,9 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
         `A plugin sync of workspace ${key.workspaceId}'s marketplace ${key.marketplaceId} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
       );
       const stop: ReadStop = { kind: 'unavailable' };
-      const { problem, nextAt } = stopWords(stop, clock.nowSeconds());
-      const failure = { problem, nextSyncAt: isoOf(nextAt) };
-      await store.saveSyncFailed(key, started.startedAt, failure).catch(() => {});
+      const { state, problem, nextAt } = stopWords(stop, clock.nowSeconds());
+      const stopped = { state, problem, nextSyncAt: isoOf(nextAt) };
+      await store.saveSyncStopped(key, started.startedAt, stopped).catch(() => {});
       return { kind: 'failed', failure: stop };
     }
   }

@@ -42,8 +42,12 @@ export type MarketplaceView = {
   commit: string;
   readAt: string;
   pluginCount: number;
+  /** How many of them a sync has read: the rest are pending. */
+  readCount: number;
   problems: Problem[];
   syncState: 'ok' | 'syncing' | 'failed';
+  /** Its last sync did not finish only for a limit: nothing went wrong, and it goes on by itself. */
+  syncWaiting: boolean;
   syncedAt: string | null;
   syncedCommit: string | null;
   syncProblem: string | null;

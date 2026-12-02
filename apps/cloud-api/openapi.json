@@ -5323,6 +5323,10 @@
           "pluginCount": {
             "type": "integer"
           },
+          "readCount": {
+            "type": "integer",
+            "description": "How many of its plugins a sync has read: those `ready` or `refused`. The rest are `pending`."
+          },
           "problems": {
             "type": "array",
             "items": {
@@ -5336,7 +5340,11 @@
               "syncing",
               "failed"
             ],
-            "description": "`ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why)."
+            "description": "`ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong)."
+          },
+          "syncWaiting": {
+            "type": "boolean",
+            "description": "True only beside `failed`: nothing went wrong. A limit stopped its last sync (GitHub’s, the share of reads it may use, or what one sync reads), and it goes on by itself at `nextSyncAt`. False beside `failed`: something went wrong."
           },
           "syncedAt": {
             "anyOf": [
@@ -5383,7 +5391,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it syncs next on its own, or null while a sync runs."
+            "description": "When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it."
           }
         },
         "required": [
@@ -5395,8 +5403,10 @@
           "commit",
           "readAt",
           "pluginCount",
+          "readCount",
           "problems",
           "syncState",
+          "syncWaiting",
           "syncedAt",
           "syncedCommit",
           "syncProblem",
@@ -5893,6 +5903,10 @@
           "pluginCount": {
             "type": "integer"
           },
+          "readCount": {
+            "type": "integer",
+            "description": "How many of its plugins a sync has read: those `ready` or `refused`. The rest are `pending`."
+          },
           "problems": {
             "type": "array",
             "items": {
@@ -5906,7 +5920,11 @@
               "syncing",
               "failed"
             ],
-            "description": "`ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what the one before stored (`syncProblem` says why)."
+            "description": "`ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong)."
+          },
+          "syncWaiting": {
+            "type": "boolean",
+            "description": "True only beside `failed`: nothing went wrong. A limit stopped its last sync (GitHub’s, the share of reads it may use, or what one sync reads), and it goes on by itself at `nextSyncAt`. False beside `failed`: something went wrong."
           },
           "syncedAt": {
             "anyOf": [
@@ -5953,7 +5971,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it syncs next on its own, or null while a sync runs."
+            "description": "When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it."
           },
           "canManage": {
             "type": "boolean"
@@ -5977,8 +5995,10 @@
           "commit",
           "readAt",
           "pluginCount",
+          "readCount",
           "problems",
           "syncState",
+          "syncWaiting",
           "syncedAt",
           "syncedCommit",
           "syncProblem",

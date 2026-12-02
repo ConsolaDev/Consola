@@ -3,7 +3,13 @@
 
 import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import type { RunInLane } from '../../shared/lanes.js';
-import type { FolderState, RowFacts, SyncLimits, WrittenRow } from '../../shared/pluginSync.js';
+import type {
+  FolderState,
+  RowFacts,
+  SyncLimits,
+  SyncStop,
+  WrittenRow,
+} from '../../shared/pluginSync.js';
 import type {
   CatalogKey,
   CatalogListing,
@@ -108,8 +114,8 @@ export type SyncedListing = {
   most: Pick<SyncLimits, 'stored' | 'workspaceStored'>;
   now: string;
   nextSyncAt: string;
-  /** Why it left some for the next one, or null when it reached them all. */
-  cut: string | null;
+  /** Why it left some for the next one, and how that stands, or null when it reached them all. */
+  cut: Pick<SyncStop, 'state' | 'problem'> | null;
 };
 
 /**
@@ -169,10 +175,10 @@ export type CatalogStore = {
     synced: SyncedListing,
   ): Promise<'saved' | 'superseded'>;
   /** Keeps what was stored, and says why that sync did not finish and when it tries again. */
-  saveSyncFailed(
+  saveSyncStopped(
     key: CatalogKey,
     startedAt: string,
-    failure: { problem: string; nextSyncAt: string },
+    stopped: Pick<SyncStop, 'state' | 'problem'> & { nextSyncAt: string },
   ): Promise<void>;
   /**
    * Each named ready entry as one sync left it, where it led and what was read there together, while

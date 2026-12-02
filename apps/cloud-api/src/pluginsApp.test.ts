@@ -535,8 +535,11 @@ describe('a limit for reading GitHub', () => {
       status: 200,
       body: {
         syncState: 'failed',
+        syncWaiting: true,
         syncProblem: 'GitHub’s limit for reading repositories was reached.',
         nextSyncAt: resetsAt,
+        pluginCount: 2,
+        readCount: 2,
       },
     });
     const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, member);

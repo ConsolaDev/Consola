@@ -523,7 +523,13 @@ describe('who may have a private marketplace read', () => {
     repository.private = true;
     expect(await refresh(owner, id)).toEqual({ kind: 'repository-not-found' });
     expect(await plugins.marketplace(member, id)).toMatchObject({
-      marketplace: { visibility: 'public', syncState: 'failed', pluginCount: 3 },
+      marketplace: {
+        visibility: 'public',
+        syncState: 'failed',
+        syncWaiting: false,
+        pluginCount: 3,
+        readCount: 3,
+      },
     });
     expect(await plugins.preview(member, id, 'notes')).toMatchObject({ kind: 'read' });
     expect(gitHub.minted).toEqual([]);
@@ -600,6 +606,7 @@ describe('a private marketplace whose repository can no longer be read', () => {
     expect(await plugins.marketplace(member, id)).toMatchObject({
       marketplace: {
         syncState: 'failed',
+        syncWaiting: false,
         syncProblem: `${WORDS} What is installed keeps working.`,
         entries: [
           { name: 'review-kit', state: 'refused', problem: WORDS },
@@ -2527,10 +2534,16 @@ describe('a private marketplace’s syncs', () => {
     expect(await syncs.syncDue()).toBe(1);
     const shown = await plugins.marketplace(owner, id);
     expect(shown).toMatchObject({
-      marketplace: { syncState: 'failed', nextSyncAt: resetsAt, pluginCount: 3 },
+      marketplace: {
+        syncState: 'failed',
+        syncWaiting: true,
+        nextSyncAt: resetsAt,
+        pluginCount: 3,
+        readCount: 3,
+      },
     });
     expect(await plugins.marketplace(elsewhere, other)).toMatchObject({
-      marketplace: { syncState: 'ok' },
+      marketplace: { syncState: 'ok', syncWaiting: false },
     });
 
     // Its own waits for the reset, whoever asks; another's goes on.
@@ -2562,6 +2575,12 @@ describe('a private marketplace’s syncs', () => {
     expect(shown).toMatchObject({
       marketplace: {
         syncState: 'failed',
+        // Still filling: one of two read, and the rest once GitHub's limit resets.
+        syncWaiting: true,
+        nextSyncAt: gitHub.state.limitedUntil,
+        pluginCount: 2,
+        readCount: 1,
+        syncedAt: null,
         syncProblem: expect.stringContaining('One plugin is still to read: outside.') as string,
         entries: [
           { name: 'notes', state: 'ready' },
@@ -2570,6 +2589,19 @@ describe('a private marketplace’s syncs', () => {
       },
     });
     expect(await plugins.preview(owner, id, 'outside')).toEqual({ kind: 'not-synced' });
+
+    // It is no failure, but a repository that can no longer be read is one, and is said first.
+    await createInstallationStore(database.db).disconnect({
+      workspaceId: owner.workspaceId,
+      installationId: INSTALLATION,
+    });
+    expect(await plugins.marketplace(owner, id)).toMatchObject({
+      marketplace: {
+        syncState: 'failed',
+        syncWaiting: false,
+        syncProblem: expect.stringContaining('can no longer read this repository') as string,
+      },
+    });
   });
 
   it('are run once a day, every workspace’s', async () => {
@@ -2678,7 +2710,8 @@ describe('a private marketplace’s syncs', () => {
       cut: null,
     });
     expect(saved).toBe('superseded');
-    await store.saveSyncFailed(key, first.startedAt, { problem: 'stale', nextSyncAt: at(now) });
+    const stopped = { state: 'failed', problem: 'stale', nextSyncAt: at(now) } as const;
+    await store.saveSyncStopped(key, first.startedAt, stopped);
     expect((await store.privateListing(key))?.listing).toEqual(listing?.listing);
   });
 });
@@ -2698,7 +2731,14 @@ describe('a person’s add or Refresh', () => {
     const answer = await plugins.addMarketplace(owner, { repository: REPOSITORY });
     expect(answer).toMatchObject({
       kind: 'added',
-      marketplace: { syncState: 'syncing', syncedAt: null, nextSyncAt: null, pluginCount: 3 },
+      marketplace: {
+        syncState: 'syncing',
+        syncWaiting: false,
+        syncedAt: null,
+        nextSyncAt: null,
+        pluginCount: 3,
+        readCount: 0,
+      },
     });
     const id = answer.kind === 'added' ? answer.marketplace.marketplaceId : '';
     expect(await plugins.preview(owner, id, 'notes')).toEqual({ kind: 'not-synced' });

@@ -2552,6 +2552,13 @@ what the syncs stored, and ask GitHub nothing.
   not read yet is `pending`. Asking GitHub ends at 60% of the time, so downloads
   always get some. An entry that pins a commit its repository lacks is refused
   alone: a private repository is lost only when it cannot be found itself.
+- **A sync that only waits is not a failure.** One a limit stopped (GitHub's, its
+  share of reads, or `SYNC_LIMITS`) is kept as `waiting`; one that went wrong
+  (GitHub did not answer, the repository or its list cannot be read) as `failed`
+  (`SyncStop`). A page reads both as `syncState: failed`, with `syncWaiting` true
+  for the first, and `readCount` of `pluginCount` says how many are read. A
+  private marketplace that can no longer be read is a failure, whatever its last
+  sync waits for.
 - **Nothing half-written is served.** A sync saves its list and entries in one
   transaction, and a page reads them at one moment. A preview or install reads
   where an entry led and what was read of it in one statement, and only while

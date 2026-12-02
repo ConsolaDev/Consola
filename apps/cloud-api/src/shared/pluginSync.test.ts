@@ -405,6 +405,7 @@ describe('what a sync says', () => {
         AT,
       ),
     ).toEqual({
+      state: 'waiting',
       problem:
         'GitHub’s limit for reading repositories was reached. ' +
         'One plugin is still to read: notes.',
@@ -419,6 +420,18 @@ describe('what a sync says', () => {
         '8 plugins are still to read: p0, p1, p2, p3, p4 and 3 more.',
     );
     expect(nextAt).toBe(AT);
+  });
+
+  it('waits for a limit, and failed only when something went wrong', () => {
+    const left = ['notes'];
+    const limited = { kind: 'rate-limited', resetsAt: null } as const;
+    const spent = { kind: 'spent', until: AT + 60 } as const;
+    expect(stopWords(limited, AT).state).toBe('waiting');
+    expect(stopWords(spent, AT)).toMatchObject({ state: 'waiting', nextAt: AT + 60 });
+    expect(cutWords({ stop: spent, left }, AT).state).toBe('waiting');
+    expect(cutWords({ stop: null, left }, AT).state).toBe('waiting');
+    expect(stopWords({ kind: 'unavailable' }, AT).state).toBe('failed');
+    expect(cutWords({ stop: { kind: 'unavailable' }, left }, AT).state).toBe('failed');
   });
 
   it('waits an hour when GitHub does not answer or does not say, and a day at most', () => {

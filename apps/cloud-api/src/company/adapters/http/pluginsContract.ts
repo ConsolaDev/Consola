@@ -149,12 +149,26 @@ const MarketplaceView = z
     }),
     readAt: time().openapi({ description: 'When its list of plugins was last read.' }),
     pluginCount: z.number().int(),
+    readCount: z
+      .number()
+      .int()
+      .openapi({
+        description:
+          'How many of its plugins a sync has read: those `ready` or `refused`. The rest are ' +
+          '`pending`.',
+      }),
     problems: z.array(PluginProblem),
     syncState: z.enum(SYNC_STATES).openapi({
       description:
         '`ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync ' +
-        'runs now. `failed`: its last sync did not finish, and it keeps what the one before ' +
-        'stored (`syncProblem` says why).',
+        'runs now. `failed`: its last sync did not finish, and it keeps what was stored ' +
+        '(`syncProblem` says why, `syncWaiting` whether anything went wrong).',
+    }),
+    syncWaiting: z.boolean().openapi({
+      description:
+        'True only beside `failed`: nothing went wrong. A limit stopped its last sync (GitHub’s, ' +
+        'the share of reads it may use, or what one sync reads), and it goes on by itself at ' +
+        '`nextSyncAt`. False beside `failed`: something went wrong.',
     }),
     syncedAt: z.union([time(), z.null()]).openapi({
       description: 'When its last sync that finished did, or null before the first.',
@@ -166,7 +180,9 @@ const MarketplaceView = z
       description: 'Why its last sync did not finish, in words, or null.',
     }),
     nextSyncAt: z.union([time(), z.null()]).openapi({
-      description: 'When it syncs next on its own, or null while a sync runs.',
+      description:
+        'When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ' +
+        'ten minutes, so it may be a little past: then the next round has it.',
     }),
   })
   .openapi('MarketplaceView', {

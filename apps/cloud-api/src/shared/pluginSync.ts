@@ -5,7 +5,11 @@
  * Plain TypeScript, no I/O.
  */
 
-export const SYNC_STATES = ['ok', 'syncing', 'failed'] as const;
+/**
+ * `ok`: the last sync finished. `syncing`: one runs. `waiting`: a limit stopped the last one, and
+ * nothing else did, so it goes on by itself (`SyncStop`). `failed`: something went wrong.
+ */
+export const SYNC_STATES = ['ok', 'syncing', 'waiting', 'failed'] as const;
 export type SyncState = (typeof SYNC_STATES)[number];
 
 /** How a marketplace's syncs stand. Times are ISO; a sync under way has no next one yet. */
@@ -80,21 +84,29 @@ export function resetOf(resetsAt: string | null, now: number): number {
 }
 
 /**
- * What a sync that read nothing of its list says, and when it tries again (in seconds). The words
- * name no time: a page says it, in its reader's own zone.
+ * How a sync that did not finish stands: `waiting` when only a limit stopped it (GitHub's, its share
+ * of reads, or what one sync reads), `failed` when something went wrong. Either way it says why, and
+ * when it goes on (in seconds).
  */
-export function stopWords(stop: ReadStop, now: number): { problem: string; nextAt: number } {
+export type SyncStop = { state: 'waiting' | 'failed'; problem: string; nextAt: number };
+
+/**
+ * What a sync that read nothing of its list says, and when it tries again. The words name no time: a
+ * page says it, in its reader's own zone.
+ */
+export function stopWords(stop: ReadStop, now: number): SyncStop {
   switch (stop.kind) {
     case 'rate-limited': {
-      const nextAt = resetOf(stop.resetsAt, now);
-      return { problem: 'GitHub’s limit for reading repositories was reached.', nextAt };
+      const problem = 'GitHub’s limit for reading repositories was reached.';
+      return { state: 'waiting', problem, nextAt: resetOf(stop.resetsAt, now) };
     }
     case 'spent': {
-      return { problem: 'It waits its turn to read GitHub.', nextAt: stop.until };
+      const problem = 'It waits its turn to read GitHub.';
+      return { state: 'waiting', problem, nextAt: stop.until };
     }
     case 'unavailable': {
       const nextAt = now + FAILED_SYNC_RETRY_SECONDS;
-      return { problem: 'GitHub did not answer.', nextAt };
+      return { state: 'failed', problem: 'GitHub did not answer.', nextAt };
     }
   }
 }
@@ -116,19 +128,19 @@ function leftWords(left: readonly string[]): string {
 
 /**
  * What a sync that left some plugins unread says, naming them (their names are letters, digits,
- * `.`, `_` and `-`, as factory-spec reads them), and when it goes on (in seconds).
+ * `.`, `_` and `-`, as factory-spec reads them), and when it goes on.
  */
 export function cutWords(
   cut: { stop: ReadStop | null; left: readonly string[] },
   now: number,
-): { problem: string; nextAt: number } {
+): SyncStop {
   const left = leftWords(cut.left);
   if (cut.stop === null) {
     const problem = `It holds more than one sync reads, so it goes on in a few minutes. ${left}`;
-    return { problem, nextAt: now };
+    return { state: 'waiting', problem, nextAt: now };
   }
-  const { problem, nextAt } = stopWords(cut.stop, now);
-  return { problem: `${problem} ${left}`, nextAt };
+  const stopped = stopWords(cut.stop, now);
+  return { ...stopped, problem: `${stopped.problem} ${left}` };
 }
 
 /**
