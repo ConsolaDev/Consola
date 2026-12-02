@@ -32,9 +32,30 @@ const KEPT_PATH_MAX = 400;
 const SHA = /^[0-9a-f]{40}$/;
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 
+/** Where a redirect may lead: an address's origin and path, nothing after them. */
+type MayLeadTo = (address: string) => boolean;
+
+/** For a call no redirect answers. */
+const NOWHERE: MayLeadTo = () => false;
+
+/** A repository renamed or moved: the API answers with it by its id, which is checked after. */
+const REPOSITORY_BY_ID: MayLeadTo = (address) =>
+  /^https:\/\/api\.github\.com\/repositories\/\d+$/.test(address);
+
+/**
+ * The addresses GitHub's archive of one repository at one commit has, and no other repository's.
+ * Compared as whole strings: no pattern is built from a name someone else wrote.
+ */
+function archiveOfRepository(repository: string, sha: string): MayLeadTo {
+  const at = (kind: string) => `${ARCHIVES}/${repository}/${kind}/${sha}`.toLowerCase();
+  const archives = new Set([at('tar.gz'), at('legacy.tar.gz')]);
+  return (address) => archives.has(address.toLowerCase());
+}
+
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 const REPOSITORY_ANSWER = z.object({
+  id: z.number().int(),
   full_name: z.string().regex(REPOSITORY),
   private: z.boolean(),
   default_branch: z.string().min(1),
@@ -42,6 +63,9 @@ const REPOSITORY_ANSWER = z.object({
 
 /** A call GitHub did not answer as it says it does. Its message says which, and nothing of ours. */
 class Unanswered extends Error {}
+
+/** A redirect to something else than was asked for: what was asked for is not there. */
+class LedElsewhere extends Unanswered {}
 
 /** Past a limit of one repository, in words a person reads. */
 class TooLarge extends Error {}
@@ -147,8 +171,10 @@ function inRepository(path: string): string | null {
 /**
  * Reads GitHub repositories over GitHub's REST API and its archive downloads, with `fetch`
  * (CON-268). Every address it asks is one of GitHub's two (`ORIGINS`), redirects included, which
- * it follows itself, a few times, and only there. A token goes to the API alone: GitHub answers a
- * private repository's download with an address that carries its own short-lived leave.
+ * it follows itself, a few times, and only there. An archive's redirect is followed only to the same
+ * repository's, so a name never leads to another repository's files. A token goes to the API alone:
+ * GitHub answers a private repository's download with an address that carries its own short-lived
+ * leave.
  *
  * A folder is read from the repository's archive at a commit, streamed, gunzipped and read in
  * memory (`createTarReader`): nothing is written to a disk and no link is followed. What is kept is
@@ -164,16 +190,31 @@ export function createRepositoryReader(
   async function request(
     what: string,
     url: string,
-    asked: { token?: string | undefined; accept?: string; signal: AbortSignal },
+    asked: {
+      token?: string | undefined;
+      accept?: string;
+      signal: AbortSignal;
+      /** The paths a redirect may lead to, on either of GitHub's hosts. */
+      mayLeadTo: MayLeadTo;
+    },
   ): Promise<Response> {
     let address = url;
     for (let hops = 0; hops <= REDIRECTS_MAX; hops++) {
       const parsed = URL.canParse(address) ? new URL(address) : null;
       // Compared by origin, never by prefix, which pins the scheme, the host and the port; and an
       // address that carries credentials is not one GitHub gives.
-      if (!parsed || !ORIGINS.has(parsed.origin) || parsed.username !== '' || parsed.password !== '') {
+      if (
+        !parsed ||
+        !ORIGINS.has(parsed.origin) ||
+        parsed.username !== '' ||
+        parsed.password !== ''
+      ) {
         log(`GitHub sent ${what} somewhere that is not GitHub.`);
         throw new Unanswered();
+      }
+      if (hops > 0 && !asked.mayLeadTo(`${parsed.origin}${parsed.pathname}`)) {
+        log(`GitHub sent ${what} to something else than was asked for.`);
+        throw new LedElsewhere();
       }
       const toApi = parsed.origin === API;
       const headers: Record<string, string> = {
@@ -239,6 +280,7 @@ export function createRepositoryReader(
         const found = await request(about, `${API}/repos/${repository}`, {
           token,
           signal: signal(),
+          mayLeadTo: REPOSITORY_BY_ID,
         });
         if (found.status !== 200) return { kind: refusal(about, found) };
         let answer: unknown;
@@ -253,7 +295,7 @@ export function createRepositoryReader(
           log(`GitHub answered ${about} with a body Consola does not know.`);
           return { kind: 'unavailable' };
         }
-        const { full_name, private: isPrivate, default_branch } = parsed.data;
+        const { id, full_name, private: isPrivate, default_branch } = parsed.data;
 
         const at = 'which commit a ref names';
         const asked = encodeURIComponent(ref ?? default_branch);
@@ -263,6 +305,7 @@ export function createRepositoryReader(
           token,
           accept: 'application/vnd.github.sha',
           signal: signal(),
+          mayLeadTo: NOWHERE,
         });
         // 422: no commit has that name. 409: the repository is empty.
         if ([404, 409, 422].includes(named.status)) {
@@ -278,6 +321,7 @@ export function createRepositoryReader(
         return {
           kind: 'resolved',
           resolved: {
+            id,
             repository: full_name,
             private: isPrivate,
             defaultBranch: default_branch,
@@ -308,7 +352,11 @@ export function createRepositoryReader(
           token === undefined
             ? `${ARCHIVES}/${repository}/tar.gz/${sha}`
             : `${API}/repos/${repository}/tarball/${sha}`;
-        const response = await request(what, url, { token, signal });
+        const response = await request(what, url, {
+          token,
+          signal,
+          mayLeadTo: archiveOfRepository(repository, sha),
+        });
         if (response.status !== 200) return { kind: refusal(what, response) };
         if (!response.body) throw new Unanswered();
 
@@ -366,6 +414,7 @@ export function createRepositoryReader(
         );
         return { kind: 'read', folders: gatherings.map(folderRead) };
       } catch (error) {
+        if (error instanceof LedElsewhere) return { kind: 'not-found' };
         if (error instanceof Unanswered) return { kind: 'unavailable' };
         if (error instanceof TooLarge) return { kind: 'too-large', message: error.message };
         if (error instanceof TarTooLarge) {

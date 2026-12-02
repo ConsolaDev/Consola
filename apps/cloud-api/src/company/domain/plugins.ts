@@ -1,3 +1,5 @@
+import type { WorkspaceRole } from '../../shared/workspaceRole.js';
+import { mayManageConnections } from './connections.js';
 import type {
   Marketplace,
   MarketplaceEntry,
@@ -25,6 +27,8 @@ export type LatestOfPlugin = {
 export type MarketplaceReadNow = {
   /** As GitHub writes it now: a repository can be renamed. */
   repository: string;
+  /** Its id on GitHub, which a rename keeps and another repository of its name never has. */
+  repositoryId: number;
   private: boolean;
   commit: string;
   readAt: string;
@@ -78,6 +82,11 @@ export const SUGGESTED_MARKETPLACES = [
   },
 ] as const;
 
+/** What a plugin of another repository is refused with when anyone cannot read it. */
+export const PRIVATE_ELSEWHERE =
+  'This plugin is in a private repository of its own. Add that repository as a marketplace to ' +
+  'install it.';
+
 /** The most plugins one install brings with it, so no chain of needs goes on for good. */
 export const DEPENDENCIES_INSTALLED_MAX = 20;
 
@@ -117,14 +126,28 @@ export const isSha = (text: string): boolean => SHA.test(text);
 export const sameRepository = (a: string, b: string): boolean =>
   a.toLowerCase() === b.toLowerCase();
 
+/**
+ * Whether the person may have a marketplace's repository read: anyone a public one, only who may
+ * manage it a private one, since that takes the workspace's own credential.
+ */
+export function mayReadMarketplace(
+  role: WorkspaceRole,
+  marketplace: { private: boolean },
+): boolean {
+  return !marketplace.private || mayManageConnections(role);
+}
+
 export const entryOf = (marketplace: Marketplace, name: string): MarketplaceEntry | null =>
   marketplace.plugins.find((entry) => entry.name === name) ?? null;
 
-/** Where a plugin's files are, as its marketplace was last read. */
+/**
+ * Where a plugin's files are, as its marketplace was last read: a folder, at the commit its entry
+ * pins (the marketplace's own for a folder of it), or else the one `ref` names now.
+ */
 export type PluginPlace =
-  /** In the marketplace's own repository, at the commit it was last read at. */
-  | { kind: 'marketplace'; repository: string; commit: string; path: string }
-  /** In another repository: at the commit its entry pins, or the one its ref names now. */
+  /** In the marketplace's own repository. */
+  | { kind: 'own'; sha: string | null; ref: string | null; path: string }
+  /** In another, which is only ever read as anyone could. */
   | { kind: 'elsewhere'; repository: string; sha: string | null; ref: string | null; path: string }
   | { kind: 'unsupported'; message: string };
 
@@ -132,20 +155,13 @@ export function placeOf(marketplace: StoredMarketplace, entry: MarketplaceEntry)
   const { source } = entry;
   switch (source.kind) {
     case 'path':
-      return {
-        kind: 'marketplace',
-        repository: marketplace.repository,
-        commit: marketplace.commit,
-        path: source.path,
-      };
-    case 'github':
-      return {
-        kind: 'elsewhere',
-        repository: source.repository,
-        sha: source.sha ?? null,
-        ref: source.ref ?? null,
-        path: source.path ?? '',
-      };
+      return { kind: 'own', sha: marketplace.commit, ref: null, path: source.path };
+    case 'github': {
+      const at = { sha: source.sha ?? null, ref: source.ref ?? null, path: source.path ?? '' };
+      return sameRepository(source.repository, marketplace.repository)
+        ? { kind: 'own', ...at }
+        : { kind: 'elsewhere', repository: source.repository, ...at };
+    }
     case 'unsupported':
       return source;
   }
@@ -216,9 +232,7 @@ export function neededBy(
 ): PluginInstall[] {
   return all.installs.filter((other) => {
     if (other.installId === install.installId) return false;
-    const marketplace = all.marketplaces.find(
-      (each) => each.marketplaceId === other.marketplaceId,
-    );
+    const marketplace = all.marketplaces.find((each) => each.marketplaceId === other.marketplaceId);
     if (!marketplace) return false;
     return other.plugin.dependencies.some((needed) => {
       const state = dependencyState(needed, marketplace, all);
@@ -248,4 +262,51 @@ export const titleOf = (named: { name: string; displayName?: string | undefined 
 /** The text of the file at `path`, or empty when it is none of the texts kept. */
 export function textAt(files: PluginFiles, path: string): string {
   return files.texts.find((file) => file.path === path)?.content ?? '';
+}
+
+/** A part of a plugin, named. A hook has no name, so its event, with what it matches and runs. */
+export type PartOfPlugin = {
+  kind: 'skill' | 'mcpServer' | 'agent' | 'command' | 'hook';
+  name: string;
+};
+
+type Read = { plugin: Plugin; files: PluginFiles };
+
+/** Every part of a plugin, with all that is written of it, so two can be compared. */
+function partsWritten({ plugin, files }: Read): Map<string, { part: PartOfPlugin; as: string }> {
+  const parts = new Map<string, { part: PartOfPlugin; as: string }>();
+  const add = (kind: PartOfPlugin['kind'], name: string, ...as: unknown[]) =>
+    parts.set(`${kind} ${name}`, { part: { kind, name }, as: JSON.stringify(as) });
+  for (const skill of plugin.skills) {
+    const texts = skill.files.map((path) => textAt(files, path));
+    add('skill', skill.name, skill, texts);
+  }
+  for (const server of plugin.mcpServers) add('mcpServer', server.name, server);
+  for (const agent of plugin.agents) add('agent', agent.name, agent, textAt(files, agent.path));
+  for (const command of plugin.commands) {
+    add('command', command.name, command, textAt(files, command.path));
+  }
+  for (const { event, matcher, type, command } of plugin.hooks) {
+    const named = [event, matcher, command ?? type].filter((each) => each !== undefined);
+    add('hook', named.join(' · '));
+  }
+  return parts;
+}
+
+/** What a plugin gained, lost and has written again between two readings of it. */
+export function changesBetween(
+  before: Read,
+  after: Read,
+): { added: PartOfPlugin[]; removed: PartOfPlugin[]; changed: PartOfPlugin[] } {
+  const was = partsWritten(before);
+  const is = partsWritten(after);
+  const added: PartOfPlugin[] = [];
+  const changed: PartOfPlugin[] = [];
+  for (const [key, { part, as }] of is) {
+    const earlier = was.get(key);
+    if (!earlier) added.push(part);
+    else if (earlier.as !== as) changed.push(part);
+  }
+  const removed = [...was].filter(([key]) => !is.has(key)).map(([, { part }]) => part);
+  return { added, removed, changed };
 }

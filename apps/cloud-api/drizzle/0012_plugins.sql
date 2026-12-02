@@ -26,6 +26,7 @@ CREATE TABLE "plugin_marketplace" (
 	"marketplace_id" text NOT NULL,
 	"repository" text NOT NULL,
 	"repository_key" text NOT NULL,
+	"repository_id" bigint NOT NULL,
 	"ref" text,
 	"private" boolean NOT NULL,
 	"commit" text NOT NULL,

@@ -7,6 +7,8 @@ import type { PluginInstall, StoredMarketplace, MarketplaceReadNow } from '../do
 
 /** A repository as GitHub describes it, and the commit a ref of it names now. */
 export type ResolvedRepository = {
+  /** Its id on GitHub, which a rename keeps. */
+  id: number;
   /** As GitHub writes it now, `owner/name`: a renamed repository answers to its old name too. */
   repository: string;
   private: boolean;
@@ -94,23 +96,26 @@ export type PluginStore = {
   /** In their names' order. */
   installs(workspaceId: string): Promise<PluginInstall[]>;
   /**
-   * In one transaction, with their files: the plugin, and the plugins it needs. Those of them
-   * installed since they were looked for are left as they are. `already_installed` when the plugin
-   * itself is; `marketplace_gone` when the marketplace was removed. The answer is what was written.
+   * In one transaction, with their files: the plugin, and the plugins it needs, as they were
+   * approved. Nothing is written unless all of it is: `already_installed` when the plugin is, and
+   * `changed` when one it needs is, or the marketplace is not at `marketplaceCommit` any more or
+   * is gone.
    */
   insertInstalls(
     plugin: InstallWithFiles,
     needed: readonly InstallWithFiles[],
-  ): Promise<
-    | { kind: 'inserted'; installs: PluginInstall[] }
-    | { kind: 'already_installed' }
-    | { kind: 'marketplace_gone' }
-  >;
-  /** In one transaction: replaces an install and its files, and adds the plugins it newly needs. */
+    marketplaceCommit: string,
+  ): Promise<'inserted' | 'already_installed' | 'changed'>;
+  /**
+   * In one transaction: replaces an install and its files, and adds the plugins it newly needs.
+   * Nothing is written, and the answer is `changed`, when the install is not at commit `from` any
+   * more or is gone, or for what `insertInstalls` answers so.
+   */
   replaceInstall(
     plugin: InstallWithFiles,
     needed: readonly InstallWithFiles[],
-  ): Promise<'replaced' | 'not_found'>;
+    at: { from: string; marketplaceCommit: string },
+  ): Promise<'replaced' | 'changed'>;
   removeInstall(workspaceId: string, installId: string): Promise<'removed' | 'not_found'>;
   filesOf(workspaceId: string, installId: string): Promise<PluginFiles>;
   /** Every install's files, by the install's id. */

@@ -399,7 +399,8 @@ const previewShape = {
   marketplaceId: z.string(),
   marketplace: z.string().openapi({ description: 'The marketplace’s title.' }),
   marketplaceCommit: commit().openapi({
-    description: 'The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve.',
+    description:
+      'The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve.',
   }),
   canManage: z.boolean(),
   name: z.string(),

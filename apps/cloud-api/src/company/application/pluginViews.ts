@@ -83,28 +83,28 @@ type HookFacts = { event: string; matcher?: string; type: string; command?: stri
 type From = { installId: string; plugin: string; marketplace: string };
 
 export type PluginComponents = {
-  skills: (From & SkillFacts)[];
-  mcpServers: (From & McpFacts)[];
-  agents: (From & PartFacts & { model?: string })[];
-  commands: (From & PartFacts)[];
-  hooks: (From & HookFacts)[];
+  skills: Array<From & SkillFacts>;
+  mcpServers: Array<From & McpFacts>;
+  agents: Array<From & PartFacts & { model?: string }>;
+  commands: Array<From & PartFacts>;
+  hooks: Array<From & HookFacts>;
 };
 
 export type PluginsView = {
   canManage: boolean;
   gitHub: 'connected' | 'not_connected' | 'not_configured';
   marketplaces: MarketplaceView[];
-  suggested: { repository: string; title: string; description: string }[];
+  suggested: Array<{ repository: string; title: string; description: string }>;
   plugins: PluginSummary[];
   components: PluginComponents;
 };
 
 /** Everything a plugin brings, with the texts a person reads before and after installing it. */
 export type PluginParts = {
-  skills: (SkillFacts & { files: string[]; text: string })[];
+  skills: Array<SkillFacts & { files: string[]; text: string }>;
   mcpServers: McpFacts[];
-  agents: (PartFacts & { model?: string; text: string })[];
-  commands: (PartFacts & { text: string })[];
+  agents: Array<PartFacts & { model?: string; text: string }>;
+  commands: Array<PartFacts & { text: string }>;
   hooks: HookFacts[];
   unused: string[];
 };

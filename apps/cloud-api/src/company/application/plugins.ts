@@ -16,12 +16,16 @@ import type {
 import type { Caller } from '../domain/caller.js';
 import { mayManageConnections } from '../domain/connections.js';
 import {
+  changesBetween,
   connectable,
   dependencyState,
   DEPENDENCIES_INSTALLED_MAX,
   entryOf,
+  isSha,
+  mayReadMarketplace,
   neededBy,
   placeOf,
+  PRIVATE_ELSEWHERE,
   readRef,
   readRepository,
   sameRepository,
@@ -44,20 +48,22 @@ import type {
   RepositoryReader,
   WantedFolder,
 } from './pluginPorts.js';
-import { readingRepository } from './pluginRepositories.js';
-import type { RepositoryAccessPorts } from './pluginRepositories.js';
+import { readingAgain, readingMarketplace, readingNewMarketplace } from './pluginRepositories.js';
+import type { OpenedRepository, RepositoryAccessPorts } from './pluginRepositories.js';
 import type {
   DependencyView,
   MarketplaceDetail,
   MarketplaceView,
   MissingPlugin,
   NamedInstall,
+  PluginApproval,
   PluginComponents,
   PluginCounts,
   PluginDetail,
   PluginParts,
   Plugins,
   PluginSummary,
+  PreviewedPlugin,
 } from './pluginViews.js';
 import type { Ids } from './ports.js';
 
@@ -69,9 +75,14 @@ import type { Ids } from './ports.js';
  * answers, then what the store finds.
  *
  * GitHub is asked only when a person adds or refreshes a marketplace, or previews, installs or
- * updates a plugin; a page's load never asks it. What is installed is the files kept at one commit,
- * the one the person saw, and stays so until they update it. Every text is untrusted, and none is
- * logged.
+ * updates a plugin; a page's load never asks it. A workspace's own credential reads only a
+ * marketplace's own repository, and a private one only for who may manage it, checked before
+ * anything is read (`pluginRepositories.ts`); a plugin in another repository is read as anyone
+ * could.
+ *
+ * What is installed is exactly what a person saw: a preview names every plugin with its commit, and
+ * the marketplace's own, and an install or update is of exactly those or writes nothing (`moved`).
+ * It stays so until they update it. Every text is untrusted, and none is logged.
  */
 
 /** What the plugins' use cases need. */
@@ -320,37 +331,58 @@ type MarketplaceNow =
   | { kind: 'repository-not-found' }
   | { kind: 'repository-unavailable' };
 
+type Resolved = Awaited<ReturnType<RepositoryReader['resolve']>>;
+
+/**
+ * What each ref of each repository names, asked once for one request, so every plugin of it is read
+ * at one commit even when the ref moves meanwhile.
+ */
+function resolvedOnce(ports: PluginPorts) {
+  const asked = new Map<string, Promise<Resolved>>();
+  return (repository: string, ref: string | null, token: string | undefined): Promise<Resolved> => {
+    const key = `${token === undefined ? 'anyone' : 'own'} ${repository.toLowerCase()} ${ref ?? ''}`;
+    const known = asked.get(key);
+    if (known) return known;
+    const asking = ports.reader.resolve(repository, { ref: ref ?? undefined, token });
+    asked.set(key, asking);
+    return asking;
+  };
+}
+
+type ResolveOnce = ReturnType<typeof resolvedOnce>;
+
 /**
  * Reads a marketplace's repository, and what it holds now for each of `installs`, the plugins
  * installed from it: those of its own repository from the same download, the others from theirs.
+ * `before` is the marketplace when it is read again, and null when it is being added.
  */
 async function readMarketplaceNow(
   ports: PluginPorts,
   workspaceId: string,
   at: { repository: string; ref: string | null },
+  before: StoredMarketplace | null,
   installs: readonly PluginInstall[],
-  before: Record<string, LatestOfPlugin>,
 ): Promise<MarketplaceNow> {
   const readAt = nowOf(ports);
   // A folder is read where the install's is: one that moved reads as changed.
-  const paths = [
-    ...new Set(
-      installs
-        .filter((each) => sameRepository(each.repository, at.repository))
-        .map((each) => each.path),
-    ),
-  ];
-  const answer = await readingRepository(ports, workspaceId, at.repository, async (token) => {
-    const found = await ports.reader.resolve(at.repository, { ref: at.ref ?? undefined, token });
+  const own = installs.filter((each) => sameRepository(each.repository, at.repository));
+  const paths = [...new Set(own.map((each) => each.path))];
+  const read = async ({ repository: name, token, repositoryId }: OpenedRepository) => {
+    const found = await ports.reader.resolve(name, { ref: at.ref ?? undefined, token });
     if (found.kind !== 'resolved') return found;
-    const { repository, sha } = found.resolved;
+    const { id, repository, sha } = found.resolved;
+    // Another repository has the name now, or the name leads to another one.
+    if (repositoryId !== null && id !== repositoryId) return { kind: 'not-found' as const };
     const wanted: WantedFolder[] = [
       { path: MANIFESTS, keep: 'files' },
       ...paths.map((path): WantedFolder => ({ path, keep: 'digest' })),
     ];
-    const read = await ports.reader.readFolders(repository, sha, wanted, token);
-    return read.kind === 'read' ? { ...read, resolved: found.resolved } : read;
-  });
+    const folders = await ports.reader.readFolders(repository, sha, wanted, token);
+    return folders.kind === 'read' ? { ...folders, resolved: found.resolved } : folders;
+  };
+  const answer = await (before
+    ? readingAgain(ports, before, read)
+    : readingNewMarketplace(ports, workspaceId, at.repository, read));
   switch (answer.kind) {
     case 'not-found':
     case 'unavailable':
@@ -372,7 +404,7 @@ async function readMarketplaceNow(
   const parsed = marketplaceFrom(manifests);
   if (!parsed.ok) return { kind: 'invalid-marketplace', problems: parsed.problems };
   const { marketplace } = parsed;
-  const { sha } = answer.resolved;
+  const { id, repository, sha } = answer.resolved;
 
   const digests = new Map(
     paths.map((path, index) => {
@@ -382,29 +414,34 @@ async function readMarketplaceNow(
   );
   const latest: Record<string, LatestOfPlugin> = {};
   const problems = [...parsed.problems];
+  const resolve = resolvedOnce(ports);
   for (const install of installs) {
     const entry = entryOf(marketplace, install.name);
     if (!entry || entry.source.kind === 'unsupported') continue;
     if (entry.source.kind === 'path') {
-      const digest = entry.source.path === install.path ? (digests.get(install.path) ?? null) : null;
-      latest[install.name] = { commit: sha, digest };
+      const here = entry.source.path === install.path && own.includes(install);
+      latest[install.name] = {
+        commit: sha,
+        digest: here ? (digests.get(install.path) ?? null) : null,
+      };
       continue;
     }
-    const found = await latestElsewhere(ports, workspaceId, install, entry.source);
+    const found = await latestElsewhere(ports, resolve, install, entry.source);
     if (found) latest[install.name] = found;
     else {
-      const kept = before[install.name];
+      const kept = before?.latest[install.name];
       if (kept) latest[install.name] = kept;
       problems.push({
         path: MARKETPLACE_PATH,
-        message: `GitHub did not say whether \`${install.name}\` has an update.`,
+        message: `Consola could not read whether \`${install.name}\` has an update.`,
       });
     }
   }
   return {
     kind: 'read',
     read: {
-      repository: answer.resolved.repository,
+      repository,
+      repositoryId: id,
       private: answer.resolved.private,
       commit: sha,
       readAt,
@@ -415,46 +452,43 @@ async function readMarketplaceNow(
   };
 }
 
-/** What another repository holds now for an installed plugin, or null when GitHub did not say. */
+/**
+ * What a GitHub repository an entry names holds now for an installed plugin, or null when anyone
+ * cannot read it: never with a credential.
+ */
 async function latestElsewhere(
   ports: PluginPorts,
-  workspaceId: string,
+  resolve: ResolveOnce,
   install: PluginInstall,
   source: Extract<MarketplaceEntry['source'], { kind: 'github' }>,
 ): Promise<LatestOfPlugin | null> {
-  const path = source.path ?? '';
-  const answer = await readingRepository(ports, workspaceId, source.repository, async (token) => {
-    let { sha } = source;
-    if (sha === undefined) {
-      const found = await ports.reader.resolve(source.repository, { ref: source.ref, token });
-      if (found.kind !== 'resolved') return found;
-      ({ sha } = found.resolved);
-    }
-    // The commit it is at holds the files it has: nothing to read.
-    if (sha === install.commit && path === install.path) {
-      return { kind: 'found' as const, sha, digest: install.digest };
-    }
-    const read = await ports.reader.readFolders(
-      source.repository,
-      sha,
-      [{ path, keep: 'digest' }],
-      token,
-    );
-    if (read.kind !== 'read') return read;
-    const [folder] = read.folders;
-    return { kind: 'found' as const, sha, digest: folder?.ok ? folder.digest : null };
-  });
-  return answer.kind === 'found' ? { commit: answer.sha, digest: answer.digest } : null;
+  const { path = '' } = source;
+  let { repository, sha } = source;
+  if (sha === undefined) {
+    const found = await resolve(repository, source.ref ?? null, undefined);
+    if (found.kind !== 'resolved') return null;
+    ({ repository, sha } = found.resolved);
+  }
+  // The commit it is at holds the files it has: nothing to read.
+  if (sha === install.commit && path === install.path) {
+    return { commit: sha, digest: install.digest };
+  }
+  const read = await ports.reader.readFolders(repository, sha, [{ path, keep: 'digest' }]);
+  if (read.kind !== 'read') return null;
+  const [folder] = read.folders;
+  return { commit: sha, digest: folder?.ok ? folder.digest : null };
 }
 
 const isEmpty = (files: PluginFiles) => files.texts.length === 0 && files.binaries.length === 0;
+
+type EntryAnswer = { kind: 'read'; read: ReadEntry } | Refusal;
 
 /** A folder read into the plugin an entry lists, or why it is none. */
 function pluginFrom(
   folder: FolderRead | undefined,
   entry: MarketplaceEntry,
   at: { repository: string; commit: string; path: string; private: boolean },
-): { kind: 'read'; read: ReadEntry } | Refusal {
+): EntryAnswer {
   if (!folder?.ok) return invalidPlugin(folder?.message ?? 'It was not read.');
   if (isEmpty(folder.files)) {
     return invalidPlugin(
@@ -470,109 +504,227 @@ function pluginFrom(
     ...read.plugin,
     problems: [...read.plugin.problems, ...folder.leftOut],
   };
-  return {
-    kind: 'read',
-    read: { ...at, files: folder.files, digest: folder.digest, plugin },
-  };
+  return { kind: 'read', read: { ...at, files: folder.files, digest: folder.digest, plugin } };
 }
+
+/** A plugin to read: at the commit it was approved at, or the one its entry says with none. */
+type WantedEntry = { entry: MarketplaceEntry; approved: string | undefined };
 
 /**
- * The plugins these entries of one marketplace list, in their order, each read at the commit an
- * install would pin: the marketplace's own for those of its repository, which come from one
- * download, and the one its entry says for each other. `expected` is the commit a person saw: at
- * another, nothing is read and the answer is `moved`.
+ * The commit to read, or null to ask which the ref names: `moved` when what was approved is no
+ * commit, or not the one the entry pins.
  */
-async function readEntries(
-  ports: PluginPorts,
-  marketplace: StoredMarketplace,
-  entries: readonly MarketplaceEntry[],
-  expected?: string,
-): Promise<({ kind: 'read'; read: ReadEntry } | Refusal)[]> {
-  const { workspaceId } = marketplace;
-  const answers = new Map<string, { kind: 'read'; read: ReadEntry } | Refusal>();
-  const ownOnes: { entry: MarketplaceEntry; path: string }[] = [];
+function commitToRead(
+  sha: string | null,
+  approved: string | undefined,
+): { ok: true; commit: string | null } | { ok: false } {
+  if (approved === undefined) return { ok: true, commit: sha };
+  if (!isSha(approved) || (sha !== null && sha !== approved)) return { ok: false };
+  return { ok: true, commit: approved };
+}
 
-  for (const entry of entries) {
-    const place = placeOf(marketplace, entry);
-    if (place.kind === 'unsupported') {
-      answers.set(entry.name, invalidPlugin(place.message));
-    } else if (place.kind === 'marketplace') {
-      if (expected !== undefined && expected !== place.commit) {
-        answers.set(entry.name, { kind: 'moved' });
-      } else ownOnes.push({ entry, path: place.path });
-    } else {
-      const { repository, path } = place;
-      const answer = await readingRepository(ports, workspaceId, repository, async (token) => {
-        let commit = place.sha;
-        let name = repository;
-        if (commit === null) {
-          const found = await ports.reader.resolve(repository, {
-            ref: place.ref ?? undefined,
-            token,
-          });
-          if (found.kind !== 'resolved') return found;
-          commit = found.resolved.sha;
-          name = found.resolved.repository;
-        }
-        if (expected !== undefined && expected !== commit) return { kind: 'moved' as const };
-        const read = await ports.reader.readFolders(name, commit, [{ path, keep: 'files' }], token);
-        if (read.kind !== 'read') return read;
-        // Anyone can read a repository that was read with no token.
-        const at = { repository: name, commit, path, private: token !== undefined };
-        return { kind: 'entry' as const, entry: pluginFrom(read.folders[0], entry, at) };
-      });
-      answers.set(entry.name, asEntry(answer));
+const NO_SUCH_REF = 'Its repository has no branch, tag or commit of the name its entry gives.';
+
+/** A plugin in another repository than its marketplace's: read as anyone could, and only so. */
+async function readElsewhere(
+  ports: PluginPorts,
+  resolve: ResolveOnce,
+  { entry, approved }: WantedEntry,
+  place: { repository: string; sha: string | null; ref: string | null; path: string },
+): Promise<EntryAnswer> {
+  const { path } = place;
+  const toRead = commitToRead(place.sha, approved);
+  if (!toRead.ok) return { kind: 'moved' };
+  let { commit } = toRead;
+  let { repository } = place;
+  if (commit === null) {
+    const found = await resolve(repository, place.ref, undefined);
+    switch (found.kind) {
+      case 'resolved':
+        commit = found.resolved.sha;
+        ({ repository } = found.resolved);
+        break;
+      case 'not-found':
+        return invalidPlugin(PRIVATE_ELSEWHERE);
+      case 'no-such-ref':
+        return invalidPlugin(NO_SUCH_REF);
+      case 'unavailable':
+        return refused('unavailable');
     }
   }
+  const read = await ports.reader.readFolders(repository, commit, [{ path, keep: 'files' }]);
+  switch (read.kind) {
+    case 'read':
+      return pluginFrom(read.folders[0], entry, { repository, commit, path, private: false });
+    case 'not-found':
+      return invalidPlugin(PRIVATE_ELSEWHERE);
+    case 'too-large':
+      return invalidPlugin(read.message);
+    case 'unavailable':
+      return refused('unavailable');
+  }
+}
 
-  if (ownOnes.length > 0) {
-    const { repository, commit } = marketplace;
-    const answer = await readingRepository(ports, workspaceId, repository, (token) =>
-      ports.reader.readFolders(
+type WantedOfOwn = WantedEntry & { path: string; sha: string | null; ref: string | null };
+
+/** The plugins in a marketplace's own repository, with one download for each commit of it. */
+async function readOwn(
+  ports: PluginPorts,
+  resolve: ResolveOnce,
+  marketplace: StoredMarketplace,
+  wanted: readonly WantedOfOwn[],
+  answers: Map<string, EntryAnswer>,
+): Promise<void> {
+  const readAll = async ({ repository, token, repositoryId }: OpenedRepository) => {
+    const byCommit = new Map<string, WantedOfOwn[]>();
+    for (const each of wanted) {
+      const toRead = commitToRead(each.sha, each.approved);
+      if (!toRead.ok) {
+        answers.set(each.entry.name, { kind: 'moved' });
+        continue;
+      }
+      let { commit } = toRead;
+      if (commit === null) {
+        const found = await resolve(repository, each.ref, token);
+        if (found.kind === 'no-such-ref') {
+          answers.set(each.entry.name, invalidPlugin(NO_SUCH_REF));
+          continue;
+        }
+        if (found.kind !== 'resolved') return found;
+        if (found.resolved.id !== repositoryId) return { kind: 'not-found' as const };
+        commit = found.resolved.sha;
+      }
+      const sameCommit = byCommit.get(commit);
+      if (sameCommit) sameCommit.push(each);
+      else byCommit.set(commit, [each]);
+    }
+    for (const [commit, entries] of byCommit) {
+      const read = await ports.reader.readFolders(
         repository,
         commit,
-        ownOnes.map(({ path }) => ({ path, keep: 'files' })),
+        entries.map(({ path }) => ({ path, keep: 'files' })),
         token,
-      ),
-    );
-    for (const [index, { entry, path }] of ownOnes.entries()) {
-      const at = { repository, commit, path, private: marketplace.private };
-      answers.set(
-        entry.name,
-        answer.kind === 'read' ? pluginFrom(answer.folders[index], entry, at) : asEntry(answer),
       );
+      if (read.kind === 'not-found' || read.kind === 'unavailable') return read;
+      for (const [index, { entry, path }] of entries.entries()) {
+        const at = { repository, commit, path, private: token !== undefined };
+        answers.set(
+          entry.name,
+          read.kind === 'read'
+            ? pluginFrom(read.folders[index], entry, at)
+            : invalidPlugin(read.message),
+        );
+      }
     }
-  }
-  return entries.map(
-    (entry) => answers.get(entry.name) ?? invalidPlugin('It was not read.'),
-  );
-}
-
-function asEntry(
-  answer:
-    | { kind: 'entry'; entry: { kind: 'read'; read: ReadEntry } | Refusal }
-    | { kind: 'not-found' }
-    | { kind: 'unavailable' }
-    | { kind: 'no-such-ref' }
-    | { kind: 'moved' }
-    | { kind: 'too-large'; message: string },
-): { kind: 'read'; read: ReadEntry } | Refusal {
-  switch (answer.kind) {
-    case 'entry':
-      return answer.entry;
-    case 'not-found':
-    case 'unavailable':
-      return refused(answer.kind);
-    case 'no-such-ref':
-      return invalidPlugin('Its repository has no branch, tag or commit of the name its entry gives.');
-    case 'too-large':
-      return invalidPlugin(answer.message);
-    case 'moved':
-      return answer;
+    return { kind: 'done' as const };
+  };
+  const answer = await readingMarketplace(ports, marketplace, readAll);
+  if (answer.kind === 'done') return;
+  for (const { entry } of wanted) {
+    if (!answers.has(entry.name)) answers.set(entry.name, refused(answer.kind));
   }
 }
 
-/** Why a plugin another needs was not installed with it. */
+/** The plugins these entries of one marketplace list, by name, each read at one commit. */
+async function readEntries(
+  ports: PluginPorts,
+  resolve: ResolveOnce,
+  marketplace: StoredMarketplace,
+  wanted: readonly WantedEntry[],
+): Promise<Map<string, EntryAnswer>> {
+  const answers = new Map<string, EntryAnswer>();
+  const own: WantedOfOwn[] = [];
+  for (const each of wanted) {
+    const place = placeOf(marketplace, each.entry);
+    if (place.kind === 'unsupported') answers.set(each.entry.name, invalidPlugin(place.message));
+    else if (place.kind === 'own') own.push({ ...each, ...place });
+    else answers.set(each.entry.name, await readElsewhere(ports, resolve, each, place));
+  }
+  if (own.length > 0) await readOwn(ports, resolve, marketplace, own, answers);
+  return answers;
+}
+
+/** A plugin to be installed, with the name of the one that needs it. */
+type PlannedPlugin = { name: string; neededBy: string | null; read: ReadEntry };
+
+type Plan = { kind: 'planned'; plugins: PlannedPlugin[]; missing: MissingPlugin[] } | Refusal;
+
+/**
+ * Everything installing `first` brings: it, then the plugins it needs that the same marketplace
+ * lists and the workspace does not have, and what those need in turn, each read once; and the ones
+ * that cannot be had, with why.
+ *
+ * With an approval, each is read at exactly the commit it was approved at, and the plan is exactly
+ * what was approved or `moved`: not of another reading of the marketplace, with no plugin more, none
+ * fewer and none at another commit, and none that could not be had when it was approved and can be
+ * now. Whatever GitHub did not answer makes the plan unanswered, never shorter.
+ */
+async function planOf(
+  ports: PluginPorts,
+  marketplace: StoredMarketplace,
+  all: Everything,
+  first: MarketplaceEntry,
+  approval?: PluginApproval,
+): Promise<Plan> {
+  const approvedFor = (name: string): string | undefined =>
+    approval && Object.hasOwn(approval.commits, name) ? approval.commits[name] : undefined;
+  if (approval && approval.marketplaceCommit !== marketplace.commit) return { kind: 'moved' };
+  if (approval && approvedFor(first.name) === undefined) return { kind: 'moved' };
+
+  const resolve = resolvedOnce(ports);
+  const read = (entries: readonly MarketplaceEntry[]) =>
+    readEntries(
+      ports,
+      resolve,
+      marketplace,
+      entries.map((entry) => ({ entry, approved: approvedFor(entry.name) })),
+    );
+  const main = (await read([first])).get(first.name) ?? invalidPlugin('It was not read.');
+  if (main.kind !== 'read') return main;
+
+  const plugins: PlannedPlugin[] = [{ name: first.name, neededBy: null, read: main.read }];
+  const missing: MissingPlugin[] = [];
+  const taken = new Set([first.name]);
+  let level = plugins;
+  while (level.length > 0) {
+    const asked = new Map<string, { entry: MarketplaceEntry; by: string }>();
+    for (const { name: by, read: needing } of level) {
+      for (const dependency of needing.plugin.dependencies) {
+        const { name } = dependency;
+        const state = dependencyState(dependency, marketplace, all);
+        if (state.status === 'missing') {
+          missing.push({ name, neededBy: by, message: state.message });
+          continue;
+        }
+        const entry = entryOf(marketplace.marketplace, name);
+        if (state.status === 'installed' || taken.has(name) || !entry) continue;
+        taken.add(name);
+        // The first is in `taken` too.
+        if (taken.size > DEPENDENCIES_INSTALLED_MAX + 1) {
+          const message = `One install brings at most ${DEPENDENCIES_INSTALLED_MAX} plugins with it.`;
+          missing.push({ name, neededBy: by, message });
+        } else asked.set(name, { entry, by });
+      }
+    }
+    const answers = await read([...asked.values()].map(({ entry }) => entry));
+    level = [];
+    for (const [name, { by }] of asked) {
+      const answer = answers.get(name) ?? invalidPlugin('It was not read.');
+      if (answer.kind === 'repository-unavailable') return answer;
+      const wasApproved = approvedFor(name) !== undefined;
+      if (approval && wasApproved !== (answer.kind === 'read')) return { kind: 'moved' };
+      if (answer.kind === 'read') level.push({ name, neededBy: by, read: answer.read });
+      else missing.push({ name, neededBy: by, message: whyNot(answer) });
+    }
+    plugins.push(...level);
+  }
+  if (approval && Object.keys(approval.commits).length !== plugins.length) {
+    return { kind: 'moved' };
+  }
+  return { kind: 'planned', plugins, missing };
+}
+
+/** Why a plugin another needs is not installed with it. */
 function whyNot(refusal: Refusal): string {
   switch (refusal.kind) {
     case 'repository-not-found':
@@ -586,12 +738,56 @@ function whyNot(refusal: Refusal): string {
   }
 }
 
+function previewedPlugin(
+  { name, neededBy: by, read }: PlannedPlugin,
+  marketplace: StoredMarketplace,
+  all: Everything,
+): PreviewedPlugin {
+  const { plugin, files, repository, path, commit } = read;
+  return {
+    name,
+    title: titleOf({ name, displayName: plugin.displayName }),
+    description: plugin.description,
+    ...(plugin.version === undefined ? {} : { version: plugin.version }),
+    ...aboutOf(plugin),
+    ...partsOf(plugin, files),
+    neededBy: by,
+    repository,
+    path,
+    visibility: read.private ? 'private' : 'public',
+    commit,
+    dependencies: dependenciesOf(plugin, marketplace, all),
+    counts: countsOf(plugin),
+    problems: plugin.problems,
+  };
+}
+
+/** What a preview says of a plan, whoever reads it. */
+function previewOf(
+  caller: Caller,
+  marketplace: StoredMarketplace,
+  all: Everything,
+  name: string,
+  plan: Extract<Plan, { kind: 'planned' }>,
+) {
+  const plugins = plan.plugins.map((each) => previewedPlugin(each, marketplace, all));
+  return {
+    marketplaceId: marketplace.marketplaceId,
+    marketplace: marketplace.marketplace.name,
+    marketplaceCommit: marketplace.commit,
+    canManage: mayManageConnections(caller.role),
+    name,
+    title: plugins[0]?.title ?? name,
+    plugins,
+    missing: plan.missing,
+  };
+}
+
 const installOf = (
   ports: PluginPorts,
   caller: Caller,
   marketplace: StoredMarketplace,
-  name: string,
-  read: ReadEntry,
+  { name, read }: PlannedPlugin,
   installId = ports.ids.newId(),
 ): InstallWithFiles => ({
   install: {
@@ -610,59 +806,16 @@ const installOf = (
   files: read.files,
 });
 
-/**
- * The plugins `plugin` needs that the same marketplace lists and the workspace does not have, and
- * what those need in turn, each read once; and the ones that cannot be had, with why.
- */
-async function gatherNeeded(
-  ports: PluginPorts,
-  caller: Caller,
-  marketplace: StoredMarketplace,
+/** An install of the workspace and the marketplace it came from, which stays while it is installed. */
+function installAndMarketplace(
   all: Everything,
-  first: { name: string; plugin: Plugin },
-): Promise<{ needed: InstallWithFiles[]; missing: MissingPlugin[] }> {
-  const needed: InstallWithFiles[] = [];
-  const missing: MissingPlugin[] = [];
-  const taken = new Set([first.name]);
-  let level = [first];
-  while (level.length > 0) {
-    const asked = new Map<string, { entry: MarketplaceEntry; by: string }>();
-    for (const { name: by, plugin } of level) {
-      for (const dependency of plugin.dependencies) {
-        const { name } = dependency;
-        const state = dependencyState(dependency, marketplace, all);
-        if (state.status === 'missing') {
-          missing.push({ name, neededBy: by, message: state.message });
-          continue;
-        }
-        const entry = entryOf(marketplace.marketplace, name);
-        if (state.status === 'installed' || taken.has(name) || !entry) continue;
-        taken.add(name);
-        // The first is in `taken` too.
-        if (taken.size > DEPENDENCIES_INSTALLED_MAX + 1) {
-          const message = `One install brings at most ${DEPENDENCIES_INSTALLED_MAX} plugins with it.`;
-          missing.push({ name, neededBy: by, message });
-        } else asked.set(name, { entry, by });
-      }
-    }
-    const wanted = [...asked.values()];
-    const reads = await readEntries(
-      ports,
-      marketplace,
-      wanted.map(({ entry }) => entry),
-    );
-    level = [];
-    for (const [index, { entry, by }] of wanted.entries()) {
-      const answer = reads[index];
-      if (answer?.kind === 'read') {
-        needed.push(installOf(ports, caller, marketplace, entry.name, answer.read));
-        level.push({ name: entry.name, plugin: answer.read.plugin });
-      } else if (answer) {
-        missing.push({ name: entry.name, neededBy: by, message: whyNot(answer) });
-      }
-    }
-  }
-  return { needed, missing };
+  installId: string,
+): { install: PluginInstall; marketplace: StoredMarketplace } | null {
+  const install = all.installs.find((each) => each.installId === installId);
+  const marketplace = all.marketplaces.find(
+    (each) => each.marketplaceId === install?.marketplaceId,
+  );
+  return install && marketplace ? { install, marketplace } : null;
 }
 
 /** The plugins' use cases, on the ports the deployment has. */
@@ -675,16 +828,6 @@ export function createPlugins(ports: PluginPorts): Plugins {
       store.installs(workspaceId),
     ]);
     return { marketplaces, installs };
-  };
-
-  const readOne = async (
-    marketplace: StoredMarketplace,
-    entry: MarketplaceEntry,
-    expected?: string,
-  ) => {
-    const [answer] = await readEntries(ports, marketplace, [entry], expected);
-    if (!answer) throw new Error('A plugin that was asked for was not read.');
-    return answer;
   };
 
   return {
@@ -727,13 +870,8 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (held.some((each) => sameRepository(each.repository, repository))) {
         return { kind: 'exists' };
       }
-      const now = await readMarketplaceNow(
-        ports,
-        workspaceId,
-        { repository, ref: ref.ref },
-        [],
-        {},
-      );
+      const at = { repository, ref: ref.ref };
+      const now = await readMarketplaceNow(ports, workspaceId, at, null, []);
       if (now.kind !== 'read') return now;
       const marketplace: StoredMarketplace = {
         ...now.read,
@@ -768,8 +906,8 @@ export function createPlugins(ports: PluginPorts): Plugins {
         ports,
         workspaceId,
         marketplace,
+        marketplace,
         installs.filter((each) => each.marketplaceId === marketplaceId),
-        marketplace.latest,
       );
       if (now.kind !== 'read') return now;
       const saved = await store.saveMarketplaceRead(workspaceId, marketplaceId, now.read);
@@ -801,40 +939,27 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const all = await everything(caller.workspaceId);
       const marketplace = all.marketplaces.find((each) => each.marketplaceId === marketplaceId);
       if (!marketplace) return { kind: 'marketplace-not-found' };
+      if (!mayReadMarketplace(caller.role, marketplace)) return { kind: 'not-allowed' };
       const entry = entryOf(marketplace.marketplace, name);
       if (!entry) return { kind: 'plugin-not-found' };
-      const answer = await readOne(marketplace, entry);
-      if (answer.kind === 'moved') return { kind: 'repository-unavailable' };
-      if (answer.kind !== 'read') return answer;
-      const { plugin, files, repository, path, commit } = answer.read;
+      const plan = await planOf(ports, marketplace, all, entry);
+      // Only what was approved can have moved.
+      if (plan.kind === 'moved') return { kind: 'repository-unavailable' };
+      if (plan.kind !== 'planned') return plan;
       const install = all.installs.find(
         (each) => each.marketplaceId === marketplaceId && each.name === name,
       );
       return {
         kind: 'read',
         preview: {
-          marketplaceId,
-          marketplace: marketplace.marketplace.name,
-          name,
-          title: titleOf({ name, displayName: plugin.displayName }),
-          description: plugin.description,
-          ...(plugin.version === undefined ? {} : { version: plugin.version }),
-          ...aboutOf(plugin),
-          ...partsOf(plugin, files),
-          repository,
-          path,
-          visibility: answer.read.private ? 'private' : 'public',
-          commit,
+          ...previewOf(caller, marketplace, all, name, plan),
           installId: install?.installId ?? null,
           installedCommit: install?.commit ?? null,
-          dependencies: dependenciesOf(plugin, marketplace, all),
-          counts: countsOf(plugin),
-          problems: plugin.problems,
         },
       };
     },
 
-    async install(caller, marketplaceId, name, sha) {
+    async install(caller, marketplaceId, name, approval) {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
       const all = await everything(caller.workspaceId);
       const marketplace = all.marketplaces.find((each) => each.marketplaceId === marketplaceId);
@@ -845,70 +970,89 @@ export function createPlugins(ports: PluginPorts): Plugins {
         (each) => each.marketplaceId === marketplaceId && each.name === name,
       );
       if (installed) return { kind: 'already-installed' };
-      const answer = await readOne(marketplace, entry, sha);
-      if (answer.kind !== 'read') return answer;
-      const plugin = installOf(ports, caller, marketplace, name, answer.read);
-      const { needed, missing } = await gatherNeeded(ports, caller, marketplace, all, {
-        name,
-        plugin: answer.read.plugin,
-      });
-      const written = await store.insertInstalls(plugin, needed);
-      switch (written.kind) {
+      const plan = await planOf(ports, marketplace, all, entry, approval);
+      if (plan.kind !== 'planned') return plan;
+      const [plugin, ...needed] = plan.plugins.map((each) =>
+        installOf(ports, caller, marketplace, each),
+      );
+      if (!plugin) throw new Error('A plan of no plugin.');
+      switch (await store.insertInstalls(plugin, needed, approval.marketplaceCommit)) {
         case 'inserted':
           return {
             kind: 'installed',
-            installed: written.installs.map((each) => summaryOf(each, marketplace)),
-            missing,
+            installed: [plugin, ...needed].map(({ install }) => summaryOf(install, marketplace)),
+            missing: plan.missing,
           };
         case 'already_installed':
           return { kind: 'already-installed' };
-        case 'marketplace_gone':
-          return { kind: 'marketplace-not-found' };
+        case 'changed':
+          return { kind: 'moved' };
       }
     },
 
     async plugin(caller, installId) {
       const all = await everything(caller.workspaceId);
-      const install = all.installs.find((each) => each.installId === installId);
-      const marketplace = all.marketplaces.find(
-        (each) => each.marketplaceId === install?.marketplaceId,
-      );
-      if (!install || !marketplace) return { kind: 'plugin-not-found' };
+      const found = installAndMarketplace(all, installId);
+      if (!found) return { kind: 'plugin-not-found' };
+      const { install, marketplace } = found;
       const files = await store.filesOf(caller.workspaceId, installId);
       const canManage = mayManageConnections(caller.role);
       return { kind: 'found', plugin: detailOf(install, files, marketplace, all, canManage) };
     },
 
-    async update(caller, installId, sha) {
-      if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
+    async previewUpdate(caller, installId) {
       const all = await everything(caller.workspaceId);
-      const install = all.installs.find((each) => each.installId === installId);
-      const marketplace = all.marketplaces.find(
-        (each) => each.marketplaceId === install?.marketplaceId,
-      );
-      if (!install || !marketplace) return { kind: 'plugin-not-found' };
+      const found = installAndMarketplace(all, installId);
+      if (!found) return { kind: 'plugin-not-found' };
+      const { install, marketplace } = found;
+      if (!mayReadMarketplace(caller.role, marketplace)) return { kind: 'not-allowed' };
       const entry = entryOf(marketplace.marketplace, install.name);
       if (!entry) return { kind: 'unlisted' };
-      const answer = await readOne(marketplace, entry, sha);
-      if (answer.kind !== 'read') return answer;
-      const updated = installOf(
-        ports,
-        caller,
-        marketplace,
-        install.name,
-        answer.read,
-        installId,
-      );
-      const { needed } = await gatherNeeded(ports, caller, marketplace, all, {
-        name: install.name,
-        plugin: answer.read.plugin,
+      const plan = await planOf(ports, marketplace, all, entry);
+      if (plan.kind === 'moved') return { kind: 'repository-unavailable' };
+      if (plan.kind !== 'planned') return plan;
+      const [next] = plan.plugins;
+      if (!next) throw new Error('A plan of no plugin.');
+      const before = {
+        plugin: install.plugin,
+        files: await store.filesOf(caller.workspaceId, installId),
+      };
+      return {
+        kind: 'read',
+        preview: {
+          ...previewOf(caller, marketplace, all, install.name, plan),
+          installId,
+          from: install.commit,
+          to: next.read.commit,
+          changes: changesBetween(before, next.read),
+        },
+      };
+    },
+
+    async update(caller, installId, approval) {
+      if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
+      const all = await everything(caller.workspaceId);
+      const found = installAndMarketplace(all, installId);
+      if (!found) return { kind: 'plugin-not-found' };
+      const { install, marketplace } = found;
+      const entry = entryOf(marketplace.marketplace, install.name);
+      if (!entry) return { kind: 'unlisted' };
+      const plan = await planOf(ports, marketplace, all, entry, approval);
+      if (plan.kind !== 'planned') return plan;
+      const [next, ...newlyNeeded] = plan.plugins;
+      if (!next) throw new Error('A plan of no plugin.');
+      const updated = installOf(ports, caller, marketplace, next, installId);
+      const added = newlyNeeded.map((each) => installOf(ports, caller, marketplace, each));
+      const written = await store.replaceInstall(updated, added, {
+        from: install.commit,
+        marketplaceCommit: approval.marketplaceCommit,
       });
-      const written = await store.replaceInstall(updated, needed);
-      if (written === 'not_found') return { kind: 'plugin-not-found' };
-      const now = await everything(caller.workspaceId);
+      if (written === 'changed') return { kind: 'moved' };
       return {
         kind: 'updated',
-        plugin: detailOf(updated.install, updated.files, marketplace, now, true),
+        updated: [summaryOf(updated.install, marketplace)],
+        added: added.map((each) => summaryOf(each.install, marketplace)),
+        missing: plan.missing,
       };
     },
 

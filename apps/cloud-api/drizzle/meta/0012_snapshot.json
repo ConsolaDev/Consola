@@ -1,5 +1,5 @@
 {
-  "id": "013f0b13-aec6-46c5-9779-d393840fb4db",
+  "id": "970babe3-3d33-44f9-81b6-144975ff76c6",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -4048,6 +4048,12 @@
         "repository_key": {
           "name": "repository_key",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository_id": {
+          "name": "repository_id",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },

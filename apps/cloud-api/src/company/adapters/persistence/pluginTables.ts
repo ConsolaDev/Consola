@@ -4,6 +4,7 @@
 // is JSON text: `json` and `jsonb` both refuse a `\u0000` escape, which someone else's file can hold.
 
 import {
+  bigint,
   boolean,
   foreignKey,
   pgTable,
@@ -17,8 +18,8 @@ const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 
 
 /**
  * A marketplace: a GitHub repository and what its last read held. `repository_key` is its name in
- * lowercase, since GitHub's names are the same in any case, and one workspace adds it once. `ref`
- * is null for the repository's default branch.
+ * lowercase, since GitHub's names are the same in any case, and one workspace adds it once;
+ * `repository_id` is its id there, which a rename keeps. `ref` is null for its default branch.
  */
 export const pluginMarketplaces = pgTable(
   'plugin_marketplace',
@@ -27,6 +28,7 @@ export const pluginMarketplaces = pgTable(
     marketplaceId: text('marketplace_id').notNull(),
     repository: text('repository').notNull(),
     repositoryKey: text('repository_key').notNull(),
+    repositoryId: bigint('repository_id', { mode: 'number' }).notNull(),
     ref: text('ref'),
     private: boolean('private').notNull(),
     commit: text('commit').notNull(),

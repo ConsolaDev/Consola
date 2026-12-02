@@ -27,27 +27,31 @@ function parsed<T>(json: string, what: string): T {
   }
 }
 
+/** A failed write, named by its SQLSTATE alone. */
+class QuietFailure extends Error {
+  constructor(
+    what: string,
+    readonly code: string | null,
+  ) {
+    super(`${what} failed${code === null ? '' : ` (${code})`}.`);
+  }
+}
+
 /**
- * Runs a write that carries files. The database's own error quotes every value of the statement,
- * the files' texts included, so a failure is named by its SQLSTATE alone.
+ * The failure of a write that carries files or what was read of them. The database's own error
+ * quotes every value of its statement, the files' texts included, so none of it is passed on.
  */
+function quiet(what: string, error: unknown): QuietFailure {
+  if (error instanceof QuietFailure) return error;
+  const codes = [UNIQUE_VIOLATION, FOREIGN_KEY_VIOLATION];
+  return new QuietFailure(what, codes.find((code) => failedWith(error, code)) ?? null);
+}
+
 async function quietly<T>(what: string, write: () => Promise<T>): Promise<T> {
   try {
     return await write();
   } catch (error) {
-    for (const code of [UNIQUE_VIOLATION, FOREIGN_KEY_VIOLATION]) {
-      if (failedWith(error, code)) throw new QuietFailure(`${what} failed (${code}).`, code);
-    }
-    throw new QuietFailure(`${what} failed.`, null);
-  }
-}
-
-class QuietFailure extends Error {
-  constructor(
-    message: string,
-    readonly code: string | null,
-  ) {
-    super(message);
+    throw quiet(what, error);
   }
 }
 
@@ -55,6 +59,7 @@ const marketplaceOf = (row: MarketplaceRow): StoredMarketplace => ({
   workspaceId: row.workspaceId,
   marketplaceId: row.marketplaceId,
   repository: row.repository,
+  repositoryId: row.repositoryId,
   ref: row.ref,
   private: row.private,
   commit: row.commit,
@@ -66,7 +71,7 @@ const marketplaceOf = (row: MarketplaceRow): StoredMarketplace => ({
   addedAt: row.addedAt.toISOString(),
 });
 
-const readRow = (read: Omit<MarketplaceReadNow, 'repository'>) => ({
+const readRow = (read: Omit<MarketplaceReadNow, 'repository' | 'repositoryId'>) => ({
   private: read.private,
   commit: read.commit,
   readAt: new Date(read.readAt),
@@ -149,8 +154,34 @@ const theMarketplace = (workspaceId: string, marketplaceId: string) =>
 const theInstall = (workspaceId: string, installId: string) =>
   and(eq(pluginInstalls.workspaceId, workspaceId), eq(pluginInstalls.installId, installId));
 
+/** What was approved is not what is there any more: the transaction is rolled back. */
+class Changed extends Error {}
+
+/** Locks the marketplace as it was approved at, so nothing of it changes while it is installed from. */
+async function holdMarketplace(tx: Transaction, install: PluginInstall, commit: string) {
+  const [held] = await tx
+    .select({ commit: pluginMarketplaces.commit })
+    .from(pluginMarketplaces)
+    .where(theMarketplace(install.workspaceId, install.marketplaceId))
+    .for('share');
+  if (held?.commit !== commit) throw new Changed();
+}
+
 /** The marketplaces a workspace added and the plugins installed for it, with their files. */
 export function createPluginStore(db: Database): PluginStore {
+  /** One transaction that writes all of it or, when what was approved changed, nothing. */
+  async function writing<T extends string>(
+    what: string,
+    write: (tx: Transaction) => Promise<T>,
+  ): Promise<T | 'changed'> {
+    try {
+      return await db.transaction(write);
+    } catch (error) {
+      if (error instanceof Changed) return 'changed';
+      throw quiet(what, error);
+    }
+  }
+
   return {
     async marketplaces(workspaceId) {
       const rows = await db
@@ -169,6 +200,7 @@ export function createPluginStore(db: Database): PluginStore {
             workspaceId: marketplace.workspaceId,
             marketplaceId: marketplace.marketplaceId,
             ...named(marketplace.repository),
+            repositoryId: marketplace.repositoryId,
             ref: marketplace.ref,
             ...readRow(marketplace),
             addedBy: marketplace.addedBy,
@@ -191,7 +223,7 @@ export function createPluginStore(db: Database): PluginStore {
             .where(theMarketplace(workspaceId, marketplaceId))
             .returning({ marketplaceId: pluginMarketplaces.marketplaceId }),
         );
-      let saved;
+      let saved: Array<{ marketplaceId: string }>;
       try {
         saved = await save({ ...readRow(read), ...named(read.repository) });
       } catch (error) {
@@ -225,65 +257,43 @@ export function createPluginStore(db: Database): PluginStore {
       return rows.map(installOf);
     },
 
-    async insertInstalls(plugin, needed) {
-      const { workspaceId, marketplaceId } = plugin.install;
-      try {
-        return await quietly('Installing a plugin', () =>
-          db.transaction(async (tx) => {
-            // Locked, so a marketplace is not removed while a plugin of it is being installed.
-            const [marketplace] = await tx
-              .select({ marketplaceId: pluginMarketplaces.marketplaceId })
-              .from(pluginMarketplaces)
-              .where(theMarketplace(workspaceId, marketplaceId))
-              .for('key share');
-            if (!marketplace) return { kind: 'marketplace_gone' as const };
-            if (!(await addInstall(tx, plugin))) return { kind: 'already_installed' as const };
-            const installs = [plugin.install];
-            for (const each of needed) {
-              if (await addInstall(tx, each)) installs.push(each.install);
-            }
-            return { kind: 'inserted' as const, installs };
-          }),
-        );
-      } catch (error) {
-        if (error instanceof QuietFailure && error.code === FOREIGN_KEY_VIOLATION) {
-          return { kind: 'marketplace_gone' };
-        }
-        throw error;
-      }
+    async insertInstalls(plugin, needed, marketplaceCommit) {
+      return writing('Installing a plugin', async (tx) => {
+        await holdMarketplace(tx, plugin.install, marketplaceCommit);
+        if (!(await addInstall(tx, plugin))) return 'already_installed';
+        for (const each of needed) if (!(await addInstall(tx, each))) throw new Changed();
+        return 'inserted';
+      });
     },
 
-    async replaceInstall(plugin, needed) {
+    async replaceInstall(plugin, needed, { from, marketplaceCommit }) {
       const { workspaceId, installId, marketplaceId, name, ...changed } = installRow(
         plugin.install,
       );
-      return quietly('Updating a plugin', () =>
-        db.transaction(async (tx) => {
-          const replaced = await tx
-            .update(pluginInstalls)
-            .set(changed)
-            .where(
-              and(
-                theInstall(workspaceId, installId),
-                eq(pluginInstalls.marketplaceId, marketplaceId),
-                eq(pluginInstalls.name, name),
-              ),
-            )
-            .returning({ installId: pluginInstalls.installId });
-          if (replaced.length === 0) return 'not_found' as const;
-          await tx
-            .delete(pluginFiles)
-            .where(
-              and(
-                eq(pluginFiles.workspaceId, workspaceId),
-                eq(pluginFiles.installId, installId),
-              ),
-            );
-          await writeFiles(tx, plugin);
-          for (const each of needed) await addInstall(tx, each);
-          return 'replaced' as const;
-        }),
-      );
+      return writing('Updating a plugin', async (tx) => {
+        await holdMarketplace(tx, plugin.install, marketplaceCommit);
+        const replaced = await tx
+          .update(pluginInstalls)
+          .set(changed)
+          .where(
+            and(
+              theInstall(workspaceId, installId),
+              eq(pluginInstalls.marketplaceId, marketplaceId),
+              eq(pluginInstalls.name, name),
+              eq(pluginInstalls.commit, from),
+            ),
+          )
+          .returning({ installId: pluginInstalls.installId });
+        if (replaced.length === 0) throw new Changed();
+        await tx
+          .delete(pluginFiles)
+          .where(
+            and(eq(pluginFiles.workspaceId, workspaceId), eq(pluginFiles.installId, installId)),
+          );
+        await writeFiles(tx, plugin);
+        for (const each of needed) if (!(await addInstall(tx, each))) throw new Changed();
+        return 'replaced';
+      });
     },
 
     async removeInstall(workspaceId, installId) {
@@ -298,9 +308,7 @@ export function createPluginStore(db: Database): PluginStore {
       const rows = await db
         .select({ path: pluginFiles.path, content: pluginFiles.content })
         .from(pluginFiles)
-        .where(
-          and(eq(pluginFiles.workspaceId, workspaceId), eq(pluginFiles.installId, installId)),
-        )
+        .where(and(eq(pluginFiles.workspaceId, workspaceId), eq(pluginFiles.installId, installId)))
         .orderBy(asc(pluginFiles.path));
       return filesFrom(rows);
     },
