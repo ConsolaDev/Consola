@@ -102,8 +102,8 @@ The app is built in layers, and imports point inward only.
   `readMcpSignInResult`, `isSignInAddress`), the catalogue of servers
   (`mcpCatalogue.ts`: `MCP_CATALOGUE`, `catalogueAddress`,
   `draftFromCatalogue`) and their sentences (`mcpConnectionMessages.ts`, the
-  page's name in them `MCPS_PLACE`, and a sign-in's: `actsAsWarning`,
-  `actsAsWords`, `signInResultWords`, `noSignInWords`; see "MCP
+  page's name in them `MCPS_PLACE`, and a sign-in's: `accountUseWords`,
+  `otherSiteWarning`, `actsAsWords`, `signInResultWords`, `noSignInWords`; see "MCP
   connections"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
   `throughGateway`, `ChatConnection`, and an
@@ -1895,18 +1895,23 @@ answer holds a key, and the page never keeps one.
   it; where it does not, API key alone, with why (`noSignInWords`). An answer
   counts only for the address it was asked for (`offerFor`). Choosing a
   sign-in drops a key typed and its header (`withAuth`), so none is sent.
-  Before the person leaves, the dialog says whose account the connection will
-  use, in the plan's words (`actsAsWarning`: "Every run of the agents granted
-  this connection will act as you in <service>. A service account is better
-  for something several people use."); Connect and sign in adds the
-  connection, starts the sign-in (`startSignIn`) and sends the browser to the
+  Before the person leaves, the dialog says whose account which server will
+  use, by host and never by the name shown (`accountUseWords`: "Your account
+  at <sign-in host> will be used by the server at <server's host>. …"), and
+  warns, naming both, when the API says they are not one site
+  (`otherSiteWarning`); until the server has answered, Connect and sign in is
+  off. It adds the connection, starts the sign-in (`startSignIn`, with the
+  address and host shown, which the API refuses if either changed:
+  `address-changed`, `sign-in-moved`) and sends the browser to the
   service's page (`goToSignIn`, only an https page, or loopback in
   development: `isSignInAddress`). One that cannot start leaves the
   connection listed, saying why. A row that signs in says who it acts as
   (`actsAsWords`, the members' names read beside the list, someone no longer
   in the workspace said so), with Sign in or Reconnect for owners and admins,
-  which asks first, in place, with the same sentence; its health says what
-  its sign-in needs (`connectionHealthWords`). The API sends the person back
+  which asks the server first where its people sign in now, then the person,
+  in place, with the same sentence and warning; its health says what
+  its sign-in needs (`connectionHealthWords`), and why when the person it acted
+  as left (`reconnectReason`). The API sends the person back
   to `/?mcp=<result>#/mcps`, which the page reads once and clears
   (`takeMcpSignInResult`) and says in words (`signInResultWords`), a result
   this build does not know as `unknown`, never shown raw. `MCP_SIGN_IN_RESULTS`
