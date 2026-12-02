@@ -1,11 +1,27 @@
-import { planAgentRun } from '@consola/factory-spec';
-import type { AgentTeam, PullRequestEvent, TeamAutomation } from '@consola/factory-spec';
+import { planAgentRun, pluginSkillFiles } from '@consola/factory-spec';
+import type {
+  AgentRunCaps,
+  AgentRunPlan,
+  AgentTeam,
+  InstalledSkills,
+  Plugin,
+  PluginFiles,
+  PluginNotCarried,
+  PluginsCarried,
+  PullRequestEvent,
+  TeamAutomation,
+} from '@consola/factory-spec';
 import {
   AGENT_RUN_FACTORY_DIR,
+  AGENT_RUN_FILE_PATH_MAX,
+  AGENT_RUN_FILES_MAX,
+  AGENT_RUN_FILES_MAX_BYTES,
+  AGENT_RUN_MAX_BYTES,
+  AGENT_RUN_PROMPT_MAX,
   readAgentRun,
   SESSION_REPOSITORY_DIR,
 } from '@consola/runner-protocol';
-import type { AgentRun, Harness } from '@consola/runner-protocol';
+import type { AgentRun, AgentRunCheckout, Harness } from '@consola/runner-protocol';
 import type { CellFailureCode, CloudSession, SessionOrigin } from './cloudSession.js';
 import { REQUEST_TEXT_MAX_BYTES, stepRecordOf } from './run.js';
 import type { RunItem, RunStatus, RunWrite, StepStatus, WaitingOn } from './run.js';
@@ -68,38 +84,132 @@ export function agentRunHarness(team: AgentTeam, automation: TeamAutomation): Ha
 }
 
 /**
- * The start the runner is handed for an agent run with id `runId`: factory-spec's plan for the
- * automation on the event, with the pull request's head to check out, read back with the
- * protocol's reader so the app never sends what a runner would refuse. A plan that cannot be
- * made (factory-spec throws when the automation's agent is not in the team) or that the reader
- * refuses is `ok: false`, with the reason, for the log.
+ * The room a run's plan leaves for what the app adds to it after: a pull request's `checkout`
+ * (a ref of at most 200 characters and a commit), well within a kibibyte of JSON.
  */
-export function agentRunStart(
-  team: AgentTeam,
-  automation: TeamAutomation,
-  event: PullRequestEvent,
-  runId: string,
-): { ok: true; value: AgentRun } | { ok: false; reason: string } {
-  let plan: ReturnType<typeof planAgentRun>;
+const CHECKOUT_ROOM_BYTES = 1024;
+
+/**
+ * What one agent run may carry, as the protocol caps it (`readAgentRun`): the plan carries an
+ * installed plugin's skills only while all of these hold, so a plugin never fails a start.
+ */
+export const AGENT_RUN_CAPS: AgentRunCaps = {
+  files: AGENT_RUN_FILES_MAX,
+  characters: AGENT_RUN_FILES_MAX_BYTES,
+  pathCharacters: AGENT_RUN_FILE_PATH_MAX,
+  promptCharacters: AGENT_RUN_PROMPT_MAX,
+  bytes: AGENT_RUN_MAX_BYTES - CHECKOUT_ROOM_BYTES,
+};
+
+/** A plugin installed for the run's workspace, with the files kept of it when it was installed. */
+export type PluginOfRun = {
+  installId: string;
+  /**
+   * The name it is installed under, its marketplace entry's: its folder in the sandbox and its
+   * skills' names (`<name>:<skill>`), never its manifest's own.
+   */
+  name: string;
+  /** The GitHub repository its files came from, `owner/name`. */
+  repository: string;
+  plugin: Plugin;
+  files: PluginFiles;
+};
+
+/**
+ * The skills of the plugins installed for a workspace, as a run's plan takes them: each plugin's
+ * skills an agent may use and the files they need, from the files kept at install (so a run uses
+ * the commit an admin approved, and nothing is fetched), within `AGENT_RUN_CAPS`.
+ */
+export function installedSkillsOf(plugins: readonly PluginOfRun[]): InstalledSkills {
+  return {
+    plugins: plugins.map((each) => ({
+      ...pluginSkillFiles(each.plugin, each.files, AGENT_RUN_FACTORY_DIR, each.name),
+      id: each.installId,
+      repository: each.repository,
+    })),
+    caps: AGENT_RUN_CAPS,
+  };
+}
+
+/** What becomes of a run's plan: the start a runner is handed, and which plugins it carries. */
+export type PlannedStart =
+  | { ok: true; value: AgentRun; plugins: PluginsCarried | undefined }
+  | { ok: false; reason: string };
+
+/**
+ * A plan made by `make`, read back with the protocol's reader (with `checkout` when the run checks
+ * one out), so the app never sends what a runner would refuse. A plan that cannot be made (factory-
+ * spec throws on a caller's mistake) or that the reader refuses is `ok: false`, with the reason,
+ * for the log. Which plugins it carries is the app's to know, never the runner's: it is taken out
+ * before the plan is read.
+ */
+export function readPlannedStart(
+  make: () => AgentRunPlan,
+  checkout?: AgentRunCheckout,
+): PlannedStart {
+  let made: AgentRunPlan;
   try {
-    plan = planAgentRun(team, automation, event, {
-      factoryDir: AGENT_RUN_FACTORY_DIR,
-      repositoryDir: SESSION_REPOSITORY_DIR,
-      runId,
-    });
+    made = make();
   } catch (error) {
     return {
       ok: false,
       reason: `the run could not be planned: ${error instanceof Error ? error.message : 'an unexpected error'}`,
     };
   }
-  const read = readAgentRun({
-    ...plan,
-    checkout: { ref: `refs/pull/${event.number}/head`, sha: event.headSha },
-  });
+  const { plugins, ...plan } = made;
+  const read = readAgentRun(checkout === undefined ? plan : { ...plan, checkout });
   return read.ok
-    ? { ok: true, value: read.value }
+    ? { ok: true, value: read.value, plugins }
     : { ok: false, reason: `the protocol refuses the start: ${read.reason}` };
+}
+
+/**
+ * The start the runner is handed for an agent run with id `runId`: factory-spec's plan for the
+ * automation on the event, with the skills of the plugins `installed` for the workspace that fit,
+ * and the pull request's head to check out (`readPlannedStart`).
+ */
+export function agentRunStart(
+  team: AgentTeam,
+  automation: TeamAutomation,
+  event: PullRequestEvent,
+  runId: string,
+  installed?: InstalledSkills,
+): PlannedStart {
+  return readPlannedStart(
+    () =>
+      planAgentRun(
+        team,
+        automation,
+        event,
+        { factoryDir: AGENT_RUN_FACTORY_DIR, repositoryDir: SESSION_REPOSITORY_DIR, runId },
+        installed,
+      ),
+    { ref: `refs/pull/${event.number}/head`, sha: event.headSha },
+  );
+}
+
+/** Why a run did not carry a plugin's skills, as the log says it. */
+const NOT_CARRIED_LOG: Readonly<Record<PluginNotCarried, string>> = {
+  'too-large': 'too large for one run',
+  'name-taken': "its name is an earlier plugin's",
+  paths: 'its paths cannot be carried',
+};
+
+/**
+ * The one log line that says which installed plugins' skills a run left out and why, by install id
+ * and the name its marketplace lists it under (`names`), never anything a plugin wrote; null when
+ * it left none out.
+ */
+export function pluginsLeftOutLine(
+  runId: string,
+  carried: PluginsCarried | undefined,
+  names: ReadonlyMap<string, string>,
+): string | null {
+  if (carried === undefined || carried.leftOut.length === 0) return null;
+  const each = carried.leftOut.map(
+    ({ id, reason }) => `${id} (${names.get(id) ?? 'unnamed'}): ${NOT_CARRIED_LOG[reason]}`,
+  );
+  return `The agent run ${runId} carries no skills of ${carried.leftOut.length} installed plugin(s): ${each.join('; ')}.`;
 }
 
 /** What the app knows of an agent run's run that its session does not say. */
@@ -134,6 +244,13 @@ export const FAILURE_WORDS: Record<CellFailureCode, string> = {
   agent_run_invalid: 'The run could not be planned from its factory files, so nothing ran.',
   connections_unresolved: "An agent's MCP servers do not all resolve, so nothing ran.",
 };
+
+/**
+ * Why an agent run did not start when the plugins installed for its workspace could not be read,
+ * as its error: a run never starts with fewer skills than its workspace installed.
+ */
+export const PLUGINS_UNREAD_WORDS =
+  'The plugins installed for this workspace could not be read, so nothing ran.';
 
 const ISO = (seconds: number) => new Date(seconds * 1000).toISOString();
 

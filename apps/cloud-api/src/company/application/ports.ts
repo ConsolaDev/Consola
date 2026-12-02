@@ -39,6 +39,7 @@ import type {
 } from '../domain/run.js';
 import type { ApprovalDecision, RunAnswer } from '../domain/runApproval.js';
 import type { Team } from '../domain/team.js';
+import type { InstalledPluginFiles } from './pluginPorts.js';
 import type { SecretSealer } from './slackPorts.js';
 
 export type HealthProbe = {
@@ -619,5 +620,11 @@ export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'id
   ) => Promise<{ problems: ReadonlyMap<string, readonly ServerProblem[]> }>;
   /** Where each agent run's run is recorded, as a request of the Runs pages. */
   runs: RunStore;
+  /**
+   * The plugins installed for a workspace, with the files kept of each when it was installed
+   * (`installedPluginFiles` of `plugins.ts`): every agent run carries their skills, and one whose
+   * read fails does not start.
+   */
+  installedPluginFiles: InstalledPluginFiles;
   report: (line: string) => void;
 };

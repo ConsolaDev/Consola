@@ -5,14 +5,14 @@
 // https://linear.app/consola/document/cloud-design-slack-as-a-connection-con-144-b235f62bdf94
 
 import { planSlackRequest, SLACK_NO_REPLY } from '@consola/factory-spec';
-import type { AgentTeam, SlackRequest as PlannedSlackRequest } from '@consola/factory-spec';
-import {
-  AGENT_RUN_FACTORY_DIR,
-  readAgentRun,
-  SESSION_REPOSITORY_DIR,
-} from '@consola/runner-protocol';
-import type { AgentRun } from '@consola/runner-protocol';
-import { AGENT_RUN_TITLE_MAX, agentRunError, standingOf } from './agentRun.js';
+import type {
+  AgentTeam,
+  InstalledSkills,
+  SlackRequest as PlannedSlackRequest,
+} from '@consola/factory-spec';
+import { AGENT_RUN_FACTORY_DIR, SESSION_REPOSITORY_DIR } from '@consola/runner-protocol';
+import { AGENT_RUN_TITLE_MAX, agentRunError, readPlannedStart, standingOf } from './agentRun.js';
+import type { PlannedStart } from './agentRun.js';
 import type { CloudSession, SlackOrigin } from './cloudSession.js';
 import { TITLE_MAX } from './run.js';
 import { SLACK_LINK_LIFETIME_SECONDS } from './slack.js';
@@ -66,6 +66,12 @@ export const START_WORDS = {
   onIt: (runUrl: string) => `On it. Follow along in Consola: ${runUrl}`,
   /** Something failed past the checks (the database did not answer). */
   somethingWentWrong: 'Something went wrong starting this request. Please try again.',
+  /**
+   * The plugins installed for the workspace could not be read: nothing starts, since a run never
+   * starts with fewer skills than its workspace installed.
+   */
+  pluginsUnread:
+    "I couldn't read the plugins installed for this workspace, so nothing started. Try again in a moment.",
 } as const;
 
 /** The emoji Consola reacts with on a message it took: 👀. */
@@ -214,33 +220,26 @@ export function slackOrigin(
 
 /**
  * The start the runner is handed for a request from Slack with id `runId`: factory-spec's plan
- * for the message (`planSlackRequest`), on the repository's default branch (no `checkout`), or in
- * an empty folder for a request with no repository, read back with the protocol's reader so the
- * app never sends what a runner would refuse. A plan that cannot be made (no orchestrator) or
- * that the reader refuses is `ok: false`, with the reason, for the log.
+ * for the message (`planSlackRequest`), with the skills of the plugins `installed` for the
+ * workspace that fit, on the repository's default branch (no `checkout`), or in an empty folder
+ * for a request with no repository, read back with the protocol's reader so the app never sends
+ * what a runner would refuse (`readPlannedStart`). A plan that cannot be made (no orchestrator)
+ * or that the reader refuses is `ok: false`, with the reason, for the log.
  */
 export function slackRequestStart(
   team: AgentTeam,
   request: PlannedSlackRequest,
   runId: string,
-): { ok: true; value: AgentRun } | { ok: false; reason: string } {
-  let plan: ReturnType<typeof planSlackRequest>;
-  try {
-    plan = planSlackRequest(team, request, {
-      factoryDir: AGENT_RUN_FACTORY_DIR,
-      repositoryDir: SESSION_REPOSITORY_DIR,
-      runId,
-    });
-  } catch (error) {
-    return {
-      ok: false,
-      reason: `the run could not be planned: ${error instanceof Error ? error.message : 'an unexpected error'}`,
-    };
-  }
-  const read = readAgentRun(plan);
-  return read.ok
-    ? { ok: true, value: read.value }
-    : { ok: false, reason: `the protocol refuses the start: ${read.reason}` };
+  installed?: InstalledSkills,
+): PlannedStart {
+  return readPlannedStart(() =>
+    planSlackRequest(
+      team,
+      request,
+      { factoryDir: AGENT_RUN_FACTORY_DIR, repositoryDir: SESSION_REPOSITORY_DIR, runId },
+      installed,
+    ),
+  );
 }
 
 // Answering in the thread: once per state of each turn, as the session moves.

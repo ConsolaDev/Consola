@@ -1,5 +1,29 @@
+import {
+  CODE_REVIEW_TEAM_FILES,
+  parseAgentTeam,
+  PLUGIN_MANIFEST_PATH,
+  pullRequestEventOf,
+  readPlugin,
+} from '@consola/factory-spec';
+import type { PluginFiles } from '@consola/factory-spec';
+import {
+  AGENT_RUN_FACTORY_DIR,
+  AGENT_RUN_FILE_PATH_MAX,
+  AGENT_RUN_FILES_MAX,
+  AGENT_RUN_FILES_MAX_BYTES,
+  AGENT_RUN_MAX_BYTES,
+  AGENT_RUN_PROMPT_MAX,
+} from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
-import { agentRunError, agentRunRecord } from './agentRun.js';
+import {
+  AGENT_RUN_CAPS,
+  agentRunError,
+  agentRunRecord,
+  agentRunStart,
+  installedSkillsOf,
+  pluginsLeftOutLine,
+} from './agentRun.js';
+import type { PluginOfRun } from './agentRun.js';
 import type { CloudSession } from './cloudSession.js';
 import { checkRun } from './run.js';
 
@@ -105,6 +129,157 @@ describe('agentRunError', () => {
     ).toBe('The sandbox ran out of disk.');
     expect(agentRunError(slackSession({ agentRun: { state: 'failed' } }))).toBe(
       'The agent says its run failed.',
+    );
+  });
+});
+
+describe("an agent run's start, with the plugins installed for its workspace", () => {
+  const { team } = parseAgentTeam(CODE_REVIEW_TEAM_FILES);
+  const [automation] = team.automations;
+  const event = pullRequestEventOf({
+    action: 'opened',
+    number: 7,
+    pull_request: {
+      number: 7,
+      html_url: 'https://github.com/sprocket/catalog-portal/pull/7',
+      title: 'Price the catalog in euros',
+      draft: false,
+      user: { login: 'sprocket-dev', type: 'User' },
+      head: { sha: 'a'.repeat(40), ref: 'euros' },
+      base: { ref: 'main' },
+      labels: [],
+    },
+    repository: { full_name: 'sprocket/catalog-portal' },
+  });
+  if (!automation || !event) throw new Error('the fixtures do not read');
+
+  /** A plugin installed as `name` from Sprocket's marketplace, of these files beside its manifest. */
+  const installed = (
+    name: string,
+    contents: Readonly<Record<string, string>>,
+    manifestName = name,
+  ): PluginOfRun => {
+    const files: PluginFiles = {
+      texts: [
+        { path: PLUGIN_MANIFEST_PATH, content: JSON.stringify({ name: manifestName }) },
+        ...Object.entries(contents).map(([path, content]) => ({ path, content })),
+      ],
+      binaries: [],
+    };
+    const read = readPlugin(files);
+    if (!read.ok) throw new Error('the plugin does not read');
+    return {
+      installId: `install-${name}`,
+      name,
+      repository: 'sprocket/claude-code-marketplace',
+      plugin: read.plugin,
+      files,
+    };
+  };
+  const skill = '---\ndescription: Checks a pull request.\n---\nAt ${CLAUDE_PLUGIN_ROOT}.\n';
+  /** A plugin of one skill and `count` more files of its folder. */
+  const withFiles = (name: string, count: number) =>
+    installed(name, {
+      'skills/one/SKILL.md': skill,
+      ...Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [`skills/one/f${index}.md`, 'x']),
+      ),
+    });
+
+  it("is held to the protocol's caps, less room for the pull request's checkout", () => {
+    expect(AGENT_RUN_CAPS).toEqual({
+      files: AGENT_RUN_FILES_MAX,
+      characters: AGENT_RUN_FILES_MAX_BYTES,
+      pathCharacters: AGENT_RUN_FILE_PATH_MAX,
+      promptCharacters: AGENT_RUN_PROMPT_MAX,
+      bytes: AGENT_RUN_MAX_BYTES - 1024,
+    });
+  });
+
+  it('takes each plugin by the name it is installed under, its files kept at install', () => {
+    const skills = installedSkillsOf([
+      installed('review-kit', { 'skills/check/SKILL.md': skill }, 'sprocket-review'),
+    ]);
+    expect(skills.caps).toBe(AGENT_RUN_CAPS);
+    expect(skills.plugins).toEqual([
+      {
+        id: 'install-review-kit',
+        repository: 'sprocket/claude-code-marketplace',
+        plugin: 'review-kit',
+        skills: [
+          {
+            name: 'review-kit:check',
+            description: 'Checks a pull request.',
+            path: 'plugins/review-kit/skills/check/SKILL.md',
+            binaries: 0,
+          },
+        ],
+        files: [
+          {
+            path: 'plugins/review-kit/skills/check/SKILL.md',
+            content: skill.replace(
+              '${CLAUDE_PLUGIN_ROOT}',
+              `${AGENT_RUN_FACTORY_DIR}/plugins/review-kit`,
+            ),
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('carries their skills, and says which, never to the runner', () => {
+    const start = agentRunStart(
+      team,
+      automation,
+      event,
+      'run-1',
+      installedSkillsOf([installed('review-kit', { 'skills/check/SKILL.md': skill })]),
+    );
+    if (!start.ok) throw new Error(start.reason);
+    expect(start.plugins).toEqual({ carried: ['install-review-kit'], leftOut: [] });
+    expect(start.value).not.toHaveProperty('plugins');
+    expect(start.value.checkout).toEqual({ ref: 'refs/pull/7/head', sha: 'a'.repeat(40) });
+    expect(start.value.files.map((file) => file.path)).toContain(
+      'plugins/review-kit/skills/check/SKILL.md',
+    );
+  });
+
+  it('leaves out a plugin that would take the run past the files the protocol reads, and starts', () => {
+    const start = agentRunStart(
+      team,
+      automation,
+      event,
+      'run-1',
+      installedSkillsOf([withFiles('alpha-kit', 300), withFiles('beta-kit', 300)]),
+    );
+    if (!start.ok) throw new Error(start.reason);
+    expect(start.value.files.length).toBeLessThanOrEqual(AGENT_RUN_FILES_MAX);
+    expect(start.plugins).toEqual({
+      carried: ['install-alpha-kit'],
+      leftOut: [{ id: 'install-beta-kit', plugin: 'beta-kit', reason: 'too-large' }],
+    });
+  });
+
+  it('says what it left out in one line, by install id and name', () => {
+    const names = new Map([['install-beta-kit', 'beta-kit']]);
+    expect(
+      pluginsLeftOutLine('run-1', { carried: ['install-alpha-kit'], leftOut: [] }, names),
+    ).toBe(null);
+    expect(pluginsLeftOutLine('run-1', undefined, names)).toBe(null);
+    expect(
+      pluginsLeftOutLine(
+        'run-1',
+        {
+          carried: [],
+          leftOut: [
+            { id: 'install-beta-kit', plugin: 'beta-kit', reason: 'too-large' },
+            { id: 'install-gamma', plugin: 'Gamma', reason: 'name-taken' },
+          ],
+        },
+        names,
+      ),
+    ).toBe(
+      "The agent run run-1 carries no skills of 2 installed plugin(s): install-beta-kit (beta-kit): too large for one run; install-gamma (unnamed): its name is an earlier plugin's.",
     );
   });
 });

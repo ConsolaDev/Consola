@@ -60,7 +60,7 @@ import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
-import { createPlugins } from './company/application/plugins.js';
+import { createPlugins, installedPluginFiles } from './company/application/plugins.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
@@ -356,6 +356,10 @@ export async function composeApi(
         : { template: sandboxLinksAt, grants: passKey?.linkGrants ?? null },
   });
 
+  // The plugins installed for each workspace, kept at the commit they were installed at: the
+  // plugins' routes manage them, and every agent run carries their skills.
+  const pluginStore = createPluginStore(db.company);
+
   registerGitHubRoutes(app, {
     whoIsAsking,
     membership,
@@ -378,6 +382,8 @@ export async function composeApi(
         runs: company.runs,
         serversForRun: (workspaceId, factoryId, team) =>
           mcpConnections.serversForRun(workspaceId, factoryId, team),
+        installedPluginFiles: (workspaceId) =>
+          installedPluginFiles({ store: pluginStore }, workspaceId),
         report,
       },
     },
@@ -427,6 +433,8 @@ export async function composeApi(
                 runs: company.runs,
                 serversForRun: (workspaceId, factoryId, team) =>
                   mcpConnections.serversForRun(workspaceId, factoryId, team),
+                installedPluginFiles: (workspaceId) =>
+                  installedPluginFiles({ store: pluginStore }, workspaceId),
                 teams: company.teams,
                 membership,
                 apps: slackStores.apps,
@@ -456,7 +464,7 @@ export async function composeApi(
   // A public repository needs no credential; a private one is read with a token of the workspace's
   // own GitHub installation, narrowed to it.
   const plugins = createPlugins({
-    store: createPluginStore(db.company),
+    store: pluginStore,
     reader: createRepositoryReader({ log: report }),
     installations: gitHubStores.installations,
     github,

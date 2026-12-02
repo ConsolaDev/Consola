@@ -4,7 +4,12 @@ import {
   parseAgentTeam,
   pullRequestEventOf,
 } from '@consola/factory-spec';
-import type { AgentTeam, PullRequestEvent, TeamAutomation } from '@consola/factory-spec';
+import type {
+  AgentTeam,
+  InstalledSkills,
+  PullRequestEvent,
+  TeamAutomation,
+} from '@consola/factory-spec';
 import {
   agentRunHarness,
   agentRunOrigin,
@@ -12,6 +17,9 @@ import {
   agentRunStart,
   agentRunTitle,
   FAILURE_WORDS,
+  installedSkillsOf,
+  PLUGINS_UNREAD_WORDS,
+  pluginsLeftOutLine,
 } from '../domain/agentRun.js';
 import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
@@ -41,6 +49,41 @@ export type { GitHubEvent } from '../domain/webhooks.js';
 /** The event's name GitHub gives a pull request's webhook. */
 const PULL_REQUEST = 'pull_request';
 
+/**
+ * The skills of the plugins installed for a workspace, as a run's plan takes them, with each
+ * install's name by its id for the log; or that they could not be read.
+ */
+export type InstalledRead =
+  | { ok: true; skills: InstalledSkills; names: ReadonlyMap<string, string> }
+  | { ok: false };
+
+/**
+ * Reads the plugins installed for a workspace, with the files kept of each at install
+ * (`installedPluginFiles`), as a run's plan takes them. A read that fails is `ok: false`, and logged
+ * as `about` says, with ids only: a run never starts with fewer skills than its workspace
+ * installed, so the caller starts none.
+ */
+export async function readInstalledSkills(
+  ports: Pick<AgentRunPorts, 'installedPluginFiles' | 'report'>,
+  workspaceId: string,
+  about: string,
+): Promise<InstalledRead> {
+  try {
+    const plugins = await ports.installedPluginFiles(workspaceId);
+    return {
+      ok: true,
+      skills: installedSkillsOf(plugins),
+      names: new Map(plugins.map((each) => [each.installId, each.name])),
+    };
+  } catch (error) {
+    const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
+    ports.report(
+      `${about}: the plugins installed for workspace ${workspaceId} could not be read: ${why}`,
+    );
+    return { ok: false };
+  }
+}
+
 /** What one event's agent runs need to know of it: its workspace and its pull request. */
 type Firing = {
   workspaceId: string;
@@ -50,6 +93,8 @@ type Firing = {
   event: PullRequestEvent;
   /** Why the run may not start: its agents' servers that do not resolve, said in words. */
   blockedBy: string | undefined;
+  /** The skills of the plugins installed for the workspace, or that they could not be read. */
+  installed: InstalledRead;
 };
 
 const about = (event: GitHubEvent) =>
@@ -60,9 +105,11 @@ const about = (event: GitHubEvent) =>
  * for a `pull_request` event, each automation of each of the workspace's factories whose latest
  * files hold an agent team with no issues, whose triggers match it
  * (`matchPullRequestAutomations`), starts one run (`startAgentRun`). Any other event starts
- * nothing. A factory whose team has issues starts nothing, and says so in the log. One run that
- * cannot be recorded never stops the others; it is logged, with ids and names only. Answers the
- * runs as they were recorded. Throws only when the factories cannot be read.
+ * nothing. A factory whose team has issues starts nothing, and says so in the log. The plugins
+ * installed for the workspace are read once, when the first automation matches, for every run
+ * the event starts (`readInstalledSkills`). One run that cannot be recorded never stops the
+ * others; it is logged, with ids and names only. Answers the runs as they were recorded. Throws
+ * only when the factories cannot be read.
  */
 export async function startAgentRunsFor(
   ports: AgentRunPorts,
@@ -76,6 +123,7 @@ export async function startAgentRunsFor(
   }
   const { workspaceId } = message;
   const started: CloudSession[] = [];
+  let installed: Promise<InstalledRead> | undefined;
   for (const factory of await ports.factories.list(workspaceId)) {
     const version = await ports.factories.version(workspaceId, factory.id, factory.latestVersion);
     if (!version || !hasAgentTeam(version.files)) continue;
@@ -98,10 +146,20 @@ export async function startAgentRunsFor(
       );
       continue;
     }
+    installed ??= readInstalledSkills(ports, workspaceId, about(message));
+    const plugins = await installed;
     for (const automation of matched) {
       try {
         started.push(
-          await startAgentRun(ports, { workspaceId, factory, team, automation, event, blockedBy }),
+          await startAgentRun(ports, {
+            workspaceId,
+            factory,
+            team,
+            automation,
+            event,
+            blockedBy,
+            installed: plugins,
+          }),
         );
       } catch (error) {
         const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
@@ -140,15 +198,19 @@ export async function connectionsProblem(
  * arrived and why nothing ran. Its title is the app's (`agentRunTitle`), its origin the factory,
  * automation and pull request. It needs the workspace's connected runner to offer the event's
  * repository and the first agent's harness (`claude` when it names none), and a start the
- * protocol reads (`agentRunStart`); short of any of them, the row is recorded `failed` with the
- * app's code for it (`runner_unavailable`, `repository_not_offered`, `harness_not_offered`,
- * `agent_run_invalid`, whose reason is logged), and nothing is sent. So is a run whose agents name
- * an MCP server that does not resolve (`connections_unresolved`, the problems in its error): it
- * is checked first, and starts no token, no sandbox and no message to the runner. Otherwise it is recorded
- * `starting` and handed to the runner, as a person's session is (`handToRunner`).
+ * protocol reads (`agentRunStart`), which carries the skills of the plugins installed for the
+ * workspace that fit (the others are named in one log line); short of any of them, the row is
+ * recorded `failed` with the app's code for it (`runner_unavailable`, `repository_not_offered`,
+ * `harness_not_offered`, `agent_run_invalid`, whose reason is logged), and nothing is sent. So is
+ * a run whose agents name an MCP server that does not resolve (`connections_unresolved`, the
+ * problems in its error): it is checked first, and starts no token, no sandbox and no message to
+ * the runner. Then a run whose workspace's plugins could not be read (`agent_run_invalid`, with
+ * `PLUGINS_UNREAD_WORDS` its error): it never starts with fewer skills than were installed.
+ * Otherwise it is recorded `starting` and handed to the runner, as a person's session is
+ * (`handToRunner`).
  */
 export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promise<CloudSession> {
-  const { workspaceId, factory, team, automation, event, blockedBy } = firing;
+  const { workspaceId, factory, team, automation, event, blockedBy, installed } = firing;
   const id = ports.ids.newId();
   const now = ports.clock.nowSeconds();
   const harness = agentRunHarness(team, automation);
@@ -157,11 +219,21 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
   const repository = offer?.repositories.find((offered) => offered.toLowerCase() === wanted);
 
   let code: CellFailureCode | null = null;
-  const start = agentRunStart(team, automation, event, id);
+  let error: string | null = null;
+  const start = installed.ok
+    ? agentRunStart(team, automation, event, id, installed.skills)
+    : ({ ok: false, reason: 'the installed plugins could not be read' } as const);
   if (blockedBy !== undefined) {
     code = CELL_FAILURE_CODES.connectionsUnresolved;
+    error = blockedBy;
     ports.report(
       `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: its agents' servers do not resolve.`,
+    );
+  } else if (!installed.ok) {
+    code = CELL_FAILURE_CODES.agentRunInvalid;
+    error = PLUGINS_UNREAD_WORDS;
+    ports.report(
+      `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: the plugins installed for its workspace could not be read.`,
     );
   } else if (!offer) code = CELL_FAILURE_CODES.runnerUnavailable;
   else if (repository === undefined) code = CELL_FAILURE_CODES.repositoryNotOffered;
@@ -182,7 +254,7 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     status: code === null ? 'starting' : 'failed',
     title: agentRunTitle(automation.name, event),
     hostUrl: null,
-    error: code === CELL_FAILURE_CODES.connectionsUnresolved ? (blockedBy ?? null) : null,
+    error,
     errorCode: code,
     runnerId: code === null && offer ? offer.runnerId : null,
     createdAt: now,
@@ -197,6 +269,8 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     createdAt: new Date(now * 1000).toISOString(),
   });
   if (code !== null || !offer || !start.ok) return session;
+  const leftOut = installed.ok ? pluginsLeftOutLine(id, start.plugins, installed.names) : null;
+  if (leftOut !== null) ports.report(leftOut);
   return handToRunner(ports, session, offer.runnerId, { agentRun: start.value });
 }
 

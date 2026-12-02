@@ -1,5 +1,5 @@
 import { hasAgentTeam, parseAgentTeam } from '@consola/factory-spec';
-import { FAILURE_WORDS } from '../domain/agentRun.js';
+import { FAILURE_WORDS, pluginsLeftOutLine } from '../domain/agentRun.js';
 import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
@@ -32,7 +32,7 @@ import {
   WHO_MAY_TALK_WORDS,
 } from '../domain/slackRequests.js';
 import { slackThreadAuthors, slackThreadOf } from '../domain/slackThread.js';
-import { recordAgentRun } from './agentRuns.js';
+import { readInstalledSkills, recordAgentRun } from './agentRuns.js';
 import { handToRunner, stopSession } from './cloudSessions.js';
 import { sendFollowUp } from './followUps.js';
 import type { FollowUpAnswer } from './followUps.js';
@@ -106,8 +106,13 @@ export type SlackMessageOutcome =
       sessionId: string;
       answer: Exclude<FollowUpAnswer['kind'], 'not_running'> | 'failed';
     }
-  /** Not started, with a reply in the thread that says why. */
-  | { kind: 'no-orchestrator' | 'connections' | CellFailureCode | 'no-permalink' }
+  /**
+   * Not started, with a reply in the thread that says why: `plugins-unread` when the plugins
+   * installed for the workspace could not be read.
+   */
+  | {
+      kind: 'no-orchestrator' | 'connections' | CellFailureCode | 'no-permalink' | 'plugins-unread';
+    }
   /**
    * Started: the session, its thread, its run, and the start handed to the runner. When the
    * runner could not be told, the session ended `failed`, and the thread hears so from the
@@ -412,8 +417,11 @@ async function membersOf(
  * 3. the workspace's runner offers that repository, if there is one (in any case), and the
  *    orchestrator's harness (`claude` when it names none), in the words `startAgentRun` records;
  * 4. Slack gives the message's permalink, which the run names;
- * 5. the plan reads (`slackRequestStart`), told what the thread said before the message when it
- *    was written in one (`threadContextOf`).
+ * 5. the plugins installed for the workspace are read (`readInstalledSkills`): a run never starts
+ *    with fewer skills than its workspace installed;
+ * 6. the plan reads (`slackRequestStart`), with the skills of the installed plugins that fit (the
+ *    others named in one log line), told what the thread said before the message when it was
+ *    written in one (`threadContextOf`).
  *
  * Then the session is recorded (an agent run, `personId` null, its origin the message), the
  * thread with it (`slack_request`, which the session's row must hold first, its first turn taking
@@ -438,7 +446,7 @@ export async function startSlackRequest(
   const say = (text: string) =>
     bot.post({ channel: message.channelId, threadTs: message.threadTs, text });
   const decline = async (
-    kind: 'no-orchestrator' | 'connections' | CellFailureCode | 'no-permalink',
+    kind: 'no-orchestrator' | 'connections' | CellFailureCode | 'no-permalink' | 'plugins-unread',
     text: string,
   ) => {
     await say(text);
@@ -479,6 +487,9 @@ export async function startSlackRequest(
   const permalink = await bot.permalink({ channel: message.channelId, ts: message.ts });
   if (permalink === null) return decline('no-permalink', START_WORDS.noPermalink);
 
+  const installed = await readInstalledSkills(ports, workspaceId, `Did not start ${about}`);
+  if (!installed.ok) return decline('plugins-unread', START_WORDS.pluginsUnread);
+
   const id = ports.ids.newId();
   const now = ports.clock.nowSeconds();
   const start = slackRequestStart(
@@ -493,11 +504,14 @@ export async function startSlackRequest(
       ...(await threadContextOf(ports, app, bot, message, factory, about, where.sharedChannel)),
     },
     id,
+    installed.skills,
   );
   if (!start.ok) {
     ports.report(`Did not start ${about}: ${start.reason}`);
     return refusedFor(CELL_FAILURE_CODES.agentRunInvalid);
   }
+  const leftOut = pluginsLeftOutLine(id, start.plugins, installed.names);
+  if (leftOut !== null) ports.report(leftOut);
 
   const session: CloudSession = {
     id,

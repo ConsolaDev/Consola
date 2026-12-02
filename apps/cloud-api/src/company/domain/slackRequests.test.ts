@@ -1,6 +1,12 @@
-import { CODE_REVIEW_TEAM_FILES, parseAgentTeam, SLACK_NO_REPLY } from '@consola/factory-spec';
+import {
+  CODE_REVIEW_TEAM_FILES,
+  parseAgentTeam,
+  readPlugin,
+  SLACK_NO_REPLY,
+} from '@consola/factory-spec';
 import { readFollowUp } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
+import { installedSkillsOf } from './agentRun.js';
 import type { CloudSession } from './cloudSession.js';
 import { followUpBody } from './followUp.js';
 import type { SlackMessage } from './slackEvents.js';
@@ -70,6 +76,36 @@ describe('slackRequestStart', () => {
     if (!start.ok) throw new Error(start.reason);
     expect(start.value).not.toHaveProperty('checkout');
     expect(start.value.prompt).toContain('```text\nprice the catalog in euros\n```');
+  });
+
+  it('carries the skills of the plugins installed for the workspace, and says which', () => {
+    const files = {
+      texts: [
+        { path: '.claude-plugin/plugin.json', content: '{"name":"review-kit"}' },
+        { path: 'skills/check/SKILL.md', content: '---\ndescription: Checks.\n---\nCheck.\n' },
+      ],
+      binaries: [],
+    };
+    const read = readPlugin(files);
+    if (!read.ok) throw new Error('the plugin does not read');
+    const start = slackRequestStart(
+      team,
+      request,
+      'run-1',
+      installedSkillsOf([
+        {
+          installId: 'install-1',
+          name: 'review-kit',
+          repository: 'sprocket/claude-code-marketplace',
+          plugin: read.plugin,
+          files,
+        },
+      ]),
+    );
+    if (!start.ok) throw new Error(start.reason);
+    expect(start.plugins).toEqual({ carried: ['install-1'], leftOut: [] });
+    expect(start.value).not.toHaveProperty('plugins');
+    expect(start.value.prompt).toContain('- review-kit:check — Checks.');
   });
 
   it('says why a team with no orchestrator cannot plan one', () => {
