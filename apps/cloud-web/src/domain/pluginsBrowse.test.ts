@@ -245,7 +245,7 @@ describe('whose logo a plugin wears', () => {
   });
 
   it('is an installed one’s only when every one of its servers is at the vendor’s host', () => {
-    const at = (...servers: ReturnType<typeof server>[]) =>
+    const at = (...servers: Array<ReturnType<typeof server>>) =>
       brandOfInstalled(installed('tracker'), {
         marketplaces: [consola],
         components: { skills: [], agents: [], commands: [], hooks: [], mcpServers: servers },
