@@ -14,6 +14,7 @@ import { RELAY_SECRET, startFakeApi } from './testing/fakeApi.js';
 import type { FakeApi, FakeReach } from './testing/fakeApi.js';
 import { fakeClock } from './testing/fakeClock.js';
 import { forgedRunToken, mintRunToken } from './testing/runTokens.js';
+import { startStubAuthServer } from './testing/stubAuthServer.js';
 import { STUB_BOARD, STUB_TOOLS, startStubMcpServer } from './testing/stubMcpServer.js';
 import type { StubMcpServer, StubOptions } from './testing/stubMcpServer.js';
 
@@ -598,3 +599,123 @@ async function liveHashOf(server: StubMcpServer): Promise<string> {
   await client.close();
   return sha256(canonicalToolsJson(tools));
 }
+
+describe('a sign-in through the internal door', () => {
+  it('discovers, registers, exchanges, refreshes and revokes through the guard, against a stub', async () => {
+    const { relay, lines } = await setUp();
+    const auth = await startStubAuthServer();
+    closers.push(() => auth.close());
+    const door = (route: string, body: unknown) =>
+      post(
+        `http://127.0.0.1:${relay.internalPort}/internal/oauth/${route}`,
+        {
+          authorization: `Bearer ${RELAY_SECRET}`,
+        },
+        body,
+      );
+    const issuer = auth.issuer;
+
+    const found = (await (await door('discover', { url: auth.url })).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(found).toEqual({
+      kind: 'sign_in',
+      resource: auth.url,
+      issuer,
+      authorizationEndpoint: `${issuer}/authorize`,
+      tokenEndpoint: `${issuer}/token`,
+      registrationEndpoint: `${issuer}/register`,
+      revocationEndpoint: `${issuer}/revoke`,
+      clientIdMetadataDocument: false,
+      issPromised: true,
+      authMethods: ['none', 'client_secret_basic'],
+      scope: 'tickets:read offline_access',
+    });
+
+    const registered = await (
+      await door('register', {
+        registrationEndpoint: `${issuer}/register`,
+        redirectUri: 'http://localhost:5175/api/mcp-connections/oauth/callback',
+        clientName: 'Consola',
+        clientUri: 'http://localhost:5175',
+        authMethod: 'none',
+        scope: 'tickets:read offline_access',
+      })
+    ).json();
+    expect(registered).toEqual({
+      kind: 'registered',
+      clientId: 'client-sprocket-1',
+      clientSecret: null,
+      authMethod: 'none',
+      secretExpiresAt: null,
+    });
+
+    const client = { clientId: 'client-sprocket-1', clientSecret: null, authMethod: 'none' };
+    const exchanged = await (
+      await door('exchange', {
+        ...client,
+        tokenEndpoint: `${issuer}/token`,
+        code: 'code-sprocket-1',
+        codeVerifier: 'v'.repeat(43),
+        redirectUri: 'http://localhost:5175/api/mcp-connections/oauth/callback',
+        resource: auth.url,
+      })
+    ).json();
+    expect(exchanged).toEqual({
+      kind: 'tokens',
+      accessToken: 'at-sprocket-1',
+      refreshToken: 'rt-sprocket-1',
+      expiresIn: 3600,
+    });
+    const refreshed = await (
+      await door('refresh', {
+        ...client,
+        tokenEndpoint: `${issuer}/token`,
+        refreshToken: 'rt-sprocket-1',
+        resource: auth.url,
+      })
+    ).json();
+    expect(refreshed).toMatchObject({ kind: 'tokens', accessToken: 'at-sprocket-2' });
+    expect(
+      await (
+        await door('revoke', {
+          ...client,
+          revocationEndpoint: `${issuer}/revoke`,
+          token: 'rt-sprocket-2',
+          tokenKind: 'refresh_token',
+        })
+      ).json(),
+    ).toEqual({ kind: 'revoked' });
+
+    // The token requests carried PKCE's verifier and the resource; the first one no credential.
+    const token = auth.requests.find((request) => request.path === '/sprocket-auth/token');
+    expect(Object.fromEntries(new URLSearchParams(token?.body ?? ''))).toMatchObject({
+      code_verifier: 'v'.repeat(43),
+      resource: auth.url,
+    });
+    expect(auth.requests[0]?.headers.authorization).toBeUndefined();
+    // Nothing the relay logged holds a token or a code.
+    expect(lines.join('\n')).not.toMatch(/sprocket-1|sprocket-2/);
+  });
+
+  it('refuses a sign-in whose metadata redirects, without following it', async () => {
+    const { relay } = await setUp();
+    const auth = await startStubAuthServer();
+    closers.push(() => auth.close());
+    auth.answers.set('/.well-known/oauth-protected-resource/mcp', {
+      status: 302,
+      headers: { location: 'http://169.254.169.254/latest/meta-data' },
+    });
+    const answer = await post(
+      `http://127.0.0.1:${relay.internalPort}/internal/oauth/discover`,
+      { authorization: `Bearer ${RELAY_SECRET}` },
+      { url: auth.url },
+    );
+    expect(await answer.json()).toEqual({ kind: 'none', reason: 'unreachable' });
+    expect(auth.requests.map((request) => request.path)).toEqual([
+      '/mcp',
+      '/.well-known/oauth-protected-resource/mcp',
+    ]);
+  });
+});

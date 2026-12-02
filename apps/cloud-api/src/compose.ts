@@ -15,6 +15,7 @@ import { checkHealth as checkAccountsHealth } from './accounts/application/healt
 import type { Clock, Departures, InvitationMailer } from './accounts/application/ports.js';
 import { offeredSignInMethods } from './accounts/domain/signInMethods.js';
 import { systemClock } from './company/adapters/clock/systemClock.js';
+import { systemWaits } from './company/adapters/clock/systemWaits.js';
 import { createGitHubApp, loadGitHubAppKey } from './company/adapters/github/gitHubApp.js';
 import { createInstallChoiceSigner } from './company/adapters/github/installChoiceSigner.js';
 import { createInstallStateSigner } from './company/adapters/github/installStateSigner.js';
@@ -33,6 +34,7 @@ import {
   MCP_CONNECTION_ROUTES,
   registerMcpConnectionRoutes,
 } from './company/adapters/http/mcpConnections.js';
+import { MCP_SIGN_IN_ROUTES, registerMcpSignInRoutes } from './company/adapters/http/mcpSignIn.js';
 import { RELAY_ROUTES, registerRelayRoutes } from './company/adapters/http/relay.js';
 import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
 import { registerSlackRoutes, SLACK_ROUTES } from './company/adapters/http/slack.js';
@@ -49,6 +51,9 @@ import { createBoundSealer, createSecretSealer } from './company/adapters/sealin
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
 import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
 import { createRelayProbe } from './company/adapters/relay/relayProbe.js';
+import { createRelaySignIn } from './company/adapters/relay/relaySignIn.js';
+import { createSignInStateSigner, signInRandom } from './company/adapters/relay/signInSecrets.js';
+import { sameSite } from './company/adapters/relay/sites.js';
 import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
 import { createSlackInstallStateSigner } from './company/adapters/slack/installStateSigner.js';
 import { linkTokens } from './company/adapters/slack/linkTokens.js';
@@ -56,7 +61,10 @@ import { createSlackApi } from './company/adapters/slack/slackApi.js';
 import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
+import type { ForgottenSignIn } from './company/application/connectionPorts.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
+import { createMcpCredentials } from './company/application/mcpCredentials.js';
+import { createMcpSignIn } from './company/application/mcpSignIn.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
@@ -86,6 +94,7 @@ export const ROUTES = [
   ...SLACK_ROUTES,
   ...SLACK_EVENT_ROUTES,
   ...MCP_CONNECTION_ROUTES,
+  ...MCP_SIGN_IN_ROUTES,
   ...GATEWAY_ROUTES,
   ...RELAY_ROUTES,
   ...RING_ROUTES,
@@ -135,6 +144,13 @@ export type Api = {
   injectWebSocket: RunnerSocket['injectWebSocket'];
   /** Closes every runner's socket, so a server that is closing is not held open by one. */
   closeRunnerSockets: () => void;
+  /**
+   * Forgets what has expired, in every workspace: sign-ins to MCP servers begun and not finished.
+   * `main.ts` runs it on a timer. It never throws.
+   */
+  sweep: () => Promise<void>;
+  /** Once nothing under way would lose what it holds if the database closed: a token's refresh. */
+  settled: () => Promise<void>;
 };
 
 /**
@@ -169,7 +185,17 @@ export async function composeApi(
 
   // Company's side of a workspace's making, of a person's leaving it, and of an invite's making
   // and revoking, each run inside accounts' own transaction (`src/persistence/database.ts`).
-  const accounts = createAccountStores(db.accounts, { ...workspaceOpening, ...membershipChanges });
+  // What a leaving forgot of a person's sign-ins, from inside its transaction until it stands:
+  // `departures`, which runs once it does, takes it. A leaving undone leaves it to be replaced.
+  const forgotten = new Map<string, ForgottenSignIn[]>();
+  const leaver = (left: { workspaceId: string; personId: string }) =>
+    JSON.stringify([left.workspaceId, left.personId]);
+  const accounts = createAccountStores(db.accounts, {
+    ...workspaceOpening,
+    ...membershipChanges,
+    onLeft: (tx, left) =>
+      membershipChanges.onLeft(tx, left, (signIns) => forgotten.set(leaver(left), signIns)),
+  });
   const mailer =
     deps.mailer !== undefined
       ? deps.mailer
@@ -267,13 +293,20 @@ export async function composeApi(
     gateway: gateway ? gatewayAddresses(gateway.addressTemplate, gateway.secret) : null,
   };
 
-  // Once someone is out of a workspace (removed, or left), their cloud sessions there end. The
-  // removal is written by then, so a failure here is logged and changes nothing of it.
+  // Once someone is out of a workspace (removed, or left), the tokens of their sign-ins there are
+  // revoked, as far as the services answer and holding no one up, and their cloud sessions there
+  // end. The removal is written by then, so a failure here is logged and changes nothing of it.
   const departures: Departures = {
-    left: (left) =>
-      endSessionsOfFormerMember(cloudSessions, left).catch(() => {
+    left: async (left) => {
+      const signIns = forgotten.get(leaver(left)) ?? [];
+      forgotten.delete(leaver(left));
+      later(async () => {
+        for (const signIn of signIns) await mcpCredentials.revoke(signIn);
+      });
+      await endSessionsOfFormerMember(cloudSessions, left).catch(() => {
         report('Ending the cloud sessions of someone who left a workspace failed.');
-      }),
+      });
+    },
   };
 
   // MCP connections: the routes manage them, and the runs of agent teams read what resolves. A
@@ -284,9 +317,26 @@ export async function composeApi(
     ? createBoundSealer(config.connectionSecretsKey)
     : null;
   const { relay } = config;
+  // A sign-in's requests go out through the relay too (CON-270): its internal door's sign-in
+  // routes, and nothing else.
+  const relaySignIn = relay
+    ? createRelaySignIn({ internalUrl: relay.internalUrl, secret: relay.secret, report })
+    : null;
+  // What a connection's calls carry: its key, or its sign-in's token, refreshed once at a time.
+  const mcpCredentials = createMcpCredentials({
+    store: connectionStore,
+    sealer: boundSealer,
+    relay: relaySignIn,
+    configured: config.mcpOAuthClients,
+    clock: systemClock,
+    ids: randomIds,
+    waits: systemWaits,
+    report,
+  });
   const mcpConnections = createMcpConnections({
     store: connectionStore,
     sealer: boundSealer,
+    credentials: mcpCredentials,
     probe: relay
       ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, report })
       : null,
@@ -295,6 +345,7 @@ export async function composeApi(
     clock: systemClock,
     ids: randomIds,
     loopback: config.relayLoopback,
+    later,
     report,
   });
 
@@ -307,7 +358,7 @@ export async function composeApi(
     tokens: createRelayTokenStore(db.company),
     tokenMaker: relayTokens,
     sessions,
-    sealer: boundSealer,
+    credentials: mcpCredentials,
     clock: systemClock,
     ids: randomIds,
     report,
@@ -475,6 +526,31 @@ export async function composeApi(
   // MCP connections. With no relay configured, a connection is saved `unchecked` and a check
   // answers 503 `relay_not_configured`.
   registerMcpConnectionRoutes(app, { whoIsAsking, membership, connections: mcpConnections });
+  // Signing in to one (CON-270): its state signed under a key of its own, derived from
+  // `BETTER_AUTH_SECRET`; its tools read once its sign-in is saved.
+  registerMcpSignInRoutes(app, {
+    whoIsAsking,
+    membership,
+    publicUrl: config.publicUrl,
+    report,
+    signIn: createMcpSignIn({
+      store: connectionStore,
+      sealer: boundSealer,
+      relay: relaySignIn,
+      states: createSignInStateSigner(config.authSecret),
+      random: signInRandom,
+      membership,
+      clock: systemClock,
+      publicUrl: config.publicUrl,
+      configured: config.mcpOAuthClients,
+      loopback: config.relayLoopback,
+      sameSite,
+      credentials: mcpCredentials,
+      later,
+      afterSignIn: (target) => mcpConnections.afterSignIn(target),
+      report,
+    }),
+  });
 
   // The session gateway, which is no person and presents its secret: where a running session's
   // host is, and which of the sockets it holds may stay open.
@@ -513,5 +589,13 @@ export async function composeApi(
     auth,
     injectWebSocket: runner.injectWebSocket,
     closeRunnerSockets: runner.closeAll,
+    sweep: async () => {
+      try {
+        await connectionStore.sweepSignIns(new Date().toISOString());
+      } catch {
+        report('Sweeping expired sign-ins to MCP servers failed: the database did not answer.');
+      }
+    },
+    settled: () => mcpCredentials.settled(),
   };
 }

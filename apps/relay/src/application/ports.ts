@@ -1,4 +1,5 @@
 import type { CallOutcome } from '../domain/calls.js';
+import type { RefusalReason } from '../domain/refused.js';
 import type { ToolDefinition } from '../domain/tools.js';
 
 /**
@@ -169,3 +170,37 @@ export type ResolvePort = {
   /** Sends the API calls the relay made. Never throws. */
   report(calls: readonly CallReport[]): Promise<ReportAnswer>;
 };
+
+/**
+ * One request of a sign-in (`application/oauth.ts`): a metadata document, a registration, a token
+ * or a revocation. `readBody` says whether its answer's body is read, as JSON: a 401's is not.
+ */
+export type OAuthRequest = {
+  url: string;
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: string;
+  readBody: boolean;
+};
+
+/**
+ * What a request of a sign-in came to: an answer, with its status, its `WWW-Authenticate` and its
+ * body read as JSON (`undefined` when not read, or not JSON); or nothing, with the guard's reason
+ * when it refused (`domain/refused.ts`), else null (no answer in time, or no connection).
+ */
+export type OAuthAnswer =
+  | { kind: 'answered'; status: number; wwwAuthenticate: string | null; json: unknown }
+  | { kind: 'unreachable'; refused: RefusalReason | null };
+
+/**
+ * Sends one request of a sign-in through the guard, held to a sign-in's own cap and time. Never
+ * throws: a failure is `unreachable`.
+ */
+export type OAuthHttp = (request: OAuthRequest, signal: AbortSignal) => Promise<OAuthAnswer>;
+
+/**
+ * Whether every address a URL's host resolves to is public (or loopback, where the relay may go
+ * there): for the sign-in page, which a person's browser opens and the relay never connects to.
+ * Never throws: a name that does not resolve is not public.
+ */
+export type HostCheck = (url: URL, signal: AbortSignal) => Promise<boolean>;

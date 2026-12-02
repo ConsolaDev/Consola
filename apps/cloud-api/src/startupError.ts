@@ -43,6 +43,9 @@ function secretsOf(config: CloudConfig): string[] {
   if (config.gateway) secrets.push(config.gateway.secret);
   if (config.relay) secrets.push(config.relay.secret);
   if (config.email) secrets.push(config.email.resendApiKey);
+  for (const client of config.mcpOAuthClients) {
+    if (client.clientSecret !== null) secrets.push(client.clientSecret);
+  }
   if (config.runner) {
     secrets.push(config.runner.secret, config.runner.sessionSecretsKey);
     // The pass key's private part, however the rest of the key is written out.
@@ -57,7 +60,8 @@ function secretsOf(config: CloudConfig): string[] {
  * One plain line for a failure while the API starts: the error's own words, never the database
  * address or its password, `BETTER_AUTH_SECRET`, the Google or GitHub client secrets (the GitHub
  * App's and the sign-in app's), the webhook secret, the runner's secret, the pass key, the
- * connection and session secrets keys, the gateway's secret or the relay's.
+ * connection and session secrets keys, the gateway's secret, the relay's, or an MCP sign-in client's
+ * secret (`MCP_OAUTH_CLIENTS`).
  */
 export function describeStartupFailure(error: unknown, config: CloudConfig): string {
   const message =

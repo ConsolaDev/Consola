@@ -4389,6 +4389,25 @@
               "raw"
             ]
           },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "oauth"
+            ],
+            "description": "How it proves who it is: an API key (`api_key`), or a person’s sign-in at the service (`oauth`)."
+          },
+          "actsAs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null for an API key, or before anyone signed in."
+          },
           "owner": {
             "$ref": "#/components/schemas/McpOwner"
           },
@@ -4400,7 +4419,22 @@
               "unreachable",
               "refused",
               "needs_reconnect"
-            ]
+            ],
+            "description": "How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, or enters its key again."
+          },
+          "reconnectReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "person_left"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`)."
           },
           "tools": {
             "anyOf": [
@@ -4463,8 +4497,11 @@
           "url",
           "header",
           "scheme",
+          "auth",
+          "actsAs",
           "owner",
           "health",
+          "reconnectReason",
           "tools",
           "grants"
         ],
@@ -4604,9 +4641,19 @@
               "raw"
             ]
           },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "oauth"
+            ],
+            "default": "api_key",
+            "description": "`api_key` (the default) keeps `apiKey`; `oauth` takes none, and is signed in to afterwards (`POST /api/mcp-connections/{connectionId}/sign-in`)."
+          },
           "apiKey": {
             "type": "string",
-            "maxLength": 4096
+            "maxLength": 4096,
+            "default": ""
           },
           "owner": {
             "anyOf": [
@@ -4682,8 +4729,7 @@
         "required": [
           "name",
           "displayName",
-          "url",
-          "apiKey"
+          "url"
         ],
         "additionalProperties": false,
         "description": "A server to connect. `name` is what agents’ files call it (a lowercase name of at most 64 characters); `header` defaults to `authorization` and `scheme` to `bearer`. The key is sealed before it is stored and never answered."
@@ -4809,6 +4855,25 @@
               "raw"
             ]
           },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "api_key",
+              "oauth"
+            ],
+            "description": "How it proves who it is: an API key (`api_key`), or a person’s sign-in at the service (`oauth`)."
+          },
+          "actsAs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null for an API key, or before anyone signed in."
+          },
           "owner": {
             "$ref": "#/components/schemas/McpOwner"
           },
@@ -4820,7 +4885,22 @@
               "unreachable",
               "refused",
               "needs_reconnect"
-            ]
+            ],
+            "description": "How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, or enters its key again."
+          },
+          "reconnectReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "person_left"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`)."
           },
           "tools": {
             "anyOf": [
@@ -4894,8 +4974,11 @@
           "url",
           "header",
           "scheme",
+          "auth",
+          "actsAs",
           "owner",
           "health",
+          "reconnectReason",
           "tools",
           "grants",
           "access",
@@ -4976,6 +5059,7 @@
             "type": "string",
             "enum": [
               "not_connected",
+              "needs_reconnect",
               "tools_unread",
               "unknown_tool",
               "write_needs_grant",
@@ -4993,6 +5077,162 @@
         ],
         "additionalProperties": false,
         "description": "What keeps an agent from a server it names."
+      },
+      "McpSignInOptions": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "offered": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "signInHost": {
+                "type": "string",
+                "description": "The host of the service’s sign-in page: whose account the server will use. A start sends it back."
+              },
+              "sameSite": {
+                "type": "boolean",
+                "description": "Whether that host and the server’s are one site (one registrable domain, by the Public Suffix List). Two sites may be run by different people."
+              }
+            },
+            "required": [
+              "offered",
+              "signInHost",
+              "sameSite"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "offered": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "no_sign_in",
+                  "resource_mismatch",
+                  "issuer_mismatch",
+                  "no_pkce",
+                  "unsupported",
+                  "unsafe_address",
+                  "unreachable",
+                  "no_client"
+                ],
+                "description": "Why not: it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), no PKCE (`no_pkce`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), it did not answer (`unreachable`), or no client Consola can be (`no_client`)."
+              }
+            },
+            "required": [
+              "offered",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Whether a server offers a sign-in Consola can use, as the relay read it: if not, the connection takes an API key."
+      },
+      "McpSignInOptionsAsk": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false,
+        "description": "The server’s address."
+      },
+      "McpSignInStart": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The service’s sign-in page, https."
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "McpSignInAsk": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "The connection’s address, as the person was shown it."
+          },
+          "signInHost": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "The sign-in page’s host, as `sign-in-options` answered it."
+          }
+        },
+        "required": [
+          "url",
+          "signInHost"
+        ],
+        "additionalProperties": false,
+        "description": "What the person was shown: whose account which server will use."
+      },
+      "McpClientMetadata": {
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "client_uri": {
+            "type": "string"
+          },
+          "redirect_uris": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "grant_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "response_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "token_endpoint_auth_method": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "client_uri",
+          "redirect_uris",
+          "grant_types",
+          "response_types",
+          "token_endpoint_auth_method"
+        ],
+        "additionalProperties": false
       },
       "GatewayRoute": {
         "type": "object",
@@ -18508,6 +18748,725 @@
                       "additionalProperties": false
                     }
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mcp-connections/sign-in-options": {
+      "post": {
+        "summary": "Whether an MCP server offers a sign-in",
+        "description": "Has the relay ask the server at `url` how it is signed in to (its 401, its protected resource metadata, its authorization server’s), and says whether Consola can sign in there. Only an owner or admin may: it has the relay connect to an address they type.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpSignInOptionsAsk"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether it offers a sign-in Consola can use.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSignInOptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The address is not one a connection could be saved with (`invalid_address`, in words). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invalid_address"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invalid_request"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No relay is configured (`relay_not_configured`), the relay did not answer (`relay_unavailable`), or there is no `CONNECTION_SECRETS_KEY` (`connections_not_configured`). Nothing was asked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "relay_not_configured"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "relay_unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "connections_not_configured"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mcp-connections/{connectionId}/sign-in": {
+      "post": {
+        "summary": "Sign in to an MCP connection",
+        "description": "Begins a sign-in to a connection that signs in, as the person asking: its client chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier kept sealed, and a state signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `/api/mcp-connections/oauth/callback`. The body is what the person was shown before they said yes (the connection’s address and the sign-in page’s host); either one different now is refused, so nobody signs in somewhere they were not told of. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "connectionId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpSignInAsk"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where the browser goes to sign in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSignInStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not what the route takes. Or: No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no connection with that id, whether or not another workspace does.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "connection_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "address_changed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "sign_in_moved"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_oauth"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_sign_in"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "no_sign_in",
+                            "resource_mismatch",
+                            "issuer_mismatch",
+                            "no_pkce",
+                            "unsupported",
+                            "unsafe_address",
+                            "unreachable",
+                            "no_client"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "registration_refused"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The person began 10 sign-ins in the last ten minutes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_many_sign_ins"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No relay is configured (`relay_not_configured`), the relay did not answer (`relay_unavailable`), or there is no `CONNECTION_SECRETS_KEY` (`connections_not_configured`). Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "relay_not_configured"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "relay_unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "connections_not_configured"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mcp-connections/oauth/callback": {
+      "get": {
+        "summary": "Where a service sends a person back after signing in",
+        "description": "The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page with how it ended in `?mcp=`: one of `connected`, `denied`, `refused`, `bad_state`, `expired`, `signed_out`, `not_allowed`, `issuer_mismatch`, `connection_changed`, `unavailable`, `not_saved`, `not_configured`.",
+        "responses": {
+          "302": {
+            "description": "To `<PUBLIC_URL>/?mcp=<result>#/mcps`, and nowhere else.",
+            "headers": {
+              "location": {
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mcp-connections/oauth/client-metadata.json": {
+      "get": {
+        "summary": "Consola’s OAuth Client ID Metadata Document",
+        "description": "What a service reads to know Consola as a client when its address is the client id (draft-ietf-oauth-client-id-metadata-document): its name, its address and its one redirect URI, a public client. Served only where `PUBLIC_URL` is https at a public host, since a service fetches it.",
+        "responses": {
+          "200": {
+            "description": "The document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpClientMetadata"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This deployment serves none: its `PUBLIC_URL` is not https at a public host.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }

@@ -1,14 +1,10 @@
 import { isEnded } from '../domain/cloudSession.js';
-import { availableToFactory, credentialHeaders, sealBinding } from '../domain/mcpConnections.js';
+import { availableToFactory, credentialHeaders } from '../domain/mcpConnections.js';
 import { RELAY_ANSWER_SECONDS, relayTokenEnds, toolsUnderGrant } from '../domain/relay.js';
 import type { McpCallRecord, RelayCall, RelayResolve } from '../domain/relay.js';
 import type { AgentGiven } from '../domain/runServers.js';
-import type {
-  BoundSealer,
-  ConnectionStore,
-  RelayTokens,
-  RelayTokenStore,
-} from './connectionPorts.js';
+import type { ConnectionStore, RelayTokens, RelayTokenStore } from './connectionPorts.js';
+import type { McpCredentials } from './mcpCredentials.js';
 import type { Clock, CloudSessionStore, Ids } from './ports.js';
 
 /*
@@ -17,8 +13,9 @@ import type { Clock, CloudSessionStore, Ids } from './ports.js';
  * with the servers and tools that agent was given. The relay, which holds no database and no key, asks what a token reaches on a server
  * (`resolve`) and reports the calls agents made (`recordCalls`).
  *
- * `resolve` opens the connection's key to hand it to the relay, in the answer's headers. No report
- * line holds the key, the headers or the token: a line names ids alone.
+ * `resolve` opens the connection's key, or its sign-in's access token (refreshed first when it is
+ * close to its end, `McpCredentials`), to hand it to the relay, in the answer's headers. No report
+ * line holds the key, the token, the headers or the run's token: a line names ids alone.
  */
 
 /** What the relay's use cases need. */
@@ -30,8 +27,11 @@ export type RelayRunPorts = {
   tokenMaker: RelayTokens;
   /** Whether a run's session still runs. */
   sessions: Pick<CloudSessionStore, 'find'>;
-  /** Null without `CONNECTION_SECRETS_KEY`: then no key opens, and no server resolves. */
-  sealer: BoundSealer | null;
+  /**
+   * What a connection's calls carry: its key, or its sign-in's token, refreshed. Without
+   * `CONNECTION_SECRETS_KEY` nothing opens, and no server resolves.
+   */
+  credentials: Pick<McpCredentials, 'secretFor'>;
   clock: Clock;
   /** A recorded call's id. */
   ids: Ids;
@@ -50,11 +50,11 @@ export type RelayRunStart = {
 
 /**
  * What a token reaches on a server: `resolved`, with the answer; `unknown` for a token or server
- * the run does not have, a connection gone or no longer granted to the run's factory, or none of
- * the run's tools left under the grant as it is now; `ended` once the run's session ended, or
- * its token is past its 12 hours (`RELAY_TOKEN_SECONDS`), with the run as the token's own row names
- * it, so the relay ends every token of it;
- * `unavailable` when the connection's key does not open.
+ * the run does not have, a connection gone, no longer granted to the run's factory or that needs
+ * reconnecting, or none of the run's tools left under the grant as it is now; `ended` once the
+ * run's session ended, or its token is past its 12 hours (`RELAY_TOKEN_SECONDS`), with the run as
+ * the token's own row names it, so the relay ends every token of it; `unavailable` when no
+ * credential can be had now, which may pass.
  */
 export type RelayResolving =
   | { kind: 'resolved'; answer: RelayResolve }
@@ -101,13 +101,18 @@ export function createRelayRuns(ports: RelayRunPorts) {
      * token is one the app made; it is not past its 12 hours, and its session has not ended
      * (`starting` or `running`); the token's agent was given the server; its connection is still
      * there, and still granted to the run's factory (a factory's own connection has its grant too);
-     * some of its tools are left under the grant as it is now (`toolsUnderGrant`); its key opens.
-     * The tools are those that agent was given as the run started, never more, that the checked
-     * list still has: a grant lowered to `read`, or a server its file named bare, keeps only those
-     * the list marks read-only, and no list read keeps none. Another agent's tools are never among
-     * them, whatever server the two share. The answer is never kept past the token's end.
-     * The connection's health is not asked: it is the last check's word, and a server unreachable
-     * then may answer now. A key that does not open leaves the connection `needs_reconnect`.
+     * it does not read `needs_reconnect`; some of its tools are left under the grant as it is now
+     * (`toolsUnderGrant`); its key opens, or its sign-in's token does (refreshed when close to its
+     * end). The tools are those that agent was given as the run started, never more, that the
+     * checked list still has: a grant lowered to `read`, or a server its file named bare, keeps
+     * only those the list marks read-only, and no list read keeps none. Another agent's tools are
+     * never among them, whatever server the two share. The answer is never kept past the token's
+     * end.
+     * The connection's health is the last check's word, and a server unreachable then may answer
+     * now, so only `needs_reconnect` is asked: the run is told what it is told of a connection
+     * that is gone (`unknown`, which the relay says in words), until someone reconnects it. A key
+     * that does not open, a sign-in gone or a refresh refused leaves it so. A refresh the relay or
+     * the service did not answer in time changes nothing, and is `unavailable`: the run asks again.
      */
     async resolve(tokenHash: string, server: string): Promise<RelayResolving> {
       const run = await tokens.findByHash(tokenHash);
@@ -131,25 +136,17 @@ export function createRelayRuns(ports: RelayRunPorts) {
       ]);
       if (connection === null) return UNKNOWN;
       const [available] = availableToFactory(factoryId, [connection], grants, lists);
-      if (available === undefined) return UNKNOWN;
+      if (available === undefined || available.needsReconnect) return UNKNOWN;
       const tools = toolsUnderGrant(given, available);
       if (tools.length === 0) return UNKNOWN;
       const about = `MCP connection ${connectionId} (workspace ${workspaceId}, session ${sessionId})`;
-      const { sealer } = ports;
-      if (sealer === null) {
+      // One that needs reconnecting is set so, and said, by `secretFor`.
+      const credential = await ports.credentials.secretFor(connection);
+      if (credential.kind === 'needs_reconnect') return UNKNOWN;
+      if (credential.kind === 'unavailable') {
         ports.report(
-          `${about}: no key opens without CONNECTION_SECRETS_KEY, so the relay got none.`,
+          `${about}: no credential could be had for it (no CONNECTION_SECRETS_KEY, or a refresh not answered), so the relay got none.`,
         );
-        return UNAVAILABLE;
-      }
-      const secret = await store.secretOf(workspaceId, connectionId);
-      const apiKey =
-        secret === null
-          ? null
-          : sealer.open(secret.sealed, sealBinding(workspaceId, connectionId, 'api_token'));
-      if (apiKey === null) {
-        await store.setHealth(workspaceId, connectionId, 'needs_reconnect');
-        ports.report(`${about} needs reconnecting: its key does not open, so the relay got none.`);
         return UNAVAILABLE;
       }
       return {
@@ -160,7 +157,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
           factoryId,
           connectionId,
           url: connection.settings.url,
-          headers: credentialHeaders(connection.settings, apiKey),
+          headers: credentialHeaders(connection.settings, credential.secret),
           tools,
           until: at(Math.min(ports.clock.nowSeconds() + RELAY_ANSWER_SECONDS, ends)),
         },

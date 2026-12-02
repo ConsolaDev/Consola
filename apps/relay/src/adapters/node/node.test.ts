@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UpstreamTarget } from '../../application/ports.js';
 import type { ProbeAnswer } from '../../application/probe.js';
 import { bearerCheck, runTokenCheck, sha256 } from './hasher.js';
-import { createInternalDoor } from './internalDoor.js';
+import { OAUTH_PATHS, createInternalDoor } from './internalDoor.js';
+import type { OAuthCases } from './internalDoor.js';
 import { readCapped, serveRelay } from './server.js';
 import type { Handler } from './server.js';
 
@@ -207,6 +208,136 @@ describe('the internal door', () => {
     expect(text).not.toContain('sk-sprocket');
     expect(door.lines.join('\n')).not.toContain('sk-sprocket');
     expect(door.lines).toEqual(['the internal door’s probe failed in the relay: TypeError']);
+  });
+});
+
+/** The internal door with sign-in cases that record what they were asked, and answer `answer`. */
+function signInDoor(
+  answer: (route: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
+) {
+  const asked: Array<{ route: string; input: unknown }> = [];
+  const lines: string[] = [];
+  const recorded =
+    (route: keyof typeof OAUTH_PATHS) =>
+    (input: unknown, signal: AbortSignal): Promise<never> => {
+      asked.push({ route, input });
+      return answer(route, input, signal) as Promise<never>;
+    };
+  const oauth: OAuthCases = {
+    discover: recorded('discover'),
+    register: recorded('register'),
+    exchange: recorded('exchange'),
+    refresh: recorded('refresh'),
+    revoke: recorded('revoke'),
+  };
+  const handle = createInternalDoor({
+    secret: SECRET,
+    probe: async () => TOOLS,
+    oauth,
+    log: (line) => lines.push(line),
+    oauthDeadlineMs: 200,
+  });
+  return { handle, asked, lines };
+}
+
+const REFRESH_BODY = {
+  tokenEndpoint: 'https://auth.sprocket.example/token',
+  clientId: 'client-sprocket',
+  clientSecret: null,
+  authMethod: 'none',
+  refreshToken: 'rt-sprocket-1',
+  resource: 'https://mcp.sprocket.example/mcp',
+};
+
+describe('the internal door’s sign-in routes', () => {
+  it('take the relay’s secret, then exactly their bodies, and answer the use case', async () => {
+    const door = signInDoor(async () => ({
+      kind: 'tokens',
+      accessToken: 'at',
+      refreshToken: null,
+      expiresIn: 60,
+    }));
+    const refused = await door.handle(
+      probeRequest({
+        path: OAUTH_PATHS.refresh,
+        headers: { authorization: 'Bearer wrong' },
+        body: JSON.stringify(REFRESH_BODY),
+      }),
+    );
+    expect(refused.status).toBe(401);
+    for (const body of [
+      JSON.stringify({ ...REFRESH_BODY, extra: true }),
+      JSON.stringify({ ...REFRESH_BODY, refreshToken: 'a\nb' }),
+      JSON.stringify({ ...REFRESH_BODY, authMethod: 'private_key_jwt' }),
+      'nope',
+    ]) {
+      const answer = await door.handle(probeRequest({ path: OAUTH_PATHS.refresh, body }));
+      expect(answer.status).toBe(400);
+    }
+    expect(door.asked).toEqual([]);
+    const answer = await door.handle(
+      probeRequest({ path: OAUTH_PATHS.refresh, body: JSON.stringify(REFRESH_BODY) }),
+    );
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(await answer.json()).toEqual({
+      kind: 'tokens',
+      accessToken: 'at',
+      refreshToken: null,
+      expiresIn: 60,
+    });
+    expect(door.asked).toEqual([{ route: 'refresh', input: REFRESH_BODY }]);
+  });
+
+  it('serve each route at its path, and none without the sign-in’s cases', async () => {
+    const door = signInDoor(async (route) => ({ route }));
+    const answer = await door.handle(
+      probeRequest({
+        path: OAUTH_PATHS.discover,
+        body: JSON.stringify({ url: 'https://mcp.sprocket.example/mcp' }),
+      }),
+    );
+    expect(await answer.json()).toEqual({ route: 'discover' });
+    expect((await door.handle(probeRequest({ path: '/internal/oauth/other' }))).status).toBe(404);
+    expect(
+      (await door.handle(probeRequest({ path: OAUTH_PATHS.discover, method: 'GET' }))).status,
+    ).toBe(405);
+    const without = createInternalDoor({ secret: SECRET, probe: async () => TOOLS, log: () => {} });
+    expect(
+      (
+        await without(
+          probeRequest({
+            path: OAUTH_PATHS.discover,
+            body: JSON.stringify({ url: 'https://a.example' }),
+          }),
+        )
+      ).status,
+    ).toBe(404);
+  });
+
+  it('bound each ask, and answer 500 for one that failed, naming the route and the error’s kind alone', async () => {
+    const slow = signInDoor(
+      (_route, _input, signal) =>
+        new Promise((done) =>
+          signal.addEventListener('abort', () => done({ kind: 'unavailable' })),
+        ),
+    );
+    const started = Date.now();
+    const bounded = await slow.handle(
+      probeRequest({ path: OAUTH_PATHS.refresh, body: JSON.stringify(REFRESH_BODY) }),
+    );
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(await bounded.json()).toEqual({ kind: 'unavailable' });
+
+    const failing = signInDoor(async () => {
+      throw new TypeError('the token rt-sprocket-1 was bad');
+    });
+    const answer = await failing.handle(
+      probeRequest({ path: OAUTH_PATHS.refresh, body: JSON.stringify(REFRESH_BODY) }),
+    );
+    expect(answer.status).toBe(500);
+    expect(await answer.text()).not.toContain('rt-sprocket');
+    expect(failing.lines).toEqual(['the internal door’s refresh failed in the relay: TypeError']);
   });
 });
 

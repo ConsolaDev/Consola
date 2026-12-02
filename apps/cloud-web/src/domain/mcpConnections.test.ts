@@ -1,23 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import {
   accessOf,
+  asksForSignIn,
   changesOf,
   checkMcpDraft,
   draftOf,
   editChanges,
   grantsChanged,
   headerChoiceOf,
+  isSignInAddress,
   MCP_LIST_START,
   mcpConnectionChecked,
+  mcpDialogClosed,
+  mcpDialogKey,
   mcpFormProblems,
   mcpReadAnswered,
   mcpReadAsked,
-  mcpDialogClosed,
-  mcpDialogKey,
   newMcpDraft,
+  offerFor,
   openMcpDialog,
+  readMcpSignInResult,
   suggestMcpName,
   withAccess,
+  withAuth,
   withHeaderChoice,
   withOwner,
 } from './mcpConnections';
@@ -41,6 +46,7 @@ const draft: McpDraft = {
   url: 'https://mcp.sprocket.example/mcp',
   header: '',
   scheme: 'bearer',
+  auth: 'api_key',
   apiKey: 'sk-sprocket-1',
   owner: { kind: 'workspace' },
   grants: [],
@@ -209,8 +215,11 @@ describe('changesOf', () => {
     url: 'https://mcp.sprocket.example/mcp',
     header: 'authorization',
     scheme: 'bearer',
+    auth: 'api_key',
+    actsAs: null,
     owner: { kind: 'workspace' },
     health: 'ok',
+    reconnectReason: null,
     tools: null,
     grants: [],
   };
@@ -242,8 +251,11 @@ describe('the dialog’s form', () => {
     url: 'https://mcp.sprocket.example/mcp',
     header: 'authorization',
     scheme: 'bearer',
+    auth: 'api_key',
+    actsAs: null,
     owner: { kind: 'workspace' },
     health: 'ok',
+    reconnectReason: null,
     tools: null,
     grants: [{ factoryId: 'f-desk', access: 'read' }],
   };
@@ -254,6 +266,7 @@ describe('the dialog’s form', () => {
       apiKey: '',
       header: '',
       scheme: 'bearer',
+      auth: 'api_key',
       owner: { kind: 'workspace' },
       grants: [],
     });
@@ -359,8 +372,11 @@ describe('the list a page shows', () => {
     url: 'https://mcp.sprocket.example/mcp',
     header: 'authorization',
     scheme: 'bearer',
+    auth: 'api_key',
+    actsAs: null,
     owner: { kind: 'workspace' },
     health: 'unchecked',
+    reconnectReason: null,
     tools: null,
     grants: [],
   };
@@ -534,5 +550,60 @@ describe('the MCP dialog opening and closing', () => {
     dialog.close();
     dialog.settle();
     expect(page.open).toBe(false);
+  });
+});
+
+describe('a connection that signs in (CON-270)', () => {
+  it('takes no key and no header, and an edit changes neither', () => {
+    const draft = withAuth(
+      {
+        ...newMcpDraft({ kind: 'workspace' }),
+        name: 'notion',
+        displayName: 'Notion',
+        url: 'https://mcp.notion.com/mcp',
+        apiKey: 'typed',
+        header: 'x-key',
+        scheme: 'raw',
+      },
+      'oauth',
+    );
+    expect(draft).toMatchObject({ auth: 'oauth', apiKey: '', header: '', scheme: 'bearer' });
+    expect(checkMcpDraft(draft, false)).toEqual({});
+    expect(withAuth(draft, 'api_key').auth).toBe('api_key');
+  });
+
+  it('asks about a sign-in only for a whole address, and keeps an answer for its own address alone', () => {
+    expect(asksForSignIn('https://mcp.notion.com/mcp')).toBe(true);
+    for (const half of ['', 'https://', 'mcp.notion', 'http://mcp.notion.com/mcp']) {
+      expect(asksForSignIn(half)).toBe(false);
+    }
+    const offered = {
+      kind: 'offered',
+      url: 'https://a.example/mcp',
+      signInHost: 'auth.a.example',
+      sameSite: true,
+    } as const;
+    expect(offerFor(offered, 'https://a.example/mcp')).toBe(offered);
+    expect(offerFor(offered, 'https://b.example/mcp')).toEqual({ kind: 'unasked' });
+  });
+
+  it('reads how a sign-in ended, a result it does not know as unknown', () => {
+    expect(readMcpSignInResult('connected')).toBe('connected');
+    expect(readMcpSignInResult('issuer_mismatch')).toBe('issuer_mismatch');
+    expect(readMcpSignInResult('<script>')).toBe('unknown');
+    expect(readMcpSignInResult(null)).toBeNull();
+  });
+
+  it('goes only to an https sign-in page, or loopback in development', () => {
+    expect(isSignInAddress('https://auth.notion.com/authorize?x=1')).toBe(true);
+    expect(isSignInAddress('http://localhost:4000/authorize')).toBe(true);
+    for (const refused of [
+      'http://auth.example/authorize',
+      'javascript:alert(1)',
+      'https://u:p@a.example/',
+      'nope',
+    ]) {
+      expect(isSignInAddress(refused)).toBe(false);
+    }
   });
 });

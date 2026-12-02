@@ -28,15 +28,31 @@ export type Owner = McpOwner;
 export type McpHealth = McpConnection['health'];
 export type McpAccess = McpGrant['access'];
 export type McpScheme = McpConnection['scheme'];
+/** How a connection proves who it is: an API key, or a person's sign-in at the service. */
+export type McpAuth = McpConnection['auth'];
+/** Whether a server offers a sign-in Consola can use, as the API answered it. */
+export type McpSignInOptions = components['schemas']['McpSignInOptions'];
+/** Why a server offers no sign-in Consola can use. */
+export type NoSignInReason = Extract<McpSignInOptions, { offered: false }>['reason'];
 export type McpTools = NonNullable<McpConnection['tools']>;
 
-/** What the Add and Edit dialog holds. A blank `header` means the API's default. */
+/**
+ * Whose account a sign-in is to, and which server will use it: what a person is shown before they
+ * leave for the service. `sameSite` is the API's word on whether the two hosts are one site.
+ */
+export type SignInTo = { url: string; signInHost: string; sameSite: boolean };
+
+/**
+ * What the Add and Edit dialog holds. A blank `header` means the API's default. A connection that
+ * signs in (`auth: 'oauth'`) takes no key and no header: its token goes as `Authorization: Bearer`.
+ */
 export type McpDraft = {
   name: string;
   displayName: string;
   url: string;
   header: string;
   scheme: McpScheme;
+  auth: McpAuth;
   apiKey: string;
   owner: Owner;
   grants: Array<{ factoryId: string; access: McpAccess }>;
@@ -147,6 +163,8 @@ export function checkMcpDraft(draft: McpDraft, editing: boolean): McpProblems {
   }
   const url = urlProblem(draft.url);
   if (url !== null) problems.url = url;
+  // A connection that signs in takes no key and no header: the form shows neither.
+  if (draft.auth === 'oauth') return problems;
   if (draft.header.trim() !== '') {
     const header = headerProblem(draft.header.trim());
     if (header !== null) problems.header = header;
@@ -175,6 +193,8 @@ export function changesOf(connection: McpConnection, draft: McpDraft): McpChange
     change.displayName = draft.displayName.trim();
   }
   if (draft.url !== connection.url) change.url = draft.url;
+  // A signed-in connection's header and key are its sign-in's: an edit changes neither.
+  if (connection.auth === 'oauth') return change;
   const header = draft.header.trim().toLowerCase() || 'authorization';
   if (header !== connection.header) change.header = header;
   if (draft.scheme !== connection.scheme) change.scheme = draft.scheme;
@@ -193,6 +213,7 @@ export function newMcpDraft(owner: Owner): McpDraft {
     url: '',
     header: '',
     scheme: 'bearer',
+    auth: 'api_key',
     apiKey: '',
     owner,
     grants: owner.kind === 'factory' ? [{ factoryId: owner.factoryId, access: 'read' }] : [],
@@ -211,6 +232,7 @@ export function draftOf(connection: McpConnection): McpDraft {
     url: connection.url,
     header: bearer ? '' : connection.header,
     scheme: connection.scheme,
+    auth: connection.auth,
     apiKey: '',
     owner: connection.owner,
     grants: connection.grants.map((grant) => ({ ...grant })),
@@ -423,4 +445,85 @@ export function openMcpDialog(dialog: ModalDialog): () => void {
  */
 export function mcpDialogClosed(dialog: { readonly open: boolean }): boolean {
   return !dialog.open;
+}
+
+/**
+ * Whether a draft's address is worth asking the API about a sign-in: a whole address the page
+ * would send (`checkMcpDraft`'s rule for it), so a half-typed one asks nothing.
+ */
+export function asksForSignIn(url: string): boolean {
+  return url !== '' && urlProblem(url) === null;
+}
+
+/**
+ * How an address's sign-in stands in the Add dialog: not asked (no whole address yet), being
+ * asked, offered (with the host of the service's page), not offered (and why), or not known
+ * (the API did not answer, or has no relay): then the dialog offers an API key alone.
+ */
+export type SignInOffer =
+  | { kind: 'unasked' }
+  | { kind: 'asking'; url: string }
+  | ({ kind: 'offered' } & SignInTo)
+  | { kind: 'not-offered'; url: string; reason: NoSignInReason }
+  | { kind: 'unknown'; url: string };
+
+/** The offer for the address the draft holds now: an answer for another address is none. */
+export function offerFor(offer: SignInOffer, url: string): SignInOffer {
+  return offer.kind !== 'unasked' && offer.url === url ? offer : { kind: 'unasked' };
+}
+
+/**
+ * The form with how it connects chosen. Choosing a sign-in drops a key typed and the header it
+ * went in, so nothing of them is sent or kept.
+ */
+export function withAuth(draft: McpDraft, auth: McpAuth): McpDraft {
+  return auth === 'oauth'
+    ? { ...draft, auth, apiKey: '', header: '', scheme: 'bearer' }
+    : { ...draft, auth };
+}
+
+/**
+ * How a sign-in's callback ended, as the API sends the page back with it (`?mcp=<result>`): the
+ * API's `MCP_SIGN_IN_RESULTS` (`mcpSignIn.ts`, listed in the callback's contract description).
+ */
+export const MCP_SIGN_IN_RESULTS = [
+  'connected',
+  'denied',
+  'refused',
+  'bad_state',
+  'expired',
+  'signed_out',
+  'not_allowed',
+  'issuer_mismatch',
+  'connection_changed',
+  'unavailable',
+  'not_saved',
+  'not_configured',
+] as const;
+export type McpSignInResult = (typeof MCP_SIGN_IN_RESULTS)[number];
+
+/**
+ * What `?mcp=` said, read once: a result the API names, `unknown` for one this build does not
+ * know (never shown raw), or null when the page was not sent back from a sign-in.
+ */
+export function readMcpSignInResult(value: string | null): McpSignInResult | 'unknown' | null {
+  if (value === null) return null;
+  return MCP_SIGN_IN_RESULTS.find((result) => result === value) ?? 'unknown';
+}
+
+/**
+ * Whether the page may send the browser to a sign-in page the API answered: https, or `http` on
+ * this machine's loopback (development), never anything else. The API checked it already; the page
+ * holds to it too.
+ */
+export function isSignInAddress(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.username !== '' || parsed.password !== '') return false;
+  if (parsed.protocol === 'https:') return true;
+  return parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname);
 }

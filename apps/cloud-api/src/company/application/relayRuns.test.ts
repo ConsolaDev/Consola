@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
+import { systemWaits } from '../adapters/clock/systemWaits.js';
 import { createConnectionStore } from '../adapters/persistence/connections.js';
 import { mcpCalls, relayTokens } from '../adapters/persistence/connectionTables.js';
 import type { Database } from '../adapters/persistence/database.js';
@@ -17,6 +18,7 @@ import { RELAY_TOKEN_SECONDS } from '../domain/relay.js';
 import type { RelayCall } from '../domain/relay.js';
 import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayTokens } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
+import { createMcpCredentials } from './mcpCredentials.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { CloudSessionStore } from './ports.js';
 import { createRelayRuns } from './relayRuns.js';
@@ -56,10 +58,25 @@ const LISTED: ProbeAnswer = {
 
 /** A stand-in for the relay's internal door, answering `next`. */
 let next: ProbeAnswer = LISTED;
+/** What a connection's calls carry, with `with` as the key: API keys alone, no relay to refresh. */
+const credentialsWith = (with_: BoundSealer | null) =>
+  createMcpCredentials({
+    store,
+    sealer: with_,
+    relay: null,
+    configured: [],
+    clock: { nowSeconds: () => NOW },
+    ids: { newId: () => 'refresh-1' },
+    waits: systemWaits,
+    report: (line) => reported.push(line),
+  });
+
 const connections = () =>
   createMcpConnections({
     store,
     sealer,
+    credentials: credentialsWith(sealer),
+    later: (task) => void task(),
     probe: { probe: async () => next },
     ...createDrizzleStores(db),
     clock: { nowSeconds: () => NOW },
@@ -84,18 +101,21 @@ function testTokens(): RelayTokens {
 
 let tokens: RelayTokens;
 
-function runsWith(overrides: Partial<RelayRunPorts> = {}) {
+function runsWith(
+  overrides: Partial<Omit<RelayRunPorts, 'credentials'>> & { sealer?: BoundSealer | null } = {},
+) {
   let calls = 0;
+  const { sealer: key = sealer, ...rest } = overrides;
   return createRelayRuns({
     store,
     tokens: createRelayTokenStore(db),
     tokenMaker: tokens,
     sessions,
-    sealer,
+    credentials: credentialsWith(key),
     clock: { nowSeconds: () => NOW },
     ids: { newId: () => `call-${++calls}` },
     report: (line) => reported.push(line),
-    ...overrides,
+    ...rest,
   });
 }
 
@@ -382,17 +402,28 @@ describe('resolve', () => {
     expect((await resolve(token)).kind).toBe('resolved');
   });
 
-  it('answers unavailable for a key that does not open, and marks it needs_reconnect', async () => {
+  it('answers as for a connection that is gone when its key does not open, and marks it needs_reconnect', async () => {
     const connectionId = await linear();
     const token = await runOf(connectionId);
     const answer = await runsWith({ sealer: createBoundSealer(OTHER_KEY) }).resolve(
       tokens.hashOf(token),
       'linear',
     );
-    expect(answer).toEqual({ kind: 'unavailable' });
+    expect(answer).toEqual({ kind: 'unknown' });
     expect((await store.findMcp(W, connectionId))?.health).toBe('needs_reconnect');
     expect(reported).toEqual([expect.stringContaining(connectionId)]);
     expect(reported.join('\n')).not.toMatch(/token-1|lin_api/);
+  });
+
+  it('gives a run nothing of a connection that needs reconnecting, until a Check finds it works', async () => {
+    const connectionId = await linear();
+    const token = await runOf(connectionId);
+    await store.setHealth(W, connectionId, 'needs_reconnect');
+    // Its key opens as it did: its health alone stops it, and says nothing again.
+    expect(await resolve(token)).toEqual({ kind: 'unknown' });
+    expect(reported).toEqual([]);
+    expect((await connections().check(eli(), connectionId)).kind).toBe('checked');
+    expect((await resolve(token)).kind).toBe('resolved');
   });
 
   it('answers unavailable without CONNECTION_SECRETS_KEY, and changes nothing', async () => {

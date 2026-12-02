@@ -292,6 +292,44 @@ function capped(
   );
 }
 
+/**
+ * Whether every address a URL's host resolves to is public, by the guard's own rules
+ * (`placeOf`): loopback too with `allowLoopback`, nothing else private ever. For the sign-in page
+ * of a server (`application/oauth.ts`), which a person's browser opens and the relay never
+ * connects to: so the API never sends a person to an address on a private network. A name that
+ * does not resolve in time, or at all, is not public.
+ */
+export function publicHost(options: {
+  lookup?: Lookup;
+  allowLoopback: boolean;
+}): (url: URL, signal: AbortSignal) => Promise<boolean> {
+  const lookup = options.lookup ?? systemLookup;
+  const allows = (place: Place): boolean =>
+    place === 'public' || (options.allowLoopback && place === 'loopback');
+  return async (url, signal) => {
+    const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
+    const family = isIP(host);
+    if (family === 4 || family === 6) return allows(placeOf(host, family));
+    let answers: Awaited<ReturnType<Lookup>>;
+    try {
+      answers = await new Promise<Awaited<ReturnType<Lookup>>>((resolve, reject) => {
+        if (signal.aborted) {
+          reject(new Error('aborted'));
+          return;
+        }
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        lookup(host).then(resolve, reject);
+      });
+    } catch {
+      return false;
+    }
+    return (
+      answers.length > 0 &&
+      answers.every(({ address, family: each }) => allows(placeOf(address, each)))
+    );
+  };
+}
+
 /** Statuses whose answer has no body. */
 const NO_BODY = new Set([204, 205, 304]);
 

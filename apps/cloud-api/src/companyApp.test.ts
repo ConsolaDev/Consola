@@ -378,6 +378,10 @@ const OPEN_ROUTES: Record<string, number> = {
   [`POST ${GITHUB_WEBHOOK_PATH}`]: 503,
   'GET /api/github/callback': 302,
   'GET /api/slack/oauth/callback': 302,
+  // A service's redirect back after an MCP sign-in, whose signed state says who began it, and
+  // Consola's Client ID Metadata Document, which services fetch (none here: PUBLIC_URL is http).
+  'GET /api/mcp-connections/oauth/callback': 302,
+  'GET /api/mcp-connections/oauth/client-metadata.json': 404,
   [`POST ${SLACK_EVENTS_PATH_PREFIX}:factoryId`]: 503,
   'GET /api/runner': 401,
   // The session gateway's, behind its own secret: none is configured here, so none is admitted.

@@ -104,6 +104,18 @@ export type SandboxHostsConfig = {
   local: boolean;
 };
 
+/**
+ * A client registered by hand at one MCP authorization server (`MCP_OAUTH_CLIENTS`), for servers
+ * whose issuer takes neither Consola's Client ID Metadata Document nor a registration: bound to
+ * its issuer, compared as text, so its secret goes to that issuer and no other.
+ */
+export type McpOAuthClientConfig = {
+  issuer: string;
+  clientId: string;
+  clientSecret: string | null;
+  authMethod: 'none' | 'client_secret_basic' | 'client_secret_post';
+};
+
 export type CloudConfig = {
   databaseUrl: string;
   authSecret: string;
@@ -163,6 +175,8 @@ export type CloudConfig = {
    * development against a stub server. False when unset.
    */
   relayLoopback: boolean;
+  /** `MCP_OAUTH_CLIENTS`: the MCP sign-in clients registered by hand, none when unset. */
+  mcpOAuthClients: McpOAuthClientConfig[];
 };
 
 /** Where the web app's dev proxy, the runner and the webhook tunnel expect the API. */
@@ -413,6 +427,76 @@ function gatewayTemplateOf(value: string, placeholder = SESSION_PLACEHOLDER): st
   return `${scheme}${placeholder}${rest.replace(/\/$/, '')}`;
 }
 
+/** The most clients `MCP_OAUTH_CLIENTS` may name. */
+const MCP_OAUTH_CLIENTS_MAX = 50;
+const VISIBLE = /^[\x21-\x7e]+$/;
+const MCP_OAUTH_CLIENT = z.strictObject({
+  issuer: z
+    .string()
+    .max(2048)
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return (
+          url.protocol === 'https:' && url.hash === '' && url.search === '' && VISIBLE.test(value)
+        );
+      } catch {
+        return false;
+      }
+    }),
+  clientId: z.string().min(1).max(2048).regex(VISIBLE),
+  clientSecret: z
+    .string()
+    .min(1)
+    .max(8192)
+    .regex(/^[\x20-\x7e]+$/)
+    .optional(),
+  authMethod: z.enum(['none', 'client_secret_basic', 'client_secret_post']).optional(),
+});
+
+/**
+ * `MCP_OAUTH_CLIENTS`, a JSON array of `{ issuer, clientId, clientSecret?, authMethod? }`: an
+ * issuer at most once, an https address with no query or fragment, written exactly as its
+ * metadata's `issuer`; `authMethod` is `client_secret_basic` with a secret and `none` without.
+ * No message quotes the value: it holds secrets.
+ */
+function readMcpOAuthClients(text: string, context: z.RefinementCtx): McpOAuthClientConfig[] {
+  const fail = (why: string) => {
+    context.addIssue({ code: 'custom', message: why });
+    return z.NEVER;
+  };
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return fail('must be a JSON array of { issuer, clientId, clientSecret?, authMethod? }');
+  }
+  if (!Array.isArray(value) || value.length > MCP_OAUTH_CLIENTS_MAX) {
+    return fail(`must be a JSON array of at most ${MCP_OAUTH_CLIENTS_MAX} clients`);
+  }
+  const clients: McpOAuthClientConfig[] = [];
+  for (const [index, each] of (value as unknown[]).entries()) {
+    const read = MCP_OAUTH_CLIENT.safeParse(each);
+    if (!read.success) {
+      return fail(
+        `client ${index + 1} must be exactly { issuer (an https address), clientId, clientSecret?, authMethod? }`,
+      );
+    }
+    const { issuer, clientId, clientSecret, authMethod } = read.data;
+    const method = authMethod ?? (clientSecret === undefined ? 'none' : 'client_secret_basic');
+    if ((method === 'none') !== (clientSecret === undefined)) {
+      return fail(
+        `client ${index + 1}: a secret goes with client_secret_basic or _post, and none with none`,
+      );
+    }
+    if (clients.some((client) => client.issuer === issuer)) {
+      return fail(`client ${index + 1}: names an issuer another client names`);
+    }
+    clients.push({ issuer, clientId, clientSecret: clientSecret ?? null, authMethod: method });
+  }
+  return clients;
+}
+
 const rawEnv = z.object({
   DATABASE_URL: required('a database URL').refine(
     (value) => DATABASE_SCHEMES.some((scheme) => value.startsWith(scheme)),
@@ -549,6 +633,8 @@ const rawEnv = z.object({
       return z.NEVER;
     })
     .optional(),
+  // No message quotes the value: it holds client secrets.
+  MCP_OAUTH_CLIENTS: z.string().transform(readMcpOAuthClients).optional(),
   // No message quotes the value: it is a key.
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
@@ -574,6 +660,7 @@ const OPTIONAL = [
   'RELAY_ALLOW_LOOPBACK',
   'APP_DOCUMENTS_URL',
   'SANDBOX_LINKS_URL',
+  'MCP_OAUTH_CLIENTS',
 ] as const;
 
 /** The GitHub App's settings: all of them or none, so a half-made app never starts. */
@@ -827,6 +914,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     slackPublicUrl: parsed.SLACK_PUBLIC_URL ?? parsed.PUBLIC_URL,
     sandboxHosts: sandboxHosts.hosts,
     relayLoopback: parsed.RELAY_ALLOW_LOOPBACK === 'true',
+    mcpOAuthClients: parsed.MCP_OAUTH_CLIENTS ?? [],
   };
 }
 

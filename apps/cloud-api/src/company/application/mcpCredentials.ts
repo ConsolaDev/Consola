@@ -1,0 +1,434 @@
+import { sealBinding } from '../domain/mcpConnections.js';
+import type { StoredConnection } from '../domain/mcpConnections.js';
+import {
+  CHECK_WAITS_MS,
+  REFRESH_FAILED_SECONDS,
+  REFRESH_LEASE_SECONDS,
+  REFRESH_LOOK_MS,
+  REFRESH_SAVES_MS,
+  RUN_WAITS_MS,
+  tokenFresh,
+} from '../domain/mcpSignIn.js';
+import type { ConfiguredClient, OAuthSettings } from '../domain/mcpSignIn.js';
+import type {
+  BoundSealer,
+  ClientIdentity,
+  ConnectionStore,
+  ForgottenSignIn,
+  RefreshBase,
+  RefreshClaim,
+  RelaySignIn,
+  SignInNow,
+  StoredSecret,
+  TokensAnswer,
+  TokensToSave,
+  Waits,
+} from './connectionPorts.js';
+import type { Clock, Ids } from './ports.js';
+
+/*
+ * What a call to an MCP server carries (CON-270): an API key, opened, or a signed-in connection's
+ * access token, refreshed when it is close to its end. Nothing here logs a secret: a report line
+ * names ids alone.
+ *
+ * A refresh asks the service once and is saved before it is used (the integrations design §4.7),
+ * and no database connection or lock is held while the service answers:
+ *
+ * 1. It claims a short lease on the connection (`claimRefresh`), and reads with it the address,
+ *    the issuer, the client and the refresh token it will use.
+ * 2. It asks the service, through the relay, holding nothing.
+ * 3. It saves what came back (`saveRefresh`), only over the address, issuer and refresh token it
+ *    began from, and lets the lease go. Only then is the new token used.
+ *
+ * In one process, every caller of a connection shares one refresh; a caller that has waited long
+ * enough is told nothing is known, and the refresh goes on, so its tokens are saved for the next
+ * ask. Another process sees the lease and looks again until the token is there. A process that died
+ * leaves a lease that ends by itself. A service that could not be reached is not asked again for a
+ * few seconds.
+ */
+
+export type McpCredentialPorts = {
+  store: ConnectionStore;
+  /** Null without `CONNECTION_SECRETS_KEY`: then nothing opens. */
+  sealer: BoundSealer | null;
+  /** The relay's sign-in routes, or null with no relay: then no token is refreshed or revoked. */
+  relay: RelaySignIn | null;
+  /** The clients registered by hand (`MCP_OAUTH_CLIENTS`), each bound to its issuer. */
+  configured: readonly ConfiguredClient[];
+  clock: Clock;
+  /** A refresh's id, which holds its lease. */
+  ids: Ids;
+  waits: Waits;
+  report: (line: string) => void;
+};
+
+/**
+ * What a connection's calls carry: its key or access token (`secret`, for `credentialHeaders`);
+ * that it needs reconnecting, and why, in words for a report line (a key that does not open, no
+ * sign-in, a refresh refused, or its health says so already); or that nothing is known now
+ * (`unavailable`: no key to open with, the relay or the service did not answer a refresh in time,
+ * or the connection moved since it was read).
+ */
+export type Credential =
+  | { kind: 'secret'; secret: string }
+  | { kind: 'needs_reconnect'; why: string }
+  | { kind: 'unavailable' };
+
+/** A refresh's end, as every caller that shares it reads it: the address its token is for. */
+type Refreshed = { credential: Credential; url: string | null };
+
+const UNAVAILABLE = { kind: 'unavailable' } as const;
+const reconnect = (why: string) => ({ kind: 'needs_reconnect', why }) as const;
+const secretOf = (secret: string) => ({ kind: 'secret', secret }) as const;
+
+/** When a token that lives `expiresIn` seconds from `nowSeconds` ends, as ISO 8601, or null. */
+export const endsAt = (nowSeconds: number, expiresIn: number | null): string | null =>
+  expiresIn === null ? null : new Date((nowSeconds + expiresIn) * 1000).toISOString();
+
+/** A token to revoke, by what it is. */
+export type RevokedToken = { token: string; tokenKind: 'access_token' | 'refresh_token' };
+
+export function createMcpCredentials(ports: McpCredentialPorts) {
+  const { store } = ports;
+  /** The refreshes under way in this process, one per connection, which its callers share. */
+  const refreshes = new Map<string, Promise<Refreshed>>();
+  /** The refreshes that just could not reach the service, by the refresh token each sent. */
+  const failed = new Map<string, number>();
+  const about = (at: { workspaceId: string; connectionId: string }) =>
+    `MCP connection ${at.connectionId} (workspace ${at.workspaceId})`;
+
+  const open = (
+    sealer: BoundSealer,
+    at: { workspaceId: string; connectionId: string },
+    secret: StoredSecret | null,
+    purpose: 'api_token' | 'access_token' | 'refresh_token' | 'client_secret',
+  ): string | null =>
+    secret === null
+      ? null
+      : sealer.open(secret.sealed, sealBinding(at.workspaceId, at.connectionId, purpose));
+
+  /**
+   * The client a signed-in connection says it is at its issuer: Consola's metadata document's
+   * address, the client registered by hand for that very issuer (by its id, so a client that
+   * changed in the configuration is not taken for it), or the one the issuer registered, whose
+   * secret is sealed for the connection. Null when it cannot say: the configuration lost it, or its
+   * secret does not open.
+   */
+  function clientOf(
+    sealer: BoundSealer,
+    at: { workspaceId: string; connectionId: string },
+    oauth: OAuthSettings,
+    clientSecret: StoredSecret | null,
+  ): ClientIdentity | null {
+    const { client } = oauth;
+    if (client.kind === 'metadata_document') {
+      return { clientId: client.clientId, clientSecret: null, authMethod: 'none' };
+    }
+    if (client.kind === 'configured') {
+      const configured = ports.configured.find(
+        (each) => each.issuer === oauth.issuer && each.clientId === client.clientId,
+      );
+      return configured === undefined
+        ? null
+        : {
+            clientId: configured.clientId,
+            clientSecret: configured.clientSecret,
+            authMethod: configured.authMethod,
+          };
+    }
+    if (client.authMethod === 'none') {
+      return { clientId: client.clientId, clientSecret: null, authMethod: 'none' };
+    }
+    const secret = open(sealer, at, clientSecret, 'client_secret');
+    return secret === null
+      ? null
+      : { clientId: client.clientId, clientSecret: secret, authMethod: client.authMethod };
+  }
+
+  /** Revokes each token as far as the service answers (RFC 7009). Never throws. */
+  async function revokeTokens(
+    oauth: OAuthSettings,
+    client: ClientIdentity,
+    tokens: readonly RevokedToken[],
+  ): Promise<void> {
+    const { relay } = ports;
+    const { revocationEndpoint } = oauth;
+    if (relay === null || revocationEndpoint === null) return;
+    for (const each of tokens) {
+      try {
+        await relay.revoke({ ...client, revocationEndpoint, ...each });
+      } catch {
+        // Best-effort: the tokens are forgotten here whatever the service says.
+      }
+    }
+  }
+
+  /** The connection's token as `now` holds it, when it may be used as it is; null when it ends. */
+  function usable(
+    sealer: BoundSealer,
+    at: { workspaceId: string; connectionId: string },
+    now: SignInNow,
+  ): Credential | null {
+    const { access } = now.secrets;
+    if (access === null || !tokenFresh(access.expiresAt, ports.clock.nowSeconds())) return null;
+    const token = open(sealer, at, access, 'access_token');
+    return token === null ? reconnect('its token does not open.') : secretOf(token);
+  }
+
+  /** Sets it `needs_reconnect` while its sign-in is still the one seen, and says so once. */
+  async function stopped(
+    at: { workspaceId: string; connectionId: string },
+    now: SignInNow,
+    why: string,
+  ): Promise<Credential> {
+    const access = now.secrets.access?.sealed ?? null;
+    const set = await store.needsReconnect(at.workspaceId, at.connectionId, access);
+    // Signed in to, or refreshed, by someone else meanwhile: the next ask reads what they saved.
+    if (set === 'changed') return UNAVAILABLE;
+    ports.report(`${about(at)} needs reconnecting: ${why}`);
+    return reconnect(why);
+  }
+
+  /** Saves a refresh, trying again when the database fails: a new refresh token is never dropped. */
+  async function savedRefresh(
+    at: { workspaceId: string; connectionId: string },
+    base: RefreshBase,
+    tokens: TokensToSave,
+  ): Promise<'saved' | 'superseded' | 'forgotten' | 'failed'> {
+    for (const pause of REFRESH_SAVES_MS) {
+      if (pause > 0) await ports.waits.wait(pause);
+      try {
+        return await store.saveRefresh(at.workspaceId, at.connectionId, base, tokens);
+      } catch {
+        // Tried again: only the failure of the last is said.
+      }
+    }
+    ports.report(`${about(at)}: the tokens of its refresh could not be saved.`);
+    return 'failed';
+  }
+
+  /** One refresh, its lease claimed: see the file's note. The lease is let go whatever it answers. */
+  async function refreshClaimed(
+    sealer: BoundSealer,
+    relay: RelaySignIn,
+    at: { workspaceId: string; connectionId: string },
+    holder: string,
+    now: Extract<RefreshClaim, { kind: 'claimed' }>,
+  ): Promise<Credential> {
+    const { secrets } = now;
+    const { oauth, url } = now.settings;
+    if (now.settings.auth !== 'oauth' || oauth === null || secrets.access === null) {
+      return stopped(at, now, 'it holds no sign-in.');
+    }
+    // Another process refreshed it before this one claimed it: use what it saved.
+    const saved = usable(sealer, at, now);
+    if (saved?.kind === 'needs_reconnect') return stopped(at, now, saved.why);
+    if (saved !== null) return saved;
+    const refreshToken = open(sealer, at, secrets.refresh, 'refresh_token');
+    if (secrets.refresh === null || refreshToken === null) {
+      return stopped(at, now, 'its sign-in ended, with no way to renew it.');
+    }
+    const client = clientOf(sealer, at, oauth, secrets.clientSecret);
+    if (client === null) {
+      return stopped(at, now, 'its client is no longer configured, or opens no more.');
+    }
+    const asked = ports.clock.nowSeconds();
+    let answer: TokensAnswer;
+    try {
+      answer = await relay.refresh({
+        ...client,
+        tokenEndpoint: oauth.tokenEndpoint,
+        refreshToken,
+        resource: oauth.resource,
+      });
+    } catch {
+      answer = { kind: 'relay_unavailable' };
+    }
+    if (answer.kind === 'refused') {
+      return stopped(at, now, `the service refused to renew its sign-in (${answer.code}).`);
+    }
+    if (answer.kind !== 'tokens') {
+      failed.set(secrets.refresh.sealed, ports.clock.nowSeconds() + REFRESH_FAILED_SECONDS);
+      return UNAVAILABLE;
+    }
+    const seal = (secret: string, purpose: 'access_token' | 'refresh_token'): StoredSecret => ({
+      sealed: sealer.seal(secret, sealBinding(at.workspaceId, at.connectionId, purpose)),
+      keyId: sealer.keyId,
+    });
+    const { accessToken, refreshToken: rotated } = answer;
+    const outcome = await savedRefresh(
+      at,
+      { holder, url, issuer: oauth.issuer, refresh: secrets.refresh.sealed },
+      {
+        access: seal(accessToken, 'access_token'),
+        accessExpiresAt: endsAt(asked, answer.expiresIn),
+        refresh: rotated === null ? null : seal(rotated, 'refresh_token'),
+        // A refresh renews the same person's sign-in.
+        grantedBy: secrets.access.grantedBy,
+      },
+    );
+    switch (outcome) {
+      case 'saved':
+        return secretOf(accessToken);
+      case 'superseded': {
+        const latest = await store.signInNow(at.workspaceId, at.connectionId);
+        if (latest === null || latest.settings.url !== url) return UNAVAILABLE;
+        return usable(sealer, at, latest) ?? UNAVAILABLE;
+      }
+      case 'forgotten':
+        // Its sign-in was forgotten while the service renewed it: nothing keeps what came back.
+        await revokeTokens(oauth, client, [
+          ...(rotated === null ? [] : [{ token: rotated, tokenKind: 'refresh_token' as const }]),
+          { token: accessToken, tokenKind: 'access_token' },
+        ]);
+        return UNAVAILABLE;
+      case 'failed':
+        return UNAVAILABLE;
+    }
+  }
+
+  /** Refreshes a connection, waiting out another process's lease, and never throws. */
+  async function refreshOnce(
+    sealer: BoundSealer,
+    relay: RelaySignIn,
+    at: { workspaceId: string; connectionId: string },
+  ): Promise<Refreshed> {
+    const { workspaceId, connectionId } = at;
+    const holder = ports.ids.newId();
+    const lease = { holder, seconds: REFRESH_LEASE_SECONDS };
+    try {
+      // Past a lease's length and a little more, its holder has ended or it can be taken over.
+      for (
+        let waited = 0;
+        waited <= (REFRESH_LEASE_SECONDS + 5) * 1000;
+        waited += REFRESH_LOOK_MS
+      ) {
+        const now = await store.claimRefresh(workspaceId, connectionId, lease);
+        if (now.kind === 'not_found') return { credential: reconnect('it is gone.'), url: null };
+        const { url } = now.settings;
+        if (now.kind === 'claimed') {
+          try {
+            return { credential: await refreshClaimed(sealer, relay, at, holder, now), url };
+          } finally {
+            // One that cannot be let go of ends by itself.
+            await store.releaseRefresh(workspaceId, connectionId, holder).catch(() => undefined);
+          }
+        }
+        const saved = usable(sealer, at, now);
+        if (saved !== null) return { credential: saved, url };
+        await ports.waits.wait(REFRESH_LOOK_MS);
+      }
+    } catch {
+      ports.report(`${about(at)}: its refresh failed, and the database may not have answered.`);
+    }
+    return { credential: UNAVAILABLE, url: null };
+  }
+
+  /** What every caller of a connection shares while its token is refreshed, as long as each waits. */
+  async function refreshed(
+    sealer: BoundSealer,
+    relay: RelaySignIn,
+    connection: StoredConnection,
+    now: SignInNow,
+    waitMs: number,
+  ): Promise<Credential> {
+    const at = { workspaceId: connection.workspaceId, connectionId: connection.connectionId };
+    const key = JSON.stringify([at.workspaceId, at.connectionId]);
+    let shared = refreshes.get(key);
+    if (shared === undefined) {
+      const seconds = ports.clock.nowSeconds();
+      for (const [sent, until] of failed) if (until <= seconds) failed.delete(sent);
+      if (now.secrets.refresh !== null && failed.has(now.secrets.refresh.sealed)) {
+        return UNAVAILABLE;
+      }
+      shared = refreshOnce(sealer, relay, at).finally(() => refreshes.delete(key));
+      refreshes.set(key, shared);
+    }
+    const done = new AbortController();
+    const late = ports.waits
+      .wait(waitMs, done.signal)
+      .then((): Refreshed => ({ credential: UNAVAILABLE, url: null }));
+    const { credential, url } = await Promise.race([shared, late]).finally(() => done.abort());
+    // A token for another address than the one this call is made to is no use to it.
+    if (credential.kind === 'secret' && url !== connection.settings.url) return UNAVAILABLE;
+    return credential;
+  }
+
+  return {
+    /**
+     * What `connection`'s calls carry now. One that is `needs_reconnect` carries nothing until it
+     * is reconnected; `recheck`, a person's own Check or edit, tries what it holds all the same. A
+     * signed-in connection's token within `REFRESH_BEFORE_SECONDS` of its end is refreshed first.
+     * One found to need reconnecting is set so, and said in one report line by ids alone.
+     */
+    async secretFor(
+      connection: StoredConnection,
+      options: { recheck?: boolean } = {},
+    ): Promise<Credential> {
+      const { sealer } = ports;
+      if (sealer === null) return UNAVAILABLE;
+      const recheck = options.recheck === true;
+      if (connection.health === 'needs_reconnect' && !recheck) {
+        return reconnect('its health says so.');
+      }
+      const { workspaceId, connectionId, settings } = connection;
+      if (settings.auth === 'api_key') {
+        const key = open(
+          sealer,
+          connection,
+          await store.secretOf(workspaceId, connectionId),
+          'api_token',
+        );
+        if (key !== null) return secretOf(key);
+        await store.setHealth(workspaceId, connectionId, 'needs_reconnect');
+        const why = 'its key does not open.';
+        ports.report(`${about(connection)} needs reconnecting: ${why}`);
+        return reconnect(why);
+      }
+      // Read together, so a token is never used at an address it is not for.
+      const now = await store.signInNow(workspaceId, connectionId);
+      if (now === null) return reconnect('it is gone.');
+      if (now.health === 'needs_reconnect' && !recheck) return reconnect('its health says so.');
+      if (now.settings.url !== settings.url) return UNAVAILABLE;
+      if (now.settings.oauth === null) {
+        return stopped(connection, now, 'it has not been signed in to.');
+      }
+      if (now.secrets.access === null) return stopped(connection, now, 'it holds no sign-in.');
+      const usableNow = usable(sealer, connection, now);
+      if (usableNow?.kind === 'needs_reconnect') return stopped(connection, now, usableNow.why);
+      if (usableNow !== null) return usableNow;
+      if (ports.relay === null) return UNAVAILABLE;
+      const waitMs = recheck ? CHECK_WAITS_MS : RUN_WAITS_MS;
+      return refreshed(sealer, ports.relay, connection, now, waitMs);
+    },
+
+    /**
+     * Revokes the tokens of a sign-in the store let go of, as far as the service answers (RFC
+     * 7009, the refresh token first), but for those in `keep` (a service may hand the same token
+     * out again). Best-effort: the tokens are gone here already, and it never throws.
+     */
+    async revoke(signIn: ForgottenSignIn, keep: readonly string[] = []): Promise<void> {
+      const { sealer } = ports;
+      const { oauth } = signIn.settings;
+      if (sealer === null || oauth === null) return;
+      const client = clientOf(sealer, signIn, oauth, signIn.secrets.clientSecret);
+      if (client === null) return;
+      const tokens = (['refresh_token', 'access_token'] as const).flatMap((tokenKind) => {
+        const held = tokenKind === 'access_token' ? signIn.secrets.access : signIn.secrets.refresh;
+        const token = open(sealer, signIn, held, tokenKind);
+        return token === null || keep.includes(token) ? [] : [{ token, tokenKind }];
+      });
+      await revokeTokens(oauth, client, tokens);
+    },
+
+    revokeTokens,
+
+    /** Once every refresh under way has ended and saved, so a process that stops loses no token. */
+    async settled(): Promise<void> {
+      await Promise.all(refreshes.values());
+    },
+  };
+}
+
+/** What a connection's calls carry, as `createMcpCredentials` makes it. */
+export type McpCredentials = ReturnType<typeof createMcpCredentials>;

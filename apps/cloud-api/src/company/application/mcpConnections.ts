@@ -19,8 +19,10 @@ import type {
   ConnectionHealth,
   DraftProblem,
   Grant,
+  McpAuthKind,
   McpDraft,
   McpSettings,
+  ReconnectReason,
   ResolvedServer,
   ServerProblem,
   StoredConnection,
@@ -29,11 +31,14 @@ import type {
 import type {
   BoundSealer,
   ConnectionStore,
+  ForgottenSignIn,
+  Later,
   ProbeAnswer,
   RelayProbe,
   StoredSecret,
 } from './connectionPorts.js';
 import { seenFactory } from './factories.js';
+import type { McpCredentials } from './mcpCredentials.js';
 import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
 
 /*
@@ -50,6 +55,13 @@ import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
  * probe, in `add`, `edit` and `check`. No answer, report or error holds it: a view has no field
  * for it, and a report line names ids alone. cloud-api never connects to the server: the relay
  * does (`RelayProbe`).
+ *
+ * A connection may sign in instead (`auth: 'oauth'`, CON-270): it is added with no key, signed in
+ * to by `mcpSignIn.ts`, and acts as the person who signed in, whose id its view names (`actsAs`).
+ * Its calls carry its access token (`McpCredentials`, which refreshes it). Its address changing,
+ * its removal, and that person leaving the workspace forget its sign-in, and the tokens that went
+ * are revoked as far as the service answers, after the answer. One that needs reconnecting is not
+ * used until it is.
  */
 
 /** What MCP connections need. */
@@ -64,6 +76,10 @@ export type McpConnectionPorts = {
   factories: FactoryStore;
   clock: Clock;
   ids: Ids;
+  /** What a connection's calls carry: its key, or its sign-in's token, refreshed. */
+  credentials: Pick<McpCredentials, 'secretFor' | 'revoke'>;
+  /** Runs what need not hold the answer up, once it is sent. */
+  later: Later;
   /** Whether an address may be `http` to loopback (`RELAY_ALLOW_LOOPBACK`, in development). */
   loopback: boolean;
   /** Hears what went wrong on the relay's side or with a key, by ids alone, one line each. */
@@ -87,8 +103,14 @@ export type McpConnectionView = {
   url: string;
   header: string;
   scheme: 'bearer' | 'raw';
+  /** How it proves who it is: an API key, or a person's sign-in. */
+  auth: McpAuthKind;
+  /** The person whose sign-in it acts as, by id; null for an API key, or before a sign-in. */
+  actsAs: string | null;
   owner: Owner;
   health: ConnectionHealth;
+  /** Why it needs reconnecting, when the page says more than that; null otherwise. */
+  reconnectReason: ReconnectReason | null;
   /**
    * The tools its server listed when it was last checked, or null before any check read them.
    * `changed`: the relay has since seen the server list other tools.
@@ -223,6 +245,7 @@ function viewOf(
   grants: readonly Grant[],
   list: ToolList | undefined,
   seen: ReadonlySet<string>,
+  actsAs: ReadonlyMap<string, string>,
 ): McpConnectionView {
   const { settings } = connection;
   return {
@@ -232,8 +255,11 @@ function viewOf(
     url: settings.url,
     header: settings.header,
     scheme: settings.scheme,
+    auth: settings.auth,
+    actsAs: settings.auth === 'oauth' ? (actsAs.get(connection.connectionId) ?? null) : null,
     owner: ownerOf(connection),
     health: connection.health,
+    reconnectReason: connection.reconnectReason,
     tools:
       list === undefined
         ? null
@@ -278,14 +304,15 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   /** The connection as the caller sees it now, or null when it is not there. */
   async function viewFor(caller: Caller, connectionId: string): Promise<McpConnectionView | null> {
     const { workspaceId } = caller;
-    const [connection, grants, lists, seen] = await Promise.all([
+    const [connection, grants, lists, seen, actsAs] = await Promise.all([
       store.findMcp(workspaceId, connectionId),
       store.grants(workspaceId),
       store.toolLists(workspaceId),
       seenIds(caller),
+      store.signedInAs(workspaceId),
     ]);
     if (connection === null) return null;
-    return viewOf(connection, grants, lists.get(connectionId), seen);
+    return viewOf(connection, grants, lists.get(connectionId), seen, actsAs);
   }
 
   /**
@@ -321,19 +348,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     keyId: sealer.keyId,
   });
 
-  /** The connection's key, or null when it does not open: another key's, or another row's. */
-  async function storedKey(
-    sealer: BoundSealer,
-    workspaceId: string,
-    connectionId: string,
-  ): Promise<string | null> {
-    const secret = await store.secretOf(workspaceId, connectionId);
-    if (secret === null) return null;
-    return sealer.open(secret.sealed, sealBinding(workspaceId, connectionId, 'api_token'));
-  }
-
   /**
-   * Asks the relay to read the server's tools with `apiKey`, and saves what it said: the list and
+   * Asks the relay to read the server's tools with `secret` (its key, or its sign-in's token), and
+   * saves what it said: the list and
    * `ok`, or the health a failure leaves (the list as it was). A relay that does not answer, or
    * a probe that throws, changes nothing and is reported. What the relay says of a failure is
    * neither kept nor logged: it can quote the server.
@@ -343,13 +360,13 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     workspaceId: string,
     connectionId: string,
     settings: McpSettings,
-    apiKey: string,
+    secret: string,
   ): Promise<Probed> {
     let answer: ProbeAnswer;
     try {
       answer = await probe.probe({
         url: settings.url,
-        headers: credentialHeaders(settings, apiKey),
+        headers: credentialHeaders(settings, secret),
       });
     } catch {
       answer = { kind: 'relay_unavailable' };
@@ -377,16 +394,76 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   };
 
   /** Whether the stored address and header are ones a draft could be saved with today. */
-  const reachable = (connection: StoredConnection, apiKey: string) =>
+  const reachable = (connection: StoredConnection) =>
     !mcpDraftProblems(
       {
         name: connection.name,
         displayName: connection.displayName,
-        ...connection.settings,
-        apiKey,
+        url: connection.settings.url,
+        header: connection.settings.header,
+        scheme: connection.settings.scheme,
+        auth: connection.settings.auth,
+        apiKey: connection.settings.auth === 'oauth' ? '' : 'stored',
       },
       policy,
     ).some((problem) => problem.field === 'url' || problem.field === 'header');
+
+  /** Reads the tools of a connection as it is now, with what its calls carry: the Check. */
+  async function checkNow(
+    probe: RelayProbe,
+    stored: StoredConnection,
+  ): Promise<Probed | 'needs-reconnect' | 'unavailable'> {
+    const { workspaceId, connectionId } = stored;
+    if (!reachable(stored)) {
+      await needsReconnect(workspaceId, connectionId, 'its address or header cannot be read.');
+      return 'needs-reconnect';
+    }
+    // A person's Check: what needed reconnecting is tried again, and may turn out to work.
+    const credential = await ports.credentials.secretFor(stored, { recheck: true });
+    if (credential.kind === 'needs_reconnect') return 'needs-reconnect';
+    if (credential.kind === 'unavailable') return 'unavailable';
+    return probeAndSave(probe, workspaceId, connectionId, stored.settings, credential.secret);
+  }
+
+  /** Revokes the tokens of a sign-in that went, after the answer: a slow service holds no one up. */
+  const revokeLater = (signIn: ForgottenSignIn | null) => {
+    if (signIn !== null) ports.later(() => ports.credentials.revoke(signIn));
+  };
+
+  /**
+   * Changes a connection that signs in: its name shown, or its address, which forgets its sign-in
+   * (its tokens and client secret go, revoked as far as the service answers, and its tools), so
+   * it acts nowhere until someone signs in again. It takes no key and no other header.
+   */
+  async function editSignedIn(
+    caller: Caller,
+    stored: StoredConnection,
+    change: Partial<Omit<McpDraft, 'name'>>,
+  ): Promise<McpEditing> {
+    const { workspaceId, connectionId } = stored;
+    const draft: McpDraft = {
+      name: stored.name,
+      displayName: change.displayName ?? stored.displayName,
+      url: change.url ?? stored.settings.url,
+      auth: 'oauth',
+      apiKey: change.apiKey ?? '',
+      ...(change.header === undefined ? {} : { header: change.header }),
+      ...(change.scheme === undefined ? {} : { scheme: change.scheme }),
+    };
+    const problems = mcpDraftProblems(draft, policy).filter((problem) => problem.field !== 'name');
+    if (problems.length > 0) return { kind: 'invalid', problems };
+    if (change.displayName !== undefined) {
+      const updated = await store.updateMcp(workspaceId, connectionId, {
+        displayName: draft.displayName.trim(),
+      });
+      if (updated === 'not_found') return NOT_FOUND;
+    }
+    if (draft.url !== stored.settings.url) {
+      revokeLater(await store.forgetSignIn(workspaceId, connectionId, settingsOf(draft)));
+    }
+    const connection = await viewFor(caller, connectionId);
+    return connection === null ? NOT_FOUND : { kind: 'edited', connection };
+  }
 
   /** The agent team of the factory's latest files, or null with none, or with issues. */
   async function latestTeam(workspaceId: string, factory: Factory): Promise<AgentTeam | null> {
@@ -404,18 +481,19 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      */
     async list(caller: Caller): Promise<McpConnectionsList> {
       const { workspaceId } = caller;
-      const [all, grants, lists, seen] = await Promise.all([
+      const [all, grants, lists, seen, actsAs] = await Promise.all([
         store.listMcp(workspaceId),
         store.grants(workspaceId),
         store.toolLists(workspaceId),
         seenIds(caller),
+        store.signedInAs(workspaceId),
       ]);
       return {
         canManage: mayManageConnections(caller.role),
         relayConfigured: ports.probe !== null,
         connections: all
           .filter((c) => c.factoryId === null || seen.has(c.factoryId))
-          .map((c) => viewOf(c, grants, lists.get(c.connectionId), seen)),
+          .map((c) => viewOf(c, grants, lists.get(c.connectionId), seen, actsAs)),
       };
     },
 
@@ -423,7 +501,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * Connects a server: the connection, its key sealed for its row and its grants, in one
      * write; then, with a relay configured, the tools the relay reads with the key. A server that
      * cannot be read is kept, with the health that says why; with no relay, or one that does not
-     * answer, it stays `unchecked`.
+     * answer, it stays `unchecked`. A connection that signs in (`auth: 'oauth'`) is kept with no
+     * key, `unchecked`, until a sign-in to it finishes (`mcpSignIn.ts`), which reads its tools.
      */
     async add(caller: Caller, input: McpConnectionInput): Promise<McpAdding> {
       if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
@@ -436,6 +515,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         apiKey: input.apiKey,
         ...(input.header === undefined ? {} : { header: input.header }),
         ...(input.scheme === undefined ? {} : { scheme: input.scheme }),
+        ...(input.auth === undefined ? {} : { auth: input.auth }),
       };
       const problems = mcpDraftProblems(draft, policy);
       if (problems.length > 0) return { kind: 'invalid', problems };
@@ -455,14 +535,18 @@ export function createMcpConnections(ports: McpConnectionPorts) {
           displayName: draft.displayName.trim(),
           settings,
           health: 'unchecked',
+          reconnectReason: null,
           connectedBy: personId,
           connectedAt: at,
         },
-        secret: sealedKey(sealer, workspaceId, connectionId, draft.apiKey),
+        secret:
+          settings.auth === 'oauth'
+            ? null
+            : sealedKey(sealer, workspaceId, connectionId, draft.apiKey),
         grants: grants.map((g) => ({ connectionId, ...g, grantedBy: personId, grantedAt: at })),
       });
       if (inserted === 'name_taken') return { kind: 'name-taken' };
-      if (probe !== null) {
+      if (probe !== null && settings.auth === 'api_key') {
         await probeAndSave(probe, workspaceId, connectionId, settings, draft.apiKey);
       }
       const connection = await viewFor(caller, connectionId);
@@ -491,6 +575,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       const { workspaceId } = caller;
       const stored = await store.findMcp(workspaceId, connectionId);
       if (stored === null) return NOT_FOUND;
+      if (stored.settings.auth === 'oauth') return editSignedIn(caller, stored, change);
 
       const newKey = change.apiKey === undefined || change.apiKey === '' ? null : change.apiKey;
       const draft: McpDraft = {
@@ -527,10 +612,12 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         if (probe === null) {
           await store.setHealth(workspaceId, connectionId, 'unchecked');
         } else {
-          const apiKey = newKey ?? (await storedKey(sealer, workspaceId, connectionId));
-          if (apiKey === null) {
-            await needsReconnect(workspaceId, connectionId, 'its key does not open.');
-          } else {
+          // The key it has, when no new one came: one that does not open leaves it
+          // `needs_reconnect` (`secretFor` says so).
+          const held =
+            newKey === null ? await ports.credentials.secretFor(stored, { recheck: true }) : null;
+          const apiKey = newKey ?? (held?.kind === 'secret' ? held.secret : null);
+          if (apiKey !== null) {
             probed = await probeAndSave(probe, workspaceId, connectionId, settings, apiKey);
             if (probed === 'relay-unavailable') {
               await store.setHealth(workspaceId, connectionId, 'unchecked');
@@ -596,32 +683,35 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       const stored = await store.findMcp(workspaceId, connectionId);
       if (stored === null) return NOT_FOUND;
 
-      const apiKey = await storedKey(sealer, workspaceId, connectionId);
-      if (apiKey === null) {
-        await needsReconnect(workspaceId, connectionId, 'its key does not open.');
-      } else if (!reachable(stored, apiKey)) {
-        await needsReconnect(workspaceId, connectionId, 'its address or header cannot be read.');
-      } else {
-        const probed = await probeAndSave(
-          probe,
-          workspaceId,
-          connectionId,
-          stored.settings,
-          apiKey,
-        );
-        if (probed === 'relay-unavailable') return { kind: 'relay-unavailable' };
+      const checked = await checkNow(probe, stored);
+      if (checked === 'relay-unavailable' || checked === 'unavailable') {
+        return { kind: 'relay-unavailable' };
       }
       const connection = await viewFor(caller, connectionId);
       return connection === null ? NOT_FOUND : { kind: 'checked', connection };
     },
 
-    /** Removes a connection, with its key, grants, tools and calls. */
+    /**
+     * Removes a connection, with its key or its sign-in, grants, tools and calls. The tokens that
+     * went with it are revoked as far as the service answers.
+     */
     async remove(caller: Caller, connectionId: string): Promise<McpRemoving> {
       if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
       const { workspaceId } = caller;
-      if ((await store.findMcp(workspaceId, connectionId)) === null) return NOT_FOUND;
+      const stored = await store.findMcp(workspaceId, connectionId);
+      if (stored === null) return NOT_FOUND;
       const removed = await store.remove(workspaceId, connectionId);
-      return removed === 'removed' ? { kind: 'removed' } : NOT_FOUND;
+      if (removed.kind === 'not_found') return NOT_FOUND;
+      revokeLater(removed.signIn);
+      return { kind: 'removed' };
+    },
+
+    /** Reads a signed-in connection's tools with its new token, once its sign-in is saved. */
+    async afterSignIn(target: { workspaceId: string; connectionId: string }): Promise<void> {
+      const { probe } = ports;
+      if (probe === null) return;
+      const stored = await store.findMcp(target.workspaceId, target.connectionId);
+      if (stored !== null) await checkNow(probe, stored);
     },
 
     /**
@@ -634,12 +724,13 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       const factory = await seenFactory(ports.teams, ports.factories, caller, factoryId);
       if (!factory) return NOT_FOUND;
       const { workspaceId } = caller;
-      const [all, grants, lists, seen, team] = await Promise.all([
+      const [all, grants, lists, seen, team, actsAs] = await Promise.all([
         store.listMcp(workspaceId),
         store.grants(workspaceId),
         store.toolLists(workspaceId),
         seenIds(caller),
         latestTeam(workspaceId, factory),
+        store.signedInAs(workspaceId),
       ]);
       const available = availableToFactory(factory.id, all, grants, lists);
       const access = new Map(available.map((a) => [a.connectionId, a]));
@@ -650,7 +741,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
           ? []
           : [
               {
-                ...viewOf(c, grants, lists.get(c.connectionId), seen),
+                ...viewOf(c, grants, lists.get(c.connectionId), seen, actsAs),
                 access: held.access,
                 // The factory's own connection of a name wins in resolution (`resolveAgentServers`).
                 shadowed: !held.ownedByFactory && ownNames.has(held.name),

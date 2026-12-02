@@ -214,7 +214,9 @@ Each part is built in rings, and imports point inward only.
   factory's app and its states, the manifest, the credentials check, the
   "Add to Slack" state, one-time links; `slackEvents.ts`, `slackRequests.ts`
   and `slackThread.ts`: the messages taken, what the bot says, a request's
-  turns, and what a request is told of its thread), MCP connections (`mcpConnections.ts`)
+  turns, and what a request is told of its thread), MCP connections (`mcpConnections.ts`,
+  and signing in to one, `mcpSignIn.ts`: the client chosen, the sign-in page's
+  address, `iss`, the state, when a token is refreshed)
   and the relay (`relay.ts`: a run's `RelayRun`, `RelayResolve` and
   `RelayCall`, `readRelayCalls`, `toolsUnderGrant`). It is plain TypeScript,
   with no I/O, and no package but the two shared ones (below).
@@ -255,9 +257,12 @@ Each part is built in rings, and imports point inward only.
   `receiveSlackEvent` (`slackEvents.ts`), `handleSlackEvent` (`slackRequests.ts`),
   `answeringInSlack` (`slackAnswers.ts`) and `showStatus` and `markAnswered`
   (`slackStatus.ts`), the bot itself `botOf` (`slackBot.ts`). MCP connections'
-  are `createMcpConnections` (`mcpConnections.ts`) and the relay's
+  are `createMcpConnections` (`mcpConnections.ts`), signing in to one
+  `createMcpSignIn` (`mcpSignIn.ts`), what a connection's calls carry
+  `createMcpCredentials` (`mcpCredentials.ts`), and the relay's
   `createRelayRuns` (`relayRuns.ts`), whose ports are in `connectionPorts.ts`
-  (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, `RelayTokens`
+  (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, the
+  `RelaySignIn`, the `SignInStateSigner`, `SignInRandom`, `RelayTokens`
   and the `RelayTokenStore`). A use case is a plain function that takes its
   ports first.
 - `company/adapters/` implements the ports with a library, one folder each:
@@ -299,7 +304,7 @@ Each part is built in rings, and imports point inward only.
     half it derives, the `AppDocumentGrantSigner`, app documents' grants on
     the same key under a `typ` of their own, and the `SandboxLinkGrantSigner`
     (`linkGrants`), sandbox links' grants under another (`passSigner.ts`);
-  - `clock/` is the machine's clock, the `Clock`;
+  - `clock/` is the machine's clock, the `Clock`, and its timers, the `Waits`;
   - `runner/` is the `RunnerChannel`, how the app reaches a workspace's
     runner: the runner's socket, a route of its own on `@hono/node-ws`
     (`runnerSocket.ts`), which calls `runnerConnected`, `applyRunnerUpdate`,
@@ -310,9 +315,13 @@ Each part is built in rings, and imports point inward only.
     host, over `fetch`, at the address its runner reported, with the headers
     its sandbox needs (`hostChannel.ts`), to an address the deployment calls
     (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`; below, "Agent runs");
-  - `relay/` is the `RelayProbe`, the relay's internal door over `fetch`, at
-    `RELAY_INTERNAL_URL` alone (`relayProbe.ts`), and a run's relay tokens
-    with `node:crypto` (`relayTokens.ts`; below, "The relay").
+  - `relay/` is the `RelayProbe` and the `RelaySignIn`, the relay's internal
+    door over `fetch`, at `RELAY_INTERNAL_URL` alone (`relayProbe.ts`,
+    `relaySignIn.ts`), and, with `node:crypto`, a run's relay tokens
+    (`relayTokens.ts`; below, "The relay") and an MCP sign-in's state and PKCE
+    (`signInSecrets.ts`; below, "Signing in to an MCP server"); and whether two
+    hosts are one site (`sites.ts`, the one import of `tldts`, which holds the
+    Public Suffix List).
 
 ### The composition ring
 
@@ -352,19 +361,24 @@ Each part is built in rings, and imports point inward only.
   `onCreated` hook that runs `company`'s `openWorkspace` on accounts'
   transaction, with the one cast of the transaction (`inCompany`), commented
   there. `membershipChanges` hands accounts' member and invite stores the
-  other four (below, "Members"). `compose.ts` spreads the ring's hooks into the
+  other four (below, "Members"). A query waits at most `POOL_WAIT_MS` (10 s)
+  for a connection of the pool, then fails. `compose.ts` spreads the ring's hooks into the
   stores when the app is built, so a test that spies on a hook sets it before
   the app is built (`restart({})`).
 - `src/main.ts` loads the environment (`.env`, for any variable the shell
   leaves unset), opens and migrates the database, calls `composeApi` and
   serves. It calls `injectWebSocket(server)` for the runner's socket, and on
   the way out closes every runner's socket (`closeRunnerSockets`, 1001) before
-  the server, which would otherwise wait on them, and the database last.
+  the server, which would otherwise wait on them, then waits for every token's
+  refresh under way (`settled`), and closes the database last. As it starts
+  and every ten minutes it runs `sweep`, which forgets expired sign-ins to MCP
+  servers in every workspace.
 - `src/startupError.ts` words a failure to start, with every secret the
   configuration holds hidden: `BETTER_AUTH_SECRET`, the Google and GitHub
   client secrets, the webhook secret, the database's address and any password
   in it, `RUNNER_SECRET`, `PASS_PRIVATE_KEY`, `CONNECTION_SECRETS_KEY`,
-  `SESSION_SECRETS_KEY`, `GATEWAY_SECRET` and `RELAY_SECRET`.
+  `SESSION_SECRETS_KEY`, `GATEWAY_SECRET`, `RELAY_SECRET` and the client
+  secrets of `MCP_OAUTH_CLIENTS`.
 - `src/config.ts` parses the environment, `REGION` included (one of
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
@@ -536,6 +550,11 @@ header. The workspace is the session's active one, and the role is read from
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
   session gateway"), the relay's (`POST /api/relay/resolve` and
   `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
+  an MCP sign-in's callback (`GET /api/mcp-connections/oauth/callback`, a
+  redirect that reads the session itself, and whose signed state says who
+  began it) and Consola's Client ID Metadata Document
+  (`GET /api/mcp-connections/oauth/client-metadata.json`, which services
+  fetch; below, "Signing in to an MCP server"),
   and an invite's preview (`GET /api/invitations/{token}`, the token is the
   secret, below, "Invites") take no `requireCaller` and no
   `x-consola-workspace`,
@@ -723,7 +742,10 @@ that throws undoes the whole change.
 - `onCreated` (`WorkspaceStore.create`): `openWorkspace`, the workspace is
   born whole (above).
 - `onLeft` (`MembershipWrites`, a removal or someone leaving; the same transaction also cancels the pending invites to their address in that workspace, calling `onInvitationClosed` for each, so an invite made in the gap before they joined cannot bring them back): `leaveWorkspace`
-  takes the person out of every team there and drops their Slack links there.
+  takes the person out of every team there, drops their Slack links there, and
+  forgets their sign-ins to its MCP connections (`forgetSignInsOf`; below,
+  "Signing in to an MCP server"). The ring keeps what went (`compose.ts`'s
+  `forgotten`) and revokes its tokens once the removal stands (`departures`).
 - `onInvited` (`InvitationStore.create`): `holdInvitationTeams` holds the
   teams the invite joins them to (`invitation_team`, company's table, with its
   `workspace_id`). A team the workspace does not have makes the hook answer so,
@@ -760,8 +782,8 @@ may do none of it. The last owner can neither be demoted, removed nor leave
   the person is not in the workspace yet, say so (accepting and declining an
   invite, `GET /api/me/invitations`).
 - **Concurrency is tested on PGlite**, which runs one transaction at a time,
-  so the locks are right by reading, not by a test of two connections. A
-  real-Postgres two-connection test is not part of the suite yet.
+  so these locks are right by reading, not by a test of two connections. Only
+  an MCP sign-in's locks have a real-Postgres test ("Tests").
 
 ## Invites
 
@@ -2158,6 +2180,20 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   The relay reads them when a connection is saved and on Check, with a relay
   configured (below, "The relay"). With no relay, a check is 503
   `relay_not_configured` and a connection stays `unchecked`.
+- **A connection proves who it is with an API key, or a person's sign-in**
+  (`settings.auth`: `api_key`, or `oauth`, below). A row from before sign-ins
+  names no `auth` and reads as an API key's. What its calls carry is
+  `McpCredentials.secretFor`'s, which the Check and the relay's resolve both
+  ask: the key, opened, or the access token, refreshed first when it is close
+  to its end.
+- **`needs_reconnect` stops its use.** `secretFor` gives nothing, a run's
+  resolve answers 404 as for a connection that is gone (the relay says so in
+  words), and an agent that names it has a problem (`needs_reconnect`) before
+  its run starts; a factory's own one is never replaced by the workspace's of
+  the same name. Only a new key, a new sign-in, or a person's own Check or edit
+  that finds it works (`recheck`) ends it. `reconnect_reason` says why when the
+  page says more than that: `person_left`, which only a new sign-in or another
+  address clears (`setHealth` leaves it alone).
 - **A run starts only when every server resolves.** `serversForRun` gives each
   agent's servers as they resolve and each agent's problems; a run starts only
   when there is none (`problems.size === 0`; an agent that names no server is
@@ -2170,6 +2206,152 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   Consola's own server goes by (`@consola/runner-protocol`'s `isOwnServerName`:
   `consola`, `t3-code`, `t3code`, and any name starting `consola-` or
   `t3-code-`), the one list the harnesses register Consola's server under.
+
+### Signing in to an MCP server
+
+An owner or admin connects a remote MCP server by signing in to it (CON-270,
+"Cloud · Plan: MCP connections by signing in (step 6)",
+https://linear.app/consola/document/cloud-plan-mcp-connections-by-signing-in-step-6-b286a580a306),
+as MCP's authorization spec (revision 2026-07-28) says, with RFC 9728, 8414,
+7591, 8707 and 9207 and the Client ID Metadata Document draft. The connection
+then acts as that person in the service, for every run of the agents granted
+it, and its view names them (`actsAs`, their id; the page asks accounts for
+the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
+`company/application/mcpSignIn.ts` and `mcpCredentials.ts`, the routes in
+`company/adapters/http/mcpSignIn.ts` (declared in `mcpConnectionsContract.ts`).
+
+- **The app never connects to the service.** Every request of a sign-in
+  (discovery, registration, the code's exchange, each refresh, revocation)
+  goes out through the relay's internal door (`RelaySignIn`,
+  `adapters/relay/relaySignIn.ts`: `POST <RELAY_INTERNAL_URL>/internal/oauth/
+  {discover,register,exchange,refresh,revoke}`), behind its guard, each
+  answer read strictly. The relay reads and checks the metadata (the resource
+  covers the connection's address, the issuer is the one asked, S256 is
+  promised, the sign-in page's host is public, and a sign-in page off the
+  issuer's origin needs `iss` promised: `apps/relay/AGENTS.md`, "Signing in").
+  With no relay or no `CONNECTION_SECRETS_KEY`, sign-in is off.
+- **Added with no key.** `POST /api/mcp-connections` with `auth: 'oauth'`
+  keeps the connection `unchecked`, with no secret, its header
+  `authorization` and scheme `bearer`. `POST /api/mcp-connections/sign-in-options`
+  `{ url }` (an owner's or admin's: it has the relay connect to an address
+  they type) says whether the server offers a sign-in Consola can use, at
+  which host (`signInHost`), and whether that host and the server's are one
+  site (`sameSite`: one registrable domain by the Public Suffix List, its
+  private part too); or why not (`NO_SIGN_IN_REASONS`, with the app's own
+  `no_client`).
+- **The start** (`POST /api/mcp-connections/{connectionId}/sign-in` `{ url,
+  signInHost }`, owners and admins, behind the origin check). The body is what
+  the person was shown: the connection's address and the sign-in page's host.
+  Either one different now is 409 (`address_changed`, `sign_in_moved`), before
+  a client is registered, so neither an edit nor the server can send them
+  somewhere they were not told of. One person begins at most
+  `STARTS_PER_PERSON` (10) in ten minutes (429 `too_many_sign_ins`), counted in
+  memory, per API process. The relay discovers the server's
+  sign-in afresh; the client is chosen (`chooseClient`) in the plan's order:
+  Consola's Client ID Metadata Document where the issuer takes one and
+  `PUBLIC_URL` is https at a public host (`metadataDocumentAddress`); then a
+  client registered by hand for that very issuer (`MCP_OAUTH_CLIENTS`, the
+  issuer compared as text, its secret kept in the configuration alone, never
+  stored); then one the issuer registers now (dynamic registration, public
+  where the issuer takes `none`, its secret sealed with the pending sign-in).
+  A PKCE verifier (32 random bytes) is sealed with the pending sign-in
+  (`connection_sign_in`, `signInBinding`), a state is signed (HMAC-SHA256
+  under a key derived from `BETTER_AUTH_SECRET` for this purpose alone,
+  `signInSecrets.ts`) that holds the pending sign-in's id, its expiry
+  (`SIGN_IN_LIFETIME_SECONDS`, ten minutes) and the MAC, and nothing else, so
+  the service learns no person, session or workspace; and the answer is the sign-in page's address with `response_type`,
+  `client_id`, `redirect_uri` (`<PUBLIC_URL>/api/mcp-connections/oauth/callback`),
+  `state`, `code_challenge` (S256), `resource` and `scope` set by the app over
+  whatever the page's own query named (`authorizationAddress`), refused
+  unless the page is https at a host name (`isSafeAddress`; loopback only
+  with `RELAY_ALLOW_LOOPBACK`). Signing in again (Reconnect) replaces the
+  sign-in once the new one finishes, as whoever does it. A person has one
+  pending sign-in per connection: beginning again replaces it.
+- **The callback** (`GET /api/mcp-connections/oauth/callback`, `finish`)
+  checks, in this order, each before anything trusts the response: the state
+  is one the app signed and in time; the pending sign-in it names is this
+  person's and this session's (read from its row: another's is `bad_state`,
+  and stays for its own) and is taken once (deleted as it is read, so a
+  replayed response, or its code, finds nothing); `iss` names the
+  issuer the sign-in began with, compared as text, as MCP's table says, before
+  the code or an `error` is used; the person is still an owner or admin
+  (`member`, read live); the connection still signs in at the address it had.
+  Then the relay exchanges the code (with the verifier, the redirect URI and
+  the resource), the person's role is read again, and the tokens are sealed and
+  saved in one transaction, only while the connection still signs in at that
+  address (`saveSignIn`). `member` is read once more after the save: someone
+  who left as it was saved has it forgotten (`forgetPerson`). Then the
+  server's tools are read. It always redirects to
+  `<PUBLIC_URL>/?mcp=<result>#/mcps` (`MCPS_PAGE`), a result from
+  `MCP_SIGN_IN_RESULTS`, and nowhere else: nothing of the request goes into the
+  address. A failure of the database is `not_saved`, never a bare 500.
+- **What is kept**: `connection_secret` rows of the connection, role `bot`,
+  purposes `access_token` (with `expires_at`, and `granted_by` the person it
+  acts as), `refresh_token` and, for a client the issuer registered,
+  `client_secret`, each sealed for its row (`sealBinding`), so a token moved
+  to another row or purpose opens to nothing. The connection's settings keep
+  the sign-in (`oauth`: the issuer, its endpoints, the resource, the scope,
+  whether `iss` is promised, and the client's kind, id and method), no secret.
+  `connection_sign_in` (migration 0013) keeps a pending sign-in until its
+  callback takes it; expired ones go every ten minutes, in every workspace
+  (`sweep`). `connection_refresh` holds who is refreshing a connection now.
+- **A refresh holds nothing while the service answers, and is saved before
+  use** (the integrations design §4.7). `secretFor` refreshes a token within
+  `REFRESH_BEFORE_SECONDS` (two minutes, past the relay's minute of keeping an
+  answer) of its end, in three steps. No lock, transaction or connection of the
+  pool is held during the second.
+  1. `claimRefresh` claims a lease (`connection_refresh`: a holder's id, and
+     until when by the database's own clock, `REFRESH_LEASE_SECONDS`, 60 s) and
+     reads the address, issuer, client and tokens with it. Those are what it
+     uses, never what its caller read before.
+  2. The relay asks the service, once.
+  3. `saveRefresh` writes the tokens only over the same address, issuer and
+     refresh token, and lets the lease go. A lease another took over since
+     saves nothing, unless the service gave a new refresh token: the one sent
+     may be spent, so the new one is kept. A save that fails is tried four
+     times. Tokens whose sign-in was forgotten meanwhile are revoked.
+
+  Callers in one process share one refresh per connection, and one that could
+  not reach the service is not asked again for `REFRESH_FAILED_SECONDS` (5 s).
+  Another process looks again every half second until the lease goes or ends.
+  A run's caller waits `RUN_WAITS_MS` (4 s: the relay gives up on a resolve at
+  5 s) and is told `unavailable`; a Check waits 25 s. The refresh goes on, and
+  the next ask uses what it saved. A refresh the service refuses sets
+  `needs_reconnect`, only while the token is still the one it began from
+  (`needsReconnect`), and a later save that succeeds takes that back. A token
+  is for the address it was signed in at: a caller that read another gets
+  `unavailable`. A token whose end the service never said is used until a call
+  fails.
+- **One lock order.** Every change of a sign-in locks the connection's row
+  first, `FOR NO KEY UPDATE` (so a call or a tool list that points at it can
+  still be added), then its secrets. It waits at most 5 s for a lock, and a
+  deadlock or a serialisation failure is tried three times (`locking`).
+- **Forgotten and revoked.** What is revoked (RFC 7009, refresh token first,
+  as far as the service answers, after the answer is sent) is what the store
+  really deleted, read as it was deleted: a connection removed, its address
+  changed (its sign-in, tools and tokens go, and it acts nowhere until someone
+  signs in again), or a sign-in that Reconnect replaced, but for a token the
+  service gave again. Tokens a callback cannot keep are revoked too. A
+  connection that signs in takes no key or other header in an edit.
+- **A person who leaves takes their sign-ins with them.** `leaveWorkspace`
+  (`forgetSignInsOf`) locks every MCP connection of the workspace, by id, then
+  deletes the secrets of each that acted as them, sets it `needs_reconnect`
+  with `person_left`, and deletes the sign-ins they began there, in the
+  leaving's own transaction. The tokens are revoked once it stands, from
+  memory: a process that dies in between leaves them unrevoked. Someone only
+  demoted keeps theirs.
+- **No secret in an answer or a line.** No route answers a token, a code, a
+  verifier or a client secret; a report line names ids, a route, a status or
+  an OAuth error's code from RFC 6749's list.
+- **Tests.** `src/mcpSignInApp.test.ts` drives the routes through
+  `composeApi` with the relay's internal door stood in for on loopback (CSRF,
+  open redirect, confused deputy, the metadata document, revocation);
+  `application/mcpSignIn.test.ts` the use cases on the real stores (mix-up,
+  CSRF, token substitution, confused deputy, refreshes asked together);
+  `domain/mcpSignIn.test.ts` the rules; `adapters/relay/relaySignIn.test.ts`
+  the relay's answers read strictly, the state's signer and PKCE;
+  `application/mcpRefresh.postgres.test.ts` the locks, leases and pool on a
+  real Postgres, only when `CLOUD_API_TEST_POSTGRES_URL` names one.
 
 ## The runner's socket
 
@@ -2720,13 +2902,15 @@ call out for MCP is the relay's internal door.
     an address edit whose probe listed nothing; a `read` grant, or a server
     the file named bare, keeps only those the list marks read-only, so a grant
     lowered mid-run, or a Check that finds a tool writes, takes the write tools
-    away), each else 404; the key opens under `sealBinding` (else 503 `unavailable`, and
-    the connection reads `needs_reconnect`; with no `CONNECTION_SECRETS_KEY`,
-    503 and nothing changes). `headers` are `credentialHeaders(settings,
-    key)`; `until` is now plus `RELAY_ANSWER_SECONDS` (60), never past the token's
-    12 hours, the longest the relay keeps the answer. Another agent's tools on
-    the same server are never in it. The connection's health is not asked: it is the
-    last check's word. A database that does not answer is 503.
+    away), each else 404; the connection does not read
+    `needs_reconnect`, and its key or its sign-in's token is to be had (else 404, and
+    it reads `needs_reconnect` from then on; with no `CONNECTION_SECRETS_KEY`, or
+    a refresh not answered in time, 503 and nothing changes). `headers` are
+    `credentialHeaders(settings, secret)`; `until` is now plus
+    `RELAY_ANSWER_SECONDS` (60), never past the token's 12 hours, the longest the
+    relay keeps the answer. Another agent's tools on the same server are never in
+    it. No other health is asked: it is the last check's word. A database that does
+    not answer is 503.
   - `POST /api/relay/calls` `{ calls }` (`recordCalls`): at most
     `RELAY_CALLS_MAX` (500), each exactly a `RelayCall` (`readRelayCalls`; 400
     `invalid_request` otherwise), answered 204. Each call kept is an
@@ -2748,6 +2932,10 @@ call out for MCP is the relay's internal door.
     (`frontDoor.ts`). A database that does not answer is 503 (the report line
     names the error's class and SQLSTATE, nothing else), and the relay reports
     them again.
+- **Sign-in.** The internal door also makes every request of an MCP
+  sign-in (above, "Signing in to an MCP server"): `relaySignIn.ts` asks it,
+  with the same secret, waiting at most `RELAY_SIGN_IN_TIMEOUT_MS` (25 s),
+  past the relay's own bound on one ask (20 s).
 - **Tests.** `src/relayApp.test.ts` drives both routes through `composeApi`,
   with the internal door stood in for by a `node:http` server on loopback;
   `application/relayRuns.test.ts` the use cases on the real stores;
@@ -2925,6 +3113,8 @@ against the contract:
   with Slack behind `fetch`;
 - `src/relayApp.test.ts`: the relay's resolve and calls, with its internal
   door stood in for on loopback;
+- `src/mcpSignInApp.test.ts`: signing in to an MCP server, with the relay's
+  internal door stood in for on loopback;
 - `src/companyApp.test.ts`: teams, factories, runs, approvals and cloud
   sessions. Its "every route" test asks every route the app has without a
   session and expects 401 from all but the ones that need none
@@ -2950,8 +3140,11 @@ holds the runner's secret or the pass key.
 PGlite runs one transaction at a time, so a test of what concurrent
 transactions do proves something only on a real Postgres. A compare-and-set
 is therefore also tested directly, on the store, and the locks of members and
-invites ("Members") are right by reading: a real-Postgres two-connection test
-is not part of the suite yet.
+invites ("Members") are right by reading. Tests that need a real Postgres are
+named `*.postgres.test.ts` and are skipped unless
+`CLOUD_API_TEST_POSTGRES_URL` names one they may make databases in
+(`postgres.test-helpers.ts`, which drops each): today, an MCP sign-in's alone.
+CI does not run them.
 
 ## Generated files
 

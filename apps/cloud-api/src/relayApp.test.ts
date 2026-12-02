@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
 import { systemClock } from './company/adapters/clock/systemClock.js';
+import { systemWaits } from './company/adapters/clock/systemWaits.js';
 import {
   RELAY_CALLS_PATH,
   RELAY_RESOLVE_PATH,
@@ -18,6 +19,7 @@ import { createDrizzleStores } from './company/adapters/persistence/stores.js';
 import { RELAY_PROBE_PATH } from './company/adapters/relay/relayProbe.js';
 import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
 import { createBoundSealer } from './company/adapters/sealing/secretSealer.js';
+import { createMcpCredentials } from './company/application/mcpCredentials.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import type { CloudSession } from './company/domain/cloudSession.js';
 import type { ROUTES } from './compose.js';
@@ -177,7 +179,17 @@ async function aRunningRun(): Promise<Running> {
     tokens: createRelayTokenStore(harness.db.company),
     tokenMaker: createRelayTokens(RELAY_SECRET),
     sessions: company.cloudSessions,
-    sealer: createBoundSealer(SECRETS_KEY),
+    // Only `mint` is used here: what a call carries is the composed app's to work out.
+    credentials: createMcpCredentials({
+      store: createConnectionStore(harness.db.company),
+      sealer: createBoundSealer(SECRETS_KEY),
+      relay: null,
+      configured: [],
+      clock: systemClock,
+      ids: randomIds,
+      waits: systemWaits,
+      report: () => {},
+    }),
     clock: systemClock,
     ids: randomIds,
     report: () => {},

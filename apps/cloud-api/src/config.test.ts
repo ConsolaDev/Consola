@@ -39,6 +39,7 @@ describe('loadConfig', () => {
       slackPublicUrl: 'http://localhost:5175',
       sandboxHosts: { suffixes: ['e2b.app'], local: false },
       relayLoopback: false,
+      mcpOAuthClients: [],
     });
   });
 
@@ -643,6 +644,88 @@ describe('loadConfig, the relay', () => {
     const failure = failureOf({ ...valid, ...relay, [name]: value });
     expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${name}: `))]);
     if (name === 'RELAY_SECRET') expect(failure.message).not.toContain(value);
+  });
+});
+
+describe('loadConfig, MCP sign-in clients registered by hand', () => {
+  const clients = (value: unknown) =>
+    loadConfig({ ...valid, MCP_OAUTH_CLIENTS: JSON.stringify(value) }).mcpOAuthClients;
+
+  it('is none when unset or empty', () => {
+    expect(loadConfig(valid).mcpOAuthClients).toEqual([]);
+    expect(loadConfig({ ...valid, MCP_OAUTH_CLIENTS: '' }).mcpOAuthClients).toEqual([]);
+  });
+
+  it('reads each client, bound to its issuer, its method following its secret', () => {
+    expect(
+      clients([
+        { issuer: 'https://auth.sprocket.example', clientId: 'public-1' },
+        {
+          issuer: 'https://auth.tracker.example/t',
+          clientId: 'c-2',
+          clientSecret: 'sprocket-s3cret',
+        },
+        {
+          issuer: 'https://auth.board.example',
+          clientId: 'c-3',
+          clientSecret: 'board-s3cret',
+          authMethod: 'client_secret_post',
+        },
+      ]),
+    ).toEqual([
+      {
+        issuer: 'https://auth.sprocket.example',
+        clientId: 'public-1',
+        clientSecret: null,
+        authMethod: 'none',
+      },
+      {
+        issuer: 'https://auth.tracker.example/t',
+        clientId: 'c-2',
+        clientSecret: 'sprocket-s3cret',
+        authMethod: 'client_secret_basic',
+      },
+      {
+        issuer: 'https://auth.board.example',
+        clientId: 'c-3',
+        clientSecret: 'board-s3cret',
+        authMethod: 'client_secret_post',
+      },
+    ]);
+  });
+
+  it('refuses what it cannot read, an issuer twice, an issuer not https, and never quotes a secret', () => {
+    for (const value of [
+      'not json',
+      JSON.stringify({ issuer: 'https://a.example', clientId: 'c' }),
+      JSON.stringify([{ issuer: 'http://a.example', clientId: 'c' }]),
+      JSON.stringify([{ issuer: 'https://a.example?x=1', clientId: 'c' }]),
+      JSON.stringify([{ issuer: 'https://a.example', clientId: 'c', extra: true }]),
+      JSON.stringify([
+        {
+          issuer: 'https://a.example',
+          clientId: 'c',
+          authMethod: 'none',
+          clientSecret: 'sprocket-leak',
+        },
+      ]),
+      JSON.stringify([
+        { issuer: 'https://a.example', clientId: 'c', authMethod: 'client_secret_basic' },
+      ]),
+      JSON.stringify([
+        { issuer: 'https://a.example', clientId: 'c' },
+        { issuer: 'https://a.example', clientId: 'd', clientSecret: 'sprocket-leak' },
+      ]),
+    ]) {
+      let message = '';
+      try {
+        loadConfig({ ...valid, MCP_OAUTH_CLIENTS: value });
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toMatch(/MCP_OAUTH_CLIENTS/);
+      expect(message).not.toContain('sprocket-leak');
+    }
   });
 });
 

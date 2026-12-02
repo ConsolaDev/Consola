@@ -1,6 +1,7 @@
 import { parseAgentTeam } from '@consola/factory-spec';
 import type { AgentTeam } from '@consola/factory-spec';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { systemWaits } from '../adapters/clock/systemWaits.js';
 import { createConnectionStore } from '../adapters/persistence/connections.js';
 import { connections as connectionRows } from '../adapters/persistence/connectionTables.js';
 import type { Database } from '../adapters/persistence/database.js';
@@ -15,6 +16,7 @@ import { sealBinding } from '../domain/mcpConnections.js';
 import type { McpTool } from '../domain/mcpConnections.js';
 import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayProbe } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
+import { createMcpCredentials } from './mcpCredentials.js';
 import type { McpConnectionPorts, McpConnectionView } from './mcpConnections.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
@@ -78,9 +80,22 @@ function fakeProbe(first: ProbeAnswer = LISTED) {
 
 function connectionsWith(overrides: Partial<McpConnectionPorts> = {}) {
   let made = 0;
+  const key = overrides.sealer === undefined ? sealer : overrides.sealer;
   return createMcpConnections({
     store,
     sealer,
+    // API keys alone: no relay refreshes a sign-in here (`mcpSignIn.test.ts` signs in).
+    credentials: createMcpCredentials({
+      store,
+      sealer: key,
+      relay: null,
+      configured: [],
+      clock: { nowSeconds: () => NOW },
+      ids: { newId: () => 'refresh-1' },
+      waits: systemWaits,
+      report: (line) => reported.push(line),
+    }),
+    later: (task) => void task(),
     probe: null,
     teams,
     factories,
@@ -174,8 +189,11 @@ describe('add', () => {
         url: URL,
         header: 'authorization',
         scheme: 'bearer',
+        auth: 'api_key',
+        actsAs: null,
         owner: { kind: 'workspace' },
         health: 'ok',
+        reconnectReason: null,
         tools: {
           names: [
             { name: 'list_issues', readOnly: true },

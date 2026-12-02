@@ -6,6 +6,13 @@ import type {
   StoredConnection,
   ToolList,
 } from '../domain/mcpConnections.js';
+import type {
+  ClientAuthMethod,
+  NoSignInReason,
+  PendingSignIn,
+  SignInOffer,
+  SignInState,
+} from '../domain/mcpSignIn.js';
 import type { McpCallRecord, RelayRun } from '../domain/relay.js';
 import type { Sealed } from '../domain/slack.js';
 
@@ -25,18 +32,84 @@ export type BoundSealer = {
 /** A connection's sealed secret and the key that sealed it. */
 export type StoredSecret = { sealed: Sealed; keyId: string };
 
+/** A sign-in's sealed access token: whose sign-in it is, and when it ends (null: not said). */
+export type StoredToken = StoredSecret & { expiresAt: string | null; grantedBy: string };
+
+/** A signed-in connection's sealed secrets as they are now, each null when it has none. */
+export type SignInSecrets = {
+  access: StoredToken | null;
+  refresh: StoredSecret | null;
+  /** The secret of a client the issuer registered for it. */
+  clientSecret: StoredSecret | null;
+};
+
+/**
+ * What a sign-in or a refresh writes, each sealed for its row. A null `refresh` keeps the one held
+ * on a refresh (the issuer did not rotate it), and keeps none on a sign-in.
+ */
+export type TokensToSave = {
+  access: StoredSecret;
+  accessExpiresAt: string | null;
+  refresh: StoredSecret | null;
+  /** The person whose sign-in it is: who the connection acts as. */
+  grantedBy: string;
+};
+
+/** A connection that signs in, as one read finds it: its settings, health and sealed secrets together. */
+export type SignInNow = {
+  settings: McpSettings;
+  health: ConnectionHealth;
+  secrets: SignInSecrets;
+};
+
+/**
+ * A sign-in the store really let go of: the connection's settings as they were, and the secrets it
+ * deleted, read as they were deleted, so what is revoked is exactly what is gone.
+ */
+export type ForgottenSignIn = {
+  workspaceId: string;
+  connectionId: string;
+  settings: McpSettings;
+  secrets: SignInSecrets;
+};
+
+/** A refresh's claim: the lease is its own, or another's; either way the connection as it is now. */
+export type RefreshClaim =
+  | ({ kind: 'claimed' } & SignInNow)
+  | ({ kind: 'held' } & SignInNow)
+  | { kind: 'not_found' };
+
+/** What a claimed refresh began from: it saves only over these. */
+export type RefreshBase = {
+  /** The refresh's id, which holds the lease. */
+  holder: string;
+  url: string;
+  issuer: string;
+  /** The sealed refresh token it sent: every save writes another text. */
+  refresh: Sealed;
+};
+
 /**
  * Where connections are kept: each with its secret, its grants and the tools it listed. Every
- * method is scoped to a workspace. A change to a connection that is not there answers
- * `not_found`; none of them throws for it.
+ * method is scoped to a workspace, but for the sweep of expired sign-ins and a pending sign-in's
+ * taking, by its unguessable id. A change to a connection that is not there answers `not_found`;
+ * none of them throws for it.
+ *
+ * Every change of a sign-in locks the connection's own row first (`FOR NO KEY UPDATE`, which lets
+ * rows that point at it be added meanwhile), then its secrets, for as long as the change takes and
+ * no longer: no method waits on the network. A wait for a lock is bounded, and a deadlock is tried
+ * again.
  */
 export type ConnectionStore = {
   listMcp(workspaceId: string): Promise<StoredConnection[]>;
   findMcp(workspaceId: string, connectionId: string): Promise<StoredConnection | null>;
-  /** One transaction: the connection, its secret and its grants. `name_taken` when the name is in use in its scope. */
+  /**
+   * One transaction: the connection, its key (none for one that signs in) and its grants.
+   * `name_taken` when the name is in use in its scope.
+   */
   insertMcp(row: {
     connection: StoredConnection;
-    secret: StoredSecret;
+    secret: StoredSecret | null;
     grants: Grant[];
   }): Promise<'inserted' | 'name_taken'>;
   updateMcp(
@@ -72,9 +145,96 @@ export type ConnectionStore = {
   forgetTools(workspaceId: string, connectionId: string): Promise<void>;
   /** The tool lists read so far, by connection id. A row that does not parse is left out. */
   toolLists(workspaceId: string): Promise<Map<string, ToolList>>;
+  /**
+   * Sets its health. One whose person left (`reconnectReason`) keeps `needs_reconnect` until
+   * someone signs in again, whatever a Check that began before says.
+   */
   setHealth(workspaceId: string, connectionId: string, health: ConnectionHealth): Promise<void>;
-  /** The connection with its secret, grants, tools and calls. */
-  remove(workspaceId: string, connectionId: string): Promise<'removed' | 'not_found'>;
+  /** The connection with its secret, grants, tools and calls; with the sign-in that went, if any. */
+  remove(
+    workspaceId: string,
+    connectionId: string,
+  ): Promise<{ kind: 'removed'; signIn: ForgottenSignIn | null } | { kind: 'not_found' }>;
+  /** Who each of the workspace's signed-in connections acts as: its access token's `granted_by`. */
+  signedInAs(workspaceId: string): Promise<Map<string, string>>;
+  /** A connection's settings, health and sign-in's secrets, as one read. Null when it is not there. */
+  signInNow(workspaceId: string, connectionId: string): Promise<SignInNow | null>;
+  /**
+   * Finishes a sign-in, in one transaction: the connection's settings (its sign-in), its tokens
+   * and client secret in place of any it had (`replaced`), and its health `unchecked`; only while
+   * the connection still signs in at `settings.url`, the address the sign-in was for, under its
+   * row's lock (`not_found` otherwise: one that moved meanwhile keeps its new address and gets no
+   * token).
+   */
+  saveSignIn(
+    workspaceId: string,
+    connectionId: string,
+    change: { settings: McpSettings; tokens: TokensToSave; clientSecret: StoredSecret | null },
+  ): Promise<{ kind: 'saved'; replaced: ForgottenSignIn | null } | { kind: 'not_found' }>;
+  /**
+   * Claims the lease to refresh a connection's tokens, for `seconds`, and answers the connection as
+   * it is now, read with the claim: `held` while another refresh's lease has not ended. A lease
+   * past its end is taken over.
+   */
+  claimRefresh(
+    workspaceId: string,
+    connectionId: string,
+    lease: { holder: string; seconds: number },
+  ): Promise<RefreshClaim>;
+  /**
+   * Writes a refresh's tokens and lets go of its lease, only while the connection still signs in
+   * at the same address and issuer with the refresh token that was sent. A null `refresh` keeps
+   * the one held.
+   *
+   * - `superseded`: another refresh or sign-in saved first. So is a lease taken over by another,
+   *   unless the service gave a new refresh token: the one sent may be spent, so the new one is
+   *   kept, never lost.
+   * - `forgotten`: the connection, or its sign-in, is gone or moved. Nothing is written.
+   */
+  saveRefresh(
+    workspaceId: string,
+    connectionId: string,
+    base: RefreshBase,
+    tokens: TokensToSave,
+  ): Promise<'saved' | 'superseded' | 'forgotten'>;
+  /** Lets go of a refresh's lease, if it is still its own. */
+  releaseRefresh(workspaceId: string, connectionId: string, holder: string): Promise<void>;
+  /**
+   * Sets a signed-in connection `needs_reconnect`, only while its access token is still the one
+   * seen (`access`, null for none): one signed in to or refreshed since is left as it is.
+   */
+  needsReconnect(
+    workspaceId: string,
+    connectionId: string,
+    access: Sealed | null,
+  ): Promise<'set' | 'changed'>;
+  /**
+   * Moves a signed-in connection to `settings` (another address), in one transaction: its sign-in
+   * and its tools go, and its health is `unchecked`. Answers the sign-in that went, if any.
+   */
+  forgetSignIn(
+    workspaceId: string,
+    connectionId: string,
+    settings: McpSettings,
+  ): Promise<ForgottenSignIn | null>;
+  /**
+   * Forgets every sign-in of a person who left the workspace (`leaveWorkspace` does the same in
+   * the leaving's own transaction): each connection that acted as them is `needs_reconnect`,
+   * `person_left`, and their sign-ins begun there go. Answers the sign-ins that went.
+   */
+  forgetPerson(workspaceId: string, personId: string): Promise<ForgottenSignIn[]>;
+  /** Keeps a sign-in begun, in place of one the same person began to the same connection. */
+  insertSignIn(pending: PendingSignIn): Promise<'kept' | 'not_found'>;
+  /**
+   * Takes a sign-in begun, once, by its id, only for the person and the session it began in: the
+   * first ask gets it, and it is gone. Null when none is theirs.
+   */
+  takeSignIn(
+    signInId: string,
+    asking: { personId: string; sessionId: string },
+  ): Promise<PendingSignIn | null>;
+  /** Forgets every workspace's sign-ins that expired before `now`. Answers how many. */
+  sweepSignIns(now: string): Promise<number>;
   /**
    * Keeps calls agents made through the relay, and notes the live tool lists they carried
    * (`noteLiveHash`'s rule), in one transaction: all or none, so a report sent again after a
@@ -139,4 +299,100 @@ export type ProbeAnswer =
  */
 export type RelayProbe = {
   probe(input: { url: string; headers: Record<string, string> }): Promise<ProbeAnswer>;
+};
+
+/** The relay's internal door did not answer as it should: nothing is known. */
+export type RelayDown = { kind: 'relay_unavailable' };
+
+/** What the relay found of a server's sign-in (`/internal/oauth/discover`). */
+export type DiscoverAnswer =
+  | ({ kind: 'sign_in' } & SignInOffer)
+  | { kind: 'none'; reason: Exclude<NoSignInReason, 'no_client'> }
+  | RelayDown;
+
+/** A client as it says who it is at a token or revocation endpoint. */
+export type ClientIdentity = {
+  clientId: string;
+  clientSecret: string | null;
+  authMethod: ClientAuthMethod;
+};
+
+/** A refusal by an OAuth error's code alone, or the service said to try later. */
+export type OAuthFailure = { kind: 'refused'; code: string } | { kind: 'unavailable' } | RelayDown;
+
+export type RegisterAnswer =
+  | {
+      kind: 'registered';
+      clientId: string;
+      clientSecret: string | null;
+      authMethod: ClientAuthMethod;
+    }
+  | OAuthFailure;
+
+export type TokensAnswer =
+  | { kind: 'tokens'; accessToken: string; refreshToken: string | null; expiresIn: number | null }
+  | OAuthFailure;
+
+/**
+ * The relay's internal door's sign-in routes, which make every request of a sign-in: the app never
+ * connects to a server or its authorization server itself. Each answers `relay_unavailable`
+ * rather than throwing when the relay does not answer as it should, and never logs a secret.
+ */
+export type RelaySignIn = {
+  discover(url: string): Promise<DiscoverAnswer>;
+  register(input: {
+    registrationEndpoint: string;
+    redirectUri: string;
+    clientName: string;
+    clientUri: string;
+    authMethod: ClientAuthMethod;
+    scope: string | null;
+  }): Promise<RegisterAnswer>;
+  exchange(
+    input: ClientIdentity & {
+      tokenEndpoint: string;
+      code: string;
+      codeVerifier: string;
+      redirectUri: string;
+      resource: string;
+    },
+  ): Promise<TokensAnswer>;
+  refresh(
+    input: ClientIdentity & { tokenEndpoint: string; refreshToken: string; resource: string },
+  ): Promise<TokensAnswer>;
+  /** Best-effort: whether the service said the token is gone. */
+  revoke(
+    input: ClientIdentity & {
+      revocationEndpoint: string;
+      token: string;
+      tokenKind: 'access_token' | 'refresh_token';
+    },
+  ): Promise<boolean>;
+};
+
+/** Waits, until `signal` ends the wait early. Application code reaches no timer of its own. */
+export type Waits = { wait(ms: number, signal?: AbortSignal): Promise<void> };
+
+/** Runs a task once the answer that called for it is sent. It never throws. */
+export type Later = (task: () => Promise<void>) => void;
+
+/**
+ * Whether two hosts are one site: one registrable domain (by the Public Suffix List, its private
+ * part too, so two customers of one hosting service are two sites), or the very same host.
+ */
+export type SameSite = (a: string, b: string) => boolean;
+
+/** A sign-in's state, signed so the callback reads back only what the app signed. */
+export type SignInStateSigner = {
+  sign(state: SignInState): string;
+  /** The state, or null for a text the app did not sign, or of another shape. */
+  read(token: string): SignInState | null;
+};
+
+/** PKCE (RFC 7636) and a sign-in's id: random, from `node:crypto`. */
+export type SignInRandom = {
+  /** A new verifier, 32 random bytes in base64url (43 letters), and its S256 challenge. */
+  pkce(): { verifier: string; challenge: string };
+  /** A new pending sign-in's id: 32 random bytes in base64url. */
+  signInId(): string;
 };

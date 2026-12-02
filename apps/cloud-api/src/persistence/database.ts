@@ -12,7 +12,10 @@ import type {
   Transaction as AccountsTransaction,
 } from '../accounts/adapters/persistence/database.js';
 import type { InvitationHooks } from '../accounts/adapters/persistence/invitationStore.js';
-import type { RemovalHooks } from '../accounts/adapters/persistence/membershipWrites.js';
+import type {
+  LeftWorkspace,
+  RemovalHooks,
+} from '../accounts/adapters/persistence/membershipWrites.js';
 import { schema as accountsSchema } from '../accounts/adapters/persistence/schema.js';
 import type { WorkspaceStoreHooks } from '../accounts/adapters/persistence/workspaceStore.js';
 import type {
@@ -25,6 +28,7 @@ import {
   holdInvitationTeams,
 } from '../company/adapters/persistence/invitationTeams.js';
 import { joinWorkspace, leaveWorkspace } from '../company/adapters/persistence/membership.js';
+import type { SignInsForgotten } from '../company/adapters/persistence/membership.js';
 import { schema as companySchema } from '../company/adapters/persistence/schema.js';
 import { openWorkspace } from '../company/adapters/persistence/teams.js';
 
@@ -53,6 +57,12 @@ export type OpenDatabase = AppDatabase & { close(): Promise<void> };
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
 const PGLITE_PREFIX = 'pglite:';
+
+/**
+ * How long a query waits for a connection of the pool, in milliseconds, before it fails: a busy
+ * pool makes a request fail in words, never hang.
+ */
+export const POOL_WAIT_MS = 10_000;
 
 /** How each database this module opened is migrated, by the client it was opened on. */
 const migrators = new WeakMap<object, () => Promise<void>>();
@@ -85,7 +95,7 @@ export function openDatabase(url: string): OpenDatabase {
   }
 
   if (url.startsWith('postgres://') || url.startsWith('postgresql://')) {
-    const pool = new pg.Pool({ connectionString: url });
+    const pool = new pg.Pool({ connectionString: url, connectionTimeoutMillis: POOL_WAIT_MS });
     // An idle connection that breaks (Postgres restarting, say) is reported here, and an
     // unheard 'error' would end the process. The pool opens a new connection when next asked.
     pool.on('error', (error) => {
@@ -139,8 +149,9 @@ export const workspaceOpening: WorkspaceStoreHooks = {
  * each on accounts' own transaction:
  *
  * - taking a person out of it (a removal, or their leaving, `MembershipWrites`): company's
- *   `leaveWorkspace`, which takes them out of every team there and drops their Slack links there,
- *   so a team never lists someone the workspace no longer has, and a failure leaves them in both;
+ *   `leaveWorkspace`, which takes them out of every team there, drops their Slack links there and
+ *   forgets their sign-ins to its MCP connections (handing `forgot` what went), so nothing there
+ *   is or acts as someone the workspace no longer has, and a failure leaves it all;
  * - inviting someone (`InvitationStore.create`): company's `holdInvitationTeams`, which holds the
  *   teams they join with it, and answers a team the workspace does not have, which undoes the
  *   invitation;
@@ -152,8 +163,10 @@ export const workspaceOpening: WorkspaceStoreHooks = {
  *   in every team the invitation held, and lets go of the holds, so they join with their teams
  *   or not at all.
  */
-export const membershipChanges: RemovalHooks & InvitationHooks = {
-  onLeft: (tx, left) => leaveWorkspace(inCompany(tx), left),
+export const membershipChanges: Omit<RemovalHooks & InvitationHooks, 'onLeft'> & {
+  onLeft(tx: AccountsTransaction, left: LeftWorkspace, forgot?: SignInsForgotten): Promise<void>;
+} = {
+  onLeft: (tx, left, forgot) => leaveWorkspace(inCompany(tx), left, forgot),
   onInvited: (tx, held) => holdInvitationTeams(inCompany(tx), held),
   onInvitationClosed: (tx, closed) => dropInvitationTeams(inCompany(tx), closed),
   onJoined: (tx, joined) => joinWorkspace(inCompany(tx), joined),

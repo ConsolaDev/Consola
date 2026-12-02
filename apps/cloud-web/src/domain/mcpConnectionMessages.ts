@@ -6,7 +6,10 @@ import type {
   McpConnection,
   McpFailure,
   McpHealth,
+  McpSignInResult,
   McpTools,
+  NoSignInReason,
+  SignInTo,
 } from './mcpConnections';
 
 /*
@@ -24,7 +27,7 @@ export function mcpsIntro(workspaceName: string): string {
 
 /** What an MCP connection is for. */
 export const MCP_PURPOSE =
-  'An MCP connection gives a factory’s agents the tools of a remote server, using an API key Consola keeps sealed and never shows again.';
+  'An MCP connection gives a factory’s agents the tools of a remote server, with an API key, or by signing in to it, which Consola keeps sealed and never shows again.';
 
 /** What an owner or admin reads while nothing is connected. */
 export const MCP_ADD_HINT =
@@ -257,4 +260,197 @@ export function agentServerWords(server: AgentServer): string {
   if (server.connectionId === null) return 'Not connected';
   if (server.tools.length === 0) return 'No tools';
   return `${plural(server.tools.length, 'tool')}: ${server.tools.join(', ')}`;
+}
+
+// Signing in (CON-270).
+
+/** A server's host, as its address names it. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * What the dialog and Reconnect say before the person leaves for the service: whose account the
+ * connection will use, and which server will use it, by host. Never by the name shown, which
+ * anyone who edits the connection chooses.
+ */
+export function accountUseWords({ url, signInHost }: SignInTo): string {
+  return `Your account at ${signInHost} will be used by the server at ${hostOf(url)}. Every run of the agents granted this connection will act as you there. A service account is better for something several people use.`;
+}
+
+/** The warning beside it when the two hosts are not one site; null when they are. */
+export function otherSiteWarning({ url, signInHost, sameSite }: SignInTo): string | null {
+  return sameSite
+    ? null
+    : `Careful: ${signInHost} and ${hostOf(url)} are different sites, so different people may run them. Continue only if you trust the server at ${hostOf(url)} with your account at ${signInHost}.`;
+}
+
+/** The choices of how a connection proves who it is, as the dialog labels them. */
+export function signInLabel(signInHost: string): string {
+  return `Sign in at ${signInHost}`;
+}
+export const API_KEY_LABEL = 'API key';
+
+/** What the dialog says while it asks whether the address offers a sign-in. */
+export const ASKING_SIGN_IN = 'Asking the server how it is signed in to…';
+
+/** Why an address offers no sign-in Consola can use, so an API key is the way. */
+export function noSignInWords(reason: NoSignInReason): string {
+  switch (reason) {
+    case 'no_sign_in':
+      return 'This server asks for no sign-in: connect it with an API key.';
+    case 'resource_mismatch':
+      return 'This server’s sign-in names another server, so Consola won’t sign in there. Use an API key.';
+    case 'issuer_mismatch':
+      return 'This server’s sign-in names another service than the one it points to, so Consola won’t sign in there. Use an API key.';
+    case 'no_pkce':
+      return 'This server’s sign-in doesn’t protect its codes (PKCE), so Consola won’t use it. Use an API key.';
+    case 'unsupported':
+      return 'This server’s sign-in isn’t one Consola can use. Use an API key.';
+    case 'unsafe_address':
+      return 'This server’s sign-in sends people to an address that isn’t public https, so Consola won’t use it. Use an API key.';
+    case 'unreachable':
+      return 'This server didn’t answer, so Consola can’t tell how it is signed in to. Check the address, or use an API key.';
+    case 'no_client':
+      return 'This server’s sign-in takes no app Consola can be. Ask whoever runs this server to register one, or use an API key.';
+  }
+}
+
+/**
+ * Who a signed-in connection acts as: a member by name, one who left (`nameOf` answers null), the
+ * person who signed in while the members are not read (`undefined`), or no one yet.
+ */
+export function actsAsWords(
+  actsAs: string | null,
+  nameOf: (personId: string) => string | null | undefined,
+): string {
+  if (actsAs === null) return 'Not signed in yet.';
+  const name = nameOf(actsAs);
+  if (name === undefined) return 'Acts as the person who signed in.';
+  return name === null ? 'Acts as someone no longer in this workspace.' : `Acts as ${name}.`;
+}
+
+/** The action that signs a connection in: Sign in the first time, Reconnect after. */
+export function signInActionLabel(actsAs: string | null): string {
+  return actsAs === null ? 'Sign in' : 'Reconnect';
+}
+
+/** How a sign-in ended, as the page says once it is sent back (`?mcp=`). */
+export function signInResultWords(result: McpSignInResult | 'unknown'): string {
+  switch (result) {
+    case 'connected':
+      return 'Signed in. The connection acts as you, and its tools were read.';
+    case 'denied':
+      return 'The sign-in was cancelled at the service, and nothing changed.';
+    case 'refused':
+      return 'The service refused the sign-in, and nothing changed. Try again.';
+    case 'bad_state':
+      return 'This sign-in wasn’t started here, or was finished already, so nothing changed. Start it again from its connection.';
+    case 'expired':
+      return 'The sign-in took too long, and nothing changed. Start it again.';
+    case 'signed_out':
+      return 'You were signed out of Consola, so the sign-in couldn’t finish. Sign in, then start it again.';
+    case 'not_allowed':
+      return 'Only this workspace’s owners and admins can sign a connection in, so nothing changed.';
+    case 'issuer_mismatch':
+      return 'The service that answered wasn’t the one the sign-in began with, so Consola refused it and nothing changed.';
+    case 'connection_changed':
+      return 'The connection was removed or moved to another address meanwhile, so nothing changed.';
+    case 'unavailable':
+      return 'The relay or the service didn’t answer, and nothing changed. Try again in a moment.';
+    case 'not_saved':
+      return 'Consola Cloud couldn’t finish the sign-in. Check the connection below, and start it again if it still needs signing in.';
+    case 'not_configured':
+      return 'Signing in isn’t set up on this server, so nothing changed.';
+    case 'unknown':
+      return 'The sign-in ended in a way this page doesn’t know. Check the connection.';
+  }
+}
+
+/** A signed-in connection's health, said for what it signs in with rather than a key. */
+export function signInHealthWords(
+  { health, actsAs, reconnectReason }: ConnectionHealthFacts,
+  place: McpHealthPlace,
+): string | null {
+  if (actsAs === null && health !== 'needs_reconnect') {
+    return place === 'servers' || place === 'servers-no-relay'
+      ? 'Not signed in yet: press Sign in to connect it.'
+      : 'Not signed in yet: an owner or admin signs it in.';
+  }
+  if (health !== 'needs_reconnect') return null;
+  const why =
+    reconnectReason === 'person_left'
+      ? 'The person this connection acted as left the workspace.'
+      : 'Its sign-in ended or the service refused it.';
+  return place === 'servers' || place === 'servers-no-relay'
+    ? `${why} Press ${signInActionLabel(actsAs)} to sign in again.`
+    : `${why} An owner or admin reconnects it.`;
+}
+
+/** What the page says when a sign-in could not start, or what to do about it. */
+export function signInStartWords(
+  answer:
+    | McpFailure
+    | { kind: 'no-sign-in'; reason: NoSignInReason }
+    | { kind: 'not-oauth' }
+    | { kind: 'registration-refused' }
+    | { kind: 'address-changed' }
+    | { kind: 'sign-in-moved' }
+    | { kind: 'too-many' }
+    | { kind: 'not-offered'; reason: NoSignInReason }
+    | { kind: 'invalid'; message: string }
+    | { kind: 'unsafe-address' },
+): string {
+  switch (answer.kind) {
+    case 'no-sign-in':
+    case 'not-offered':
+      return noSignInWords(answer.reason);
+    case 'invalid':
+      return answer.message;
+    case 'address-changed':
+      return 'This connection’s address changed meanwhile, so you weren’t sent anywhere. Look at its address now, then try again.';
+    case 'sign-in-moved':
+      return 'This server now signs people in somewhere else than you were told, so you weren’t sent there. Try again to see where.';
+    case 'too-many':
+      return 'You started too many sign-ins in the last ten minutes. Wait a few minutes, then try again.';
+    case 'not-oauth':
+      return 'This connection uses an API key. Remove it and add it again to sign in instead.';
+    case 'registration-refused':
+      return 'The service refused to register Consola as an app, so the sign-in can’t start. Use an API key instead.';
+    case 'unsafe-address':
+      return 'The service answered a sign-in page that isn’t public https, so Consola won’t send you there.';
+    default:
+      return messagesForMcpAnswer(answer);
+  }
+}
+
+/** What a connection's health is said from. */
+export type ConnectionHealthFacts = Pick<
+  McpConnection,
+  'auth' | 'actsAs' | 'health' | 'reconnectReason'
+>;
+
+/** A connection's health in words, for what it proves who it is with: a key, or a sign-in. */
+export function connectionHealthWords(
+  connection: ConnectionHealthFacts,
+  place: McpHealthPlace,
+): string {
+  return (
+    (connection.auth === 'oauth' ? signInHealthWords(connection, place) : null) ??
+    healthWords(connection.health, place)
+  );
+}
+
+/** A connection's health in a word or two, beside its row, for a key or a sign-in. */
+export function connectionHealthLabel(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
+): string {
+  const { auth, actsAs, health } = connection;
+  if (auth === 'oauth' && health === 'needs_reconnect') return 'Needs signing in again';
+  if (auth === 'oauth' && actsAs === null) return 'Not signed in';
+  return MCP_HEALTH_LABELS[health];
 }

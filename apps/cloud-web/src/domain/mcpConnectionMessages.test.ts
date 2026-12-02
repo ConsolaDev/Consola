@@ -1,14 +1,23 @@
+import { MCP_SIGN_IN_RESULTS } from './mcpConnections';
 import { describe, expect, it } from 'vitest';
 import type { McpConnection } from './mcpConnections';
 import {
+  accountUseWords,
+  actsAsWords,
   agentServerWords,
+  connectionHealthLabel,
+  connectionHealthWords,
   connectionMeta,
   factoryConnectionMeta,
   factoryNamer,
   grantsWords,
+  healthWords,
   MCP_HEALTH_LABELS,
   MCP_HEALTHS,
+  otherSiteWarning,
   shadowedWords,
+  signInResultWords,
+  signInStartWords,
   toolsReadWords,
 } from './mcpConnectionMessages';
 
@@ -19,8 +28,11 @@ const connection: McpConnection = {
   url: 'https://mcp.sprocket.example/mcp',
   header: 'authorization',
   scheme: 'bearer',
+  auth: 'api_key',
+  actsAs: null,
   owner: { kind: 'workspace' },
   health: 'ok',
+  reconnectReason: null,
   tools: {
     names: [
       { name: 'list_issues', readOnly: true },
@@ -117,5 +129,88 @@ describe('a factory’s view', () => {
       'Not connected',
     );
     expect(agentServerWords({ name: 'linear', connectionId: 'c-1', tools: [] })).toBe('No tools');
+  });
+});
+
+describe('signing in (CON-270)', () => {
+  const tracker = {
+    url: 'https://mcp.tracker.example/mcp',
+    signInHost: 'auth.tracker.example',
+    sameSite: true,
+  };
+  const elsewhere = { ...tracker, signInHost: 'login.sprocket.example', sameSite: false };
+
+  it('names whose account which server will use, by host, before the person leaves', () => {
+    expect(accountUseWords(tracker)).toBe(
+      'Your account at auth.tracker.example will be used by the server at mcp.tracker.example. Every run of the agents granted this connection will act as you there. A service account is better for something several people use.',
+    );
+  });
+
+  it('warns when the two hosts are not one site, naming both, and only then', () => {
+    expect(otherSiteWarning(tracker)).toBeNull();
+    expect(otherSiteWarning(elsewhere)).toBe(
+      'Careful: login.sprocket.example and mcp.tracker.example are different sites, so different people may run them. Continue only if you trust the server at mcp.tracker.example with your account at login.sprocket.example.',
+    );
+  });
+
+  it('says in words why a sign-in could not start: what was shown no longer holds, or too many', () => {
+    expect(signInStartWords({ kind: 'address-changed' })).toMatch(/address changed/);
+    expect(signInStartWords({ kind: 'sign-in-moved' })).toMatch(
+      /somewhere else than you were told/,
+    );
+    expect(signInStartWords({ kind: 'too-many' })).toMatch(/Wait a few minutes/);
+    expect(signInStartWords({ kind: 'not-offered', reason: 'no_pkce' })).toMatch(/PKCE/);
+    expect(signInStartWords({ kind: 'invalid', message: 'Use an `https` address.' })).toBe(
+      'Use an `https` address.',
+    );
+  });
+
+  it('says who a connection acts as, one who left, and one not read yet', () => {
+    const names = new Map([['p-1', 'Dana']]);
+    const nameOf = (id: string) => names.get(id) ?? null;
+    expect(actsAsWords('p-1', nameOf)).toBe('Acts as Dana.');
+    expect(actsAsWords('p-2', nameOf)).toBe('Acts as someone no longer in this workspace.');
+    expect(actsAsWords('p-1', () => undefined)).toBe('Acts as the person who signed in.');
+    expect(actsAsWords(null, nameOf)).toBe('Not signed in yet.');
+  });
+
+  it('says every result of a sign-in in words, and one it does not know without quoting it', () => {
+    for (const result of [...MCP_SIGN_IN_RESULTS, 'unknown' as const]) {
+      const words = signInResultWords(result);
+      expect(words.length).toBeGreaterThan(10);
+      expect(words).not.toContain('_');
+    }
+  });
+
+  it('says a signed-in connection’s health for its sign-in, and a key’s as before', () => {
+    const oauth = {
+      auth: 'oauth' as const,
+      actsAs: null,
+      health: 'unchecked' as const,
+      reconnectReason: null,
+    };
+    expect(connectionHealthWords(oauth, 'servers')).toMatch(/Sign in/);
+    expect(connectionHealthLabel(oauth)).toBe('Not signed in');
+    const lapsed = { ...oauth, actsAs: 'p-1', health: 'needs_reconnect' as const };
+    expect(connectionHealthWords(lapsed, 'member')).toMatch(/owner or admin reconnects/);
+    expect(connectionHealthLabel(lapsed)).toBe('Needs signing in again');
+    const keyed = { ...lapsed, auth: 'api_key' as const, actsAs: null };
+    expect(connectionHealthWords(keyed, 'servers')).toBe(healthWords('needs_reconnect', 'servers'));
+  });
+
+  it('says the person a connection acted as left, and what to do where it is read', () => {
+    const left = {
+      auth: 'oauth' as const,
+      actsAs: null,
+      health: 'needs_reconnect' as const,
+      reconnectReason: 'person_left' as const,
+    };
+    expect(connectionHealthWords(left, 'servers')).toBe(
+      'The person this connection acted as left the workspace. Press Sign in to sign in again.',
+    );
+    expect(connectionHealthWords(left, 'factory')).toBe(
+      'The person this connection acted as left the workspace. An owner or admin reconnects it.',
+    );
+    expect(connectionHealthLabel(left)).toBe('Needs signing in again');
   });
 });

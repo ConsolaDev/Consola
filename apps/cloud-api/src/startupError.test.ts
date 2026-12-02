@@ -28,9 +28,22 @@ const config: CloudConfig = {
   slackPublicUrl: 'http://localhost:5175',
   sandboxHosts: { suffixes: ['e2b.app'], local: false },
   relayLoopback: false,
+  mcpOAuthClients: [
+    {
+      issuer: 'https://auth.sprocket.example',
+      clientId: 'sprocket-client',
+      clientSecret: 'sprocket-test-mcp-client-secret',
+      authMethod: 'client_secret_basic',
+    },
+  ],
 };
 
 describe('describeStartupFailure', () => {
+  it('hides an MCP sign-in client’s secret', () => {
+    const failure = new Error('cannot use sprocket-test-mcp-client-secret here');
+    expect(describeStartupFailure(failure, config)).toBe('cannot use <hidden> here');
+  });
+
   it('is the first line of the message', () => {
     const failure = new Error("EEXIST: file already exists, mkdir '/dev/null'\n    at mkdirSync");
     expect(describeStartupFailure(failure, config)).toBe(

@@ -78,15 +78,21 @@ function cannotListen(error: Error) {
 server.once('error', cannotListen);
 server.once('listening', () => server.off('error', cannotListen));
 
+/** How often what has expired is swept. */
+const SWEEP_EVERY_MS = 10 * 60 * 1000;
+void api.sweep();
+const sweeping = setInterval(() => void api.sweep(), SWEEP_EVERY_MS);
+
 let stopping = false;
 function stop() {
   if (stopping) return;
   stopping = true;
+  clearInterval(sweeping);
   // The server waits for every open socket, a runner's included, before it closes; the database
-  // goes last, once nothing is left to ask it.
+  // goes last, once nothing is left to ask it, a token's refresh under way included.
   api.closeRunnerSockets();
   server.close(() => {
-    void database.close();
+    void api.settled().then(() => database.close());
   });
 }
 

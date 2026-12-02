@@ -16,8 +16,11 @@ const tracker: McpConnection = {
   url: 'https://mcp.sprocket.example/mcp',
   header: 'authorization',
   scheme: 'bearer',
+  auth: 'api_key',
+  actsAs: null,
   owner: { kind: 'workspace' },
   health: 'ok',
+  reconnectReason: null,
   tools: {
     names: [{ name: 'list', readOnly: true }],
     checkedAt: '2026-11-29T10:00:00.000Z',
@@ -37,6 +40,7 @@ const draft: McpDraft = {
   url: 'https://mcp.sprocket.example/mcp',
   header: '',
   scheme: 'bearer',
+  auth: 'api_key',
   apiKey: 'sk-secret-1',
   owner: { kind: 'workspace' },
   grants: [{ factoryId: 'f-1', access: 'read' }],
@@ -227,5 +231,101 @@ describe('loadForFactory', () => {
       },
     });
     expect(await service.loadForFactory(SPROCKET, 'f-1')).toEqual({ kind: 'not-found' });
+  });
+});
+
+describe('signing in (CON-270)', () => {
+  it('adds a connection that signs in with no key and no header', async () => {
+    const { service, seen } = harness({
+      'POST /api/mcp-connections': { status: 201, body: { ...tracker, auth: 'oauth' } },
+    });
+    await service.add(SPROCKET, {
+      ...draft,
+      auth: 'oauth',
+      apiKey: 'typed-then-dropped',
+      header: 'x-key',
+    });
+    const sent = JSON.parse(seen[0]?.body ?? '{}');
+    expect(sent).toMatchObject({ auth: 'oauth', apiKey: '' });
+    expect(sent.header).toBeUndefined();
+    expect(sent.scheme).toBeUndefined();
+    expect(seen[0]?.body).not.toContain('typed-then-dropped');
+  });
+
+  it('asks whether a server offers a sign-in, and reads why not', async () => {
+    const offered = harness({
+      'POST /api/mcp-connections/sign-in-options': {
+        status: 200,
+        body: { offered: true, signInHost: 'auth.sprocket.example', sameSite: false },
+      },
+    });
+    expect(await offered.service.signInOptions(SPROCKET, tracker.url)).toEqual({
+      kind: 'offered',
+      signInHost: 'auth.sprocket.example',
+      sameSite: false,
+    });
+    expect(JSON.parse(offered.seen[0]?.body ?? '{}')).toEqual({ url: tracker.url });
+    expect(offered.seen[0]?.workspace).toBe('ws-sprocket');
+    const none = harness({
+      'POST /api/mcp-connections/sign-in-options': {
+        status: 200,
+        body: { offered: false, reason: 'no_pkce' },
+      },
+    });
+    expect(await none.service.signInOptions(SPROCKET, tracker.url)).toEqual({
+      kind: 'not-offered',
+      reason: 'no_pkce',
+    });
+    const odd = harness({
+      'POST /api/mcp-connections/sign-in-options': {
+        status: 200,
+        body: { offered: false, reason: 'whatever' },
+      },
+    });
+    expect(await odd.service.signInOptions(SPROCKET, tracker.url)).toEqual({ kind: 'unavailable' });
+    const invalid = harness({
+      'POST /api/mcp-connections/sign-in-options': {
+        status: 400,
+        body: { error: 'invalid_address', message: 'Use an `https` address.' },
+      },
+    });
+    expect(await invalid.service.signInOptions(SPROCKET, 'http://x')).toEqual({
+      kind: 'invalid',
+      message: 'Use an `https` address.',
+    });
+  });
+
+  it('starts a sign-in with what the person was shown, and reads every way it cannot', async () => {
+    const path = 'POST /api/mcp-connections/c-1/sign-in';
+    const shown = { url: tracker.url, signInHost: 'auth.sprocket.example', sameSite: true };
+    const { service, seen } = harness({
+      [path]: { status: 200, body: { url: 'https://auth.sprocket.example/authorize?state=s' } },
+    });
+    expect(await service.startSignIn(SPROCKET, 'c-1', shown)).toEqual({
+      kind: 'started',
+      url: 'https://auth.sprocket.example/authorize?state=s',
+    });
+    expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({
+      url: tracker.url,
+      signInHost: 'auth.sprocket.example',
+    });
+    for (const [status, body, kind] of [
+      [409, { error: 'address_changed' }, { kind: 'address-changed' }],
+      [409, { error: 'sign_in_moved' }, { kind: 'sign-in-moved' }],
+      [409, { error: 'not_oauth' }, { kind: 'not-oauth' }],
+      [409, { error: 'registration_refused' }, { kind: 'registration-refused' }],
+      [
+        409,
+        { error: 'no_sign_in', reason: 'unreachable' },
+        { kind: 'no-sign-in', reason: 'unreachable' },
+      ],
+      [409, { error: 'workspace_switched' }, { kind: 'switched' }],
+      [429, { error: 'too_many_sign_ins' }, { kind: 'too-many' }],
+      [503, { error: 'relay_unavailable' }, { kind: 'relay-unavailable' }],
+    ] as const) {
+      expect(
+        await harness({ [path]: { status, body } }).service.startSignIn(SPROCKET, 'c-1', shown),
+      ).toEqual(kind);
+    }
   });
 });

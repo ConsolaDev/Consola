@@ -92,6 +92,13 @@
       "when": 1796204766580,
       "tag": "0012_relay_token_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796207496424,
+      "tag": "0013_mcp_sign_in",
+      "breakpoints": true
     }
   ]
 }
