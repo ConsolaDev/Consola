@@ -85,6 +85,7 @@ export function runRoutes(
             children: answer.children,
             conversation: answer.conversation === null ? null : { sessionId: answer.conversation },
             source: answer.source,
+            agents: answer.agents,
             approval: answer.approval,
           },
           200,

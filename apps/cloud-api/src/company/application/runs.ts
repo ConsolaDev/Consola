@@ -12,6 +12,8 @@ import type {
   RunWrite,
   StepSummary,
 } from '../domain/run.js';
+import { runAgentsOf } from '../domain/runAgents.js';
+import type { RunAgent } from '../domain/runAgents.js';
 import { approvalOf, DECISION_OF, judgeAnswer } from '../domain/runApproval.js';
 import type { ApprovalChoice, ApprovalRun, RunApproval } from '../domain/runApproval.js';
 import { sourceOf } from '../domain/runSource.js';
@@ -158,6 +160,7 @@ export type RunRead =
   | ({ kind: 'found' } & Omit<RunFound, 'steps'> & {
         steps: StepSummary[];
         source: RunSource | null;
+        agents: RunAgent[];
         approval: RunApproval | null;
       })
   | { kind: 'not-found' };
@@ -205,6 +208,20 @@ async function automationOf(
   return { automation, file };
 }
 
+/**
+ * The agents of the team an agent run is taken by (a request whose conversation is a cloud
+ * session's), as the factory version it executed defines them; none for any other run.
+ */
+async function agentsOf(
+  factories: FactoryStore,
+  workspaceId: string,
+  { run, conversation }: RunFound,
+): Promise<RunAgent[]> {
+  if (conversation === null) return [];
+  const version = await factories.version(workspaceId, run.factory.id, run.factory.version);
+  return version ? runAgentsOf(version.files) : [];
+}
+
 /** The run's approval, as `approvalOf` words it, with the answer its version has. */
 async function approvalFor(
   runs: RunStore,
@@ -233,7 +250,7 @@ const approvalRunOf = (run: RunSummary): ApprovalRun => ({
 /**
  * One run the caller sees, with its steps, each with what it was asked and its lines in the file
  * behind the run, that file, its approval while it waits for one or once it is answered, and a
- * request's facts and the runs it started.
+ * request's facts, the runs it started and the agents of the team that takes it.
  */
 export async function readRun(
   teams: TeamStore,
@@ -263,6 +280,7 @@ export async function readRun(
     ...found,
     steps,
     source: read?.file?.source ?? null,
+    agents: await agentsOf(factories, workspaceId, found),
     approval: await approvalFor(runs, workspaceId, seen, read?.automation ?? null, caller.personId),
   };
 }

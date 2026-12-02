@@ -834,6 +834,20 @@ export const RunSource = z
       "The file behind an automation run, at the factory version it executed, and the automation's own lines in it (`range`: the whole file for `automations/<name>.yaml`). Null for a request (its orchestrator has no file in Consola yet), and when that version does not define the automation.",
   });
 
+export const RunAgent = z
+  .strictObject({
+    name: z.string().openapi({ description: 'Its name in the factory.' }),
+    file: z.string().openapi({ description: 'The file that defines it, in the factory.' }),
+    model: z.string().nullable().openapi({
+      description:
+        'The model its file asks for, as written: never what it ran on. Null when its file names none, so it runs on its harness’s default.',
+    }),
+  })
+  .openapi('RunAgent', {
+    description:
+      'An agent of the team that takes an agent run, as its file says at the factory version the run executed.',
+  });
+
 export const RunApproval = z
   .strictObject({
     version: z
@@ -909,6 +923,10 @@ export const RunDetail = z
         "The cloud session holding a request's conversation with its orchestrator, once there is one: an agent run's. Null for an automation run.",
     }),
     source: z.union([RunSource, z.null()]),
+    agents: z.array(RunAgent).openapi({
+      description:
+        "The agents of the factory's team, for an agent run (a request with a `conversation`): the one that takes the first turn and those it may dispatch, among others. Empty for any other run.",
+    }),
     approval: z.union([RunApproval, z.null()]),
   })
   .openapi('RunDetail');

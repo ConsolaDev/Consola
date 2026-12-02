@@ -190,7 +190,8 @@ Each part is built in rings, and imports point inward only.
 - `company/domain/` holds the rules and the types they speak of: who is asking
   (`caller.ts`: `admitCaller`, `Caller`), teams (`team.ts`), factories
   (`factory.ts`) and their templates (`factoryTemplates.ts`), runs (`run.ts`,
-  `runApproval.ts`, `runSource.ts`), cloud sessions (`cloudSession.ts`),
+  `runApproval.ts`, `runSource.ts`, and an agent run's team, `runAgents.ts`),
+  cloud sessions (`cloudSession.ts`),
   their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
   `sealedRecordTag`) and their sandbox links (`sandboxLink.ts`:
   `mayOpenSandboxLink`, `mayShareSandboxLink`, `sandboxLinkView`),
@@ -1383,6 +1384,15 @@ under `company/`.
   `conversation` names the cloud session holding a request's conversation
   with its orchestrator (`conversation_session_id`, only on a request): an
   agent run's session (below, "Agent runs"), else null.
+  `agents` is the team that takes an agent run (a request with a
+  `conversation`), read from the factory version the run executed
+  (`runAgentsOf`, `domain/runAgents.ts`, factory-spec's `parseAgentTeam`, so
+  an agent whose file has a problem is left out, as when a run starts), never
+  the latest: each agent's name, its file and the model its file asks for, as
+  written, or null when it names none. It is what the file asks for, never
+  what ran (the session's host runs on its harness's default when the harness
+  offers no such model, and only the run's conversation says which model
+  answered); empty for every other run.
 - **A step says what it was asked, did and produced**, as the desktop's
   trace does. What it did is what its runner records: the engine's
   `StepRun` fields (outputs, artifacts, turn, command, earlier attempts,

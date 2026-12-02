@@ -8851,6 +8851,8 @@ export interface components {
                 sessionId: string;
             } | null;
             source: components["schemas"]["RunSource"] | null;
+            /** @description The agents of the factory's team, for an agent run (a request with a `conversation`): the one that takes the first turn and those it may dispatch, among others. Empty for any other run. */
+            agents: components["schemas"]["RunAgent"][];
             approval: components["schemas"]["RunApproval"] | null;
         };
         StepSummary: {
@@ -8983,6 +8985,15 @@ export interface components {
             mode: "auto" | "confirm" | "notify";
             /** @description Which items a run on demand takes; empty when none. */
             appliesTo: ("pr" | "issue")[];
+        };
+        /** @description An agent of the team that takes an agent run, as its file says at the factory version the run executed. */
+        RunAgent: {
+            /** @description Its name in the factory. */
+            name: string;
+            /** @description The file that defines it, in the factory. */
+            file: string;
+            /** @description The model its file asks for, as written: never what it ran on. Null when its file names none, so it runs on its harness’s default. */
+            model: string | null;
         };
         /** @description What the workspace's connected runner offers: where a session can start, and with what. */
         CloudSessionOptions: {
