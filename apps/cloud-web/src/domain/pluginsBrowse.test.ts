@@ -253,9 +253,10 @@ describe('the servers an installed plugin waits for', () => {
       route: { kind: 'plugin', installId: 'i-tracker', server: 'tracker' },
     });
     expect(mcpOfServer('i-tracker', part, null)?.connected).toBe(false);
-    expect(
-      mcpOfServer('i-tracker', part, [{ ...connection, connectionId: 'c-1' } as McpConnection]),
-    ).toEqual({ connected: true, route: { kind: 'connection', connectionId: 'c-1' } });
+    expect(mcpOfServer('i-tracker', part, [{ ...connection, connectionId: 'c-1' }])).toEqual({
+      connected: true,
+      route: { kind: 'connection', connectionId: 'c-1' },
+    });
     const program = { ...part, transport: 'stdio' as const, url: undefined, connectable: false };
     expect(mcpOfServer('i-tracker', program, [])).toBeNull();
   });
