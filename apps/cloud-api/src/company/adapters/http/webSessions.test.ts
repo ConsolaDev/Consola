@@ -13,7 +13,8 @@ import { holdSprocket } from '../../application/slack.test-helpers.js';
 import type { WebSessionPorts } from '../../application/webSessions.js';
 import type { SignedInPerson } from '../../domain/caller.js';
 import type { Factory } from '../../domain/factory.js';
-import type { ServerProblem } from '../../domain/mcpConnections.js';
+import type { ResolvedServer, ServerProblem } from '../../domain/mcpConnections.js';
+import { RUN_SERVERS_WORDS } from '../../domain/runServers.js';
 import type { Database } from '../persistence/database.js';
 import { openTestDatabase } from '../persistence/database.test-helpers.js';
 import { createDrizzleStores } from '../persistence/stores.js';
@@ -46,6 +47,7 @@ let close: () => Promise<void>;
 let membership: FakeMembership;
 let factory: Factory;
 let serverProblems: Map<string, ServerProblem[]>;
+let serversResolved: Map<string, ResolvedServer[]>;
 
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
@@ -56,6 +58,7 @@ beforeEach(async () => {
   membership.put('sprocket', 'person-eve', 'member');
   await createDrizzleStores(db).teams.addMember('sprocket', factory.teamId, 'person-eve');
   serverProblems = new Map();
+  serversResolved = new Map();
 });
 afterEach(async () => {
   await close();
@@ -120,7 +123,7 @@ function build(connected: Offer | null = offer) {
     clock,
     factories: stores.factories,
     runs: stores.runs,
-    serversForRun: async () => ({ resolved: new Map(), problems: serverProblems }),
+    serversForRun: async () => ({ resolved: serversResolved, problems: serverProblems }),
     relay: null,
     teams: stores.teams,
     gateway: null,
@@ -231,6 +234,15 @@ describe('POST /api/factories/{factoryId}/sessions', () => {
       message: 'Linear is not connected.',
     });
     serverProblems.clear();
+    // Its servers resolve, but this deployment has no relay to reach one through.
+    serversResolved.set('review', [
+      { name: 'tracker', connectionId: 'connection-tracker', tools: ['list_issues'], bare: true },
+    ]);
+    await answered(startPath(), 409, {
+      error: 'connections_unresolved',
+      message: RUN_SERVERS_WORDS.noRelay,
+    });
+    serversResolved.clear();
     const bare = await app.stores.factories.create('sprocket', {
       name: 'Bare',
       teamId: factory.teamId,

@@ -6,6 +6,7 @@ import { openTestDatabase } from '../adapters/persistence/database.test-helpers.
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
 import type { Factory } from '../domain/factory.js';
 import type { ResolvedServer, ServerProblem } from '../domain/mcpConnections.js';
+import { RUN_SERVERS_WORDS } from '../domain/runServers.js';
 import { WEB_REQUEST_TEXT_MAX } from '../domain/webRequests.js';
 import { keepingRunsInStep } from './agentRuns.js';
 import { endSessionsOfFormerMember } from './cloudSessions.js';
@@ -230,6 +231,152 @@ describe('startWebSession', () => {
     expect(answer.session).toMatchObject({ status: 'failed', errorCode: 'runner_unreachable' });
     const run = await createDrizzleStores(db).runs.get('sprocket', 'session-1', 'person-fay');
     expect(run?.run.status).toBe('failed');
+  });
+});
+
+/** A run token's shape, as the app makes one: 64 base64url letters. */
+const RUN_TOKEN = `Sprocket${'t'.repeat(56)}`;
+const tracker = (over: Partial<ResolvedServer> = {}): ResolvedServer => ({
+  name: 'tracker',
+  connectionId: 'connection-tracker',
+  tools: ['list_issues'],
+  bare: false,
+  ...over,
+});
+
+/** A relay that makes `RUN_TOKEN` for every run, and what it was asked to make one for. */
+function relayMinting(mint: () => Promise<{ token: string }> = async () => ({ token: RUN_TOKEN })) {
+  const minted: unknown[] = [];
+  relay = {
+    url: 'https://relay.sprocket.dev',
+    mint: async (run) => {
+      minted.push(run);
+      return mint();
+    },
+  };
+  return minted;
+}
+
+describe("a session started from the web reaches its factory's servers through the relay", () => {
+  it("hands the runner the relay, a token of the run's own, and which agent uses which server", async () => {
+    serversResolved.set('orchestrator', [tracker({ bare: true })]);
+    serversResolved.set('review', [
+      tracker({ tools: ['list_issues', 'save_comment'] }),
+      tracker({ name: 'docs', connectionId: 'connection-docs', tools: ['search'] }),
+    ]);
+    const minted = relayMinting();
+    const answer = await startWebSession(ports(), fay(), factory.id, TEXT);
+    expect(answer).toMatchObject({ kind: 'ok', session: { status: 'starting', error: null } });
+    expect(minted).toEqual([
+      {
+        workspaceId: 'sprocket',
+        sessionId: 'session-1',
+        factoryId: factory.id,
+        // Each agent's own entry: the bare name and the listed tools stay apart.
+        servers: [
+          tracker({ bare: true }),
+          tracker({ tools: ['list_issues', 'save_comment'] }),
+          tracker({ name: 'docs', connectionId: 'connection-docs', tools: ['search'] }),
+        ],
+      },
+    ]);
+    expect(starts[0]?.[1].agentRun?.relay).toEqual({
+      url: 'https://relay.sprocket.dev',
+      token: RUN_TOKEN,
+      servers: [
+        { name: 'tracker', agents: ['orchestrator', 'review'] },
+        { name: 'docs', agents: ['review'] },
+      ],
+    });
+    // The token is in the start alone: no row, run or log line holds it.
+    const stores = createDrizzleStores(db);
+    const held = [
+      answer,
+      await stores.cloudSessions.find('session-1'),
+      await stores.runs.get('sprocket', 'session-1', 'person-fay'),
+      lines,
+    ];
+    expect(JSON.stringify(held)).not.toContain(RUN_TOKEN);
+  });
+
+  it('makes the token only once the session it belongs to is held, and before the runner hears of it', async () => {
+    serversResolved.set('review', [tracker()]);
+    const order: string[] = [];
+    const stores = createDrizzleStores(db);
+    relayMinting(async () => {
+      order.push(`mint: ${(await stores.cloudSessions.find('session-1'))?.status}`);
+      expect(starts).toEqual([]);
+      return { token: RUN_TOKEN };
+    });
+    await startWebSession(ports(), fay(), factory.id, TEXT);
+    expect(order).toEqual(['mint: starting']);
+    expect(starts).toHaveLength(1);
+  });
+
+  it('makes no token for a factory whose agents name no server, relay or not', async () => {
+    const minted = relayMinting();
+    await startWebSession(ports(), fay(), factory.id, TEXT);
+    expect(minted).toEqual([]);
+    expect(starts).toHaveLength(1);
+    expect(starts[0]?.[1].agentRun).not.toHaveProperty('relay');
+  });
+
+  it('refuses in words, recording and sending nothing, when no relay is set up', async () => {
+    serversResolved.set('review', [tracker()]);
+    expect(await startWebSession(ports(), fay(), factory.id, TEXT)).toEqual({
+      kind: 'connections_unresolved',
+      message: RUN_SERVERS_WORDS.noRelay,
+    });
+    expect(await heldSessions()).toBe(0);
+    expect(await createDrizzleStores(db).runs.get('sprocket', 'session-1', null)).toBeNull();
+    expect(starts).toEqual([]);
+    expect(lines).toEqual([
+      `Did not start the session of person person-fay with factory ${factory.id}: connections.`,
+    ]);
+  });
+
+  it("refuses a server with the name of one of Consola's own, recording and sending nothing", async () => {
+    serversResolved.set('review', [tracker({ name: 'consola-docs' })]);
+    const minted = relayMinting();
+    expect(await startWebSession(ports(), fay(), factory.id, TEXT)).toEqual({
+      kind: 'connections_unresolved',
+      message: RUN_SERVERS_WORDS.ownName('consola-docs'),
+    });
+    expect(minted).toEqual([]);
+    expect(await heldSessions()).toBe(0);
+    expect(starts).toEqual([]);
+  });
+
+  it('ends the session failed, in words, and sends nothing, when its token cannot be made', async () => {
+    serversResolved.set('review', [tracker()]);
+    relayMinting(async () => {
+      throw new Error(`duplicate key: ${RUN_TOKEN}`);
+    });
+    const answer = await startWebSession(ports(), fay(), factory.id, TEXT);
+    expect(answer).toMatchObject({
+      kind: 'ok',
+      session: {
+        status: 'failed',
+        errorCode: 'connections_unresolved',
+        error: RUN_SERVERS_WORDS.notMade,
+      },
+    });
+    expect(starts).toEqual([]);
+    const run = await createDrizzleStores(db).runs.get('sprocket', 'session-1', 'person-fay');
+    expect(run?.run).toMatchObject({ status: 'failed', error: RUN_SERVERS_WORDS.notMade });
+    expect(lines.join('\n')).not.toContain(RUN_TOKEN);
+    expect(lines).toContain(
+      `Started the session of person person-fay with factory ${factory.id} as run session-1, which ended at once: connections_unresolved.`,
+    );
+  });
+
+  it('stays private to its person, servers or not', async () => {
+    serversResolved.set('review', [tracker()]);
+    relayMinting();
+    await startWebSession(ports(), fay(), factory.id, TEXT);
+    const stores = createDrizzleStores(db);
+    expect(await stores.cloudSessions.findSeen('sprocket', 'person-dana', 'session-1')).toBeNull();
+    expect(await stores.runs.get('sprocket', 'session-1', 'person-dana')).toBeNull();
   });
 });
 

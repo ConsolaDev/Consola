@@ -1597,6 +1597,13 @@ in `company/domain/agentRun.ts`, the use cases in
   only Claude takes one; Codex's agents keep this), or a server has one of
   Consola's own names. A team whose agents name no server starts as before,
   with no token.
+- **Every start carries them**: a pull request's (`startAgentRun`), a request
+  from Slack's (`startOrchestratorSession`) and a session started from the web
+  (`startOrchestratorSessionWithRun`). The last two share one check
+  (`unreachedServers`) and one hand-over (`handStart`) in
+  `orchestratorStart.ts`. An agent run reaches its runner through
+  `handAgentRun` alone, never `handToRunner`: `runServers.test.ts` reads the
+  source and fails on a start that does otherwise.
 - **Its way to its servers** (`handAgentRun`, `application/runServers.ts`, CON-269).
   A run whose agents (its first, and those it may dispatch: `serversOfRun`)
   name a server is handed to the runner with `AgentRun.relay`: the relay's run
@@ -1743,12 +1750,13 @@ thread"). Slack is on only with
 `CONNECTION_SECRETS_KEY`; without it, the route answers 503
 `slack_not_configured`.
 
-- **Its servers come first.** `startSlackRequest` asks `serversForRun` after
-  it reads the orchestrator's team. A problem is a `connections` decline: the
-  thread hears the first problem's sentence, and nothing is recorded or sent.
-  So is a run whose servers resolve but that cannot reach them
-  (`checkRunServers`: no relay, a harness that takes none), once its plan
-  reads; the thread hears why.
+- **Its servers come first.** `prepareOrchestratorStart` asks `serversForRun`
+  after it reads the orchestrator's team. A problem is a `connections` decline:
+  the thread hears the first problem's sentence, and nothing is recorded or
+  sent. So is a run whose servers resolve but that cannot reach them
+  (`checkRunServers`: no relay, a harness that takes none), which
+  `startOrchestratorSession` checks before it records anything; the thread
+  hears why.
 - **The route.** `POST /api/slack/events/{factoryId}` (`postSlackEvent` in
   `company/adapters/http/slackEventsContract.ts`, served by
   `slackEvents.ts`). It is in the contract, like GitHub's webhooks, with its
@@ -2046,21 +2054,26 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
   `connections_unresolved` with the first problem's `message`; a runner
   connected, 503 `no_runner`, that offers the first repository `factory.yml`
   lists, or none, 400 `repository_not_offered`, and the orchestrator's
-  harness, 400 `harness_not_offered`); and the plan, factory-spec's
+  harness, 400 `harness_not_offered`); the plan, factory-spec's
   `planWebRequest` read back with `readAgentRun` (`webRequestStart`; 409
-  `agent_run_invalid` when it cannot be composed).
+  `agent_run_invalid` when it cannot be composed); and whether the run can
+  reach its agents' servers (`checkRunServers`; 409 `connections_unresolved`
+  with why in `message`).
 - **Saved whole, or not started.** A person reaches this session only through
   its run, so the start needs both (`startOrchestratorSessionWithRun`): the
   session and its run are written in one transaction
   (`CloudSessionStore.insertWithRun`), and only then is the start handed to
-  the runner (`handToRunner`). When they cannot be saved (the run refused, or
+  the runner, with its way to its agents' servers (`handAgentRun`, above,
+  "Agent runs"). When they cannot be saved (the run refused, or
   the database failing), neither row is held, the runner hears nothing, and
   the answer is 503 `not_saved`, with nothing of why, so the person can send
   the same message again. A save that throws also ends the session if its row
   is there after all (the database kept it and its answer was lost), so it
   never reads as starting. Once saved, a runner that cannot be told ends the
   session `failed` (`runner_unreachable`), and the start still answers 201
-  with it, as a person's session on a repository does. A request from Slack
+  with it, as a person's session on a repository does; so does a way to its
+  servers that could not be made (`connections_unresolved`, why in `error`),
+  of which the runner hears nothing. A request from Slack
   keeps the other rule: a run that cannot be recorded is logged, and it goes
   on (`startOrchestratorSession`).
 - **The row** is a `cloud_session` with the caller's `person_id` and the
@@ -2147,7 +2160,7 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   agent's servers as they resolve and each agent's problems; a run starts only
   when there is none (`problems.size === 0`; an agent that names no server is
   in neither map), and only then is it given its servers through the relay
-  (above, "Agent runs"). The agent-run and Slack-request use cases take
+  (above, "Agent runs"). The agent-run, Slack-request and web-session use cases take
   `serversForRun` and the relay (`relay`: its run door and `mint`, or null) as
   ports (`AgentRunPorts`), never the use cases themselves; `compose.ts` passes
   them.
