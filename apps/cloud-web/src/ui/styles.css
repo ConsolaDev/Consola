@@ -415,6 +415,10 @@ code {
 }
 
 .rail-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
   padding-top: var(--shell-rows-top);
 }
 
@@ -468,6 +472,14 @@ code {
 
 .rail-item[aria-current]::before {
   transform: translateY(-50%) scaleY(1);
+}
+
+/* The sections at the rail's foot (Customize) rest on the workspace and account menu, with the
+   gap the menu's own button leaves around its tile. */
+.rail-list-foot {
+  margin-top: auto;
+  padding-top: var(--shell-row-gap);
+  padding-bottom: 4px;
 }
 
 .rail-foot {

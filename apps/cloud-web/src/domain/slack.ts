@@ -315,7 +315,7 @@ export type UnlinkAnswer = { kind: 'unlinked' } | { kind: 'not-found' } | NotCon
 /** A factory the person sees, with its Slack app: what Connections lists. */
 export type FactorySlackApp = { factory: { id: string; name: string }; app: SlackApp };
 
-/** What Settings › Connections shows of Slack. */
+/** What Settings › Connections shows of Slack, on its overview and on Slack's page. */
 export type SlackConnectionsAnswer =
   | {
       kind: 'listed';

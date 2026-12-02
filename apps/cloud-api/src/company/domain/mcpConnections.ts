@@ -265,7 +265,7 @@ export function resolveAgentServers(
         problem(
           name,
           'not_connected',
-          `\`${name}\` is not connected for this factory: connect it, or grant the workspace's, in Settings › Connections.`,
+          `\`${name}\` is not connected for this factory: connect it, or grant the workspace's, in Customize › MCPs.`,
         ),
       );
       continue;
@@ -275,7 +275,7 @@ export function resolveAgentServers(
         problem(
           name,
           'tools_unread',
-          `\`${name}\`'s tools have not been read yet: press Check on it in Settings › Connections.`,
+          `\`${name}\`'s tools have not been read yet: press Check on it in Customize › MCPs.`,
         ),
       );
       continue;
