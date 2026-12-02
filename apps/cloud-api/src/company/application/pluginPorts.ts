@@ -295,13 +295,18 @@ export type PluginStore = {
   /**
    * In one transaction, the installs, and, for a private marketplace, only while its list is of
    * `commit` and the files are stored: `already_installed` when the first is installed already,
-   * `changed` when one it needs is, or the list moved or can no longer be read, or the marketplace is
+   * `changed` when one it needs is, or one it relies on is gone, or the list moved or can no longer be read, or the marketplace is
    * gone; `full` when the workspace would have more than `most`, or its installs hold more together,
    * counted so that no two installs at once pass it. Nothing is written unless all of it is.
    */
   insertInstalls(
     installs: readonly ApprovedInstall[],
-    at: { privateList: { key: PrivateKey; commit: string } | null; most: InstalledMax },
+    at: {
+      privateList: { key: PrivateKey; commit: string } | null;
+      /** The installs these need, by their ids. */
+      relies: readonly string[];
+      most: InstalledMax;
+    },
   ): Promise<'inserted' | 'already_installed' | 'changed' | 'full'>;
   /**
    * In one transaction: moves an install to other stored files, and adds the installs it newly
@@ -315,11 +320,20 @@ export type PluginStore = {
     at: {
       fromCommit: string;
       privateList: { key: PrivateKey; commit: string } | null;
+      relies: readonly string[];
       most: InstalledMax;
     },
   ): Promise<'replaced' | 'changed' | 'full'>;
-  /** A private one's files go with it, unless an entry or another install is of them. */
-  removeInstall(workspaceId: string, installId: string): Promise<'removed' | 'not_found'>;
+  /**
+   * Removes an install, unless `isNeeded` says others need it, of the installs as they are then,
+   * which stay so until it is gone. A private one's files go with it, unless an entry or another
+   * install is of them.
+   */
+  removeInstall(
+    workspaceId: string,
+    installId: string,
+    isNeeded: (installs: readonly PluginInstall[]) => boolean,
+  ): Promise<'removed' | 'needed' | 'not_found'>;
 
   /**
    * Each named ready entry of a private list as one sync left it, where it led and what was read

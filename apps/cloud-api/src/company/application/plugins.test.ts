@@ -1674,6 +1674,73 @@ describe('what the workspace sees', () => {
   });
 });
 
+describe('a plugin others need', () => {
+  it('stays when one that needs it was installed as it was being removed', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added();
+    const { installed: made } = await installed(id, 'diff-tools');
+    const approved = approvalOf(await previewed(id, 'review-kit'));
+    const raced = createPlugins({
+      ...pluginPorts,
+      store: {
+        ...store,
+        async removeInstall(...args) {
+          await plugins.install(owner, id, 'review-kit', approved);
+          return store.removeInstall(...args);
+        },
+      },
+    });
+    expect(await raced.remove(owner, made[0]?.installId ?? '')).toMatchObject({
+      kind: 'needed',
+      plugins: [{ title: 'Review kit' }],
+    });
+    expect(await written()).toHaveLength(2);
+  });
+
+  it('is what an install relies on: removed meanwhile, nothing is installed without it', async () => {
+    const market = gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added();
+    const { installed: tools } = await installed(id, 'diff-tools');
+    const { installed: notes } = await installed(id, 'notes');
+    const toolsId = tools[0]?.installId ?? '';
+    const approved = approvalOf(await previewed(id, 'review-kit'));
+    const removing =
+      <Args extends unknown[], T>(write: (...args: Args) => Promise<T>) =>
+      async (...args: Args) => {
+        await plugins.remove(owner, toolsId);
+        return write(...args);
+      };
+    const raced = createPlugins({
+      ...pluginPorts,
+      store: { ...store, insertInstalls: removing(store.insertInstalls) },
+    });
+    expect(await raced.install(owner, id, 'review-kit', approved)).toEqual({ kind: 'moved' });
+    expect((await written()).map((each) => each.split('@')[0])).toEqual(['notes']);
+
+    const again = await installed(id, 'diff-tools');
+    market.push({
+      ...standardFiles(),
+      ...pluginFilesAt('plugins/notes', 'notes', { dependencies: ['diff-tools'] }),
+    });
+    await refresh(owner, id);
+    const installId = notes[0]?.installId ?? '';
+    const update = await plugins.previewUpdate(owner, installId);
+    if (update.kind !== 'read') throw new Error(update.kind);
+    const racedUpdate = createPlugins({
+      ...pluginPorts,
+      store: {
+        ...store,
+        async replaceInstall(...args) {
+          await plugins.remove(owner, again.installed[0]?.installId ?? '');
+          return store.replaceInstall(...args);
+        },
+      },
+    });
+    const answer = await racedUpdate.update(owner, installId, approvalOf(update.preview));
+    expect(answer).toEqual({ kind: 'moved' });
+  });
+});
+
 describe('an entry of a private marketplace that pins a commit its repository lacks', () => {
   const files = () => ({
     ...standardFiles(),

@@ -371,6 +371,25 @@ async function holdRoom(tx: Transaction, workspaceId: string, most: InstalledMax
   }
 }
 
+/** Throws once an install that what is written relies on is there no more, the workspace held. */
+async function holdRelied(
+  tx: Transaction,
+  workspaceId: string,
+  relies: readonly string[],
+): Promise<void> {
+  if (relies.length === 0) return;
+  const [found] = await tx
+    .select({ installs: count() })
+    .from(pluginInstalls)
+    .where(
+      and(
+        eq(pluginInstalls.workspaceId, workspaceId),
+        inArray(pluginInstalls.installId, [...relies]),
+      ),
+    );
+  if (found?.installs !== relies.length) throw new Changed();
+}
+
 /** Holds a private marketplace while its list is of the commit approved and what is new is stored. */
 async function holdApproved(
   tx: Transaction,
@@ -717,10 +736,11 @@ export function createPluginStore(db: Database): PluginStore {
       }
     },
 
-    async insertInstalls(installs, { privateList, most }) {
+    async insertInstalls(installs, { privateList, relies, most }) {
       const [first, ...needed] = installs;
       if (!first) return 'inserted';
       return writing('Installing a plugin', first.workspaceId, async (tx) => {
+        await holdRelied(tx, first.workspaceId, relies);
         await holdApproved(tx, privateList, installs);
         if (!(await addInstall(tx, first))) return 'already_installed';
         for (const each of needed) if (!(await addInstall(tx, each))) throw new Changed();
@@ -730,9 +750,10 @@ export function createPluginStore(db: Database): PluginStore {
       });
     },
 
-    async replaceInstall(updated, added, { fromCommit, privateList, most }) {
+    async replaceInstall(updated, added, { fromCommit, privateList, relies, most }) {
       const { workspaceId, installId, marketplaceId, name, ...changed } = installRow(updated);
       return writing('Updating a plugin', workspaceId, async (tx) => {
+        await holdRelied(tx, workspaceId, relies);
         await holdApproved(tx, privateList, [updated, ...added]);
         const [was] = await tx
           .select({
@@ -761,8 +782,12 @@ export function createPluginStore(db: Database): PluginStore {
       });
     },
 
-    async removeInstall(workspaceId, installId) {
+    async removeInstall(workspaceId, installId, isNeeded) {
       return db.transaction(async (tx) => {
+        // The workspace first, then the marketplace, as every write takes them. Its installs stay
+        // as they are read here, so one that needs it cannot come meanwhile.
+        await holdWorkspace(tx, workspaceId);
+        const installs = await installsOf(tx, workspaceId);
         const columns = {
           workspaceId: pluginInstalls.workspaceId,
           marketplaceId: pluginInstalls.marketplaceId,
@@ -775,6 +800,7 @@ export function createPluginStore(db: Database): PluginStore {
           .from(pluginInstalls)
           .where(theInstall(workspaceId, installId));
         if (!named) return 'not_found';
+        if (isNeeded(installs)) return 'needed';
         await hold(tx, named);
         const [removed] = await tx
           .delete(pluginInstalls)

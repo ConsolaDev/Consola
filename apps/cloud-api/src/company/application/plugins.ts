@@ -375,7 +375,15 @@ type Refusal =
   | { kind: 'not-synced' }
   | { kind: 'moved' };
 
-type Plan = { kind: 'planned'; plugins: PlannedPlugin[]; missing: MissingPlugin[] } | Refusal;
+type Plan =
+  | {
+      kind: 'planned';
+      plugins: PlannedPlugin[];
+      missing: MissingPlugin[];
+      /** The installs it needs, by their ids. */
+      relies: string[];
+    }
+  | Refusal;
 
 const invalidPlugin = (
   message: string,
@@ -509,6 +517,7 @@ async function planOf(
 
   const plugins: PlannedPlugin[] = [{ ...main, neededBy: null }];
   const missing: MissingPlugin[] = [];
+  const relies = new Set<string>();
   const taken = new Set([first]);
   let level = plugins;
   while (level.length > 0) {
@@ -521,6 +530,7 @@ async function planOf(
           missing.push({ name, neededBy: by, message: state.message });
           continue;
         }
+        if (state.status === 'installed') relies.add(state.installId);
         if (state.status === 'installed' || taken.has(name)) continue;
         taken.add(name);
         // The first is in `taken` too.
@@ -549,7 +559,7 @@ async function planOf(
     const exact = approved.length === plugins.length && plugins.every(isApproved);
     if (!exact) return { kind: 'moved' };
   }
-  return { kind: 'planned', plugins, missing };
+  return { kind: 'planned', plugins, missing, relies: [...relies] };
 }
 
 function previewedPlugin(
@@ -935,7 +945,13 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (plan.kind !== 'planned') return plan;
       const installs = plan.plugins.map((each) => installOf(ports, caller, marketplace, each));
       const privateList = privateListOf(marketplace);
-      switch (await store.insertInstalls(installs, { privateList, most: INSTALLED_MAX })) {
+      switch (
+        await store.insertInstalls(installs, {
+          privateList,
+          relies: plan.relies,
+          most: INSTALLED_MAX,
+        })
+      ) {
         case 'inserted':
           return {
             kind: 'installed',
@@ -1010,6 +1026,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const written = await store.replaceInstall(updated, added, {
         fromCommit: install.commit,
         privateList: privateListOf(marketplace),
+        relies: plan.relies,
         most: INSTALLED_MAX,
       });
       if (written === 'changed') return { kind: 'moved' };
@@ -1027,9 +1044,15 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const all = await everythingOf(ports, caller.workspaceId);
       const install = all.installs.find((each) => each.installId === installId);
       if (!install) return { kind: 'plugin-not-found' };
-      const needing = neededBy(install, all);
-      if (needing.length > 0) return { kind: 'needed', plugins: named(needing) };
-      const removed = await store.removeInstall(caller.workspaceId, installId);
+      const needing = (installs: readonly PluginInstall[]) =>
+        neededBy(install, { marketplaces: all.marketplaces, installs });
+      // Asked as it goes, of what is installed then: an install that needs it may be under way.
+      let needed: PluginInstall[] = [];
+      const removed = await store.removeInstall(caller.workspaceId, installId, (installs) => {
+        needed = needing(installs);
+        return needed.length > 0;
+      });
+      if (removed === 'needed') return { kind: 'needed', plugins: named(needed) };
       return removed === 'removed' ? { kind: 'removed' } : { kind: 'plugin-not-found' };
     },
   };
