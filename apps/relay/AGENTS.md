@@ -41,7 +41,7 @@ and a firewall can tell them apart:
   connects to a customer's address.
 
 What it asks the API, with `RELAY_SECRET` (`apps/cloud-api/AGENTS.md`, "The
-relay"): `POST /api/relay/resolve` (what a run's token reaches on one server,
+relay"): `POST /api/relay/resolve` (what an agent's token reaches on one server,
 with which credential, until when) and `POST /api/relay/calls` (the calls it
 made, in batches).
 

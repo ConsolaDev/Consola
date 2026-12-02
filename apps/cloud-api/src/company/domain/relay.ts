@@ -2,17 +2,17 @@ import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
 import type { AvailableConnection, ResolvedServer } from './mcpConnections.js';
 
 /*
- * What the relay (`apps/relay`) asks the app about a run, and tells it: which server a run's token
+ * What the relay (`apps/relay`) asks the app about a run, and tells it: which server an agent's token
  * reaches, with the credential to add (`RelayResolve`), and the calls agents made through it
- * (`RelayCall`). The relay is no person: it presents `RELAY_SECRET`. A run's token is kept only as
- * its hash, with the servers and tools the run was given when it started (`RelayRun`).
+ * (`RelayCall`). The relay is no person: it presents `RELAY_SECRET`. A token is kept only as its
+ * hash, with the servers and tools its agent was given when the run started (`RelayRun`).
  */
 
 /** How long the relay may keep a resolve's answer, in seconds: then it asks again. */
 export const RELAY_ANSWER_SECONDS = 60;
 
 /**
- * How long a run's token resolves after it was made, in seconds: 12 hours, the owner's decision of
+ * How long a token resolves after it was made, in seconds: 12 hours, the owner's decision of
  * 2026-12-02. The run's end is what ends a token; this is for a run nobody ends, as when its
  * runner never comes back and its session is never marked ended. A runner keeps a sandbox 8 hours
  * at most unless told otherwise (`--max-session-minutes`), so no run it holds is cut off.
@@ -50,8 +50,8 @@ export type RelayRun = {
 };
 
 /**
- * What a run's token reaches on one server: the connection's address, the headers that carry its
- * credential, the tools the run may call there, and until when the relay may keep this answer.
+ * What an agent's token reaches on one server: the connection's address, the headers that carry its
+ * credential, the tools that agent may call there, and until when the relay may keep this answer.
  */
 export type RelayResolve = {
   sessionId: string;
@@ -107,7 +107,7 @@ export function toolsUnderGrant(
 }
 
 /**
- * When a run's token stops resolving whatever its session does, in epoch seconds, or 0 (already)
+ * When a token stops resolving whatever its session does, in epoch seconds, or 0 (already)
  * when its row does not say when it was made.
  */
 export function relayTokenEnds(run: Pick<RelayRun, 'createdAt'>): number {

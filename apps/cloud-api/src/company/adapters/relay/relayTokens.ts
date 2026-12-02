@@ -21,7 +21,7 @@ export function relayTokenOf(secret: string, random: Uint8Array): string {
 }
 
 /**
- * A run's relay tokens: 32 random bytes and their tag (`relayTokenOf`), in base64url, and the
+ * The relay tokens of runs' agents: 32 random bytes and their tag (`relayTokenOf`), in base64url, and the
  * SHA-256 in hex of the whole token, which is all the app keeps. A token is a bearer for the
  * relay's run door: it never reaches a log or a record. With no relay configured (no
  * `RELAY_SECRET`), none is made.

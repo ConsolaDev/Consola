@@ -92,7 +92,7 @@ export type LiveHashNote = {
   seenAt: string;
 };
 
-/** Makes a run's relay token, and hashes one the relay presents. It never logs. */
+/** Makes an agent's relay token, and hashes one the relay presents. It never logs. */
 export type RelayTokens = {
   /**
    * A new token, 32 random bytes and a 16-byte tag of them under the relay's secret, in
@@ -104,8 +104,8 @@ export type RelayTokens = {
 };
 
 /**
- * Where a run's relay token is kept: by its hash, never the token, one per session, with the
- * servers the run was given. Every method throws when the database does not answer.
+ * Where the relay tokens of runs' agents are kept: each by its hash, never the token, one per agent
+ * of a session, with the servers that agent was given. Every method throws when the database does not answer.
  */
 export type RelayTokenStore = {
   /**

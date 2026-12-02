@@ -24,9 +24,9 @@ import type { Clock, CloudSessionStore, Ids } from './ports.js';
 /** What the relay's use cases need. */
 export type RelayRunPorts = {
   store: ConnectionStore;
-  /** Where each run's token is kept, by its hash. */
+  /** Where each agent's token is kept, by its hash. */
   tokens: RelayTokenStore;
-  /** Makes a run's token. */
+  /** Makes a token. */
   tokenMaker: RelayTokens;
   /** Whether a run's session still runs. */
   sessions: Pick<CloudSessionStore, 'find'>;
