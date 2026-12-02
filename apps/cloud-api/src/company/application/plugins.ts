@@ -362,7 +362,7 @@ function resolvingOnce(anyone: AnyoneReader): AnyoneReader {
 }
 
 /** What an install's folder holds now, where its entry says it is; `unknown` when it was not read. */
-type LatestNow = LatestOfPlugin | 'unknown';
+type LatestNow = Omit<LatestOfPlugin, 'of'> | 'unknown';
 
 /**
  * What the marketplace's own repository holds now for each install whose entry is in it: at the
@@ -519,7 +519,7 @@ async function readMarketplaceNow(
         ? (answer.latest.get(install.name) ?? 'unknown')
         : await latestElsewhere(anyone, install, place);
     if (now !== 'unknown') {
-      latest[install.name] = now;
+      latest[install.name] = { ...now, of: install.commit };
       continue;
     }
     const kept = before?.latest[install.name];

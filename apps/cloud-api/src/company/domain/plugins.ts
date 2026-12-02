@@ -21,6 +21,8 @@ export type LatestOfPlugin = {
   commit: string;
   /** What its folder held there, or null when it was not read. */
   digest: string | null;
+  /** The commit the install was at when this was read: it says nothing of an install since. */
+  of: string;
 };
 
 /** What one read of a marketplace's repository found. */
@@ -172,19 +174,19 @@ export function placeOf(
 
 /**
  * The commit an update would move the install to, as its marketplace's last read found it: null
- * when the marketplace no longer lists it, the read is older than the install, its commit is the
- * install's, or its folder holds the same files there.
+ * when the marketplace no longer lists it, the read was of the install at another commit (one
+ * installed or updated since), its commit is the install's, or its folder holds the same files
+ * there. No clock is read: a read and an install in the same second are told apart.
  */
 export function updateOf(
   install: PluginInstall,
   marketplace: StoredMarketplace | undefined,
 ): string | null {
   if (!marketplace || !entryOf(marketplace.marketplace, install.name)) return null;
-  // A read from before the install, or its last update, says nothing newer than it.
-  if (install.installedAt >= marketplace.readAt) return null;
   if (!Object.hasOwn(marketplace.latest, install.name)) return null;
   const latest = marketplace.latest[install.name];
-  if (!latest || latest.commit === install.commit || latest.digest === install.digest) return null;
+  if (!latest || latest.of !== install.commit) return null;
+  if (latest.commit === install.commit || latest.digest === install.digest) return null;
   return latest.commit;
 }
 
