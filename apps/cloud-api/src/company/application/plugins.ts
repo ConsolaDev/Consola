@@ -6,6 +6,7 @@ import {
   readPlugin,
 } from '@consola/factory-spec';
 import type {
+  Marketplace,
   MarketplaceEntry,
   MarketplaceRead,
   Plugin,
@@ -46,11 +47,21 @@ import type {
   InstalledPlugin,
   InstallWithFiles,
   PluginStore,
-  RepositoryReader,
   WantedFolder,
 } from './pluginPorts.js';
-import { readingAgain, readingMarketplace, readingNewMarketplace } from './pluginRepositories.js';
-import type { OpenedRepository, RepositoryAccessPorts } from './pluginRepositories.js';
+import {
+  marketplaceOpener,
+  readerForAnyone,
+  readingAgain,
+  readingNewMarketplace,
+} from './pluginRepositories.js';
+import type {
+  AnyoneReader,
+  MarketplaceOpener,
+  OwnRepository,
+  RepositoryAccessPorts,
+  Resolved,
+} from './pluginRepositories.js';
 import type {
   DependencyView,
   MarketplaceDetail,
@@ -89,7 +100,6 @@ import type { Ids } from './ports.js';
 /** What the plugins' use cases need. */
 export type PluginPorts = RepositoryAccessPorts & {
   store: PluginStore;
-  reader: RepositoryReader;
   ids: Ids;
 };
 
@@ -332,29 +342,112 @@ type MarketplaceNow =
   | { kind: 'repository-not-found' }
   | { kind: 'repository-unavailable' };
 
-type Resolved = Awaited<ReturnType<RepositoryReader['resolve']>>;
-
 /**
- * What each ref of each repository names, asked once for one request, so every plugin of it is read
+ * The same reader, asking each repository's ref once for one request, so every plugin of it is read
  * at one commit even when the ref moves meanwhile.
  */
-function resolvedOnce(ports: PluginPorts) {
+function resolvingOnce(anyone: AnyoneReader): AnyoneReader {
   const asked = new Map<string, Promise<Resolved>>();
-  return (repository: string, ref: string | null, token: string | undefined): Promise<Resolved> => {
-    const key = `${token === undefined ? 'anyone' : 'own'} ${repository.toLowerCase()} ${ref ?? ''}`;
-    const known = asked.get(key);
-    if (known) return known;
-    const asking = ports.reader.resolve(repository, { ref: ref ?? undefined, token });
-    asked.set(key, asking);
-    return asking;
+  return {
+    resolve(repository, ref) {
+      const key = `${repository.toLowerCase()} ${ref ?? ''}`;
+      const known = asked.get(key);
+      if (known) return known;
+      const asking = anyone.resolve(repository, ref);
+      asked.set(key, asking);
+      return asking;
+    },
+    readFolders: (repository, sha, folders) => anyone.readFolders(repository, sha, folders),
   };
 }
 
-type ResolveOnce = ReturnType<typeof resolvedOnce>;
+/** What an install's folder holds now, where its entry says it is; `unknown` when it was not read. */
+type LatestNow = LatestOfPlugin | 'unknown';
+
+/**
+ * What the marketplace's own repository holds now for each install whose entry is in it: at the
+ * commit the entry pins or its ref names, else the marketplace's own. A folder the marketplace's
+ * download digested (`atSha`) is not downloaded again.
+ */
+async function latestOfOwn(
+  own: OwnRepository,
+  sha: string,
+  marketplace: Marketplace,
+  installs: readonly PluginInstall[],
+  atSha: ReadonlyMap<string, string | null>,
+): Promise<Map<string, LatestNow>> {
+  const latest = new Map<string, LatestNow>();
+  const toRead = new Map<string, Array<{ name: string; path: string }>>();
+  for (const install of installs) {
+    const entry = entryOf(marketplace, install.name);
+    if (!entry) continue;
+    const place = placeOf({ repository: own.repository, commit: sha }, entry);
+    if (place.kind !== 'own') continue;
+    let commit = place.sha;
+    if (commit === null) {
+      const found = await own.resolve(place.ref);
+      if (found.kind !== 'resolved') {
+        latest.set(install.name, 'unknown');
+        continue;
+      }
+      commit = found.resolved.sha;
+    }
+    const digested = commit === sha ? atSha.get(place.path) : undefined;
+    if (commit === install.commit && place.path === install.path) {
+      latest.set(install.name, { commit, digest: install.digest });
+    } else if (digested !== undefined) {
+      latest.set(install.name, { commit, digest: digested });
+    } else {
+      const same = toRead.get(commit) ?? [];
+      same.push({ name: install.name, path: place.path });
+      toRead.set(commit, same);
+    }
+  }
+  for (const [commit, wanted] of toRead) {
+    const read = await own.readFolders(
+      commit,
+      wanted.map(({ path }) => ({ path, keep: 'digest' })),
+    );
+    for (const [index, { name }] of wanted.entries()) {
+      const folder = read.kind === 'read' ? read.folders[index] : undefined;
+      latest.set(
+        name,
+        read.kind === 'read' ? { commit, digest: folder?.ok ? folder.digest : null } : 'unknown',
+      );
+    }
+  }
+  return latest;
+}
+
+/**
+ * What a GitHub repository an entry names holds now for an installed plugin, read as anyone could
+ * and only so; `unknown` when it cannot be.
+ */
+async function latestElsewhere(
+  anyone: AnyoneReader,
+  install: PluginInstall,
+  place: { repository: string; sha: string | null; ref: string | null; path: string },
+): Promise<LatestNow> {
+  const { path } = place;
+  let { repository, sha } = place;
+  if (sha === null) {
+    const found = await anyone.resolve(repository, place.ref);
+    if (found.kind !== 'resolved') return 'unknown';
+    ({ repository, sha } = found.resolved);
+  }
+  // The commit it is at holds the files it has: nothing to read.
+  if (sha === install.commit && path === install.path) {
+    return { commit: sha, digest: install.digest };
+  }
+  const read = await anyone.readFolders(repository, sha, [{ path, keep: 'digest' }]);
+  if (read.kind !== 'read') return 'unknown';
+  const [folder] = read.folders;
+  return { commit: sha, digest: folder?.ok ? folder.digest : null };
+}
 
 /**
  * Reads a marketplace's repository, and what it holds now for each of `installs`, the plugins
- * installed from it: those of its own repository from the same download, the others from theirs.
+ * installed from it: those of its own repository from it, the others from theirs, as anyone could.
  * `before` is the marketplace when it is read again, and null when it is being added.
  */
 async function readMarketplaceNow(
@@ -365,21 +458,31 @@ async function readMarketplaceNow(
   installs: readonly PluginInstall[],
 ): Promise<MarketplaceNow> {
   const readAt = nowOf(ports);
-  // A folder is read where the install's is: one that moved reads as changed.
-  const own = installs.filter((each) => sameRepository(each.repository, at.repository));
-  const paths = [...new Set(own.map((each) => each.path))];
-  const read = async ({ repository: name, token, repositoryId }: OpenedRepository) => {
-    const found = await ports.reader.resolve(name, { ref: at.ref ?? undefined, token });
+  const anyone = resolvingOnce(readerForAnyone(ports.reader));
+  // Each install's folder is digested where it was, in the marketplace's own download.
+  const paths = [...new Set(installs.map((each) => each.path))];
+  const read = async (own: OwnRepository) => {
+    const found = await own.resolve(at.ref);
     if (found.kind !== 'resolved') return found;
-    const { id, repository, sha } = found.resolved;
-    // Another repository has the name now, or the name leads to another one.
-    if (repositoryId !== null && id !== repositoryId) return { kind: 'not-found' as const };
+    const { sha } = found.resolved;
     const wanted: WantedFolder[] = [
       { path: MANIFESTS, keep: 'files' },
       ...paths.map((path): WantedFolder => ({ path, keep: 'digest' })),
     ];
-    const folders = await ports.reader.readFolders(repository, sha, wanted, token);
-    return folders.kind === 'read' ? { ...folders, resolved: found.resolved } : folders;
+    const folders = await own.readFolders(sha, wanted);
+    if (folders.kind !== 'read') return folders;
+    const [manifests, ...digested] = folders.folders;
+    if (!manifests) throw new Error('A folder that was asked for was not read.');
+    const parsed = marketplaceFrom(manifests);
+    if (!parsed.ok) return { kind: 'unparsed' as const, problems: parsed.problems };
+    const atSha = new Map(
+      paths.map((path, index) => {
+        const folder = digested[index];
+        return [path, folder?.ok ? folder.digest : null];
+      }),
+    );
+    const latest = await latestOfOwn(own, sha, parsed.marketplace, installs, atSha);
+    return { kind: 'parsed' as const, resolved: found.resolved, parsed, latest };
   };
   const answer = await (before
     ? readingAgain(ports, before, read)
@@ -397,46 +500,34 @@ async function readMarketplaceNow(
     }
     case 'too-large':
       return { kind: 'invalid-marketplace', problems: [{ path: '', message: answer.message }] };
-    case 'read':
+    case 'unparsed':
+      return { kind: 'invalid-marketplace', problems: answer.problems };
+    case 'parsed':
       break;
   }
-  const [manifests, ...folders] = answer.folders;
-  if (!manifests) throw new Error('A folder that was asked for was not read.');
-  const parsed = marketplaceFrom(manifests);
-  if (!parsed.ok) return { kind: 'invalid-marketplace', problems: parsed.problems };
-  const { marketplace } = parsed;
+  const { marketplace } = answer.parsed;
   const { id, repository, sha } = answer.resolved;
-
-  const digests = new Map(
-    paths.map((path, index) => {
-      const folder = folders[index];
-      return [path, folder?.ok ? folder.digest : null];
-    }),
-  );
   const latest: Record<string, LatestOfPlugin> = {};
-  const problems = [...parsed.problems];
-  const resolve = resolvedOnce(ports);
+  const problems = [...answer.parsed.problems];
   for (const install of installs) {
     const entry = entryOf(marketplace, install.name);
-    if (!entry || entry.source.kind === 'unsupported') continue;
-    if (entry.source.kind === 'path') {
-      const here = entry.source.path === install.path && own.includes(install);
-      latest[install.name] = {
-        commit: sha,
-        digest: here ? (digests.get(install.path) ?? null) : null,
-      };
+    if (!entry) continue;
+    const place = placeOf({ repository, commit: sha }, entry);
+    if (place.kind === 'unsupported') continue;
+    const now =
+      place.kind === 'own'
+        ? (answer.latest.get(install.name) ?? 'unknown')
+        : await latestElsewhere(anyone, install, place);
+    if (now !== 'unknown') {
+      latest[install.name] = now;
       continue;
     }
-    const found = await latestElsewhere(ports, resolve, install, entry.source);
-    if (found) latest[install.name] = found;
-    else {
-      const kept = before?.latest[install.name];
-      if (kept) latest[install.name] = kept;
-      problems.push({
-        path: MARKETPLACE_PATH,
-        message: `Consola could not read whether \`${install.name}\` has an update.`,
-      });
-    }
+    const kept = before?.latest[install.name];
+    if (kept) latest[install.name] = kept;
+    problems.push({
+      path: MARKETPLACE_PATH,
+      message: `Consola could not read whether \`${install.name}\` has an update.`,
+    });
   }
   return {
     kind: 'read',
@@ -451,33 +542,6 @@ async function readMarketplaceNow(
       latest,
     },
   };
-}
-
-/**
- * What a GitHub repository an entry names holds now for an installed plugin, or null when anyone
- * cannot read it: never with a credential.
- */
-async function latestElsewhere(
-  ports: PluginPorts,
-  resolve: ResolveOnce,
-  install: PluginInstall,
-  source: Extract<MarketplaceEntry['source'], { kind: 'github' }>,
-): Promise<LatestOfPlugin | null> {
-  const { path = '' } = source;
-  let { repository, sha } = source;
-  if (sha === undefined) {
-    const found = await resolve(repository, source.ref ?? null, undefined);
-    if (found.kind !== 'resolved') return null;
-    ({ repository, sha } = found.resolved);
-  }
-  // The commit it is at holds the files it has: nothing to read.
-  if (sha === install.commit && path === install.path) {
-    return { commit: sha, digest: install.digest };
-  }
-  const read = await ports.reader.readFolders(repository, sha, [{ path, keep: 'digest' }]);
-  if (read.kind !== 'read') return null;
-  const [folder] = read.folders;
-  return { commit: sha, digest: folder?.ok ? folder.digest : null };
 }
 
 const isEmpty = (files: PluginFiles) => files.texts.length === 0 && files.binaries.length === 0;
@@ -528,8 +592,7 @@ const NO_SUCH_REF = 'Its repository has no branch, tag or commit of the name its
 
 /** A plugin in another repository than its marketplace's: read as anyone could, and only so. */
 async function readElsewhere(
-  ports: PluginPorts,
-  resolve: ResolveOnce,
+  anyone: AnyoneReader,
   { entry, approved }: WantedEntry,
   place: { repository: string; sha: string | null; ref: string | null; path: string },
 ): Promise<EntryAnswer> {
@@ -539,7 +602,7 @@ async function readElsewhere(
   let { commit } = toRead;
   let { repository } = place;
   if (commit === null) {
-    const found = await resolve(repository, place.ref, undefined);
+    const found = await anyone.resolve(repository, place.ref);
     switch (found.kind) {
       case 'resolved':
         commit = found.resolved.sha;
@@ -553,7 +616,7 @@ async function readElsewhere(
         return refused('unavailable');
     }
   }
-  const read = await ports.reader.readFolders(repository, commit, [{ path, keep: 'files' }]);
+  const read = await anyone.readFolders(repository, commit, [{ path, keep: 'files' }]);
   switch (read.kind) {
     case 'read':
       return pluginFrom(read.folders[0], entry, { repository, commit, path, private: false });
@@ -568,68 +631,73 @@ async function readElsewhere(
 
 type WantedOfOwn = WantedEntry & { path: string; sha: string | null; ref: string | null };
 
-/** The plugins in a marketplace's own repository, with one download for each commit of it. */
-async function readOwn(
-  ports: PluginPorts,
-  resolve: ResolveOnce,
-  marketplace: StoredMarketplace,
-  wanted: readonly WantedOfOwn[],
-  answers: Map<string, EntryAnswer>,
-): Promise<void> {
-  const readAll = async ({ repository, token, repositoryId }: OpenedRepository) => {
-    const byCommit = new Map<string, WantedOfOwn[]>();
-    for (const each of wanted) {
-      const toRead = commitToRead(each.sha, each.approved);
-      if (!toRead.ok) {
-        answers.set(each.entry.name, { kind: 'moved' });
-        continue;
-      }
-      let { commit } = toRead;
-      if (commit === null) {
-        const found = await resolve(repository, each.ref, token);
-        if (found.kind === 'no-such-ref') {
-          answers.set(each.entry.name, invalidPlugin(NO_SUCH_REF));
-          continue;
-        }
-        if (found.kind !== 'resolved') return found;
-        if (found.resolved.id !== repositoryId) return { kind: 'not-found' as const };
-        commit = found.resolved.sha;
-      }
-      const sameCommit = byCommit.get(commit);
-      if (sameCommit) sameCommit.push(each);
-      else byCommit.set(commit, [each]);
-    }
-    for (const [commit, entries] of byCommit) {
-      const read = await ports.reader.readFolders(
-        repository,
-        commit,
-        entries.map(({ path }) => ({ path, keep: 'files' })),
-        token,
-      );
-      if (read.kind === 'not-found' || read.kind === 'unavailable') return read;
-      for (const [index, { entry, path }] of entries.entries()) {
-        const at = { repository, commit, path, private: token !== undefined };
-        answers.set(
-          entry.name,
-          read.kind === 'read'
-            ? pluginFrom(read.folders[index], entry, at)
-            : invalidPlugin(read.message),
-        );
-      }
-    }
-    return { kind: 'done' as const };
-  };
-  const answer = await readingMarketplace(ports, marketplace, readAll);
-  if (answer.kind === 'done') return;
-  for (const { entry } of wanted) {
-    if (!answers.has(entry.name)) answers.set(entry.name, refused(answer.kind));
+/** The commit an entry of the marketplace's own repository is read at, or why it is not. */
+async function ownCommit(
+  own: OwnRepository,
+  each: WantedOfOwn,
+): Promise<{ kind: 'commit'; commit: string } | Refusal> {
+  const toRead = commitToRead(each.sha, each.approved);
+  if (!toRead.ok) return { kind: 'moved' };
+  if (toRead.commit !== null) return { kind: 'commit', commit: toRead.commit };
+  const found = await own.resolve(each.ref);
+  switch (found.kind) {
+    case 'resolved':
+      return { kind: 'commit', commit: found.resolved.sha };
+    case 'no-such-ref':
+      return invalidPlugin(NO_SUCH_REF);
+    case 'not-found':
+    case 'unavailable':
+      return refused(found.kind);
   }
 }
 
+/** The plugins in a marketplace's own repository, with one download for each commit of it. */
+async function readOwn(
+  opener: MarketplaceOpener,
+  wanted: readonly WantedOfOwn[],
+  answers: Map<string, EntryAnswer>,
+): Promise<void> {
+  const own = await opener.own();
+  if ('kind' in own) {
+    for (const { entry } of wanted) answers.set(entry.name, refused(own.kind));
+    return;
+  }
+  const byCommit = new Map<string, WantedOfOwn[]>();
+  for (const each of wanted) {
+    const at = await ownCommit(own, each);
+    if (at.kind !== 'commit') {
+      answers.set(each.entry.name, at);
+      continue;
+    }
+    const same = byCommit.get(at.commit) ?? [];
+    same.push(each);
+    byCommit.set(at.commit, same);
+  }
+  for (const [commit, entries] of byCommit) {
+    const read = await own.readFolders(
+      commit,
+      entries.map(({ path }) => ({ path, keep: 'files' })),
+    );
+    for (const [index, { entry, path }] of entries.entries()) {
+      const at = { repository: own.repository, commit, path, private: own.withCredential };
+      answers.set(
+        entry.name,
+        read.kind === 'read'
+          ? pluginFrom(read.folders[index], entry, at)
+          : read.kind === 'too-large'
+            ? invalidPlugin(read.message)
+            : refused(read.kind),
+      );
+    }
+  }
+}
+
+/** What one request reads with: the marketplace's own repository, and every other as anyone. */
+type Readers = { anyone: AnyoneReader; opener: MarketplaceOpener };
+
 /** The plugins these entries of one marketplace list, by name, each read at one commit. */
 async function readEntries(
-  ports: PluginPorts,
-  resolve: ResolveOnce,
+  readers: Readers,
   marketplace: StoredMarketplace,
   wanted: readonly WantedEntry[],
 ): Promise<Map<string, EntryAnswer>> {
@@ -639,9 +707,9 @@ async function readEntries(
     const place = placeOf(marketplace, each.entry);
     if (place.kind === 'unsupported') answers.set(each.entry.name, invalidPlugin(place.message));
     else if (place.kind === 'own') own.push({ ...each, ...place });
-    else answers.set(each.entry.name, await readElsewhere(ports, resolve, each, place));
+    else answers.set(each.entry.name, await readElsewhere(readers.anyone, each, place));
   }
-  if (own.length > 0) await readOwn(ports, resolve, marketplace, own, answers);
+  if (own.length > 0) await readOwn(readers.opener, own, answers);
   return answers;
 }
 
@@ -659,6 +727,9 @@ type Plan = { kind: 'planned'; plugins: PlannedPlugin[]; missing: MissingPlugin[
  * what was approved or `moved`: not of another reading of the marketplace, with no plugin more, none
  * fewer and none at another commit, and none that could not be had when it was approved and can be
  * now. Whatever GitHub did not answer makes the plan unanswered, never shorter.
+ *
+ * The marketplace's own repository is opened once for it, when it is first read, and closed after,
+ * which revokes the token a private one is read with.
  */
 async function planOf(
   ports: PluginPorts,
@@ -671,12 +742,28 @@ async function planOf(
     approval && Object.hasOwn(approval.commits, name) ? approval.commits[name] : undefined;
   if (approval && approval.marketplaceCommit !== marketplace.commit) return { kind: 'moved' };
   if (approval && approvedFor(first.name) === undefined) return { kind: 'moved' };
+  const readers: Readers = {
+    anyone: resolvingOnce(readerForAnyone(ports.reader)),
+    opener: marketplaceOpener(ports, marketplace),
+  };
+  try {
+    return await planWith(readers, marketplace, all, first, approval, approvedFor);
+  } finally {
+    await readers.opener.close();
+  }
+}
 
-  const resolve = resolvedOnce(ports);
+async function planWith(
+  readers: Readers,
+  marketplace: StoredMarketplace,
+  all: Everything,
+  first: MarketplaceEntry,
+  approval: PluginApproval | undefined,
+  approvedFor: (name: string) => string | undefined,
+): Promise<Plan> {
   const read = (entries: readonly MarketplaceEntry[]) =>
     readEntries(
-      ports,
-      resolve,
+      readers,
       marketplace,
       entries.map((entry) => ({ entry, approved: approvedFor(entry.name) })),
     );

@@ -454,6 +454,156 @@ describe('who may have a private marketplace read', () => {
   });
 });
 
+describe('a member', () => {
+  // Each of these needs an owner or admin, and is refused before anything is read: no call reaches
+  // GitHub, and no token is made.
+  it.each([
+    [
+      'adds a marketplace',
+      (id: string, _installId: string) =>
+        plugins.addMarketplace(member, { repository: 'sprocket/another-marketplace' }),
+    ],
+    ['refreshes one', (id: string) => plugins.refreshMarketplace(member, id)],
+    ['removes one', (id: string) => plugins.removeMarketplace(member, id)],
+    [
+      'previews a plugin of a private one',
+      (id: string) => plugins.preview(member, id, 'review-kit'),
+    ],
+    [
+      'installs a plugin',
+      (id: string) =>
+        plugins.install(member, id, 'review-kit', {
+          marketplaceCommit: commitNamed(`${REPOSITORY} 1`),
+          commits: { 'review-kit': commitNamed(`${REPOSITORY} 1`) },
+        }),
+    ],
+    [
+      'previews an update of a private one',
+      (_id: string, installId: string) => plugins.previewUpdate(member, installId),
+    ],
+    [
+      'updates a plugin',
+      (_id: string, installId: string) =>
+        plugins.update(member, installId, {
+          marketplaceCommit: commitNamed(`${REPOSITORY} 1`),
+          commits: { notes: commitNamed(`${REPOSITORY} 1`) },
+        }),
+    ],
+    ['removes a plugin', (_id: string, installId: string) => plugins.remove(member, installId)],
+  ])('is refused, and GitHub never asked, when it %s', async (_what, act) => {
+    gitHub.repository(REPOSITORY, standardFiles(), { private: true, coveredBy: INSTALLATION });
+    const id = await added();
+    const { installed: made } = await installed(id, 'notes');
+    const minted = gitHub.minted.length;
+    gitHub.askedSince();
+    expect(await act(id, made[0]?.installId ?? '')).toEqual({ kind: 'not-allowed' });
+    expect(gitHub.askedSince()).toEqual([]);
+    expect(gitHub.minted).toHaveLength(minted);
+  });
+});
+
+describe('the marketplace’s own repository', () => {
+  it('is opened once for a preview, however many plugins it reads, and its token revoked', async () => {
+    gitHub.repository(REPOSITORY, standardFiles(), { private: true, coveredBy: INSTALLATION });
+    const id = await added();
+    const minted = gitHub.minted.length;
+    const preview = await previewed(id, 'review-kit');
+    expect(preview.plugins.map((each) => [each.name, each.visibility])).toEqual([
+      ['review-kit', 'private'],
+      ['diff-tools', 'private'],
+    ]);
+    expect(gitHub.minted).toHaveLength(minted + 1);
+    expect(gitHub.revoked).toHaveLength(gitHub.minted.length);
+  });
+
+  it('reads an entry of it at its ref with its own token, its ref once, and so finds an update', async () => {
+    const at = (path: string) => ({ source: 'github', repo: REPOSITORY, path, ref: 'next' });
+    const market = gitHub.repository(
+      REPOSITORY,
+      {
+        '.claude-plugin/marketplace.json': marketplaceFile([
+          { name: 'review-kit', source: at('plugins/review-kit') },
+          { name: 'diff-tools', source: at('plugins/diff-tools') },
+        ]),
+      },
+      { private: true, coveredBy: INSTALLATION },
+    );
+    const next = (skill: string) => ({
+      ...pluginFilesAt('plugins/review-kit', 'review-kit', { dependencies: ['diff-tools'] }),
+      ...pluginFilesAt('plugins/diff-tools', 'diff-tools', {}, skill),
+    });
+    const first = market.push(next('Use diff-tools.'), 'next');
+    const id = await added();
+    gitHub.askedSince();
+    const preview = await previewed(id, 'review-kit');
+    expect(preview.plugins.map((each) => each.commit)).toEqual([first, first]);
+    const asked = gitHub.askedSince();
+    expect(asked.filter((each) => each.what === 'resolve' && each.ref === 'next')).toHaveLength(1);
+    expect(asked.every((each) => each.credential === market.repository.id)).toBe(true);
+    await plugins.install(owner, id, 'review-kit', approvalOf(preview));
+
+    const moved = market.push(next('Better.'), 'next');
+    const refreshed = await plugins.refreshMarketplace(owner, id);
+    expect(refreshed).toMatchObject({ kind: 'refreshed', marketplace: { problems: [] } });
+    const summaries = (await plugins.list(owner)).plugins;
+    expect(summaries.map((each) => [each.name, each.updateAvailable])).toEqual([
+      ['diff-tools', moved],
+      ['review-kit', null],
+    ]);
+    expect(gitHub.minted.every((each) => each.repositoryIds[0] === market.repository.id)).toBe(
+      true,
+    );
+    expect(gitHub.asked.every((each) => each.repository === REPOSITORY)).toBe(true);
+  });
+});
+
+describe('an entry', () => {
+  it('names the plugin in routes and installs, whatever its manifest calls it, and is answered without its manifest', async () => {
+    gitHub.repository(REPOSITORY, {
+      '.claude-plugin/marketplace.json': marketplaceFile([
+        {
+          name: 'review-kit',
+          homepage: 'javascript:alert(1)',
+          'x-sprocket-note': 'An unfiltered field of the author',
+        },
+      ]),
+      ...pluginFilesAt('plugins/review-kit', 'reviewer', { displayName: 'Sprocket reviewer' }),
+    });
+    const id = await added();
+    const shown = await plugins.marketplace(member, id);
+    if (shown.kind !== 'found') throw new Error('The marketplace was not found.');
+    const [entry] = shown.marketplace.entries;
+    expect(entry && Object.keys(entry)).not.toContain('manifest');
+    expect(entry?.homepage).toBeUndefined();
+    expect(JSON.stringify(shown)).not.toContain('x-sprocket-note');
+    const preview = await previewed(id, 'review-kit');
+    expect(preview.plugins[0]).toMatchObject({ name: 'review-kit', title: 'Sprocket reviewer' });
+    expect(Object.keys(preview.plugins[0] ?? {})).not.toContain('manifest');
+    const { installed: made } = await installed(id, 'review-kit');
+    expect(made.map((each) => [each.name, each.title])).toEqual([
+      ['review-kit', 'Sprocket reviewer'],
+    ]);
+    expect(await plugins.preview(owner, id, 'reviewer')).toEqual({ kind: 'plugin-not-found' });
+  });
+
+  it('is refused in words when its plugin is past what Consola keeps of one', async () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 401 }, (_, i) => [`plugins/big/notes/${i}.md`, 'A note.']),
+    );
+    gitHub.repository(REPOSITORY, {
+      '.claude-plugin/marketplace.json': marketplaceFile([{ name: 'big' }]),
+      ...pluginFilesAt('plugins/big', 'big'),
+      ...many,
+    });
+    const answer = await plugins.preview(owner, await added(), 'big');
+    expect(answer).toMatchObject({ kind: 'invalid-plugin' });
+    if (answer.kind === 'invalid-plugin') {
+      expect(answer.problems[0]?.message).toMatch(/400/);
+    }
+    expect(await written()).toEqual(NOTHING);
+  });
+});
+
 describe('a marketplace whose repository’s name is another’s now', () => {
   it('is not refreshed from the other, nor read with its token', async () => {
     const first = gitHub.repository(REPOSITORY, standardFiles());

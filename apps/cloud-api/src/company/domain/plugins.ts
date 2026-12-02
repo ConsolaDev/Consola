@@ -151,7 +151,10 @@ export type PluginPlace =
   | { kind: 'elsewhere'; repository: string; sha: string | null; ref: string | null; path: string }
   | { kind: 'unsupported'; message: string };
 
-export function placeOf(marketplace: StoredMarketplace, entry: MarketplaceEntry): PluginPlace {
+export function placeOf(
+  marketplace: { repository: string; commit: string },
+  entry: MarketplaceEntry,
+): PluginPlace {
   const { source } = entry;
   switch (source.kind) {
     case 'path':
