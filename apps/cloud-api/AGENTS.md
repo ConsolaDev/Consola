@@ -1585,8 +1585,8 @@ in `company/domain/agentRun.ts`, the use cases in
   { kind: 'pull_request', repository, number, url, title, headSha } }`) and
   `agent_run`, the runner's last `AgentRunReport` (null until one), both JSON
   as text. Every member of the workspace reads, gets a pass for and stops
-  it by its id; a person's own sessions stay theirs, and the Sessions list
-  holds those alone. A person's session with a factory from the web app is
+  it by its id; a person's own sessions stay theirs, and
+  `GET /api/cloud-sessions` lists those alone. A person's session with a factory from the web app is
   an agent run too (an `origin`, `web`), but the person's (`person_id`), and
   seen by them alone (below, "Requests from the web").
 - **It is a run.** Each agent run is a **request** of the Runs pages

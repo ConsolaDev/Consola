@@ -2347,19 +2347,24 @@ Then, from the repository root:
    `node --env-file=packages/runner/.env packages/runner/src/main.ts --cell-url ws://127.0.0.1:3100/api/runner --runner-id demo-runner`
    (`pnpm dev:cloud:all` does both). Its log on stderr says `connected to the
    cell` once it is.
-3. In the web app, open Sessions (`http://localhost:5175/#/sessions`), choose
-   New session (`#/sessions/new`), and start a Claude session on the test
-   repository. Its page says "Starting the sandbox…" until the runner reports
-   the host ready, then shows the chat. Its sandbox is created locked, so the chat
+3. In the web app, make a factory (the + beside Factories), and on its
+   definition Add a template (the code review team, whose orchestrator takes
+   the message) and a `factory.yml` whose `repos:` lists the test repository,
+   then Save. Open its New session and ask for something. The run it opens says
+   "Starting the sandbox…" until the runner reports the host ready, then shows
+   the chat. The web app starts no session on a repository without a factory.
+   Its sandbox is created locked, so the chat
    reaches it only through the session gateway: set the API's `GATEWAY_SECRET`
    and `SESSION_GATEWAY_URL` (`apps/session-gateway/README.md`), and
    `pnpm dev:cloud:all` starts the gateway beside the API.
 
-The check: ask the agent to add a line to the README and push a branch named
-`consola/demo`, approving what it asks; the branch appears on GitHub. Close the
-page, since a connected chat keeps the host from going idle. After 10 minutes,
-reopening the session shows "This session has stopped.", and E2B's dashboard
-lists no sandbox still running.
+The check: ask it to add a line to the README and push a branch named
+`consola/demo` (a factory's agents run in full access, so it asks for no
+approval); the branch appears on GitHub. Close the page, since a connected chat
+keeps the host from going idle. After 10 minutes, reopening the run shows its
+conversation with no composer ("This conversation has ended…"), and E2B's
+dashboard lists no sandbox still running. Stop, in the run's header, ends it
+at once.
 
 ## Licensing
 
