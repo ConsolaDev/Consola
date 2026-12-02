@@ -1,5 +1,5 @@
 {
-  "id": "04455a77-fa2b-4c40-b313-7e36c036163b",
+  "id": "aa6c0b09-21c4-47e2-8758-e385d5a64eb9",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -5023,8 +5023,20 @@
           "primaryKey": true,
           "notNull": true
         },
+        "repository_id": {
+          "name": "repository_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "public_at": {
           "name": "public_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
           "type": "timestamp (3) with time zone",
           "primaryKey": false,
           "notNull": true
@@ -5065,6 +5077,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "repository_id": {
+          "name": "repository_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "state": {
           "name": "state",

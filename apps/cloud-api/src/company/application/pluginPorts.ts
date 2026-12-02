@@ -83,10 +83,12 @@ export type RepositoryReader = {
     | RateLimited
     | { kind: 'unavailable' }
   >;
-  /** Whether anyone can see the repository now: one call, with no token. */
+  /** Whether anyone can see the repository now, and its id: one call, with no token. */
   isPublic(
     repository: string,
-  ): Promise<{ kind: 'public' } | { kind: 'not-found' } | RateLimited | { kind: 'unavailable' }>;
+  ): Promise<
+    { kind: 'public'; id: number } | { kind: 'not-found' } | RateLimited | { kind: 'unavailable' }
+  >;
   /** Folders of the repository at a commit, in the order asked, from one download. */
   readFolders(
     repository: string,
@@ -174,10 +176,11 @@ export type PublicPluginCatalog = {
     commit: string,
   ): Promise<Map<string, Omit<ReadyEntry, 'home'>>>;
   /**
-   * Of these repositories, by their names in lowercase, those whose stored plugins are offered: ones
-   * anyone was found to see lately. What is installed stays, whatever its repository is now.
+   * Of these public folders, by `folderKey`, those offered to a workspace that does not have them:
+   * ones whose repository, the very one they were read from, anyone was found to see lately. What is
+   * installed stays, whatever its repository is now.
    */
-  offered(repositories: readonly string[]): Promise<ReadonlySet<string>>;
+  offered(keys: readonly ContentKey[]): Promise<ReadonlySet<string>>;
   /** A public plugin's stored files, or null when none of that digest are stored. */
   files(key: ContentKey & { digest: string }): Promise<PluginFiles | null>;
   /** Public repositories that a private marketplace's entries name, read as anyone could. */

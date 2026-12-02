@@ -344,7 +344,8 @@ export function createRepositoryReader(
       try {
         const described = await describe(repository, undefined);
         if (described.kind !== 'described') return described;
-        return described.repository.private ? { kind: 'not-found' } : { kind: 'public' };
+        const { private: isPrivate, id } = described.repository;
+        return isPrivate ? { kind: 'not-found' } : { kind: 'public', id };
       } catch (error) {
         if (error instanceof Unanswered) return { kind: 'unavailable' };
         throw error;

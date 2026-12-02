@@ -36,7 +36,7 @@ import {
   PUBLIC_ASKED_AGAIN_SECONDS,
   PUBLIC_HOLDS_SECONDS,
 } from '../domain/catalog.js';
-import type { CatalogKey, CatalogListing, PinnedContent } from '../domain/catalog.js';
+import type { CatalogKey, CatalogListing, ContentKey, PinnedContent } from '../domain/catalog.js';
 import type { CatalogPorts, PublicList, Resolved } from './ports.js';
 import { CALLS_PER_RESOLVE, createPublicQuota, readsAsAnyone } from './publicReads.js';
 import type { AnyoneReader, Asker } from './publicReads.js';
@@ -178,6 +178,14 @@ async function askPlace(
   }
 }
 
+/** Reads that note what they find of each repository. */
+type NotingReader = AnyoneReader & {
+  /** Whether anyone can see a repository, and which it is: asked once, whatever asks again. */
+  idOf(repository: string): ReturnType<AnyoneReader['isPublic']>;
+  /** Which repository a list was just read of, as its read found it. */
+  knows(repository: string, id: number): void;
+};
+
 /** The public plugin catalog, on the ports the deployment hands in. */
 export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> = {}) {
   const syncLimits = { ...SYNC_LIMITS, ...limits };
@@ -186,81 +194,93 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   let cleanedAt = Number.NEGATIVE_INFINITY;
   const readerFor = (asker: Asker) => noting(readsAsAnyone(ports, quota, asker));
 
-  /** Reads that note, of each repository, whether anyone can see it now. */
-  function noting(anyone: AnyoneReader): AnyoneReader {
-    const noted = new Set<string>();
-    const found = async (...repositories: string[]) => {
-      const names = repositories
-        .map((each) => each.toLowerCase())
-        .filter((each) => !noted.has(each));
-      if (names.length === 0) return;
-      for (const each of names) noted.add(each);
-      await store.notePublic(names, isoOf(clock.nowSeconds()));
+  /** Reads that note, of each repository, whether anyone can see it now, and which one it is. */
+  function noting(reads: AnyoneReader): NotingReader {
+    const ids = new Map<string, number>();
+    const found = async (id: number, ...repositories: string[]) => {
+      const names = repositories.map((each) => each.toLowerCase());
+      const unnoted = names.filter((each) => ids.get(each) !== id);
+      if (unnoted.length === 0) return;
+      for (const each of unnoted) ids.set(each, id);
+      await store.notePublic(unnoted, id, isoOf(clock.nowSeconds()));
+    };
+    const gone = async (repository: string) => {
+      ids.delete(repository.toLowerCase());
+      await store.noteNotPublic(repository);
+    };
+    const isPublic: AnyoneReader['isPublic'] = async (repository) => {
+      const answer = await reads.isPublic(repository);
+      if (answer.kind === 'public') await found(answer.id, repository);
+      else if (answer.kind === 'not-found') await gone(repository);
+      return answer;
     };
     return {
       async resolve(repository, ref) {
-        const answer = await anyone.resolve(repository, ref);
-        if (answer.kind === 'resolved') await found(repository, answer.resolved.repository);
-        else if (answer.kind === 'no-such-ref') await found(repository);
-        else if (answer.kind === 'not-found') await store.noteNotPublic(repository);
+        const answer = await reads.resolve(repository, ref);
+        if (answer.kind === 'resolved') {
+          await found(answer.resolved.id, repository, answer.resolved.repository);
+        } else if (answer.kind === 'not-found') await gone(repository);
         return answer;
       },
-      async isPublic(repository) {
-        const answer = await anyone.isPublic(repository);
-        if (answer.kind === 'public') await found(repository);
-        else if (answer.kind === 'not-found') await store.noteNotPublic(repository);
-        return answer;
-      },
-      async readFolders(repository, commit, folders) {
-        const answer = await anyone.readFolders(repository, commit, folders);
-        if (answer.kind === 'read' || answer.kind === 'too-large') await found(repository);
-        return answer;
+      isPublic,
+      readFolders: (repository, commit, folders) => reads.readFolders(repository, commit, folders),
+      knows: (repository, id) => void ids.set(repository.toLowerCase(), id),
+      async idOf(repository) {
+        const known = ids.get(repository.toLowerCase());
+        return known === undefined ? isPublic(repository) : { kind: 'public', id: known };
       },
     };
   }
 
   /**
    * Of repositories whose folders are stored, those not found public lately are asked for again,
-   * the longest unasked first, until `until` or a limit: which nobody can see now, and which were
-   * not asked for.
+   * the one asked for longest ago first, until `until` or a limit. One GitHub does not answer for
+   * is passed over, up to a few. What each name leads to now (null: nobody can see it), and which
+   * names there was no asking of.
    */
-  async function askPublic(anyone: AnyoneReader, repositories: readonly string[], until: number) {
+  async function askPublic(anyone: NotingReader, repositories: readonly string[], until: number) {
     const names = [...new Set(repositories.map((each) => each.toLowerCase()))];
-    const since = await store.publicSince(names);
-    const askedBefore = isoOf(clock.nowSeconds() - PUBLIC_ASKED_AGAIN_SECONDS);
-    const at = (name: string) => since.get(name) ?? '';
-    const wanted = names
-      .filter((name) => at(name) < askedBefore)
-      .sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
-    const gone = new Set<string>();
-    const unasked = new Set<string>();
+    const seen = await store.repositoriesSeen(names);
+    const foundBefore = isoOf(clock.nowSeconds() - PUBLIC_ASKED_AGAIN_SECONDS);
+    const askedAt = (name: string) => seen.get(name)?.askedAt ?? '';
+    const leadsTo = new Map<string, number | null>();
+    const wanted: string[] = [];
+    for (const name of names) {
+      const { id = null, publicAt = null } = seen.get(name) ?? {};
+      if (id !== null && publicAt !== null && publicAt >= foundBefore) leadsTo.set(name, id);
+      else wanted.push(name);
+    }
+    wanted.sort((a, b) => (askedAt(a) < askedAt(b) ? -1 : askedAt(a) > askedAt(b) ? 1 : 0));
+    const unasked = new Set(wanted);
     let stop: ReadStop | null = null;
+    let unanswered = 0;
     for (const name of wanted) {
-      if (stop || clock.nowSeconds() >= until) {
-        unasked.add(name);
+      if (clock.nowSeconds() >= until || unanswered >= syncLimits.unanswered) break;
+      const answer = await anyone.isPublic(name);
+      if (answer.kind === 'rate-limited' || answer.kind === 'spent') {
+        stop = answer;
+        break;
+      }
+      await store.noteAsked(name, isoOf(clock.nowSeconds()));
+      if (answer.kind === 'unavailable') {
+        unanswered += 1;
+        stop ??= answer;
         continue;
       }
-      const answer = await anyone.isPublic(name);
-      if (answer.kind === 'not-found') gone.add(name);
-      else if (answer.kind !== 'public') {
-        stop = answer;
-        unasked.add(name);
-      }
+      unasked.delete(name);
+      leadsTo.set(name, answer.kind === 'public' ? answer.id : null);
     }
-    return { gone, unasked, stop };
+    return { leadsTo, unasked, stop };
   }
 
-  /** Which of these repositories' stored folders are offered: found public lately. */
-  async function offered(repositories: readonly string[]): Promise<Set<string>> {
-    const names = [...new Set(repositories.map((each) => each.toLowerCase()))];
-    const since = await store.publicSince(names);
-    const holds = isoOf(clock.nowSeconds() - PUBLIC_HOLDS_SECONDS);
-    return new Set([...since].flatMap(([name, at]) => (at >= holds ? [name] : [])));
-  }
+  /** Which of these stored folders are offered to a workspace that does not have them. */
+  const offered = (keys: readonly ContentKey[]): Promise<Set<string>> =>
+    store.offered(keys, isoOf(clock.nowSeconds() - PUBLIC_HOLDS_SECONDS));
+
   const laneOf = (asker: Asker) => (asker === null ? ROUND_LANE : `${ROUND_LANE} ${asker}`);
 
   /** Public folders, read with no credential and kept for every workspace. */
-  function publicSource(anyone: AnyoneReader, arePathsPublic: boolean): FolderSource<PluginFiles> {
+  function publicSource(anyone: NotingReader, arePathsPublic: boolean): FolderSource<PluginFiles> {
     return {
       async known(folders, until) {
         const states = await store.contentsKnown(folders);
@@ -270,13 +290,17 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
           held.map((each) => each.repository),
           until,
         );
+        const ids = await store.repositoryIds(held);
         const unasked = new Set<string>();
         for (const folder of held) {
           const name = folder.repository.toLowerCase();
-          // Its files stay while an install is of them, and are offered to nobody else.
-          if (asked.gone.has(name)) {
+          const leadsTo = asked.leadsTo.get(name) ?? null;
+          if (asked.unasked.has(name)) unasked.add(folderKey(folder));
+          // Nobody can see it, or the name leads to another repository now. Its files stay while an
+          // install is of them, and are offered to nobody else.
+          else if (leadsTo === null || ids.get(folderKey(folder)) !== leadsTo) {
             states.set(folderKey(folder), { state: 'refused', problem: PRIVATE_ELSEWHERE });
-          } else if (asked.unasked.has(name)) unasked.add(folderKey(folder));
+          }
         }
         return { states, unasked, stop: asked.stop };
       },
@@ -286,6 +310,10 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         const { repository, commit } = first;
         const paths = folders.map(({ path }) => path);
         const wanted = paths.map((path) => ({ path, keep: 'files' as const }));
+        // Which repository it is, asked in this very sync, so what is stored is never another's.
+        const named = await anyone.idOf(repository);
+        if (named.kind === 'not-found') return { kind: 'refused', problem: PRIVATE_ELSEWHERE };
+        if (named.kind !== 'public') return named;
         const read = await anyone.readFolders(repository, commit, wanted);
         switch (read.kind) {
           case 'unavailable':
@@ -301,7 +329,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
             break;
         }
         const readAt = isoOf(clock.nowSeconds());
-        const content = { repository, commit, paths, read, readAt, arePathsPublic };
+        const { id: repositoryId } = named;
+        const content = { repository, repositoryId, commit, paths, read, readAt, arePathsPublic };
         return { kind: 'stored', states: await store.keepContent(content) };
       },
       files: (folder, digest) => store.files({ ...folder, digest }),
@@ -392,6 +421,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     }
 
     const { list } = answer;
+    anyone.knows(list.repository, list.repositoryId);
     const source = publicSource(anyone, true);
     const entryOf = new Map(list.marketplace.plugins.map((entry) => [entry.name, entry]));
     const read = await syncEntries<PluginFiles, Plugin>({
@@ -563,26 +593,24 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       const listings = await store.listings(keys);
       const isOffered = await offered(
         listings.flatMap(({ entries }) =>
-          Object.values(entries).flatMap((each) =>
-            each.state === 'ready' ? [each.repository] : [],
-          ),
+          Object.values(entries).flatMap((each) => (each.state === 'ready' ? [each] : [])),
         ),
       );
       return listings.map((listing) => ({
         ...listing,
         entries: Object.fromEntries(
           Object.entries(listing.entries).filter(
-            ([, each]) => each.state !== 'ready' || isOffered.has(each.repository.toLowerCase()),
+            ([, each]) => each.state !== 'ready' || isOffered.has(folderKey(each)),
           ),
         ),
       }));
     },
     async ready(key: CatalogKey, names: readonly string[], commit: string) {
       const ready = await store.ready(key, names, commit);
-      const isOffered = await offered([...ready.values()].map((each) => each.repository));
-      return new Map([...ready].filter(([, each]) => isOffered.has(each.repository.toLowerCase())));
+      const isOffered = await offered([...ready.values()]);
+      return new Map([...ready].filter(([, each]) => isOffered.has(folderKey(each))));
     },
-    /** Which of these repositories' stored folders are offered, by their names in lowercase. */
+    /** Which of these stored folders are offered, by `folderKey`. */
     offered,
     files: (key: PinnedContent) => store.files(key),
 

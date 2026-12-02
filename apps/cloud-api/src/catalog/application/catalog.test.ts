@@ -607,6 +607,7 @@ describe('what the catalog keeps', () => {
     // As a caller that lies to the compiler would.
     read: read as ReadAsAnyone<FoldersAnswer>,
     readAt: new Date(now * 1000).toISOString(),
+    repositoryId: 7,
     arePathsPublic: true,
   });
 
@@ -774,8 +775,8 @@ describe('a repository that nobody can see any more', () => {
   it('is asked of once a sync, however many entries name it, and not again within a day', async () => {
     const { catalog, listing, ready } = await pinned();
     expect(await ready()).toEqual(['kit', 'kit-again']);
-    // Its download said so already.
-    expect(seen()).toEqual([]);
+    // As it was read, once: whose files these are.
+    expect(seen()).toEqual([`see ${OUTSIDE}`]);
     now += HOUR;
     await catalog.refresh(listing, SPROCKET);
     expect(seen()).toEqual([]);
@@ -833,6 +834,97 @@ describe('a repository that nobody can see any more', () => {
     expect(await ready()).toEqual(['kit', 'kit-again']);
   });
 
+  it('re-created under its name is another one: what is stored of the old one is offered no more', async () => {
+    const { outside, catalog, key, listing, ready } = await pinned();
+    const entry = (await listingOf(key)).entries.kit;
+    if (entry?.state !== 'ready') throw new Error('not ready');
+    outside.remove();
+    const again = gitHub.repository(OUTSIDE, pluginFiles('kit', 'outside', 'Another.'));
+    expect(again.repository.id).not.toBe(outside.repository.id);
+    now += 21 * HOUR;
+    await catalog.refresh(listing, SPROCKET);
+    expect(await ready()).toEqual([]);
+    expect((await listingOf(key)).entries.kit).toMatchObject({ state: 'refused' });
+    expect(await catalog.offered([entry])).toEqual(new Set());
+    // Nor as another list names the old commit, or once its plain name is found public again.
+    gitHub.repository('umbrella/market', pinning(outside.repository.main));
+    const theirs = await open(catalog, 'umbrella/market', UMBRELLA);
+    expect(await statesOf(theirs.key)).toEqual({ kit: 'refused', 'kit-again': 'refused' });
+    expect((await catalog.files(entry))?.texts).toHaveLength(2);
+  });
+
+  it('renamed is the same one, and stays offered', async () => {
+    const { outside, catalog, listing, ready } = await pinned();
+    outside.repository.formerNames.push(OUTSIDE);
+    outside.repository.name = 'sprocket/renamed';
+    now += 21 * HOUR;
+    await catalog.refresh(listing, SPROCKET);
+    expect(await ready()).toEqual(['kit', 'kit-again']);
+  });
+
+  it('is not offered while nobody knows which repository it was of', async () => {
+    const { catalog, key, listing, ready } = await pinned();
+    const entry = (await listingOf(key)).entries.kit;
+    if (entry?.state !== 'ready') throw new Error('not ready');
+    await database.db.execute(sql.raw('update public_plugin set repository_id = null'));
+    expect(await ready()).toEqual([]);
+    now += 21 * HOUR;
+    await catalog.refresh(listing, SPROCKET);
+    expect(await ready()).toEqual([]);
+    expect(await catalog.files(entry)).not.toBeNull();
+  });
+
+  describe('that GitHub does not answer for', () => {
+    const many = async (count: number) => {
+      const names = Array.from({ length: count }, (_, index) => `k${index}`);
+      const commits = names.map(
+        (name) => gitHub.repository(`sprocket/${name}`, pluginFiles('', name)).repository.main,
+      );
+      gitHub.repository(
+        REPOSITORY,
+        marketplaceFile(
+          names.map((name, index) => ({
+            name,
+            source: { source: 'github', repo: `sprocket/${name}`, sha: commits[index] },
+          })),
+        ),
+      );
+      const catalog = catalogOf();
+      const { key } = await open(catalog);
+      now += 21 * HOUR;
+      seen();
+      const refresh = () => catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
+      const silent = new Set<string>();
+      const ask = gitHub.reader.isPublic;
+      gitHub.reader.isPublic = async (repository) => {
+        const answer = await ask(repository);
+        return silent.has(repository) ? { kind: 'unavailable' } : answer;
+      };
+      return { refresh, silent, named: (name: string) => `see sprocket/${name}` };
+    };
+
+    it('does not stop the others, and goes behind them the next time', async () => {
+      const { refresh, silent, named } = await many(5);
+      silent.add('sprocket/k0');
+      expect(await refresh()).toEqual({ kind: 'synced', cut: true });
+      expect(seen()).toEqual(['k0', 'k1', 'k2', 'k3', 'k4'].map(named));
+      now += HOUR;
+      expect(await refresh()).toEqual({ kind: 'synced', cut: true });
+      // Only it is still to be asked of.
+      expect(seen()).toEqual([named('k0')]);
+    });
+
+    it('ends the asking after a few, and those not reached come first the next time', async () => {
+      const { refresh, silent, named } = await many(6);
+      for (const name of ['k0', 'k1', 'k2']) silent.add(`sprocket/${name}`);
+      await refresh();
+      expect(seen()).toEqual(['k0', 'k1', 'k2'].map(named));
+      now += HOUR;
+      await refresh();
+      expect(seen()).toEqual(['k3', 'k4', 'k5', 'k0', 'k1', 'k2'].map(named));
+    });
+  });
+
   it('is asked of within what the asker may read, the longest unasked first', async () => {
     const names = Array.from({ length: PUBLIC_READS.asker.calls + 5 }, (_, index) => `k${index}`);
     const commits = names.map(
@@ -869,7 +961,7 @@ describe('a repository that nobody can see any more', () => {
       ...{ home: 'public' as const, repository: OUTSIDE, path: 'kit' },
       commit: outside.repository.main,
     };
-    expect(await catalog.offered([OUTSIDE.toUpperCase()])).toEqual(new Set([OUTSIDE]));
+    expect(await catalog.offered([folder])).toEqual(new Set([folderKey(folder)]));
     outside.repository.private = true;
     now += 21 * HOUR;
     const reads = catalog.publicReads(UMBRELLA);
@@ -878,7 +970,7 @@ describe('a repository that nobody can see any more', () => {
       state: 'refused',
       problem: PRIVATE_ELSEWHERE,
     });
-    expect(await catalog.offered([OUTSIDE])).toEqual(new Set());
+    expect(await catalog.offered([folder])).toEqual(new Set());
   });
 
   it('leaves no word of itself: a name nobody can see is kept nowhere', async () => {

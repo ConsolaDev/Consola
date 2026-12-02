@@ -50,8 +50,10 @@ export function fakePublicGitHub() {
       if (state.limitedUntil !== null) {
         return { kind: 'rate-limited', resetsAt: state.limitedUntil };
       }
-      const found = repositories.find((each) => same(each.name, repository));
-      return found && !found.private ? { kind: 'public' } : { kind: 'not-found' };
+      const found =
+        repositories.find((each) => same(each.name, repository)) ??
+        repositories.find((each) => each.formerNames.some((name) => same(name, repository)));
+      return found && !found.private ? { kind: 'public', id: found.id } : { kind: 'not-found' };
     },
     async readFolders(repository, sha, folders) {
       asked.push(`read ${repository} ${folders.map(({ path }) => path || '.').join(' ')}`);

@@ -106,7 +106,7 @@ export function fakeGitHub() {
       const found = repositories.find(
         (each) => each.name.toLowerCase() === repository.toLowerCase(),
       );
-      return found && !found.private ? { kind: 'public' } : { kind: 'not-found' };
+      return found && !found.private ? { kind: 'public', id: found.id } : { kind: 'not-found' };
     },
     async readFolders(repository, sha, folders, token) {
       const credential = token === undefined ? null : (tokens.get(token) ?? -1);
@@ -390,7 +390,7 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
       return found?.digest === key.digest ? found.files : null;
     },
     // The real one's own rule, which its tests hold: here, all of them.
-    offered: async (repositories) => new Set(repositories.map((each) => each.toLowerCase())),
+    offered: async (keys) => new Set(keys.map(folderKey)),
     publicReads: () => ({ place, source }),
   };
   return catalog;

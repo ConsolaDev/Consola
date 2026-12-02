@@ -1,6 +1,18 @@
 import { createHash } from 'node:crypto';
 import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
-import { and, asc, eq, inArray, isNull, lte, notExists, notInArray, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  notExists,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { keptOf, leftOutWords, noRoomWords, withoutRoom } from '../../../shared/pluginRoom.js';
 import type { Naming } from '../../../shared/pluginRoom.js';
@@ -10,6 +22,7 @@ import type {
   CatalogStore,
   CatalogUse,
   PublicContent,
+  RepositorySeen,
   PublicList,
 } from '../../application/ports.js';
 import { isReadAsAnyone } from '../../application/publicReads.js';
@@ -244,7 +257,7 @@ async function keepFolder(tx: Transaction, key: ContentKey, files: PluginFiles):
 /** Keeps one folder as a read found it: again only marked used, unless its files were dropped. */
 async function keepOne(
   tx: Transaction,
-  key: ContentKey,
+  key: ContentKey & { repositoryId: number },
   state: FolderState,
   files: PluginFiles | null,
   readAt: Date,
@@ -256,6 +269,7 @@ async function keepOne(
       commit: key.commit,
       path: key.path,
       repository: key.repository,
+      repositoryId: key.repositoryId,
       readAt,
       state: state.state,
       problem: state.state === 'refused' ? state.problem : null,
@@ -272,7 +286,7 @@ async function keepOne(
     // Its files were dropped: these are them again.
     await tx
       .update(publicPlugins)
-      .set({ state: 'read', bytes: textBytesOf(files) })
+      .set({ state: 'read', bytes: textBytesOf(files), repositoryId: key.repositoryId })
       .where(theFolder(key));
   }
   await keepFolder(tx, key, files);
@@ -290,10 +304,14 @@ const holdFolders = (tx: Transaction, keys: readonly ContentKey[]) =>
     .orderBy(asc(publicPlugins.repositoryKey), asc(publicPlugins.commit), asc(publicPlugins.path))
     .for('update');
 
-const folderColumns = {
+const keyColumns = {
   repository: publicPlugins.repositoryKey,
   commit: publicPlugins.commit,
   path: publicPlugins.path,
+};
+
+const folderColumns = {
+  ...keyColumns,
   state: publicPlugins.state,
   digest: publicPlugins.digest,
   bytes: publicPlugins.bytes,
@@ -803,7 +821,7 @@ export function createCatalogStore(db: Database): CatalogStore {
     contentsKnown: (keys) => foldersKnown(db, keys),
 
     async keepContent(content: PublicContent) {
-      const { read, repository, commit, paths, arePathsPublic } = content;
+      const { read, repository, repositoryId, commit, paths, arePathsPublic } = content;
       // Whatever its type says, only an answer the catalog's reads with no credential made, of
       // this repository at this commit.
       const asAnyone = isReadAsAnyone(read, content);
@@ -827,41 +845,89 @@ export function createCatalogStore(db: Database): CatalogStore {
         if (!holds && !arePathsPublic) continue;
         // One transaction a folder, so two syncs never hold one folder each and want the other's.
         await quietly('Keeping public plugins', () =>
-          db.transaction((tx) => keepOne(tx, key, state, files, new Date(content.readAt))),
+          db.transaction((tx) =>
+            keepOne(tx, { ...key, repositoryId }, state, files, new Date(content.readAt)),
+          ),
         );
       }
       return states;
     },
 
-    async publicSince(repositories) {
-      const found = new Map<string, string>();
+    async repositoriesSeen(repositories) {
+      const found = new Map<string, RepositorySeen>();
       await inBatches(repositories, KEYS_PER_LOOKUP, async (batch) => {
         const rows = await db
           .select()
           .from(publicPluginRepositories)
           .where(inArray(publicPluginRepositories.repositoryKey, [...batch]));
-        for (const row of rows) found.set(row.repositoryKey, row.publicAt.toISOString());
+        for (const { repositoryKey, repositoryId, publicAt, askedAt } of rows) {
+          found.set(repositoryKey, {
+            id: repositoryId,
+            publicAt: publicAt?.toISOString() ?? null,
+            askedAt: askedAt.toISOString(),
+          });
+        }
       });
       return found;
     },
 
-    async notePublic(repositories, at) {
+    async notePublic(repositories, id, at) {
       const names = [...new Set(repositories.map((each) => each.toLowerCase()))].sort();
-      await inBatches(names, ROWS_PER_INSERT, (batch) =>
-        db
-          .insert(publicPluginRepositories)
-          .values(batch.map((repositoryKey) => ({ repositoryKey, publicAt: new Date(at) })))
-          .onConflictDoUpdate({
-            target: publicPluginRepositories.repositoryKey,
-            set: { publicAt: sql`excluded.public_at` },
-          }),
-      );
+      const seen = { repositoryId: id, publicAt: new Date(at), askedAt: new Date(at) };
+      await db
+        .insert(publicPluginRepositories)
+        .values(names.map((repositoryKey) => ({ repositoryKey, ...seen })))
+        .onConflictDoUpdate({ target: publicPluginRepositories.repositoryKey, set: seen });
     },
 
     async noteNotPublic(repository) {
       await db
-        .delete(publicPluginRepositories)
+        .update(publicPluginRepositories)
+        .set({ publicAt: null })
         .where(eq(publicPluginRepositories.repositoryKey, repository.toLowerCase()));
+    },
+
+    async noteAsked(repository, at) {
+      const askedAt = new Date(at);
+      await db
+        .insert(publicPluginRepositories)
+        .values({ repositoryKey: repository.toLowerCase(), askedAt })
+        .onConflictDoUpdate({
+          target: publicPluginRepositories.repositoryKey,
+          set: { askedAt },
+        });
+    },
+
+    async repositoryIds(keys) {
+      const ids = new Map<string, number>();
+      await inBatches(keys, KEYS_PER_LOOKUP, async (batch) => {
+        const rows = await db
+          .select({ ...keyColumns, id: publicPlugins.repositoryId })
+          .from(publicPlugins)
+          .where(anyOf(batch));
+        for (const { id, ...key } of rows) if (id !== null) ids.set(folderKey(key), id);
+      });
+      return ids;
+    },
+
+    async offered(keys, since) {
+      const found = new Set<string>();
+      await inBatches(keys, KEYS_PER_LOOKUP, async (batch) => {
+        const rows = await db
+          .select(keyColumns)
+          .from(publicPlugins)
+          .innerJoin(
+            publicPluginRepositories,
+            and(
+              eq(publicPluginRepositories.repositoryKey, publicPlugins.repositoryKey),
+              eq(publicPluginRepositories.repositoryId, publicPlugins.repositoryId),
+              gte(publicPluginRepositories.publicAt, new Date(since)),
+            ),
+          )
+          .where(anyOf(batch));
+        for (const row of rows) found.add(folderKey(row));
+      });
+      return found;
     },
 
     async dropUnused(used, { now, before }) {

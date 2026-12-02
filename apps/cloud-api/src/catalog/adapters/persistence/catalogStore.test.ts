@@ -146,6 +146,7 @@ describe('what a public marketplace makes the catalog keep', () => {
             paths: [path],
             read,
             readAt: iso(at),
+            repositoryId: 7,
             arePathsPublic: true,
           });
           const bytes = sizeOf(path);

@@ -10,7 +10,7 @@ import type {
 import type { Caller } from '../domain/caller.js';
 import { mayManageConnections } from '../domain/connections.js';
 import { sameRepository } from '../../shared/pluginPlace.js';
-import { NEVER_SYNCED } from '../../shared/pluginSync.js';
+import { folderKey, NEVER_SYNCED } from '../../shared/pluginSync.js';
 import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
 import {
   ACCESS_LOST,
@@ -656,7 +656,7 @@ async function everythingOf(
   const isOffered = await ports.catalog.offered(
     kept.flatMap(({ listing }) =>
       Object.values(listing?.entries ?? {}).flatMap((entry) =>
-        entry.state === 'ready' && entry.home === 'public' ? [entry.repository] : [],
+        entry.state === 'ready' && entry.home === 'public' ? [entry] : [],
       ),
     ),
   );
@@ -665,9 +665,7 @@ async function everythingOf(
     entries: Object.fromEntries(
       Object.entries(listing.entries).filter(
         ([, entry]) =>
-          entry.state !== 'ready' ||
-          entry.home === 'private' ||
-          isOffered.has(entry.repository.toLowerCase()),
+          entry.state !== 'ready' || entry.home === 'private' || isOffered.has(folderKey(entry)),
       ),
     ),
   });

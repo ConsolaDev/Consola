@@ -57,10 +57,12 @@ export type FoldersAnswer =
  */
 export type PublicRepositoryReader = {
   resolve(repository: string, ref: string | null): Promise<Resolved>;
-  /** Whether anyone can see the repository now: one call. */
+  /** Whether anyone can see the repository now, and its id on GitHub: one call. */
   isPublic(
     repository: string,
-  ): Promise<{ kind: 'public' } | { kind: 'not-found' } | RateLimited | { kind: 'unavailable' }>;
+  ): Promise<
+    { kind: 'public'; id: number } | { kind: 'not-found' } | RateLimited | { kind: 'unavailable' }
+  >;
   readFolders(
     repository: string,
     sha: string,
@@ -126,7 +128,12 @@ export type PublicContent = {
    * no repository's: then only a folder that holds files, which is public itself, is kept.
    */
   arePathsPublic: boolean;
+  /** The repository's id on GitHub, as it was asked when it was read. */
+  repositoryId: number;
 };
+
+/** What was last found of a repository by a name: which one it led to, and when it was public. */
+export type RepositorySeen = { id: number | null; publicAt: string | null; askedAt: string };
 
 /** The catalog's tables. A failure never carries a file's text in its message. */
 export type CatalogStore = {
@@ -176,12 +183,21 @@ export type CatalogStore = {
     names: readonly string[],
     commit: string,
   ): Promise<Map<string, ReadyEntry>>;
-  /** When each of these repositories was last found public, by its name in lowercase. */
-  publicSince(repositories: readonly string[]): Promise<Map<string, string>>;
-  /** Notes that anyone could see these repositories at `at`. */
-  notePublic(repositories: readonly string[], at: string): Promise<void>;
-  /** Notes that nobody could: nothing of it is offered any more. Its name is kept nowhere. */
+  /** What was last found of each of these repositories, by its name in lowercase. */
+  repositoriesSeen(repositories: readonly string[]): Promise<Map<string, RepositorySeen>>;
+  /** Notes that anyone could see these names' repository, by its id on GitHub, at `at`. */
+  notePublic(repositories: readonly string[], id: number, at: string): Promise<void>;
+  /** Notes that nobody could: nothing of it is offered any more. A name not held yet is not kept. */
   noteNotPublic(repository: string): Promise<void>;
+  /** Notes that a repository folders are stored of was asked for, whatever comes of it. */
+  noteAsked(repository: string, at: string): Promise<void>;
+  /** The id of the repository each stored folder is of, by `folderKey`, where it is known. */
+  repositoryIds(keys: readonly ContentKey[]): Promise<Map<string, number>>;
+  /**
+   * Which of these stored folders are of a repository that its name was found to lead to, and
+   * public, since `since`, by `folderKey`.
+   */
+  offered(keys: readonly ContentKey[], since: string): Promise<Set<string>>;
   /** A stored folder's files, or null when none of that digest are stored. */
   files(key: PinnedContent): Promise<PluginFiles | null>;
   /** Which of these folders are stored, by `folderKey`, each marked as used now. */

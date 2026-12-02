@@ -158,7 +158,9 @@ CREATE TABLE "public_plugin_listing" (
 --> statement-breakpoint
 CREATE TABLE "public_plugin_repository" (
 	"repository_key" text PRIMARY KEY NOT NULL,
-	"public_at" timestamp (3) with time zone NOT NULL
+	"repository_id" bigint,
+	"public_at" timestamp (3) with time zone,
+	"asked_at" timestamp (3) with time zone NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "public_plugin" (
@@ -166,6 +168,7 @@ CREATE TABLE "public_plugin" (
 	"commit" text NOT NULL,
 	"path" text NOT NULL,
 	"repository" text NOT NULL,
+	"repository_id" bigint,
 	"state" text NOT NULL,
 	"problem" text,
 	"digest" text,
