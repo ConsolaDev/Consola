@@ -662,6 +662,10 @@ Nothing deploys the relay yet. Nothing here waits for its first deployment:
 the doors no longer share one `HOST` (Linear CON-269), and the internal door
 listens on `INTERNAL_HOST`, loopback unless set ("Configuration").
 
+Deploy the API first, then the relay. An older API refuses to read what a newer
+relay answers it (a probe's `unauthorized`), while a newer API works with an
+older relay, but for the sign-ins it does not serve yet.
+
 ## Tests
 
 A test sits beside its module, and starts no server but stubs on loopback: no

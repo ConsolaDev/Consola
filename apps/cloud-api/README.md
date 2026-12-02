@@ -538,6 +538,13 @@ for every run of the agents granted it, and the page says so before they leave. 
 In development, a stub authorization server on loopback needs `RELAY_ALLOW_LOOPBACK=true` in both
 the API's and the relay's environment. No test reaches a real service.
 
+## Deploy order
+
+Deploy the API first, then the web app and the relay. Both say things only the new API understands
+(the web app asks its new routes and reads its new fields, and the relay's `unauthorized` answer is
+one an older API refuses to read), while the new API works with the ones before them: until the
+relay follows, only signing in to an MCP server is off.
+
 ## The shared packages
 
 The API imports two of the workspace's packages from their builds:
