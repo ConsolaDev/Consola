@@ -66,6 +66,12 @@ export type PluginFailure =
   | { kind: 'repository-not-found' }
   /** GitHub did not answer. */
   | { kind: 'repository-unavailable' }
+  /**
+   * A limit for reading GitHub was reached: GitHub's own, or the reads the workspace's members may
+   * make. `message` is the API's words for whose and when, null when it sent none; `resetsAt` is
+   * when reading may start again, null when GitHub did not say.
+   */
+  | { kind: 'github-rate-limited'; message: string | null; resetsAt: string | null }
   | { kind: 'marketplace-exists' }
   | { kind: 'invalid-marketplace'; problems: PluginProblem[] }
   | { kind: 'invalid-plugin'; problems: PluginProblem[] }
@@ -395,6 +401,17 @@ export function mayPreview(
   marketplace: Pick<MarketplaceDetail, 'canManage' | 'visibility'>,
 ): boolean {
   return marketplace.canManage || marketplace.visibility === 'public';
+}
+
+/**
+ * Until when a failure holds off asking GitHub again: a limit that resets later than `now`. Null
+ * for any other failure, for a limit whose reset nobody said or that has passed, and for a time
+ * that cannot be read: then the person may try again.
+ */
+export function limitedUntil(failure: PluginFailure | null, now: Date): Date | null {
+  if (failure?.kind !== 'github-rate-limited' || failure.resetsAt === null) return null;
+  const until = new Date(failure.resetsAt);
+  return Number.isNaN(until.getTime()) || until.getTime() <= now.getTime() ? null : until;
 }
 
 /** Whether a problem of a plugin is that its own repository is out of reach. */

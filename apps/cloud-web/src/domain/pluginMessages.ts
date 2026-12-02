@@ -718,6 +718,8 @@ export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubSt
       return repositoryNotFound(gitHub);
     case 'repository-unavailable':
       return 'GitHub didn’t answer, and nothing changed. Try again in a moment.';
+    case 'github-rate-limited':
+      return rateLimitWords(failure.message);
     case 'marketplace-exists':
       return 'That marketplace is added already.';
     case 'invalid-marketplace':
@@ -744,6 +746,22 @@ export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubSt
       return messageForRefusal(failure);
   }
 }
+
+/**
+ * A limit for reading GitHub, in the API's words, which say whose limit it is (GitHub's, or the
+ * workspace's for its members) and when it resets: someone else's text, so on one line. Nothing
+ * was changed; with no words of the API's, the page says its own.
+ */
+export function rateLimitWords(message: string | null): string {
+  const said = message === null ? '' : oneLine(message, 400);
+  if (said === '') {
+    return 'GitHub can’t be read for now: a limit for reading it was reached. Nothing changed.';
+  }
+  return `${said} Nothing changed.`;
+}
+
+/** Why Try again, Add, Read again, Install or Update waits: the limit has not reset. */
+export const UNTIL_LIMIT_RESETS = 'Available again once the limit resets';
 
 /** A sentence, then the first problem's own words when there is one. */
 function withFirst(sentence: string, problems: readonly PluginProblem[]): string {

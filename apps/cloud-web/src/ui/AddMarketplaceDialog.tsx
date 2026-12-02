@@ -7,6 +7,7 @@ import {
   ADD_MARKETPLACE_INTRO,
   REF_HINT,
   REPOSITORY_HINT,
+  UNTIL_LIMIT_RESETS,
 } from '../domain/pluginMessages';
 import { checkMarketplace, repositoryOf } from '../domain/plugins';
 import type {
@@ -18,7 +19,7 @@ import type {
 import { pluginsService } from '../services/plugins';
 import { Words } from './McpConnections';
 import './NewFactoryDialog.css';
-import { FailureWords } from './PluginParts';
+import { FailureWords, useLimited } from './PluginParts';
 
 /**
  * Add a marketplace: a GitHub repository, and the branch, tag or commit to read it at, if any. The
@@ -63,13 +64,14 @@ export function AddMarketplaceDialog({
   function change(next: { repository: string; ref: string }) {
     setRepository(next.repository);
     setRef(next.ref);
-    setFailure(null);
+    // A limit for reading GitHub holds for any repository, so it stays said until it resets.
+    setFailure((last) => (last?.kind === 'github-rate-limited' ? last : null));
     if (tried) setProblems(checkMarketplace(next));
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || limited) return;
     setTried(true);
     const found = checkMarketplace({ repository, ref });
     setProblems(found);
@@ -84,6 +86,7 @@ export function AddMarketplaceDialog({
     else setFailure(answer);
   }
 
+  const limited = useLimited(failure);
   const described = (...ids: Array<string | false>) => ids.filter(Boolean).join(' ');
   return (
     <dialog
@@ -186,7 +189,12 @@ export function AddMarketplaceDialog({
           <button type="button" className="button" disabled={pending} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="button primary" aria-disabled={pending}>
+          <button
+            type="submit"
+            className={limited ? 'button primary plugins-held' : 'button primary'}
+            aria-disabled={pending || limited}
+            title={limited ? UNTIL_LIMIT_RESETS : undefined}
+          >
             {pending ? 'Reading the repository…' : 'Add'}
           </button>
         </div>

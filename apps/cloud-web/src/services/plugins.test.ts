@@ -323,9 +323,9 @@ describe('every call', () => {
   });
 
   it.each(calls)('$name says the caller’s refusals as every call does', async (call) => {
-    expect(
-      await call.run(harness({ status: 401, body: { error: 'signed_out' } }).service),
-    ).toEqual({ kind: 'signed-out' });
+    expect(await call.run(harness({ status: 401, body: { error: 'signed_out' } }).service)).toEqual(
+      { kind: 'signed-out' },
+    );
     expect(
       await call.run(harness({ status: 409, body: { error: 'workspace_switched' } }).service),
     ).toEqual({ kind: 'switched' });
@@ -342,6 +342,38 @@ describe('a failure', () => {
     [404, { error: 'plugin_not_found' }, { kind: 'plugin-not-found' }],
     [404, { error: 'repository_not_found' }, { kind: 'repository-not-found' }],
     [503, { error: 'repository_unavailable' }, { kind: 'repository-unavailable' }],
+    [
+      503,
+      {
+        error: 'github_rate_limited',
+        message: 'GitHub’s limit for reading public repositories was reached. It resets at 09:42.',
+        resetsAt: '2026-12-02T09:42:00.000Z',
+      },
+      {
+        kind: 'github-rate-limited',
+        message: 'GitHub’s limit for reading public repositories was reached. It resets at 09:42.',
+        resetsAt: '2026-12-02T09:42:00.000Z',
+      },
+    ],
+    [
+      503,
+      {
+        error: 'github_rate_limited',
+        message: 'Sprocket’s members read GitHub often.',
+        resetsAt: null,
+      },
+      {
+        kind: 'github-rate-limited',
+        message: 'Sprocket’s members read GitHub often.',
+        resetsAt: null,
+      },
+    ],
+    // Words or a time that are not text are none: the page says its own and offers Try again.
+    [
+      503,
+      { error: 'github_rate_limited', message: 7, resetsAt: 9 },
+      { kind: 'github-rate-limited', message: null, resetsAt: null },
+    ],
     [409, { error: 'marketplace_exists' }, { kind: 'marketplace-exists' }],
     [400, { error: 'invalid_marketplace', problems }, { kind: 'invalid-marketplace', problems }],
     [422, { error: 'invalid_plugin', problems }, { kind: 'invalid-plugin', problems }],
@@ -396,8 +428,10 @@ describe('what the page is handed', () => {
       }).service.previewUpdate(SPROCKET, 'i-1'),
     ).toEqual({ kind: 'unavailable' });
     expect(
-      await harness({ status: 200, body: { ...plugin, skills: [{ ...skill, text: 1 }] } })
-        .service.loadPlugin(SPROCKET, 'i-1'),
+      await harness({
+        status: 200,
+        body: { ...plugin, skills: [{ ...skill, text: 1 }] },
+      }).service.loadPlugin(SPROCKET, 'i-1'),
     ).toEqual({ kind: 'unavailable' });
   });
 });

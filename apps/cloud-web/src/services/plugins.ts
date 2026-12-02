@@ -255,6 +255,16 @@ function problemsOf(error: unknown): PluginProblem[] {
   return isObject(error) && listOf(error.problems, isProblem) ? error.problems : [];
 }
 
+/**
+ * A limit's answer: the API's words, kept as text, and when it resets. Words that are not text are
+ * none, and a reset that is not text is none: the page then says its own and offers Try again.
+ */
+function rateLimitOf(error: unknown): PluginFailure {
+  const message = isObject(error) && isText(error.message) ? error.message : null;
+  const resetsAt = isObject(error) && isText(error.resetsAt) ? error.resetsAt : null;
+  return { kind: 'github-rate-limited', message, resetsAt };
+}
+
 /** The plugins an answer names, or none. */
 function pluginsOf(error: unknown): NamedPlugin[] {
   return isObject(error) && listOf(error.plugins, isNamedPlugin) ? error.plugins : [];
@@ -274,6 +284,8 @@ function failureOf(answer: Answer): PluginFailure {
       return { kind: 'repository-not-found' };
     case 'repository_unavailable':
       return { kind: 'repository-unavailable' };
+    case 'github_rate_limited':
+      return rateLimitOf(error);
     case 'marketplace_exists':
       return { kind: 'marketplace-exists' };
     case 'invalid_marketplace':
@@ -298,9 +310,7 @@ function failureOf(answer: Answer): PluginFailure {
 type Workspace = { id: string };
 
 export type PluginsService = {
-  load(
-    workspace: Workspace,
-  ): Promise<{ kind: 'loaded'; plugins: PluginsView } | PluginFailure>;
+  load(workspace: Workspace): Promise<{ kind: 'loaded'; plugins: PluginsView } | PluginFailure>;
   /** Sends no `ref` for one left empty, which is the repository's default branch. */
   addMarketplace(
     workspace: Workspace,

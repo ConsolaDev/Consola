@@ -34,7 +34,14 @@ import {
   TEXT_LOADING,
 } from '../domain/pluginMessages';
 import type { MarkdownView } from '../domain/markdownView';
-import { describe, oneLine, PLUGIN_PARTS, sourceUrl, textPath } from '../domain/plugins';
+import {
+  describe,
+  limitedUntil,
+  oneLine,
+  PLUGIN_PARTS,
+  sourceUrl,
+  textPath,
+} from '../domain/plugins';
 import { pluginServerState } from '../domain/pluginServers';
 import { holdsDeceiving } from '../domain/unseen';
 import type {
@@ -144,6 +151,10 @@ export function FailureWords({
   onLeave?: () => void;
 }) {
   const link = pointsAtGitHub(failure) ? gitHubLink(gitHub) : null;
+  // A limit is said in the API's own words, which are text: no part of them is drawn as code.
+  if (failure.kind === 'github-rate-limited') {
+    return <>{messageForPluginFailure(failure, gitHub)}</>;
+  }
   return (
     <>
       <Words text={messageForPluginFailure(failure, gitHub)} />
@@ -175,6 +186,24 @@ export function SourceLink({
       </GitHubLink>
     </p>
   );
+}
+
+/**
+ * Whether a limit for reading GitHub still holds after `failure`, so nothing that asks GitHub
+ * again (Try again, Add, Read again, Install, Update) is offered yet. The page draws itself again
+ * as the limit resets.
+ */
+export function useLimited(failure: PluginFailure | null): boolean {
+  const [, setResets] = useState(0);
+  const until = limitedUntil(failure, new Date())?.getTime() ?? null;
+  useEffect(() => {
+    if (until === null) return;
+    // A timer holds at most about 24 days; a later reset is read again then.
+    const wait = Math.min(until - Date.now() + 250, 2_000_000_000);
+    const timer = setTimeout(() => setResets((count) => count + 1), Math.max(wait, 0));
+    return () => clearTimeout(timer);
+  }, [until]);
+  return until !== null;
 }
 
 /** A list's search. Escape empties it. */

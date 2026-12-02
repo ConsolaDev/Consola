@@ -18,6 +18,7 @@ import {
   problemsWords,
   removedNotice,
   SUGGESTED_TITLE,
+  UNTIL_LIMIT_RESETS,
   UPDATE_AVAILABLE,
 } from '../domain/pluginMessages';
 import { describe, oneLine, sortPlugins, suggestionsLeft } from '../domain/plugins';
@@ -43,7 +44,7 @@ import { AddMarketplaceDialog } from './AddMarketplaceDialog';
 import { ConnectionsLoading, Notice, ReadFailed, rise } from './ConnectionParts';
 import { MarketplacePage } from './MarketplacePage';
 import { PluginPage } from './PluginPage';
-import { FailureWords, PageHead, StaleNote } from './PluginParts';
+import { FailureWords, PageHead, StaleNote, useLimited } from './PluginParts';
 import type { SectionProps } from './sections';
 import { usePlugins } from './usePlugins';
 
@@ -409,8 +410,10 @@ function SuggestionRow({
   const [failure, setFailure] = useState<PluginFailure | null>(null);
   const title = oneLine(suggestion.title);
 
+  const limited = useLimited(failure);
+
   async function add() {
-    if (pending) return;
+    if (pending || limited) return;
     setPending(true);
     setFailure(null);
     const { repository } = suggestion;
@@ -432,14 +435,15 @@ function SuggestionRow({
       <div className="connections-text">
         <span className="connections-name">{title}</span>
         <span className="connections-meta plugins-clamp">{describe(suggestion.description)}</span>
-        <span className="connections-meta">{suggestion.repository}</span>
+        <span className="connections-meta">{oneLine(suggestion.repository)}</span>
       </div>
       <div className="mcp-aside">
         <button
           type="button"
           className="settings-button connections-connect"
-          aria-disabled={pending}
+          aria-disabled={pending || limited}
           aria-label={`Add ${title}`}
+          title={limited ? UNTIL_LIMIT_RESETS : undefined}
           onClick={() => void add()}
         >
           {pending && <LoaderCircle className="connections-spin" size={14} aria-hidden="true" />}

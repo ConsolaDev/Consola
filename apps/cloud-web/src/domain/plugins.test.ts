@@ -16,6 +16,7 @@ import {
   previewOffers,
   refProblem,
   repositoryOf,
+  limitedUntil,
   repositoryUrl,
   sourceUrl,
   rowKey,
@@ -174,6 +175,26 @@ describe('links to GitHub', () => {
     }
     expect(sourceUrl('sprocket/marketplace', 'main', 'plugins/x')).toBeNull();
     expect(sourceUrl('not a repository', COMMIT, 'plugins/x')).toBeNull();
+  });
+});
+
+describe('a limit for reading GitHub', () => {
+  const now = new Date('2026-12-02T09:30:00.000Z');
+  const limited = (resetsAt: string | null) =>
+    ({ kind: 'github-rate-limited', message: null, resetsAt }) as const;
+
+  it('holds off asking again until it resets', () => {
+    expect(limitedUntil(limited('2026-12-02T09:42:00.000Z'), now)).toEqual(
+      new Date('2026-12-02T09:42:00.000Z'),
+    );
+  });
+
+  it('holds off nothing once it reset, when nobody said when, or for another failure', () => {
+    expect(limitedUntil(limited('2026-12-02T09:30:00.000Z'), now)).toBeNull();
+    expect(limitedUntil(limited(null), now)).toBeNull();
+    expect(limitedUntil(limited('soon'), now)).toBeNull();
+    expect(limitedUntil({ kind: 'repository-unavailable' }, now)).toBeNull();
+    expect(limitedUntil(null, now)).toBeNull();
   });
 });
 

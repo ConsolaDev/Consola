@@ -32,6 +32,7 @@ import {
   pluginMeta,
   previewMovedWords,
   problemWords,
+  rateLimitWords,
   readWords,
   repositoryNotFound,
   sameAddressWords,
@@ -41,6 +42,7 @@ import {
   sourceWords,
   trustUpdateWords,
   trustWords,
+  UNTIL_LIMIT_RESETS,
   updatedNotice,
   versionWords,
 } from './pluginMessages';
@@ -406,6 +408,7 @@ describe('what went wrong', () => {
     { kind: 'plugin-not-found' },
     { kind: 'repository-not-found' },
     { kind: 'repository-unavailable' },
+    { kind: 'github-rate-limited', message: null, resetsAt: null },
     { kind: 'marketplace-exists' },
     { kind: 'invalid-marketplace', problems: [problem] },
     { kind: 'invalid-plugin', problems: [] },
@@ -423,6 +426,34 @@ describe('what went wrong', () => {
     const said = failures.map((failure) => messageForPluginFailure(failure, 'connected'));
     expect(new Set(said).size).toBe(failures.length);
     for (const words of said) expect(words.endsWith('.')).toBe(true);
+  });
+
+  it('says a limit for reading GitHub in the API’s words, as text on one line', () => {
+    const limited = (message: string | null): PluginFailure => ({
+      kind: 'github-rate-limited',
+      message,
+      resetsAt: '2026-12-02T09:42:00.000Z',
+    });
+    expect(
+      messageForPluginFailure(
+        limited(
+          'Sprocket’s members reached the workspace’s limit for reading GitHub.\nIt resets at 09:42.',
+        ),
+        'connected',
+      ),
+    ).toBe(
+      'Sprocket’s members reached the workspace’s limit for reading GitHub. It resets at 09:42. Nothing changed.',
+    );
+    // Its words are text: a character nobody sees is written out, never drawn.
+    expect(rateLimitWords('Limit\u{202E} reached.')).toBe(
+      'Limit[U+202E] reached. Nothing changed.',
+    );
+    // With no words of the API's, the page says its own.
+    expect(messageForPluginFailure(limited(null), 'connected')).toBe(
+      'GitHub can’t be read for now: a limit for reading it was reached. Nothing changed.',
+    );
+    expect(rateLimitWords('  ')).toBe(rateLimitWords(null));
+    expect(UNTIL_LIMIT_RESETS).toBe('Available again once the limit resets');
   });
 
   it('names the first problem of a repository that is no marketplace', () => {

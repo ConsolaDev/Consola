@@ -7638,7 +7638,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now. Nothing changed; trying again later may work. */
+                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7647,7 +7647,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
-                        };
+                        } | components["schemas"]["GitHubRateLimited"];
                     };
                 };
             };
@@ -7959,7 +7959,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now. Nothing changed; trying again later may work. */
+                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7968,7 +7968,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
-                        };
+                        } | components["schemas"]["GitHubRateLimited"];
                     };
                 };
             };
@@ -8093,7 +8093,7 @@ export interface paths {
                         "application/json": components["schemas"]["InvalidPlugin"];
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now. Nothing changed; trying again later may work. */
+                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8102,7 +8102,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
-                        };
+                        } | components["schemas"]["GitHubRateLimited"];
                     };
                 };
             };
@@ -8256,7 +8256,7 @@ export interface paths {
                         "application/json": components["schemas"]["InvalidPlugin"];
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now. Nothing changed; trying again later may work. */
+                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8265,7 +8265,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
-                        };
+                        } | components["schemas"]["GitHubRateLimited"];
                     };
                 };
             };
@@ -8584,7 +8584,7 @@ export interface paths {
                         "application/json": components["schemas"]["InvalidPlugin"];
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now. Nothing changed; trying again later may work. */
+                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8593,7 +8593,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
-                        };
+                        } | components["schemas"]["GitHubRateLimited"];
                     };
                 };
             };
@@ -8726,7 +8726,7 @@ export interface paths {
                         "application/json": components["schemas"]["InvalidPlugin"];
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now. Nothing changed; trying again later may work. */
+                /** @description GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for reading public repositories was reached (`github_rate_limited`): GitHub’s, or this workspace’s for its members, `message` saying which and when it resets. Nothing changed, and nothing is asked of GitHub again until then. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8735,7 +8735,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
-                        };
+                        } | components["schemas"]["GitHubRateLimited"];
                     };
                 };
             };
@@ -10914,6 +10914,15 @@ export interface components {
             /** @enum {string} */
             error: "invalid_marketplace";
             problems: components["schemas"]["PluginProblem"][];
+        };
+        /** @description A limit for reading public repositories was reached: GitHub’s own, or the reads a workspace’s members may make a minute. */
+        GitHubRateLimited: {
+            /** @enum {string} */
+            error: "github_rate_limited";
+            /** @description In words: whose limit was reached, GitHub’s or the workspace’s, and when it resets. */
+            message: string;
+            /** @description When reading may start again, or null when GitHub did not say. */
+            resetsAt: string | null;
         };
         NewMarketplace: {
             /** @description A GitHub repository: `owner/name`, or its https://github.com address. */

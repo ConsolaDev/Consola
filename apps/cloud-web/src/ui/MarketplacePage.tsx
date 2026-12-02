@@ -18,6 +18,7 @@ import {
   readWords,
   removeMarketplaceQuestion,
   showMoreWords,
+  UNTIL_LIMIT_RESETS,
 } from '../domain/pluginMessages';
 import {
   commitUrl,
@@ -51,6 +52,7 @@ import {
   SearchField,
   StaleNote,
   useAskFirst,
+  useLimited,
 } from './PluginParts';
 import { useReading } from './useReading';
 
@@ -157,11 +159,13 @@ function MarketplaceHead({
   const [failure, setFailure] = useState<PluginFailure | null>(null);
   const title = oneLine(marketplace.title);
   const description = describe(marketplace.description);
+  // A limit for reading GitHub holds Read again until it resets.
+  const limited = useLimited(failure);
   // The plugins installed from it, which keep it: said at once, before the server is asked.
   const held = marketplace.entries.filter((entry) => entry.installId !== null);
 
   async function refresh() {
-    if (pending !== null) return;
+    if (pending !== null || limited) return;
     setPending('refresh');
     setSaid(null);
     setFailure(null);
@@ -208,8 +212,9 @@ function MarketplaceHead({
         <div className="plugins-detail-actions">
           <button
             type="button"
-            className="connections-ghost"
-            aria-disabled={pending !== null}
+            className={limited ? 'connections-ghost plugins-held' : 'connections-ghost'}
+            aria-disabled={pending !== null || limited}
+            title={limited ? UNTIL_LIMIT_RESETS : undefined}
             onClick={() => void refresh()}
           >
             {pending === 'refresh' ? (

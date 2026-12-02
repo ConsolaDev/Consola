@@ -25,6 +25,7 @@ import {
   problemsWords,
   trustUpdateWords,
   trustWords,
+  UNTIL_LIMIT_RESETS,
   unusedWords,
   updatedNotice,
   updateTitle,
@@ -50,7 +51,7 @@ import { pluginsService } from '../services/plugins';
 import { ConnectionsLoading, TryAgain } from './ConnectionParts';
 import './NewFactoryDialog.css';
 import { Words } from './McpConnections';
-import { FailureWords, PartSections, Problems, SourceLink } from './PluginParts';
+import { FailureWords, PartSections, Problems, SourceLink, useLimited } from './PluginParts';
 import { useReading } from './useReading';
 
 /** What the dialog is for: a marketplace's plugin to look at and install, or one to update. */
@@ -148,11 +149,14 @@ export function PluginDialog({
 
   const answer = preview.state?.answer ?? null;
   const shown = answer?.kind === 'loaded' ? answer.shown : null;
+  // A limit for reading GitHub holds Try again, Install and Update until it resets.
+  const readLimited = useLimited(answer !== null && answer.kind !== 'loaded' ? answer : null);
+  const approveLimited = useLimited(failure);
   const updating = mode.kind === 'update';
   const title = updating ? updateTitle(mode.title) : installTitle(mode.title);
 
   async function approve(seen: Shown) {
-    if (pending) return;
+    if (pending || approveLimited) return;
     setPending(true);
     setFailure(null);
     setMoved(null);
@@ -246,13 +250,15 @@ export function PluginDialog({
           <p className="connections-error" role="alert">
             <FailureWords failure={answer} gitHub={gitHub} onLeave={onClose} />
           </p>
-          <TryAgain
-            pending={retrying}
-            onPress={() => {
-              setRetrying(true);
-              void preview.reload().then(() => setRetrying(false));
-            }}
-          />
+          {!readLimited && (
+            <TryAgain
+              pending={retrying}
+              onPress={() => {
+                setRetrying(true);
+                void preview.reload().then(() => setRetrying(false));
+              }}
+            />
+          )}
         </div>
       )}
 
@@ -289,8 +295,9 @@ export function PluginDialog({
               {shown !== null && offers(shown) && (
                 <button
                   type="button"
-                  className="button primary"
-                  aria-disabled={pending}
+                  className={approveLimited ? 'button primary plugins-held' : 'button primary'}
+                  aria-disabled={pending || approveLimited}
+                  title={approveLimited ? UNTIL_LIMIT_RESETS : undefined}
                   onClick={() => void approve(shown)}
                 >
                   {pending && (

@@ -193,6 +193,14 @@
   color: var(--red-11);
 }
 
+/* A button a limit for reading GitHub holds until it resets: there, so the page does not move,
+   and plainly not to be pressed; its title says why. */
+.plugins-held,
+.plugins-held:hover {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* An `<a>` drawn as a button. */
 .plugins-button-link {
   text-decoration: none;

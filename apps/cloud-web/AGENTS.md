@@ -1868,6 +1868,15 @@ strictly. Six pages under Customize, in this order:
   (`markdownRendered.ts`'s `keepsTarget`). No regular expression is built from
   a plugin's text: a placeholder address is matched by a scan of its fixed
   pieces (`pluginAddress.ts`), with the parts and the length capped.
+- **A limit for reading GitHub is said in the API's words.** Adding,
+  reading again, a preview, an install and an update may answer 503
+  `github_rate_limited` (GitHub's limit, or the workspace's for its
+  members), with `message`, which says whose and when it resets, and
+  `resetsAt`. The page shows `message` as text on one line
+  (`rateLimitWords`), and offers nothing that asks GitHub again (Try again,
+  Add, Read again, Install, Update) until `resetsAt` passes (`limitedUntil`,
+  `useLimited`, which draws the page again then); with no `resetsAt`, Try
+  again stays.
 - **Every read keeps what it showed** (`useReading`, `domain/reading.ts`): a
   quiet read after a change that found Consola Cloud not answering marks the
   page stale with Try again rather than emptying it, and only the latest read
