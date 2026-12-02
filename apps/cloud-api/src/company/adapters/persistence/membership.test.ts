@@ -4,6 +4,9 @@ import type { TeamStore } from '../../application/ports.js';
 import type { Database } from './database.js';
 import { nextMillisecond, openTestDatabase } from './database.test-helpers.js';
 import { holdInvitationTeams } from './invitationTeams.js';
+import type { ForgottenSignIn } from '../../application/connectionPorts.js';
+import type { Sealed } from '../../domain/slack.js';
+import { createConnectionStore } from './connections.js';
 import { joinWorkspace, leaveWorkspace } from './membership.js';
 import { slackPersonLinks } from './slackTables.js';
 import { invitationTeams } from './tables.js';
@@ -87,6 +90,66 @@ describe('leaving a workspace, in company’s tables', () => {
       ['Design', []],
     ]);
     expect(await linksIn('sprocket')).toEqual([{ personId: 'person-lee', slackUserId: 'U-LEE' }]);
+  });
+
+  it('forgets their sign-ins to its MCP connections, in the same transaction, and says which went', async () => {
+    await workspace('acme', 'person-dana');
+    const store = createConnectionStore(db);
+    const settings = {
+      url: 'https://mcp.sprocket.example/mcp',
+      header: 'authorization',
+      scheme: 'bearer' as const,
+      auth: 'oauth' as const,
+      oauth: null,
+    };
+    const sealed = (text: string) => ({ sealed: `v2.${text}` as Sealed, keyId: 'k' });
+    await store.insertMcp({
+      connection: {
+        workspaceId: 'acme',
+        connectionId: 'c1',
+        factoryId: null,
+        name: 'tracker',
+        displayName: 'Tracker',
+        settings,
+        health: 'unchecked',
+        reconnectReason: null,
+        connectedBy: 'person-dana',
+        connectedAt: '2026-12-02T10:00:00.000Z',
+      },
+      secret: null,
+      grants: [],
+    });
+    await store.saveSignIn('acme', 'c1', {
+      settings,
+      tokens: {
+        access: sealed('at'),
+        accessExpiresAt: null,
+        refresh: sealed('rt'),
+        grantedBy: 'person-lee',
+      },
+      clientSecret: null,
+    });
+    const left = { workspaceId: 'acme', personId: 'person-lee' };
+    const told: string[] = [];
+    const forgot = (signIns: ForgottenSignIn[]) =>
+      told.push(...signIns.map((each) => `${each.connectionId} ${each.secrets.refresh?.sealed}`));
+
+    // Undone with the leaving.
+    await expect(
+      db.transaction(async (tx) => {
+        await leaveWorkspace(tx, left);
+        throw new Error('the removal failed after');
+      }),
+    ).rejects.toThrow('the removal failed after');
+    expect((await store.signInNow('acme', 'c1'))?.secrets.access).not.toBeNull();
+
+    await db.transaction((tx) => leaveWorkspace(tx, left, forgot));
+    expect(told).toEqual(['c1 v2.rt']);
+    expect((await store.signInNow('acme', 'c1'))?.secrets.access).toBeNull();
+    expect(await store.findMcp('acme', 'c1')).toMatchObject({
+      health: 'needs_reconnect',
+      reconnectReason: 'person_left',
+    });
   });
 
   it('changes nothing for someone in no team and with no link', async () => {

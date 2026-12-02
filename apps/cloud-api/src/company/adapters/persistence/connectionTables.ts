@@ -1,8 +1,7 @@
 // The connection tables in the company part (CON-226): what a workspace or a factory connects to
 // (an MCP server today), the secret it holds sealed, the factories granted it, the tools it lists,
 // the calls an agent made through it, each run's token for the relay (CON-227), and a sign-in begun
-// and not finished (CON-270). Each carries
-// its workspace's id. A person is their id and no more, with no foreign key. A secret is sealed
+// and not finished, with who is renewing one (CON-270). Each carries its workspace's id. A person is their id and no more, with no foreign key. A secret is sealed
 // text (`BoundSealer`), never the secret itself, and a token is its hash.
 
 import { sql } from 'drizzle-orm';
@@ -16,7 +15,11 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { ConnectionAccess, ConnectionHealth } from '../../domain/mcpConnections.js';
+import type {
+  ConnectionAccess,
+  ConnectionHealth,
+  ReconnectReason,
+} from '../../domain/mcpConnections.js';
 import type { Sealed } from '../../domain/slack.js';
 import { cloudSessions, factories } from './tables.js';
 
@@ -43,6 +46,8 @@ export const connections = pgTable(
     endpointId: text('endpoint_id'),
     settings: text('settings').notNull(),
     health: text('health').$type<ConnectionHealth>().notNull().default('unchecked'),
+    /** Why it is `needs_reconnect`, when that is known and worth saying; gone once signed in again. */
+    reconnectReason: text('reconnect_reason').$type<ReconnectReason>(),
     connectedBy: text('connected_by').notNull(),
     connectedAt: at('connected_at').notNull(),
   },
@@ -142,8 +147,33 @@ export const connectionTools = pgTable(
 );
 
 /**
+ * Who is renewing a connection's sign-in now, and until when they may (CON-270): a short lease,
+ * claimed before the service is asked and gone once its answer is saved, so nothing is locked
+ * while the network answers. `holder` is the id of one refresh. `until` is the database's own
+ * clock, which every API process shares. One past `until` is anyone's to take.
+ */
+export const connectionRefreshes = pgTable(
+  'connection_refresh',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    connectionId: text('connection_id').notNull(),
+    holder: text('holder').notNull(),
+    until: at('until').notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'connection_refresh_pk', columns: [table.workspaceId, table.connectionId] }),
+    foreignKey({
+      name: 'connection_refresh_connection_fk',
+      columns: [table.workspaceId, table.connectionId],
+      foreignColumns: [connections.workspaceId, connections.connectionId],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
  * A sign-in to a connection's server begun and not finished (CON-270): taken once, by its
- * callback, or forgotten once it expires. It names the person, the Better Auth session it began
+ * callback, or forgotten once it expires. One per person and connection: beginning again
+ * replaces it. The callback finds it by `sign_in_id` alone, which is all the state names. It names the person, the Better Auth session it began
  * in (`auth_session_id`, an id alone, with no foreign key: the rule's), the connection's address
  * then, the sign-in the connection takes on (`settings`, JSON text, no secret), and PKCE's verifier
  * and a registered client's secret, each sealed for this sign-in alone. It goes with its connection.
@@ -170,6 +200,12 @@ export const connectionSignIns = pgTable(
       columns: [table.workspaceId, table.connectionId],
       foreignColumns: [connections.workspaceId, connections.connectionId],
     }).onDelete('cascade'),
+    uniqueIndex('connection_sign_in_id').on(table.signInId),
+    uniqueIndex('connection_sign_in_person').on(
+      table.workspaceId,
+      table.connectionId,
+      table.personId,
+    ),
     index('connection_sign_in_expires_idx').on(table.expiresAt),
   ],
 );

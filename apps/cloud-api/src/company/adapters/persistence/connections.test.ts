@@ -62,6 +62,7 @@ const connection = (
     oauth: null,
   },
   health: 'unchecked',
+  reconnectReason: null,
   connectedBy: 'person-dana',
   connectedAt: '2026-11-29T10:00:00.000Z',
 });
@@ -170,8 +171,8 @@ describe('the connection store', () => {
       outcome: 'ok',
       responseBytes: 100,
     });
-    expect(await store.remove(W, 'c1')).toBe('removed');
-    expect(await store.remove(W, 'c1')).toBe('not_found');
+    expect(await store.remove(W, 'c1')).toEqual({ kind: 'removed', signIn: null });
+    expect(await store.remove(W, 'c1')).toEqual({ kind: 'not_found' });
     expect(await store.findMcp(W, 'c1')).toBeNull();
     expect((await db.select().from(connectionSecrets)).map((r) => r.connectionId)).toEqual(['c2']);
     expect((await db.select().from(connectionGrants)).map((r) => r.connectionId)).toEqual(['c2']);
@@ -341,7 +342,7 @@ describe('the connection store', () => {
     };
     expect(await store.listMcp(W)).toEqual([expect.objectContaining(expected)]);
     expect(await store.findMcp(W, 'c1')).toEqual(expect.objectContaining(expected));
-    expect(await store.remove(W, 'c1')).toBe('removed');
+    expect(await store.remove(W, 'c1')).toEqual({ kind: 'removed', signIn: null });
     expect(await store.listMcp(W)).toEqual([]);
   });
 
@@ -376,7 +377,7 @@ describe('the connection store', () => {
 
   it('keeps one workspace’s connections from another’s', async () => {
     await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
-    expect(await store.remove('other', 'c1')).toBe('not_found');
+    expect(await store.remove('other', 'c1')).toEqual({ kind: 'not_found' });
     expect(await store.listMcp('other')).toEqual([]);
     expect(await db.select().from(connections)).toHaveLength(1);
   });
@@ -411,25 +412,44 @@ const tokens = (n: number, refresh = true) => ({
   grantedBy: 'person-dana',
 });
 
+const REFRESH_TOKEN = sealed('refresh-1');
+const settingsNow = { ...signedIn('c1').settings, oauth: SIGN_IN };
+const NO_SECRETS = { access: null, refresh: null, clientSecret: null };
+const secretsNow = async (id = 'c1') => (await store.signInNow(W, id))?.secrets;
+
+/** A connection signed in, its first access and refresh tokens saved. */
+async function aSignedInConnection(id = 'c1', grantedBy = 'person-dana') {
+  await store.insertMcp({ connection: signedIn(id), secret: null, grants: [] });
+  await store.saveSignIn(W, id, {
+    settings: settingsNow,
+    tokens: { ...tokens(1), grantedBy },
+    clientSecret: secret('client'),
+  });
+}
+
+/** What a refresh begins from, as its claim read it. */
+const base = (holder: string) => ({
+  holder,
+  url: settingsNow.url,
+  issuer: SIGN_IN.issuer,
+  refresh: REFRESH_TOKEN,
+});
+const claim = (holder: string, seconds = 60) => store.claimRefresh(W, 'c1', { holder, seconds });
+
 describe('a connection that signs in', () => {
   it('is added with no key, and keeps its sign-in in its settings once it finishes', async () => {
     await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
     expect(await store.secretOf(W, 'c1')).toBeNull();
-    expect(await store.signInSecrets(W, 'c1')).toEqual({
-      access: null,
-      refresh: null,
-      clientSecret: null,
-    });
-    const settings = { ...signedIn('c1').settings, oauth: SIGN_IN };
+    expect(await secretsNow()).toEqual(NO_SECRETS);
+    const settings = settingsNow;
     expect(
       await store.saveSignIn(W, 'c1', {
         settings,
         tokens: tokens(1),
         clientSecret: secret('client'),
       }),
-    ).toBe('saved');
-    expect((await store.findMcp(W, 'c1'))?.settings).toEqual(settings);
-    expect(await store.signInSecrets(W, 'c1')).toEqual({
+    ).toEqual({ kind: 'saved', replaced: null });
+    const first = {
       access: {
         ...secret('access-1'),
         expiresAt: '2026-12-02T10:00:00.000Z',
@@ -437,17 +457,28 @@ describe('a connection that signs in', () => {
       },
       refresh: secret('refresh-1'),
       clientSecret: secret('client'),
+    };
+    expect(await store.signInNow(W, 'c1')).toEqual({
+      settings,
+      health: 'unchecked',
+      secrets: first,
     });
-    // A second sign-in replaces every secret of the first, and keeps no refresh token it was not given.
-    await store.saveSignIn(W, 'c1', { settings, tokens: tokens(2, false), clientSecret: null });
-    expect(await store.signInSecrets(W, 'c1')).toMatchObject({
+    // A second sign-in replaces every secret of the first, keeps no refresh token it was not
+    // given, and answers exactly what it replaced, to be revoked.
+    expect(
+      await store.saveSignIn(W, 'c1', { settings, tokens: tokens(2, false), clientSecret: null }),
+    ).toEqual({
+      kind: 'saved',
+      replaced: { workspaceId: W, connectionId: 'c1', settings, secrets: first },
+    });
+    expect(await secretsNow()).toMatchObject({
       access: secret('access-2'),
       refresh: null,
       clientSecret: null,
     });
     expect(
       await store.saveSignIn(W, 'nope', { settings, tokens: tokens(1), clientSecret: null }),
-    ).toBe('not_found');
+    ).toEqual({ kind: 'not_found' });
     // A connection that moved since the sign-in began keeps its address, and gets no token.
     expect(
       await store.saveSignIn(W, 'c1', {
@@ -455,9 +486,9 @@ describe('a connection that signs in', () => {
         tokens: tokens(3),
         clientSecret: null,
       }),
-    ).toBe('not_found');
+    ).toEqual({ kind: 'not_found' });
     expect((await store.findMcp(W, 'c1'))?.settings.url).toBe('https://mcp.sprocket.example/mcp');
-    expect(await store.signInSecrets(W, 'c1')).toMatchObject({ access: secret('access-2') });
+    expect(await secretsNow()).toMatchObject({ access: secret('access-2') });
   });
 
   it('reads a row from before sign-ins as an API key’s, and a sign-in that does not parse as needing reconnecting', async () => {
@@ -482,70 +513,185 @@ describe('a connection that signs in', () => {
     });
   });
 
-  it('refreshes one at a time, each seeing what the one before saved', async () => {
-    await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
-    await store.saveSignIn(W, 'c1', {
-      settings: { ...signedIn('c1').settings, oauth: SIGN_IN },
-      tokens: tokens(1),
-      clientSecret: null,
+  it('gives a refresh’s lease to one at a time, and reads the connection with the claim', async () => {
+    await aSignedInConnection();
+    const now = { settings: settingsNow, health: 'unchecked' };
+    expect(await claim('one')).toMatchObject({
+      kind: 'claimed',
+      ...now,
+      secrets: { refresh: secret('refresh-1') },
     });
-    let n = 1;
-    const seen: string[] = [];
-    const refreshes = await Promise.all(
-      Array.from({ length: 5 }, () =>
-        store.refreshing(W, 'c1', async (held) => {
-          seen.push(held.access?.sealed ?? 'none');
-          if (held.access?.sealed !== sealed('access-1')) return { save: null, result: 'fresh' };
-          n += 1;
-          return { save: tokens(n, false), result: 'refreshed' };
-        }),
-      ),
-    );
-    expect(refreshes.filter((each) => each === 'refreshed')).toHaveLength(1);
-    expect(seen).toEqual([
-      'sealed:access-1',
-      'sealed:access-2',
-      'sealed:access-2',
-      'sealed:access-2',
-      'sealed:access-2',
-    ]);
-    // A refresh that gave no new refresh token keeps the one held.
-    expect(await store.signInSecrets(W, 'c1')).toMatchObject({
-      access: secret('access-2'),
-      refresh: secret('refresh-1'),
+    expect(await claim('two')).toMatchObject({ kind: 'held', ...now });
+    // Another's release lets nothing of it go.
+    await store.releaseRefresh(W, 'c1', 'two');
+    expect((await claim('two')).kind).toBe('held');
+    await store.releaseRefresh(W, 'c1', 'one');
+    expect((await claim('two')).kind).toBe('claimed');
+    // A lease past its end, as one a process that died leaves, is anyone's.
+    await store.releaseRefresh(W, 'c1', 'two');
+    expect((await claim('dead', -1)).kind).toBe('claimed');
+    expect((await claim('three')).kind).toBe('claimed');
+    expect(await store.claimRefresh(W, 'nope', { holder: 'x', seconds: 60 })).toEqual({
+      kind: 'not_found',
     });
-    expect(await store.refreshing(W, 'nope', async () => ({ save: null, result: 1 }))).toBe(
-      'not_found',
-    );
   });
 
-  it('forgets its sign-in, and its API key stays apart', async () => {
-    await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
-    const settings = { ...signedIn('c1').settings, oauth: SIGN_IN };
-    await store.saveSignIn(W, 'c1', {
-      settings,
-      tokens: tokens(1),
+  it('saves a refresh over the token it sent, and keeps the refresh token the service kept', async () => {
+    await aSignedInConnection();
+    await claim('one');
+    expect(await store.saveRefresh(W, 'c1', base('one'), tokens(2, false))).toBe('saved');
+    expect(await secretsNow()).toMatchObject({
+      access: secret('access-2'),
+      refresh: secret('refresh-1'),
       clientSecret: secret('client'),
     });
-    await store.forgetSignIn(W, 'c1', {
-      ...settings,
-      url: 'https://elsewhere.example/mcp',
-      oauth: null,
+    // Saving let the lease go.
+    expect((await claim('two')).kind).toBe('claimed');
+    expect(await store.saveRefresh(W, 'c1', base('two'), tokens(3))).toBe('saved');
+    expect(await secretsNow()).toMatchObject({ refresh: secret('refresh-3') });
+    // The refresh token it sent is no longer the one held: another saved first.
+    await claim('three');
+    expect(await store.saveRefresh(W, 'c1', base('three'), tokens(4))).toBe('superseded');
+    expect(await secretsNow()).toMatchObject({ access: secret('access-3') });
+  });
+
+  it('never drops a new refresh token though its lease was taken over, and drops one that rotated nothing', async () => {
+    await aSignedInConnection();
+    await claim('slow', -1);
+    expect((await claim('fast')).kind).toBe('claimed');
+    expect(await store.saveRefresh(W, 'c1', base('slow'), tokens(2, false))).toBe('superseded');
+    expect(await secretsNow()).toMatchObject({ access: secret('access-1') });
+    // The one sent may be spent now, so the new one is the connection's only way on.
+    expect(await store.saveRefresh(W, 'c1', base('slow'), tokens(3))).toBe('saved');
+    expect(await secretsNow()).toMatchObject({ refresh: secret('refresh-3') });
+    expect(await store.saveRefresh(W, 'c1', base('fast'), tokens(4))).toBe('superseded');
+    expect(await secretsNow()).toMatchObject({ refresh: secret('refresh-3') });
+  });
+
+  it('saves no refresh for another address or issuer, or with no sign-in left', async () => {
+    await aSignedInConnection();
+    await claim('one');
+    const elsewhere = { ...base('one'), url: 'https://mcp.elsewhere.example/mcp' };
+    expect(await store.saveRefresh(W, 'c1', elsewhere, tokens(2))).toBe('forgotten');
+    const other = { ...base('one'), issuer: 'https://auth.elsewhere.example' };
+    expect(await store.saveRefresh(W, 'c1', other, tokens(2))).toBe('forgotten');
+    expect(await secretsNow()).toMatchObject({ access: secret('access-1') });
+    await store.forgetPerson(W, 'person-dana');
+    expect(await store.saveRefresh(W, 'c1', base('one'), tokens(2))).toBe('forgotten');
+    expect(await secretsNow()).toEqual(NO_SECRETS);
+    await store.remove(W, 'c1');
+    expect(await store.saveRefresh(W, 'c1', base('one'), tokens(2))).toBe('forgotten');
+  });
+
+  it('is set needing reconnecting only while its sign-in is the one seen', async () => {
+    await aSignedInConnection();
+    expect(await store.needsReconnect(W, 'c1', sealed('access-0'))).toBe('changed');
+    expect(await store.needsReconnect(W, 'c1', null)).toBe('changed');
+    expect((await store.findMcp(W, 'c1'))?.health).toBe('unchecked');
+    expect(await store.needsReconnect(W, 'c1', sealed('access-1'))).toBe('set');
+    expect(await store.findMcp(W, 'c1')).toMatchObject({
+      health: 'needs_reconnect',
+      reconnectReason: null,
     });
-    expect(await store.signInSecrets(W, 'c1')).toEqual({
-      access: null,
-      refresh: null,
+    expect(await store.needsReconnect(W, 'nope', null)).toBe('changed');
+  });
+
+  it('forgets its sign-in and tools at a new address, answering what went', async () => {
+    await aSignedInConnection();
+    await store.saveTools(W, 'c1', {
+      tools: [{ name: 'list_tickets', inputSchema: {}, readOnly: true }],
+      toolsHash: 'h',
+      readAt: '2026-12-02T10:00:00.000Z',
+    });
+    const moved = { ...settingsNow, url: 'https://elsewhere.example/mcp', oauth: null };
+    expect(await store.forgetSignIn(W, 'c1', moved)).toEqual({
+      workspaceId: W,
+      connectionId: 'c1',
+      settings: settingsNow,
+      secrets: {
+        access: {
+          ...secret('access-1'),
+          expiresAt: '2026-12-02T10:00:00.000Z',
+          grantedBy: 'person-dana',
+        },
+        refresh: secret('refresh-1'),
+        clientSecret: secret('client'),
+      },
+    });
+    expect(await store.signInNow(W, 'c1')).toEqual({
+      settings: moved,
+      health: 'unchecked',
+      secrets: NO_SECRETS,
+    });
+    expect(await store.toolLists(W)).toEqual(new Map());
+    expect(await store.forgetSignIn(W, 'c1', moved)).toBeNull();
+    expect(await store.forgetSignIn(W, 'nope', moved)).toBeNull();
+  });
+
+  it('answers, as it is removed, the sign-in that went with it', async () => {
+    await aSignedInConnection();
+    expect(await store.remove(W, 'c1')).toMatchObject({
+      kind: 'removed',
+      signIn: { settings: settingsNow, secrets: { refresh: secret('refresh-1') } },
+    });
+    expect(await store.remove(W, 'c1')).toEqual({ kind: 'not_found' });
+    await store.insertMcp({ connection: connection('c2', 'keyed'), secret: secret(), grants: [] });
+    expect(await store.remove(W, 'c2')).toEqual({ kind: 'removed', signIn: null });
+  });
+});
+
+describe('a person who left', () => {
+  it('leaves no sign-in of theirs there, each connection that acted as them needing reconnecting', async () => {
+    await aSignedInConnection('c1', 'person-dana');
+    await aSignedInConnection('c2', 'person-eli');
+    const forgotten = await store.forgetPerson(W, 'person-dana');
+    expect(forgotten.map((each) => [each.connectionId, each.secrets.refresh])).toEqual([
+      ['c1', secret('refresh-1')],
+    ]);
+    expect(await secretsNow('c1')).toEqual(NO_SECRETS);
+    expect(await store.findMcp(W, 'c1')).toMatchObject({
+      health: 'needs_reconnect',
+      reconnectReason: 'person_left',
+    });
+    expect(await secretsNow('c2')).toMatchObject({ access: secret('access-1') });
+    expect(await store.findMcp(W, 'c2')).toMatchObject({
+      health: 'unchecked',
+      reconnectReason: null,
+    });
+    // A Check that began before they left says nothing over it; signing in again clears it.
+    await store.setHealth(W, 'c1', 'ok');
+    expect((await store.findMcp(W, 'c1'))?.health).toBe('needs_reconnect');
+    await store.saveSignIn(W, 'c1', {
+      settings: settingsNow,
+      tokens: { ...tokens(2), grantedBy: 'person-eli' },
       clientSecret: null,
     });
-    expect((await store.findMcp(W, 'c1'))?.settings).toMatchObject({
-      url: 'https://elsewhere.example/mcp',
-      oauth: null,
+    expect(await store.findMcp(W, 'c1')).toMatchObject({
+      health: 'unchecked',
+      reconnectReason: null,
     });
+    expect(await store.forgetPerson('workspace-other', 'person-eli')).toEqual([]);
+    expect(await secretsNow('c1')).toMatchObject({ access: secret('access-2') });
+  });
+
+  it('keeps their API keys, which act as no one', async () => {
+    await store.insertMcp({ connection: connection('c1', 'keyed'), secret: secret(), grants: [] });
+    expect(await store.forgetPerson(W, 'person-dana')).toEqual([]);
+    expect(await store.secretOf(W, 'c1')).toEqual(secret());
+    expect((await store.findMcp(W, 'c1'))?.health).toBe('unchecked');
   });
 });
 
 describe('a sign-in begun', () => {
-  const pending = (id: string, expiresAt = '2026-12-02T10:10:00.000Z'): PendingSignIn => ({
+  const pending = (
+    id: string,
+    more: {
+      expiresAt?: string;
+      personId?: string;
+      connectionId?: string;
+      workspaceId?: string;
+    } = {},
+  ): PendingSignIn => ({
     workspaceId: W,
     signInId: id,
     connectionId: 'c1',
@@ -556,27 +702,51 @@ describe('a sign-in begun', () => {
     verifier: sealed('verifier'),
     clientSecret: null,
     createdAt: '2026-12-02T10:00:00.000Z',
-    expiresAt,
+    expiresAt: '2026-12-02T10:10:00.000Z',
+    ...more,
   });
+  const dana = { personId: 'person-dana', sessionId: 'session-dana' };
+  const begun = async () =>
+    (await db.select().from(connectionSignIns)).map((row) => row.signInId).sort();
 
-  it('is taken once, and goes with its connection', async () => {
+  it('is taken once, by its id, only by the person and session that began it, and goes with its connection', async () => {
     await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
-    await store.insertSignIn(pending('s1'), '2026-12-02T10:00:00.000Z');
-    expect(await store.takeSignIn('workspace-other', 's1')).toBeNull();
-    expect(await store.takeSignIn(W, 's1')).toEqual(pending('s1'));
-    expect(await store.takeSignIn(W, 's1')).toBeNull();
-    await store.insertSignIn(pending('s2'), '2026-12-02T10:00:00.000Z');
+    expect(await store.insertSignIn(pending('s1'))).toBe('kept');
+    expect(await store.takeSignIn('s1', { ...dana, personId: 'person-eli' })).toBeNull();
+    expect(await store.takeSignIn('s1', { ...dana, sessionId: 'session-other' })).toBeNull();
+    expect(await store.takeSignIn('s1', dana)).toEqual(pending('s1'));
+    expect(await store.takeSignIn('s1', dana)).toBeNull();
+    await store.insertSignIn(pending('s2'));
     await store.remove(W, 'c1');
-    expect(await db.select().from(connectionSignIns)).toEqual([]);
+    expect(await begun()).toEqual([]);
+    expect(await store.insertSignIn(pending('s3'))).toBe('not_found');
   });
 
-  it('forgets those of the workspace that expired as another begins', async () => {
+  it('replaces the one the same person began to the same connection, and no other', async () => {
     await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
-    await store.insertSignIn(
-      pending('old', '2026-12-02T09:59:00.000Z'),
-      '2026-12-02T09:50:00.000Z',
-    );
-    await store.insertSignIn(pending('new'), '2026-12-02T10:00:00.000Z');
-    expect((await db.select().from(connectionSignIns)).map((row) => row.signInId)).toEqual(['new']);
+    await store.insertMcp({ connection: signedIn('c2'), secret: null, grants: [] });
+    await store.insertSignIn(pending('s1'));
+    await store.insertSignIn(pending('theirs', { personId: 'person-eli' }));
+    await store.insertSignIn(pending('another', { connectionId: 'c2' }));
+    await store.insertSignIn(pending('s2'));
+    expect(await begun()).toEqual(['another', 's2', 'theirs']);
+    expect(await store.takeSignIn('s1', dana)).toBeNull();
+    expect(await store.takeSignIn('s2', dana)).toEqual(pending('s2'));
+  });
+
+  it('is swept once expired, in every workspace', async () => {
+    const other = 'workspace-other';
+    await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
+    await store.insertMcp({
+      connection: { ...signedIn('c1'), workspaceId: other },
+      secret: null,
+      grants: [],
+    });
+    const expiresAt = '2026-12-02T09:59:00.000Z';
+    await store.insertSignIn(pending('old', { expiresAt }));
+    await store.insertSignIn(pending('theirs', { expiresAt, workspaceId: other }));
+    await store.insertSignIn(pending('new', { personId: 'person-eli' }));
+    expect(await store.sweepSignIns('2026-12-02T10:00:00.000Z')).toBe(2);
+    expect(await begun()).toEqual(['new']);
   });
 });

@@ -1,5 +1,5 @@
 {
-  "id": "6bdee818-6141-4e9b-9deb-bb60944a2cb6",
+  "id": "b4c16e6f-cd73-43ff-8106-c1e08dcc4e1d",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -3261,6 +3261,67 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.connection_refresh": {
+      "name": "connection_refresh",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "holder": {
+          "name": "holder",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "until": {
+          "name": "until",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "connection_refresh_connection_fk": {
+          "name": "connection_refresh_connection_fk",
+          "tableFrom": "connection_refresh",
+          "tableTo": "connection",
+          "columnsFrom": [
+            "workspace_id",
+            "connection_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "connection_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "connection_refresh_pk": {
+          "name": "connection_refresh_pk",
+          "columns": [
+            "workspace_id",
+            "connection_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.connection_secret": {
       "name": "connection_secret",
       "schema": "",
@@ -3420,6 +3481,48 @@
         }
       },
       "indexes": {
+        "connection_sign_in_id": {
+          "name": "connection_sign_in_id",
+          "columns": [
+            {
+              "expression": "sign_in_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "connection_sign_in_person": {
+          "name": "connection_sign_in_person",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "connection_sign_in_expires_idx": {
           "name": "connection_sign_in_expires_idx",
           "columns": [
@@ -3622,6 +3725,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'unchecked'"
+        },
+        "reconnect_reason": {
+          "name": "reconnect_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "connected_by": {
           "name": "connected_by",
