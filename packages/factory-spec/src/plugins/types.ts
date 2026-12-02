@@ -115,6 +115,4 @@ export type MarketplaceRead =
   | { ok: true; marketplace: Marketplace; problems: PluginProblem[] }
   | { ok: false; problems: PluginProblem[] };
 
-export type PluginRead =
-  | { ok: true; plugin: Plugin }
-  | { ok: false; problems: PluginProblem[] };
+export type PluginRead = { ok: true; plugin: Plugin } | { ok: false; problems: PluginProblem[] };

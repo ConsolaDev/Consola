@@ -130,7 +130,7 @@ const byPath = (a: { path: string }, b: { path: string }) =>
  * sees it: NFC, then case-folded. Upper- then lower-casing also folds `ß`
  * into `ss` and a final sigma into `σ`, as full case folding does.
  */
-const foldPath = (path: string) =>
+export const foldPath = (path: string) =>
   path.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
 
 /** A path inside the folder, as tokens: no empty, `.` or `..` segment, no `\`, no NUL, not absolute. */

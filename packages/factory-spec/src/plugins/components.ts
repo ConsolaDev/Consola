@@ -1,0 +1,306 @@
+/*
+ * A plugin's skills, commands and subagents: the Markdown files of its folder. Internal.
+ */
+import type { Folder } from './folder';
+import { COMPONENTS_MAX, PLUGIN_MANIFEST_PATH } from './limits';
+import { describedBy, isYes, readMarkdown } from './markdown';
+import { baseName, folderOf, joined } from './paths';
+import { descriptionOf, foldName, isRecord, labelOf, lineOf, own, quoted } from './text';
+import type { JsonRecord, Problems } from './text';
+import type { PluginAgent, PluginCommand, PluginSkill } from './types';
+
+/** A manifest's or an entry's fields, and the file they are written in. */
+export type Declaration = { path: string; fields: JsonRecord };
+
+const SKILL_FILE = 'SKILL.md';
+
+/** A key is set when it is there with a value: `null` sets nothing. */
+export const isSet = (fields: JsonRecord, key: string): boolean => {
+  const value = own(fields, key);
+  return value !== undefined && value !== null;
+};
+
+/** Keeps the first component of each name, where case is ignored. */
+function firstOfEachName<C extends { name: string; path: string }>(
+  components: readonly C[],
+  what: string,
+  problems: Problems,
+): C[] {
+  const named = new Map<string, C>();
+  for (const component of components) {
+    const key = foldName(component.name);
+    const earlier = named.get(key);
+    if (earlier === undefined) named.set(key, component);
+    else if (earlier.path !== component.path || component.path === PLUGIN_MANIFEST_PATH) {
+      problems.add(
+        component.path,
+        `It is a ${what} named ${quoted(component.name)}, as ${quoted(earlier.path)} is, so it was left out.`,
+      );
+    }
+  }
+  return [...named.values()];
+}
+
+function skillAt(
+  folder: Folder,
+  path: string,
+  ownName: string,
+  problems: Problems,
+): PluginSkill | undefined {
+  const file = joined(path, SKILL_FILE);
+  const text = folder.text(file);
+  if (text === undefined) {
+    problems.add(file, 'It is not text.');
+    return undefined;
+  }
+  const read = readMarkdown(text);
+  if (read.problem !== undefined) problems.add(file, read.problem);
+  const name = labelOf(own(read.data, 'name')) ?? labelOf(path === '' ? ownName : baseName(path));
+  if (name === undefined) {
+    problems.add(file, 'It has no name a skill can have.');
+    return undefined;
+  }
+  return {
+    name,
+    description: describedBy(read),
+    path,
+    personOnly: isYes(own(read.data, 'disable-model-invocation')),
+    // A plugin that is itself a skill keeps its manifests to itself.
+    files: folder.under(path).filter((one) => path !== '' || !one.startsWith('.claude-plugin/')),
+  };
+}
+
+/** The folders that hold a `SKILL.md`, one step inside a folder. */
+function skillFoldersIn(folder: Folder, parent: string, problems: Problems): string[] {
+  const depth = parent === '' ? 2 : parent.split('/').length + 2;
+  const found: string[] = [];
+  for (const path of folder.under(parent)) {
+    if (path.split('/').length !== depth) continue;
+    const name = baseName(path);
+    if (name === SKILL_FILE) found.push(folderOf(path));
+    else if (name.toLowerCase() === SKILL_FILE.toLowerCase()) {
+      problems.add(path, '`SKILL.md` is spelled another way, so it is not read as a skill.');
+    }
+  }
+  return found;
+}
+
+/**
+ * The skills of `skills/` and of each folder a declaration names: one that holds a `SKILL.md`, or
+ * one of such folders. `onlyDeclared` leaves `skills/` out. With neither, a `SKILL.md` at the root
+ * makes the plugin one skill, under its own name.
+ */
+export function skillsOf(
+  folder: Folder,
+  declarations: readonly Declaration[],
+  options: { onlyDeclared: boolean; pluginName: string },
+  problems: Problems,
+): PluginSkill[] {
+  const places: string[] = [];
+  if (!options.onlyDeclared) {
+    const inside = skillFoldersIn(folder, 'skills', problems);
+    places.push(...inside);
+    if (inside.length === 0 && folder.has(joined('skills', SKILL_FILE))) places.push('skills');
+  }
+  const isDeclared = declarations.some(({ fields }) => isSet(fields, 'skills'));
+  for (const { path: file, fields } of declarations) {
+    for (const path of folder.componentPaths('skills', own(fields, 'skills'), file, problems)) {
+      if (folder.has(joined(path, SKILL_FILE))) places.push(path);
+      else if (folder.has(path) && baseName(path) === SKILL_FILE) places.push(folderOf(path));
+      else {
+        const inside = skillFoldersIn(folder, path, problems);
+        if (inside.length === 0 && path !== 'skills') {
+          problems.add(file, `\`skills\` names ${quoted(path)}, which holds no skill.`);
+        }
+        places.push(...inside);
+      }
+    }
+  }
+  if (!isDeclared && folder.under('skills').length === 0 && folder.has(SKILL_FILE)) places.push('');
+
+  const skills: PluginSkill[] = [];
+  for (const place of new Set(places)) {
+    const skill = skillAt(folder, place, options.pluginName, problems);
+    if (skill !== undefined) skills.push(skill);
+  }
+  return firstOfEachName(skills, 'skill', problems);
+}
+
+const isMarkdown = (path: string): boolean =>
+  /\.md$/i.test(path) && !baseName(path).startsWith('.');
+
+/** A file's name from a folder: its folders and its own, joined with `:` (`db:migrate`). */
+function namedFrom(path: string, parent: string): string {
+  const rest = parent === '' ? path : path.slice(parent.length + 1);
+  const parts = rest.replace(/\.md$/i, '').split('/');
+  return (
+    parts.length > 1 && parts[parts.length - 1] === 'SKILL' ? parts.slice(0, -1) : parts
+  ).join(':');
+}
+
+/** The Markdown files a key's paths name, each with its name; a folder stands for all of its files. */
+function declaredFiles(
+  folder: Folder,
+  key: string,
+  { path: file, fields }: Declaration,
+  problems: Problems,
+): Array<{ path: string; name: string }> {
+  const files: Array<{ path: string; name: string }> = [];
+  for (const path of folder.componentPaths(key, own(fields, key), file, problems)) {
+    if (!folder.has(path)) {
+      for (const inside of folder.under(path).filter(isMarkdown)) {
+        files.push({ path: inside, name: namedFrom(inside, path) });
+      }
+    } else if (isMarkdown(path)) files.push({ path, name: namedFrom(baseName(path), '') });
+    else problems.add(file, `\`${key}\` names ${quoted(path)}, which is not a Markdown file.`);
+  }
+  return files;
+}
+
+/** The default folder's files, unless the plugin's own fields name others in their place. */
+function defaultFiles(
+  folder: Folder,
+  key: 'commands' | 'agents',
+  declarations: readonly Declaration[],
+  problems: Problems,
+): Array<{ path: string; name: string }> {
+  const files = folder
+    .under(key)
+    .filter(isMarkdown)
+    .map((path) => ({ path, name: namedFrom(path, key) }));
+  const [first] = declarations;
+  if (first === undefined || !isSet(first.fields, key)) return files;
+  const value = own(first.fields, key);
+  const named = isRecord(value)
+    ? Object.values(value).map((item) => (isRecord(item) ? own(item, 'source') : item))
+    : Array.isArray(value)
+      ? value
+      : [value];
+  const namesInside = named.some(
+    (item) => typeof item === 'string' && new RegExp(`^(?:\\./)?${key}(?:/|$)`).test(item),
+  );
+  if (files.length > 0 && !namesInside) {
+    problems.add(first.path, `\`${key}/\` is not read, because \`${key}\` names other files.`);
+  }
+  return [];
+}
+
+function commandAt(
+  folder: Folder,
+  { path, name }: { path: string; name: string },
+  problems: Problems,
+): PluginCommand | undefined {
+  const text = folder.text(path);
+  const label = labelOf(name);
+  if (text === undefined || label === undefined) {
+    problems.add(
+      path,
+      text === undefined ? 'It is not text.' : 'It has no name a command can have.',
+    );
+    return undefined;
+  }
+  const read = readMarkdown(text);
+  if (read.problem !== undefined) problems.add(path, read.problem);
+  return { name: label, description: describedBy(read), path };
+}
+
+/** A `commands` map: each name with its `source` file, or its `content` written there. */
+function mappedCommands(
+  folder: Folder,
+  map: JsonRecord,
+  declaredIn: string,
+  problems: Problems,
+): PluginCommand[] {
+  const commands: PluginCommand[] = [];
+  for (const [key, given] of Object.entries(map).slice(0, COMPONENTS_MAX)) {
+    const name = labelOf(key);
+    if (name === undefined) {
+      problems.add(declaredIn, `\`commands\` names ${quoted(key)}, which is not a name.`);
+      continue;
+    }
+    const source = isRecord(given) ? own(given, 'source') : given;
+    const content = isRecord(given) ? own(given, 'content') : undefined;
+    const described = isRecord(given) ? descriptionOf(own(given, 'description')) : undefined;
+    if (typeof source === 'string') {
+      const path = folder.componentFile('commands', source, declaredIn, problems);
+      const command = path === undefined ? undefined : commandAt(folder, { path, name }, problems);
+      if (command !== undefined) {
+        commands.push(described === undefined ? command : { ...command, description: described });
+      }
+    } else if (typeof content === 'string') {
+      const description = described ?? describedBy(readMarkdown(content));
+      commands.push({ name, description, path: declaredIn });
+    } else {
+      problems.add(
+        declaredIn,
+        `\`commands\` has ${quoted(name)} with neither a \`source\` file nor its \`content\`.`,
+      );
+    }
+  }
+  return commands;
+}
+
+export function commandsOf(
+  folder: Folder,
+  declarations: readonly Declaration[],
+  problems: Problems,
+): PluginCommand[] {
+  const commands: PluginCommand[] = [];
+  const add = (file: { path: string; name: string }) => {
+    const command = commandAt(folder, file, problems);
+    if (command !== undefined) commands.push(command);
+  };
+  defaultFiles(folder, 'commands', declarations, problems).forEach(add);
+  for (const declaration of declarations) {
+    const value = own(declaration.fields, 'commands');
+    if (isRecord(value)) {
+      commands.push(...mappedCommands(folder, value, declaration.path, problems));
+    } else declaredFiles(folder, 'commands', declaration, problems).forEach(add);
+  }
+  return firstOfEachName(commands, 'command', problems).slice(0, COMPONENTS_MAX);
+}
+
+function agentAt(
+  folder: Folder,
+  { path, name }: { path: string; name: string },
+  problems: Problems,
+): PluginAgent | undefined {
+  const text = folder.text(path);
+  if (text === undefined) {
+    problems.add(path, 'It is not text.');
+    return undefined;
+  }
+  const read = readMarkdown(text);
+  if (read.problem !== undefined) problems.add(path, read.problem);
+  // Its own name takes the place of its file's; the folders it is in stay.
+  const given = labelOf(own(read.data, 'name'));
+  const folders = name.split(':').slice(0, -1);
+  const label = labelOf(given === undefined ? name : [...folders, given].join(':'));
+  if (label === undefined) {
+    problems.add(path, 'It has no name a subagent can have.');
+    return undefined;
+  }
+  const description = descriptionOf(own(read.data, 'description')) ?? '';
+  if (description === '') problems.add(path, 'It has no `description`.');
+  const model = lineOf(own(read.data, 'model'), 100);
+  return { name: label, description, ...(model === undefined ? {} : { model }), path };
+}
+
+export function agentsOf(
+  folder: Folder,
+  declarations: readonly Declaration[],
+  problems: Problems,
+): PluginAgent[] {
+  const files = [
+    ...defaultFiles(folder, 'agents', declarations, problems),
+    ...declarations.flatMap((declaration) =>
+      declaredFiles(folder, 'agents', declaration, problems),
+    ),
+  ];
+  const agents: PluginAgent[] = [];
+  for (const file of files) {
+    const agent = agentAt(folder, file, problems);
+    if (agent !== undefined) agents.push(agent);
+  }
+  return firstOfEachName(agents, 'subagent', problems);
+}
