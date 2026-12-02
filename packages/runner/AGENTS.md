@@ -430,7 +430,9 @@ left unsealed only for that runner's id ("Copying a session's record out",
   and every log line of every live session's, since a log line may name any
   session. The host cuts a run's summaries before the runner scrubs them, so one
   as long as its cut may end part-way through a secret, which then matches
-  nothing: that start is taken out too, as `StderrTail` takes it out. A token printed in the sandbox reaches the cell as `[redacted]`.
+  nothing: that start is taken out too, as `StderrTail` takes it out, there and
+  before every `…` in the text. The host takes the relay tokens out first; this
+  is the second wall, and covers the runner's own secrets. A token printed in the sandbox reaches the cell as `[redacted]`.
 
 ## Copying a session's record out
 

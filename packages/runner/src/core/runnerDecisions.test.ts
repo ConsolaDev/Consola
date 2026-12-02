@@ -681,6 +681,29 @@ describe('scrubUpdate', () => {
     },
   );
 
+  it.each([
+    ['a failure line’s cut', 'The run failed: Refused: Bearer START…'],
+    ['a cut in the middle', 'It printed START… and went on, and START… again.'],
+  ])('leaves no piece of a token before %s', (_what, text) => {
+    const token = `SprocketRelay${'k'.repeat(51)}`;
+    const summary = text.replaceAll('START', token.slice(0, 30));
+    const { agentRun } = scrubUpdate(
+      {
+        type: 'session.update',
+        sessionId: ID,
+        agentRun: {
+          state: 'failed',
+          summary,
+          agents: [{ id: 't-1', agent: 'reviewer', status: 'failed', summary }],
+        },
+      },
+      [token],
+    );
+    const said = text.replaceAll('START', '[redacted]');
+    expect(agentRun?.summary).toBe(said);
+    expect(agentRun?.agents?.[0]?.summary).toBe(said);
+  });
+
   it('keeps the last words of a summary the host did not cut, though a secret begins as they do', () => {
     const token = 'github_pat_sprocket_0123456789';
     const { agentRun } = scrubUpdate(

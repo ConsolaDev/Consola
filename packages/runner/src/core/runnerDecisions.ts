@@ -649,16 +649,21 @@ const bounded = (text: string): string =>
 const boundedSummary = (text: string): string =>
   text.length <= AGENT_RUN_SUMMARY_MAX ? text : `${text.slice(0, AGENT_RUN_SUMMARY_MAX - 1)}…`;
 
+/** What marks text that was cut: the host's failures, and this file's own cuts. */
+const CUT_MARK = '…';
+
 /**
- * A summary the host cuts at `cutAt` characters, with every secret taken out. The host cuts before
- * the runner scrubs, so one that long may end part-way through a secret, which no longer matches:
- * that start is taken out too. A shorter one was not cut, and keeps its last words.
+ * A summary the host cuts at `cutAt` characters, with every secret taken out. Text that was cut
+ * before the runner scrubs it may end part-way through a secret, which no longer matches: that start
+ * is taken out wherever a cut is marked (`…`), and at the end of one as long as the host's cut. A
+ * shorter one was not cut there, and keeps its last words.
  */
 const scrubbedSummary = (text: string, forms: readonly string[], cutAt: number): string => {
-  const scrubbed = replaceForms(text, forms);
-  return boundedSummary(
-    text.length < cutAt ? scrubbed : withoutTrailingSecretStart(scrubbed, forms),
+  const parts = replaceForms(text, forms).split(CUT_MARK);
+  const scrubbed = parts.map((part, at) =>
+    at < parts.length - 1 || text.length >= cutAt ? withoutTrailingSecretStart(part, forms) : part,
   );
+  return boundedSummary(scrubbed.join(CUT_MARK));
 };
 
 /**

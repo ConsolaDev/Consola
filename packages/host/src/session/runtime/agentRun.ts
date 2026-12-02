@@ -67,6 +67,7 @@ import {
   toolValue,
 } from '../core/agentRunTools.ts';
 import type { ToolAnswer, ToolCall, ToolListing } from '../core/agentRunTools.ts';
+import { secretsOfRun, withoutSecrets } from '../core/runSecrets.ts';
 import { hostCommandId, hostMessageId } from '../../core/commandPolicy.ts';
 
 /** How long a model a run names may wait for the provider to list its models. */
@@ -215,8 +216,10 @@ export const openAgentRun = (
     let orchestratorProjection = (yield* orchestrator.getThreadSnapshot(orchestratorId)).projection;
     const warned = new Set<string>();
 
+    const secrets = secretsOfRun(run);
     const evaluateView = (): AgentRunView =>
       agentRunView({
+        secrets,
         orchestrator: orchestratorFacts(orchestratorProjection),
         children: children.map(childFacts),
         completion,
@@ -309,7 +312,13 @@ export const openAgentRun = (
           child.endedSeenAt.set(ended.id, seenAt);
           const final = finalMessageOf(child.projection, ended.id);
           if (!reportReady(ended, final, now - seenAt)) break;
-          const body = reportBody(ended.status, final, failureOf(child.projection, ended.id));
+          // Each part is cleaned whole, before they are joined.
+          const failure = failureOf(child.projection, ended.id);
+          const body = reportBody(
+            ended.status,
+            final === null ? null : { ...final, text: withoutSecrets(final.text, secrets) },
+            failure === null ? null : withoutSecrets(failure, secrets),
+          );
           const sent = yield* orchestrator
             .dispatch(
               message(

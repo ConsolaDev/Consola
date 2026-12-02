@@ -178,8 +178,8 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
   // the app's calls find it running. One cut short plays on a cursor its close does not check
   // (the restart harness's, whose completeness only its caller asks).
   const adapter = yield* (
-    cutShort && mcp === undefined
-      ? makeClaudeRestartReplayHarness(transcript).harness.makeAdapter(transcript)
+    cutShort
+      ? makeClaudeRestartReplayHarness(transcript, mcp).harness.makeAdapter(transcript)
       : ClaudeReplayHarness.makeAdapter(transcript, {
           ...(mcp === undefined ? {} : { mcp, holdOpen: true }),
           ...(onOutbound === undefined ? {} : { onOutbound }),

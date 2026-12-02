@@ -1665,7 +1665,9 @@ and nobody approves.
   while nothing followed it; each agent's is its last report, cut to 2,000 characters
   (`DISPATCHED_SUMMARY_MAX`). A failed run's opens with why, when t3 said: `The run failed: <reason>`
   (`AGENT_RUN_FAILED_PREFIX`), then its last message after a blank line, so the run's page and Slack
-  say the reason. The
+  say the reason. The host takes the run's own relay tokens out of each text whole, before it folds,
+  joins or cuts it (`session/core/runSecrets.ts`), and the start of one wherever text was cut before
+  (`…`); the runner scrubs what is printed again. The
   `status` line and the idle exit count every thread the same way (`currentStatus`).
 - **Known gap: the sandbox trusts the pull request.** Every thread runs in full access, in a
   checkout of the pull request's head, whose `.claude` settings, hooks and `CLAUDE.md` the CLI
@@ -1734,7 +1736,9 @@ server its recording lacks: `openSessionForTests(spec, { agentRunMcp: false })`)
 `session/bin.test.ts` (`readAgentRunFile`: each token put back and their file deleted, every
 refusal naming no token), `session/core/agentRun.test.ts` (`relayServersOf`),
 `runtime/consolaMcp.test.ts` (a credential carries its thread's servers and says nothing else
-loads), `session/runtime/agentRun.test.ts` (a dispatched thread named before it is made) and
+loads), `session/runtime/agentRun.test.ts` (a dispatched thread named before it is made),
+`session/runtime/agentRunSession.test.ts` (through `openSession`, each agent's CLI is handed
+exactly its own servers with its own token), `session/core/runSecrets.test.ts` and
 `session/bundle.test.ts` (the start script hands on the tokens file's path, never a token).
 `testing/relayCliSession.ts` is the session command over a stand-in CLI that writes down the
 servers it is handed and whether it is told to load no other, for

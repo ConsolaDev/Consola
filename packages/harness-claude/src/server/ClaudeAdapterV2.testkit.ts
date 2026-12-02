@@ -2967,8 +2967,15 @@ export const ClaudeReplayHarness = {
 };
 
 /** A replay that survives the adapter's restart: every adapter it makes shares one cursor. */
-export function makeClaudeRestartReplayHarness(transcript: ClaudeAgentSdkReplayTranscript) {
-  const queryRunner = makeReplayQueryRunner(transcript);
+export function makeClaudeRestartReplayHarness(
+  transcript: ClaudeAgentSdkReplayTranscript,
+  /** What the replay's CLI answers for an MCP server, its session then kept open after the turn. */
+  mcp?: ClaudeReplayMcp,
+) {
+  const queryRunner = makeReplayQueryRunner(
+    transcript,
+    mcp === undefined ? {} : { mcp, holdOpen: true },
+  );
   return {
     harness: {
       ...ClaudeReplayHarness,

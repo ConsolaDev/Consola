@@ -182,6 +182,7 @@ describe('agentRunView', () => {
       orchestrator: { ...idleOrchestrator, lastRunStatus: null, lastMessage: null },
       children: [],
       completion: null,
+      secrets: [],
     });
     expect(before).toEqual({ report: { state: 'working' }, status: 'idle' });
 
@@ -191,7 +192,7 @@ describe('agentRunView', () => {
       { orchestrator: idleOrchestrator, children: [child({ active: true })] },
       { orchestrator: idleOrchestrator, children: [child({ undelivered: true })] },
     ]) {
-      const view = agentRunView({ ...busy, completion: null });
+      const view = agentRunView({ ...busy, completion: null, secrets: [] });
       expect(view.report.state).toBe('working');
       expect(view.status).toBe('working');
     }
@@ -202,6 +203,7 @@ describe('agentRunView', () => {
       orchestrator: { ...idleOrchestrator, active: true },
       children: [child({ active: true, pendingRequest: true })],
       completion: null,
+      secrets: [],
     });
     expect(view.report.state).toBe('waiting');
     expect(view.status).toBe('waiting');
@@ -212,6 +214,7 @@ describe('agentRunView', () => {
       orchestrator: idleOrchestrator,
       children: [child()],
       completion: null,
+      secrets: [],
     });
     expect(done).toEqual({
       report: {
@@ -232,6 +235,7 @@ describe('agentRunView', () => {
       orchestrator: { ...idleOrchestrator, lastRunStatus: 'failed' },
       children: [child({ lastEnded: { status: 'interrupted', body: 'Reason: stopped.' } })],
       completion: null,
+      secrets: [],
     });
     expect(failed.report.state).toBe('failed');
     expect(failed.report.agents?.[0]?.status).toBe('failed');
@@ -246,7 +250,7 @@ describe('agentRunView', () => {
         'This agent could not connect to its MCP server `tracker`,\nso this turn did not run.',
     };
     const reportOf = (orchestrator: OrchestratorFacts) =>
-      agentRunView({ orchestrator, children: [], completion: null }).report;
+      agentRunView({ orchestrator, children: [], completion: null, secrets: [] }).report;
     expect(reportOf(failed)).toEqual({
       state: 'failed',
       summary:
@@ -262,18 +266,83 @@ describe('agentRunView', () => {
     expect(reportOf({ ...failed, active: true }).summary).toBe('Posted the review on Sprocket#12.');
   });
 
+  describe('with the run’s relay tokens in what its agents say', () => {
+    const token = `SprocketRelay${'k'.repeat(51)}`;
+    const start = token.slice(0, 30);
+    const reportOf = (
+      orchestrator: Partial<OrchestratorFacts>,
+      children: readonly ChildFacts[] = [],
+      completion: Parameters<typeof agentRunView>[0]['completion'] = null,
+    ) =>
+      agentRunView({
+        orchestrator: { ...idleOrchestrator, ...orchestrator },
+        children,
+        completion,
+        secrets: [token],
+      }).report;
+    const expectNone = (said: string | undefined) => {
+      expect(said).toBeTruthy();
+      expect(said).not.toContain(token.slice(0, 5));
+    };
+
+    it('leaves no piece of one across the end of the summary', () => {
+      for (const before of [1, 4, 30, 63]) {
+        const text = `${'e'.repeat(AGENT_RUN_SUMMARY_MAX - before)}${token} tail`;
+        const { summary } = reportOf({ lastMessage: { id: 'm', text } });
+        expectNone(summary);
+        expect(summary?.length).toBeLessThanOrEqual(AGENT_RUN_SUMMARY_MAX);
+        expectNone(reportOf({}, [], { summary: text, afterMessageId: 'message-2' }).summary);
+      }
+    });
+
+    it('leaves no piece of one where a failure was cut, or where its whitespace is folded', () => {
+      const failed = { lastRunStatus: 'failed' as const, lastMessage: null };
+      expect(reportOf({ ...failed, lastFailure: `Refused: Bearer ${start}…` }).summary).toBe(
+        'The run failed: Refused: Bearer [redacted]…',
+      );
+      expect(reportOf({ ...failed, lastFailure: `Refused\n${token}\n  twice` }).summary).toBe(
+        'The run failed: Refused [redacted] twice',
+      );
+    });
+
+    it('leaves no piece of one before a cut in the middle of the text', () => {
+      const text = `It printed ${start}… and went on.`;
+      expect(reportOf({ lastMessage: { id: 'm', text } }).summary).toBe(
+        'It printed [redacted]… and went on.',
+      );
+    });
+
+    it('leaves no piece of one in a dispatched agent’s summary, across its cut included', () => {
+      for (const before of [1, 4, 30, 63]) {
+        const body = `${'e'.repeat(DISPATCHED_SUMMARY_MAX - before)}${token} tail`;
+        const report = reportOf({}, [child({ lastEnded: { status: 'completed', body } })]);
+        expectNone(report.agents?.[0]?.summary);
+      }
+      const body = `Reason: Refused: ${start}…\n\nIts last message:\n\n${token}`;
+      const report = reportOf({}, [child({ lastEnded: { status: 'failed', body } })]);
+      expect(report.agents?.[0]?.summary).toBe(
+        'Reason: Refused: [redacted]…\n\nIts last message:\n\n[redacted]',
+      );
+    });
+  });
+
   it('says complete_task’s summary while no message followed it, and the later message once one did', () => {
     const recorded = { summary: 'Reviewed and posted.', afterMessageId: 'message-2' };
     expect(
-      agentRunView({ orchestrator: idleOrchestrator, children: [], completion: recorded }).report
-        .summary,
+      agentRunView({
+        orchestrator: idleOrchestrator,
+        children: [],
+        completion: recorded,
+        secrets: [],
+      }).report.summary,
     ).toBe('Reviewed and posted.');
     const later = {
       ...idleOrchestrator,
       lastMessage: { id: 'message-3', text: 'All done.' },
     };
     expect(
-      agentRunView({ orchestrator: later, children: [], completion: recorded }).report.summary,
+      agentRunView({ orchestrator: later, children: [], completion: recorded, secrets: [] }).report
+        .summary,
     ).toBe('All done.');
   });
 
@@ -282,6 +351,7 @@ describe('agentRunView', () => {
       orchestrator: { ...idleOrchestrator, lastMessage: { id: 'm', text: 'a'.repeat(20_000) } },
       children: [child({ lastEnded: { status: 'completed', body: 'b'.repeat(5000) } })],
       completion: null,
+      secrets: [],
     });
     expect(view.report.summary).toHaveLength(AGENT_RUN_SUMMARY_MAX);
     expect(view.report.agents?.[0]?.summary).toHaveLength(DISPATCHED_SUMMARY_MAX);

@@ -24,6 +24,7 @@ import type {
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
+import { oneLineWithoutSecrets, withoutSecrets } from './runSecrets.ts';
 
 /** The most dispatched agents that may run at once; a dispatch past it is refused. */
 export const MAX_RUNNING_AGENTS = 4;
@@ -280,8 +281,10 @@ export function agentRunView(input: {
   readonly orchestrator: OrchestratorFacts;
   readonly children: readonly ChildFacts[];
   readonly completion: Completion | null;
+  /** The run's own secrets (`secretsOfRun`), taken out of each text whole, before any is cut. */
+  readonly secrets: readonly string[];
 }): AgentRunView {
-  const { orchestrator, children, completion } = input;
+  const { orchestrator, children, completion, secrets } = input;
   const waiting = orchestrator.pendingRequest || children.some((child) => child.pendingRequest);
   const busy =
     orchestrator.active ||
@@ -306,8 +309,10 @@ export function agentRunView(input: {
   // Why it failed comes first: it is what a person asks, on the run's page and in Slack.
   const failure = state === 'failed' ? orchestrator.lastFailure : null;
   const parts = [
-    ...(failure === null ? [] : [`${AGENT_RUN_FAILED_PREFIX}${failure.replaceAll(/\s+/g, ' ')}`]),
-    ...(said === undefined || said === '' ? [] : [said]),
+    ...(failure === null
+      ? []
+      : [`${AGENT_RUN_FAILED_PREFIX}${oneLineWithoutSecrets(failure, secrets)}`]),
+    ...(said === undefined || said === '' ? [] : [withoutSecrets(said, secrets)]),
   ];
   if (parts.length > 0) report.summary = cut(parts.join('\n\n'), AGENT_RUN_SUMMARY_MAX);
   if (children.length > 0) {
@@ -318,7 +323,10 @@ export function agentRunView(input: {
         status: dispatchedStatus(child),
       };
       if (child.lastEnded !== null && child.lastEnded.body !== '') {
-        dispatched.summary = cut(child.lastEnded.body, DISPATCHED_SUMMARY_MAX);
+        dispatched.summary = cut(
+          withoutSecrets(child.lastEnded.body, secrets),
+          DISPATCHED_SUMMARY_MAX,
+        );
       }
       return dispatched;
     });
