@@ -517,6 +517,11 @@
   white-space: nowrap;
 }
 
+/* Most skills say it, so only the dot is green. */
+.plugins-row-name .state-dot[data-tone="good"] {
+  color: var(--text-2);
+}
+
 /* A file an update lists as new. */
 .plugins-given {
   border-color: var(--green-a6);
