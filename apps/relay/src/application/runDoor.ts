@@ -1,4 +1,4 @@
-import { OUTCOME_OF, reportedTool } from '../domain/calls.js';
+import { OUTCOME_OF, reportedTool, runKey } from '../domain/calls.js';
 import type { CallOutcome } from '../domain/calls.js';
 import { LIMITS } from '../domain/limits.js';
 import { appOf, canonicalJson, onlyGranted, toolsHash, utf8Bytes } from '../domain/tools.js';
@@ -25,7 +25,7 @@ import type {
 
 /**
  * The run door's use case (`AGENTS.md`, "The run door"): an agent's MCP session on one server,
- * for a run's token. The door is an MCP server to the agent's CLI (`adapters/mcp/runServer.ts`)
+ * for that agent's token (a run has one for each of its agents). The door is an MCP server to the agent's CLI (`adapters/mcp/runServer.ts`)
  * and, through this, a client to the server, never a byte pipe:
  *
  * - **A session connects as it opens**: the token is resolved, and the server reached with the
@@ -41,14 +41,16 @@ import type {
  *   no grant reaches those yet; the only resource read is the `ui://` document of a tool the run
  *   was given, read from the server the session reaches, as a call is. What a session's last list
  *   said decides both, and a session that never listed lists first.
- * - **At most `LIMITS.callsPerRun` requests to the server at once for one token**, every session
- *   of it together, a list and a session's handshake each counted as a call; and **one list at a
- *   time in a session**, every list asked meanwhile sharing its answer, so an agent cannot fill a
- *   server's connections, which every run shares. An open and a list find a slot by waiting for
- *   one (`LIMITS.connectMs` at most, in the order they came), since an agent's CLI marks a server
- *   failed for good when its connect or its first list is refused; a call and a read never wait,
- *   since an agent hears their refusal and goes on. At most `LIMITS.sessionsPerRun` of a run's
- *   requests wait: past them, one is refused at once.
+ * - **At most `LIMITS.callsPerRun` requests to the server at once for one run**, every agent's
+ *   token and every session together, a list and a session's handshake each counted as a call; and
+ *   **one list at a time in a session**, every list asked meanwhile sharing its answer, so an agent
+ *   cannot fill a server's connections, which every run shares. An open and a list find a slot by
+ *   waiting for one (`LIMITS.connectMs` at most, in the order they came, whichever agent asked),
+ *   since an agent's CLI marks a server failed for good when its connect or its first list is
+ *   refused; a call and a read never wait, since an agent hears their refusal and goes on. At most
+ *   `LIMITS.sessionsPerRun` of a run's requests wait: past them, one is refused at once. **A request
+ *   that has its slot asks the API again** before it reaches the server: its run may have ended, or
+ *   its grant gone, while it waited.
  * - **The credential never reaches the agent.** In everything passed on (definitions, results,
  *   progress, a server's own words), every value of the credential's headers, whole or as its
  *   token, is `[redacted]`.
@@ -76,7 +78,9 @@ export type RefusalCode =
   /** A read of anything but the `ui://` document of a tool the run was given. */
   | 'not_an_app_document'
   /** The run has `LIMITS.callsPerRun` requests (calls, lists, handshakes) open already. */
-  | 'too_many_calls';
+  | 'too_many_calls'
+  /** The run has `LIMITS.sessionsPerRun` sessions open, each busy. */
+  | 'too_many_sessions';
 
 /**
  * The door's answer when it is no server's: a code, and the words an agent is shown. A class, so
@@ -97,8 +101,10 @@ export type RunSessionEvents = {
   ended(): void;
 };
 
-/** One agent's MCP session on one server, for one run's token. */
+/** One agent's MCP session on one server, for that agent's token. */
 export type RunSession = {
+  /** The run it belongs to (`runKey`): what a run's sessions are counted by. */
+  readonly run: string;
   /** Whether it ended: its access, its connection or its server's session did. */
   readonly ended: boolean;
   /**
@@ -124,12 +130,17 @@ export type RunSession = {
 };
 
 export type RunDoor = {
-  /** Opens a session for `token` on `server`, connected to the server, or why not. */
+  /**
+   * Opens a session for `token` on `server`, connected to the server, or why not. `admit` is told
+   * the run as soon as the API says which it is, before anything else is done: false when the run
+   * may hold no more sessions, and the open is then refused.
+   */
   open(
     token: string,
     server: string,
     events: RunSessionEvents,
     signal?: AbortSignal,
+    admit?: (run: string) => boolean,
   ): Promise<RunSession | Refusal>;
 };
 
@@ -167,35 +178,35 @@ type SlotWait = 'taken' | 'busy' | 'stopped';
 
 export function createRunDoor(ports: RunDoorPorts): RunDoor {
   const { resolve, hash, report, clock } = ports;
-  /** The calls open for each token, every session's together. */
+  /** The calls open for each run (`runKey`), every token's and every session's of it together. */
   const callsOpen = new Map<string, number>();
   /**
-   * The requests of each token waiting for one of its slots, in the order they came. A slot given
+   * The requests of each run waiting for one of its slots, in the order they came. A slot given
    * back goes to the first of them (`release`), so none goes to a request that came later; one
    * given up leaves its line at once, so none is ever handed to it.
    */
   const waiting = new Map<string, Array<() => void>>();
 
   /** Takes one of the run's slots, when one is free. */
-  const take = (token: string): boolean => {
-    const open = callsOpen.get(token) ?? 0;
+  const take = (run: string): boolean => {
+    const open = callsOpen.get(run) ?? 0;
     if (open >= LIMITS.callsPerRun) return false;
-    callsOpen.set(token, open + 1);
+    callsOpen.set(run, open + 1);
     return true;
   };
 
   /** Gives a slot back: to the first request waiting for one, which then holds it, or to the run. */
-  const release = (token: string): void => {
-    const line = waiting.get(token);
+  const release = (run: string): void => {
+    const line = waiting.get(run);
     const next = line?.shift();
-    if (line?.length === 0) waiting.delete(token);
+    if (line?.length === 0) waiting.delete(run);
     if (next !== undefined) {
       next();
       return;
     }
-    const left = (callsOpen.get(token) ?? 1) - 1;
-    if (left <= 0) callsOpen.delete(token);
-    else callsOpen.set(token, left);
+    const left = (callsOpen.get(run) ?? 1) - 1;
+    if (left <= 0) callsOpen.delete(run);
+    else callsOpen.set(run, left);
   };
 
   /**
@@ -205,12 +216,12 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
    * session waits for one list at a time); past them a request is `busy` at once. A request whose
    * wait ends without a slot has left its line by then: it holds nothing, and is handed nothing.
    */
-  const slotFor = (token: string, stop: AbortSignal | undefined): Promise<SlotWait> => {
-    if (take(token)) return Promise.resolve('taken');
+  const slotFor = (run: string, stop: AbortSignal | undefined): Promise<SlotWait> => {
+    if (take(run)) return Promise.resolve('taken');
     if (stop?.aborted === true) return Promise.resolve('stopped');
-    const line = waiting.get(token) ?? [];
+    const line = waiting.get(run) ?? [];
     if (line.length >= LIMITS.sessionsPerRun) return Promise.resolve('busy');
-    waiting.set(token, line);
+    waiting.set(run, line);
     return new Promise((settle) => {
       let cancelTimer: () => void = () => {};
       const leave = (how: SlotWait): void => {
@@ -218,7 +229,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         stop?.removeEventListener('abort', stopped);
         const at = line.indexOf(given);
         if (at !== -1) line.splice(at, 1);
-        if (line.length === 0 && waiting.get(token) === line) waiting.delete(token);
+        if (line.length === 0 && waiting.get(run) === line) waiting.delete(run);
         settle(how);
       };
       // Handed the slot by `release`, which has already taken it off the line.
@@ -231,7 +242,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
   };
 
   return {
-    async open(token, server, events, signal) {
+    async open(token, server, events, signal, admit = () => true) {
       const first = await resolve.resolve(token, server);
       if (first.kind === 'unknown' || first.kind === 'ended') {
         return new Refusal('access_ended', RUN_WORDS.accessEnded(server));
@@ -240,9 +251,12 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         return new Refusal('api_unavailable', RUN_WORDS.apiUnavailable);
       }
 
+      const run = runKey(first.answer);
+      if (!admit(run)) return new Refusal('too_many_sessions', RUN_WORDS.tooManySessions);
+
       /** The session's own answer: what its server was opened with. */
-      const opened = first.answer;
-      const secrets = Object.values(opened.headers);
+      let opened = first.answer;
+      let secrets = Object.values(opened.headers);
       let ended = false;
       let closing: Promise<void> | undefined;
       let upstream: Upstream | undefined;
@@ -291,14 +305,27 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
       // The handshake is a request to the server like a call: it holds one of the run's slots
       // while it runs, so a run's opens cannot take every connection to a server many runs share.
       // It waits for one, since an agent's CLI whose connect is refused marks the server failed.
-      const slot = await slotFor(token, signal);
+      const slot = await slotFor(run, signal);
       if (slot === 'stopped') {
         // The agent went away as it waited: its own abort, as one during the handshake would be.
         signal?.throwIfAborted();
       }
       if (slot !== 'taken') return new Refusal('too_many_calls', RUN_WORDS.tooManyOpens);
-      const startedAt = clock.now();
+      let startedAt = clock.now();
       try {
+        // The run may have ended, or its grant gone, as this waited: the API says what it reaches
+        // now, and that is what it connects with.
+        const again = await resolve.resolve(token, server);
+        if (again.kind === 'unavailable') {
+          return new Refusal('api_unavailable', RUN_WORDS.apiUnavailable);
+        }
+        if (again.kind !== 'resolved') {
+          return new Refusal('access_ended', RUN_WORDS.accessEnded(server));
+        }
+        signal?.throwIfAborted();
+        opened = again.answer;
+        secrets = Object.values(opened.headers);
+        startedAt = clock.now();
         upstream = await ports.open({ url: opened.url, headers: { ...opened.headers } }, signal, {
           toolsChanged: () => {
             if (!ended) events.toolsChanged();
@@ -310,7 +337,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         reported(startedAt, null, OUTCOME_OF[error.kind], null, 0);
         return new Refusal('upstream_failed', wordsOf(error));
       } finally {
-        release(token);
+        release(run);
       }
       const connected = upstream;
       /** The list open in this session, which every list asked meanwhile shares. */
@@ -351,6 +378,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
       };
 
       const session: RunSession = {
+        run,
         get ended() {
           return ended;
         },
@@ -366,26 +394,34 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             // A list is a request to the server like a call: it takes one of the run's slots,
             // waiting for one, since an agent's CLI whose first list is refused marks the server
             // failed.
-            const slot = await slotFor(token, stopping.signal);
+            const slot = await slotFor(run, stopping.signal);
             if (slot === 'busy') {
               reported(started, null, 'refused', 'too_many_calls', 0);
               return new Refusal('too_many_calls', RUN_WORDS.tooManyCalls);
             }
             if (slot === 'stopped' || ended) {
               // The session ended as the list waited (handed a slot as it did, it gives it back).
-              if (slot === 'taken') release(token);
+              if (slot === 'taken') release(run);
               reported(started, null, 'refused', 'session_ended', 0);
               return new Refusal('session_ended', RUN_WORDS.sessionEnded(server));
             }
             let tools: ToolDefinition[];
+            let allowed: string[];
             try {
+              // The run may have ended, or its grant been lowered, as this waited.
+              const still = await now();
+              if (still instanceof Refusal) {
+                reported(started, null, 'refused', still.code, 0);
+                return still;
+              }
+              allowed = still.tools;
               tools = await connected.list();
             } catch (error) {
               if (!(error instanceof UpstreamFailed)) throw error;
               reported(started, null, OUTCOME_OF[error.kind], null, 0);
               return new Refusal('upstream_failed', wordsOf(error));
             } finally {
-              release(token);
+              release(run);
             }
             // The hash is of the list as the server gave it, on this list's report alone, dated by
             // its start: a call carries none, so a call made after a Check never brings back a
@@ -393,7 +429,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             // app may call.
             const seen: SessionApps = { appOnly: new Set(), documents: new Map() };
             const agents: ToolDefinition[] = [];
-            for (const tool of onlyGranted(tools, reach.tools)) {
+            for (const tool of onlyGranted(tools, allowed)) {
               const app = appOf(tool);
               if (app.appOnly) {
                 seen.appOnly.add(tool.name);
@@ -436,7 +472,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             return refuse(new Refusal('app_only', RUN_WORDS.appOnly(name)));
           }
           // A call never waits for a slot: the agent hears the refusal, and calls again.
-          if (!take(token)) {
+          if (!take(run)) {
             return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
           }
           try {
@@ -471,7 +507,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             // message), and the cause stays in the relay.
             throw new Error(RUN_WORDS.relayFailed, { cause: error });
           } finally {
-            release(token);
+            release(run);
           }
         },
 
@@ -493,7 +529,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             return refuse(new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument));
           }
           // Nor does a read: refused, the app's tool stays a plain row.
-          if (!take(token)) {
+          if (!take(run)) {
             return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
           }
           try {
@@ -512,7 +548,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             reported(started, null, 'upstream_unreachable', null, 0);
             throw new Error(RUN_WORDS.relayFailed, { cause: error });
           } finally {
-            release(token);
+            release(run);
           }
         },
 

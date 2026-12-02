@@ -90,3 +90,10 @@ export function isCredentialHeaders(value: unknown): value is Record<string, str
   }
   return true;
 }
+
+/**
+ * A run, as one text: its workspace and its session. A run has a token for each of its agents, so
+ * what the relay counts for a run it counts by this, never by a token.
+ */
+export const runKey = (run: { workspaceId: string; sessionId: string }): string =>
+  JSON.stringify([run.workspaceId, run.sessionId]);

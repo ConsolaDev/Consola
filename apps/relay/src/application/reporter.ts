@@ -1,3 +1,4 @@
+import { runKey } from '../domain/calls.js';
 import { LIMITS } from '../domain/limits.js';
 import type { CallReport, Clock, Log, ResolvePort } from './ports.js';
 
@@ -14,8 +15,8 @@ import type { CallReport, Clock, Log, ResolvePort } from './ports.js';
  *   how many, by count alone.
  * - **A report the API refused as a whole** (400: it is never right as it is) is dropped, by count.
  * - **At most `LIMITS.refusedReportsPerRun` refused calls of a run in `LIMITS.reportEveryMs`**
- *   (a run is its session: one token each). Refusals come at the agent's rate, so past that they
- *   are left out and counted, by number alone, and never push another run's calls out.
+ *   (a run is its session, all its agents' tokens together). Refusals come at the agents' rate, so
+ *   past that they are left out and counted, by number alone, and never push another run's calls out.
  * - **Closing sends what is held**, once, and takes nothing after.
  *
  * Nothing here logs a call: only counts.
@@ -49,7 +50,7 @@ export function createReporter(api: Pick<ResolvePort, 'report'>, clock: Clock, l
   /** Whether `call` is a refusal past its run's cap, which is counted instead of reported. */
   const pastCap = (call: CallReport): boolean => {
     if (call.outcome !== 'refused') return false;
-    const run = JSON.stringify([call.workspaceId, call.sessionId]);
+    const run = runKey(call);
     const now = clock.now();
     const seen = refusedOf.get(run);
     if (seen === undefined || now - seen.since >= LIMITS.reportEveryMs) {

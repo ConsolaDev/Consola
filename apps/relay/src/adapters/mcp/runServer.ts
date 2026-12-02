@@ -56,7 +56,9 @@ import { RUN_WORDS } from '../../domain/words.js';
  * - **Sessions end**, since the CLI never sends `DELETE`: one with no request open (its standing
  *   GET aside) for `LIMITS.idleSessionMs` is ended by `sweep`, which also has the door ask the API
  *   again for the rest, so a run's access taken away ends an idle session too. A run holds at most
- *   `LIMITS.sessionsPerRun`: past them its least recently used idle session is ended.
+ *   `LIMITS.sessionsPerRun`, all its agents' tokens together: past them its least recently used idle
+ *   session is ended. The run is known once the door resolved the token; until then one token has at
+ *   most `LIMITS.opensUnresolvedPerToken` opens under way, and one more is refused unasked.
  *
  * Nothing here logs a token, a header, an argument or a result: a session's id, its server's
  * name, and a refusal's code.
@@ -276,7 +278,22 @@ export function createRunServer(options: {
     if (held.open === 0) void closeHeld(held);
   };
 
-  /** Initializes under way for each run's token (its hash): they count toward its sessions. */
+  /** Adds one to `key`'s count, and answers what takes it away again (once). */
+  const counted = (counts: Map<string, number>, key: string): (() => void) => {
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    let given = false;
+    return () => {
+      if (given) return;
+      given = true;
+      const left = (counts.get(key) ?? 1) - 1;
+      if (left <= 0) counts.delete(key);
+      else counts.set(key, left);
+    };
+  };
+
+  /** Initializes under way for each token (its hash) whose run is not known yet. */
+  const unresolved = new Map<string, number>();
+  /** Initializes under way for each run, its tokens together: they count toward its sessions. */
   const opening = new Map<string, number>();
 
   /**
@@ -286,23 +303,15 @@ export function createRunServer(options: {
    * by the function returned (once): as the session is kept, or as its opening fails. Null when
    * every session of the run is busy.
    */
-  const reserve = (tokenHash: string): (() => void) | null => {
-    const own = [...sessions.values()].filter((held) => held.tokenHash === tokenHash);
-    if (own.length + (opening.get(tokenHash) ?? 0) >= LIMITS.sessionsPerRun) {
+  const reserve = (run: string): (() => void) | null => {
+    const own = [...sessions.values()].filter((held) => held.session.run === run);
+    if (own.length + (opening.get(run) ?? 0) >= LIMITS.sessionsPerRun) {
       const idle = own.filter((held) => held.open === 0).sort((a, b) => a.lastSeen - b.lastSeen)[0];
       if (idle === undefined) return null;
       log(`ended session ${short(idle.id)} on ${idle.server}: its run opened more`);
       void closeHeld(idle);
     }
-    opening.set(tokenHash, (opening.get(tokenHash) ?? 0) + 1);
-    let given = false;
-    return () => {
-      if (given) return;
-      given = true;
-      const left = (opening.get(tokenHash) ?? 1) - 1;
-      if (left <= 0) opening.delete(tokenHash);
-      else opening.set(tokenHash, left);
-    };
+    return counted(opening, run);
   };
 
   /** The SDK's server for one session, answering tools through the door's session. */
@@ -374,30 +383,39 @@ export function createRunServer(options: {
     body: unknown,
   ): Promise<Response> => {
     const tokenHash = hash(token);
-    const release = reserve(tokenHash);
-    if (release === null) {
-      return rpcError(
-        503,
-        idOf(body),
-        -32_000,
-        `This run has ${LIMITS.sessionsPerRun} sessions open, each busy. Try again shortly.`,
-      );
+    if ((unresolved.get(tokenHash) ?? 0) >= LIMITS.opensUnresolvedPerToken) {
+      return rpcError(503, idOf(body), -32_000, RUN_WORDS.tooManyUnresolved);
     }
+    const resolved = counted(unresolved, tokenHash);
+    const slot: { release: () => void } = { release: () => {} };
+    /** The door knows the run: it takes one of the run's slots in place of the token's. */
+    const admit = (run: string): boolean => {
+      resolved();
+      const release = reserve(run);
+      if (release === null) return false;
+      slot.release = release;
+      return true;
+    };
     try {
-      return await opened(token, server, tokenHash, request, body, release);
+      return await opened(token, server, tokenHash, request, body, admit, () => slot.release());
     } finally {
       // Kept as a session by now, or never: either way the slot is the session's or free.
-      release();
+      resolved();
+      slot.release();
     }
   };
 
-  /** Opens the door's session and the SDK's for an `initialize`, in the slot `release` holds. */
+  /**
+   * Opens the door's session and the SDK's for an `initialize`, in the slot of its run that `admit`
+   * takes and `release` gives back.
+   */
   const opened = async (
     token: string,
     server: string,
     tokenHash: string,
     request: Request,
     body: unknown,
+    admit: (run: string) => boolean,
     release: () => void,
   ): Promise<Response> => {
     // The door's events can come before the session's own parts are made: they wait for them.
@@ -420,6 +438,7 @@ export function createRunServer(options: {
           },
         },
         AbortSignal.any([request.signal, stopping.signal]),
+        admit,
       );
     } catch (error) {
       if (closed) return stoppingAnswer(body);
@@ -432,9 +451,13 @@ export function createRunServer(options: {
     if (session instanceof Refusal) {
       log(`refused a session on ${server}: ${session.code}`);
       if (session.code === 'access_ended') return unauthorized();
-      // The API down, or the run's slots full: the CLI may try again shortly.
+      // The API down, or the run's slots or sessions full: the CLI may try again shortly.
       const status =
-        session.code === 'api_unavailable' || session.code === 'too_many_calls' ? 503 : 502;
+        session.code === 'api_unavailable' ||
+        session.code === 'too_many_calls' ||
+        session.code === 'too_many_sessions'
+          ? 503
+          : 502;
       return rpcError(status, idOf(body), -32_000, session.words);
     }
     if (closed) {

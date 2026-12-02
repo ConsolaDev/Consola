@@ -14,7 +14,7 @@ https://linear.app/consola/document/cloud-design-mcp-connections-for-agents-in-s
 It is the session gateway in the other direction: the gateway carries a
 signed-in person's browser in to one known sandbox; the relay carries an
 untrusted sandbox out to servers an admin chose. So a connection's credential
-never enters a sandbox: the sandbox holds only a run's token for the relay,
+never enters a sandbox: the sandbox holds only its run's tokens for the relay, one per agent,
 and the relay adds the credential to each call on its way out.
 
 It is an app of its own, deployed apart from the API (`apps/cloud-api`) and
@@ -278,7 +278,9 @@ session, a 401 marking the server failed):
   web-standard `Request` and `Response` (the SDK's
   `WebStandardStreamableHTTPServerTransport`, which its Node transport only
   wraps), so the listener carries bytes and nothing more.
-- **The run's token first.** `Authorization: Bearer <token>` with a token of
+- **The agent's token first.** A run has a token for each of its agents that
+  names a server, and each reaches its own agent's servers and tools alone.
+  `Authorization: Bearer <token>` with a token of
   the shape the API makes (`RUN_TOKEN_PATTERN`: 48 bytes in base64url, 64
   letters) whose tag is the relay's (`TokenCheck`, `runTokenCheck` in
   `adapters/node/hasher.ts`: the last 16 bytes are the first 16 of
@@ -328,26 +330,34 @@ session, a 401 marking the server failed):
 - **Every list and call asks the API again**, through the resolve cache
   (`application/resolveCache.ts`): an answer is kept until
   `min(until, now + LIMITS.resolveCacheMs)`, a 404 drops it (for that
-  server), a 410 drops every server of the token, an ask that started before
-  its token's latest 410 settles as ended and keeps nothing, and while the API
+  server), a 410 drops every server of the whole run, each of its agents'
+  tokens included, an ask that started before
+  its run's latest 410 settles as ended and keeps nothing, and while the API
   does not answer a kept answer is served only until its own `until`. So a
   grant taken away stops a run's calls within a minute, and never from a
   stale answer after a 404. A 404 is kept `LIMITS.unknownKeptMs` (5 s, by the
   token's hash and the server, at most `LIMITS.unknownKept`): it only
   refuses. There is no cap on asks across runs: a made-up token never reaches
-  the cache (its tag is checked first), and one run's asks are bounded by its
-  sessions (`LIMITS.sessionsPerRun`), so no run's asks hold back another's
-  first open. A 404 or 410 ends the session; so does a
+  the cache (its tag is checked first), and a token's asks are bounded
+  (`LIMITS.opensUnresolvedPerToken`, then its run's `LIMITS.sessionsPerRun`),
+  so no run's asks hold back another's first open. A 404 or 410 ends the session; so does a
   connection whose address or credential changed, so the CLI's next session
   uses the new one.
+- **What a run may use is counted by the run** (`runKey`: the workspace and
+  session the API's answer names), never by a token, since a run has several:
+  its calls, the requests waiting, its sessions, and the refusals it reports.
+  Until the API has answered, the relay does not know the run, so one token may
+  have `LIMITS.opensUnresolvedPerToken` (32) opens under way; one more is a 503
+  in words, and the API is not asked. The door tells the run server the run
+  (`admit`) as soon as it knows it.
 - **At most `LIMITS.callsPerRun` requests to the server at once** for a
-  token, every session of it together, a list and a session's handshake (the
+  run, every agent's token and every session of it together, a list and a session's handshake (the
   connect an `initialize` makes) each counted as a call, and **one list at a
   time in a session**: lists asked while one is open share its answer and its
   hash, so an agent cannot fill the guard's connections to a server every run
   shares (`LIMITS.connectionsPerOrigin`). An `initialize` and a list wait for
   one of the run's slots, `LIMITS.connectMs` at most, in the order they came,
-  since Claude's CLI marks a server failed for its whole session when its
+  whichever of the run's agents asked, since Claude's CLI marks a server failed for its whole session when its
   connect or its first list is refused; a slot given back goes to the first
   of them. One that finds none in time is refused as before: an `initialize`
   a 503 in words ("Try again shortly") that reaches no server, a list in
@@ -359,10 +369,12 @@ session, a 401 marking the server failed):
   up (its agent gone, its session closed, the run server closing, which stops
   every `initialize` in the door) leaves its place at once, and no slot freed
   after is handed to it. A shared list takes no one asker's stop, and is
-  bounded by its own time. And
-  **`LIMITS.sessionsPerRun` sessions**: an `initialize`
-  holds its run's slot from its first step, so initializes that come together
-  cannot each find room; past the most, the run's least recently used idle
+  bounded by its own time. **One that has its slot asks the API again** before
+  it reaches the server, so a run that ended, or lost its grant, while it waited
+  reaches nothing, and a list is cut to the tools the run has then. And
+  **`LIMITS.sessionsPerRun` sessions**, all the run's agents together: an
+  `initialize` holds its run's slot from the moment the run is known, so
+  initializes that come together cannot each find room; past the most, the run's least recently used idle
   session is ended, and with none idle the new one is refused in words.
 - **The credential never reaches the agent.** In everything passed on
   (definitions, results, progress, a server's own words), every value of the
@@ -397,7 +409,7 @@ session, a 401 marking the server failed):
   `LIMITS.reportEveryMs` or `LIMITS.reportBatch`; a report the API did not
   take is kept and sent again (at most 1000 kept, the oldest dropped by
   count), one it refused as a whole (400) dropped by count. Refusals come at
-  the agent's rate, so a run (its session: one token each) reports at most
+  the agent's rate, so a run (its session, all its tokens together) reports at most
   `LIMITS.refusedReportsPerRun` (20) of them in `LIMITS.reportEveryMs`; the
   rest are left out and said in one log line, by number alone, and never push
   another run's calls out of the reports every run shares.

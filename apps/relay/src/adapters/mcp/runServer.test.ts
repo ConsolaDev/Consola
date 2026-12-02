@@ -58,6 +58,10 @@ function fakeDoor() {
     signals: [] as Array<AbortSignal | undefined>,
     /** Each open waits for this, when set: for requests that must all be in the door at once. */
     gate: undefined as Promise<void> | undefined,
+    /** Each open waits for this before its run is known, when set. */
+    resolveGate: undefined as Promise<void> | undefined,
+    /** The run a token belongs to: one of its own, unless a test says two share one. */
+    runOf: (token: string): string => `the run of ${token}`,
     refuseOpen: undefined as Refusal | undefined,
     /** The server ends each session as it opens, before the door answers. */
     endOnOpen: false,
@@ -79,15 +83,21 @@ function fakeDoor() {
         : new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument),
   };
   const door: RunDoor = {
-    async open(token, server, events, signal) {
+    async open(token, server, events, signal, admit) {
       state.opens += 1;
       state.signals.push(signal);
+      await state.resolveGate;
+      const run = state.runOf(token);
+      if (admit?.(run) === false) {
+        return new Refusal('too_many_sessions', RUN_WORDS.tooManySessions);
+      }
       await state.gate;
       if (state.refuseOpen !== undefined) return state.refuseOpen;
       let ended = false;
       const session: FakeSession = {
         events,
         token,
+        run,
         server,
         closed: false,
         rechecked: 0,
@@ -456,6 +466,54 @@ describe('the run server', () => {
     expect(server.size).toBe(LIMITS.sessionsPerRun + 1);
   });
 
+  it('counts the sessions of a run’s agents together, each by its own token', async () => {
+    const clock = fakeClock();
+    const { server, state } = setUp(clock);
+    state.runOf = () => 'one run';
+    for (let index = 0; index < LIMITS.sessionsPerRun; index += 1) {
+      await agent(server, { token: index % 2 === 0 ? TOKEN : OTHER });
+      await clock.advance(1);
+    }
+    expect(server.size).toBe(LIMITS.sessionsPerRun);
+    // Another session of either agent ends the run's least recently used one, whose it was.
+    await agent(server, { token: OTHER });
+    expect(server.size).toBe(LIMITS.sessionsPerRun);
+    expect(state.sessions[0]).toMatchObject({ token: TOKEN, closed: true });
+    expect(state.sessions.slice(1).every((each) => !each.closed)).toBe(true);
+  });
+
+  it('refuses a token’s opens past its few while its run is not known yet, asking nothing', async () => {
+    const { server, state } = setUp();
+    state.runOf = () => 'one run';
+    let resolve: () => void = () => {};
+    state.resolveGate = new Promise((done) => {
+      resolve = done;
+    });
+    const asked = (token: string) =>
+      ask(server, '/mcp/linear', { headers: bearer(token), body: INITIALIZE });
+    const waiting = Array.from({ length: LIMITS.opensUnresolvedPerToken }, () => asked(TOKEN));
+    for (let tries = 0; tries < 100 && state.opens < LIMITS.opensUnresolvedPerToken; tries += 1) {
+      await new Promise((settled) => setTimeout(settled, 5));
+    }
+    const refused = await asked(TOKEN);
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toMatchObject({ error: { message: RUN_WORDS.tooManyUnresolved } });
+    expect(state.opens).toBe(LIMITS.opensUnresolvedPerToken);
+    // Another agent's token is bounded apart: it is asked for.
+    const other = asked(OTHER);
+    for (let tries = 0; tries < 100 && state.opens <= LIMITS.opensUnresolvedPerToken; tries += 1) {
+      await new Promise((settled) => setTimeout(settled, 5));
+    }
+    expect(state.opens).toBe(LIMITS.opensUnresolvedPerToken + 1);
+    resolve();
+    const answers = await Promise.all([...waiting, other]);
+    for (const answer of answers) await answer.text();
+    // Once resolved they count for the run, the two tokens together.
+    expect(answers.filter((answer) => answer.status === 200)).toHaveLength(LIMITS.sessionsPerRun);
+    expect(answers.filter((answer) => answer.status === 503)).toHaveLength(1);
+    expect(server.size).toBe(LIMITS.sessionsPerRun);
+  });
+
   it('ends the door’s session of an initialize the SDK refuses, and of one it never answers', async () => {
     const { server, state } = setUp();
     const answer = await server.handle(
@@ -672,9 +730,14 @@ describe('the run server', () => {
     state.gate = new Promise((done) => {
       open = done;
     });
+    // Two agents of the run, so neither token's own few are what refuses one.
+    state.runOf = () => 'one run';
     const answers = Promise.all(
-      Array.from({ length: LIMITS.sessionsPerRun + 1 }, () =>
-        ask(server, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE }),
+      Array.from({ length: LIMITS.sessionsPerRun + 1 }, (_, index) =>
+        ask(server, '/mcp/linear', {
+          headers: bearer(index % 2 === 0 ? TOKEN : OTHER),
+          body: INITIALIZE,
+        }),
       ),
     );
     // Every one is in the door, or refused, before any session is made.
@@ -689,7 +752,7 @@ describe('the run server', () => {
     const statuses = bodies.map(([status]) => status);
     expect(statuses.filter((status) => status === 200)).toHaveLength(LIMITS.sessionsPerRun);
     expect(statuses.filter((status) => status === 503)).toHaveLength(1);
-    expect(state.opens).toBe(LIMITS.sessionsPerRun);
+    expect(state.opens).toBe(LIMITS.sessionsPerRun + 1);
     expect(server.size).toBe(LIMITS.sessionsPerRun);
     const refused = bodies.find(([status]) => status === 503)?.[1] ?? '';
     expect(JSON.parse(refused)).toMatchObject({

@@ -33,7 +33,10 @@ import type { RunSession } from './runDoor.js';
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const TOKEN = 'run-token-sprocket-0123456789abcdefghijklmnop';
+/** Another run's token. */
 const OTHER_TOKEN = 'run-token-sprocket-zyxwvutsrqponmlkjihgfedcba';
+/** Another agent's token, of the same run as `TOKEN`. */
+const SIBLING_TOKEN = 'run-token-sprocket-sibling-0123456789abcdefgh';
 const SERVER = 'linear';
 
 /** What the API answers for a run of `sprocket` on `linear`, until `untilMs`. */
@@ -180,6 +183,57 @@ describe('the resolve cache', () => {
     await cache.resolve(TOKEN, 'sentry');
     expect(api.asked.at(-1)).toEqual({ token: TOKEN, server: 'sentry' });
     expect(api.asked).toHaveLength(5);
+  });
+
+  it('drops what it kept for every token of a run the API says ended, and no other run’s', async () => {
+    const clock = fakeClock();
+    let ended = false;
+    const api = fakeApi((token) =>
+      ended && token === TOKEN
+        ? { kind: 'ended' }
+        : forRunOf(token, { kind: 'resolved', answer: reach(clock.now() + 60_000) }),
+    );
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    // Asked for later, so each is still kept when the first is asked for again.
+    await clock.advance(LIMITS.resolveCacheMs / 2);
+    await cache.resolve(SIBLING_TOKEN, SERVER);
+    await cache.resolve(OTHER_TOKEN, SERVER);
+    await clock.advance(LIMITS.resolveCacheMs / 2);
+    ended = true;
+    const before = api.asked.length;
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'ended' });
+    // The other agent's token is asked for again, not served; another run's is served.
+    await cache.resolve(SIBLING_TOKEN, SERVER);
+    await cache.resolve(OTHER_TOKEN, SERVER);
+    expect(api.asked.slice(before).map((each) => each.token)).toEqual([TOKEN, SIBLING_TOKEN]);
+  });
+
+  it('does not believe an answer for another agent’s token asked before the run ended', async () => {
+    const clock = fakeClock();
+    let ended = false;
+    let answerSibling: ((answer: ResolveAnswer) => void) | undefined;
+    const api: ResolvePort = {
+      resolve(token) {
+        if (token === SIBLING_TOKEN && !ended) {
+          return new Promise((resolve) => {
+            answerSibling = resolve;
+          });
+        }
+        if (ended) return Promise.resolve({ kind: 'ended' });
+        return Promise.resolve({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+      },
+      report: async () => 'recorded',
+    };
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    const slow = cache.resolve(SIBLING_TOKEN, SERVER);
+    ended = true;
+    await clock.advance(LIMITS.resolveCacheMs);
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'ended' });
+    answerSibling?.({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
+    expect(await slow).toEqual({ kind: 'ended' });
+    expect(cache.size).toBe(0);
   });
 
   it('asks once for a token many requests ask at the same time', async () => {
@@ -605,9 +659,15 @@ function fakeServer(): FakeServer {
   return server;
 }
 
+/** `answer` as the API gives it for `token`: `OTHER_TOKEN` is another run's, every other one's. */
+const forRunOf = (token: string, answer: ResolveAnswer): ResolveAnswer =>
+  token === OTHER_TOKEN && answer.kind === 'resolved'
+    ? { kind: 'resolved', answer: { ...answer.answer, sessionId: 'session-2' } }
+    : answer;
+
 /** A run door over a cache over an API that answers `next()`, and a fake server. */
 function door(next: () => ResolveAnswer, clock: FakeClock = fakeClock()) {
-  const api = fakeApi(() => next());
+  const api = fakeApi((token) => forRunOf(token, next()));
   const server = fakeServer();
   const reports: CallReport[] = [];
   const ended: string[] = [];
@@ -871,6 +931,124 @@ describe('the run door', () => {
     open();
     for (const done of release.splice(0)) done();
     await Promise.all([listing, ...more]);
+  });
+
+  it('gives a run’s eight slots to its agents’ tokens together, first come, first served', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const mine = await run.open(TOKEN);
+    const siblings = await run.open(SIBLING_TOKEN);
+    expect(siblings.run).toBe(mine.run);
+    await mine.listTools();
+    await siblings.listTools();
+    const release = heldCalls(run.server);
+    const calls = Array.from({ length: LIMITS.callsPerRun }, (_, index) =>
+      (index % 2 === 0 ? mine : siblings).callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    // Both agents' slots are the run's: neither may call past the eight, and another run may.
+    for (const session of [mine, siblings]) {
+      expect(await session.callTool('list_issues', {}, never)).toEqual(
+        new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+      );
+    }
+    const others = await run.open(OTHER_TOKEN);
+    expect(others.run).not.toBe(mine.run);
+    // Opens of the two agents wait in one line, and go in the order they came.
+    const order: string[] = [];
+    let open: () => void = () => {};
+    run.server.openGate = new Promise((done) => {
+      open = done;
+    });
+    const opens = ['a-1', 'b-1', 'b-2', 'a-2'].map((name) =>
+      run.runDoor
+        .open(name.startsWith('a') ? TOKEN : SIBLING_TOKEN, SERVER, run.events)
+        .then((opened) => {
+          order.push(opened instanceof Refusal ? `${name} refused` : name);
+        }),
+    );
+    await clock.advance(0);
+    const before = run.server.opened.length;
+    release.shift()?.();
+    await clock.advance(0);
+    // One slot freed: the first alone reaches the server, and holds it while it connects.
+    expect(run.server.opened).toHaveLength(before + 1);
+    open();
+    await Promise.all(opens);
+    expect(order).toEqual(['a-1', 'b-1', 'b-2', 'a-2']);
+    for (const done of release.splice(0)) done();
+    await Promise.all(calls);
+  });
+
+  it('refuses an open its run has no session left for, before it takes a slot or reaches the server', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const told: string[] = [];
+    const refused = await run.runDoor.open(TOKEN, SERVER, run.events, undefined, (its) => {
+      told.push(its);
+      return false;
+    });
+    expect(refused).toEqual(new Refusal('too_many_sessions', RUN_WORDS.tooManySessions));
+    expect(run.server.opened).toEqual([]);
+    const session = await run.open(SIBLING_TOKEN);
+    expect(told).toEqual([session.run]);
+  });
+
+  it.each([
+    ['ended', { kind: 'ended' }, 'access_ended'],
+    ['lost its grant', { kind: 'unknown' }, 'access_ended'],
+  ] as const)(
+    'asks again for an open and a list that waited, and reaches no server for a run that %s meanwhile',
+    async (_what, after, code) => {
+      const clock = fakeClock();
+      let next: () => ResolveAnswer = () => resolvedFor(clock);
+      const run = door(() => next(), clock);
+      const busy = await run.open();
+      const listing = await run.open();
+      await busy.listTools();
+      const release = heldCalls(run.server);
+      const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+        busy.callTool('list_issues', {}, never),
+      );
+      // Both wait for a slot, on an answer whose minute runs out as they do.
+      await clock.advance(LIMITS.resolveCacheMs - 1000);
+      const opening = run.runDoor.open(TOKEN, SERVER, run.events);
+      const listed = listing.listTools();
+      await clock.advance(0);
+      const opened = run.server.opened.length;
+      const lists = run.server.lists;
+      next = () => after;
+      await clock.advance(2000);
+      for (const done of release.splice(0)) done();
+      const refusedOpen = await opening;
+      expect(refusedOpen instanceof Refusal && refusedOpen.code).toBe(code);
+      const refusedList = await listed;
+      expect(refusedList).toBeInstanceOf(Refusal);
+      expect(run.server.opened).toHaveLength(opened);
+      expect(run.server.lists).toBe(lists);
+      await Promise.all(calls);
+    },
+  );
+
+  it('lists only what the run may call once its slot is free, not what it might as it began to wait', async () => {
+    const clock = fakeClock();
+    let tools = ['list_issues', 'get_issue'];
+    const run = door(() => resolvedFor(clock, { tools }), clock);
+    const busy = await run.open();
+    const listing = await run.open();
+    await busy.listTools();
+    const release = heldCalls(run.server);
+    const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+      busy.callTool('list_issues', {}, never),
+    );
+    await clock.advance(LIMITS.resolveCacheMs - 1000);
+    const listed = listing.listTools();
+    await clock.advance(0);
+    tools = ['list_issues'];
+    await clock.advance(2000);
+    for (const done of release.splice(0)) done();
+    expect(await listed).toEqual([LIVE[0]]);
+    await Promise.all(calls);
   });
 
   it('refuses to open a session for a token the API does not know, a run that ended, or while it is down', async () => {

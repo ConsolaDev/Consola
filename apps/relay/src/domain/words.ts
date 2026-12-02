@@ -105,6 +105,8 @@ export const RUN_WORDS = {
     `The session with \`${server}\` ended before this request. Call the tool again.`,
   tooManyCalls: `This run has ${LIMITS.callsPerRun} calls open already, the most the relay runs at once. Wait for one to finish.`,
   tooManyOpens: `This run has ${LIMITS.callsPerRun} requests open to its servers already, the most the relay runs at once. Try again shortly.`,
+  tooManySessions: `This run has ${LIMITS.sessionsPerRun} sessions open, each busy. Try again shortly.`,
+  tooManyUnresolved: `This agent has ${LIMITS.opensUnresolvedPerToken} sessions opening already. Try again shortly.`,
   relayFailed: 'The relay failed to make the call.',
   /**
    * A call to a tool only an app may call (`appOf`'s `appOnly`): whether a grant reaches those is

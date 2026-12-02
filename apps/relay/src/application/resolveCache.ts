@@ -1,3 +1,4 @@
+import { runKey } from '../domain/calls.js';
 import { LIMITS } from '../domain/limits.js';
 import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
 
@@ -9,11 +10,12 @@ import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './port
  *   of the API's word and the relay's own minute, so a clock that runs behind the API's keeps it
  *   no longer.
  * - **A 404 drops it** (`unknown`: a grant removed, a connection gone, for that one server), and
- *   a 410 drops every server the token reached (`ended`: the run is over). The next ask goes to
- *   the API, so an access taken away is never served from what was kept.
- * - **An answer asked before its token ended is not believed.** Each end is numbered (`epoch`),
- *   and an ask that started before its token's latest end settles as `ended` and keeps nothing:
- *   a slow ask for one server cannot bring back a run another server's 410 ended.
+ *   a 410 drops every server of the whole run (`ended`: the run is over), for each of its agents'
+ *   tokens. The next ask goes to the API, so an access taken away is never served from what was
+ *   kept.
+ * - **An answer asked before its run ended is not believed.** Each end is numbered (`epoch`), and
+ *   an ask that started before its run's latest end settles as `ended` and keeps nothing: a slow
+ *   ask for one server, or with another agent's token, cannot bring back a run a 410 ended.
  * - **The API's silence grants nothing new.** While the API does not answer (`unavailable`), an
  *   answer past its keeping is served only until its own `until`, never past it, and with
  *   nothing kept the answer is `unavailable`.
@@ -22,8 +24,9 @@ import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './port
  * - **A token nobody has costs the API one ask.** A 404 is kept `LIMITS.unknownKeptMs` (by the
  *   token's hash and the server, at most `LIMITS.unknownKept`, the oldest dropped first): it only
  *   refuses, so keeping it widens nothing. There is no cap on asks across runs: a made-up token
- *   never reaches the cache (the run door checks its tag first), and one run's asks are bounded by
- *   its sessions (`LIMITS.sessionsPerRun`), so no run's asks can hold back another's.
+ *   never reaches the cache (the run door checks its tag first), and one token's asks are bounded
+ *   (`LIMITS.opensUnresolvedPerToken`, then its run's `LIMITS.sessionsPerRun`), so no run's asks
+ *   can hold back another's.
  *
  * Reports go through untouched.
  */
@@ -54,10 +57,16 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
   /** How many token ends there have been: an ask notes it as it starts. */
   let epoch = 0;
   /**
-   * Each token's latest end: its epoch, and when, so it is let go once no ask from before it can
-   * still be open (the API's adapter gives an ask a few seconds; this keeps it a minute).
+   * The latest end of each token and of each run (`runKey`, which no token can spell): its epoch,
+   * and when, so it is let go once no ask from before it can still be open (the API's adapter gives
+   * an ask a few seconds; this keeps it a minute).
    */
   const endedAt = new Map<string, { epoch: number; at: number }>();
+  /**
+   * The run each token belongs to, as its last answer said, and when. A token in use is asked for
+   * every minute, so one not heard of for two has no session left that its run's end must reach.
+   */
+  const runs = new Map<string, { run: string; at: number }>();
 
   /** Whether a kept answer has no use left: past its keeping, and past its own `until`. */
   const spent = (entry: Kept, now: number): boolean =>
@@ -70,12 +79,28 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     for (const [token, end] of endedAt) {
       if (now - end.at >= LIMITS.resolveCacheMs) endedAt.delete(token);
     }
+    for (const [token, held] of runs) {
+      if (now - held.at >= 2 * LIMITS.resolveCacheMs) runs.delete(token);
+    }
   };
 
-  const endToken = (token: string): void => {
+  /** The API said `token`'s run is over: nothing kept for any of that run's tokens is served. */
+  const endRunOf = (token: string): void => {
     epoch += 1;
-    endedAt.set(token, { epoch, at: clock.now() });
-    for (const key of [...kept.keys()]) if (tokenOf(key) === token) kept.delete(key);
+    const end = { epoch, at: clock.now() };
+    const run = runs.get(token)?.run;
+    endedAt.set(token, end);
+    if (run !== undefined) endedAt.set(run, end);
+    for (const [key, entry] of [...kept]) {
+      if (tokenOf(key) === token || runKey(entry.answer) === run) kept.delete(key);
+    }
+  };
+
+  /** Whether `token`, or the run its answer names, ended after the ask that began in `askedIn`. */
+  const endedSince = (token: string, answer: ResolveAnswer, askedIn: number): boolean => {
+    const run = answer.kind === 'resolved' ? runKey(answer.answer) : runs.get(token)?.run;
+    const ends = [endedAt.get(token), run === undefined ? undefined : endedAt.get(run)];
+    return ends.some((end) => end !== undefined && end.epoch > askedIn);
   };
 
   const settle = (
@@ -86,14 +111,14 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     answer: ResolveAnswer,
   ): ResolveAnswer => {
     const now = clock.now();
-    const end = endedAt.get(token);
-    if (end !== undefined && end.epoch > askedIn) {
-      // The token ended while this was asked: whatever the API said then, it is over now.
+    if (endedSince(token, answer, askedIn)) {
+      // The run ended while this was asked: whatever the API said then, it is over now.
       kept.delete(key);
       return { kind: 'ended' };
     }
     switch (answer.kind) {
       case 'resolved': {
+        runs.set(token, { run: runKey(answer.answer), at: now });
         const freshUntil = Math.min(answer.answer.untilMs, now + LIMITS.resolveCacheMs);
         if (freshUntil > now) kept.set(key, { answer: answer.answer, freshUntil });
         else kept.delete(key);
@@ -112,7 +137,7 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
         return answer;
       }
       case 'ended':
-        endToken(token);
+        endRunOf(token);
         return answer;
       case 'unavailable': {
         const old = kept.get(key);

@@ -1,7 +1,7 @@
 # Consola relay
 
 A cloud run's agents reach the MCP servers their factory connects only through this service, so
-no connection's credential ever enters a sandbox. A sandbox holds only its run's token for the
+no connection's credential ever enters a sandbox. A sandbox holds only its run's tokens (one per agent) for the
 relay; the relay asks the API what that token reaches and with which credential, adds the
 credential to each call on its way out, lists and admits only the tools the run was given, and
 reports every call. Every connection it makes goes through one guard: https only, public

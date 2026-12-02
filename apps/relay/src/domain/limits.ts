@@ -55,15 +55,21 @@ export const LIMITS = {
    * the request fails and the rest are answered without a word sent.
    */
   serverRequests: 8,
-  /** The most calls one run may have open at once. */
+  /** The most calls one run may have open at once, every agent's of it together. */
   callsPerRun: 8,
   /**
-   * The most MCP sessions one run may hold open, every server's together, each with its own
-   * session with its server: past it, the run's least recently used idle one is ended (an agent's
-   * CLI opens a few at a time as it recovers, and leaves them to the idle limit).
+   * The most MCP sessions one run may hold open, every agent's and every server's together, each
+   * with its own session with its server: past it, the run's least recently used idle one is ended
+   * (an agent's CLI opens a few at a time as it recovers, and leaves them to the idle limit).
    */
   sessionsPerRun: 32,
-  /** The longest the relay keeps the API's answer for a run's token. */
+  /**
+   * The most opens one token may have under way whose run the relay does not know yet: the API is
+   * still being asked. A run has a token for each of its agents, so nothing can be counted by run
+   * until then. More than the 20 servers an agent's file may name, which its CLI opens together.
+   */
+  opensUnresolvedPerToken: 32,
+  /** The longest the relay keeps the API's answer for a token. */
   resolveCacheMs: 60_000,
   /** How long the relay keeps the API's 404 for a token on a server, and how many it keeps. */
   unknownKeptMs: 5000,
