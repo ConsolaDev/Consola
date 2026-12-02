@@ -524,7 +524,14 @@ export function FromPlugin({
 }
 
 /** A plugin's MCP server: how it is reached, what it needs, and why it cannot be connected. */
-export function ServerText({ server, state }: { server: McpPart; state?: ReactNode }) {
+export function ServerText({
+  server,
+  state,
+}: {
+  server: McpPart;
+  /** Beside its name: where it stands, or the link to it on the MCPs page. */
+  state?: ReactNode;
+}) {
   const reach = serverReach(server);
   const needs = needsWords(server.needs);
   const why = serverWords(pluginServerState(server, null));
@@ -572,6 +579,7 @@ export function PartSections({
   startIn,
   withheld,
   plain,
+  beside,
 }: {
   held: PluginPartsHeld;
   /** The sections' heading level: 2 on a page, 3 in a dialog, which has its own title. */
@@ -584,6 +592,8 @@ export function PartSections({
   withheld?: boolean;
   /** The plugin is not installed, so a skill says only that it is a person's alone. */
   plain?: boolean;
+  /** What stands beside an MCP server's name, such as the link that opens it on the MCPs page. */
+  beside?: (server: McpPart) => ReactNode;
 }) {
   const id = useId();
   const Heading = level === 2 ? 'h2' : 'h3';
@@ -596,7 +606,14 @@ export function PartSections({
         {notes?.[part]}
       </div>
       <ul className="plugins-rows">
-        <PartRows held={held} part={part} startIn={startIn} withheld={withheld} plain={plain} />
+        <PartRows
+          held={held}
+          part={part}
+          startIn={startIn}
+          withheld={withheld}
+          plain={plain}
+          beside={beside}
+        />
       </ul>
     </section>
   ));
@@ -608,12 +625,14 @@ function PartRows({
   startIn,
   withheld,
   plain,
+  beside,
 }: {
   held: PluginPartsHeld;
   part: PluginPart;
   startIn?: MarkdownView;
   withheld?: boolean;
   plain?: boolean;
+  beside?: (server: McpPart) => ReactNode;
 }) {
   switch (part) {
     case 'skills':
@@ -626,7 +645,7 @@ function PartRows({
       return held.mcpServers.map((server, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: two servers may share a name; the list is read once.
         <li key={at} className="plugins-row flat">
-          <ServerText server={server} />
+          <ServerText server={server} state={beside?.(server)} />
         </li>
       ));
     case 'hooks':

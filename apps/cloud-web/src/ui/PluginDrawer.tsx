@@ -2,10 +2,10 @@ import { RotateCw } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Brand } from '../domain/brands';
-import { MCPS_SECTION_ID } from '../domain/mcpConnections';
+import type { McpConnection } from '../domain/mcpConnections';
+import { hashOfMcps } from '../domain/mcpsRoute';
 import {
   BRINGS_NOTHING,
-  CONNECT_ELSEWHERE,
   countsWords,
   dependencyWords,
   DETAILS_TITLE,
@@ -31,7 +31,8 @@ import {
   removePluginQuestion,
   removeWords,
   REVIEW_AND_UPDATE,
-  SEE_IN_MCPS,
+  serverLinkLabel,
+  serverLinkWords,
   sourceWords,
   uncheckedWords,
   unusedWords,
@@ -53,17 +54,22 @@ import type {
   AvailablePlugin,
   GitHubStanding,
   MarketplaceView,
+  McpPart,
   PluginDetail,
   PluginFailure,
   PluginPartsHeld,
   PluginPreview,
   PluginsView,
 } from '../domain/plugins';
-import { brandOfInstalled, brandOfListed, givesNothing } from '../domain/pluginsBrowse';
+import {
+  brandOfInstalled,
+  brandOfListed,
+  givesNothing,
+  mcpOfServer,
+} from '../domain/pluginsBrowse';
 import { connectableServers } from '../domain/pluginGiven';
 import { hashOfMarketplace, hashOfPlugin } from '../domain/pluginsRoute';
 import type { PluginsRoute } from '../domain/pluginsRoute';
-import { hashOfSection } from '../domain/sections';
 import { installedGiven } from '../domain/pluginUpdate';
 import { pluginsService } from '../services/plugins';
 import { BrandTile } from './BrandTile';
@@ -104,6 +110,7 @@ export function PluginDrawer({
   personId,
   view,
   available,
+  connections,
   onRemoved,
   ...shared
 }: Shared & {
@@ -111,6 +118,8 @@ export function PluginDrawer({
   personId: string;
   /** The workspace's plugins; null until they were read. */
   view: PluginsView | null;
+  /** The workspace's MCP connections, for an owner or admin; null while not read. */
+  connections: readonly McpConnection[] | null;
   available: ReturnType<typeof useAvailablePlugins>;
   onRemoved: (title: string) => void;
 }) {
@@ -122,6 +131,7 @@ export function PluginDrawer({
       installId={installId}
       personId={personId}
       view={view}
+      connections={connections}
       onRemoved={onRemoved}
     />
   );
@@ -188,6 +198,7 @@ function InstalledDrawer({
   installId,
   personId,
   view,
+  connections,
   onDialog,
   onClose,
   onRemoved,
@@ -195,6 +206,7 @@ function InstalledDrawer({
   installId: string;
   personId: string;
   view: PluginsView | null;
+  connections: readonly McpConnection[] | null;
   onRemoved: (title: string) => void;
 }) {
   // An update changes the installed plugin's commit in the list, which reads it again here.
@@ -308,13 +320,21 @@ function InstalledDrawer({
       {plugin === null ? (
         <ItemsLoading label={LOADING_PLUGIN} rows={2} />
       ) : (
-        <InstalledBody plugin={plugin} personId={personId} />
+        <InstalledBody plugin={plugin} personId={personId} connections={connections} />
       )}
     </DetailDrawer>
   );
 }
 
-function InstalledBody({ plugin, personId }: { plugin: PluginDetail; personId: string }) {
+function InstalledBody({
+  plugin,
+  personId,
+  connections,
+}: {
+  plugin: PluginDetail;
+  personId: string;
+  connections: readonly McpConnection[] | null;
+}) {
   const installed = installedGiven(plugin);
   const given = installedGivenWords(installed, connectableServers(plugin).length);
   return (
@@ -331,14 +351,15 @@ function InstalledBody({ plugin, personId }: { plugin: PluginDetail; personId: s
       <Held
         held={plugin}
         withheld={installed.kind !== 'given'}
-        servers={
-          <>
-            {HOW_AGENTS_USE_SERVERS}{' '}
-            <a className="plugins-link" href={hashOfSection(MCPS_SECTION_ID)}>
-              {plugin.canManage ? CONNECT_ELSEWHERE : SEE_IN_MCPS}
-            </a>
-          </>
-        }
+        servers={HOW_AGENTS_USE_SERVERS}
+        beside={(server) => (
+          <ServerLink
+            installId={plugin.installId}
+            server={server}
+            canManage={plugin.canManage}
+            connections={connections}
+          />
+        )}
         isNothing={bringsNothing(plugin.counts)}
       />
       <Needs plugin={plugin} />
@@ -356,6 +377,32 @@ function InstalledBody({ plugin, personId }: { plugin: PluginDetail; personId: s
         source={plugin}
       />
     </>
+  );
+}
+
+/** Opens a plugin's server on the MCPs page, where it is connected; nothing for one that can't be. */
+function ServerLink({
+  installId,
+  server,
+  canManage,
+  connections,
+}: {
+  installId: string;
+  server: McpPart;
+  canManage: boolean;
+  connections: readonly McpConnection[] | null;
+}) {
+  const at = mcpOfServer(installId, server, connections);
+  if (at === null) return null;
+  const connects = canManage && !at.connected;
+  return (
+    <a
+      className="plugins-link plugins-server-link"
+      href={hashOfMcps(at.route)}
+      aria-label={serverLinkLabel(server.name, connects)}
+    >
+      {serverLinkWords(connects)}
+    </a>
   );
 }
 
@@ -502,6 +549,7 @@ function Held({
   withheld,
   plain,
   servers,
+  beside,
   isNothing,
 }: {
   held: PluginPartsHeld;
@@ -510,6 +558,8 @@ function Held({
   plain?: boolean;
   /** What it takes for an agent to use one of its servers. */
   servers: ReactNode;
+  /** What stands beside a server's name. */
+  beside?: (server: McpPart) => ReactNode;
   isNothing: boolean;
 }) {
   if (isNothing) return <p className="plugins-quiet">{BRINGS_NOTHING}</p>;
@@ -520,6 +570,7 @@ function Held({
       withheld={withheld}
       plain={plain}
       startIn={plain === true ? 'source' : undefined}
+      beside={beside}
       notes={{ mcpServers: <p className="connections-group-purpose">{servers}</p> }}
     />
   );

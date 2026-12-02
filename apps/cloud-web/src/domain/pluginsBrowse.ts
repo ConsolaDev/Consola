@@ -7,11 +7,13 @@ import type {
   EntryState,
   MarketplaceEntry,
   MarketplaceView,
+  McpPart,
   McpRow,
   PluginSummary,
   PluginsView,
   PreviewedPlugin,
 } from './plugins';
+import type { McpsRoute } from './mcpsRoute';
 import { listed, plural } from './pluginMessages';
 import { connectableServers, givenFiles } from './pluginGiven';
 import { pluginServerState } from './pluginServers';
@@ -156,7 +158,10 @@ export function brandOfInstalled(
 
 // How an installed plugin stands, and what one gives.
 
-/** The MCP servers of an installed plugin that could be connected and are not, each name once. */
+/**
+ * The MCP servers of an installed plugin that could be connected and are not, each name once, as the
+ * plugin writes it: the name its address on the MCPs page carries.
+ */
 export function serversToConnect(
   installId: string,
   rows: readonly McpRow[],
@@ -167,14 +172,34 @@ export function serversToConnect(
     (row) =>
       row.installId === installId && pluginServerState(row, connections).kind === 'connectable',
   );
-  return [...new Set(open.map((row) => oneLine(row.name, 40)))];
+  return [...new Set(open.map((row) => row.name))];
 }
 
 /** "Connect jira to use it", "Connect jira and notion to use them"; null when there is none. */
 export function connectWords(servers: readonly string[]): string | null {
   if (servers.length === 0) return null;
   if (servers.length > 2) return `Connect ${servers.length} MCP servers to use them`;
-  return `Connect ${listed(servers)} to use ${servers.length === 1 ? 'it' : 'them'}`;
+  const names = servers.map((name) => oneLine(name, 40));
+  return `Connect ${listed(names)} to use ${servers.length === 1 ? 'it' : 'them'}`;
+}
+
+/**
+ * Where a plugin's server opens on the MCPs page: its connection once it has one, and else itself,
+ * which leads to its connection as soon as there is one. Null for one that can't be connected, whose
+ * row says why.
+ */
+export function mcpOfServer(
+  installId: string,
+  server: Pick<McpPart, 'name' | 'transport' | 'url' | 'headers' | 'connectable'>,
+  connections: readonly McpConnection[] | null,
+): { connected: boolean; route: McpsRoute } | null {
+  const state = pluginServerState(server, connections);
+  if (state.kind === 'connected') {
+    const { connectionId } = state.connection;
+    return { connected: true, route: { kind: 'connection', connectionId } };
+  }
+  if (state.kind !== 'connectable') return null;
+  return { connected: false, route: { kind: 'plugin', installId, server: server.name } };
 }
 
 /**

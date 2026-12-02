@@ -11,6 +11,7 @@ import {
 } from '../domain/pluginMessages';
 import { describe, entryState, oneLine } from '../domain/plugins';
 import type { AvailablePlugin, PluginSummary } from '../domain/plugins';
+import { hashOfMcps } from '../domain/mcpsRoute';
 import { hashOfPlugin } from '../domain/pluginsRoute';
 import { connectWords } from '../domain/pluginsBrowse';
 import { BrandTile } from './BrandTile';
@@ -31,11 +32,15 @@ export function InstalledRow({
 }: {
   plugin: PluginSummary;
   brand: Brand | null;
-  /** Its MCP servers that wait to be connected, where the person may connect them. */
+  /** Its MCP servers that wait to be connected, by name, where the person may connect them. */
   servers: readonly string[];
   query: string;
 }) {
   const connect = connectWords(servers);
+  // One server's words open that server on the MCPs page. Several open the plugin, as the rest of
+  // the row does: each has its own link there.
+  const [only, ...more] = servers;
+  const server = only === undefined || more.length > 0 ? null : only;
   return (
     <ItemRow
       tile={<BrandTile brand={brand} name={plugin.title} />}
@@ -46,7 +51,20 @@ export function InstalledRow({
       state={
         <>
           {plugin.updateAvailable !== null && <StateDot tone="news">{UPDATE_AVAILABLE}</StateDot>}
-          {connect !== null && <StateDot tone="waits">{connect}</StateDot>}
+          {connect !== null && (
+            <StateDot tone="waits">
+              {server === null ? (
+                connect
+              ) : (
+                <a
+                  className="item-state-link"
+                  href={hashOfMcps({ kind: 'plugin', installId: plugin.installId, server })}
+                >
+                  {connect}
+                </a>
+              )}
+            </StateDot>
+          )}
           {plugin.problems > 0 && (
             <StateDot tone="waits">{problemsWords(plugin.problems)}</StateDot>
           )}

@@ -269,6 +269,12 @@
   overflow-wrap: anywhere;
 }
 
+/* At the end of the line of the server it opens. */
+.plugins-server-link {
+  margin-left: auto;
+  font-size: var(--font-size-sm);
+}
+
 .plugins-quiet {
   display: flex;
   align-items: center;

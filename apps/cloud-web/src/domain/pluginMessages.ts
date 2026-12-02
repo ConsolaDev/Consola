@@ -990,9 +990,15 @@ export const HOW_AGENTS_USE_PLUGIN_SERVERS =
 export const PLUGIN_SERVERS_UNREAD = 'The servers your plugins name couldn’t be read.';
 
 export const CONNECT = 'Connect';
-export const CONNECT_ELSEWHERE = 'Connect in MCPs';
-/** The same link for a member, who connects nothing. */
-export const SEE_IN_MCPS = 'See them in MCPs';
+/** A plugin's server's link to itself on the MCPs page: to connect it, or to see it there. */
+export function serverLinkWords(canConnect: boolean): string {
+  return canConnect ? 'Connect in MCPs' : 'See in MCPs';
+}
+
+/** That link's name: several servers each have one. */
+export function serverLinkLabel(name: string, canConnect: boolean): string {
+  return `${canConnect ? 'Connect' : 'See'} ${oneLine(name, 60)} in MCPs`;
+}
 
 /** Why a plugin's server has no Connect, or null when it has one or is connected. */
 export function serverWords(state: PluginServerState): string | null {

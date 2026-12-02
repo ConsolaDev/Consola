@@ -15,6 +15,7 @@ import {
   foundWords,
   givesNothing,
   marketplaceFilters,
+  mcpOfServer,
   notInstalled,
   searchInstalled,
   searchListed,
@@ -244,7 +245,22 @@ describe('the servers an installed plugin waits for', () => {
     expect(serversToConnect('i-tracker', rows, null)).toEqual([]);
   });
 
+  it('open on the MCPs page: themselves, or their connection once there is one', () => {
+    const { installId: _, ...part } = server();
+    expect(mcpOfServer('i-tracker', part, [])).toEqual({
+      connected: false,
+      route: { kind: 'plugin', installId: 'i-tracker', server: 'tracker' },
+    });
+    expect(mcpOfServer('i-tracker', part, null)?.connected).toBe(false);
+    expect(
+      mcpOfServer('i-tracker', part, [{ ...connection, connectionId: 'c-1' } as McpConnection]),
+    ).toEqual({ connected: true, route: { kind: 'connection', connectionId: 'c-1' } });
+    const program = { ...part, transport: 'stdio' as const, url: undefined, connectable: false };
+    expect(mcpOfServer('i-tracker', program, [])).toBeNull();
+  });
+
   it('are said in a few words', () => {
+    expect(connectWords(['ji\nra'])).toBe('Connect ji ra to use it');
     expect(connectWords([])).toBeNull();
     expect(connectWords(['jira'])).toBe('Connect jira to use it');
     expect(connectWords(['jira', 'notion'])).toBe('Connect jira and notion to use them');

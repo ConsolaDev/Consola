@@ -128,6 +128,9 @@ export function PluginsPage({ me, workspace }: SectionProps) {
   const view = plugins.state?.answer.kind === 'loaded' ? plugins.state.answer.plugins : null;
   const listed = available.state?.answer.kind === 'loaded' ? available.state.answer.plugins : null;
   const gitHub: GitHubStanding = view?.gitHub ?? 'connected';
+  // What a plugin's servers wait for, which its row and its drawer both say.
+  const servers = view?.canManage === true && view.components.mcpServers.length > 0;
+  const connections = useConnectionsHeld(workspace.id, servers);
   const key = pluginsPageKey(route);
 
   async function reload() {
@@ -222,6 +225,7 @@ export function PluginsPage({ me, workspace }: SectionProps) {
           workspace={workspace}
           plugins={plugins}
           available={available}
+          connections={connections}
           notice={notice}
           titleRef={titleRef.current}
           onDismiss={() => {
@@ -239,6 +243,7 @@ export function PluginsPage({ me, workspace }: SectionProps) {
         personId={me.user.id}
         view={view}
         available={available}
+        connections={connections}
         gitHub={gitHub}
         onDialog={setDialog}
         onClose={() => replaceHash(hashUnder(route))}
@@ -262,6 +267,7 @@ function Overview({
   workspace,
   plugins,
   available,
+  connections,
   notice,
   titleRef,
   onDismiss,
@@ -271,6 +277,7 @@ function Overview({
   workspace: { id: string; name: string };
   plugins: ReturnType<typeof usePlugins>;
   available: ReturnType<typeof useAvailablePlugins>;
+  connections: readonly McpConnection[] | null;
   notice: string | null;
   titleRef: Ref<HTMLHeadingElement>;
   onDismiss: () => void;
@@ -291,8 +298,6 @@ function Overview({
     const timer = setTimeout(() => void reload(true), SYNC_READ_MS);
     return () => clearTimeout(timer);
   }, [syncing, state, reload]);
-  const servers = view?.canManage === true && view.components.mcpServers.length > 0;
-  const connections = useConnectionsHeld(workspace.id, servers);
 
   const installed = view === null ? [] : searchInstalled(view.plugins, listed ?? [], query);
   const kept = listed === null ? null : searchListed(notInstalled(listed), query);

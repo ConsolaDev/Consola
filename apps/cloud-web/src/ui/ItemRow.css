@@ -143,6 +143,33 @@
   max-width: 100%;
 }
 
+/* Words that open something else than the row, over the link the row is. */
+.item-state-link {
+  position: relative;
+  z-index: 1;
+  border-radius: 3px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.item-state-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.item-state-link:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+
+/* Where nothing can point, it looks like the link it is. */
+@media (hover: none) {
+  .item-state-link {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
 /* A row on one line: how it stands sits at the right of its name, or under it where that is too
    long for the line. */
 .item-grid[data-dense] > .item-row {
