@@ -23,16 +23,19 @@ customers type and parses what those servers send back. A missed guard or a
 parser's bug here costs only the calls passing through it then, never the
 API's database, keys or tenants.
 
-**Two doors, on two listeners**, so a firewall can tell them apart:
+**Two doors, on two listeners**, each on a host and a port of its own, so the
+internal door can stay on loopback while the run door is open to sandboxes,
+and a firewall can tell them apart:
 
-- **The run door** (`RUN_PORT`, 3300), for sandboxes:
+- **The run door** (`HOST` and `RUN_PORT`, 3300), for sandboxes:
   `/mcp/{server}` (Streamable HTTP), with `Authorization: Bearer <run token>`.
   Per MCP session the relay is an MCP server to the agent's CLI and an MCP
   client to the server, never a byte pipe: it lists and admits only the tools
   the run was given, reads only the MCP app documents of those tools ("MCP
   apps"), and reports every call.
-- **The internal door** (`INTERNAL_PORT`, 3301), for the API alone, never
-  exposed to the internet: `POST /internal/probe` with
+- **The internal door** (`INTERNAL_HOST`, loopback unless set, and
+  `INTERNAL_PORT`, 3301), for the API alone, never exposed to the internet:
+  `POST /internal/probe` with
   `Authorization: Bearer <RELAY_SECRET>`, which connects to a server with the
   credential the API sends and answers its tools, so the API itself never
   connects to a customer's address.
@@ -342,9 +345,21 @@ session, a 401 marking the server failed):
   connect an `initialize` makes) each counted as a call, and **one list at a
   time in a session**: lists asked while one is open share its answer and its
   hash, so an agent cannot fill the guard's connections to a server every run
-  shares (`LIMITS.connectionsPerOrigin`). An `initialize` past them is a 503
-  in words ("Try again shortly"), and reaches no server. A shared list takes
-  no one asker's stop, and is bounded by its own time. And
+  shares (`LIMITS.connectionsPerOrigin`). An `initialize` and a list wait for
+  one of the run's slots, `LIMITS.connectMs` at most, in the order they came,
+  since Claude's CLI marks a server failed for its whole session when its
+  connect or its first list is refused; a slot given back goes to the first
+  of them. One that finds none in time is refused as before: an `initialize`
+  a 503 in words ("Try again shortly") that reaches no server, a list in
+  words (`RUN_WORDS.tooManyCalls`). A call and an app's document read never
+  wait: each is refused at once, and the agent hears it and goes on. At most
+  `LIMITS.sessionsPerRun` of a run's requests wait, which is what its
+  sessions can ask (an `initialize` holds one of their places, and a session
+  waits for one list at a time); past them one is refused at once. One given
+  up (its agent gone, its session closed, the run server closing, which stops
+  every `initialize` in the door) leaves its place at once, and no slot freed
+  after is handed to it. A shared list takes no one asker's stop, and is
+  bounded by its own time. And
   **`LIMITS.sessionsPerRun` sessions**: an `initialize`
   holds its run's slot from its first step, so initializes that come together
   cannot each find room; past the most, the run's least recently used idle
@@ -435,7 +450,8 @@ Research: MCP connections for agents in sandboxes", principle 13):
 - **The session's last list decides both.** The door keeps, per session,
   which granted tools are only an app's and which documents the others name,
   from its last list. A session that has not listed lists first (a shared
-  list, reported as any), so a client that calls or reads before it lists is
+  list, reported and waiting for a slot as any), so a client that calls or
+  reads before it lists is
   held to the same rule. A CLI lists as it connects, so this costs nothing in
   practice.
 
@@ -456,7 +472,8 @@ Not done here, and why:
 
 ## The internal door
 
-`adapters/node/internalDoor.ts`, on its own listener, for the API alone:
+`adapters/node/internalDoor.ts`, on its own listener (`INTERNAL_HOST`, loopback
+unless set, and `INTERNAL_PORT`), for the API alone:
 `POST /internal/probe` with `Authorization: Bearer <RELAY_SECRET>`, compared
 as two SHA-256 digests in constant time (`bearerCheck`) before the body is
 read, and exactly `{ url, headers }` (an address of at most 2048 characters,
@@ -526,18 +543,26 @@ the API (`ci-scope.mjs`).
   changing it refuses every live run's token at once: the relay and the API
   change it together, and live sessions lose their servers.
 - `API_URL`: the API's origin (`http://127.0.0.1:3100` in development).
-- `HOST` (`127.0.0.1`), `RUN_PORT` (3300) and `INTERNAL_PORT` (3301, never the
-  run door's): where the doors listen.
+- `HOST` (`127.0.0.1`) and `RUN_PORT` (3300): where the run door listens, for
+  sandboxes.
+- `INTERNAL_HOST` (`127.0.0.1`, whatever `HOST` says) and `INTERNAL_PORT`
+  (3301, never the run door's): where the internal door listens, for the API
+  alone. Loopback keeps it off every network but this machine's, so opening
+  the run door to sandboxes never opens it too; a deployment whose API runs on
+  another machine names the address the API reaches it on, which a firewall
+  keeps from the internet.
+- Each host is an address or a name (`127.0.0.1`, `::1`, `0.0.0.0`), with no
+  scheme, port or path; whether the machine has it is found as the door
+  listens, and a door that cannot listen stops the relay from starting.
 - `RELAY_ALLOW_LOOPBACK`: `true` or `false`, as the API's own: `true` lets a
   connection out go to this machine's loopback (development and tests, against
   a stub server); `false` or unset, never. Any other value refuses to start.
 
 ## Before deploying
 
-Nothing deploys the relay yet. Before its first deployment, **both doors
-must stop sharing one `HOST`** (`config.ts`, `adapters/node/server.ts`):
-today only a firewall keeps the internal door off the internet, so add
-`INTERNAL_HOST`, loopback unless set, for the internal door alone.
+Nothing deploys the relay yet. Nothing here waits for its first deployment:
+the doors no longer share one `HOST` (Linear CON-269), and the internal door
+listens on `INTERNAL_HOST`, loopback unless set ("Configuration").
 
 ## Tests
 
@@ -600,7 +625,11 @@ after the 404, each live list's hash, a grant lowered to read, eight calls
 at once, the credential masked in a result, a definition and a progress
 line, the server's own words, a call stopped, a session its server ended or
 whose connection changed, a recheck, lists asked together answered by one,
-a list counted toward the calls, an open's handshake holding a slot), the
+a list counted toward the calls, an open's handshake holding a slot; an open
+and a list waiting for a slot, answered once one frees and refused in the
+same words past `connectMs`, at most `sessionsPerRun` of them waiting and the
+rest refused at once, and one given up, its agent gone or its session closed,
+keeping no place and handed no slot), the
 run door for an MCP app (a granted tool's app passed and its document read
 from its server and reported, by either key; every other read refused in
 words and unsent; a tool only an app may call left out and refused; a
@@ -617,22 +646,29 @@ server ended as it opened, the 400 before `initialize`, 502 and 503, refusals in
 words alone, method not found, an app's document read and no resource
 listed, progress and a changed list, a session under
 another token or server, a session the door ended, the idle sweep, the
-sessions of a run (initializes that come together included) and closing.
+sessions of a run (initializes that come together included), an initialize
+in the door stopped as its agent goes away or the server closes (answered as
+stopping) and closing.
 `adapters/node/node.test.ts` holds the hash, the secret compared as two
 32-byte digests (`timingSafeEqual` spied), the run token's tag (the test
 vector the API's `relayTokens.test.ts` holds too), the internal door and the
-listeners (a connection whose body had not arrived when it was answered is
-ended with the answer, `Connection: close`); `adapters/api/relayApi.test.ts` the API's routes against
+listeners (each on its own host, shown by an address no interface has that
+only the door given it cannot listen on; a connection whose body had not
+arrived when it was answered is ended with the answer, `Connection: close`);
+`adapters/api/relayApi.test.ts` the API's routes against
 `fakeApi.ts`. `relay.test.ts` holds the whole: the relay `startRelay`
 builds, on port 0, asking `fakeApi.ts`, reaching `stubMcpServer.ts`, driven
 by the SDK's client as an agent's CLI: only its tools, a wrong token (a
 forged tag never asked of the API), a flood of forged tokens that stops no
 minted one, a session under another token, `server/discover`, a redirect,
-the internal door, lists asked together reaching the server once, a report
+the internal door, an agent that connects while its run has eight calls open
+waiting for one to end, lists asked together reaching the server once, a report
 for every call, the credential masked and progress passed on, a grant
 removed, a run that ended mid-session, an idle session the sweep ends, and
 an MCP app end to end (its tool passed with its `_meta.ui`, its document read
 from the server connected with the credential masked, its calls held to the
 grant, a tool only it may call refused, every other read refused and unsent,
-each reported; and a server that serves no document). `config.test.ts` and `boundary.test.ts` hold the
+each reported; and a server that serves no document). `config.test.ts` holds
+the configuration (the internal door on loopback whatever `HOST` says, each
+host an address or a name, every problem at once), and `boundary.test.ts` the
 rest.

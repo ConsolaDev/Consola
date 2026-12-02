@@ -19,11 +19,12 @@ function problemsOf(env: Record<string, string | undefined>): string[] {
 }
 
 describe('loadConfig', () => {
-  it('defaults the ports', () => {
+  it('defaults the hosts and the ports', () => {
     expect(loadConfig(valid)).toEqual({
       secret: SECRET,
       apiUrl: 'http://127.0.0.1:3100',
       host: '127.0.0.1',
+      internalHost: '127.0.0.1',
       runPort: 3300,
       internalPort: 3301,
       allowLoopback: false,
@@ -35,6 +36,51 @@ describe('loadConfig', () => {
       runPort: 0,
       internalPort: 0,
     });
+  });
+
+  it('keeps the internal door on loopback whatever HOST says, unless INTERNAL_HOST moves it', () => {
+    expect(loadConfig({ ...valid, HOST: '0.0.0.0' })).toMatchObject({
+      host: '0.0.0.0',
+      internalHost: '127.0.0.1',
+    });
+    expect(loadConfig({ ...valid, HOST: '0.0.0.0', INTERNAL_HOST: '' })).toMatchObject({
+      internalHost: '127.0.0.1',
+    });
+    expect(loadConfig({ ...valid, INTERNAL_HOST: ' 10.0.4.12 ' })).toMatchObject({
+      host: '127.0.0.1',
+      internalHost: '10.0.4.12',
+    });
+    expect(loadConfig({ ...valid, HOST: '::', INTERNAL_HOST: '::1' })).toMatchObject({
+      host: '::',
+      internalHost: '::1',
+    });
+    expect(
+      loadConfig({ ...valid, INTERNAL_HOST: 'relay-internal.sprocket.internal' }),
+    ).toMatchObject({ internalHost: 'relay-internal.sprocket.internal' });
+  });
+
+  it('takes a host to listen on as an address or a name, nothing more', () => {
+    for (const name of ['HOST', 'INTERNAL_HOST']) {
+      for (const value of [
+        'http://127.0.0.1',
+        '127.0.0.1:3301',
+        '[::1]',
+        '127.0.0.1/24',
+        'relay internal',
+        'relay..sprocket',
+        '-relay',
+      ]) {
+        expect([name, value, problemsOf({ ...valid, [name]: value })]).toEqual([
+          name,
+          value,
+          [
+            expect.stringMatching(
+              new RegExp(`^${name}: must be an address or a name to listen on`),
+            ),
+          ],
+        ]);
+      }
+    }
   });
 
   it('refuses a short secret', () => {
@@ -86,6 +132,8 @@ describe('loadConfig', () => {
     const problems = problemsOf({
       RELAY_SECRET: 'short secret',
       API_URL: 'ftp://api',
+      HOST: 'http://0.0.0.0',
+      INTERNAL_HOST: '127.0.0.1:3301',
       RUN_PORT: '-1',
       INTERNAL_PORT: '1.5',
       RELAY_ALLOW_LOOPBACK: 'yes',
@@ -93,6 +141,8 @@ describe('loadConfig', () => {
     expect(problems.map((problem) => problem.split(':')[0])).toEqual([
       'RELAY_SECRET',
       'API_URL',
+      'HOST',
+      'INTERNAL_HOST',
       'RUN_PORT',
       'INTERNAL_PORT',
       'RELAY_ALLOW_LOOPBACK',

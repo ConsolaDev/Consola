@@ -635,6 +635,16 @@ const resolvedFor = (clock: FakeClock, overrides: Partial<RunReach> = {}): Resol
 
 const never = new AbortController().signal;
 
+/** Has every call to `server` wait until released: one release a call, in the order they came. */
+function heldCalls(server: FakeServer): Array<() => void> {
+  const release: Array<() => void> = [];
+  server.answer = (name) =>
+    new Promise((done) => {
+      release.push(() => done({ content: [{ type: 'text', text: name }] }));
+    });
+  return release;
+}
+
 describe('the run door', () => {
   it('lists only the granted tools', async () => {
     const clock = fakeClock();
@@ -800,31 +810,49 @@ describe('the run door', () => {
     expect(run.server.lists).toBe(2);
   });
 
-  it('counts a list toward the run’s calls at once', async () => {
+  it('has a list wait for one of the run’s slots: answered once one frees, refused past its time', async () => {
     const clock = fakeClock();
     const run = door(() => resolvedFor(clock), clock);
     const session = await run.open();
     const other = await run.open();
     // As an agent's CLI does, it lists before it calls.
     await session.listTools();
-    const release: Array<() => void> = [];
-    run.server.answer = (name) =>
-      new Promise((done) => {
-        release.push(() => done({ content: [{ type: 'text', text: name }] }));
-      });
+    const release = heldCalls(run.server);
     const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
       session.callTool('list_issues', {}, never),
     );
     await clock.advance(0);
-    expect(await other.listTools()).toEqual(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
+    // No slot frees within `connectMs`: refused as before, in the same words, and reported.
+    const refused = other.listTools();
+    await clock.advance(0);
+    await clock.advance(LIMITS.connectMs - 1);
+    expect(run.server.lists).toBe(1);
+    await clock.advance(1);
+    expect(await refused).toEqual(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
     expect(run.reports.at(-1)).toMatchObject({
       tool: null,
       outcome: 'refused',
       refusal: 'too_many_calls',
+      durationMs: LIMITS.connectMs,
     });
     expect(run.server.lists).toBe(1);
+    // One frees within it: the list takes that slot, and is answered.
+    const waiting = other.listTools();
+    await clock.advance(0);
+    await clock.advance(LIMITS.connectMs - 1);
+    expect(run.server.lists).toBe(1);
+    release.shift()?.();
+    expect(await waiting).toEqual([LIVE[0], LIVE[1]]);
+    expect(run.server.lists).toBe(2);
+    // Its slot went back as it ended: seven calls are open, so one more goes and the next waits
+    // for nothing (a call never waits).
+    const eighth = session.callTool('get_issue', {}, never);
+    await clock.advance(0);
+    expect(await session.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
     for (const done of release.splice(0)) done();
-    await Promise.all(calls);
+    await Promise.all([...calls, eighth]);
 
     // A list in flight holds a slot too.
     let open: () => void = () => {};
@@ -875,6 +903,8 @@ describe('the run door', () => {
     const clock = fakeClock();
     const run = door(() => resolvedFor(clock), clock);
     const busy = await run.open();
+    // As an agent's CLI does, it lists before it calls: a call itself never waits for a slot.
+    await busy.listTools();
     let finish: () => void = () => {};
     run.server.openGate = new Promise((done) => {
       finish = done;
@@ -884,10 +914,12 @@ describe('the run door', () => {
     );
     await clock.advance(0);
     expect(run.server.opened).toHaveLength(1 + LIMITS.callsPerRun);
-    // Past the slots: another open is refused in words, and never reaches the server.
-    expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
-      new Refusal('too_many_calls', RUN_WORDS.tooManyOpens),
-    );
+    // Past the slots: another open waits for one, reaching no server, and is refused in words
+    // once `connectMs` passes with none freed.
+    const past = run.runDoor.open(TOKEN, SERVER, run.events);
+    await clock.advance(0);
+    await clock.advance(LIMITS.connectMs);
+    expect(await past).toEqual(new Refusal('too_many_calls', RUN_WORDS.tooManyOpens));
     expect(run.server.opened).toHaveLength(1 + LIMITS.callsPerRun);
     // The opens hold the slots a call would take, every session of the run together.
     expect(await busy.callTool('list_issues', {}, never)).toEqual(
@@ -913,6 +945,168 @@ describe('the run door', () => {
     }
     run.server.failOpen = undefined;
     expect(await run.runDoor.open(TOKEN, SERVER, run.events)).not.toBeInstanceOf(Refusal);
+  });
+
+  it('has an open wait for one of the run’s slots, and connect once one frees', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const busy = await run.open();
+    await busy.listTools();
+    const release = heldCalls(run.server);
+    const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+      busy.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    let settled = false;
+    const opening = run.runDoor.open(TOKEN, SERVER, run.events).finally(() => {
+      settled = true;
+    });
+    // It waits, reaching no server meanwhile.
+    await clock.advance(0);
+    await clock.advance(LIMITS.connectMs - 1);
+    expect(settled).toBe(false);
+    expect(run.server.opened).toHaveLength(1);
+    // A call ends within its time: the open takes that slot and connects.
+    release.shift()?.();
+    const opened = await opening;
+    expect(opened).not.toBeInstanceOf(Refusal);
+    expect(run.server.opened).toHaveLength(2);
+    // Its handshake gave the slot back: seven calls are open, so one more goes and no more.
+    const eighth = busy.callTool('get_issue', {}, never);
+    await clock.advance(0);
+    expect(await busy.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    for (const done of release.splice(0)) done();
+    await Promise.all([...calls, eighth]);
+  });
+
+  it('refuses an open that waited `connectMs` for a slot as before, and keeps no place for it', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const busy = await run.open();
+    await busy.listTools();
+    const release = heldCalls(run.server);
+    const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+      busy.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    const opening = run.runDoor.open(TOKEN, SERVER, run.events);
+    await clock.advance(0);
+    await clock.advance(LIMITS.connectMs);
+    expect(await opening).toEqual(new Refusal('too_many_calls', RUN_WORDS.tooManyOpens));
+    expect(run.server.opened).toHaveLength(1);
+    // A slot that frees after goes to no one: the open given up is never handed it.
+    release.shift()?.();
+    await clock.advance(LIMITS.connectMs);
+    expect(run.server.opened).toHaveLength(1);
+    const eighth = busy.callTool('get_issue', {}, never);
+    await clock.advance(0);
+    expect(await busy.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    for (const done of release.splice(0)) done();
+    await Promise.all([...calls, eighth]);
+    // Every slot is free again: eight calls go at once.
+    const again = Array.from({ length: LIMITS.callsPerRun }, () =>
+      busy.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    expect(release).toHaveLength(LIMITS.callsPerRun);
+    for (const done of release.splice(0)) done();
+    for (const result of await Promise.all(again)) expect(result).not.toBeInstanceOf(Refusal);
+  });
+
+  it('lets go of a waiter given up, its agent gone or its session closed: its place is freed, and no slot is ever handed to it', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const busy = await run.open();
+    const closing = await run.open();
+    await busy.listTools();
+    const release = heldCalls(run.server);
+    const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+      busy.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    // An open whose agent hangs up, and a list in a session that closes, as each waits.
+    const gone = new AbortController();
+    const opening = run.runDoor.open(TOKEN, SERVER, run.events, gone.signal);
+    const listing = closing.listTools();
+    await clock.advance(0);
+    gone.abort();
+    // The caller's own abort stays the caller's.
+    await expect(opening).rejects.toMatchObject({ name: 'AbortError' });
+    await closing.close();
+    expect(await listing).toEqual(new Refusal('session_ended', RUN_WORDS.sessionEnded(SERVER)));
+    expect(run.reports.at(-1)).toMatchObject({
+      tool: null,
+      outcome: 'refused',
+      refusal: 'session_ended',
+    });
+    // A slot that frees after goes to neither.
+    release.shift()?.();
+    await clock.advance(LIMITS.connectMs);
+    expect(run.server.opened).toHaveLength(2);
+    expect(run.server.lists).toBe(1);
+    // The run holds its eight slots, no fewer: seven calls are open, one more goes.
+    const eighth = busy.callTool('get_issue', {}, never);
+    await clock.advance(0);
+    expect(await busy.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    for (const done of release.splice(0)) done();
+    await Promise.all([...calls, eighth]);
+    // An open whose agent left before it began to wait waits for nothing.
+    const left = new AbortController();
+    left.abort();
+    const held = heldCalls(run.server);
+    const more = Array.from({ length: LIMITS.callsPerRun }, () =>
+      busy.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    await expect(run.runDoor.open(TOKEN, SERVER, run.events, left.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    for (const done of held.splice(0)) done();
+    await Promise.all(more);
+    expect(run.server.opened).toHaveLength(2);
+  });
+
+  it('holds the opens and lists that wait for a run’s slots to its sessions, refusing the rest at once', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const busy = await run.open();
+    const listing = await run.open();
+    await busy.listTools();
+    const release = heldCalls(run.server);
+    const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+      busy.callTool('list_issues', {}, never),
+    );
+    await clock.advance(0);
+    const waiting = Array.from({ length: LIMITS.sessionsPerRun }, () =>
+      run.runDoor.open(TOKEN, SERVER, run.events),
+    );
+    await clock.advance(0);
+    // The line is full: another open, and a list, are refused at once, as before.
+    expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyOpens),
+    );
+    expect(await listing.listTools()).toEqual(
+      new Refusal('too_many_calls', RUN_WORDS.tooManyCalls),
+    );
+    // Another run's line is its own: its open goes at once.
+    expect(await run.runDoor.open(OTHER_TOKEN, SERVER, run.events)).not.toBeInstanceOf(Refusal);
+    await clock.advance(LIMITS.connectMs);
+    for (const each of await Promise.all(waiting)) {
+      expect(each).toEqual(new Refusal('too_many_calls', RUN_WORDS.tooManyOpens));
+    }
+    // The line emptied as its time ran out: an open waits again, and takes the first slot freed.
+    const next = run.runDoor.open(TOKEN, SERVER, run.events);
+    await clock.advance(0);
+    release.shift()?.();
+    expect(await next).not.toBeInstanceOf(Refusal);
+    for (const done of release.splice(0)) done();
+    await Promise.all(calls);
   });
 
   it('holds a run to eight calls at once, across its sessions', async () => {

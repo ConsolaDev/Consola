@@ -41,7 +41,9 @@ import { RUN_WORDS } from '../../domain/words.js';
  * - **`initialize` connects to the server first.** The door resolves the token and opens its
  *   session with the server before the SDK answers, so a server that cannot be reached is a 502
  *   with the door's words (503 while the API does not answer), and the CLI marks the server
- *   failed in seconds rather than listing nothing.
+ *   failed in seconds rather than listing nothing. The door is handed a signal that stops it as
+ *   the agent goes away or the server closes, so an initialize waiting for one of its run's slots
+ *   gives up its place then.
  * - **Tools, and an app's document.** The SDK's `Server` declares `tools` (with `listChanged`) and
  *   `resources` with nothing more, since the SDK serves `resources/read` only for a server that
  *   declares them and an MCP app's `ui://` document is read so (the door admits nothing else).
@@ -226,6 +228,10 @@ async function jsonOf(
 const tooLarge = (): Response =>
   rpcError(413, null, -32_000, 'The request is larger than the relay reads.');
 
+/** The answer to an initialize once the server is closing: the CLI may try again shortly. */
+const stoppingAnswer = (body: unknown): Response =>
+  rpcError(503, idOf(body), -32_000, 'The relay is stopping. Try again shortly.');
+
 export function createRunServer(options: {
   door: RunDoor;
   hash: Hasher;
@@ -237,6 +243,11 @@ export function createRunServer(options: {
   const { door, hash, tokenCheck, clock, log } = options;
   const sessions = new Map<string, Held>();
   let closed = false;
+  /**
+   * Aborted as the server closes: every initialize still in the door gives up, whether it waits
+   * for one of its run's slots or connects, as one whose agent went away does.
+   */
+  const stopping = new AbortController();
 
   const closeHeld = (held: Held): Promise<void> => {
     if (held.closing !== undefined) return held.closing;
@@ -408,9 +419,10 @@ export function createRunServer(options: {
             else endHeld(held);
           },
         },
-        request.signal,
+        AbortSignal.any([request.signal, stopping.signal]),
       );
     } catch (error) {
+      if (closed) return stoppingAnswer(body);
       // The agent hung up as the door connected, or the door failed: never the error's words.
       log(
         `a session on ${server} failed to open: ${error instanceof Error ? error.name : 'unknown'}`,
@@ -427,7 +439,7 @@ export function createRunServer(options: {
     }
     if (closed) {
       await session.close();
-      return rpcError(503, idOf(body), -32_000, 'The relay is stopping. Try again shortly.');
+      return stoppingAnswer(body);
     }
     if (endedEarly || session.ended) {
       // Its server ended it before it was answered: a failure to reach, in the door's words.
@@ -511,9 +523,7 @@ export function createRunServer(options: {
         }
       }
       if (held !== undefined) return serve(held, request, body);
-      if (closed) {
-        return rpcError(503, idOf(body), -32_000, 'The relay is stopping. Try again shortly.');
-      }
+      if (closed) return stoppingAnswer(body);
       if (request.method !== 'POST' || !isInitializeRequest(body)) {
         return rpcError(
           400,
@@ -541,6 +551,7 @@ export function createRunServer(options: {
 
     async close() {
       closed = true;
+      stopping.abort();
       await Promise.all([...sessions.values()].map((held) => closeHeld(held)));
     },
 

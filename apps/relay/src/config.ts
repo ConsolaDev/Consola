@@ -10,8 +10,15 @@ export type RelayConfig = {
   secret: string;
   /** `API_URL`: the API's origin, `http://127.0.0.1:3100` in development. */
   apiUrl: string;
-  /** `HOST` (`127.0.0.1` when unset): where both doors listen. */
+  /** `HOST` (`127.0.0.1` when unset): where the run door listens, for sandboxes. */
   host: string;
+  /**
+   * `INTERNAL_HOST` (`127.0.0.1` when unset, whatever `HOST` says): where the internal door
+   * listens, for the API alone. Loopback keeps it off every network but this machine's, so a
+   * deployment that opens the run door to sandboxes never opens it too; one whose API runs on
+   * another machine names the address the API reaches, which a firewall keeps from the internet.
+   */
+  internalHost: string;
   /** `RUN_PORT` (3300 when unset): the run door, for sandboxes. */
   runPort: number;
   /** `INTERNAL_PORT` (3301 when unset): the internal door, for the API alone, never exposed. */
@@ -27,7 +34,11 @@ export type RelayConfig = {
 /** Where the API's `RELAY_INTERNAL_URL` and the tunnel expect the relay in development. */
 export const DEFAULT_RUN_PORT = 3300;
 export const DEFAULT_INTERNAL_PORT = 3301;
+/** Each door's host when unset: loopback. */
 export const DEFAULT_HOST = '127.0.0.1';
+
+const HOST_RULE =
+  'must be an address or a name to listen on, such as 127.0.0.1, ::1 or 0.0.0.0, with no scheme, port or path';
 
 export class ConfigError extends Error {
   readonly problems: string[];
@@ -58,6 +69,25 @@ function originOf(value: string): string | null {
   return url.origin;
 }
 
+/**
+ * A name, or an IPv4 address: labels of letters, digits and dashes (never first or last), joined
+ * by single dots.
+ */
+const HOST_NAME =
+  /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+/** An IPv6 address, with no brackets: hex digits, dots and two colons at least (`::`, `::1`). */
+const IPV6_ADDRESS = /^[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*$/;
+
+/**
+ * A host to listen on from its text (`fallback` when unset), or null when it is no address or
+ * name: a scheme, a port, a path or a space is a mistake that would otherwise surface only as the
+ * relay fails to listen. Whether the machine has that address is the listener's to find.
+ */
+function hostOf(text: string, fallback: string): string | null {
+  if (text === '') return fallback;
+  return HOST_NAME.test(text) || IPV6_ADDRESS.test(text) ? text : null;
+}
+
 /** A port from its text, its default when unset, or null when it is not one. */
 function portOf(text: string, fallback: number): number | null {
   const port = text === '' ? fallback : Number(text);
@@ -85,6 +115,12 @@ export function loadConfig(env: Record<string, string | undefined>): RelayConfig
     );
   }
 
+  const host = hostOf(value('HOST'), DEFAULT_HOST);
+  if (host === null) problems.push(`HOST: ${HOST_RULE}`);
+  // Never `HOST` when unset: the internal door stays on loopback unless named apart.
+  const internalHost = hostOf(value('INTERNAL_HOST'), DEFAULT_HOST);
+  if (internalHost === null) problems.push(`INTERNAL_HOST: ${HOST_RULE}`);
+
   const runPort = portOf(value('RUN_PORT'), DEFAULT_RUN_PORT);
   if (runPort === null) problems.push('RUN_PORT: must be a whole number from 0 to 65535');
   const internalPort = portOf(value('INTERNAL_PORT'), DEFAULT_INTERNAL_PORT);
@@ -103,10 +139,23 @@ export function loadConfig(env: Record<string, string | undefined>): RelayConfig
     );
   }
 
-  const host = value('HOST') || DEFAULT_HOST;
-
-  if (problems.length > 0 || apiUrl === null || runPort === null || internalPort === null) {
+  if (
+    problems.length > 0 ||
+    apiUrl === null ||
+    host === null ||
+    internalHost === null ||
+    runPort === null ||
+    internalPort === null
+  ) {
     throw new ConfigError(problems);
   }
-  return { secret, apiUrl, host, runPort, internalPort, allowLoopback: loopback === 'true' };
+  return {
+    secret,
+    apiUrl,
+    host,
+    internalHost,
+    runPort,
+    internalPort,
+    allowLoopback: loopback === 'true',
+  };
 }

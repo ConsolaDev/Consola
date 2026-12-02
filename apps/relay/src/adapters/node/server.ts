@@ -4,7 +4,8 @@ import type { Log } from '../../application/ports.js';
 
 /**
  * The relay's two listeners on Node's HTTP server (`AGENTS.md`, "Two doors"): the run door, for
- * sandboxes, and the internal door, for the API alone, each on a port of its own so a firewall
+ * sandboxes, and the internal door, for the API alone, each on a host and a port of its own, so
+ * the internal door can stay on loopback while the run door is open to sandboxes, and a firewall
  * can tell them apart. They only carry bytes: each request becomes a web-standard `Request` for
  * its door's handler, and its `Response` is streamed back as it comes (an event stream stays open
  * as long as its handler keeps it).
@@ -25,7 +26,7 @@ import type { Log } from '../../application/ports.js';
 export type Handler = (request: Request) => Promise<Response>;
 
 /** One listener: where it listens, what answers it, and the most of a body it reads. */
-export type Door = { port: number; handle: Handler; maxBytes: number };
+export type Door = { host: string; port: number; handle: Handler; maxBytes: number };
 
 export type Served = { runPort: number; internalPort: number; close(): Promise<void> };
 
@@ -242,21 +243,21 @@ const stop = (server: Server): Promise<void> =>
   });
 
 /**
- * Both doors, listening on `host`: the run door and the internal door on their own ports. Closing
- * stops both and ends every connection still open (the caller ends its sessions first).
+ * Both doors, each listening on its own host and port: the run door and the internal door. If
+ * either cannot listen, neither does. Closing stops both and ends every connection still open
+ * (the caller ends its sessions first).
  */
 export async function serveRelay(options: {
-  host: string;
   run: Door;
   internal: Door;
   log: Log;
 }): Promise<Served> {
   const run = listenerFor(options.run, 'run door', options.log);
   const internal = listenerFor(options.internal, 'internal door', options.log);
-  const runPort = await listen(run, options.run.port, options.host);
+  const runPort = await listen(run, options.run.port, options.run.host);
   let internalPort: number;
   try {
-    internalPort = await listen(internal, options.internal.port, options.host);
+    internalPort = await listen(internal, options.internal.port, options.internal.host);
   } catch (error) {
     await stop(run);
     throw error;

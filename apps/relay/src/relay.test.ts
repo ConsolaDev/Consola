@@ -77,6 +77,7 @@ async function setUp(
     secret: RELAY_SECRET,
     apiUrl: api.apiUrl,
     host: '127.0.0.1',
+    internalHost: '127.0.0.1',
     runPort: 0,
     internalPort: 0,
     allowLoopback: true,
@@ -320,6 +321,41 @@ describe('the relay', () => {
         )
       ).status,
     ).toBe(404);
+  });
+
+  it('an agent that connects while its run has eight calls open waits for one to end, then connects', async () => {
+    const release: Array<() => void> = [];
+    const { relay, server } = await setUp({
+      stub: {
+        onCall: () =>
+          new Promise((done) => {
+            release.push(() => done(undefined));
+          }),
+      },
+    });
+    const { client } = await agent(relay);
+    await client.listTools();
+    const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+      client.callTool({ name: 'list_issues', arguments: {} }),
+    );
+    await until(() => release.length === LIMITS.callsPerRun, 'eight calls at the server');
+    let connected = false;
+    const second = agent(relay).then((each) => {
+      connected = true;
+      return each;
+    });
+    // It waits for a slot: its initialize reaches no server meanwhile.
+    await new Promise((later) => setTimeout(later, 200));
+    expect(connected).toBe(false);
+    expect(server.requests.filter((request) => request.rpc === 'initialize')).toHaveLength(1);
+    // A call ends: the waiting initialize takes its slot, connects, and its agent lists.
+    release.shift()?.();
+    const { client: other } = await second;
+    expect(server.requests.filter((request) => request.rpc === 'initialize')).toHaveLength(2);
+    const { tools } = await other.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(['list_issues', 'get_issue']);
+    for (const done of release.splice(0)) done();
+    await Promise.all(calls);
   });
 
   it('lists asked together in one session reach the server once', async () => {

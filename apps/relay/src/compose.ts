@@ -85,10 +85,21 @@ export async function startRelay(
     probe: (target, signal) => probe(open, sha256, target, signal),
     log,
   });
+  // The run door on `HOST`, for sandboxes; the internal door on `INTERNAL_HOST`, loopback unless
+  // set, for the API alone.
   const served = await serveRelay({
-    host: config.host,
-    run: { port: config.runPort, handle: run.handle, maxBytes: LIMITS.messageBytes },
-    internal: { port: config.internalPort, handle: internal, maxBytes: BODY_MAX },
+    run: {
+      host: config.host,
+      port: config.runPort,
+      handle: run.handle,
+      maxBytes: LIMITS.messageBytes,
+    },
+    internal: {
+      host: config.internalHost,
+      port: config.internalPort,
+      handle: internal,
+      maxBytes: BODY_MAX,
+    },
     log,
   });
 

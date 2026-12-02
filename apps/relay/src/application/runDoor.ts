@@ -44,7 +44,11 @@ import type {
  * - **At most `LIMITS.callsPerRun` requests to the server at once for one token**, every session
  *   of it together, a list and a session's handshake each counted as a call; and **one list at a
  *   time in a session**, every list asked meanwhile sharing its answer, so an agent cannot fill a
- *   server's connections, which every run shares.
+ *   server's connections, which every run shares. An open and a list find a slot by waiting for
+ *   one (`LIMITS.connectMs` at most, in the order they came), since an agent's CLI marks a server
+ *   failed for good when its connect or its first list is refused; a call and a read never wait,
+ *   since an agent hears their refusal and goes on. At most `LIMITS.sessionsPerRun` of a run's
+ *   requests wait: past them, one is refused at once.
  * - **The credential never reaches the agent.** In everything passed on (definitions, results,
  *   progress, a server's own words), every value of the credential's headers, whole or as its
  *   token, is `[redacted]`.
@@ -155,15 +159,75 @@ const sameTarget = (a: RunReach, b: RunReach): boolean =>
   a.url === b.url &&
   canonicalJson(a.headers) === canonicalJson(b.headers);
 
+/**
+ * How a wait for one of a run's slots ended: it holds one (`taken`), none freed within
+ * `LIMITS.connectMs` or the run's line was full (`busy`), or its caller gave it up (`stopped`).
+ */
+type SlotWait = 'taken' | 'busy' | 'stopped';
+
 export function createRunDoor(ports: RunDoorPorts): RunDoor {
   const { resolve, hash, report, clock } = ports;
   /** The calls open for each token, every session's together. */
   const callsOpen = new Map<string, number>();
+  /**
+   * The requests of each token waiting for one of its slots, in the order they came. A slot given
+   * back goes to the first of them (`release`), so none goes to a request that came later; one
+   * given up leaves its line at once, so none is ever handed to it.
+   */
+  const waiting = new Map<string, Array<() => void>>();
 
+  /** Takes one of the run's slots, when one is free. */
+  const take = (token: string): boolean => {
+    const open = callsOpen.get(token) ?? 0;
+    if (open >= LIMITS.callsPerRun) return false;
+    callsOpen.set(token, open + 1);
+    return true;
+  };
+
+  /** Gives a slot back: to the first request waiting for one, which then holds it, or to the run. */
   const release = (token: string): void => {
+    const line = waiting.get(token);
+    const next = line?.shift();
+    if (line?.length === 0) waiting.delete(token);
+    if (next !== undefined) {
+      next();
+      return;
+    }
     const left = (callsOpen.get(token) ?? 1) - 1;
     if (left <= 0) callsOpen.delete(token);
     else callsOpen.set(token, left);
+  };
+
+  /**
+   * Takes one of the run's slots, waiting for one to be given back for at most
+   * `LIMITS.connectMs`, until `stop` is aborted. At most `LIMITS.sessionsPerRun` of a run's
+   * requests wait, which is what its sessions can ask (an open holds one of their places, and a
+   * session waits for one list at a time); past them a request is `busy` at once. A request whose
+   * wait ends without a slot has left its line by then: it holds nothing, and is handed nothing.
+   */
+  const slotFor = (token: string, stop: AbortSignal | undefined): Promise<SlotWait> => {
+    if (take(token)) return Promise.resolve('taken');
+    if (stop?.aborted === true) return Promise.resolve('stopped');
+    const line = waiting.get(token) ?? [];
+    if (line.length >= LIMITS.sessionsPerRun) return Promise.resolve('busy');
+    waiting.set(token, line);
+    return new Promise((settle) => {
+      let cancelTimer: () => void = () => {};
+      const leave = (how: SlotWait): void => {
+        cancelTimer();
+        stop?.removeEventListener('abort', stopped);
+        const at = line.indexOf(given);
+        if (at !== -1) line.splice(at, 1);
+        if (line.length === 0 && waiting.get(token) === line) waiting.delete(token);
+        settle(how);
+      };
+      // Handed the slot by `release`, which has already taken it off the line.
+      const given = (): void => leave('taken');
+      const stopped = (): void => leave('stopped');
+      line.push(given);
+      cancelTimer = clock.after(LIMITS.connectMs, () => leave('busy'));
+      stop?.addEventListener('abort', stopped, { once: true });
+    });
   };
 
   return {
@@ -182,6 +246,8 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
       let ended = false;
       let closing: Promise<void> | undefined;
       let upstream: Upstream | undefined;
+      /** Aborted as the session ends or closes: a list waiting for a slot then gives it up. */
+      const stopping = new AbortController();
 
       const reported = (
         startedAtMs: number,
@@ -208,6 +274,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
       const closeUpstream = (): Promise<void> => {
         closing ??= (async () => {
           ended = true;
+          stopping.abort();
           await upstream?.close();
         })();
         return closing;
@@ -223,11 +290,13 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
 
       // The handshake is a request to the server like a call: it holds one of the run's slots
       // while it runs, so a run's opens cannot take every connection to a server many runs share.
-      const busy = callsOpen.get(token) ?? 0;
-      if (busy >= LIMITS.callsPerRun) {
-        return new Refusal('too_many_calls', RUN_WORDS.tooManyOpens);
+      // It waits for one, since an agent's CLI whose connect is refused marks the server failed.
+      const slot = await slotFor(token, signal);
+      if (slot === 'stopped') {
+        // The agent went away as it waited: its own abort, as one during the handshake would be.
+        signal?.throwIfAborted();
       }
-      callsOpen.set(token, busy + 1);
+      if (slot !== 'taken') return new Refusal('too_many_calls', RUN_WORDS.tooManyOpens);
       const startedAt = clock.now();
       try {
         upstream = await ports.open({ url: opened.url, headers: { ...opened.headers } }, signal, {
@@ -294,13 +363,20 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
               reported(started, null, 'refused', reach.code, 0);
               return reach;
             }
-            // A list is a request to the server like a call: it takes one of the run's slots.
-            const open = callsOpen.get(token) ?? 0;
-            if (open >= LIMITS.callsPerRun) {
+            // A list is a request to the server like a call: it takes one of the run's slots,
+            // waiting for one, since an agent's CLI whose first list is refused marks the server
+            // failed.
+            const slot = await slotFor(token, stopping.signal);
+            if (slot === 'busy') {
               reported(started, null, 'refused', 'too_many_calls', 0);
               return new Refusal('too_many_calls', RUN_WORDS.tooManyCalls);
             }
-            callsOpen.set(token, open + 1);
+            if (slot === 'stopped' || ended) {
+              // The session ended as the list waited (handed a slot as it did, it gives it back).
+              if (slot === 'taken') release(token);
+              reported(started, null, 'refused', 'session_ended', 0);
+              return new Refusal('session_ended', RUN_WORDS.sessionEnded(server));
+            }
             let tools: ToolDefinition[];
             try {
               tools = await connected.list();
@@ -359,11 +435,10 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           if (known.appOnly.has(name)) {
             return refuse(new Refusal('app_only', RUN_WORDS.appOnly(name)));
           }
-          const open = callsOpen.get(token) ?? 0;
-          if (open >= LIMITS.callsPerRun) {
+          // A call never waits for a slot: the agent hears the refusal, and calls again.
+          if (!take(token)) {
             return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
           }
-          callsOpen.set(token, open + 1);
           try {
             const heard =
               onProgress === undefined
@@ -417,11 +492,10 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           if (!named.some((tool) => reach.tools.includes(tool))) {
             return refuse(new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument));
           }
-          const open = callsOpen.get(token) ?? 0;
-          if (open >= LIMITS.callsPerRun) {
+          // Nor does a read: refused, the app's tool stays a plain row.
+          if (!take(token)) {
             return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
           }
-          callsOpen.set(token, open + 1);
           try {
             const result = redactedEverywhere(await connected.read(uri, callers), secrets);
             reported(started, null, 'ok', null, utf8Bytes(JSON.stringify(result)));

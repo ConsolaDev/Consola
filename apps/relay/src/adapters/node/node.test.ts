@@ -214,9 +214,8 @@ describe('the internal door', () => {
 async function listening(run: Handler, internal: Handler, maxBytes = 1024) {
   const lines: string[] = [];
   const served = await serveRelay({
-    host: '127.0.0.1',
-    run: { port: 0, handle: run, maxBytes },
-    internal: { port: 0, handle: internal, maxBytes },
+    run: { host: '127.0.0.1', port: 0, handle: run, maxBytes },
+    internal: { host: '127.0.0.1', port: 0, handle: internal, maxBytes },
     log: (line) => lines.push(line),
   });
   closers.push(() => served.close());
@@ -300,6 +299,33 @@ describe('the listeners', () => {
     expect(
       await (await fetch(`http://127.0.0.1:${served.internalPort}/internal/probe`)).text(),
     ).toBe('internal /internal/probe');
+  });
+
+  it('listen each on its own host', async () => {
+    // An address no interface of this machine has (TEST-NET-1, which routes nowhere): a door
+    // given it cannot listen, whatever the other's host, so each listens where it was told alone.
+    const nowhere = '192.0.2.1';
+    const door = (host: string) => ({
+      host,
+      port: 0,
+      handle: async () => new Response(null),
+      maxBytes: 1024,
+    });
+    await expect(
+      serveRelay({ run: door('127.0.0.1'), internal: door(nowhere), log: () => {} }),
+    ).rejects.toMatchObject({ code: 'EADDRNOTAVAIL' });
+    await expect(
+      serveRelay({ run: door(nowhere), internal: door('127.0.0.1'), log: () => {} }),
+    ).rejects.toMatchObject({ code: 'EADDRNOTAVAIL' });
+    const served = await serveRelay({
+      run: door('127.0.0.1'),
+      internal: door('127.0.0.1'),
+      log: () => {},
+    });
+    closers.push(() => served.close());
+    expect((await fetch(`http://127.0.0.1:${served.internalPort}/internal/probe`)).status).toBe(
+      200,
+    );
   });
 
   it('carry a request’s method, headers and body, and refuse one past the cap', async () => {

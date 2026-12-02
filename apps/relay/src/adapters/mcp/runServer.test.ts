@@ -54,6 +54,8 @@ function fakeDoor() {
   const state = {
     sessions,
     opens: 0,
+    /** The signal each open was handed, in the order they came. */
+    signals: [] as Array<AbortSignal | undefined>,
     /** Each open waits for this, when set: for requests that must all be in the door at once. */
     gate: undefined as Promise<void> | undefined,
     refuseOpen: undefined as Refusal | undefined,
@@ -77,8 +79,9 @@ function fakeDoor() {
         : new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument),
   };
   const door: RunDoor = {
-    async open(token, server, events) {
+    async open(token, server, events, signal) {
       state.opens += 1;
+      state.signals.push(signal);
       await state.gate;
       if (state.refuseOpen !== undefined) return state.refuseOpen;
       let ended = false;
@@ -726,6 +729,72 @@ describe('the run server', () => {
     });
     expect(state.sessions[0]?.closed).toBe(true);
     expect(server.size).toBe(0);
+  });
+
+  it('stops an initialize in the door as its agent goes away, or as the server closes', async () => {
+    const { server, state } = setUp();
+    let open: () => void = () => {};
+    // The door holds both opens, as it would while each waits for one of the run's slots.
+    state.gate = new Promise((done) => {
+      open = done;
+    });
+    const hangUp = new AbortController();
+    const leaving = server.handle(
+      new Request(new URL('/mcp/linear', ORIGIN), {
+        method: 'POST',
+        headers: {
+          ...bearer(TOKEN),
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify(INITIALIZE),
+        signal: hangUp.signal,
+      }),
+    );
+    const staying = ask(server, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE });
+    for (let tries = 0; tries < 100 && state.opens < 2; tries += 1) {
+      await new Promise((settled) => setTimeout(settled, 5));
+    }
+    expect(state.signals.map((signal) => signal?.aborted)).toEqual([false, false]);
+    hangUp.abort();
+    expect(state.signals.map((signal) => signal?.aborted)).toEqual([true, false]);
+    // Closing stops every initialize still in the door, and answers it as stopping.
+    const closing = server.close();
+    expect(state.signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+    open();
+    await closing;
+    const answer = await staying;
+    expect(answer.status).toBe(503);
+    expect(await answer.json()).toMatchObject({
+      error: { message: 'The relay is stopping. Try again shortly.' },
+    });
+    await leaving;
+    expect(server.size).toBe(0);
+  });
+
+  it('answers an initialize the door stopped as the server closed as stopping, not as failed', async () => {
+    // A door that waits until it is stopped, as one waiting for a run's slot does.
+    const stopped = createRunServer({
+      door: {
+        open: (_token, _server, _events, signal) =>
+          new Promise((_opened, failed) => {
+            signal?.addEventListener('abort', () => failed(signal.reason), { once: true });
+          }),
+      },
+      hash: sha256,
+      tokenCheck: () => true,
+      clock: fakeClock(),
+      log: () => {},
+    });
+    const answering = ask(stopped, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE });
+    await new Promise((settled) => setTimeout(settled, 5));
+    await stopped.close();
+    const answer = await answering;
+    expect(answer.status).toBe(503);
+    expect(await answer.json()).toMatchObject({
+      error: { message: 'The relay is stopping. Try again shortly.' },
+    });
+    expect(stopped.size).toBe(0);
   });
 
   it('ends every session as it closes, and opens none after', async () => {

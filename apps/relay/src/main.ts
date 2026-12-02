@@ -10,6 +10,10 @@ const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
 
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
+/** A host and a port as an address names them: an IPv6 address in brackets. */
+const where = (host: string, port: number): string =>
+  `${host.includes(':') ? `[${host}]` : host}:${port}`;
+
 function cannotStart(problems: string[]): never {
   console.error(['The relay cannot start:', ...problems.map((p) => `  ${p}`)].join('\n'));
   process.exit(1);
@@ -36,12 +40,12 @@ try {
       ? ` (${error.code})`
       : '';
   cannotStart([
-    `It could not listen on ${config.host}:${config.runPort} and ${config.host}:${config.internalPort}${code}.`,
+    `It could not listen on ${where(config.host, config.runPort)} and ${where(config.internalHost, config.internalPort)}${code}.`,
   ]);
 }
 
 console.info(
-  `Consola relay: the run door on http://${config.host}:${running.runPort}, the internal door on http://${config.host}:${running.internalPort}, for the API at ${config.apiUrl}${config.allowLoopback ? ' (loopback allowed)' : ''}`,
+  `Consola relay: the run door on http://${where(config.host, running.runPort)}, the internal door on http://${where(config.internalHost, running.internalPort)}, for the API at ${config.apiUrl}${config.allowLoopback ? ' (loopback allowed)' : ''}`,
 );
 
 let stopping = false;

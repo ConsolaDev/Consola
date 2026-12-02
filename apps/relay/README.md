@@ -8,8 +8,9 @@ reports every call. Every connection it makes goes through one guard: https only
 addresses only, no redirects, and a size and a time for every answer. It holds no database and no
 keys. `AGENTS.md` says how it works and the rules its code keeps.
 
-It listens on two ports: the run door (3300), for sandboxes, and the internal door (3301), for the
-API alone, which a firewall keeps closed to the internet.
+It listens on two ports: the run door (3300, on `HOST`), for sandboxes, and the internal door
+(3301, on `INTERNAL_HOST`, loopback unless set), for the API alone, which a firewall keeps closed
+to the internet.
 
 ## Run it locally
 
