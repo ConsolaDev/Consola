@@ -10,15 +10,15 @@ import type {
 } from './mcpConnections';
 
 /*
- * What the pages say of MCP connections: Customize › MCP servers and a factory's section. Plain,
+ * What the pages say of MCP connections: Customize › MCPs and a factory's section. Plain,
  * short sentences, as the other pages say theirs.
  */
 
 /** Where MCP servers are checked, edited, granted and removed, as a sentence names the page. */
-export const MCP_SERVERS_PLACE = 'Customize › MCP servers';
+export const MCPS_PLACE = 'Customize › MCPs';
 
-/** What the MCP servers page says under its title. */
-export function mcpServersIntro(workspaceName: string): string {
+/** What the MCPs page says under its title. */
+export function mcpsIntro(workspaceName: string): string {
   return `The remote servers whose tools ${workspaceName}’s agents may use, each granted to the factories that need it.`;
 }
 
@@ -53,10 +53,10 @@ export function toolsSummary(names: McpTools['names']): string {
 }
 
 /**
- * Where a health is read, which decides the fix its sentence offers: the MCP servers page for an
+ * Where a health is read, which decides the fix its sentence offers: the MCPs page for an
  * owner or admin on a server with a relay (`servers`) or without one (`servers-no-relay`, where
  * Check is off), the same page for a member, who can only ask, or a factory's page, which has no
- * Check or Edit and points at the MCP servers page.
+ * Check or Edit and points at the MCPs page.
  */
 export type McpHealthPlace = 'servers' | 'servers-no-relay' | 'member' | 'factory';
 
@@ -75,25 +75,25 @@ const HEALTH_FIXES: Record<Exclude<McpHealth, 'ok'>, Record<McpHealthPlace, stri
     servers: 'Press Check to read the server’s tools.',
     'servers-no-relay': 'This server has no relay to read tools with.',
     member: 'Ask an owner or admin to check it.',
-    factory: `An owner or admin can check it in ${MCP_SERVERS_PLACE}.`,
+    factory: `An owner or admin can check it in ${MCPS_PLACE}.`,
   },
   unreachable: {
     servers: 'Check its address, then press Check.',
     'servers-no-relay': 'Check its address with Edit.',
     member: 'Ask an owner or admin to check its address.',
-    factory: `An owner or admin can check its address in ${MCP_SERVERS_PLACE}.`,
+    factory: `An owner or admin can check its address in ${MCPS_PLACE}.`,
   },
   refused: {
     servers: 'Check its address and key, then press Check.',
     'servers-no-relay': 'Check its address and key with Edit.',
     member: 'Ask an owner or admin to check its address and key.',
-    factory: `An owner or admin can check its address and key in ${MCP_SERVERS_PLACE}.`,
+    factory: `An owner or admin can check its address and key in ${MCPS_PLACE}.`,
   },
   needs_reconnect: {
     servers: 'Edit the connection and enter the key again.',
     'servers-no-relay': 'Edit the connection and enter the key again.',
     member: 'Ask an owner or admin to enter the key again.',
-    factory: `An owner or admin can enter the key again in ${MCP_SERVERS_PLACE}.`,
+    factory: `An owner or admin can enter the key again in ${MCPS_PLACE}.`,
   },
 };
 
@@ -225,10 +225,10 @@ export function grantsNotSaved(message: string): string {
 export const FACTORY_MCP_PURPOSE =
   'The MCP servers this factory’s agents may use: its own, and the workspace’s granted to it.';
 export const NO_FACTORY_CONNECTIONS = 'No MCP server is connected for this factory.';
-export const FACTORY_ADD_HINT = `Add a server of its own here, or grant it one of the workspace’s in ${MCP_SERVERS_PLACE}.`;
+export const FACTORY_ADD_HINT = `Add a server of its own here, or grant it one of the workspace’s in ${MCPS_PLACE}.`;
 
-/** The factory section's link to the MCP servers page, for an owner or admin. */
-export const CHECK_EDIT_GRANT = `Check, edit and grant in ${MCP_SERVERS_PLACE}`;
+/** The factory section's link to the MCPs page, for an owner or admin. */
+export const CHECK_EDIT_GRANT = `Check, edit and grant in ${MCPS_PLACE}`;
 export const NO_AGENT_SERVERS = 'No agent in this factory’s files names an MCP server.';
 export const SHARED_SANDBOX_NOTE =
   'A run’s agents share one sandbox for now, so each can reach the servers any of them names.';

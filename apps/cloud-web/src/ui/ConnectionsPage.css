@@ -1,8 +1,8 @@
 /* Settings' Connections, laid out as Devin's: the overview is a catalogue of groups, each a title
    and a line of what it is for over a rounded card of its services, a service a row of its mark,
    its name and where it stands; a service's own page opens on its head (back to Connections, its
-   mark, name, purpose and status), then its accounts in the same rounded cards. Customize's MCP
-   servers page draws its rows with these lists too. The page's title, buttons and chips are
+   mark, name, purpose and status), then its accounts in the same rounded cards. Customize's MCPs
+   page draws its rows with these lists too. The page's title, buttons and chips are
    Settings' own (`SettingsDialog.css`). Every animation here plays once, as a row arrives or an
    answer lands, and none plays for someone who asked for reduced motion. */
 

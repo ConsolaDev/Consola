@@ -18,7 +18,7 @@ import {
   TOOLS_CHANGED,
 } from '../domain/mcpConnectionMessages';
 import type { FactoryMcpConnections, McpFailure } from '../domain/mcpConnections';
-import { MCP_SERVERS_SECTION_ID, mcpDialogKey } from '../domain/mcpConnections';
+import { MCPS_SECTION_ID, mcpDialogKey } from '../domain/mcpConnections';
 import { hashOfSection } from '../domain/sections';
 import type { MyWorkspace } from '../domain/workspace';
 import { mcpConnectionsService } from '../services/mcpConnections';
@@ -42,7 +42,7 @@ type AgentServers = FactoryMcpConnections['agents'][number];
  *
  * Every member who sees the factory sees this; owners and admins (`canManage`, the API's) add a
  * server of the factory's own here, and check, edit, grant and remove connections on Customize ›
- * MCP servers, a page of its own: coming back mounts the section again, which reads them afresh.
+ * MCPs, a page of its own: coming back mounts the section again, which reads them afresh.
  * A member reads who to ask, and no control.
  */
 export function FactoryMcpSection({
@@ -169,7 +169,7 @@ function FactoryView({ view, onAdd }: { view: FactoryMcpConnections; onAdd: () =
       {connections.length > 0 && (
         <div className="mcp-factory-body mcp-factory-foot">
           {canManage ? (
-            <a className="mcp-ghost" href={hashOfSection(MCP_SERVERS_SECTION_ID)}>
+            <a className="mcp-ghost" href={hashOfSection(MCPS_SECTION_ID)}>
               {CHECK_EDIT_GRANT}
               <ArrowUpRight size={14} aria-hidden="true" />
             </a>

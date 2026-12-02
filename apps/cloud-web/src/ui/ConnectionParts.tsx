@@ -8,7 +8,7 @@ import { ServiceMark } from './serviceMarks';
 
 /*
  * The pieces the connection pages share: Connections' overview and its services' pages, and the
- * MCP servers page under Customize, all drawn with `ConnectionsPage.css`.
+ * MCPs page under Customize, all drawn with `ConnectionsPage.css`.
  */
 
 /** A row's place in its list, which staggers how the rows come in (`.connections-rise`). */

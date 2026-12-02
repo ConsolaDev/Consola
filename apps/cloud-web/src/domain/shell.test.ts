@@ -43,9 +43,9 @@ describe('pagesOf', () => {
   it('keeps each section to its own pages', () => {
     const pages = [
       { id: 'overview', rail: 'agents' as const },
-      { id: 'mcp-servers', rail: 'customize' as const },
+      { id: 'mcps', rail: 'customize' as const },
     ];
-    expect(pagesOf(pages, 'customize').map((page) => page.id)).toEqual(['mcp-servers']);
+    expect(pagesOf(pages, 'customize').map((page) => page.id)).toEqual(['mcps']);
     expect(pagesOf(pages, 'agents').map((page) => page.id)).toEqual(['overview']);
   });
 });

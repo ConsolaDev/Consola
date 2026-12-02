@@ -90,9 +90,9 @@ The app is built in layers, and imports point inward only.
   and the dialog's form, `newMcpDraft`, `draftOf`, `suggestMcpName`,
   `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`, and how the
   dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
-  `mcpDialogClosed`, and the MCP servers page's id, `MCP_SERVERS_SECTION_ID`)
-  and their sentences (`mcpConnectionMessages.ts`, the page's name in them
-  `MCP_SERVERS_PLACE`; see "MCP connections"); a
+  `mcpDialogClosed`, and the MCPs page's id, `MCPS_SECTION_ID`) and their
+  sentences (`mcpConnectionMessages.ts`, the page's name in them
+  `MCPS_PLACE`; see "MCP connections"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
   `throughGateway`, `ChatConnection`, and an
   ended session's record as the page words it, `RecordStanding`,
@@ -200,7 +200,7 @@ The app is built in layers, and imports point inward only.
   loads only once there is a conversation to show (live, or from an ended
   session's record), and whose agent run
   shows `AgentRunReport` (see "Sessions"; a run's Conversation tab holds an
-  agent run's session the same way), Customize's `McpServersPage.tsx` with
+  agent run's session the same way), Customize's `McpsPage.tsx` with
   `McpConnections.tsx` and `McpConnectionDialog.tsx` (see "MCP connections"),
   whose loading shape it shares with Connections (`ConnectionParts.tsx`), and
   its Factories group
@@ -1249,7 +1249,7 @@ and the page sits on a sheet beside it:
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
   section's pages, laid out as the desktop's sidebar: for Agents, Overview,
   Runs and Sessions, then the Factories group (see "Factories"); for
-  Customize, MCP servers (see "MCP connections"), where its skills, plugins
+  Customize, MCPs (see "MCP connections"), where its skills, plugins
   and hooks will join as pages of their own; under a head
   row that holds the toggle's place and the section's name. A hairline parts
   it from the rail while it shows, fading at its ends (`.panel::before`, in
@@ -1724,8 +1724,8 @@ everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
 `mcpConnectionsService`, which names the workspace as every service does. No
 answer holds a key, and the page never keeps one.
 
-- **On Customize › MCP servers** (`#/mcp-servers`, `MCP_SERVERS_SECTION_ID`,
-  `ui/McpServersPage.tsx`, a page of the dashboard in the reading column,
+- **On Customize › MCPs** (`#/mcps`, `MCPS_SECTION_ID`, `ui/McpsPage.tsx`,
+  a page of the dashboard in the reading column,
   listed by Customize's panel; its rows in `ui/McpConnections.tsx`, drawn with
   Connections' lists, `ConnectionsPage.css`, and Settings' buttons and chips,
   `SettingsDialog.css`, which the page imports) each connection the
@@ -1761,7 +1761,7 @@ answer holds a key, and the page never keeps one.
   own of the same name overrides listed as not used (`shadowed`); then each
   agent that names a server, what each server gives it and its problems in
   the API's words. Add there makes the factory's own; the rest is done on
-  Customize › MCP servers, which its link opens (`CHECK_EDIT_GRANT`), and the
+  Customize › MCPs, which its link opens (`CHECK_EDIT_GRANT`), and the
   section reads itself afresh when the person comes back to the factory.
   The API's own sentences in an agent's problems still name Settings ›
   Connections until the API's are changed.

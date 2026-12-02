@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { factoryNamer, mcpServersIntro } from '../domain/mcpConnectionMessages';
+import { factoryNamer, mcpsIntro } from '../domain/mcpConnectionMessages';
 import { mcpDialogKey } from '../domain/mcpConnections';
 import { ConnectionsLoading } from './ConnectionParts';
 // The page is drawn with the connection pages' lists, and Settings' buttons and chips.
@@ -11,7 +11,7 @@ import { McpAvailable, McpConnected, useMcpConnections } from './McpConnections'
 import type { SectionProps } from './sections';
 
 /**
- * Customize › MCP servers (`#/mcp-servers`, CON-228, CON-266): the remote MCP servers the
+ * Customize › MCPs (`#/mcps`, CON-228, CON-266): the remote MCP servers the
  * workspace connects by address and API key, for itself or for one factory, and grants to the
  * factories that may use them. Each connection is a row in Connected (`McpConnected`), and the MCP
  * server row with Add sits in Available whatever is connected (`McpAvailable`). Every member sees
@@ -19,7 +19,7 @@ import type { SectionProps } from './sections';
  * (`canManage`). The dialog (`McpConnectionDialog`) sits at the page's root, so it stays open
  * while the list behind it is read again.
  */
-export function McpServersPage({ workspace }: SectionProps) {
+export function McpsPage({ workspace }: SectionProps) {
   const mcp = useMcpConnections(workspace.id);
   const [dialog, setDialog] = useState<McpDialogMode | null>(null);
   const connectedHeading = useRef<HTMLHeadingElement>(null);
@@ -54,12 +54,12 @@ export function McpServersPage({ workspace }: SectionProps) {
   return (
     <div className="connections mcp-page">
       <header className="mcp-page-head">
-        <h1 className="mcp-page-title">MCP servers</h1>
-        <p className="mcp-page-intro">{mcpServersIntro(workspace.name)}</p>
+        <h1 className="mcp-page-title">MCPs</h1>
+        <p className="mcp-page-intro">{mcpsIntro(workspace.name)}</p>
       </header>
 
       {mcp.state === null ? (
-        <ConnectionsLoading label="Loading the MCP servers…" rows={1} />
+        <ConnectionsLoading label="Loading the MCPs…" rows={1} />
       ) : (
         <>
           {listed !== null && connected && (

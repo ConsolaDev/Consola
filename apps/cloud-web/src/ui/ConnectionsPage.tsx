@@ -26,7 +26,7 @@ import { SlackConnectionPage } from './SlackConnectionPage';
  * workspace can connect, at `#/settings/connections/<service>`, where it is connected, configured
  * and disconnected (`GitHubConnectionPage`, `SlackConnectionPage`). Settings leaves whatever
  * follows its page id in the address to the page, so the page reads its own sub-path. MCP servers
- * are no connection: they are a page of Customize (`McpServersPage`).
+ * are no connection: they are Customize's, on its MCPs page (`McpsPage`).
  *
  * The page holds what it reads of GitHub and Slack, so the overview's statuses and a service's
  * page always agree and moving between them reads nothing again; GitHub is read again, quietly,

@@ -29,8 +29,8 @@ import {
   toolsSummary,
   MCP_ASK_HINT,
   MCP_HEALTHS,
-  MCP_SERVERS_PLACE,
-  mcpServersIntro,
+  MCPS_PLACE,
+  mcpsIntro,
 } from './mcpConnectionMessages';
 
 const PLACES = ['servers', 'servers-no-relay', 'member', 'factory'] as const;
@@ -166,20 +166,20 @@ describe('the words', () => {
     expect(healthWords('unreachable', 'servers-no-relay')).toContain('Edit');
   });
 
-  it('tells a member to ask, and the factory page to go to Customize › MCP servers', () => {
-    expect(MCP_SERVERS_PLACE).toBe('Customize › MCP servers');
+  it('tells a member to ask, and the factory page to go to Customize › MCPs', () => {
+    expect(MCPS_PLACE).toBe('Customize › MCPs');
     for (const health of ['unchecked', 'unreachable', 'refused', 'needs_reconnect'] as const) {
       expect(healthWords(health, 'member')).toContain('Ask an owner or admin');
       expect(healthWords(health, 'member')).not.toMatch(/Edit|Check/);
-      expect(healthWords(health, 'factory')).toContain(MCP_SERVERS_PLACE);
+      expect(healthWords(health, 'factory')).toContain(MCPS_PLACE);
       expect(healthWords(health, 'factory')).not.toContain('Settings');
     }
     expect(healthWords('needs_reconnect', 'servers')).toContain('Edit the connection');
-    expect(FACTORY_ADD_HINT).toContain(MCP_SERVERS_PLACE);
+    expect(FACTORY_ADD_HINT).toContain(MCPS_PLACE);
   });
 
-  it('opens the MCP servers page on the workspace by name', () => {
-    expect(mcpServersIntro('Sprocket')).toContain('Sprocket');
+  it('opens the MCPs page on the workspace by name', () => {
+    expect(mcpsIntro('Sprocket')).toContain('Sprocket');
   });
 
   it('says a connected server the same everywhere', () => {
