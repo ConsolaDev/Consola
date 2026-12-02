@@ -687,6 +687,10 @@ export function signInResultTitle(
 // One MCP, in its drawer.
 
 export const ABOUT_TITLE = 'About';
+/** Before a plugin's own words of what a server is, which are nobody else's. */
+export function pluginSaysWords(plugin: string): string {
+  return `The ${plugin} plugin says:`;
+}
 export const TOOLS_TITLE = 'Tools';
 export const WHO_TITLE = 'Who may use it';
 export const READ_TOOLS = 'Read-only';

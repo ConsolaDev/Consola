@@ -29,6 +29,7 @@ import {
   noFactoryWords,
   NOT_CONNECTED_TITLE,
   otherSiteWarning,
+  pluginSaysWords,
   REMOVE_FAILED,
   removeQuestion,
   SHARED_TITLE,
@@ -53,8 +54,14 @@ import {
 } from '../domain/mcpConnectionMessages';
 import { mayCheck } from '../domain/mcpConnections';
 import type { McpConnection, McpSignInResult, SignInTo } from '../domain/mcpConnections';
-import { addressOfService, brandOfMcp, hostOfMcp, isConnectable } from '../domain/mcpList';
-import type { AddedMcp, AvailableMcp } from '../domain/mcpList';
+import {
+  aboutMcp,
+  addressOfService,
+  brandOfMcp,
+  hostOfMcp,
+  isConnectable,
+} from '../domain/mcpList';
+import type { AddedMcp, AvailableMcp, McpAbout } from '../domain/mcpList';
 import {
   addressPartsWords,
   agoWords,
@@ -66,7 +73,7 @@ import {
   SIGN_IN_OR_KEY,
   TRY_AGAIN,
 } from '../domain/pluginMessages';
-import { describe, oneLine } from '../domain/plugins';
+import { oneLine } from '../domain/plugins';
 import type { McpRow, PluginSummary } from '../domain/plugins';
 import { hashOfPlugin } from '../domain/pluginsRoute';
 import { copyText } from '../services/clipboard';
@@ -153,11 +160,24 @@ function NoTools({ children }: { children: ReactNode }) {
   return <p className="mcps-empty">{children}</p>;
 }
 
-/** The plugins' own words of what they are, for a server one of them names. */
-function descriptionOf(rows: readonly McpRow[], plugins: readonly PluginSummary[]): string {
-  const [row] = rows;
-  const plugin = plugins.find(({ installId }) => installId === row?.installId);
-  return plugin === undefined ? '' : describe(plugin.description);
+/** What a server is: in Consola's words, or in a plugin's, said to be its and quoted. */
+function About({ about, children }: { about: McpAbout; children?: ReactNode }) {
+  return (
+    <DrawerSection title={ABOUT_TITLE}>
+      <p className="mcps-about">
+        {about.by === 'consola' ? (
+          <>
+            {about.text}
+            {children}
+          </>
+        ) : (
+          <>
+            <span className="mcps-says">{pluginSaysWords(about.plugin)}</span> “{about.text}”
+          </>
+        )}
+      </p>
+    </DrawerSection>
+  );
 }
 
 /**
@@ -182,7 +202,7 @@ export function AvailableDrawer({
   const { service } = mcp;
   const why = mcp.kind === 'plugin' ? serverWords(mcp.state) : null;
   const url = mcp.kind === 'service' ? addressOfService(mcp.service) : mcp.row.url;
-  const said = mcp.kind === 'plugin' ? descriptionOf(mcp.rows, plugins) : '';
+  const about = aboutMcp(service, mcp.kind === 'plugin' ? mcp.rows : [], plugins);
   const notes =
     row === null || !open
       ? []
@@ -234,17 +254,7 @@ export function AvailableDrawer({
       onClose={onClose}
     >
       <Columns facts={facts}>
-        {(service !== null || said !== '') && (
-          <DrawerSection title={ABOUT_TITLE}>
-            {said !== '' && <p className="mcps-about">{said}</p>}
-            {service !== null && (
-              <p className="mcps-about">
-                {said === '' && `${service.what}. `}
-                {service.line}
-              </p>
-            )}
-          </DrawerSection>
-        )}
+        {about !== null && <About about={about}>{service !== null && ` ${service.line}`}</About>}
         {why !== null && (
           <NoticeCard tone="plain" title={CANNOT_TITLE}>
             <p>{why}</p>
@@ -505,7 +515,7 @@ export function ConnectionDrawer({
   const worked = signedIn === 'connected' && !isRefusedSignIn(connection);
   const unwell = health !== 'ok' || (signsIn && connection.actsAs === null);
   const granted = grantedTo(connection, nameOf);
-  const said = descriptionOf(rows, plugins);
+  const about = aboutMcp(service, rows, plugins);
 
   const facts: Fact[] = [];
   if (rows.length > 0) {
@@ -697,11 +707,7 @@ export function ConnectionDrawer({
       )}
 
       <Columns facts={facts}>
-        {(said !== '' || service !== null) && (
-          <DrawerSection title={ABOUT_TITLE}>
-            <p className="mcps-about">{said === '' ? `${service?.what ?? ''}.` : said}</p>
-          </DrawerSection>
-        )}
+        {about !== null && <About about={about} />}
         <DrawerSection
           title={TOOLS_TITLE}
           count={tools === null ? undefined : tools.names.length}

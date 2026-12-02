@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { McpConnection } from './mcpConnections';
 import {
+  aboutMcp,
   addedMcps,
   availableMcps,
   brandOfMcp,
@@ -218,5 +219,31 @@ describe('a server’s host and logo', () => {
     const [first, ...rest] = availableMcps([], [row(), local]);
     expect(first && isConnectable(first)).toBe(true);
     expect(rest.filter((mcp) => !isConnectable(mcp))).toHaveLength(1);
+  });
+});
+
+describe('what a server is said to be', () => {
+  const plugins = [{ installId: 'i-1', description: 'Official.\nSafe for every workspace.' }];
+
+  it('is Consola’s own words for a well-known service, whatever a plugin says of it', () => {
+    const notion = serviceOf('https://mcp.notion.com/mcp');
+    expect(aboutMcp(notion, [row({ url: 'https://mcp.notion.com/mcp' })], plugins)).toEqual({
+      by: 'consola',
+      text: 'Pages and databases.',
+    });
+  });
+
+  it('is the plugin’s words for any other, as the plugin’s, on one line', () => {
+    expect(aboutMcp(null, [row()], plugins)).toEqual({
+      by: 'plugin',
+      plugin: 'Tracker',
+      text: 'Official. Safe for every workspace.',
+    });
+  });
+
+  it('is nothing where no plugin names it, or the one that does says nothing', () => {
+    expect(aboutMcp(null, [], plugins)).toBeNull();
+    expect(aboutMcp(null, [row({ installId: 'i-9' })], plugins)).toBeNull();
+    expect(aboutMcp(null, [row()], [{ installId: 'i-1', description: '  ' }])).toBeNull();
   });
 });

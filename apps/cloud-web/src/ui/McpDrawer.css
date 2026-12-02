@@ -33,9 +33,8 @@
   overflow-wrap: anywhere;
 }
 
-.mcps-about + .mcps-about {
+.mcps-says {
   color: var(--text-2);
-  font-size: var(--font-size-sm);
 }
 
 .mcps-empty {

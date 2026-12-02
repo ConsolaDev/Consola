@@ -6,8 +6,8 @@ import type { McpConnection } from './mcpConnections';
 import { withDefaults } from './placeholders';
 import { addressOf, connectionOf, pluginServerState } from './pluginServers';
 import type { PluginServerState } from './pluginServers';
-import { matchesSearch, sortRows } from './plugins';
-import type { McpRow } from './plugins';
+import { describe, matchesSearch, oneLine, sortRows } from './plugins';
+import type { McpRow, PluginSummary } from './plugins';
 import type { McpsRoute } from './mcpsRoute';
 
 /**
@@ -178,6 +178,30 @@ export function hostOfMcp(url: string | undefined): string | null {
 export function brandOfMcp(url: string | undefined): Brand | null {
   const host = httpsHostOf(url);
   return host === null ? null : brandOfHost(host);
+}
+
+/** What a server is said to be, and by whom. */
+export type McpAbout =
+  | { by: 'consola'; text: string }
+  | { by: 'plugin'; plugin: string; text: string };
+
+/**
+ * What a drawer says a server is: Consola's own words for a well-known service, which may stand
+ * beside its vendor's logo, else the words of the plugin that names it (`rows`, the first), as that
+ * plugin's. Null when no one says.
+ */
+export function aboutMcp(
+  service: McpCatalogueEntry | null,
+  rows: readonly McpRow[],
+  plugins: ReadonlyArray<Pick<PluginSummary, 'installId' | 'description'>>,
+): McpAbout | null {
+  if (service !== null) return { by: 'consola', text: `${service.what}.` };
+  const [row] = rows;
+  const plugin = plugins.find(({ installId }) => installId === row?.installId);
+  const text = plugin === undefined ? '' : describe(plugin.description);
+  return row === undefined || text === ''
+    ? null
+    : { by: 'plugin', plugin: oneLine(row.plugin, 60), text };
 }
 
 /** The address a service's logo is told from: its first region's, when it has some. */

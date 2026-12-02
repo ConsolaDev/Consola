@@ -1907,7 +1907,9 @@ answer holds a key, and the page never keeps one.
   its facts; for owners and admins Check (never where nobody signed in yet,
   `mayCheck`), Edit, its sign-in and Remove, the last two asking first, in
   place, where Escape answers and goes no further. Check is off, saying why, on a server with no relay (`relayConfigured`). A server that
-  is not added says what to weigh first (`trustServerWords`, by its host). Under
+  is not added says what to weigh first (`trustServerWords`, by its host). What a
+  server is, which may stand beside its vendor's logo, is said in Consola's own words for a
+  well-known service, else as the plugin's that names it (`aboutMcp`: "The Jira plugin says: …"). Under
   a dialog the drawer stays what it was, so what was just connected becomes its
   connection's drawer only once the dialog closes, never over it. The page reads
   the factories beside the connections (`factoriesService`), to name them and to
