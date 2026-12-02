@@ -460,8 +460,7 @@ describe('a member', () => {
   it.each([
     [
       'adds a marketplace',
-      (id: string, _installId: string) =>
-        plugins.addMarketplace(member, { repository: 'sprocket/another-marketplace' }),
+      () => plugins.addMarketplace(member, { repository: 'sprocket/another-marketplace' }),
     ],
     ['refreshes one', (id: string) => plugins.refreshMarketplace(member, id)],
     ['removes one', (id: string) => plugins.removeMarketplace(member, id)],
