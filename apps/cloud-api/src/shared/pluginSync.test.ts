@@ -406,8 +406,8 @@ describe('what a sync says', () => {
       ),
     ).toEqual({
       problem:
-        'GitHub’s limit for reading repositories was reached. It syncs again at 09:40 UTC. ' +
-        'One plugin is left for then: notes.',
+        'GitHub’s limit for reading repositories was reached. ' +
+        'One plugin is still to read: notes.',
       nextAt: Date.UTC(2026, 11, 2, 9, 40) / 1000,
     });
   });
@@ -416,7 +416,7 @@ describe('what a sync says', () => {
     const { problem, nextAt } = cutWords({ stop: null, left: names(8) }, AT);
     expect(problem).toBe(
       'It holds more than one sync reads, so it goes on in a few minutes. ' +
-        '8 plugins are left for then: p0, p1, p2, p3, p4 and 3 more.',
+        '8 plugins are still to read: p0, p1, p2, p3, p4 and 3 more.',
     );
     expect(nextAt).toBe(AT);
   });

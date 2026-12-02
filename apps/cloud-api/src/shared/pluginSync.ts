@@ -64,9 +64,6 @@ export const nextDailySync = (key: string, now: number): number =>
 
 export const isoOf = (seconds: number): string => new Date(seconds * 1000).toISOString();
 
-/** A time in seconds, in words a page shows: its hour and minute in UTC. */
-const atTime = (seconds: number) => `${isoOf(seconds).slice(11, 16)} UTC`;
-
 /** What stops a sync's reads with one credential, for now. */
 export type ReadStop =
   /** GitHub's rate limit for that credential: when it resets, or null when GitHub did not say. */
@@ -82,21 +79,22 @@ export function resetOf(resetsAt: string | null, now: number): number {
   return Math.min(Math.max(resets, now + 1), now + 24 * 60 * 60);
 }
 
-/** What a sync that read nothing of its list says, and when it tries again (in seconds). */
+/**
+ * What a sync that read nothing of its list says, and when it tries again (in seconds). The words
+ * name no time: a page says it, in its reader's own zone.
+ */
 export function stopWords(stop: ReadStop, now: number): { problem: string; nextAt: number } {
   switch (stop.kind) {
     case 'rate-limited': {
       const nextAt = resetOf(stop.resetsAt, now);
-      const problem = `GitHub’s limit for reading repositories was reached. It syncs again at ${atTime(nextAt)}.`;
-      return { problem, nextAt };
+      return { problem: 'GitHub’s limit for reading repositories was reached.', nextAt };
     }
     case 'spent': {
-      const problem = `It waits its turn to read GitHub. It syncs again at ${atTime(stop.until)}.`;
-      return { problem, nextAt: stop.until };
+      return { problem: 'It waits its turn to read GitHub.', nextAt: stop.until };
     }
     case 'unavailable': {
       const nextAt = now + FAILED_SYNC_RETRY_SECONDS;
-      return { problem: `GitHub did not answer. It syncs again at ${atTime(nextAt)}.`, nextAt };
+      return { problem: 'GitHub did not answer.', nextAt };
     }
   }
 }
@@ -112,8 +110,8 @@ function leftWords(left: readonly string[]): string {
   const more = left.length - NAMED_MAX;
   const which = more > 0 ? `${named} and ${more} more` : named;
   return left.length === 1
-    ? `One plugin is left for then: ${which}.`
-    : `${left.length} plugins are left for then: ${which}.`;
+    ? `One plugin is still to read: ${which}.`
+    : `${left.length} plugins are still to read: ${which}.`;
 }
 
 /**

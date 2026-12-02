@@ -2562,7 +2562,7 @@ describe('a private marketplace’s syncs', () => {
     expect(shown).toMatchObject({
       marketplace: {
         syncState: 'failed',
-        syncProblem: expect.stringContaining('One plugin is left for then: outside.') as string,
+        syncProblem: expect.stringContaining('One plugin is still to read: outside.') as string,
         entries: [
           { name: 'notes', state: 'ready' },
           { name: 'outside', state: 'pending' },

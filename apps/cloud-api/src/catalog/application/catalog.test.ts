@@ -342,7 +342,7 @@ describe('a sync', () => {
     expect(await statesOf(key)).toEqual({ a: 'ready', b: 'ready' });
     const { sync } = await listingOf(key);
     expect(sync).toMatchObject({ state: 'failed', syncedAt: null });
-    expect(sync.problem).toContain('3 plugins are left for then: c, d, e.');
+    expect(sync.problem).toContain('3 plugins are still to read: c, d, e.');
 
     expect(await catalog.syncDue()).toBe(1);
     expect(await statesOf(key)).toMatchObject({ c: 'ready', d: 'ready' });
@@ -507,7 +507,7 @@ describe('GitHub’s limit for reads with no credential', () => {
     });
     expect((await listingOf(key)).sync).toMatchObject({
       state: 'failed',
-      problem: 'GitHub’s limit for reading repositories was reached. It syncs again at 09:30 UTC.',
+      problem: 'GitHub’s limit for reading repositories was reached.',
       nextSyncAt: resetsAt,
     });
     gitHub.askedSince();

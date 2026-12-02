@@ -535,9 +535,7 @@ describe('a limit for reading GitHub', () => {
       status: 200,
       body: {
         syncState: 'failed',
-        syncProblem:
-          'GitHub’s limit for reading repositories was reached. ' +
-          `It syncs again at ${resetsAt.slice(11, 16)} UTC.`,
+        syncProblem: 'GitHub’s limit for reading repositories was reached.',
         nextSyncAt: resetsAt,
       },
     });
