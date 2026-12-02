@@ -1658,7 +1658,9 @@ describe('makeSandboxSessions, for an agent run', () => {
           });
           yield* h.sessions.start(agentRunStart('session-relay-none'));
           yield* h.next;
-          expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE');
+          expect(h.fake.sandboxes[0]?.env).not.toHaveProperty(
+            'CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE',
+          );
           expect(h.fake.sandboxes[0]?.files.paths()).not.toContain(
             '/workspace/.consola/agent-run-relay-tokens',
           );

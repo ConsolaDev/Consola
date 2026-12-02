@@ -799,8 +799,9 @@ export function sandboxEnvFor(
       env.CONSOLA_CHECKOUT_SHA = run.checkout.sha;
     }
     // Where its relay tokens are, never a token.
-    if (run.relay !== undefined)
+    if (run.relay !== undefined) {
       env.CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE = AGENT_RUN_RELAY_TOKENS_FILE;
+    }
     if (gitToken !== null) env.GH_TOKEN = gitToken;
   }
   return env;

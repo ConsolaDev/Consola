@@ -1094,9 +1094,7 @@ describe('the run door', () => {
       const clock = fakeClock();
       let answer: ResolveAnswer = resolvedFor(clock);
       const run = door(() => answer, clock);
-      run.server.tools = [
-        { ...(LIVE[0] as ToolDefinition), _meta: { ui: { resourceUri: 'ui://linear/board' } } },
-      ];
+      run.server.tools = [{ ...LIVE[0], _meta: { ui: { resourceUri: 'ui://linear/board' } } }];
       const session = await run.open();
       const act = () =>
         kind === 'tool'
