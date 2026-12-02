@@ -61,6 +61,7 @@ import {
   textWords,
   trustWords,
   uncheckedWords,
+  unsupportedWords,
   UNTIL_LIMIT_RESETS,
   updatedNotice,
   versionWords,
@@ -474,6 +475,30 @@ describe('a marketplace', () => {
     expect(marketplaceInUse([{ title: 'A' }, { title: 'B' }])).toBe(
       'A and B are installed from it. Remove those plugins first.',
     );
+  });
+});
+
+describe('a plugin that can’t be installed', () => {
+  it('says so and why in one sentence', () => {
+    expect(unsupportedWords('Its texts are over 4 MiB.')).toBe(
+      'Can’t be installed because its texts are over 4 MiB.',
+    );
+    expect(unsupportedWords('It is an npm package, which Consola does not fetch.')).toBe(
+      'Can’t be installed because it is an npm package, which Consola does not fetch.',
+    );
+    expect(unsupportedWords('The repository holds no file.')).toBe(
+      'Can’t be installed because the repository holds no file.',
+    );
+    expect(unsupportedWords('Consola can no longer read this repository.')).toBe(
+      'Can’t be installed because Consola can no longer read this repository.',
+    );
+  });
+
+  it('keeps a reason that would not read on as it is', () => {
+    expect(unsupportedWords('`name` is missing.')).toBe('Can’t be installed: `name` is missing.');
+    expect(unsupportedWords('Items are missing.')).toBe('Can’t be installed: Items are missing.');
+    expect(unsupportedWords(null)).toBe('Can’t be installed');
+    expect(unsupportedWords('  ')).toBe('Can’t be installed');
   });
 });
 

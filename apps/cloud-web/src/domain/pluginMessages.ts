@@ -936,10 +936,21 @@ export function installWords(title: string): string {
   return `${ENTRY_INSTALL} ${oneLine(title)}`;
 }
 
-/** Why a listed plugin can't be installed, on one line. */
+/** How the API's reasons start, so one reads on from "because": a small letter, but for a name. */
+const REASON_STARTS = /^(?:(?<word>Its?|The|This|There)|Consola|GitHub)\b/;
+
+/**
+ * Why a listed plugin can't be installed, on one line: "Can’t be installed because its texts are
+ * over 4 MiB." A reason that starts some other way keeps its own words after a colon.
+ */
 export function unsupportedWords(message: string | null): string {
   const why = message === null ? '' : describe(message);
-  return why === '' ? ENTRY_UNSUPPORTED : `${ENTRY_UNSUPPORTED}: ${why}`;
+  if (why === '') return ENTRY_UNSUPPORTED;
+  const start = REASON_STARTS.exec(why);
+  if (start === null) return `${ENTRY_UNSUPPORTED}: ${why}`;
+  const reason =
+    start.groups?.word === undefined ? why : `${why.charAt(0).toLowerCase()}${why.slice(1)}`;
+  return `${ENTRY_UNSUPPORTED} because ${reason}`;
 }
 
 /** Remove's question, asked in place. */
