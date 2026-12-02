@@ -1562,6 +1562,36 @@ in `company/domain/agentRun.ts`, the use cases in
   with `error_code` `connections_unresolved` and the problems' sentences in its
   `error`, in agent order, and nothing is sent: no runner message, no pass, no
   sandbox. A team whose agents name no server starts as before.
+- **The installed plugins' skills** (CON-268). Every agent run carries the
+  skills of the plugins installed for its workspace (below, "Plugins").
+  `startAgentRunsFor` reads them once per event, when its first automation
+  matches (`readInstalledSkills`, through `installedPluginFiles`): the files
+  kept at install, so a run uses the commit an admin approved and nothing is
+  fetched. A read that fails starts nothing: each run the event fires is
+  recorded `failed` with `agent_run_invalid` and `PLUGINS_UNREAD_WORDS` as its
+  `error`, and nothing is sent, so a run never starts with fewer skills than
+  its workspace installed because of an error. `installedSkillsOf` hands each
+  plugin to factory-spec's `pluginSkillFiles` under the name it is installed
+  under (its marketplace entry's, never its manifest's own): the skills an
+  agent may use (not person-only), named `<name>:<skill>`, and its text files
+  under `plugins/<name>/`, with `${CLAUDE_PLUGIN_ROOT}` and
+  `${CLAUDE_SKILL_DIR}` filled in with their places in the sandbox and every
+  other placeholder left as written. Its hooks, commands, subagents, manifests,
+  MCP and language servers' files, a person-only skill's files and every file
+  that is not text stay out (the catalogue says how many files of a skill were
+  not text). The plan carries the factory's own files first, always whole,
+  then whole plugins in name order while `AGENT_RUN_CAPS` hold (the protocol's
+  files, characters, path length, prompt and weight in bytes, less 1 KiB for
+  the pull request's checkout). A plugin that does not fit, whose name an
+  earlier one has where case is ignored, or whose paths cannot be carried is
+  left out whole: named in the catalogue with why, and in one log line, by
+  install id and entry name (`pluginsLeftOutLine`). The catalogue comes after
+  the factory's own, in the prompt and every dispatched agent's instructions,
+  fenced, each skill on one line under its plugin and repository, and says the
+  skills are their authors' instructions that an admin approved, not the
+  factory's or Consola's. Nothing a plugin wrote is logged. A run with more
+  than 128 files needs runners that read 512 (`packages/runner-protocol`,
+  "Readers deploy first").
 - **The row** is a `cloud_session` with no `person_id`, its `origin`
   (`{ kind: 'automation', factoryId, factoryName, automation, agent, item:
   { kind: 'pull_request', repository, number, url, title, headSha } }`) and
@@ -1592,16 +1622,21 @@ in `company/domain/agentRun.ts`, the use cases in
   (`agentRunTitle`); a runner's `title` never replaces it. A report is kept
   whole under the same compare-and-set as every update (`applyRunnerUpdate`).
 - **The start** is factory-spec's `planAgentRun` with `AGENT_RUN_FACTORY_DIR`,
-  `SESSION_REPOSITORY_DIR` and the row's id, plus `checkout`
-  (`refs/pull/<n>/head` at the event's head), read back with `readAgentRun`
-  (`agentRunStart`), and sent as `session.start`'s `agentRun`. The harness is
-  the first agent's, or `claude`.
+  `SESSION_REPOSITORY_DIR`, the row's id and the installed plugins' skills,
+  plus `checkout` (`refs/pull/<n>/head` at the event's head), read back with
+  `readAgentRun` (`agentRunStart`, `readPlannedStart`, which takes out which
+  plugins the plan carried, the app's to know and never the runner's), and
+  sent as `session.start`'s `agentRun`. The reader also holds the run to one
+  socket frame (`AGENT_RUN_MAX_BYTES`). The harness is the first agent's, or
+  `claude`.
 - **Failure codes.** The row is recorded `failed`, with no runner and nothing
   sent, when no runner is connected (`runner_unavailable`), it does not offer
   the repository (`repository_not_offered`, compared in any case) or the
   harness (`harness_not_offered`), or the plan throws or the reader refuses it
-  (`agent_run_invalid`, the reason logged). A start the socket cannot send is
-  `runner_unreachable`, as a person's is.
+  (`agent_run_invalid`, the reason logged), or the workspace's plugins could
+  not be read (`agent_run_invalid`, with `PLUGINS_UNREAD_WORDS` as its
+  `error`). A start the socket cannot send is `runner_unreachable`, as a
+  person's is.
 - **Follow-ups** (`sendFollowUp(ports, { workspaceId, sessionId }, { key,
   text, author: { personId, label } })`, `application/followUps.ts`). The app
   hands a running agent run's orchestrator a person's message: a reply in the
@@ -1693,6 +1728,12 @@ thread"). Slack is on only with
 - **Its servers come first.** `startSlackRequest` asks `serversForRun` after
   it reads the orchestrator's team. A problem is a `connections` decline: the
   thread hears the first problem's sentence, and nothing is recorded or sent.
+- **Its plugins' skills.** After the runner's checks and the message's
+  permalink, `startSlackRequest` reads the plugins installed for the workspace
+  (`readInstalledSkills`), and its plan carries their skills as an
+  automation's run does (above, "Agent runs"). A read that fails is a
+  `plugins-unread` decline: the thread hears `START_WORDS.pluginsUnread`, and
+  nothing is recorded or sent.
 - **The route.** `POST /api/slack/events/{factoryId}` (`postSlackEvent` in
   `company/adapters/http/slackEventsContract.ts`, served by
   `slackEvents.ts`). It is in the contract, like GitHub's webhooks, with its
@@ -2148,7 +2189,9 @@ contract in `pluginsContract.ts`.
 - **What agent runs read.** `InstalledPluginFiles` (`pluginPorts.ts`,
   implemented by `installedPluginFiles`): each installed plugin with its
   entry's name, its marketplace's, its repository, commit and folder, what
-  factory-spec read of it and its kept files. It asks GitHub nothing.
+  factory-spec read of it and its kept files. It asks GitHub nothing. Every
+  agent run carries the installed plugins' skills from it (above, "Agent
+  runs").
 - **Tests.** `domain/plugins.test.ts` holds the rules;
   `application/plugins.test.ts` the use cases on the real store, over a fake
   GitHub that knows which token covers which repository;
