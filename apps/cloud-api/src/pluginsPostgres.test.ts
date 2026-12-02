@@ -1,0 +1,221 @@
+import { randomUUID } from 'node:crypto';
+import { entryDigest } from '@consola/factory-spec';
+import type { MarketplaceEntry, Plugin } from '@consola/factory-spec';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createCatalogStore } from './catalog/adapters/persistence/catalogStore.js';
+import { readsAsAnyone, createPublicQuota } from './catalog/application/publicReads.js';
+import { createPluginStore } from './company/adapters/persistence/plugins.js';
+import type { PluginStore } from './company/application/pluginPorts.js';
+import { INSTALLED_MAX, installFactsOf, neededBy } from './company/domain/plugins.js';
+import type { ApprovedInstall } from './company/domain/plugins.js';
+import { migrateDatabase, openDatabase } from './persistence/database.js';
+import type { OpenDatabase } from './persistence/database.js';
+
+/*
+ * What only a real Postgres can show of the plugins' stores: several connections at once, which
+ * PGlite has one of. Skipped unless `CLOUD_API_TEST_POSTGRES_URL` names a database made for this, one
+ * whose name ends with `_test`: it is migrated, and rows are left in it.
+ */
+
+const url = process.env.CLOUD_API_TEST_POSTGRES_URL ?? '';
+if (url !== '' && !/_test(?:\?|$)/.test(url)) {
+  throw new Error('CLOUD_API_TEST_POSTGRES_URL names no database made for tests (`…_test`).');
+}
+
+const NOW = Date.UTC(2026, 11, 2, 9) / 1000;
+const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
+const ROUNDS = 40;
+const upTo = (count: number) => Array.from({ length: count }, (_, index) => index);
+
+const PLUGIN: Plugin = {
+  ...{ name: 'kit', description: '', keywords: [], dependencies: [], skills: [], commands: [] },
+  ...{ agents: [], mcpServers: [], hooks: [], unused: [], problems: [] },
+};
+
+describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
+  let database: OpenDatabase;
+  beforeAll(async () => {
+    database = openDatabase(url);
+    await migrateDatabase(database);
+  });
+  afterAll(() => database.close());
+
+  describe('the catalog', () => {
+    /** A folder's answer, whose files every repository shares, so syncs meet on the same rows. */
+    const anyone = () =>
+      readsAsAnyone(
+        {
+          clock: { nowSeconds: () => NOW },
+          reader: {
+            resolve: async () => ({ kind: 'not-found' }),
+            isPublic: async () => ({ kind: 'not-found' }),
+            readFolders: async (_repository, _commit, folders) => ({
+              kind: 'read',
+              folders: folders.map(({ path }) => ({
+                ...{ ok: true, digest: path, leftOut: [] },
+                files: {
+                  texts: upTo(12).map((file) => ({ path: `f${file}`, content: `text ${file}` })),
+                  binaries: [],
+                },
+              })),
+            }),
+          },
+        },
+        createPublicQuota({ nowSeconds: () => NOW }),
+        null,
+      );
+
+    it('keeps the same folders from many syncs at once, in any order, and cleans up meanwhile', async () => {
+      const stores = upTo(4).map(() => createCatalogStore(database.catalog));
+      const repository = `sprocket/${randomUUID()}`;
+      const commit = 'c'.repeat(40);
+      const paths = upTo(10).map((index) => `p${index}`);
+      const keep = async (store: (typeof stores)[number], order: string[]) => {
+        const wanted = order.map((path) => ({ path, keep: 'files' as const }));
+        const read = await anyone().readFolders(repository, commit, wanted);
+        if (read.kind === 'spent') throw new Error('spent');
+        const readAt = iso(NOW);
+        const content = {
+          repository,
+          commit,
+          paths: order,
+          read,
+          readAt,
+          repositoryId: 7,
+          arePathsPublic: true,
+        };
+        await store.keepContent(content);
+        await store.contentsKnown(order.map((path) => ({ repository, commit, path })));
+      };
+      const reversed = [...paths].reverse();
+      for (const round of upTo(ROUNDS)) {
+        await Promise.all([
+          ...stores.map((store, at) => keep(store, at % 2 === 0 ? paths : reversed)),
+          ...stores.map((store) =>
+            store.dropUnused(
+              { listings: [], contents: [] },
+              { now: iso(NOW + round), before: iso(NOW + round) },
+            ),
+          ),
+        ]);
+      }
+      await keep(stores[0] ?? createCatalogStore(database.catalog), paths);
+      const digest = 'p0';
+      const files = await stores[0]?.files({ repository, commit, path: 'p0', digest });
+      expect(files?.texts).toHaveLength(12);
+    });
+  });
+
+  describe('a workspace', () => {
+    const HELD = { carried: 0, bytes: 0, digest: '' };
+
+    async function workspace() {
+      const workspaceId = randomUUID();
+      const marketplaceId = randomUUID();
+      const stores = upTo(4).map((): PluginStore => createPluginStore(database.company));
+      const [store = createPluginStore(database.company)] = stores;
+      const marketplace = { workspaceId, marketplaceId, ref: null, private: false };
+      await store.insertMarketplace(
+        {
+          ...marketplace,
+          ...{ repository: 'sprocket/market', repositoryId: 7, addedBy: 'ana', addedAt: iso(NOW) },
+        },
+        null,
+        30,
+      );
+      const install = (name: string, over: Partial<ApprovedInstall> = {}): ApprovedInstall => {
+        const entry: MarketplaceEntry = {
+          ...{ name, description: '', keywords: [], manifest: {} },
+          source: { kind: 'path', path: name },
+        };
+        return {
+          ...{ workspaceId, marketplaceId, name, installId: randomUUID(), home: 'public' },
+          ...{ repository: 'sprocket/market', commit: 'c'.repeat(40), path: name, ...HELD },
+          ...{ marketplaceRepository: 'sprocket/market', forRunDigest: '', entry, plugin: PLUGIN },
+          ...{ entryDigest: entryDigest(entry), facts: installFactsOf(PLUGIN) },
+          ...{ installedBy: 'ana', installedAt: iso(NOW) },
+          ...over,
+        };
+      };
+      const at = (most: Partial<typeof INSTALLED_MAX> = {}, relies: string[] = []) => ({
+        ...{ privateList: null, relies },
+        most: { ...INSTALLED_MAX, ...most },
+      });
+      const held = () => store.installs(workspaceId);
+      return { workspaceId, marketplaceId, stores, store, install, at, held };
+    }
+
+    it.each([
+      ['how many', { installs: 5 }, {}],
+      ['what they hold for agents', { carried: 500 }, { carried: 100 }],
+    ])('never has more than it may from installs at once: %s', async (_what, most, over) => {
+      const { stores, install, at, held } = await workspace();
+      const answers = await Promise.all(
+        upTo(20).map((index) =>
+          stores[index % stores.length]?.insertInstalls([install(`k${index}`, over)], at(most)),
+        ),
+      );
+      expect(answers.filter((answer) => answer === 'inserted')).toHaveLength(5);
+      expect(answers.filter((answer) => answer === 'full')).toHaveLength(15);
+      expect(await held()).toHaveLength(5);
+    });
+
+    it('never loses a plugin one installed at the same moment needs', async () => {
+      const { workspaceId, marketplaceId, stores, store, install, at, held } = await workspace();
+      for (const round of upTo(ROUNDS)) {
+        const needed = install(`needed-${round}`);
+        const needing = install(`needing-${round}`, {
+          facts: { ...installFactsOf(PLUGIN), dependencies: [{ name: needed.name }] },
+        });
+        await store.insertInstalls([needed], at({ installs: 1000 }));
+        const market = {
+          ...{ workspaceId, marketplaceId, repository: 'sprocket/market', repositoryId: 7 },
+          ...{ ref: null, private: false, addedBy: 'ana', addedAt: iso(NOW), isLost: false },
+          listing: {
+            ...{ commit: '', readAt: iso(NOW), problems: [], entries: {} },
+            marketplace: { name: 'market', description: '', plugins: [] },
+            sync: {
+              ...{ state: 'ok' as const, problem: null, syncedAt: null, syncedCommit: null },
+              ...{ nextSyncAt: null, startedAt: null },
+            },
+          },
+        };
+        const [inserted, removed] = await Promise.all([
+          stores[1]?.insertInstalls([needing], at({ installs: 1000 }, [needed.installId])),
+          stores[2]?.removeInstall(
+            workspaceId,
+            needed.installId,
+            (installs) => neededBy(needed, { marketplaces: [market], installs }).length > 0,
+          ),
+        ]);
+        // One of the two, whichever came first.
+        expect([
+          ['inserted', 'needed'],
+          ['changed', 'removed'],
+        ]).toContainEqual([inserted, removed]);
+        const names = new Set((await held()).map((each) => each.name));
+        expect(names.has(needing.name)).toBe(names.has(needed.name));
+      }
+    });
+
+    it('installs, updates and removes at once, and nothing waits in a circle', async () => {
+      const { workspaceId, stores, store, install, at } = await workspace();
+      for (const round of upTo(ROUNDS)) {
+        const one = install(`a-${round}`);
+        const two = install(`b-${round}`);
+        await store.insertInstalls([one, two], at({ installs: 1000 }));
+        const answers = await Promise.all([
+          stores[0]?.replaceInstall({ ...one, commit: 'd'.repeat(40) }, [install(`c-${round}`)], {
+            ...at({ installs: 1000 }),
+            fromCommit: one.commit,
+          }),
+          stores[1]?.removeInstall(workspaceId, two.installId, () => false),
+          stores[2]?.insertInstalls([install(`d-${round}`)], at({ installs: 1000 })),
+          stores[3]?.removeInstall(workspaceId, one.installId, () => false),
+        ]);
+        expect(['replaced', 'changed']).toContain(answers[0]);
+        expect(answers.slice(1)).toEqual(['removed', 'inserted', 'removed']);
+      }
+    });
+  });
+});
