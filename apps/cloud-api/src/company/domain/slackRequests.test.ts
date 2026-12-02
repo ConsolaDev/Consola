@@ -216,6 +216,16 @@ describe('what Consola says in the thread', () => {
     expect(slackAnswerFor('stopped', named, url).text).toBe(
       `The run stopped: E2B refused the sandbox. ${url}`,
     );
+    const unreached = session({
+      agentRun: {
+        state: 'failed',
+        summary:
+          'The run failed: This agent could not connect to its MCP server `tracker`, so this turn did not run.',
+      },
+    });
+    expect(slackAnswerFor('stopped', unreached, url).text).toBe(
+      `The run stopped: this agent could not connect to its MCP server \`tracker\`, so this turn did not run. ${url}`,
+    );
   });
 
   it('says a finished run left no summary when it left none', () => {

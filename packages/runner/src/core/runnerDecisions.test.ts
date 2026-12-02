@@ -1,5 +1,6 @@
 import {
   AGENT_RUN_SUMMARY_MAX,
+  DISPATCHED_SUMMARY_MAX,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   REDACTED,
   readAgentRunReport,
@@ -39,6 +40,7 @@ import {
   sandboxLinkRefusal,
   scrubSecrets,
   scrubUpdate,
+  SECRET_FRAGMENT_MIN,
   sessionTemplateFrom,
   updateForExit,
   updateForLine,
@@ -646,6 +648,50 @@ describe('scrubUpdate', () => {
       { id: 't-3', agent: 'tester', status: 'failed' },
     ]);
     expect(readAgentRunReport(JSON.parse(JSON.stringify(report))).ok).toBe(true);
+  });
+
+  it.each([
+    ["the orchestrator's", AGENT_RUN_SUMMARY_MAX],
+    ["a dispatched agent's", DISPATCHED_SUMMARY_MAX],
+  ])(
+    'leaves no piece of a relay token that straddles where the host cut %s summary',
+    (who, max) => {
+      const token = `SprocketRelay${'k'.repeat(51)}`;
+      for (const before of [1, 5, 20, 63]) {
+        // As the host cuts it: whole text first, then its first `max` characters.
+        const summary = `${'e'.repeat(max - before)}${token} tail`.slice(0, max);
+        const agent = { id: 't-1', agent: 'reviewer', status: 'done' as const };
+        const { agentRun } = scrubUpdate(
+          {
+            type: 'session.update',
+            sessionId: ID,
+            agentRun:
+              who === "the orchestrator's"
+                ? { state: 'done', summary }
+                : { state: 'done', agents: [{ ...agent, summary }] },
+          },
+          [token],
+        );
+        const said = agentRun?.summary ?? agentRun?.agents?.[0]?.summary ?? '';
+        expect(said.startsWith('e'.repeat(max - before))).toBe(true);
+        // Fewer characters than `SECRET_FRAGMENT_MIN` tell nothing of a secret.
+        if (before >= SECRET_FRAGMENT_MIN) expect(said).not.toContain(token.slice(0, before));
+        expect(said).not.toContain(token.slice(0, SECRET_FRAGMENT_MIN + 1));
+      }
+    },
+  );
+
+  it('keeps the last words of a summary the host did not cut, though a secret begins as they do', () => {
+    const token = 'github_pat_sprocket_0123456789';
+    const { agentRun } = scrubUpdate(
+      {
+        type: 'session.update',
+        sessionId: ID,
+        agentRun: { state: 'done', summary: 'Pushed the branch to github' },
+      },
+      [token],
+    );
+    expect(agentRun?.summary).toBe('Pushed the branch to github');
   });
 
   it('leaves an update with neither an error nor a title as it is', () => {

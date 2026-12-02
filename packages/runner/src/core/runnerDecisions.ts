@@ -7,6 +7,7 @@
 import {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_SUMMARY_MAX,
+  DISPATCHED_SUMMARY_MAX,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   HARNESSES,
   isRepository,
@@ -649,6 +650,18 @@ const boundedSummary = (text: string): string =>
   text.length <= AGENT_RUN_SUMMARY_MAX ? text : `${text.slice(0, AGENT_RUN_SUMMARY_MAX - 1)}…`;
 
 /**
+ * A summary the host cuts at `cutAt` characters, with every secret taken out. The host cuts before
+ * the runner scrubs, so one that long may end part-way through a secret, which no longer matches:
+ * that start is taken out too. A shorter one was not cut, and keeps its last words.
+ */
+const scrubbedSummary = (text: string, forms: readonly string[], cutAt: number): string => {
+  const scrubbed = replaceForms(text, forms);
+  return boundedSummary(
+    text.length < cutAt ? scrubbed : withoutTrailingSecretStart(scrubbed, forms),
+  );
+};
+
+/**
  * An agent run's report as the cell may hear it: its summaries (the agents' own words) and each
  * dispatched agent's id with every secret taken out, then bounded, a summary to what the protocol
  * takes (`AGENT_RUN_SUMMARY_MAX`, so the orchestrator's last message reaches the cell whole), an
@@ -662,7 +675,7 @@ export function scrubAgentRunReport(
   const forms = secretForms(secrets);
   const scrubbed: AgentRunReport = { state: report.state };
   if (report.summary !== undefined) {
-    scrubbed.summary = boundedSummary(replaceForms(report.summary, forms));
+    scrubbed.summary = scrubbedSummary(report.summary, forms, AGENT_RUN_SUMMARY_MAX);
   }
   if (report.agents !== undefined) {
     scrubbed.agents = report.agents.flatMap((agent) => {
@@ -674,7 +687,7 @@ export function scrubAgentRunReport(
       };
       return agent.summary === undefined
         ? [each]
-        : [{ ...each, summary: boundedSummary(replaceForms(agent.summary, forms)) }];
+        : [{ ...each, summary: scrubbedSummary(agent.summary, forms, DISPATCHED_SUMMARY_MAX) }];
     });
   }
   return scrubbed;

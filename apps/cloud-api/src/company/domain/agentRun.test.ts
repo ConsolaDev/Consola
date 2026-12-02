@@ -185,5 +185,23 @@ describe('agentRunError', () => {
     expect(agentRunError(slackSession({ agentRun: { state: 'failed' } }))).toBe(
       'The agent says its run failed.',
     );
+    // Its last words are no reason, unless the host says they are.
+    expect(
+      agentRunError(slackSession({ agentRun: { state: 'failed', summary: 'Reading the diff.' } })),
+    ).toBe('The agent says its run failed.');
+  });
+
+  it('is the reason the host gives a failed run, its first line alone', () => {
+    const summary =
+      'The run failed: This agent could not connect to its MCP server `tracker`, so this turn did not run.\n\nReading the diff.';
+    const why =
+      'This agent could not connect to its MCP server `tracker`, so this turn did not run.';
+    const failed = slackSession({ agentRun: { state: 'failed', summary } });
+    expect(agentRunError(failed)).toBe(why);
+    // What ended the session itself comes first, and a run that has not failed has no error.
+    expect(
+      agentRunError({ ...failed, status: 'failed', error: 'The sandbox ran out of disk.' }),
+    ).toBe('The sandbox ran out of disk.');
+    expect(agentRunError(slackSession({ agentRun: { state: 'done', summary } }))).toBeNull();
   });
 });

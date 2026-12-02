@@ -428,7 +428,9 @@ left unsealed only for that runner's id ("Copying a session's record out",
   agent run's reports, its stderr's tail and its record's copy (each copy's
   `JsonScrubber` is made with them as its head is taken) are scrubbed of both,
   and every log line of every live session's, since a log line may name any
-  session. A token printed in the sandbox reaches the cell as `[redacted]`.
+  session. The host cuts a run's summaries before the runner scrubs them, so one
+  as long as its cut may end part-way through a secret, which then matches
+  nothing: that start is taken out too, as `StderrTail` takes it out. A token printed in the sandbox reaches the cell as `[redacted]`.
 
 ## Copying a session's record out
 

@@ -15,6 +15,7 @@ export {
 } from './appDocumentGrant.js';
 export {
   AGENT_RUN_FACTORY_DIR,
+  AGENT_RUN_FAILED_PREFIX,
   AGENT_RUN_FILES_MAX_BYTES,
   AGENT_RUN_PROMPT_MAX,
   AGENT_RUN_RELAY_AGENTS_MAX,
@@ -30,6 +31,7 @@ export {
   type AgentRunReport,
   type AgentRunState,
   DISPATCHED_AGENT_STATUSES,
+  DISPATCHED_SUMMARY_MAX,
   type DispatchedAgent,
   type DispatchedAgentStatus,
   readAgentRun,

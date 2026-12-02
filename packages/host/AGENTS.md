@@ -1616,7 +1616,12 @@ and nobody approves.
     other server (`onlyTheseServers`), with servers or none: Claude runs with `strictMcpConfig`
     and `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so no checkout's `.mcp.json`, user config or
     claude.ai connector adds one (what else a checkout loads, its hooks and settings, is
-    CON-129's).
+    CON-129's). Claude's adapter also refuses a turn whose servers did not all connect, naming them.
+    **This holds for Claude alone.** Codex's adapter ignores `onlyTheseServers`, and the session host
+    adds no check of its own, so a Codex agent run may load the MCP servers of the checkout's
+    `.codex/config.toml` (CON-129). Codex itself was seen to keep an untrusted folder's out from
+    codex-cli 0.172.0 ("Folder trust"); the sandbox template installs 0.171.0, where that was not
+    checked. A Codex agent can name no server of its own, so none of the relay's reach it.
 - **Full access.** Every thread of the run opens in `full-access` (`AGENT_RUN_RUNTIME_MODE`),
   the one exception to the session host's `approval-required` ("The host never moves a thread's
   access mode"): the sandbox is the boundary. No client may change it: the session host offers
@@ -1657,7 +1662,10 @@ and nobody approves.
   (`reportAgentRun`, from `agentRunView`): `waiting` while a thread waits on a question,
   `working` while any runs, has a message queued or a report undelivered, else `done` or
   `failed` by the orchestrator's last run. `summary` is its last message, or `complete_task`'s
-  while nothing followed it; each agent's is its last report, cut to 2,000 characters. The
+  while nothing followed it; each agent's is its last report, cut to 2,000 characters
+  (`DISPATCHED_SUMMARY_MAX`). A failed run's opens with why, when t3 said: `The run failed: <reason>`
+  (`AGENT_RUN_FAILED_PREFIX`), then its last message after a blank line, so the run's page and Slack
+  say the reason. The
   `status` line and the idle exit count every thread the same way (`currentStatus`).
 - **Known gap: the sandbox trusts the pull request.** Every thread runs in full access, in a
   checkout of the pull request's head, whose `.claude` settings, hooks and `CLAUDE.md` the CLI

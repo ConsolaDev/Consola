@@ -157,10 +157,13 @@ const orchestratorFacts = (projection: OrchestrationV2ThreadProjection): Orchest
       lastMessage = { id: message.id, text: message.text.trim() };
     }
   }
+  const last = ran.at(-1);
   return {
     ...threadFacts(projection),
-    lastRunStatus: ran.at(-1)?.status ?? null,
+    lastRunStatus: last?.status ?? null,
     lastMessage,
+    lastFailure:
+      last === undefined || last.status === 'completed' ? null : failureOf(projection, last.id),
   };
 };
 

@@ -1,10 +1,13 @@
-import { AGENT_RUN_SUMMARY_MAX, readAgentRunReport } from '@consola/runner-protocol';
+import {
+  AGENT_RUN_SUMMARY_MAX,
+  DISPATCHED_SUMMARY_MAX,
+  readAgentRunReport,
+} from '@consola/runner-protocol';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   relayServersOf,
   agentBrief,
   agentRunView,
-  DISPATCHED_SUMMARY_MAX,
   decideDispatch,
   decideFollowUp,
   FINAL_MESSAGE_GRACE_MS,
@@ -28,6 +31,7 @@ const idleOrchestrator: OrchestratorFacts = {
   pendingRequest: false,
   lastRunStatus: 'completed',
   lastMessage: { id: 'message-2', text: 'Posted the review on Sprocket#12.' },
+  lastFailure: null,
 };
 
 const child = (fields: Partial<ChildFacts> = {}): ChildFacts => ({
@@ -232,6 +236,30 @@ describe('agentRunView', () => {
     expect(failed.report.state).toBe('failed');
     expect(failed.report.agents?.[0]?.status).toBe('failed');
     expect(failed.status).toBe('idle');
+  });
+
+  it('opens a failed run’s summary with why, on one line, then its last message', () => {
+    const failed = {
+      ...idleOrchestrator,
+      lastRunStatus: 'failed' as const,
+      lastFailure:
+        'This agent could not connect to its MCP server `tracker`,\nso this turn did not run.',
+    };
+    const reportOf = (orchestrator: OrchestratorFacts) =>
+      agentRunView({ orchestrator, children: [], completion: null }).report;
+    expect(reportOf(failed)).toEqual({
+      state: 'failed',
+      summary:
+        'The run failed: This agent could not connect to its MCP server `tracker`, so this turn did not run.\n\nPosted the review on Sprocket#12.',
+    });
+    expect(reportOf({ ...failed, lastMessage: null }).summary).toBe(
+      'The run failed: This agent could not connect to its MCP server `tracker`, so this turn did not run.',
+    );
+    // With no reason, or while it has not failed, the summary is the last message alone.
+    expect(reportOf({ ...failed, lastFailure: null }).summary).toBe(
+      'Posted the review on Sprocket#12.',
+    );
+    expect(reportOf({ ...failed, active: true }).summary).toBe('Posted the review on Sprocket#12.');
   });
 
   it('says complete_task’s summary while no message followed it, and the later message once one did', () => {

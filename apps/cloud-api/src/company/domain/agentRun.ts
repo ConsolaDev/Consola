@@ -10,6 +10,7 @@ import {
   AGENT_RUN_FACTORY_DIR,
   readAgentRun,
   SESSION_REPOSITORY_DIR,
+  AGENT_RUN_FAILED_PREFIX,
 } from '@consola/runner-protocol';
 import type { AgentRun, Harness } from '@consola/runner-protocol';
 import type { CellFailureCode, CloudSession, SessionOrigin, WebOrigin } from './cloudSession.js';
@@ -210,6 +211,12 @@ function summaryLine(summary: string | undefined): string | null {
   return line === undefined ? null : cutTo(line, AGENT_RUN_SUMMARY_LINE_MAX);
 }
 
+/** Why a run failed, as its host said at the start of its summary, on one line, or null. */
+function failureSaid(summary: string | undefined): string | null {
+  if (summary?.startsWith(AGENT_RUN_FAILED_PREFIX) !== true) return null;
+  return summaryLine(summary.slice(AGENT_RUN_FAILED_PREFIX.length));
+}
+
 /** Where an agent run stands: as a run, what it waits on, and as its one step. */
 export type Standing = { status: RunStatus; waitingOn: WaitingOn | null; step: StepStatus };
 
@@ -237,13 +244,15 @@ export function standingOf(session: CloudSession): Standing {
 
 /**
  * Why an agent run failed, in words: the runner's message, or the app's sentence for its own code,
- * or the agent's own say-so. Null while it has not failed.
+ * or the reason the host gave (`AGENT_RUN_FAILED_PREFIX`, the first line of its summary), or that the
+ * agent says so. Null while it has not failed.
  */
 export function agentRunError(session: CloudSession): string | null {
   if (standingOf(session).status !== 'failed') return null;
   return (
     session.error ??
     (session.errorCode === null ? null : FAILURE_WORDS[session.errorCode]) ??
+    failureSaid(session.agentRun?.summary) ??
     'The agent says its run failed.'
   );
 }

@@ -16,6 +16,15 @@ export const AGENT_RUN_PROMPT_MAX = 262_144;
 export const AGENT_RUN_FILES_MAX_BYTES = 1_048_576;
 /** The most characters a report's `summary`, or a dispatched agent's, may hold. */
 export const AGENT_RUN_SUMMARY_MAX = 16_000;
+/** What the host cuts a dispatched agent's `summary` to, so a run of many still fits one report. */
+export const DISPATCHED_SUMMARY_MAX = 2000;
+
+/**
+ * What a report's `summary` begins with when a run failed and the host knows why: the reason follows
+ * on the same line, and the orchestrator's last message, if any, after a blank line. The cell shows
+ * the reason as the run's error.
+ */
+export const AGENT_RUN_FAILED_PREFIX = 'The run failed: ';
 
 const DESCRIPTION_MAX = 1000;
 const AGENTS_MAX = 16;

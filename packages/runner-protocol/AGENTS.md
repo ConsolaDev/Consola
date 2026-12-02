@@ -295,6 +295,8 @@ one typing its first message or approving its commands.
     configured.
 - `session.update` may carry `agentRun` (`AgentRunReport`): the run's `state`,
   the orchestrator's last message as `summary`, and the `agents` it dispatched.
+  A failed run's `summary` opens with `AGENT_RUN_FAILED_PREFIX` and why, on one
+  line, when the host knows; the cell shows that as the run's error.
 - Read with `readAgentRun` and `readAgentRunReport`; a bad one refuses the
   whole message, naming `agentRun`. Caps: `AGENT_RUN_PROMPT_MAX`,
   `AGENT_RUN_FILES_MAX_BYTES` (characters) and `AGENT_RUN_SUMMARY_MAX`.

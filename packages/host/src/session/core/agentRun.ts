@@ -4,7 +4,12 @@
  * deliver, and what the run's report (`AgentRunReport`) and the session's status are from what the
  * session's threads hold. `runtime/agentRun.ts` reads the threads and acts on these.
  */
-import { AGENT_RUN_SUMMARY_MAX, isOwnServerName } from '@consola/runner-protocol';
+import {
+  AGENT_RUN_FAILED_PREFIX,
+  AGENT_RUN_SUMMARY_MAX,
+  DISPATCHED_SUMMARY_MAX,
+  isOwnServerName,
+} from '@consola/runner-protocol';
 import type {
   AgentRun,
   AgentRunAgent,
@@ -24,8 +29,6 @@ import type {
 export const MAX_RUNNING_AGENTS = 4;
 /** The most agents one run may dispatch: an `AgentRunReport` lists at most 32. */
 export const MAX_DISPATCHED_AGENTS = 32;
-/** How much of a dispatched agent's last report an `agent-run` line carries. */
-export const DISPATCHED_SUMMARY_MAX = 2000;
 /**
  * How long after a run completed its last message may still read as streaming before the report
  * goes with what it holds: t3 finishes a message before its run, so this is a safety net only.
@@ -223,6 +226,8 @@ export type OrchestratorFacts = {
   readonly lastRunStatus: OrchestrationV2RunStatus | null;
   /** Its last finished assistant message, or null. */
   readonly lastMessage: { readonly id: string; readonly text: string } | null;
+  /** What t3 said of why its latest run did not complete (`failureOf`), or null. */
+  readonly lastFailure: string | null;
 };
 
 /** What one dispatched agent's thread holds that the run's report reads. */
@@ -268,7 +273,8 @@ export function dispatchedStatus(child: ChildFacts): DispatchedAgent['status'] {
  * thread waits on a runtime request; `working` while any has an active run, a message queued, or
  * an ended run whose report is undelivered (and before the orchestrator's first run); else
  * `failed` when the orchestrator's latest run did not complete, `done` when it did. The session's
- * status is the same, but `idle` for `done` and `failed`.
+ * status is the same, but `idle` for `done` and `failed`. A failed run's summary opens with why, when
+ * t3 said (`AGENT_RUN_FAILED_PREFIX`).
  */
 export function agentRunView(input: {
   readonly orchestrator: OrchestratorFacts;
@@ -297,7 +303,13 @@ export function agentRunView(input: {
       ? completion.summary
       : orchestrator.lastMessage?.text;
   const report: AgentRunReport = { state };
-  if (said !== undefined && said !== '') report.summary = cut(said, AGENT_RUN_SUMMARY_MAX);
+  // Why it failed comes first: it is what a person asks, on the run's page and in Slack.
+  const failure = state === 'failed' ? orchestrator.lastFailure : null;
+  const parts = [
+    ...(failure === null ? [] : [`${AGENT_RUN_FAILED_PREFIX}${failure.replaceAll(/\s+/g, ' ')}`]),
+    ...(said === undefined || said === '' ? [] : [said]),
+  ];
+  if (parts.length > 0) report.summary = cut(parts.join('\n\n'), AGENT_RUN_SUMMARY_MAX);
   if (children.length > 0) {
     report.agents = children.map((child) => {
       const dispatched: DispatchedAgent = {
