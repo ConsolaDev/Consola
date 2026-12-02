@@ -527,7 +527,9 @@ ids, scopes and tokens named, and nothing of it logs.
 - **`exchange` and `refresh`**: the code with PKCE's verifier, the redirect
   URI and the resource; a refresh token for the same resource. The client
   says who it is as its method says (RFC 6749 §2.3.1: Basic with both parts
-  form-encoded, or in the form, or its id alone). The answer is a Bearer
+  form-encoded, or in the form, or its id alone); the form names it
+  (`client_id`) whichever it is, since servers on MCP's Python SDK refuse a
+  client in Basic whose form does not. The answer is a Bearer
   access token a header can carry, its lifetime and a refresh token
   (`readTokens`), or `refused` (a status in the 400s, or an answer that is
   none) or `unavailable` (no answer, a 408, 425, 429 or 5xx). Asked once:

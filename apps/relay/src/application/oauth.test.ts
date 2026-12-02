@@ -326,12 +326,15 @@ describe('exchange, refresh and revoke', () => {
     });
     const sent = asked[0];
     expect(sent?.headers.authorization).toBe(`Basic ${btoa('client%3Asprocket:s3cr%2Bt')}`);
+    // Its id in the form too, its secret never: servers on MCP's Python SDK refuse a client in
+    // Basic whose form does not name it.
     expect(Object.fromEntries(new URLSearchParams(sent?.body ?? ''))).toEqual({
       grant_type: 'authorization_code',
       code: 'code-1',
       redirect_uri: 'https://consola.sprocket.example/cb',
       code_verifier: 'v'.repeat(43),
       resource: SERVER,
+      client_id: 'client:sprocket',
     });
   });
 
@@ -386,6 +389,7 @@ describe('exchange, refresh and revoke', () => {
     expect(Object.fromEntries(new URLSearchParams(ok.asked[0]?.body ?? ''))).toEqual({
       token: 'rt-1',
       token_type_hint: 'refresh_token',
+      client_id: 'client:sprocket',
     });
     const down = fakePorts({
       [`POST ${revocationEndpoint}`]: { kind: 'unreachable', refused: null },
