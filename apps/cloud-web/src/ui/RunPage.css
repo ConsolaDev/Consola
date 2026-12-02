@@ -172,6 +172,32 @@
   outline-offset: -2px;
 }
 
+/* Stop, and the question it asks in its place. */
+.run-stop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.run-stop .button {
+  padding: 2px 10px;
+}
+
+.run-stop .button.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #ffffff;
+}
+
+/* Why a Stop did not stop the run, in a line under the header. */
+.run-stop-failed {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--font-size-sm);
+}
+
 /* ---- The body: the pane, and the info panel beside it ---- */
 
 .run-body {
@@ -699,6 +725,11 @@
 
 /* Narrower, the crumbs keep the run's name alone. */
 @media (max-width: 760px) {
+  /* Stop's question needs a row of its own; the buttons beside it stay reachable. */
+  .run-header:has(.run-stop > span) {
+    flex-wrap: wrap;
+  }
+
   .run-crumb-parent {
     display: none;
   }
