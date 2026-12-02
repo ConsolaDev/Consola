@@ -893,72 +893,6 @@
   padding: 0;
 }
 
-/* Rendered or Source: the thumb slides under the one chosen. */
-.md-view-toggle {
-  position: relative;
-  display: inline-grid;
-  grid-template-columns: 1fr 1fr;
-  min-width: 0;
-  margin: 0;
-  padding: 2px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--hover);
-}
-
-.md-view-thumb {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  left: 2px;
-  width: calc(50% - 2px);
-  border-radius: 4px;
-  background: var(--bg);
-  box-shadow: 0 0 0 1px var(--line);
-  transition: transform 220ms var(--ease-out-quart);
-}
-
-.md-view-toggle[data-view="source"] .md-view-thumb {
-  transform: translateX(100%);
-}
-
-.md-view-option {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  transition: color 150ms var(--ease-out-quart);
-}
-
-.md-view-option svg {
-  color: var(--text-3);
-  transition: color 150ms var(--ease-out-quart);
-}
-
-.md-view-option:hover,
-.md-view-option[aria-pressed="true"] {
-  color: var(--text);
-}
-
-.md-view-option[aria-pressed="true"] svg {
-  color: var(--text-2);
-}
-
-.md-view-option:focus-visible {
-  outline: 2px solid var(--cyan);
-  outline-offset: 1px;
-}
-
 /* A file turned between its views settles in once. */
 .code-editor.md-turned .cm-content {
   animation: md-turn 260ms var(--ease-out-quart);
@@ -971,9 +905,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .md-view-thumb,
-  .md-view-option,
-  .md-view-option svg,
   .code-editor .cm-editor.cm-md-doc .cm-md-task,
   .code-editor .cm-editor.cm-md-doc .cm-md-task path {
     transition: none;

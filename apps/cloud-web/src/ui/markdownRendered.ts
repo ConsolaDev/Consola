@@ -30,7 +30,8 @@ import {
  * the keyboard elsewhere every mark is hidden, and the file reads as a document.
  *
  * Nothing in the file is run or loaded: a link opens only on ⌘-click (Ctrl-click), only to an
- * address written out in full; an image shows its description, never its picture.
+ * address written out in full; an image shows its description, never its picture. In a state that
+ * is read-only (`CodeReader`) no mark comes back, whatever has the keyboard, and no box ticks.
  */
 export function renderedMarkdown(): Extension {
   return [
@@ -662,6 +663,7 @@ const IMAGE_MARK = new ImageMarkWidget();
 /* ---- The person's hands on it ---- */
 
 function toggleTaskAt(view: EditorView, pos: number): boolean {
+  if (view.state.readOnly) return false;
   const box = view.state.doc.sliceString(pos, pos + 3);
   const next = toggledTaskBox(box);
   if (next === null) return false;
@@ -815,7 +817,7 @@ const renderedPlugin = ViewPlugin.fromClass(
 
 function drawn(view: EditorView): DecorationSet {
   return renderedDecorations(view.state, {
-    reveal: view.hasFocus ? view.state.selection.ranges : [],
+    reveal: view.hasFocus && !view.state.readOnly ? view.state.selection.ranges : [],
     ranges: view.visibleRanges,
   });
 }

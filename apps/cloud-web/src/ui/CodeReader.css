@@ -1,0 +1,47 @@
+/* A file that is only read, in a card of its own: its path and the view's switch, then its text,
+   as tall as it is up to a limit, after which it scrolls. */
+
+.code-reader {
+  overflow: hidden;
+  border: 1px solid var(--gray-a5);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.code-reader-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 3px 6px 3px 12px;
+  border-bottom: 1px solid var(--gray-a4);
+}
+
+.code-reader-path {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray-a10);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-reader-text .cm-editor {
+  height: auto;
+  max-height: min(460px, 60vh);
+}
+
+.code-reader-text .cm-scroller {
+  overflow: auto;
+}
+
+.code-reader-text .cm-editor.cm-md-doc .cm-content {
+  padding: 16px 20px 24px;
+}
+
+.code-reader-text .cm-content:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: -2px;
+}
