@@ -79,7 +79,7 @@ export type GrantChoice = { factoryId: string; access: ConnectionAccess };
 /** A tool a connection's server listed, as a page shows it. */
 export type ToolName = { name: string; readOnly: boolean };
 
-/** A connection as Settings › Connections shows it. Never its key. */
+/** A connection as the web app's Customize › MCPs shows it. Never its key. */
 export type McpConnectionView = {
   connectionId: string;
   name: string;

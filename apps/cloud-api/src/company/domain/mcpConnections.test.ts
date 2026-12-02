@@ -283,8 +283,7 @@ describe('resolveAgentServers', () => {
       {
         server: 'linear',
         code: 'tools_unread',
-        message:
-          "`linear`'s tools have not been read yet: press Check on it in Settings › Connections.",
+        message: "`linear`'s tools have not been read yet: press Check on it in Customize › MCPs.",
       },
     ]);
   });
@@ -310,7 +309,7 @@ describe('resolveAgentServers', () => {
         server: 'linear',
         code: 'not_connected',
         message:
-          "`linear` is not connected for this factory: connect it, or grant the workspace's, in Settings › Connections.",
+          "`linear` is not connected for this factory: connect it, or grant the workspace's, in Customize › MCPs.",
       },
     ]);
   });

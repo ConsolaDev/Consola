@@ -1763,8 +1763,7 @@ answer holds a key, and the page never keeps one.
   the API's words. Add there makes the factory's own; the rest is done on
   Customize › MCPs, which its link opens (`CHECK_EDIT_GRANT`), and the
   section reads itself afresh when the person comes back to the factory.
-  The API's own sentences in an agent's problems still name Settings ›
-  Connections until the API's are changed.
+  The API's own sentences in an agent's problems name Customize › MCPs too.
 
 ## Members and invites
 
