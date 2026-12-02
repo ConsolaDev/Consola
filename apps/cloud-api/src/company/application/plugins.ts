@@ -27,9 +27,11 @@ import {
   neededBy,
   placeOf,
   PRIVATE_ELSEWHERE,
+  rateLimitWords,
   readRef,
   readRepository,
   sameRepository,
+  storedCommitOf,
   SUGGESTED_MARKETPLACES,
   textAt,
   titleOf,
@@ -47,6 +49,7 @@ import type {
   InstalledPlugin,
   InstallWithFiles,
   PluginStore,
+  RateLimited,
   WantedFolder,
 } from './pluginPorts.js';
 import {
@@ -78,6 +81,8 @@ import type {
   PreviewedPlugin,
 } from './pluginViews.js';
 import type { Ids } from './ports.js';
+import { createPublicReads } from './publicReads.js';
+import type { PublicReadLimits } from './publicReads.js';
 
 /*
  * A workspace's agent plugins (CON-268): the GitHub repositories it reads plugins from, and the
@@ -101,11 +106,14 @@ import type { Ids } from './ports.js';
 export type PluginPorts = RepositoryAccessPorts & {
   store: PluginStore;
   ids: Ids;
+  /** What credential-free reads may keep and make; the defaults when left out. */
+  publicReadLimits?: PublicReadLimits;
 };
 
 type Refusal =
   | { kind: 'repository-not-found' }
   | { kind: 'repository-unavailable' }
+  | RateLimited
   | { kind: 'invalid-plugin'; problems: PluginProblem[] }
   | { kind: 'moved' };
 
@@ -128,10 +136,19 @@ const MANIFESTS = '.claude-plugin';
 const nowOf = (ports: PluginPorts): string =>
   new Date(ports.clock.nowSeconds() * 1000).toISOString();
 
-const refused = (kind: 'not-found' | 'unavailable') =>
-  kind === 'not-found'
-    ? ({ kind: 'repository-not-found' } as const)
-    : ({ kind: 'repository-unavailable' } as const);
+/** A read that found nothing, as the use cases answer it: a rate limit is said as it came. */
+function refused(
+  answer: { kind: 'not-found' } | { kind: 'unavailable' } | RateLimited,
+): Extract<Refusal, { kind: 'repository-not-found' | 'repository-unavailable' | 'rate-limited' }> {
+  switch (answer.kind) {
+    case 'not-found':
+      return { kind: 'repository-not-found' };
+    case 'unavailable':
+      return { kind: 'repository-unavailable' };
+    case 'rate-limited':
+      return answer;
+  }
+}
 
 const invalidPlugin = (message: string, path = ''): Refusal => ({
   kind: 'invalid-plugin',
@@ -340,7 +357,8 @@ type MarketplaceNow =
   | { kind: 'read'; read: MarketplaceReadNow }
   | { kind: 'invalid-marketplace'; problems: PluginProblem[] }
   | { kind: 'repository-not-found' }
-  | { kind: 'repository-unavailable' };
+  | { kind: 'repository-unavailable' }
+  | RateLimited;
 
 /**
  * The same reader, asking each repository's ref once for one request, so every plugin of it is read
@@ -371,18 +389,20 @@ type LatestNow = Omit<LatestOfPlugin, 'of'> | 'unknown';
  */
 async function latestOfOwn(
   own: OwnRepository,
-  sha: string,
+  at: { sha: string; ref: string | null },
   marketplace: Marketplace,
   installs: readonly PluginInstall[],
   atSha: ReadonlyMap<string, string | null>,
 ): Promise<Map<string, LatestNow>> {
+  const { sha } = at;
   const latest = new Map<string, LatestNow>();
   const toRead = new Map<string, Array<{ name: string; path: string }>>();
   for (const install of installs) {
     const entry = entryOf(marketplace, install.name);
     if (!entry) continue;
-    const place = placeOf({ repository: own.repository, commit: sha }, entry);
+    const place = placeOf({ repository: own.repository, commit: sha, ref: at.ref }, entry);
     if (place.kind !== 'own') continue;
+    const where = { repository: own.repository, path: place.path };
     let commit = place.sha;
     if (commit === null) {
       const found = await own.resolve(place.ref);
@@ -394,9 +414,9 @@ async function latestOfOwn(
     }
     const digested = commit === sha ? atSha.get(place.path) : undefined;
     if (commit === install.commit && place.path === install.path) {
-      latest.set(install.name, { commit, digest: install.digest });
+      latest.set(install.name, { commit, digest: install.digest, ...where });
     } else if (digested !== undefined) {
-      latest.set(install.name, { commit, digest: digested });
+      latest.set(install.name, { commit, digest: digested, ...where });
     } else {
       const same = toRead.get(commit) ?? [];
       same.push({ name: install.name, path: place.path });
@@ -410,9 +430,12 @@ async function latestOfOwn(
     );
     for (const [index, { name }] of wanted.entries()) {
       const folder = read.kind === 'read' ? read.folders[index] : undefined;
+      const where = { repository: own.repository, path: wanted[index]?.path ?? '' };
       latest.set(
         name,
-        read.kind === 'read' ? { commit, digest: folder?.ok ? folder.digest : null } : 'unknown',
+        read.kind === 'read'
+          ? { commit, digest: folder?.ok ? folder.digest : null, ...where }
+          : 'unknown',
       );
     }
   }
@@ -437,12 +460,12 @@ async function latestElsewhere(
   }
   // The commit it is at holds the files it has: nothing to read.
   if (sha === install.commit && path === install.path) {
-    return { commit: sha, digest: install.digest };
+    return { commit: sha, digest: install.digest, repository, path };
   }
   const read = await anyone.readFolders(repository, sha, [{ path, keep: 'digest' }]);
   if (read.kind !== 'read') return 'unknown';
   const [folder] = read.folders;
-  return { commit: sha, digest: folder?.ok ? folder.digest : null };
+  return { commit: sha, digest: folder?.ok ? folder.digest : null, repository, path };
 }
 
 /**
@@ -481,7 +504,13 @@ async function readMarketplaceNow(
         return [path, folder?.ok ? folder.digest : null];
       }),
     );
-    const latest = await latestOfOwn(own, sha, parsed.marketplace, installs, atSha);
+    const latest = await latestOfOwn(
+      own,
+      { sha, ref: at.ref },
+      parsed.marketplace,
+      installs,
+      atSha,
+    );
     return { kind: 'parsed' as const, resolved: found.resolved, parsed, latest };
   };
   const answer = await (before
@@ -490,7 +519,8 @@ async function readMarketplaceNow(
   switch (answer.kind) {
     case 'not-found':
     case 'unavailable':
-      return refused(answer.kind);
+    case 'rate-limited':
+      return refused(answer);
     case 'no-such-ref': {
       const message =
         at.ref === null
@@ -512,7 +542,7 @@ async function readMarketplaceNow(
   for (const install of installs) {
     const entry = entryOf(marketplace, install.name);
     if (!entry) continue;
-    const place = placeOf({ repository, commit: sha }, entry);
+    const place = placeOf({ repository, commit: sha, ref: at.ref }, entry);
     if (place.kind === 'unsupported') continue;
     const now =
       place.kind === 'own'
@@ -613,7 +643,8 @@ async function readElsewhere(
       case 'no-such-ref':
         return invalidPlugin(NO_SUCH_REF);
       case 'unavailable':
-        return refused('unavailable');
+      case 'rate-limited':
+        return refused(found);
     }
   }
   const read = await anyone.readFolders(repository, commit, [{ path, keep: 'files' }]);
@@ -625,7 +656,8 @@ async function readElsewhere(
     case 'too-large':
       return invalidPlugin(read.message);
     case 'unavailable':
-      return refused('unavailable');
+    case 'rate-limited':
+      return refused(read);
   }
 }
 
@@ -647,7 +679,8 @@ async function ownCommit(
       return invalidPlugin(NO_SUCH_REF);
     case 'not-found':
     case 'unavailable':
-      return refused(found.kind);
+    case 'rate-limited':
+      return refused(found);
   }
 }
 
@@ -659,7 +692,7 @@ async function readOwn(
 ): Promise<void> {
   const own = await opener.own();
   if ('kind' in own) {
-    for (const { entry } of wanted) answers.set(entry.name, refused(own.kind));
+    for (const { entry } of wanted) answers.set(entry.name, refused(own));
     return;
   }
   const byCommit = new Map<string, WantedOfOwn[]>();
@@ -686,7 +719,7 @@ async function readOwn(
           ? pluginFrom(read.folders[index], entry, at)
           : read.kind === 'too-large'
             ? invalidPlugin(read.message)
-            : refused(read.kind),
+            : refused(read),
       );
     }
   }
@@ -704,9 +737,17 @@ async function readEntries(
   const answers = new Map<string, EntryAnswer>();
   const own: WantedOfOwn[] = [];
   for (const each of wanted) {
-    const place = placeOf(marketplace, each.entry);
-    if (place.kind === 'unsupported') answers.set(each.entry.name, invalidPlugin(place.message));
-    else if (place.kind === 'own') own.push({ ...each, ...place });
+    const named = placeOf(marketplace, each.entry);
+    if (named.kind === 'unsupported') {
+      answers.set(each.entry.name, invalidPlugin(named.message));
+      continue;
+    }
+    // A preview reads a ref at the commit the marketplace's last read found it at, when it found
+    // one: GitHub is not asked which it names again. What was approved is read as approved.
+    const stored =
+      each.approved === undefined ? storedCommitOf(marketplace, each.entry.name, named) : null;
+    const place = stored === null ? named : { ...named, sha: stored };
+    if (place.kind === 'own') own.push({ ...each, ...place });
     else answers.set(each.entry.name, await readElsewhere(readers.anyone, each, place));
   }
   if (own.length > 0) await readOwn(readers.opener, own, answers);
@@ -798,7 +839,10 @@ async function planWith(
     level = [];
     for (const [name, { by }] of asked) {
       const answer = answers.get(name) ?? invalidPlugin('It was not read.');
-      if (answer.kind === 'repository-unavailable') return answer;
+      // Unanswered is never shorter: the plan waits for GitHub rather than leave a plugin out.
+      if (answer.kind === 'repository-unavailable' || answer.kind === 'rate-limited') {
+        return answer;
+      }
       const wasApproved = approvedFor(name) !== undefined;
       if (approval && wasApproved !== (answer.kind === 'read')) return { kind: 'moved' };
       if (answer.kind === 'read') level.push({ name, neededBy: by, read: answer.read });
@@ -819,6 +863,8 @@ function whyNot(refusal: Refusal): string {
       return 'Its repository is not one the workspace can read.';
     case 'repository-unavailable':
       return 'GitHub did not answer.';
+    case 'rate-limited':
+      return rateLimitWords(refusal);
     case 'moved':
       return 'It is at another commit now.';
     case 'invalid-plugin':
@@ -909,6 +955,21 @@ function installAndMarketplace(
 /** The plugins' use cases, on the ports the deployment has. */
 export function createPlugins(ports: PluginPorts): Plugins {
   const { store } = ports;
+  // One for the server: GitHub's quota for reads with no credential is the server's, whichever
+  // workspace asks.
+  const publicReads = createPublicReads(ports.clock, ports.publicReadLimits);
+
+  /**
+   * The ports one request reads GitHub with: credential-free reads kept and limited, a member's
+   * counted against the workspace's minute. Reads with a token are neither.
+   */
+  const readingFor = (caller: Caller): PluginPorts => ({
+    ...ports,
+    reader: publicReads.readerFor(ports.reader, {
+      workspaceId: caller.workspaceId,
+      limited: !mayManageConnections(caller.role),
+    }),
+  });
 
   const everything = async (workspaceId: string): Promise<Everything> => {
     const [marketplaces, installs] = await Promise.all([
@@ -959,7 +1020,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
         return { kind: 'exists' };
       }
       const at = { repository, ref: ref.ref };
-      const now = await readMarketplaceNow(ports, workspaceId, at, null, []);
+      const now = await readMarketplaceNow(readingFor(caller), workspaceId, at, null, []);
       if (now.kind !== 'read') return now;
       const marketplace: StoredMarketplace = {
         ...now.read,
@@ -991,7 +1052,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const marketplace = marketplaces.find((each) => each.marketplaceId === marketplaceId);
       if (!marketplace) return { kind: 'marketplace-not-found' };
       const now = await readMarketplaceNow(
-        ports,
+        readingFor(caller),
         workspaceId,
         marketplace,
         marketplace,
@@ -1030,7 +1091,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (!mayReadMarketplace(caller.role, marketplace)) return { kind: 'not-allowed' };
       const entry = entryOf(marketplace.marketplace, name);
       if (!entry) return { kind: 'plugin-not-found' };
-      const plan = await planOf(ports, marketplace, all, entry);
+      const plan = await planOf(readingFor(caller), marketplace, all, entry);
       // Only what was approved can have moved.
       if (plan.kind === 'moved') return { kind: 'repository-unavailable' };
       if (plan.kind !== 'planned') return plan;
@@ -1058,7 +1119,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
         (each) => each.marketplaceId === marketplaceId && each.name === name,
       );
       if (installed) return { kind: 'already-installed' };
-      const plan = await planOf(ports, marketplace, all, entry, approval);
+      const plan = await planOf(readingFor(caller), marketplace, all, entry, approval);
       if (plan.kind !== 'planned') return plan;
       const [plugin, ...needed] = plan.plugins.map((each) =>
         installOf(ports, caller, marketplace, each),
@@ -1096,7 +1157,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (!mayReadMarketplace(caller.role, marketplace)) return { kind: 'not-allowed' };
       const entry = entryOf(marketplace.marketplace, install.name);
       if (!entry) return { kind: 'unlisted' };
-      const plan = await planOf(ports, marketplace, all, entry);
+      const plan = await planOf(readingFor(caller), marketplace, all, entry);
       if (plan.kind === 'moved') return { kind: 'repository-unavailable' };
       if (plan.kind !== 'planned') return plan;
       const [next] = plan.plugins;
@@ -1125,7 +1186,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const { install, marketplace } = found;
       const entry = entryOf(marketplace.marketplace, install.name);
       if (!entry) return { kind: 'unlisted' };
-      const plan = await planOf(ports, marketplace, all, entry, approval);
+      const plan = await planOf(readingFor(caller), marketplace, all, entry, approval);
       if (plan.kind !== 'planned') return plan;
       const [next, ...newlyNeeded] = plan.plugins;
       if (!next) throw new Error('A plan of no plugin.');

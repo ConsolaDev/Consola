@@ -197,6 +197,12 @@ type PluginNotFound = { kind: 'plugin-not-found' };
 /** None of that name, or a private one the workspace's GitHub connection does not cover. */
 type RepositoryNotFound = { kind: 'repository-not-found' };
 type RepositoryUnavailable = { kind: 'repository-unavailable' };
+/** A limit for reading GitHub was reached: GitHub's, or the workspace's members' this minute. */
+type RateLimited = {
+  kind: 'rate-limited';
+  resetsAt: string | null;
+  by: 'github' | 'workspace';
+};
 type InvalidMarketplace = { kind: 'invalid-marketplace'; problems: Problem[] };
 type InvalidPlugin = { kind: 'invalid-plugin'; problems: Problem[] };
 /** What would be installed is not exactly what was approved. Nothing was written. */
@@ -208,7 +214,8 @@ export type AddMarketplaceAnswer =
   | InvalidMarketplace
   | { kind: 'exists' }
   | RepositoryNotFound
-  | RepositoryUnavailable;
+  | RepositoryUnavailable
+  | RateLimited;
 
 export type RefreshMarketplaceAnswer =
   | { kind: 'refreshed'; marketplace: MarketplaceDetail }
@@ -216,7 +223,8 @@ export type RefreshMarketplaceAnswer =
   | MarketplaceNotFound
   | InvalidMarketplace
   | RepositoryNotFound
-  | RepositoryUnavailable;
+  | RepositoryUnavailable
+  | RateLimited;
 
 export type RemoveMarketplaceAnswer =
   | { kind: 'removed' }
@@ -231,7 +239,8 @@ export type PreviewAnswer =
   | PluginNotFound
   | InvalidPlugin
   | RepositoryNotFound
-  | RepositoryUnavailable;
+  | RepositoryUnavailable
+  | RateLimited;
 
 export type InstallAnswer =
   | { kind: 'installed'; installed: PluginSummary[]; missing: MissingPlugin[] }
@@ -242,7 +251,8 @@ export type InstallAnswer =
   | Moved
   | { kind: 'already-installed' }
   | RepositoryNotFound
-  | RepositoryUnavailable;
+  | RepositoryUnavailable
+  | RateLimited;
 
 export type UpdatePreviewAnswer =
   | { kind: 'read'; preview: PluginUpdatePreview }
@@ -251,7 +261,8 @@ export type UpdatePreviewAnswer =
   | InvalidPlugin
   | { kind: 'unlisted' }
   | RepositoryNotFound
-  | RepositoryUnavailable;
+  | RepositoryUnavailable
+  | RateLimited;
 
 export type UpdateAnswer =
   | {
@@ -266,7 +277,8 @@ export type UpdateAnswer =
   | Moved
   | { kind: 'unlisted' }
   | RepositoryNotFound
-  | RepositoryUnavailable;
+  | RepositoryUnavailable
+  | RateLimited;
 
 export type RemovePluginAnswer =
   | { kind: 'removed' }

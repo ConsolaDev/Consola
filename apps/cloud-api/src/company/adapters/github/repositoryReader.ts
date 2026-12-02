@@ -4,7 +4,12 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import { PLUGIN_BYTES_MAX, PLUGIN_FILES_MAX } from '@consola/factory-spec';
 import { z } from 'zod';
-import type { FolderRead, RepositoryReader, WantedFolder } from '../../application/pluginPorts.js';
+import type {
+  FolderRead,
+  RateLimited,
+  RepositoryReader,
+  WantedFolder,
+} from '../../application/pluginPorts.js';
 import { createTarReader, TarRefused, TarTooLarge } from './tar.js';
 import type { TarSink } from './tar.js';
 
@@ -53,6 +58,35 @@ function archiveOfRepository(repository: string, sha: string): MayLeadTo {
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
+
+/** The longest wait GitHub's `retry-after` is read as, and the latest reset its `x-ratelimit-reset`. */
+const RETRY_AFTER_MAX_SECONDS = 24 * 60 * 60;
+
+/**
+ * Whether an answer is GitHub's rate limit, and when it resets: a 429, or a 403 that says no
+ * request is left (`x-ratelimit-remaining: 0`) or how long to wait (`retry-after`). Any other 403
+ * is a refusal of its own. A reset GitHub writes in no form Consola reads is left unsaid.
+ */
+function rateLimitOf(response: Response, nowMs: number): RateLimited | null {
+  const { status, headers } = response;
+  const retryAfter = headers.get('retry-after');
+  const remaining = headers.get('x-ratelimit-remaining');
+  if (status !== 429 && !(status === 403 && (remaining === '0' || retryAfter !== null))) {
+    return null;
+  }
+  const reset = headers.get('x-ratelimit-reset');
+  let resetsAtMs: number | null = null;
+  if (retryAfter !== null && /^\d{1,6}$/.test(retryAfter)) {
+    resetsAtMs = nowMs + Math.min(Number(retryAfter), RETRY_AFTER_MAX_SECONDS) * 1000;
+  } else if (reset !== null && /^\d{1,12}$/.test(reset)) {
+    resetsAtMs = Math.min(Number(reset) * 1000, nowMs + RETRY_AFTER_MAX_SECONDS * 1000);
+  }
+  return {
+    kind: 'rate-limited',
+    resetsAt: resetsAtMs === null ? null : new Date(resetsAtMs).toISOString(),
+    by: 'github',
+  };
+}
 
 const REPOSITORY_ANSWER = z.object({
   id: z.number().int(),
@@ -182,10 +216,11 @@ function inRepository(path: string): string | null {
  * answered, never a repository's name, an address, a token or a file's text.
  */
 export function createRepositoryReader(
-  deps: { fetch?: Fetch; log?: (line: string) => void } = {},
+  deps: { fetch?: Fetch; log?: (line: string) => void; nowMs?: () => number } = {},
 ): RepositoryReader {
   const call: Fetch = deps.fetch ?? ((input, init) => fetch(input, init));
   const log = deps.log ?? ((line: string) => console.error(line));
+  const nowMs = deps.nowMs ?? (() => Date.now());
 
   async function request(
     what: string,
@@ -262,13 +297,24 @@ export function createRepositoryReader(
     return new TextDecoder().decode(Buffer.concat(chunks));
   }
 
-  /** What a status that is not the answer says: none of that name, or GitHub not answering now. */
-  function refusal(what: string, response: Response): 'not-found' | 'unavailable' {
+  /**
+   * What a status that is not the answer says: none of that name, GitHub's rate limit, or GitHub not
+   * answering now. A rate limit is said once and never asked again here: nothing retries.
+   */
+  function refusal(
+    what: string,
+    response: Response,
+  ): { kind: 'not-found' } | RateLimited | { kind: 'unavailable' } {
     void response.body?.cancel().catch(() => {});
     // 451: a repository GitHub took down. Like one that is not there, it cannot be read.
-    if (response.status === 404 || response.status === 451) return 'not-found';
+    if (response.status === 404 || response.status === 451) return { kind: 'not-found' };
+    const limited = rateLimitOf(response, nowMs());
+    if (limited) {
+      log(`GitHub's rate limit was reached for ${what} (HTTP ${response.status}).`);
+      return limited;
+    }
     log(`GitHub refused ${what} (HTTP ${response.status}).`);
-    return 'unavailable';
+    return { kind: 'unavailable' };
   }
 
   return {
@@ -282,7 +328,7 @@ export function createRepositoryReader(
           signal: signal(),
           mayLeadTo: REPOSITORY_BY_ID,
         });
-        if (found.status !== 200) return { kind: refusal(about, found) };
+        if (found.status !== 200) return refusal(about, found);
         let answer: unknown;
         try {
           answer = JSON.parse(await textAnswered(about, found));
@@ -312,7 +358,7 @@ export function createRepositoryReader(
           void named.body?.cancel().catch(() => {});
           return { kind: 'no-such-ref' };
         }
-        if (named.status !== 200) return { kind: refusal(at, named) };
+        if (named.status !== 200) return refusal(at, named);
         const sha = (await textAnswered(at, named)).trim();
         if (!SHA.test(sha)) {
           log(`GitHub answered ${at} with no commit.`);
@@ -357,7 +403,7 @@ export function createRepositoryReader(
           signal,
           mayLeadTo: archiveOfRepository(repository, sha),
         });
-        if (response.status !== 200) return { kind: refusal(what, response) };
+        if (response.status !== 200) return refusal(what, response);
         if (!response.body) throw new Unanswered();
 
         const tar = createTarReader(

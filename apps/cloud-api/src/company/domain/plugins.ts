@@ -23,6 +23,9 @@ export type LatestOfPlugin = {
   digest: string | null;
   /** The commit the install was at when this was read: it says nothing of an install since. */
   of: string;
+  /** Where its entry led when this was read: a repository as GitHub writes it, and a folder of it. */
+  repository: string;
+  path: string;
 };
 
 /** What one read of a marketplace's repository found. */
@@ -157,7 +160,7 @@ export type PluginPlace =
   | { kind: 'unsupported'; message: string };
 
 export function placeOf(
-  marketplace: { repository: string; commit: string },
+  marketplace: { repository: string; commit: string; ref: string | null },
   entry: MarketplaceEntry,
 ): PluginPlace {
   const { source } = entry;
@@ -166,9 +169,12 @@ export function placeOf(
       return { kind: 'own', sha: marketplace.commit, ref: null, path: source.path };
     case 'github': {
       const at = { sha: source.sha ?? null, ref: source.ref ?? null, path: source.path ?? '' };
-      return sameRepository(source.repository, marketplace.repository)
-        ? { kind: 'own', ...at }
-        : { kind: 'elsewhere', repository: source.repository, ...at };
+      if (!sameRepository(source.repository, marketplace.repository)) {
+        return { kind: 'elsewhere', repository: source.repository, ...at };
+      }
+      // The marketplace's own ref was read at its commit: no need to ask which it names again.
+      const sameRef = at.sha === null && at.ref === marketplace.ref;
+      return { kind: 'own', ...at, sha: sameRef ? marketplace.commit : at.sha };
     }
     case 'unsupported':
       return source;
@@ -191,6 +197,42 @@ export function updateOf(
   if (!latest || latest.of !== install.commit) return null;
   if (latest.commit === install.commit || latest.digest === install.digest) return null;
   return latest.commit;
+}
+
+/**
+ * The commit the marketplace's last read found a ref leads to for this entry, so a preview need
+ * not ask GitHub which: only for an entry that pins none, still read where it was then.
+ */
+export function storedCommitOf(
+  marketplace: StoredMarketplace,
+  name: string,
+  place: Extract<PluginPlace, { kind: 'own' | 'elsewhere' }>,
+): string | null {
+  if (place.sha !== null || !Object.hasOwn(marketplace.latest, name)) return null;
+  const latest = marketplace.latest[name];
+  const repository = place.kind === 'own' ? marketplace.repository : place.repository;
+  const where =
+    latest !== undefined &&
+    typeof latest.repository === 'string' &&
+    sameRepository(latest.repository, repository) &&
+    latest.path === place.path;
+  return where ? latest.commit : null;
+}
+
+/** When a limit for reading GitHub resets, in words: the time, in UTC. */
+function resetIn(resetsAt: string | null): string {
+  const at = resetsAt === null ? Number.NaN : Date.parse(resetsAt);
+  if (!Number.isFinite(at)) return 'GitHub did not say when it resets; try again in a few minutes.';
+  return `It resets at ${new Date(at).toISOString().slice(11, 16)} UTC.`;
+}
+
+/** What a reached limit for reading public repositories is answered with, in words. */
+export function rateLimitWords(limit: { by: 'github' | 'workspace'; resetsAt: string | null }) {
+  const whose =
+    limit.by === 'github'
+      ? 'GitHub’s limit for reading public repositories was reached.'
+      : 'This workspace’s limit for reading public repositories from GitHub was reached.';
+  return `${whose} ${resetIn(limit.resetsAt)}`;
 }
 
 /** What a plugin needs, and whether the workspace has it. */

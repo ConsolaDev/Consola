@@ -152,26 +152,30 @@ describe('where a plugin is', () => {
 });
 
 describe('an update', () => {
+  const AT = { repository: 'sprocket/claude-code-marketplace', path: 'plugins/review-kit' };
   const read = (latest: StoredMarketplace['latest']) => marketplace({ latest });
 
   it('is the commit the last read found, for the install it was read of', () => {
     expect(
-      updateOf(install(), read({ 'review-kit': { commit: OTHER, digest: 'd2', of: SHA } })),
+      updateOf(install(), read({ 'review-kit': { commit: OTHER, digest: 'd2', of: SHA, ...AT } })),
     ).toBe(OTHER);
   });
 
   it('is none for an install since, the same files, the same commit, or an unlisted plugin', () => {
     const since = install({ commit: 'c'.repeat(40) });
     expect(
-      updateOf(since, read({ 'review-kit': { commit: OTHER, digest: 'd2', of: SHA } })),
+      updateOf(since, read({ 'review-kit': { commit: OTHER, digest: 'd2', of: SHA, ...AT } })),
     ).toBeNull();
-    const same = read({ 'review-kit': { commit: OTHER, digest: 'digest-1', of: SHA } });
+    const same = read({ 'review-kit': { commit: OTHER, digest: 'digest-1', of: SHA, ...AT } });
     expect(updateOf(install(), same)).toBeNull();
     expect(
-      updateOf(install(), read({ 'review-kit': { commit: SHA, digest: 'd2', of: SHA } })),
+      updateOf(install(), read({ 'review-kit': { commit: SHA, digest: 'd2', of: SHA, ...AT } })),
     ).toBeNull();
     expect(
-      updateOf(install({ name: 'gone' }), read({ gone: { commit: OTHER, digest: null, of: SHA } })),
+      updateOf(
+        install({ name: 'gone' }),
+        read({ gone: { commit: OTHER, digest: null, of: SHA, ...AT } }),
+      ),
     ).toBeNull();
     expect(updateOf(install(), read({}))).toBeNull();
     expect(updateOf(install(), undefined)).toBeNull();

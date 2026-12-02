@@ -17,6 +17,17 @@ export type ResolvedRepository = {
   sha: string;
 };
 
+/**
+ * A limit for reading GitHub was reached: GitHub's own (`github`), or the reads a workspace's
+ * members may make a minute (`workspace`). `resetsAt` is when it resets, or null when GitHub did not
+ * say. Nothing is asked again until then.
+ */
+export type RateLimited = {
+  kind: 'rate-limited';
+  resetsAt: string | null;
+  by: 'github' | 'workspace';
+};
+
 /** A folder of a repository to read, `` for its root. */
 export type WantedFolder = {
   path: string;
@@ -53,6 +64,7 @@ export type RepositoryReader = {
     | { kind: 'not-found' }
     /** The repository is there, and no branch, tag or commit of it has that name. */
     | { kind: 'no-such-ref' }
+    | RateLimited
     | { kind: 'unavailable' }
   >;
   /** Folders of the repository at a commit, in the order asked, from one download. */
@@ -66,6 +78,7 @@ export type RepositoryReader = {
     | { kind: 'not-found' }
     /** The repository is past what Consola reads of one, in words. */
     | { kind: 'too-large'; message: string }
+    | RateLimited
     | { kind: 'unavailable' }
   >;
 };

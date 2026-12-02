@@ -41,7 +41,8 @@ type FakeRepository = {
 function gitHubOverFetch() {
   const repositories: FakeRepository[] = [];
   const asked: string[] = [];
-  const state = { down: false };
+  /** `limitedUntil`: GitHub's rate limit for calls with no token, until then, in seconds. */
+  const state: { down: boolean; limitedUntil: number | null } = { down: false, limitedUntil: null };
   const find = (name: string, withToken: boolean) =>
     repositories.find(
       (each) => each.name.toLowerCase() === name.toLowerCase() && (!each.private || withToken),
@@ -51,6 +52,12 @@ function gitHubOverFetch() {
     asked.push(url);
     const withToken = new Headers(init?.headers).has('authorization');
     if (state.down) return new Response('', { status: 502 });
+    if (state.limitedUntil !== null && !withToken) {
+      return new Response('{"message":"API rate limit exceeded"}', {
+        status: 403,
+        headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(state.limitedUntil) },
+      });
+    }
     const { origin, pathname } = new URL(url);
     if (origin === 'https://api.github.com') {
       const commit = /^\/repos\/([^/]+\/[^/]+)\/commits\/([^/]+)$/.exec(pathname);
@@ -491,5 +498,53 @@ describe('a member', () => {
       body: { error: 'repository_not_found' },
     });
     expect(gitHub.asked).toHaveLength(asked);
+  });
+});
+
+describe('the limits for reading public repositories', () => {
+  it('answer GitHub’s in words, with when it resets, and ask GitHub nothing more until then', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
+    const reset = Math.floor(Date.now() / 1000) + 600;
+    gitHub.state.limitedUntil = reset;
+    const asked = gitHub.asked.length;
+    const resetsAt = new Date(reset * 1000).toISOString();
+    const words =
+      'GitHub’s limit for reading public repositories was reached. ' +
+      `It resets at ${resetsAt.slice(11, 16)} UTC.`;
+    const limited = {
+      status: 503,
+      body: { error: 'github_rate_limited', message: words, resetsAt },
+    };
+    expect(await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, member)).toEqual(
+      limited,
+    );
+    expect(gitHub.asked).toHaveLength(asked + 1);
+    expect(await ask('GET', PREVIEW, { marketplaceId, name: 'review-kit' }, owner)).toEqual(
+      limited,
+    );
+    expect(await ask('POST', REFRESH, { marketplaceId }, owner)).toEqual(limited);
+    expect(gitHub.asked).toHaveLength(asked + 1);
+  });
+
+  it('answer a workspace’s members past 20 reads a minute in the same words, and not its owners', async () => {
+    const names = Array.from({ length: 21 }, (_, i) => `kit-${String(i).padStart(2, '0')}`);
+    gitHub.repository(REPOSITORY, {
+      '.claude-plugin/marketplace.json': marketplaceFile(names.map((name) => ({ name }))),
+      ...Object.assign({}, ...names.map((name) => pluginAt(name))),
+    });
+    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
+    for (const name of names.slice(0, 20)) {
+      expect((await ask('GET', PREVIEW, { marketplaceId, name }, member)).status).toBe(200);
+    }
+    const last = names[20] ?? '';
+    const refused = await ask('GET', PREVIEW, { marketplaceId, name: last }, member);
+    expect(refused).toMatchObject({ status: 503, body: { error: 'github_rate_limited' } });
+    expect(refused.body.message).toMatch(
+      /^This workspace’s limit for reading public repositories from GitHub was reached\. It resets at \d\d:\d\d UTC\.$/,
+    );
+    // What was read already is kept, and costs nothing; an owner is not counted.
+    expect((await ask('GET', PREVIEW, { marketplaceId, name: 'kit-00' }, member)).status).toBe(200);
+    expect((await ask('GET', PREVIEW, { marketplaceId, name: last }, owner)).status).toBe(200);
   });
 });

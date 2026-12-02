@@ -8,6 +8,8 @@ import { createRepositoryReader } from './repositoryReader.js';
 const REPOSITORY = 'sprocket/claude-code-marketplace';
 const SHA = 'a'.repeat(40);
 const TOKEN = 'ghs_sprocket_test_token';
+/** The clock a reader reads a `retry-after` against: 2026-12-02 09:00 UTC. */
+const NOW_MS = Date.UTC(2026, 11, 2, 9);
 
 type Asked = { url: string; headers: Record<string, string>; redirect: string | undefined };
 type Answer = Response | Error | ((asked: Asked) => Response);
@@ -30,6 +32,7 @@ function readerOver(answers: Record<string, Answer>) {
       return typeof answer === 'function' ? answer(call) : answer;
     },
     log: (line) => logged.push(line),
+    nowMs: () => NOW_MS,
   });
   return { reader, asked, logged };
 }
@@ -116,8 +119,7 @@ describe('resolve', () => {
   });
 
   it.each([
-    ['a rate limit', new Response('{}', { status: 403 })],
-    ['too many calls', new Response('{}', { status: 429 })],
+    ['a refusal that says no limit', new Response('{}', { status: 403 })],
     ['a failure', new Response('{}', { status: 500 })],
     ['a body it does not know', Response.json({ hello: 1 })],
     ['a body that is no JSON', new Response('<html>')],
@@ -144,6 +146,65 @@ describe('resolve', () => {
     const { reader, asked } = readerOver({ [API]: about() });
     expect(await reader.resolve(REPOSITORY, { ref: '..' })).toEqual({ kind: 'no-such-ref' });
     expect(asked).toHaveLength(1);
+  });
+});
+
+describe('GitHub’s rate limit', () => {
+  const limited = (status: number, headers: Record<string, string>) =>
+    new Response('{"message":"API rate limit exceeded"}', { status, headers });
+  const RESET = Date.UTC(2026, 11, 2, 9, 41) / 1000;
+
+  it.each([
+    [
+      'a 403 that says none is left, with when it resets',
+      limited(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(RESET) }),
+      '2026-12-02T09:41:00.000Z',
+    ],
+    [
+      'a 429 that says how long to wait',
+      limited(429, { 'retry-after': '90' }),
+      '2026-12-02T09:01:30.000Z',
+    ],
+    [
+      'a 403 that says how long to wait',
+      limited(403, { 'retry-after': '60' }),
+      '2026-12-02T09:01:00.000Z',
+    ],
+    ['a 429 that says nothing of when', limited(429, {}), null],
+    [
+      'a reset it cannot read',
+      limited(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': 'soon' }),
+      null,
+    ],
+  ])('is said, with when it resets, for %s', async (_what, answer, resetsAt) => {
+    const { reader, asked, logged } = readerOver({ [API]: answer });
+    expect(await reader.resolve(REPOSITORY, {})).toEqual({
+      kind: 'rate-limited',
+      resetsAt,
+      by: 'github',
+    });
+    // Asked once: nothing is tried again.
+    expect(asked).toHaveLength(1);
+    expect(logged).toHaveLength(1);
+    expect(logged.join()).not.toContain('sprocket');
+  });
+
+  it('is said for a ref’s commit and for an archive too', async () => {
+    const answer = () =>
+      limited(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(RESET) });
+    const ref = readerOver({ [API]: about(), [`${API}/commits/main`]: answer() });
+    expect(await ref.reader.resolve(REPOSITORY, {})).toMatchObject({ kind: 'rate-limited' });
+    const download = readerOver({ [ARCHIVE]: limited(429, { 'retry-after': '30' }) });
+    expect(
+      await download.reader.readFolders(REPOSITORY, SHA, [{ path: '', keep: 'files' }]),
+    ).toEqual({ kind: 'rate-limited', resetsAt: '2026-12-02T09:00:30.000Z', by: 'github' });
+  });
+
+  it('waits no longer than a day, whatever GitHub says', async () => {
+    const { reader } = readerOver({ [API]: limited(429, { 'retry-after': '999999' }) });
+    expect(await reader.resolve(REPOSITORY, {})).toMatchObject({
+      resetsAt: '2026-12-03T09:00:00.000Z',
+    });
   });
 });
 

@@ -45,11 +45,6 @@ const invalidRequest = json(
   'The body is not what the route takes. Or: ' + callerFailures[400].description,
 );
 
-const repositoryUnavailable = json(
-  failure('repository_unavailable'),
-  'GitHub did not answer, or refused to for now. Nothing changed; trying again later may work.',
-);
-
 const MARKETPLACE_NOT_FOUND =
   'The workspace has no marketplace with that id (`marketplace_not_found`)';
 const REPOSITORY_NOT_FOUND =
@@ -58,6 +53,31 @@ const REPOSITORY_NOT_FOUND =
   '(`repository_not_found`)';
 
 const time = () => z.string().openapi({ format: 'date-time' });
+
+const GitHubRateLimited = z
+  .strictObject({
+    error: z.literal('github_rate_limited'),
+    message: z.string().openapi({
+      description:
+        'In words: whose limit was reached, GitHub’s or the workspace’s, and when it resets.',
+    }),
+    resetsAt: z.union([time(), z.null()]).openapi({
+      description: 'When reading may start again, or null when GitHub did not say.',
+    }),
+  })
+  .openapi('GitHubRateLimited', {
+    description:
+      'A limit for reading public repositories was reached: GitHub’s own, or the reads a ' +
+      'workspace’s members may make a minute.',
+  });
+
+const repositoryUnavailable = json(
+  z.union([failure('repository_unavailable'), GitHubRateLimited]),
+  'GitHub did not answer, or refused to for now (`repository_unavailable`). Or a limit for ' +
+    'reading public repositories was reached (`github_rate_limited`): GitHub’s, or this ' +
+    'workspace’s for its members, `message` saying which and when it resets. Nothing changed, ' +
+    'and nothing is asked of GitHub again until then.',
+);
 /** A commit, by its full id. */
 const commit = () => z.string().openapi({ description: 'A commit’s full id, 40 hex digits.' });
 /** Generous: a value this long has no use, so it is refused before a use case reads it. */

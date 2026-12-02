@@ -1,5 +1,6 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Plugins } from '../../application/pluginViews.js';
+import { rateLimitWords } from '../../domain/plugins.js';
 import type { MembershipReader } from '../../application/ports.js';
 import { requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
@@ -49,6 +50,13 @@ const REPOSITORY_NOT_FOUND = { error: 'repository_not_found' } as const;
 const REPOSITORY_UNAVAILABLE = { error: 'repository_unavailable' } as const;
 const PLUGIN_MOVED = { error: 'plugin_moved' } as const;
 
+/** A reached limit for reading GitHub, in words, and when it resets. */
+const rateLimited = (limit: { by: 'github' | 'workspace'; resetsAt: string | null }) => ({
+  error: 'github_rate_limited' as const,
+  message: rateLimitWords(limit),
+  resetsAt: limit.resetsAt,
+});
+
 /**
  * Registers the plugins' routes on `app` (CON-268). Each takes `requireCaller` as route
  * middleware, so the role is the caller's at this request, asks a use case and maps its answer to
@@ -79,6 +87,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
         return c.json({ error: 'marketplace_exists' } as const, 409);
       case 'repository-unavailable':
         return c.json(REPOSITORY_UNAVAILABLE, 503);
+      case 'rate-limited':
+        return c.json(rateLimited(answer), 503);
     }
   });
 
@@ -106,6 +116,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
         return c.json(REPOSITORY_NOT_FOUND, 404);
       case 'repository-unavailable':
         return c.json(REPOSITORY_UNAVAILABLE, 503);
+      case 'rate-limited':
+        return c.json(rateLimited(answer), 503);
     }
   });
 
@@ -144,6 +156,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
         return c.json({ error: 'invalid_plugin', problems: answer.problems } as const, 422);
       case 'repository-unavailable':
         return c.json(REPOSITORY_UNAVAILABLE, 503);
+      case 'rate-limited':
+        return c.json(rateLimited(answer), 503);
     }
   });
 
@@ -171,6 +185,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
         return c.json({ error: 'invalid_plugin', problems: answer.problems } as const, 422);
       case 'repository-unavailable':
         return c.json(REPOSITORY_UNAVAILABLE, 503);
+      case 'rate-limited':
+        return c.json(rateLimited(answer), 503);
     }
   });
 
@@ -199,6 +215,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
         return c.json({ error: 'invalid_plugin', problems: answer.problems } as const, 422);
       case 'repository-unavailable':
         return c.json(REPOSITORY_UNAVAILABLE, 503);
+      case 'rate-limited':
+        return c.json(rateLimited(answer), 503);
     }
   });
 
@@ -225,6 +243,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
         return c.json({ error: 'invalid_plugin', problems: answer.problems } as const, 422);
       case 'repository-unavailable':
         return c.json(REPOSITORY_UNAVAILABLE, 503);
+      case 'rate-limited':
+        return c.json(rateLimited(answer), 503);
     }
   });
 

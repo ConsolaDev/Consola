@@ -42,7 +42,15 @@ export function fakeGitHub() {
     [];
   const revoked: string[] = [];
   let nextId = 900;
-  const state = { down: false };
+  /** `down`: GitHub answers nothing. `limitedUntil`: its rate limit for reads with no token. */
+  const state: { down: boolean; limitedUntil: string | null } = {
+    down: false,
+    limitedUntil: null,
+  };
+  const limited = (token: string | undefined) =>
+    state.limitedUntil !== null && token === undefined
+      ? ({ kind: 'rate-limited', resetsAt: state.limitedUntil, by: 'github' } as const)
+      : null;
 
   const reachable = (found: FakeRepository | undefined, token: string | undefined) =>
     found !== undefined &&
@@ -54,6 +62,8 @@ export function fakeGitHub() {
       const credential = token === undefined ? null : (tokens.get(token) ?? -1);
       asked.push({ what: 'resolve', repository, credential, ref });
       if (state.down) return { kind: 'unavailable' };
+      const stopped = limited(token);
+      if (stopped) return stopped;
       const found =
         repositories.find((each) => same(each.name, repository)) ??
         repositories.find((each) => each.formerNames.some((name) => same(name, repository)));
@@ -76,6 +86,8 @@ export function fakeGitHub() {
       const credential = token === undefined ? null : (tokens.get(token) ?? -1);
       asked.push({ what: 'read', repository, credential, sha });
       if (state.down) return { kind: 'unavailable' };
+      const stopped = limited(token);
+      if (stopped) return stopped;
       const found = repositories.find((each) => same(each.name, repository));
       const files = found?.commits[sha];
       if (!found || !files || !reachable(found, token)) return { kind: 'not-found' };

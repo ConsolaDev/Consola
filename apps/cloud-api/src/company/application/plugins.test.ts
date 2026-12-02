@@ -10,9 +10,11 @@ import { pluginFiles, pluginInstalls } from '../adapters/persistence/pluginTable
 import { createInstallationStore } from '../adapters/persistence/installationStore.js';
 import { callerAs } from './membership.test-helpers.js';
 import { createPlugins, installedPluginFiles } from './plugins.js';
+import type { PluginPorts } from './plugins.js';
 import { commitNamed, fakeGitHub, marketplaceFile, pluginFilesAt } from './plugins.test-helpers.js';
 import type { FakeGitHub } from './plugins.test-helpers.js';
 import type { PluginApproval, PluginPreview, Plugins } from './pluginViews.js';
+import { NOT_FOUND_KEPT_SECONDS } from './publicReads.js';
 
 // The use cases on the real stores, over a fake GitHub that knows which token covers what.
 
@@ -32,6 +34,8 @@ const gitHubStatements = generateMigration(
 let database: OpenDatabase;
 let gitHub: FakeGitHub;
 let plugins: Plugins;
+/** The ports `plugins` was made on, for a test that makes it again with other limits. */
+let pluginPorts: PluginPorts;
 let now: number;
 let ids: number;
 
@@ -61,7 +65,7 @@ beforeEach(async () => {
     connectedBy: owner.personId,
     at: new Date(now * 1000),
   });
-  plugins = createPlugins({
+  pluginPorts = {
     store: createPluginStore(database.db),
     reader: gitHub.reader,
     installations: stores.installations,
@@ -79,7 +83,8 @@ beforeEach(async () => {
         return `id-${ids}`;
       },
     },
-  });
+  };
+  plugins = createPlugins(pluginPorts);
 });
 
 /** The marketplace most tests use: a plugin that needs another, and one on its own. */
@@ -603,6 +608,150 @@ describe('an entry', () => {
   });
 });
 
+const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
+
+describe('a read with no credential', () => {
+  it('is kept, and serves the next request, another workspace’s included', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added();
+    await previewed(id, 'notes');
+    gitHub.askedSince();
+    await previewed(id, 'notes', member);
+    expect(gitHub.askedSince()).toEqual([]);
+    const theirs = await added(REPOSITORY, elsewhere);
+    // Which commit the default branch names is asked again; what it holds is not.
+    expect(gitHub.askedSince().map((each) => each.what)).toEqual(['resolve']);
+    await previewed(theirs, 'notes', elsewhere);
+    expect(gitHub.askedSince()).toEqual([]);
+  });
+
+  it('is never what a read with a token gets, nor kept from one', async () => {
+    gitHub.repository(REPOSITORY, standardFiles(), { private: true, coveredBy: INSTALLATION });
+    const id = await added();
+    gitHub.askedSince();
+    await previewed(id, 'notes');
+    await previewed(id, 'notes');
+    const reads = gitHub.askedSince().filter((each) => each.what === 'read');
+    expect(reads).toHaveLength(2);
+    expect(reads.every((each) => each.credential !== null)).toBe(true);
+  });
+
+  it('keeps a refusal for a while, then asks again', async () => {
+    gitHub.repository(REPOSITORY, {
+      '.claude-plugin/marketplace.json': marketplaceFile([
+        { name: 'outside', source: { source: 'github', repo: 'sprocket/secrets' } },
+      ]),
+    });
+    gitHub.repository('sprocket/secrets', pluginFilesAt('', 'outside'), { private: true });
+    const id = await added();
+    gitHub.askedSince();
+    expect(await plugins.preview(member, id, 'outside')).toMatchObject({ kind: 'invalid-plugin' });
+    expect(gitHub.askedSince()).toHaveLength(1);
+    expect(await plugins.preview(member, id, 'outside')).toMatchObject({ kind: 'invalid-plugin' });
+    expect(gitHub.askedSince()).toEqual([]);
+    now += NOT_FOUND_KEPT_SECONDS;
+    await plugins.preview(member, id, 'outside');
+    expect(gitHub.askedSince()).toHaveLength(1);
+  });
+});
+
+describe('a ref', () => {
+  it('is previewed at the commit the marketplace’s last read found, asking GitHub nothing of it', async () => {
+    gitHub.repository(REPOSITORY, {
+      '.claude-plugin/marketplace.json': marketplaceFile([
+        { name: 'outside', source: { source: 'github', repo: 'sprocket/outside' } },
+      ]),
+    });
+    const outside = gitHub.repository('sprocket/outside', pluginFilesAt('', 'outside'));
+    const id = await added();
+    const { installed: made } = await installed(id, 'outside');
+    const found = outside.push(pluginFilesAt('', 'outside', {}, 'Better.'));
+    await plugins.refreshMarketplace(owner, id);
+    outside.push(pluginFilesAt('', 'outside', {}, 'Not read yet.'));
+    gitHub.askedSince();
+    const update = await plugins.previewUpdate(member, made[0]?.installId ?? '');
+    expect(update).toMatchObject({ kind: 'read', preview: { to: found } });
+    expect(gitHub.askedSince().filter((each) => each.what === 'resolve')).toEqual([]);
+    // One it never found is asked once.
+    expect((await previewed(id, 'outside')).plugins[0]?.commit).toBe(found);
+  });
+
+  it('of the marketplace’s own repository, at its own ref, is read at its commit', async () => {
+    const { sha } = gitHub.repository(REPOSITORY, {
+      '.claude-plugin/marketplace.json': marketplaceFile([
+        { name: 'notes', source: { source: 'github', repo: REPOSITORY, path: 'plugins/notes' } },
+      ]),
+      ...pluginFilesAt('plugins/notes', 'notes'),
+    });
+    const id = await added();
+    gitHub.askedSince();
+    expect((await previewed(id, 'notes')).plugins[0]?.commit).toBe(sha);
+    expect(gitHub.askedSince().map((each) => each.what)).toEqual(['read']);
+  });
+});
+
+describe('GitHub’s rate limit', () => {
+  it('is said with when it resets, and nothing is asked of GitHub until then', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added();
+    const resetsAt = iso(now + 600);
+    gitHub.state.limitedUntil = resetsAt;
+    gitHub.askedSince();
+    const limited = { kind: 'rate-limited', resetsAt, by: 'github' };
+    expect(await plugins.preview(member, id, 'notes')).toEqual(limited);
+    expect(gitHub.askedSince()).toHaveLength(1);
+    expect(await plugins.preview(owner, id, 'review-kit')).toEqual(limited);
+    expect(await plugins.refreshMarketplace(owner, id)).toEqual(limited);
+    expect(gitHub.askedSince()).toEqual([]);
+    gitHub.state.limitedUntil = null;
+    now += 600;
+    expect(await plugins.preview(member, id, 'notes')).toMatchObject({ kind: 'read' });
+  });
+
+  it('stops no read with a token', async () => {
+    gitHub.repository(REPOSITORY, standardFiles(), { private: true, coveredBy: INSTALLATION });
+    const id = await added();
+    gitHub.state.limitedUntil = iso(now + 600);
+    expect(await plugins.preview(owner, id, 'notes')).toMatchObject({ kind: 'read' });
+  });
+});
+
+describe('a workspace’s members', () => {
+  it('make so many reads with no credential a minute; owners and admins any', async () => {
+    let frozen = now;
+    plugins = createPlugins({
+      ...pluginPorts,
+      clock: { nowSeconds: () => frozen },
+      publicReadLimits: { memberReadsPerMinute: 2 },
+    });
+    gitHub.repository(REPOSITORY, {
+      ...standardFiles(),
+      ...pluginFilesAt('plugins/extra', 'extra'),
+      '.claude-plugin/marketplace.json': marketplaceFile([
+        { name: 'review-kit' },
+        { name: 'diff-tools' },
+        { name: 'notes' },
+        { name: 'extra' },
+      ]),
+    });
+    const id = await added();
+    await previewed(id, 'notes', member);
+    await previewed(id, 'extra', member);
+    gitHub.askedSince();
+    expect(await plugins.preview(member, id, 'diff-tools')).toEqual({
+      kind: 'rate-limited',
+      resetsAt: iso(frozen + 60),
+      by: 'workspace',
+    });
+    expect(gitHub.askedSince()).toEqual([]);
+    // What was kept costs nothing; an admin is not counted.
+    expect(await plugins.preview(member, id, 'notes')).toMatchObject({ kind: 'read' });
+    expect(await plugins.preview(admin, id, 'diff-tools')).toMatchObject({ kind: 'read' });
+    frozen += 60;
+    expect(await plugins.preview(member, id, 'review-kit')).toMatchObject({ kind: 'read' });
+  });
+});
+
 describe('a marketplace whose repository’s name is another’s now', () => {
   it('is not refreshed from the other, nor read with its token', async () => {
     const first = gitHub.repository(REPOSITORY, standardFiles());
@@ -892,7 +1041,7 @@ describe('installing', () => {
     expect(await written()).toEqual(NOTHING);
   });
 
-  it('installs a plugin of a moving ref at the commit shown, and asks for no other', async () => {
+  it('installs a plugin of a moving ref at the commit shown, from what its preview read', async () => {
     gitHub.repository(REPOSITORY, {
       '.claude-plugin/marketplace.json': marketplaceFile([
         { name: 'outside', source: { source: 'github', repo: 'sprocket/outside' } },
@@ -905,7 +1054,8 @@ describe('installing', () => {
     gitHub.askedSince();
     const answer = await plugins.install(owner, id, 'outside', approved);
     expect(answer).toMatchObject({ kind: 'installed', installed: [{ commit: outside.sha }] });
-    expect(gitHub.askedSince().map((each) => each.sha)).toEqual([outside.sha]);
+    // What a public repository holds at a commit never changes: the preview's read is kept.
+    expect(gitHub.askedSince()).toEqual([]);
   });
 
   it('writes nothing for a pinned plugin at any commit but its pin', async () => {
@@ -942,6 +1092,12 @@ describe('installing', () => {
     const approved = approvalOf(await previewed(id, 'review-kit'));
     expect(Object.keys(approved.commits)).toEqual(['review-kit']);
     outside.repository.private = false;
+    // A repository anyone could not read is taken as not there for a while.
+    expect(await plugins.install(owner, id, 'review-kit', approved)).toMatchObject({
+      kind: 'installed',
+    });
+    await plugins.remove(owner, (await plugins.list(owner)).plugins[0]?.installId ?? '');
+    now += NOT_FOUND_KEPT_SECONDS;
     expect(await plugins.install(owner, id, 'review-kit', approved)).toEqual({ kind: 'moved' });
     expect(await written()).toEqual(NOTHING);
   });
@@ -956,7 +1112,8 @@ describe('installing', () => {
   });
 
   it('is unavailable, and writes nothing, when GitHub does not answer for one it needs', async () => {
-    gitHub.repository(REPOSITORY, standardFiles());
+    // Private: a read with a token is never kept, so the install asks GitHub again.
+    gitHub.repository(REPOSITORY, standardFiles(), { private: true, coveredBy: INSTALLATION });
     const id = await added();
     const approved = approvalOf(await previewed(id, 'review-kit'));
     gitHub.state.down = true;

@@ -2104,7 +2104,9 @@ contract in `pluginsContract.ts`.
 
   `{name}` and the keys of `commits` are always an entry's name, the one its
   marketplace lists the plugin under. A plugin's own manifest may name it
-  otherwise; a page shows its display name (`title`).
+  otherwise; a page shows its display name (`title`). Every route that reads
+  GitHub may also answer 503 `github_rate_limited`, with `message` (whose limit
+  and when it resets, in words) and `resetsAt` (below).
 - **Who may.** Owners and admins add, refresh and remove marketplaces, and
   install, update and remove plugins (`mayManageConnections`); a member is
   refused (403 `not_allowed`) before anything is read, so GitHub is never
@@ -2161,6 +2163,34 @@ contract in `pluginsContract.ts`.
   commit used for every plugin of it.
 - **Pinned.** An install keeps its files (`plugin_file`) at the commit it was
   read at, and they change only when an owner or admin updates it.
+- **Reads with no credential share one quota**, GitHub's for anyone, by the
+  server's address, whichever workspace asks (`application/publicReads.ts`,
+  `createPublicReads`, one per server, made by `createPlugins`). So, for reads
+  with no token alone:
+  - what one returned is kept (`PUBLIC_READS_KEPT_BYTES`, 64 MiB of memory,
+    the least recently used let go first), by repository in lower case,
+    commit and folder, since a commit's files never change: a folder's files,
+    a repository too large for good, and a repository not there for
+    `NOT_FOUND_KEPT_SECONDS` (five minutes). A failure to answer is not kept.
+    Preview, install and update read through it, so an install after its
+    preview reads nothing again;
+  - GitHub's rate limit (a 429, or a 403 with `x-ratelimit-remaining: 0` or
+    `retry-after`) is answered 503 `github_rate_limited`, saying when it
+    resets (`x-ratelimit-reset`, `retry-after`, at most a day; a minute when
+    GitHub said nothing), and no read with no credential reaches GitHub until
+    then, for any workspace. Nothing is retried;
+  - a workspace's members make at most `MEMBER_PUBLIC_READS_PER_MINUTE` (20)
+    of them that reach GitHub a minute, answered the same way once past it
+    ("This workspace's limit…"); owners and admins are not counted, nor is a
+    read served from what was kept.
+
+  A read with a token is never kept, never served from what was kept, never
+  counted, and never stopped by GitHub's limit for anyone: it has a quota of
+  its own. A ref is asked of GitHub only where no commit is known: an entry
+  of the marketplace's own repository at the marketplace's own ref is read
+  at the marketplace's commit, and a preview reads a ref at the commit the
+  marketplace's last read found it at for an installed plugin (`latest`,
+  which says where it was read, `storedCommitOf`).
 - **An update is offered from the last read.** A refresh records, for each
   installed plugin, the commit its entry leads to now, a digest of its folder
   there, and the commit the install was at (`latest`). `updateAvailable` is
@@ -2195,6 +2225,8 @@ contract in `pluginsContract.ts`.
 - **Tests.** `domain/plugins.test.ts` holds the rules;
   `application/plugins.test.ts` the use cases on the real store, over a fake
   GitHub that knows which token covers which repository;
+  `application/publicReads.test.ts` what reads with no credential keep and
+  may make;
   `adapters/github/repositoryReader.test.ts` and `tar.test.ts` the reader; and
   `src/pluginsApp.test.ts` the routes. No test reaches GitHub.
 
