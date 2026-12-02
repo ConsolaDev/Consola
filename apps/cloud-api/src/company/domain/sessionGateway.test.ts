@@ -87,6 +87,20 @@ describe('maySocketStay', () => {
     expect(maySocketStay(run, { sessionId: 'session-1', personId: 'person-2' }, true)).toBe(true);
   });
 
+  it("keeps a person's session with a factory for that person alone", () => {
+    const web = session({
+      origin: {
+        kind: 'web',
+        factoryId: 'factory-1',
+        factoryName: 'Code review',
+        agent: 'orchestrator',
+        title: 'Price it',
+      },
+    });
+    expect(maySocketStay(web, mine, true)).toBe(true);
+    expect(maySocketStay(web, { sessionId: 'session-1', personId: 'person-2' }, true)).toBe(false);
+  });
+
   it.each([
     ['no such session', null, mine, true],
     ['a session that stopped', session({ status: 'stopped', endedAt: 2000 }), mine, true],

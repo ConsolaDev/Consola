@@ -370,6 +370,16 @@ export async function composeApi(
       sandboxLinksAt === null
         ? null
         : { template: sandboxLinksAt, grants: passKey?.linkGrants ?? null },
+    // A person's sessions with factories, from the web app: requests for each factory's
+    // orchestrator, on the cloud sessions' ports and the factories' servers.
+    webSessions: {
+      ...cloudSessions,
+      factories: company.factories,
+      runs: company.runs,
+      ...runServers,
+      teams: company.teams,
+      report,
+    },
   });
 
   registerGitHubRoutes(app, {

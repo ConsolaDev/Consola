@@ -309,6 +309,37 @@ describe('answering in the thread', () => {
     expect(slack.calls).toEqual([]);
   });
 
+  it("says nothing of a person's session with the factory from the web app, whatever it reports", async () => {
+    // Started from the web: an agent run of the factory with no Slack thread of its own.
+    const sessions = createDrizzleStores(db).cloudSessions;
+    await sessions.insert({
+      id: 'web-session',
+      workspaceId: 'sprocket',
+      personId: 'person-fay',
+      repository: null,
+      harness: 'claude',
+      status: 'running',
+      title: 'Price it',
+      hostUrl: null,
+      error: null,
+      errorCode: null,
+      runnerId: 'runner-1',
+      createdAt: NOW,
+      endedAt: null,
+      origin: {
+        kind: 'web',
+        factoryId: factory.id,
+        factoryName: factory.name,
+        agent: 'orchestrator',
+        title: 'Price it',
+      },
+      agentRun: { state: 'done', summary: 'Priced.' },
+    });
+    const calls = slack.calls.length;
+    expect(await answerInThread(sessions, answerPorts, 'web-session')).toBeNull();
+    expect(slack.calls).toHaveLength(calls);
+  });
+
   it('marks the app on a dead token, and changes neither the session nor its run', async () => {
     await runnerSays({ status: 'running' });
     slack.refuse('chat.postMessage', 'invalid_auth');

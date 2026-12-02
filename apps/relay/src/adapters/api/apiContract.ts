@@ -4811,6 +4811,165 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/factories/{factoryId}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a session with a factory, for its orchestrator, private to the caller
+         * @description Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and the runner's offer of its repository and harness. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    factoryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewFactorySession"];
+                };
+            };
+            responses: {
+                /** @description The session, recorded and handed to the runner. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CloudSession"];
+                    };
+                };
+                /** @description The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the runner does not offer the factory's repository (`repository_not_offered`) or its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_text";
+                            /** @enum {string} */
+                            problem: "empty" | "too_long" | "invalid";
+                        } | {
+                            /** @enum {string} */
+                            error: "repository_not_offered";
+                        } | {
+                            /** @enum {string} */
+                            error: "harness_not_offered";
+                        } | {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no factory with that id that the caller sees: none, or one of a team a member is not in. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "factory_not_found";
+                        };
+                    };
+                };
+                /** @description The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), or Consola could not compose a start the runner reads from its files (`agent_run_invalid`). Nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_orchestrator";
+                        } | {
+                            /** @enum {string} */
+                            error: "connections_unresolved";
+                            message: string;
+                        } | {
+                            /** @enum {string} */
+                            error: "agent_run_invalid";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description No runner is configured or connected for the workspace (`no_runner`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_runner";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_saved";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/connections": {
         parameters: {
             query?: never;
@@ -8692,6 +8851,8 @@ export interface components {
                 sessionId: string;
             } | null;
             source: components["schemas"]["RunSource"] | null;
+            /** @description The agents of the factory's team, for an agent run (a request with a `conversation`): the one that takes the first turn and those it may dispatch, among others. Empty for any other run. */
+            agents: components["schemas"]["RunAgent"][];
             approval: components["schemas"]["RunApproval"] | null;
         };
         StepSummary: {
@@ -8825,6 +8986,15 @@ export interface components {
             /** @description Which items a run on demand takes; empty when none. */
             appliesTo: ("pr" | "issue")[];
         };
+        /** @description An agent of the team that takes an agent run, as its file says at the factory version the run executed. */
+        RunAgent: {
+            /** @description Its name in the factory. */
+            name: string;
+            /** @description The file that defines it, in the factory. */
+            file: string;
+            /** @description The model its file asks for, as written: never what it ran on. Null when its file names none, so it runs on its harness’s default. */
+            model: string | null;
+        };
         /** @description What the workspace's connected runner offers: where a session can start, and with what. */
         CloudSessionOptions: {
             /** @description Each as `owner/name`. */
@@ -8835,7 +9005,7 @@ export interface components {
         CloudSession: {
             id: string;
             workspaceId: string;
-            /** @description The id of the person who started it, the only one who sees it; null for an agent run, which every member of the workspace sees. */
+            /** @description The id of the person who started it, the only one who sees it (a session with a factory, started from the web app, included); null for an agent run no person owns (an automation's, a request from Slack's), which every member of the workspace sees. */
             personId: string | null;
             /** @description The repository it works in, as `owner/name`. Null for an agent run of a factory that names none (a request from Slack), which starts in an empty folder with no git credentials. A person’s session, and an agent run on a pull request, always have one. */
             repository: string | null;
@@ -8866,8 +9036,8 @@ export interface components {
             createdAt: number;
             /** @description When it ended, in epoch seconds; null while it lives. */
             endedAt: number | null;
-            /** @description What started an agent run: an automation (`CloudSessionOrigin`) or a request from Slack (`SlackSessionOrigin`); null for a person's session. */
-            origin: components["schemas"]["CloudSessionOrigin"] | components["schemas"]["SlackSessionOrigin"] | null;
+            /** @description What started an agent run: an automation (`CloudSessionOrigin`), a request from Slack (`SlackSessionOrigin`), or a person's session with a factory from the web app (`WebSessionOrigin`); null for a person's session on a repository. */
+            origin: components["schemas"]["CloudSessionOrigin"] | components["schemas"]["SlackSessionOrigin"] | components["schemas"]["WebSessionOrigin"] | null;
             /** @description The runner's last report of an agent run; null until it sent one. */
             agentRun: components["schemas"]["AgentRunReport"] | null;
         };
@@ -8922,6 +9092,17 @@ export interface components {
                 /** @description The message's first line, cut: written by a person, shown as text. */
                 title: string;
             };
+        };
+        /** @description What started a person's session with a factory, from the web app, with their first message: its orchestrator takes it. The session and its run are the person's alone. */
+        WebSessionOrigin: {
+            /** @enum {string} */
+            kind: "web";
+            factoryId: string;
+            factoryName: string;
+            /** @description The agent that takes the first turn: the orchestrator. */
+            agent: string;
+            /** @description The first line of the person's first message, cut: written by the person, shown as text. */
+            title: string;
         };
         /** @description The runner's last report of an agent run, as it sent it. */
         AgentRunReport: {
@@ -9036,6 +9217,10 @@ export interface components {
             url: string;
             /** @description When the grant expires, in epoch seconds: its `exp`, a minute on. */
             expiresAt: number;
+        };
+        /** @description The person's first message (trimmed, not empty, at most 20000 characters, no NUL or lone surrogate), for the factory's orchestrator. */
+        NewFactorySession: {
+            text: string;
         };
         /** @description What the workspace is connected to. */
         Connections: {

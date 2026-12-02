@@ -88,17 +88,35 @@ export type SlackOrigin = {
 };
 
 /**
- * What started an agent run: an automation of a factory's team, on an item, or a request made in
- * Slack. A person's session has none.
+ * What started a session a person started with a factory in Consola's web app, with their first
+ * message: its orchestrator takes it, as it takes a request from Slack. The session is the
+ * person's (`personId`), and theirs alone to see (`isSeenBy`), as is its run (`isPrivateRun`).
  */
-export type SessionOrigin = AutomationOrigin | SlackOrigin;
+export type WebOrigin = {
+  kind: 'web';
+  factoryId: string;
+  factoryName: string;
+  /** The agent that takes the first turn: the factory's orchestrator. */
+  agent: string;
+  /** The first line of the person's message, cut: written by the person, shown as text. */
+  title: string;
+};
+
+/**
+ * What started an agent run: an automation of a factory's team, on an item, a request made in
+ * Slack, or a session a person started with a factory in the web app. A person's own session (on
+ * a repository they chose) has none.
+ */
+export type SessionOrigin = AutomationOrigin | SlackOrigin | WebOrigin;
 
 /**
  * One cloud session as the app records it. Times are whole seconds since the epoch.
  *
- * A session is a person's, or an agent run: a session an automation started, which nobody types
- * into (`origin`). A person's session is theirs alone; an agent run is the workspace's, and every
- * member sees it (`isSeenBy`).
+ * A session is a person's, or an agent run: a session an automation or a request from Slack
+ * started, which nobody types into (`origin`), or a person's session with a factory, started from
+ * the web app (a `web` origin, which is both). A person's session is theirs alone, one with a
+ * factory included; an agent run no person owns is the workspace's, and every member sees it
+ * (`isSeenBy`).
  *
  * A failure carries exactly one of two things, never both: `error`, the message the runner
  * reported (provider or start script), or `errorCode`, a code the app decided itself
@@ -108,8 +126,9 @@ export type CloudSession = {
   id: string;
   workspaceId: string;
   /**
-   * The person who started it, by their id: the only one who sees it. Null for an agent
-   * run, which no person started.
+   * The person who started it, by their id: the only one who sees it. Null for an agent run no
+   * person owns (an automation's, a request from Slack's); a person's session with a factory,
+   * started from the web app, is theirs.
    */
   personId: string | null;
   /**
@@ -132,25 +151,35 @@ export type CloudSession = {
   runnerId: string | null;
   createdAt: number;
   endedAt: number | null;
-  /** What started an agent run (an automation, or a request from Slack); null for a person's session. */
+  /**
+   * What started an agent run (an automation, a request from Slack, or a person's session with a
+   * factory from the web app); null for a person's own session on a repository.
+   */
   origin: SessionOrigin | null;
   /** The last report the runner sent of an agent run; null until it sent one. */
   agentRun: AgentRunReport | null;
 };
 
-/** Whether the session is an agent run, which an automation started and the workspace sees. */
+/**
+ * Whether the session is an agent run: something started its factory's agent, an automation, a
+ * request from Slack, or a person from the web app (its `origin`). Its title is the app's, and the
+ * app keeps its run in step with it.
+ */
 export const isAgentRun = (session: CloudSession): boolean => session.origin !== null;
 
 /**
- * Whether a person of a workspace sees a session: their own, or any agent run of the workspace.
- * Anything else is not found, as if it did not exist.
+ * Whether a person of a workspace sees a session: their own (a session they started, one with a
+ * factory from the web app included), or an agent run of the workspace that no person owns (an
+ * automation's, a request from Slack's). Anything else is not found, as if it did not exist: a
+ * person's session with a factory is theirs alone, as their session on a repository is. The
+ * store's `seenBy` reads the same rule in SQL.
  */
 export const isSeenBy = (
   session: CloudSession,
   viewer: { workspaceId: string; personId: string },
 ): boolean =>
   session.workspaceId === viewer.workspaceId &&
-  (session.personId === viewer.personId || isAgentRun(session));
+  (session.personId === viewer.personId || (session.personId === null && isAgentRun(session)));
 
 export const isEnded = (status: CloudSessionStatus): boolean =>
   status === 'stopped' || status === 'failed';

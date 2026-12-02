@@ -172,6 +172,32 @@
   outline-offset: -2px;
 }
 
+/* Stop, and the question it asks in its place. */
+.run-stop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.run-stop .button {
+  padding: 2px 10px;
+}
+
+.run-stop .button.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #ffffff;
+}
+
+/* Why a Stop did not stop the run, in a line under the header. */
+.run-stop-failed {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--font-size-sm);
+}
+
 /* ---- The body: the pane, and the info panel beside it ---- */
 
 .run-body {
@@ -190,6 +216,12 @@
   min-width: 0;
   padding: 28px clamp(16px, 4vw, 48px) 48px;
   overflow-x: clip;
+}
+
+/* A request's pane has the chat's own gutter from the start, so its tabs stay in place as the
+   chat comes. */
+.run-pane:has(> .run-request-pane) {
+  padding-inline: 16px;
 }
 
 .run-info {
@@ -256,6 +288,15 @@
   transform: rotate(90deg);
 }
 
+/* What a dispatched agent's file asks it to run on, over its report. */
+.info-agent-asked {
+  margin: 2px 8px 4px 32px;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
 .info-agent-report {
   max-height: 240px;
   margin: 2px 8px 8px 32px;
@@ -307,11 +348,19 @@
 
 /* ---- States ---- */
 
+/* The bars stand where a request's tabs will, in the same column, beside the info panel's room. */
 .run-loading {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 32px clamp(16px, 4vw, 48px);
+  padding: 28px max(16px, (100% - 52rem) / 2);
+}
+
+@media (min-width: 961px) {
+  .run-loading[data-info] {
+    padding-right: 316px;
+    padding-left: max(16px, (100% - 300px - 52rem) / 2);
+  }
 }
 
 .run-loading-bar {
@@ -699,6 +748,17 @@
 
 /* Narrower, the crumbs keep the run's name alone. */
 @media (max-width: 760px) {
+  /* Stop, and the question it asks, take a row of their own rather than push past the edge. */
+  .run-header:has(.run-stop) {
+    flex-wrap: wrap;
+  }
+
+  .run-header:has(.run-stop) .run-controls {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
   .run-crumb-parent {
     display: none;
   }
@@ -798,11 +858,55 @@
   overflow: hidden;
 }
 
-.run-session .session-words {
-  margin: 16px auto;
+/* What the session says before its chat stands where the chat's own loading line will
+   (conversation-ui's `.cui-timeline-status`): the items' column, left-aligned, in a row's type
+   and padding. Only the words change as one step gives way to the next. */
+.run-session .session-words,
+.run-session-words {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(52rem + 32px);
+  margin: 0 auto;
+  padding: 8px 0;
+  font-size: var(--font-size-md);
+  text-align: left;
 }
 
-.run-session-words,
+.run-session-words {
+  color: var(--text-2);
+}
+
+.run-session[data-chat] .session-words {
+  padding-inline: 16px;
+}
+
+.run-session .session-words p,
+.run-session-words p {
+  margin: 0;
+}
+
+/* The report under the words keeps the same left edge. */
+.run-session .agent-run-report {
+  padding-inline: 0;
+}
+
+/* An ended session's frame, under the request until its conversation shows: the chat's gutter
+   hangs outside the column, so what it says lines up with the request. */
+.run-conversation:not([data-chat]) > .run-session[data-chat] {
+  margin-inline: -16px;
+}
+
+/* While its record is read, that is said as the loading line is, with no rule under it. */
+.run-session .session-record[data-tone="reading"] {
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(52rem + 32px);
+  margin: 0 auto;
+  border-bottom: 0;
+  font-size: var(--font-size-md);
+}
+
 .run-session-stale {
   margin: 0;
   color: var(--text-2);

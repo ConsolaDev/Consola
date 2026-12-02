@@ -713,6 +713,8 @@ describe("an ended session's chat, from its record alone", () => {
       expect(view.provider).toBeNull();
       expect(view.threadModel).toEqual({ instanceId: 'claude', model: 'claude-sonnet-4-5' });
       expect(view.runtimeMode).toBe('full-access');
+      // How the run ran is read from the record's thread, which has no turn here.
+      expect(view.facts).toMatchObject({ turns: 0, ranOn: [], tokens: null });
       expect({ passes: passes(), reads: reads() }).toEqual({ passes: 0, reads: 1 });
       expect(
         chat.modelSelection(view.threadModel as NonNullable<SessionChatView['threadModel']>),

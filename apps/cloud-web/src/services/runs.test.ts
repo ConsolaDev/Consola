@@ -64,6 +64,7 @@ const detail: RunDetail = {
   children: [],
   conversation: null,
   source: null,
+  agents: [],
   approval: null,
 };
 
@@ -211,6 +212,12 @@ describe('loadRun', () => {
     });
     expect(await service.loadRun(ACME, 'run 1')).toEqual({ kind: 'found', detail });
     expect(seen.some((entry) => entry.url.endsWith('/api/runs/run%201'))).toBe(true);
+  });
+
+  it('reads a run an older API sends with nothing said of its agents', async () => {
+    const { agents: _agents, ...older } = detail;
+    const { service } = harness({ 'GET /api/runs/run-1': { status: 200, body: older } });
+    expect(await service.loadRun(ACME, 'run-1')).toEqual({ kind: 'found', detail });
   });
 
   it('is not found for a run the person does not see', async () => {

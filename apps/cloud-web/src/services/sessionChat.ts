@@ -66,9 +66,11 @@ import type { CloudSessionPass, PassAnswer } from '../domain/cloudSession';
 import { CHAT_UNREACHABLE_WORDS, messageForPassAnswer } from '../domain/cloudSessionMessages';
 import { messageForRefusal } from '../domain/refusal';
 import { recordNoticeOf, throughGateway } from '../domain/sessionChat';
+import type { ThreadFacts } from '../domain/runFacts';
 import type { ChatConnection, RecordNotice } from '../domain/sessionChat';
 import type { ApiOptions } from './api';
 import { createCloudSessionsService } from './cloudSessions';
+import { threadFactsOf } from './threadFacts';
 import { UNAVAILABLE, workspaceCalls } from './workspaceCalls';
 
 /*
@@ -122,6 +124,11 @@ export type SessionChatView = {
    * (a cloud session's mode is not set in its chat).
    */
   readonly runtimeMode: RuntimeMode | null;
+  /**
+   * What the thread says of how it ran, once it is loaded, live or from its record: the same
+   * object until something in it changes, which a reply streaming does not.
+   */
+  readonly facts: ThreadFacts | null;
   /**
    * What the composer's `/` and `$` menus list for the session's folder (CON-262): its commands
    * and skills, kept fresh by `conversation-client`'s composer catalog on the thread's provider.
@@ -415,18 +422,22 @@ function chatHolder(first: SessionChatView) {
 type ChatHolder = ReturnType<typeof chatHolder>;
 
 /**
- * What the view shows of a conversation's state: it, its model and access mode, and its record's
- * standing.
+ * What the view shows of a conversation's state: it, its model and access mode, how it ran, and its
+ * record's standing. `facts` are those shown before, kept while they say the same.
  */
 function shownOf(
   state: ConversationState,
-): Pick<SessionChatView, 'conversation' | 'record' | 'threadModel' | 'runtimeMode'> {
-  const thread = state.stream.projection?.thread;
+  facts: ThreadFacts | null,
+): Pick<SessionChatView, 'conversation' | 'record' | 'threadModel' | 'runtimeMode' | 'facts'> {
+  const projection = state.stream.projection;
+  const thread = projection?.thread;
+  const read = projection ? threadFactsOf(projection) : null;
   return {
     conversation: state,
     record: recordNoticeOf(state.record, state.projectionFrom),
     threadModel: thread?.modelSelection ?? null,
     runtimeMode: thread?.runtimeMode ?? null,
+    facts: JSON.stringify(read) === JSON.stringify(facts) ? facts : read,
   };
 }
 
@@ -516,6 +527,7 @@ export function openSessionChat(
     provider: null,
     threadModel: null,
     runtimeMode: null,
+    facts: null,
     composerCatalog: EMPTY_COMPOSER_CATALOG,
     freshContext: false,
     sideChatsOffered: null,
@@ -600,7 +612,7 @@ export function openSessionChat(
         Stream.runForEach((state) =>
           Effect.sync(() => {
             const before = thread();
-            show(shownOf(state));
+            show(shownOf(state, holder.view().facts));
             if (thread()?.providerInstanceId !== before?.providerInstanceId) showModels();
           }),
         ),
@@ -740,6 +752,7 @@ export function openStoredSessionChat(
     provider: null,
     threadModel: null,
     runtimeMode: null,
+    facts: null,
     composerCatalog: EMPTY_COMPOSER_CATALOG,
     freshContext: false,
     sideChatsOffered: false,
@@ -758,7 +771,9 @@ export function openStoredSessionChat(
       });
       holder.opened(stored);
       yield* SubscriptionRef.changes(stored.state).pipe(
-        Stream.runForEach((state) => Effect.sync(() => holder.show(shownOf(state)))),
+        Stream.runForEach((state) =>
+          Effect.sync(() => holder.show(shownOf(state, holder.view().facts))),
+        ),
       );
     }).pipe(Effect.scoped),
   );

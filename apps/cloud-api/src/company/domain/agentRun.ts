@@ -1,13 +1,20 @@
-import { planAgentRun } from '@consola/factory-spec';
-import type { AgentTeam, PullRequestEvent, TeamAutomation } from '@consola/factory-spec';
+import { planAgentRun, planWebRequest } from '@consola/factory-spec';
+import type {
+  AgentRunPlaces,
+  AgentTeam,
+  PullRequestEvent,
+  TeamAutomation,
+  WebRequest,
+} from '@consola/factory-spec';
 import {
   AGENT_RUN_FACTORY_DIR,
   readAgentRun,
   SESSION_REPOSITORY_DIR,
 } from '@consola/runner-protocol';
 import type { AgentRun, Harness } from '@consola/runner-protocol';
-import type { CellFailureCode, CloudSession, SessionOrigin } from './cloudSession.js';
-import { REQUEST_TEXT_MAX_BYTES, stepRecordOf } from './run.js';
+import type { CellFailureCode, CloudSession, SessionOrigin, WebOrigin } from './cloudSession.js';
+import { CONTROLS, cutTo, firstLineOf, oneLineOf } from './oneLine.js';
+import { isoOfSeconds, REQUEST_TEXT_MAX_BYTES, stepRecordOf, WEB_TRIGGER_DETAIL } from './run.js';
 import type { RunItem, RunStatus, RunWrite, StepStatus, WaitingOn } from './run.js';
 
 /**
@@ -20,23 +27,15 @@ import type { RunItem, RunStatus, RunWrite, StepStatus, WaitingOn } from './run.
 /** The longest an agent run's title may be, in characters. */
 export const AGENT_RUN_TITLE_MAX = 200;
 
-/** A control character: a line break, a tab, an escape. */
-const CONTROL = /\p{Cc}+/gu;
-
 /**
  * An agent run's title, which the app gives it and the runner never replaces:
  * `<automation> · <owner/name>#<number> <title>`, on one line, cut to `AGENT_RUN_TITLE_MAX`.
  */
 export function agentRunTitle(automation: string, event: PullRequestEvent): string {
-  const whole = `${automation} · ${event.repository}#${event.number} ${event.title}`
-    .replaceAll(CONTROL, ' ')
-    .trim();
-  const characters = [...whole];
-  if (characters.length <= AGENT_RUN_TITLE_MAX) return whole;
-  return `${characters
-    .slice(0, AGENT_RUN_TITLE_MAX - 1)
-    .join('')
-    .trimEnd()}…`;
+  return oneLineOf(
+    `${automation} · ${event.repository}#${event.number} ${event.title}`,
+    AGENT_RUN_TITLE_MAX,
+  );
 }
 
 /** Where an agent run came from: the factory, its automation and agent, and the pull request. */
@@ -67,39 +66,90 @@ export function agentRunHarness(team: AgentTeam, automation: TeamAutomation): Ha
   return team.agents.find((agent) => agent.name === automation.agent)?.harness ?? 'claude';
 }
 
+/** What a person's session with a factory is called when the first line of their message says nothing. */
+export const WEB_SESSION_FALLBACK_TITLE = 'New session';
+
 /**
- * The start the runner is handed for an agent run with id `runId`: factory-spec's plan for the
- * automation on the event, with the pull request's head to check out, read back with the
- * protocol's reader so the app never sends what a runner would refuse. A plan that cannot be
- * made (factory-spec throws when the automation's agent is not in the team) or that the reader
- * refuses is `ok: false`, with the reason, for the log.
+ * The title of a person's session with a factory, started from the web app: the first line of
+ * their message that says anything (`firstLineOf`, as a request from Slack's), cut to
+ * `AGENT_RUN_TITLE_MAX`; `New session` when no line does. The runner never replaces it, as with
+ * every agent run.
  */
-export function agentRunStart(
-  team: AgentTeam,
-  automation: TeamAutomation,
-  event: PullRequestEvent,
-  runId: string,
-): { ok: true; value: AgentRun } | { ok: false; reason: string } {
-  let plan: ReturnType<typeof planAgentRun>;
+export function webSessionTitle(text: string): string {
+  return firstLineOf(text, AGENT_RUN_TITLE_MAX) || WEB_SESSION_FALLBACK_TITLE;
+}
+
+/** Where a person's session with a factory came from: the factory, its orchestrator, its title. */
+export function webOrigin(
+  factory: { id: string; name: string },
+  orchestrator: string,
+  text: string,
+): WebOrigin {
+  return {
+    kind: 'web',
+    factoryId: factory.id,
+    factoryName: factory.name,
+    agent: orchestrator,
+    title: webSessionTitle(text),
+  };
+}
+
+/** A start for the runner, or why there is none (for the log). */
+export type PlannedStart = { ok: true; value: AgentRun } | { ok: false; reason: string };
+
+/** Where a run's sandbox holds its factory's files and its repository, as every plan is told. */
+export const runPlaces = (runId: string): AgentRunPlaces => ({
+  factoryDir: AGENT_RUN_FACTORY_DIR,
+  repositoryDir: SESSION_REPOSITORY_DIR,
+  runId,
+});
+
+/**
+ * The start a plan makes, read back with the protocol's reader so the app never sends what a
+ * runner would refuse. A plan that cannot be made (factory-spec throws: an automation's agent not
+ * in the team, a team with no orchestrator) or that the reader refuses is `ok: false`, with the
+ * reason, for the log. Every start the app hands a runner is read here.
+ */
+export function startOfPlan(plan: () => object): PlannedStart {
+  let planned: object;
   try {
-    plan = planAgentRun(team, automation, event, {
-      factoryDir: AGENT_RUN_FACTORY_DIR,
-      repositoryDir: SESSION_REPOSITORY_DIR,
-      runId,
-    });
+    planned = plan();
   } catch (error) {
     return {
       ok: false,
       reason: `the run could not be planned: ${error instanceof Error ? error.message : 'an unexpected error'}`,
     };
   }
-  const read = readAgentRun({
-    ...plan,
-    checkout: { ref: `refs/pull/${event.number}/head`, sha: event.headSha },
-  });
+  const read = readAgentRun(planned);
   return read.ok
     ? { ok: true, value: read.value }
     : { ok: false, reason: `the protocol refuses the start: ${read.reason}` };
+}
+
+/**
+ * The start the runner is handed for a person's session with a factory, with id `runId`:
+ * factory-spec's plan for the person's message (`planWebRequest`), with no checkout, so the
+ * default branch is used, read back as every start is (`startOfPlan`).
+ */
+export function webRequestStart(team: AgentTeam, request: WebRequest, runId: string): PlannedStart {
+  return startOfPlan(() => planWebRequest(team, request, runPlaces(runId)));
+}
+
+/**
+ * The start the runner is handed for an agent run with id `runId`: factory-spec's plan for the
+ * automation on the event, with the pull request's head to check out, read back as every start is
+ * (`startOfPlan`).
+ */
+export function agentRunStart(
+  team: AgentTeam,
+  automation: TeamAutomation,
+  event: PullRequestEvent,
+  runId: string,
+): PlannedStart {
+  return startOfPlan(() => ({
+    ...planAgentRun(team, automation, event, runPlaces(runId)),
+    checkout: { ref: `refs/pull/${event.number}/head`, sha: event.headSha },
+  }));
 }
 
 /** What the app knows of an agent run's run that its session does not say. */
@@ -114,8 +164,9 @@ export type AgentRunFacts = {
   /** When the run was recorded first, as an ISO 8601 time. */
   readonly createdAt: string;
   /**
-   * Who started it, by their id: the linked person who asked in Slack. None (absent or null) for
-   * an automation's, which no person started.
+   * Who started it, by their id: the linked person who asked in Slack, or the person who started a
+   * session with the factory from the web app. None (absent or null) for an automation's, which no
+   * person started.
    */
   readonly startedBy?: string | null;
 };
@@ -134,8 +185,6 @@ export const FAILURE_WORDS: Record<CellFailureCode, string> = {
   agent_run_invalid: 'The run could not be planned from its factory files, so nothing ran.',
   connections_unresolved: "An agent's MCP servers do not all resolve, so nothing ran.",
 };
-
-const ISO = (seconds: number) => new Date(seconds * 1000).toISOString();
 
 /** `text` cut to at most `REQUEST_TEXT_MAX_BYTES` of UTF-8, at a whole character. */
 function fitRequestText(text: string): string {
@@ -156,16 +205,9 @@ function fitRequestText(text: string): string {
 function summaryLine(summary: string | undefined): string | null {
   const line = summary
     ?.split(/\r\n|\r|\n/)
-    .map((each) => each.replaceAll(CONTROL, ' ').trim())
+    .map((each) => each.replaceAll(CONTROLS, ' ').trim())
     .find((each) => each !== '');
-  if (line === undefined) return null;
-  const characters = [...line];
-  return characters.length <= AGENT_RUN_SUMMARY_LINE_MAX
-    ? line
-    : `${characters
-        .slice(0, AGENT_RUN_SUMMARY_LINE_MAX - 1)
-        .join('')
-        .trimEnd()}…`;
+  return line === undefined ? null : cutTo(line, AGENT_RUN_SUMMARY_LINE_MAX);
 }
 
 /** Where an agent run stands: as a run, what it waits on, and as its one step. */
@@ -206,13 +248,36 @@ export function agentRunError(session: CloudSession): string | null {
   );
 }
 
-/** What started a run, as the Runs pages name it: the event (`pull_request`), or Slack's way. */
-function triggerDetailOf(origin: SessionOrigin): string {
-  return origin.kind === 'automation' ? origin.item.kind : `slack_${origin.via}`;
+/**
+ * How a run was started, as the Runs pages filter it: a request a person made in the web app is
+ * `manual` ("By a person"), never a background run; an automation's run and a request from Slack
+ * came on an event (a pull request's, a Slack message), `event`.
+ */
+function triggerOf(origin: SessionOrigin): RunWrite['trigger'] {
+  return origin.kind === 'web' ? 'manual' : 'event';
 }
 
-/** A run's item: the pull request an automation ran on, or the Slack message a request came from. */
-function itemOf(origin: SessionOrigin): RunItem {
+/**
+ * What started a run, as the Runs pages name it: the event (`pull_request`), Slack's way, or the
+ * web app (`web`, a private run: `isPrivateRun`).
+ */
+function triggerDetailOf(origin: SessionOrigin): string {
+  switch (origin.kind) {
+    case 'automation':
+      return origin.item.kind;
+    case 'slack':
+      return `slack_${origin.via}`;
+    case 'web':
+      return WEB_TRIGGER_DETAIL;
+  }
+}
+
+/**
+ * A run's item: the pull request an automation ran on, or the Slack message a request came from.
+ * A request from the web app is about no item.
+ */
+function itemOf(origin: SessionOrigin): RunItem | null {
+  if (origin.kind === 'web') return null;
   if (origin.kind === 'slack') {
     return {
       url: origin.message.permalink,
@@ -235,10 +300,12 @@ function itemOf(origin: SessionOrigin): RunItem {
  * An agent run as the Runs pages show it: a **request** (the orchestrator spec, "A request is a
  * run"), since an automation of a team hands its event to an agent (by default the orchestrator)
  * rather than running steps of its own, and a request from Slack hands a person's message to the
- * orchestrator. Its one step is that agent (`orchestrator`), its trigger the event (`pull_request`,
- * or `slack_mention`, `slack_dm` and `slack_reply`), its item the pull request or the Slack
- * message, its text what the agent was sent, who started it (the person who asked in Slack, else
- * nobody), and its
+ * orchestrator, as a session a person starts with a factory from the web app does. Its one step is
+ * that agent (`orchestrator`), its trigger `event` (`pull_request`, `slack_mention`, `slack_dm`
+ * and `slack_reply`), or `manual` for a request from the web app (`web`, a private run), its item the pull request or the Slack message (a
+ * request from the web app has none, and is called by its origin's title instead), its text what
+ * the agent was sent, who started it (the person who asked in Slack or on the web, else nobody),
+ * and its
  * conversation the cloud session the agent works in. Its id is the session's. Where it stands
  * follows the session and the runner's last report (`standingOf`); an error is the runner's
  * message or the app's sentence for its own code (`agentRunError`). Null for a session that is no
@@ -254,8 +321,8 @@ export function agentRunRecord(
   const { status, waitingOn, step } = standingOf(session);
   const ended = status === 'completed' || status === 'failed' || status === 'cancelled';
   const error = agentRunError(session);
-  const startedAt = session.status === 'starting' ? null : ISO(session.createdAt);
-  const finishedAt = session.endedAt === null ? null : ISO(session.endedAt);
+  const startedAt = session.status === 'starting' ? null : isoOfSeconds(session.createdAt);
+  const finishedAt = session.endedAt === null ? null : isoOfSeconds(session.endedAt);
   return {
     id: session.id,
     factoryId: origin.factoryId,
@@ -264,10 +331,11 @@ export function agentRunRecord(
     automation: null,
     status,
     waitingOn,
-    trigger: 'event',
+    trigger: triggerOf(origin),
     triggerDetail: triggerDetailOf(origin),
     startedBy: facts.startedBy ?? null,
     item: itemOf(origin),
+    ...(origin.kind === 'web' ? { title: origin.title } : {}),
     runner: 'cloud',
     steps: [
       stepRecordOf({

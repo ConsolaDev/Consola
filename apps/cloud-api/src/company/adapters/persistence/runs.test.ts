@@ -125,6 +125,7 @@ async function record(run: RunWrite, workspaceId = 'acme') {
 
 const everything = (overrides: Partial<RunFilter> = {}): RunFilter => ({
   factoryIds: [factoryId],
+  viewerId: 'person-dana',
   triggers: [],
   automation: null,
   startedBy: null,
@@ -145,7 +146,7 @@ describe('the run store', () => {
 
   it('records a run and reads it back, with its factory and its steps', async () => {
     expect(await record(automationRun('nightly', { costUsd: 0.25 }))).toBe('recorded');
-    const found = await runs.get('acme', 'nightly');
+    const found = await runs.get('acme', 'nightly', null);
     expect(found).toEqual({
       run: {
         id: 'nightly',
@@ -185,7 +186,7 @@ describe('the run store', () => {
     await record(request('ship', { createdAt: at(0) }));
     await record(childOf('ship', 2, 'second', { createdAt: at(1), status: 'completed' }));
     await record(childOf('ship', 1, 'first', { createdAt: at(2) }));
-    const found = await runs.get('acme', 'ship');
+    const found = await runs.get('acme', 'ship', null);
     expect(found?.run.children).toEqual({ total: 2, active: 1, needsYou: 0, failed: 0 });
     expect(found?.run.progress).toBeNull();
     expect(found?.request).toEqual({
@@ -198,7 +199,10 @@ describe('the run store', () => {
       ['first', 'ship'],
       ['second', 'ship'],
     ]);
-    expect((await runs.get('acme', 'first'))?.parent).toEqual({ id: 'ship', title: 'Do ship.' });
+    expect((await runs.get('acme', 'first', null))?.parent).toEqual({
+      id: 'ship',
+      title: 'Do ship.',
+    });
   });
 
   it('lists top-level runs only, newest first, a page at a time', async () => {
@@ -290,10 +294,10 @@ describe('the run store', () => {
 
     const globex = await workspaceWithFactory('globex');
     await record({ ...automationRun('globex-run'), factoryId: globex.id }, 'globex');
-    expect(await runs.get('acme', 'globex-run')).toBeNull();
+    expect(await runs.get('acme', 'globex-run', null)).toBeNull();
     expect(await listedIds({ factoryIds: [globex.id] })).toEqual([]);
     // One name in two factories is offered for each, by the factories' ids.
-    expect(await runs.automations('acme', [factoryId, other.id, globex.id])).toEqual(
+    expect(await runs.automations('acme', [factoryId, other.id, globex.id], 'person-dana')).toEqual(
       [factoryId, other.id].sort().map((id) => ({ factoryId: id, name: 'review-prs' })),
     );
   });
@@ -303,7 +307,7 @@ describe('the run store', () => {
     await record(automationRun('b', { automation: 'nightly' }));
     await record(request('ship'));
     await record(childOf('ship', 1, 'c', { automation: 'deploy' }));
-    expect(await runs.automations('acme', [factoryId])).toEqual([
+    expect(await runs.automations('acme', [factoryId], 'person-dana')).toEqual([
       { factoryId, name: 'deploy' },
       { factoryId, name: 'nightly' },
     ]);
@@ -311,7 +315,7 @@ describe('the run store', () => {
 
   it('rolls a request at work up to needing someone while one of its runs does, and back', async () => {
     await record(request('ship'));
-    const phase = async () => (await runs.get('acme', 'ship'))?.run.phase;
+    const phase = async () => (await runs.get('acme', 'ship', null))?.run.phase;
     expect(await phase()).toBe('active');
 
     await record(childOf('ship', 1, 'gate', { status: 'needs-approval', updatedAt: at(1) }));
@@ -333,12 +337,12 @@ describe('the run store', () => {
     expect(await record(automationRun('nightly', { status: 'running', updatedAt: at(4) }))).toBe(
       'stale',
     );
-    expect((await runs.get('acme', 'nightly'))?.run.status).toBe('completed');
+    expect((await runs.get('acme', 'nightly', null))?.run.status).toBe('completed');
     // The same moment again is the same record: it is taken.
     expect(await record(automationRun('nightly', { status: 'failed', updatedAt: at(5) }))).toBe(
       'recorded',
     );
-    expect((await runs.get('acme', 'nightly'))?.run.status).toBe('failed');
+    expect((await runs.get('acme', 'nightly', null))?.run.status).toBe('failed');
   });
 
   it("never changes a run's factory, kind or parent", async () => {
@@ -365,7 +369,7 @@ describe('the run store', () => {
     );
     expect(await record(automationRun('d', { factoryVersion: 9 }))).toBe('factory-not-found');
     expect(await record({ ...automationRun('e'), factoryId: 'nope' })).toBe('factory-not-found');
-    expect(await runs.get('acme', 'd')).toBeNull();
+    expect(await runs.get('acme', 'd', null)).toBeNull();
   });
 
   it('keeps what each step did, printed and produced, as recorded', async () => {
@@ -401,7 +405,7 @@ describe('the run store', () => {
       reminded: true,
     };
     await record(automationRun('detailed', { status: 'failed', steps: [review, build] }));
-    expect((await runs.get('acme', 'detailed'))?.steps).toEqual([review, build]);
+    expect((await runs.get('acme', 'detailed', null))?.steps).toEqual([review, build]);
   });
 
   it('reads a step stored before its details existed as having none', async () => {
@@ -414,7 +418,7 @@ describe('the run store', () => {
       .update(runTable)
       .set({ steps: [bare as StepRecord] })
       .where(eq(runTable.runId, 'older'));
-    expect((await runs.get('acme', 'older'))?.steps).toEqual([step('plan', 'completed')]);
+    expect((await runs.get('acme', 'older', null))?.steps).toEqual([step('plan', 'completed')]);
   });
 
   it("keeps the first answer to a run's approval at a version, and changes nothing else", async () => {
@@ -438,7 +442,7 @@ describe('the run store', () => {
     // Another version is another question.
     expect(await runs.answerOf('acme', 'deploy', 2)).toBeNull();
     // The run is the runner's: an answer changes none of it.
-    expect((await runs.get('acme', 'deploy'))?.run.status).toBe('needs-approval');
+    expect((await runs.get('acme', 'deploy', null))?.run.status).toBe('needs-approval');
   });
 
   it("answers no run the workspace does not hold, another workspace's included", async () => {
@@ -471,5 +475,69 @@ describe('the run store', () => {
         updatedAt: new Date(),
       }),
     ).rejects.toThrow();
+  });
+});
+
+describe("the run store's private runs", () => {
+  beforeEach(async () => {
+    factoryId = (await workspaceWithFactory('acme')).id;
+    // Fay's request from the web app: private. Dana's request and an automation's run are not.
+    await record(
+      request('fay-web', {
+        trigger: 'event',
+        triggerDetail: 'web',
+        startedBy: 'person-fay',
+        createdAt: at(3),
+      }),
+    );
+    await record(request('dana-ask', { startedBy: 'person-dana', createdAt: at(2) }));
+    await record(automationRun('nightly', { createdAt: at(1) }));
+  });
+
+  const filterFor = (viewerId: string) => everything({ viewerId });
+
+  it('lists and counts a private run for its starter alone', async () => {
+    const listed = async (viewerId: string) =>
+      (await runs.list('acme', filterFor(viewerId), firstPage)).runs.map((run) => run.id);
+    expect(await listed('person-fay')).toEqual(['fay-web', 'dana-ask', 'nightly']);
+    expect(await listed('person-dana')).toEqual(['dana-ask', 'nightly']);
+    const total = async (viewerId: string) =>
+      Object.values(await runs.count('acme', filterFor(viewerId))).reduce((a, b) => a + b, 0);
+    expect(await total('person-fay')).toBe(3);
+    expect(await total('person-dana')).toBe(2);
+    // Filtered by who started it, another person's private run is still not theirs to see.
+    expect(
+      (
+        await runs.list(
+          'acme',
+          everything({ viewerId: 'person-dana', startedBy: 'person-fay' }),
+          firstPage,
+        )
+      ).runs,
+    ).toEqual([]);
+  });
+
+  it('reads a private run for its starter and the app alone', async () => {
+    expect((await runs.get('acme', 'fay-web', 'person-fay'))?.run.id).toBe('fay-web');
+    expect(await runs.get('acme', 'fay-web', 'person-dana')).toBeNull();
+    expect((await runs.get('acme', 'fay-web', null))?.run.id).toBe('fay-web');
+  });
+
+  it("hides a private request's runs, and what they ran, from anyone else", async () => {
+    await record(childOf('fay-web', 1, 'fay-child', { automation: 'deploy' }));
+    expect((await runs.get('acme', 'fay-web', 'person-fay'))?.children.map((c) => c.id)).toEqual([
+      'fay-child',
+    ]);
+    // Whoever sees a run sees its request: a run of a private request is its starter's alone.
+    expect(await runs.get('acme', 'fay-child', 'person-dana')).toBeNull();
+    expect((await runs.get('acme', 'fay-child', 'person-fay'))?.parent?.id).toBe('fay-web');
+    expect(await runs.automations('acme', [factoryId], 'person-fay')).toContainEqual({
+      factoryId,
+      name: 'deploy',
+    });
+    expect(await runs.automations('acme', [factoryId], 'person-dana')).not.toContainEqual({
+      factoryId,
+      name: 'deploy',
+    });
   });
 });

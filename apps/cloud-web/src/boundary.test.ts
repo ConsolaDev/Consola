@@ -73,7 +73,7 @@ const LAYERS: Layer[] = [
     noGlobals: ['fetch', 'XMLHttpRequest'],
   },
   {
-    // `@consola/conversation-ui` is allowed here: the chat's view a session's page mounts, with
+    // `@consola/conversation-ui` is allowed here: the chat's view a run's page mounts, with
     // its stylesheet, which opens no connection. The client and its runtime are the services'
     // alone, so `ui` imports neither them nor `effect`, and opens no socket.
     at: 'ui',

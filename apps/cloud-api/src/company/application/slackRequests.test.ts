@@ -1197,7 +1197,7 @@ describe('a reply in the thread of an open request', () => {
       'conversations.replies',
       'reactions.add',
     ]);
-    const found = await createDrizzleStores(db).runs.get('sprocket', 'session-2');
+    const found = await createDrizzleStores(db).runs.get('sprocket', 'session-2', null);
     expect(found?.run.triggerDetail).toBe('slack_reply');
   });
 

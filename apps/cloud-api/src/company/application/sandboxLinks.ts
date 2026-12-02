@@ -7,7 +7,7 @@ import {
 } from '@consola/runner-protocol';
 import type { HostHeaders, SandboxLinkReport } from '@consola/runner-protocol';
 import type { Caller } from '../domain/caller.js';
-import { belongsToRunner } from '../domain/cloudSession.js';
+import { belongsToRunner, isAgentRun } from '../domain/cloudSession.js';
 import type { RunnerIdentity } from '../domain/cloudSession.js';
 import { hostAddressAllowed } from '../domain/hostAddress.js';
 import {
@@ -44,9 +44,9 @@ export async function keepSandboxLink(
   const session = await ports.sessions.find(sessionId);
   if (!session || !belongsToRunner(session, runner)) return;
   if (!keepsSandboxLinks(session)) {
-    if (session.personId === null) {
+    if (session.personId === null || isAgentRun(session)) {
       ports.report(
-        `Session ${session.id}: a sandbox link was not kept: an agent run has no person to own its links.`,
+        `Session ${session.id}: a sandbox link was not kept: an agent run keeps no links.`,
       );
     }
     return;

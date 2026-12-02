@@ -410,6 +410,26 @@ describe('an agent run reaches its servers through the relay', () => {
   });
 });
 
+describe('the agents of an agent run', () => {
+  it('are those of the version it executed, whatever the factory holds now', async () => {
+    await holdAcme();
+    const factory = await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { ports } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const saved = await factories.save('acme', factory.id, {
+      baseVersion: 2,
+      files: [{ path: 'factory.yml', content: 'version: 1\n' }],
+      personId: 'person-dana',
+    });
+    expect(saved.kind).toBe('saved');
+
+    expect((await runOf('run-1')).agents).toEqual([
+      { name: 'orchestrator', file: 'agents/orchestrator/agent.md', model: 'claude-sonnet-5-5' },
+      { name: 'review', file: 'agents/review/agent.md', model: 'claude-opus-5-5' },
+    ]);
+  });
+});
+
 describe('an event starts agent runs', () => {
   it("starts one orchestrator run for an opened pull request, with the plan's prompt and the head to check out", async () => {
     await holdAcme();

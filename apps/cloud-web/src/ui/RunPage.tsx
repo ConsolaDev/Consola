@@ -18,6 +18,7 @@ import { ApprovalCard } from './ApprovalCard';
 import { RunInfoPanel } from './RunInfoPanel';
 import type { RunInfoSectionId } from './RunInfoPanel';
 import { RequestPane, StepsPane } from './RunPanes';
+import { RunStop } from './RunStop';
 import { StatusGlyph } from './RunStatusIcon';
 import { useCloudSession } from './useCloudSession';
 import type { HeldSession } from './useCloudSession';
@@ -32,7 +33,8 @@ type PageView =
 /**
  * One run, laid out as the desktop lays out a session: its header (the way back to the list, the
  * run's name, its status, and its controls), then its main pane beside the info panel. A request's
- * pane is its conversation with the orchestrator; an automation run's is its steps.
+ * pane is its conversation with the orchestrator; an automation run's is its steps. While the
+ * session a request's conversation is held in starts or runs, the header has Stop (`RunStop`).
  *
  * It reads the run again every few seconds while the run or an automation it started works, more
  * slowly while it waits on someone, and not at all once nothing on it can change or the tab is
@@ -59,6 +61,8 @@ export function RunPage({
   const shownView = useRef(view);
   shownView.current = view;
   const [prefs, setPrefs] = useState<RunPagePrefs>(readRunPagePrefs);
+  // Why the last Stop did not stop the run, until the next one.
+  const [stopFailed, setStopFailed] = useState<string | null>(null);
   const detail = view.kind === 'shown' ? view.detail : null;
   const live = detail ? runPollDelay(detail) !== null : false;
   const now = useNow(live ? 1000 : 30_000);
@@ -123,102 +127,118 @@ export function RunPage({
   const look = run ? lookOf(run) : null;
 
   return (
-    <div className="run-page">
-      <header className="run-header">
-        <h1 className="run-crumbs">
-          <a className="run-crumb" href={listHash}>
-            Runs
-          </a>
-          <span className="run-crumb-sep" aria-hidden="true">
-            /
-          </span>
-          {detail?.parent && (
-            <>
-              <a className="run-crumb run-crumb-parent" href={hashOfRun(detail.parent.id)}>
-                {detail.parent.title}
+    <WithHeldSession workspace={workspace} sessionId={detail?.conversation?.sessionId ?? null}>
+      {(held) => (
+        <div className="run-page">
+          <header className="run-header">
+            <h1 className="run-crumbs">
+              <a className="run-crumb" href={listHash}>
+                Runs
               </a>
               <span className="run-crumb-sep" aria-hidden="true">
                 /
               </span>
-            </>
-          )}
-          <span className="run-crumb-name">
-            {run ? run.title : view.kind === 'refused' ? 'Not found' : ''}
-          </span>
-        </h1>
-        {run && look && (
-          <span className="run-state" data-look={look}>
-            <span className="run-status" data-look={look}>
-              <StatusGlyph look={look} size={14} />
-            </span>
-            {statusWords(run)}
-          </span>
-        )}
-        <div className="run-controls">
-          {run?.item && itemUrl && (
-            <a
-              className="run-control"
-              href={itemUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              title={
-                itemKindOf(run.item) === 'slack'
-                  ? 'Open in Slack'
-                  : `Open ${itemLabel(run.item)} on its site`
-              }
-            >
-              <ExternalLink size={14} aria-hidden="true" />
-              <span className="sr-only">{itemLinkWords(run.item)} (opens in a new tab)</span>
-            </a>
-          )}
-          {detail && (
-            <>
-              <span className="run-controls-rule" aria-hidden="true" />
-              <button
-                type="button"
-                className="run-control"
-                aria-pressed={prefs.infoPanel}
-                aria-label={prefs.infoPanel ? 'Hide info panel' : 'Show info panel'}
-                title={prefs.infoPanel ? 'Hide info panel' : 'Show info panel'}
-                onClick={() => change({ ...prefs, infoPanel: !prefs.infoPanel })}
-              >
-                <List size={14} aria-hidden="true" />
-              </button>
-            </>
-          )}
-        </div>
-      </header>
-
-      {view.kind === 'loading' && (
-        <div className="run-loading" role="status" aria-busy="true">
-          <span className="sr-only">Loading the run…</span>
-          <span className="run-loading-bar" />
-          <span className="run-loading-bar run-loading-short" />
-        </div>
-      )}
-
-      {view.kind === 'refused' && (
-        <div className="run-notice" role="alert">
-          <p>{messageForRunAnswer(view.answer)}</p>
-          <div className="run-notice-actions">
-            {view.answer.kind === 'unavailable' && (
-              <button type="button" className="button" onClick={readNow}>
-                Try again
-              </button>
+              {detail?.parent && (
+                <>
+                  <a className="run-crumb run-crumb-parent" href={hashOfRun(detail.parent.id)}>
+                    {detail.parent.title}
+                  </a>
+                  <span className="run-crumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                </>
+              )}
+              <span className="run-crumb-name">
+                {run ? run.title : view.kind === 'refused' ? 'Not found' : ''}
+              </span>
+            </h1>
+            {run && look && (
+              <span className="run-state" data-look={look}>
+                <span className="run-status" data-look={look}>
+                  <StatusGlyph look={look} size={14} />
+                </span>
+                {statusWords(run)}
+              </span>
             )}
-            <a className="button" href={listHash}>
-              Back to runs
-            </a>
-          </div>
-        </div>
-      )}
+            <div className="run-controls">
+              {held && (
+                <RunStop
+                  workspace={workspace}
+                  held={held}
+                  onStopped={readNow}
+                  onFailed={setStopFailed}
+                />
+              )}
+              {run?.item && itemUrl && (
+                <a
+                  className="run-control"
+                  href={itemUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  title={
+                    itemKindOf(run.item) === 'slack'
+                      ? 'Open in Slack'
+                      : `Open ${itemLabel(run.item)} on its site`
+                  }
+                >
+                  <ExternalLink size={14} aria-hidden="true" />
+                  <span className="sr-only">{itemLinkWords(run.item)} (opens in a new tab)</span>
+                </a>
+              )}
+              {detail && (
+                <>
+                  <span className="run-controls-rule" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="run-control"
+                    aria-pressed={prefs.infoPanel}
+                    aria-label={prefs.infoPanel ? 'Hide info panel' : 'Show info panel'}
+                    title={prefs.infoPanel ? 'Hide info panel' : 'Show info panel'}
+                    onClick={() => change({ ...prefs, infoPanel: !prefs.infoPanel })}
+                  >
+                    <List size={14} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+            </div>
+          </header>
 
-      {view.kind === 'shown' && (
-        <WithHeldSession
-          workspace={workspace}
-          sessionId={view.detail.conversation?.sessionId ?? null}
-        >
-          {(held) => (
+          {stopFailed && (
+            <p className="error run-stop-failed" role="alert">
+              {stopFailed}
+            </p>
+          )}
+
+          {view.kind === 'loading' && (
+            <div
+              className="run-loading"
+              data-info={prefs.infoPanel || undefined}
+              role="status"
+              aria-busy="true"
+            >
+              <span className="sr-only">Loading the run…</span>
+              <span className="run-loading-bar" />
+              <span className="run-loading-bar run-loading-short" />
+            </div>
+          )}
+
+          {view.kind === 'refused' && (
+            <div className="run-notice" role="alert">
+              <p>{messageForRunAnswer(view.answer)}</p>
+              <div className="run-notice-actions">
+                {view.answer.kind === 'unavailable' && (
+                  <button type="button" className="button" onClick={readNow}>
+                    Try again
+                  </button>
+                )}
+                <a className="button" href={listHash}>
+                  Back to runs
+                </a>
+              </div>
+            </div>
+          )}
+
+          {view.kind === 'shown' && (
             <div className="run-body" data-info={prefs.infoPanel || undefined}>
               <section
                 className="run-pane"
@@ -255,7 +275,8 @@ export function RunPage({
                 <div className="run-info">
                   <RunInfoPanel
                     detail={view.detail}
-                    session={held?.view.kind === 'shown' ? held.view.session : null}
+                    held={held}
+                    chatOpen={place.view !== 'automations'}
                     onShowChild={showChild}
                     members={members}
                     latestVersion={latestVersion}
@@ -267,16 +288,17 @@ export function RunPage({
               )}
             </div>
           )}
-        </WithHeldSession>
+        </div>
       )}
-    </div>
+    </WithHeldSession>
   );
 }
 
 /**
  * The cloud session a request's conversation is held in (`RunDetail.conversation`), read for the
- * whole page while it shows the run: its Conversation tab draws it, and its info panel says where
- * it works and the agents it dispatched, whichever tab is in front. A run with none holds none.
+ * whole page while it shows the run: its header stops it, its Conversation tab draws it, and its
+ * info panel says how it ran, where it works and the agents it dispatched, whichever tab is in front. A run
+ * with none holds none.
  */
 function WithHeldSession({
   workspace,

@@ -324,23 +324,5 @@ export function fromAnotherWorkspace(
 /** Whether the message was written in a thread, rather than starting one. */
 export const inThread = (message: SlackMessage): boolean => message.threadTs !== message.ts;
 
-/** A control character: a line break, a tab, an escape. */
-const CONTROL = /\p{Cc}+/gu;
-
-/**
- * The first line of `text` that says something, on one line, cut to `max` characters with an
- * ellipsis; empty when it says nothing.
- */
-export function firstLineOf(text: string, max: number): string {
-  const line =
-    text
-      .split(/\r\n|\r|\n|\u2028|\u2029/)
-      .map((each) => each.replaceAll(CONTROL, ' ').trim())
-      .find((each) => each !== '') ?? '';
-  const characters = [...line];
-  if (characters.length <= max) return line;
-  return `${characters
-    .slice(0, max - 1)
-    .join('')
-    .trimEnd()}…`;
-}
+/** The first line of `text` that says something, as every one-line text is cut (`oneLine.ts`). */
+export { firstLineOf } from './oneLine.js';
