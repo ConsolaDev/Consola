@@ -213,7 +213,7 @@ export function McpAvailable({
   const [pending, setPending] = useState(false);
   const { answer } = load;
   const canManage = answer.kind === 'loaded' && answer.connections.canManage;
-  // With rows in Connected, they say what is connected, and the notice of a stale list sits there.
+  // With rows in Added, they say what is connected, and the notice of a stale list sits there.
   const none = answer.kind === 'loaded' && answer.connections.connections.length === 0;
   const hint =
     answer.kind !== 'loaded'
@@ -277,7 +277,7 @@ export function McpAvailable({
 }
 
 /**
- * The MCP connections the person sees, in the Connected group, one row each; another is added
+ * The MCP connections the person sees, in the Added group, one row each; another is added
  * from the MCP server row in Available. Check is off, saying why once under the list, on a server
  * with no relay to read tools with (`relayConfigured`).
  */

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  connectionAboveWords,
+  HOW_AGENTS_USE_PLUGIN_SERVERS,
+  HOW_AGENTS_USE_SERVERS,
   addressFitWords,
   addressPartsWords,
   alsoInstalled,
@@ -22,7 +25,6 @@ import {
   listed,
   marketplaceInUse,
   marketplaceMeta,
-  MAY_ASK_TO_SIGN_IN,
   mcpStartOf,
   messageForPluginFailure,
   missingWords,
@@ -42,6 +44,7 @@ import {
   repositoryNotFound,
   sameAddressWords,
   serverNotes,
+  SIGN_IN_OR_KEY,
   serverReach,
   serverWords,
   showAllWords,
@@ -571,10 +574,10 @@ describe('connecting a plugin’s server', () => {
   });
 
   it('promises no sign-in, and no second key', () => {
-    expect(serverNotes({ headers: {} })).toEqual([MAY_ASK_TO_SIGN_IN]);
+    expect(serverNotes({ headers: {} })).toEqual([SIGN_IN_OR_KEY]);
     expect(mcpStartOf({ ...row, headers: {} })).toMatchObject({
       keyHint: null,
-      notes: ['This server may ask you to sign in. Consola connects with an API key for now.'],
+      notes: ['Connect by signing in, if the server offers it, or with an API key.'],
     });
     expect(serverNotes({ headers: { 'X-Api': '${A}', 'X-App': '${B}' } })).toEqual([
       'This server takes 2 keys, in `X-Api` and `X-App`. Consola sends one, so it may refuse to connect.',
@@ -737,5 +740,21 @@ describe('what went wrong', () => {
         'connected',
       ),
     ).toBe('A and B need this plugin. Remove those first.');
+  });
+});
+
+describe('what a page says of a plugin’s MCP servers', () => {
+  it('names what it takes for an agent to use one, and promises no less', () => {
+    for (const words of [HOW_AGENTS_USE_SERVERS, HOW_AGENTS_USE_PLUGIN_SERVERS]) {
+      for (const step of ['connected', 'granted to its factory', 'named in the agent’s file']) {
+        expect(words).toContain(step);
+      }
+    }
+  });
+
+  it('says where a connection that is not in order is put right, on one line', () => {
+    expect(connectionAboveWords('Tracker\nof Sprocket')).toBe(
+      'Its connection is listed above, as Tracker of Sprocket.',
+    );
   });
 });

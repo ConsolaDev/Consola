@@ -1,5 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { factoryNamer, mcpsIntro, signInResultWords } from '../domain/mcpConnectionMessages';
+import {
+  ADDED_TITLE,
+  factoryNamer,
+  mcpsIntro,
+  signInResultWords,
+} from '../domain/mcpConnectionMessages';
 import type { McpSignInResult } from '../domain/mcpConnections';
 import { takeMcpSignInResult } from '../services/mcpSignInAddress';
 import { mcpDialogKey } from '../domain/mcpConnections';
@@ -17,8 +22,9 @@ import { usePlugins } from './usePlugins';
 
 /**
  * Customize › MCPs (`#/mcps`, CON-228, CON-266): the remote MCP servers the
- * workspace connects by address and API key, for itself or for one factory, and grants to the
- * factories that may use them. Each connection is a row in Connected (`McpConnected`), and the MCP
+ * workspace connects by address, with an API key or a sign-in, for itself or for one factory, and
+ * grants to the factories that may use them. Each connection is a row in Added, with how it stands
+ * (`McpConnected`), and the MCP
  * server row with Add sits in Available whatever is connected (`McpAvailable`). The servers the
  * installed plugins name follow (`McpFromPlugins`, CON-268), whose Connect opens the same dialog
  * with what the plugin says filled in. Every member sees the page; only owners and admins add, check, edit, grant and remove, as the server says
@@ -87,7 +93,7 @@ export function McpsPage({ workspace }: SectionProps) {
           {listed !== null && connected && (
             <div className="connections-group">
               <h2 ref={connectedHeading} tabIndex={-1} className="connections-group-label">
-                Connected
+                {ADDED_TITLE}
               </h2>
               <McpConnected
                 workspaceId={workspace.id}

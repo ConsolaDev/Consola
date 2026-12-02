@@ -820,8 +820,13 @@ export function removePluginQuestion(title: string): string {
 export const FROM_PLUGINS = 'From plugins';
 export const FROM_PLUGINS_INTRO = 'The servers the installed plugins name.';
 
-/** Said once wherever a plugin's servers are listed, so a connected one promises nothing more. */
-export const CLOUD_SERVERS_LATER = 'Agents in the cloud can’t use connected servers yet.';
+/** Said once wherever a plugin's servers are listed: what it takes for an agent to use one. */
+export const HOW_AGENTS_USE_SERVERS =
+  'An agent can use one once it is connected, granted to its factory and named in the agent’s file.';
+
+/** The same, where the line above it names no server. */
+export const HOW_AGENTS_USE_PLUGIN_SERVERS =
+  'An agent can use a plugin’s MCP server once it is connected, granted to its factory and named in the agent’s file.';
 
 /** When the plugins could not be read, so their servers are not listed. */
 export const PLUGIN_SERVERS_UNREAD = 'The servers your plugins name couldn’t be read.';
@@ -830,8 +835,6 @@ export const CONNECT = 'Connect';
 export const CONNECT_ELSEWHERE = 'Connect in MCPs';
 /** The same link for a member, who connects nothing. */
 export const SEE_IN_MCPS = 'See them in MCPs';
-export const SERVER_CONNECTED = 'Connected';
-export const SERVER_NOT_CONNECTED = 'Not connected';
 
 /** Why a plugin's server has no Connect, or null when it has one or is connected. */
 export function serverWords(state: PluginServerState): string | null {
@@ -850,16 +853,20 @@ export function serverWords(state: PluginServerState): string | null {
   }
 }
 
-/** A server whose plugin says nothing of a key may want a browser sign-in, which Consola lacks. */
-export const MAY_ASK_TO_SIGN_IN =
-  'This server may ask you to sign in. Consola connects with an API key for now.';
+/** A server whose plugin says nothing of a key: Connect asks the server itself. */
+export const SIGN_IN_OR_KEY = 'Connect by signing in, if the server offers it, or with an API key.';
+
+/** Where a plugin's server that has a connection not in order is put right: its own row, above. */
+export function connectionAboveWords(displayName: string): string {
+  return `Its connection is listed above, as ${oneLine(displayName, 100)}.`;
+}
 
 /** What a person should know before connecting a plugin's server, a sentence each. */
 export function serverNotes(server: Pick<McpRow, 'headers'>): string[] {
   const key = serverKey(server);
   switch (key.kind) {
     case 'unsaid':
-      return [MAY_ASK_TO_SIGN_IN];
+      return [SIGN_IN_OR_KEY];
     case 'many':
       return [
         `This server takes ${key.headers.length} keys, in ${listed(key.headers.map((header) => `\`${oneLine(header, 60)}\``))}. Consola sends one, so it may refuse to connect.`,

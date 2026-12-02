@@ -13,7 +13,10 @@ import type { McpPart, McpRow } from './plugins';
 
 type Server = Pick<McpPart, 'name' | 'transport' | 'url' | 'headers' | 'connectable'>;
 
-/** Where a plugin's server stands: connected, one to connect, or why it cannot be. */
+/**
+ * Where a plugin's server stands: it has a connection (whose own health says whether it works now),
+ * it can be connected, or why it cannot be.
+ */
 export type PluginServerState =
   | { kind: 'connected'; connection: McpConnection }
   | { kind: 'connectable' }

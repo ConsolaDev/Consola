@@ -12,6 +12,7 @@ import {
   factoryNamer,
   grantsWords,
   healthWords,
+  isConnected,
   MCP_HEALTH_LABELS,
   MCP_HEALTHS,
   otherSiteWarning,
@@ -212,5 +213,22 @@ describe('signing in (CON-270)', () => {
       'The person this connection acted as left the workspace. An owner or admin reconnects it.',
     );
     expect(connectionHealthLabel(left)).toBe('Needs signing in again');
+  });
+});
+
+describe('a connection a page calls connected', () => {
+  const signed = { auth: 'oauth' as const, actsAs: 'person-dana', health: 'ok' as const };
+
+  it('is one whose key or sign-in worked when it was last checked', () => {
+    expect(isConnected({ auth: 'api_key', actsAs: null, health: 'ok' })).toBe(true);
+    expect(isConnected(signed)).toBe(true);
+  });
+
+  it('is not one that waits for its sign-in, its key or a check', () => {
+    expect(isConnected({ ...signed, actsAs: null })).toBe(false);
+    expect(isConnected({ ...signed, health: 'needs_reconnect' })).toBe(false);
+    for (const health of MCP_HEALTHS.filter((each) => each !== 'ok')) {
+      expect(isConnected({ auth: 'api_key', actsAs: null, health })).toBe(false);
+    }
   });
 });

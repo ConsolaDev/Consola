@@ -6,9 +6,9 @@ import {
   alsoInstalled,
   CANCEL,
   CLOSE,
-  CLOUD_SERVERS_LATER,
   countsWords,
   DONE,
+  HOW_AGENTS_USE_SERVERS,
   INSTALL,
   installedNotice,
   INSTALLING,
@@ -452,7 +452,7 @@ function PluginBlock({
               startIn="source"
               withheld
               notes={{
-                mcpServers: <p className="connections-group-purpose">{CLOUD_SERVERS_LATER}</p>,
+                mcpServers: <p className="connections-group-purpose">{HOW_AGENTS_USE_SERVERS}</p>,
               }}
             />
           </div>

@@ -1,15 +1,16 @@
 import { useId, useState } from 'react';
+import { connectionHealthLabel, isConnected } from '../domain/mcpConnectionMessages';
 import type { McpConnection } from '../domain/mcpConnections';
 import {
   addressPartsWords,
-  CLOUD_SERVERS_LATER,
   CONNECT,
+  connectionAboveWords,
   FROM_PLUGINS,
   FROM_PLUGINS_INTRO,
+  HOW_AGENTS_USE_SERVERS,
   needsWords,
   PLUGIN_SERVERS_UNREAD,
   sameAddressWords,
-  SERVER_CONNECTED,
   serverNotes,
   serverReach,
   serverWords,
@@ -29,8 +30,9 @@ import type { usePlugins } from './usePlugins';
 /**
  * Customize › MCPs' "From plugins" (CON-268): each MCP server an installed plugin names, whose
  * plugin it is, and Connect, which opens the MCP dialog with what the plugin says filled in. One
- * whose address is connected already says so, whichever plugin named it; one that cannot be
- * connected says why. Nothing is shown while no plugin names any.
+ * whose address has a connection says how that connection stands, in its row's own words (Connected,
+ * Not signed in, Needs signing in again…), whichever plugin named it; one that cannot be connected
+ * says why. Nothing is shown while no plugin names any.
  */
 export function McpFromPlugins({
   plugins,
@@ -77,7 +79,7 @@ export function McpFromPlugins({
           {FROM_PLUGINS}
         </h2>
         <p className="connections-group-purpose">
-          {FROM_PLUGINS_INTRO} {CLOUD_SERVERS_LATER}
+          {FROM_PLUGINS_INTRO} {HOW_AGENTS_USE_SERVERS}
         </p>
       </div>
       <ul className="connections-list">
@@ -120,11 +122,12 @@ function PluginServerRow({
   const shared = sameAddressWords(sharedWith(row, rows));
   const open = state.kind === 'connectable';
   const name = oneLine(row.name);
-  // What to know before connecting it; a connected one needs none of it any more.
+  const held = state.kind === 'connected' ? state.connection : null;
+  // What to know before connecting it; one with a connection needs none of it any more.
   const facts = open
     ? [addressPartsWords(row.url), shared, ...serverNotes(row)]
-    : state.kind === 'connected'
-      ? [shared]
+    : held !== null
+      ? [isConnected(held) ? null : connectionAboveWords(held.displayName), shared]
       : [needsWords(row.needs), shared];
   return (
     <li className="connections-service mcp-row connections-rise" style={rise(index)}>
@@ -152,9 +155,9 @@ function PluginServerRow({
         )}
       </div>
       <div className="mcp-aside">
-        {state.kind === 'connected' && (
-          <span className="mcp-status" data-health="ok">
-            {SERVER_CONNECTED}
+        {held !== null && (
+          <span className="mcp-status" data-health={held.health}>
+            {connectionHealthLabel(held)}
           </span>
         )}
         {open && canManage && (

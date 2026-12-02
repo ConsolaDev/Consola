@@ -4,9 +4,9 @@ import type { Ref } from 'react';
 import { MCPS_SECTION_ID } from '../domain/mcpConnections';
 import {
   BRINGS_NOTHING,
-  CLOUD_SERVERS_LATER,
   CONNECT_ELSEWHERE,
   dependencyWords,
+  HOW_AGENTS_USE_SERVERS,
   installedGivenWords,
   LOADING_PLUGIN,
   messageForPluginFailure,
@@ -125,7 +125,7 @@ export function PluginPage({
         notes={{
           mcpServers: (
             <p className="connections-group-purpose">
-              {CLOUD_SERVERS_LATER}{' '}
+              {HOW_AGENTS_USE_SERVERS}{' '}
               <a className="plugins-link" href={hashOfSection(MCPS_SECTION_ID)}>
                 {plugin.canManage ? CONNECT_ELSEWHERE : SEE_IN_MCPS}
               </a>

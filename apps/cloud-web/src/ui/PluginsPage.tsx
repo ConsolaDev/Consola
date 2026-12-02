@@ -6,7 +6,7 @@ import {
   ADD_MARKETPLACE,
   ADDING,
   addWords,
-  CLOUD_SERVERS_LATER,
+  HOW_AGENTS_USE_PLUGIN_SERVERS,
   INSTALLED_TITLE,
   LOADING_MARKETPLACES,
   LOADING_PLUGINS,
@@ -235,7 +235,7 @@ function Installed({ view }: { view: PluginsView }) {
           ))
         )}
       </ul>
-      {servers && <p className="connections-hint mcp-note">{CLOUD_SERVERS_LATER}</p>}
+      {servers && <p className="connections-hint mcp-note">{HOW_AGENTS_USE_PLUGIN_SERVERS}</p>}
     </section>
   );
 }

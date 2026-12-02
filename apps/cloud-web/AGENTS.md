@@ -1882,7 +1882,8 @@ answer holds a key, and the page never keeps one.
   listed by Customize's panel; its rows in `ui/McpConnections.tsx`, drawn with
   Connections' lists, `ConnectionsPage.css`, and Settings' buttons and chips,
   `SettingsDialog.css`, which the page imports) each connection the
-  person sees is a row in Connected: its name and the name files use, whose it
+  person sees is a row in Added (`ADDED_TITLE`, since one may wait for its
+  sign-in or its key): its name and the name files use, whose it
   is and its tools (`connectionMeta`, `toolsSummary`), its address, who it is
   granted to (`grantsWords`), its health in words, "The server’s tools changed
   since they were checked" when they did, and the tools folded under it; for
@@ -1896,7 +1897,7 @@ answer holds a key, and the page never keeps one.
 - **The dialog** (`ui/McpConnectionDialog.tsx`, a native modal `<dialog>`
   drawn as New factory's, at the page's root so a reload behind it never
   closes it): the name, the name in files (suggested, `suggestMcpName`), the
-  address, the API key (a password field, write-only: empty in an edit keeps
+  address, how it connects (a sign-in or a key, below), the API key (a password field, write-only: empty in an edit keeps
   it), how the key is sent (`Authorization: Bearer`, or another header), the
   owner, and who may use it (each factory None, Read or Read and write, none
   by default; a factory's own Read or Read and write, Read by default). An
@@ -1941,12 +1942,15 @@ answer holds a key, and the page never keeps one.
   this build does not know as `unknown`, never shown raw. `MCP_SIGN_IN_RESULTS`
   is a copy of the API's list (the callback answers no body, so the contract
   has no type of it): keep the two in step. No token reaches the page.
-- **The catalogue** (`domain/mcpCatalogue.ts`, `MCP_CATALOGUE`): Atlassian,
+- **Well-known services** (`domain/mcpCatalogue.ts`, `MCP_CATALOGUE`, a short
+  list of the page's own: not the API's public plugin catalog, which holds
+  plugins synced from GitHub, nor Connections' catalogue): Atlassian,
   Notion, Miro and Coralogix (with its regions), each its name, address, the
   ways it takes and one line, read on each vendor's documentation and public
   metadata on 2026-12-02. "Start from" in the Add dialog fills the form from
   one (`draftFromCatalogue`); nothing else about them is special: the API
-  asks each server how it is signed in to, as for any address.
+  asks each server how it is signed in to, as for any address. The list is not
+  offered over a plugin's server, whose address is the plugin's.
 - **A factory's section** (`ui/FactoryMcpSection.tsx`, under its Slack): the
   connections it may use, with the access its grant gives, a workspace one its
   own of the same name overrides listed as not used (`shadowed`); then each
@@ -1957,23 +1961,30 @@ answer holds a key, and the page never keeps one.
   The API's own sentences in an agent's problems name Customize › MCPs too.
 - **From plugins** (`ui/McpFromPlugins.tsx`, under Available): each MCP
   server an installed plugin names, the plugin it came from (a link), how it
-  is reached, and Connected once a connection has its address
-  (`connectionOf`), whichever plugin named it, with "Same address as …" when
-  plugins share one (`sharedWith`); else, for owners and admins, Connect,
+  is reached, and, once a connection has its address (`connectionOf`), how that
+  connection stands in its own row's words (`connectionHealthLabel`: Connected
+  only when it is, `isConnected`; else also where its row is,
+  `connectionAboveWords`), whichever plugin named it, with "Same address as …"
+  when plugins share one (`sharedWith`); else, for owners and admins, Connect,
   which opens the dialog started from what the plugin says (`mcpStartOf`:
   its name, its address with each `${NAME:-default}` filled with its
   default, and the header and scheme of its one placeholder header, the
   dialog's own `Authorization: Bearer` otherwise; never a key), or why it
-  cannot be (a program, SSE, no address, not `https`). A server whose plugin
-  names no header says it may ask to sign in, which Consola does not do yet.
+  cannot be (a program, SSE, no address, not `https`). The dialog offers the
+  server's sign-in as for any address, asked only while the address keeps the
+  plugin's rules; a plugin that names its key's header opens on the key
+  (`startsWithKey`), and choosing the key again puts that header back
+  (`withAuth`). A server whose plugin names no header says both ways are open
+  (`SIGN_IN_OR_KEY`).
   The dialog holds the address to the plugin's (`pluginAddressProblem`): a
   part inside the host takes one label, the whole host a host name, the
   address's start an `https` origin, and a part after the host no `/`,
   `..`, `?`, `#` or `%`; the browser must then read the scheme and host as
   written. An address whose fixed pieces are no longer the plugin's is the
   person's own, said under the field ("This address is not the plugin's."),
-  and added as any other. No page says a connected server works for agents in
-  the cloud: it does not yet (CON-269).
+  and added as any other. Wherever a plugin's servers are listed, one line
+  says what it takes for an agent to use one (`HOW_AGENTS_USE_SERVERS`: it is
+  connected, granted to the factory and named in the agent's file).
 
 ## Plugins
 

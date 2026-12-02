@@ -25,13 +25,19 @@ export function mcpsIntro(workspaceName: string): string {
   return `The remote servers whose tools ${workspaceName}’s agents may use, each granted to the factories that need it.`;
 }
 
+/**
+ * The title of the list of connections. It does not say Connected: one may wait for its sign-in or
+ * its key, and each row says how its own stands.
+ */
+export const ADDED_TITLE = 'Added';
+
 /** What an MCP connection is for. */
 export const MCP_PURPOSE =
-  'An MCP connection gives a factory’s agents the tools of a remote server, with an API key, or by signing in to it, which Consola keeps sealed and never shows again.';
+  'An MCP connection gives a factory’s agents the tools of a remote server. You sign in to it or give an API key, which Consola keeps sealed and never shows again.';
 
 /** What an owner or admin reads while nothing is connected. */
 export const MCP_ADD_HINT =
-  'Connect a server by its address and API key, then grant it to the factories that may use it.';
+  'Connect a server by its address, with a sign-in or an API key, then grant it to the factories that may use it.';
 
 /** What a member who may not connect one reads. */
 export const MCP_ASK_HINT = 'Ask an owner or admin to connect a server.';
@@ -114,7 +120,7 @@ export function messagesForMcpAnswer(answer: McpFailure): string {
     case 'not-found':
       return 'This connection or factory is gone, or now belongs to a team you’re not in. Reload to see what is there.';
     case 'not-configured':
-      return 'MCP connections aren’t set up on this server yet. Whoever runs it adds `CONNECTION_SECRETS_KEY`, the key Consola seals API keys with.';
+      return 'MCP connections aren’t set up on this server yet. Whoever runs it adds `CONNECTION_SECRETS_KEY`, the key Consola seals API keys and sign-ins with.';
     case 'relay-not-configured':
       return 'This server has no relay to read tools with, so nothing can be checked. Whoever runs it sets one up.';
     case 'relay-unavailable':
@@ -453,4 +459,11 @@ export function connectionHealthLabel(
   if (auth === 'oauth' && health === 'needs_reconnect') return 'Needs signing in again';
   if (auth === 'oauth' && actsAs === null) return 'Not signed in';
   return MCP_HEALTH_LABELS[health];
+}
+
+/** Whether a connection works as it was last found: only then does a page call it Connected. */
+export function isConnected(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
+): boolean {
+  return connectionHealthLabel(connection) === MCP_HEALTH_LABELS.ok;
 }

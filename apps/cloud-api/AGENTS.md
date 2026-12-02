@@ -2239,7 +2239,7 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
 ## MCP connections
 
 A workspace's MCP connections (CON-226): remote MCP servers an owner or admin
-connects by address and API key, for the whole workspace or for one factory,
+connects by address, with an API key or a sign-in, for the whole workspace or for one factory,
 and grants to factories. The rules are in `company/domain/mcpConnections.ts`,
 the use cases in `company/application/mcpConnections.ts` (`createMcpConnections`),
 the routes in `company/adapters/http/mcpConnections.ts`, their contract in
