@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   GO_TO_PLUGINS,
+  loadingWords,
   messageForPluginFailure,
   PART_EMPTY,
   PART_INTROS,
@@ -62,7 +63,7 @@ function PluginPartPage({ workspaceId, part }: { workspaceId: string; part: Part
     <div className="connections mcp-page">
       <PageHead title={title} intro={PART_INTROS[part]} />
       {state === null ? (
-        <ConnectionsLoading label={`Loading the ${many}…`} rows={3} />
+        <ConnectionsLoading label={loadingWords(many)} rows={3} />
       ) : state.answer.kind !== 'loaded' ? (
         <ReadFailed
           message={messageForPluginFailure(state.answer, 'connected')}

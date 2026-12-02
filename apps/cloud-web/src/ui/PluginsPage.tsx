@@ -2,18 +2,23 @@ import { ChevronRight, LoaderCircle, Plus, Puzzle, Store, TriangleAlert } from '
 import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { Ref } from 'react';
 import {
+  ADD,
   ADD_MARKETPLACE,
+  ADDING,
+  addWords,
   CLOUD_SERVERS_LATER,
   INSTALLED_TITLE,
-  MARKETPLACES_TITLE,
+  LOADING_MARKETPLACES,
+  LOADING_PLUGINS,
   marketplaceMeta,
+  MARKETPLACES_TITLE,
   messageForPluginFailure,
   NO_MARKETPLACES_ASK,
   NO_MARKETPLACES_MANAGE,
   NO_PLUGINS_ASK,
   NO_PLUGINS_MANAGE,
-  PLUGINS_TITLE,
   pluginMeta,
+  PLUGINS_TITLE,
   pluginsIntro,
   problemsWords,
   removedNotice,
@@ -171,8 +176,8 @@ function Overview({
       {notice !== null && <Notice good message={notice} onDismiss={onDismiss} />}
       {state === null ? (
         <>
-          <ConnectionsLoading label="Loading the plugins…" rows={2} />
-          <ConnectionsLoading label="Loading the marketplaces…" rows={1} />
+          <ConnectionsLoading label={LOADING_PLUGINS} rows={2} />
+          <ConnectionsLoading label={LOADING_MARKETPLACES} rows={1} />
         </>
       ) : state.answer.kind !== 'loaded' ? (
         <ReadFailed
@@ -442,12 +447,12 @@ function SuggestionRow({
           type="button"
           className="settings-button connections-connect"
           aria-disabled={pending || limited}
-          aria-label={`Add ${title}`}
+          aria-label={addWords(suggestion.title)}
           title={limited ? UNTIL_LIMIT_RESETS : undefined}
           onClick={() => void add()}
         >
           {pending && <LoaderCircle className="connections-spin" size={14} aria-hidden="true" />}
-          {pending ? 'Adding…' : 'Add'}
+          {pending ? ADDING : ADD}
         </button>
       </div>
       {failure !== null && (

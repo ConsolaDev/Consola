@@ -6,12 +6,18 @@ import {
   ALREADY_INSTALLED,
   alsoInstalled,
   BRINGS_TITLE,
+  CANCEL,
   CHANGE_WORDS,
-  CLOUD_SERVERS_LATER,
   changedPart,
+  CLOSE,
+  CLOUD_SERVERS_LATER,
   countsWords,
+  DONE,
+  INSTALL,
   installedNotice,
+  INSTALLING,
   installTitle,
+  LOADING_PLUGIN,
   missingWords,
   movesWords,
   NO_CHANGES,
@@ -19,6 +25,7 @@ import {
   NOT_RUN_TITLE,
   NOTHING_TO_UPDATE,
   notRunWords,
+  OPEN_IT,
   PINNED,
   previewFacts,
   previewMovedWords,
@@ -27,8 +34,10 @@ import {
   trustWords,
   UNTIL_LIMIT_RESETS,
   unusedWords,
+  UPDATE,
   updatedNotice,
   updateTitle,
+  UPDATING,
 } from '../domain/pluginMessages';
 import {
   approvalOf,
@@ -216,7 +225,7 @@ export function PluginDialog({
         <button
           type="button"
           className="factory-dialog-close"
-          aria-label="Close"
+          aria-label={CLOSE}
           aria-disabled={pending}
           onClick={() => {
             if (!pending) onClose();
@@ -243,7 +252,7 @@ export function PluginDialog({
         </div>
       ) : answer === null || answer.kind === 'loaded' ? (
         <div className="plugins-dialog-body connections">
-          <ConnectionsLoading label="Reading the plugin from GitHub…" rows={2} />
+          <ConnectionsLoading label={LOADING_PLUGIN} rows={1} />
         </div>
       ) : (
         <div className="plugins-dialog-body">
@@ -273,11 +282,11 @@ export function PluginDialog({
             <>
               {finished.installId !== null && (
                 <a className="button plugins-button-link" href={hashOfPlugin(finished.installId)}>
-                  Open it
+                  {OPEN_IT}
                 </a>
               )}
               <button ref={done} type="button" className="button primary" onClick={onClose}>
-                Done
+                {DONE}
               </button>
             </>
           ) : (
@@ -290,7 +299,7 @@ export function PluginDialog({
                   if (!pending) onClose();
                 }}
               >
-                {shown !== null && offers(shown) ? 'Cancel' : 'Close'}
+                {shown !== null && offers(shown) ? CANCEL : CLOSE}
               </button>
               {shown !== null && offers(shown) && (
                 <button
@@ -303,13 +312,7 @@ export function PluginDialog({
                   {pending && (
                     <LoaderCircle className="connections-spin" size={16} aria-hidden="true" />
                   )}
-                  {updating
-                    ? pending
-                      ? 'Updating…'
-                      : 'Update'
-                    : pending
-                      ? 'Installing…'
-                      : 'Install'}
+                  {updating ? (pending ? UPDATING : UPDATE) : pending ? INSTALLING : INSTALL}
                 </button>
               )}
             </>

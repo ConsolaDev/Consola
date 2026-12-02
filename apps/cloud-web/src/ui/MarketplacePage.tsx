@@ -2,21 +2,26 @@ import { ChevronRight, LoaderCircle, RotateCw, Store } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import {
+  elsewhereWords,
   ENTRY_INSTALL,
   ENTRY_INSTALLED,
   ENTRY_UNSUPPORTED,
   ENTRY_VIEW,
-  elsewhereWords,
   entryMeta,
+  LOADING_MARKETPLACE,
   marketplaceMeta,
   marketplaceProblems,
   messageForPluginFailure,
   NO_ENTRIES,
   PLUGINS_TITLE,
   PREVIEW_MANAGERS_ONLY,
-  REFRESHED,
   readWords,
+  REFRESH,
+  REFRESHED,
+  REFRESHING,
+  REMOVE,
   removeMarketplaceQuestion,
+  removeWords,
   showMoreWords,
   UNTIL_LIMIT_RESETS,
 } from '../domain/pluginMessages';
@@ -90,7 +95,7 @@ export function MarketplacePage({
     return (
       <>
         {back}
-        <ConnectionsLoading label="Loading the marketplace…" rows={4} />
+        <ConnectionsLoading label={LOADING_MARKETPLACE} rows={4} />
       </>
     );
   }
@@ -159,7 +164,7 @@ function MarketplaceHead({
   const [failure, setFailure] = useState<PluginFailure | null>(null);
   const title = oneLine(marketplace.title);
   const description = describe(marketplace.description);
-  // A limit for reading GitHub holds Read again until it resets.
+  // A limit for reading GitHub holds Refresh until it resets.
   const limited = useLimited(failure);
   // The plugins installed from it, which keep it: said at once, before the server is asked.
   const held = marketplace.entries.filter((entry) => entry.installId !== null);
@@ -222,7 +227,7 @@ function MarketplaceHead({
             ) : (
               <RotateCw size={14} aria-hidden="true" />
             )}
-            {pending === 'refresh' ? 'Reading…' : 'Read again'}
+            {pending === 'refresh' ? REFRESHING : REFRESH}
           </button>
           {!ask.asking && (
             <button
@@ -236,7 +241,7 @@ function MarketplaceHead({
                 else ask.setAsking(true);
               }}
             >
-              Remove
+              {REMOVE}
             </button>
           )}
         </div>
@@ -244,7 +249,7 @@ function MarketplaceHead({
       {ask.asking ? (
         <AskFirst
           question={removeMarketplaceQuestion(marketplace.title)}
-          confirm={`Remove ${title}`}
+          confirm={removeWords(marketplace.title)}
           pending={pending === 'remove'}
           failure={failure === null ? null : <FailureWords failure={failure} gitHub={gitHub} />}
           onKeep={() => {

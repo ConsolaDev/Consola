@@ -107,6 +107,55 @@ export function nothingMatches(query: string): string {
 
 export const PLUGINS_STALE = 'Consola Cloud didn’t answer, so this may be out of date.';
 
+// What the pages' buttons and loading shapes say.
+
+export const LOADING_PLUGINS = 'Loading the plugins…';
+export const LOADING_MARKETPLACES = 'Loading the marketplaces…';
+export const LOADING_MARKETPLACE = 'Loading the marketplace…';
+export const LOADING_PLUGIN = 'Loading the plugin…';
+/** "Loading the skills…". */
+export function loadingWords(many: string): string {
+  return `Loading the ${many}…`;
+}
+
+export const ADD = 'Add';
+export const ADDING = 'Adding…';
+export const ADDING_MARKETPLACE = 'Reading the repository…';
+export const REFRESH = 'Refresh';
+export const REFRESHING = 'Syncing…';
+export const REMOVE = 'Remove';
+export const REMOVING = 'Removing…';
+export const KEEP = 'Keep';
+export const INSTALL = 'Install';
+export const INSTALLING = 'Installing…';
+export const UPDATE = 'Update';
+export const UPDATING = 'Updating…';
+export const OPEN_IT = 'Open it';
+export const DONE = 'Done';
+export const CANCEL = 'Cancel';
+export const CLOSE = 'Close';
+export const TRY_AGAIN = 'Try again';
+export const TRYING_AGAIN = 'Trying again…';
+export const WEBSITE = 'Website';
+export const CLEAR_SEARCH = 'Clear the search';
+export const OPENS_GITHUB = ' (opens GitHub in a new tab)';
+export const OPENS_TAB = ' (opens in a new tab)';
+
+/** "Add Agent recipes", for a screen reader: what a row's Add adds. */
+export function addWords(title: string): string {
+  return `Add ${oneLine(title)}`;
+}
+
+/** "Remove Review kit": what Remove's question removes. */
+export function removeWords(title: string): string {
+  return `Remove ${oneLine(title)}`;
+}
+
+/** "Update to b7e9a01". */
+export function updateToWords(commit: string): string {
+  return `Update to ${shortCommit(commit)}`;
+}
+
 // Installed plugins.
 
 export const NO_PLUGINS_MANAGE =
@@ -319,7 +368,7 @@ export function readWords(
   return `Read ${day === null ? '' : `${day}, `}at commit ${shortCommit(marketplace.commit)}`;
 }
 
-export const REFRESHED = 'Read again from GitHub.';
+export const REFRESHED = 'Synced from GitHub.';
 export const NO_ENTRIES = 'This marketplace lists no plugin.';
 
 /** Remove's question, asked in place. */
@@ -760,7 +809,7 @@ export function rateLimitWords(message: string | null): string {
   return `${said} Nothing changed.`;
 }
 
-/** Why Try again, Add, Read again, Install or Update waits: the limit has not reset. */
+/** Why Try again, Add, Refresh, Install or Update waits: the limit has not reset. */
 export const UNTIL_LIMIT_RESETS = 'Available again once the limit resets';
 
 /** A sentence, then the first problem's own words when there is one. */

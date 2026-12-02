@@ -1828,7 +1828,7 @@ strictly. Six pages under Customize, in this order:
   does nothing in Consola yet, and its skills, MCP servers, subagents,
   commands and hooks in sections; Update and Remove (asked in place) for
   owners and admins. A marketplace's page is `#/plugins/marketplaces/<id>`
-  (`MarketplacePage`): Read again, Remove (refused in words while a plugin of
+  (`MarketplacePage`): Refresh, Remove (refused in words while a plugin of
   it is installed), and its plugins with a search, each Install (View for a
   member), Installed (a link) or why it cannot be. A member is never shown a
   private marketplace's plugins inside (`mayPreview`): only each entry's own
@@ -1874,7 +1874,7 @@ strictly. Six pages under Customize, in this order:
   members), with `message`, which says whose and when it resets, and
   `resetsAt`. The page shows `message` as text on one line
   (`rateLimitWords`), and offers nothing that asks GitHub again (Try again,
-  Add, Read again, Install, Update) until `resetsAt` passes (`limitedUntil`,
+  Add, Refresh, Install, Update) until `resetsAt` passes (`limitedUntil`,
   `useLimited`, which draws the page again then); with no `resetsAt`, Try
   again stays.
 - **Every read keeps what it showed** (`useReading`, `domain/reading.ts`): a

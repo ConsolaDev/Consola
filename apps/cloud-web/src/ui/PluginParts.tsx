@@ -11,20 +11,24 @@ import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState } fr
 import type { ReactNode, Ref } from 'react';
 import { hashOfConnectionPage } from '../domain/connectionsCatalogue';
 import {
+  CLEAR_SEARCH,
+  gitHubLink,
   GIVEN_TO_AGENTS,
   GIVEN_TO_AGENTS_HINT,
-  gitHubLink,
   hookTitle,
   hookTypeWords,
+  KEEP,
   messageForPluginFailure,
   needsWords,
   nothingMatches,
+  OPENS_GITHUB,
   PART_WORDS,
   PERSON_ONLY,
   PERSON_ONLY_HINT,
   PLUGINS_STALE,
   pointsAtGitHub,
   problemWords,
+  REMOVING,
   searchLabel,
   serverReach,
   serverWords,
@@ -32,6 +36,8 @@ import {
   TEXT_EMPTY,
   TEXT_HOLDS_UNSEEN,
   TEXT_LOADING,
+  TRY_AGAIN,
+  TRYING_AGAIN,
 } from '../domain/pluginMessages';
 import type { MarkdownView } from '../domain/markdownView';
 import {
@@ -109,7 +115,7 @@ export function GitHubLink({ href, children }: { href: string | null; children: 
       {/* A word joiner, so the mark never wraps onto a line of its own. */}
       {'\u{2060}'}
       <ExternalLink size={12} aria-hidden="true" />
-      <span className="connections-sr"> (opens GitHub in a new tab)</span>
+      <span className="connections-sr">{OPENS_GITHUB}</span>
     </a>
   );
 }
@@ -130,7 +136,7 @@ export function StaleNote({ onRetry }: { onRetry: () => Promise<void> }) {
           void onRetry().then(() => setPending(false));
         }}
       >
-        {pending ? 'Trying again…' : 'Try again'}
+        {pending ? TRYING_AGAIN : TRY_AGAIN}
       </button>
     </p>
   );
@@ -190,7 +196,7 @@ export function SourceLink({
 
 /**
  * Whether a limit for reading GitHub still holds after `failure`, so nothing that asks GitHub
- * again (Try again, Add, Read again, Install, Update) is offered yet. The page draws itself again
+ * again (Try again, Add, Refresh, Install, Update) is offered yet. The page draws itself again
  * as the limit resets.
  */
 export function useLimited(failure: PluginFailure | null): boolean {
@@ -241,7 +247,7 @@ export function SearchField({
         <button
           type="button"
           className="plugins-search-clear"
-          aria-label="Clear the search"
+          aria-label={CLEAR_SEARCH}
           onClick={() => onChange('')}
         >
           <X size={12} aria-hidden="true" />
@@ -336,7 +342,7 @@ export function AskFirst({
             if (!pending) onKeep();
           }}
         >
-          Keep
+          {KEEP}
         </button>
         <button
           type="button"
@@ -347,7 +353,7 @@ export function AskFirst({
           }}
         >
           {pending && <LoaderCircle className="connections-spin" size={16} aria-hidden="true" />}
-          {pending ? 'Removing…' : confirm}
+          {pending ? REMOVING : confirm}
         </button>
       </div>
       {failure !== null && (

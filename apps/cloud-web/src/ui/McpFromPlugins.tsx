@@ -8,11 +8,13 @@ import {
   FROM_PLUGINS_INTRO,
   needsWords,
   PLUGIN_SERVERS_UNREAD,
-  SERVER_CONNECTED,
   sameAddressWords,
+  SERVER_CONNECTED,
   serverNotes,
   serverReach,
   serverWords,
+  TRY_AGAIN,
+  TRYING_AGAIN,
 } from '../domain/pluginMessages';
 import { oneLine, sortRows } from '../domain/plugins';
 import type { McpRow } from '../domain/plugins';
@@ -60,7 +62,7 @@ export function McpFromPlugins({
             void plugins.reload().then(() => setPending(false));
           }}
         >
-          {pending ? 'Trying again…' : 'Try again'}
+          {pending ? TRYING_AGAIN : TRY_AGAIN}
         </button>
       </p>
     );

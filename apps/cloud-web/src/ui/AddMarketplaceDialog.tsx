@@ -3,8 +3,11 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { mcpDialogClosed, openMcpDialog } from '../domain/mcpConnections';
 import {
+  ADD,
   ADD_MARKETPLACE,
   ADD_MARKETPLACE_INTRO,
+  ADDING_MARKETPLACE,
+  CLOSE,
   REF_HINT,
   REPOSITORY_HINT,
   UNTIL_LIMIT_RESETS,
@@ -109,7 +112,7 @@ export function AddMarketplaceDialog({
         <button
           type="button"
           className="factory-dialog-close"
-          aria-label="Close"
+          aria-label={CLOSE}
           disabled={pending}
           onClick={onClose}
         >
@@ -195,7 +198,7 @@ export function AddMarketplaceDialog({
             aria-disabled={pending || limited}
             title={limited ? UNTIL_LIMIT_RESETS : undefined}
           >
-            {pending ? 'Reading the repository…' : 'Add'}
+            {pending ? ADDING_MARKETPLACE : ADD}
           </button>
         </div>
       </form>

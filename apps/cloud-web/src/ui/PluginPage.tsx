@@ -7,20 +7,26 @@ import {
   CLOUD_SERVERS_LATER,
   CONNECT_ELSEWHERE,
   dependencyWords,
+  LOADING_PLUGIN,
   messageForPluginFailure,
+  neededByWords,
   NEEDS_TITLE,
   NOT_RUN_TITLE,
-  neededByWords,
   notRunWords,
-  PLUGINS_TITLE,
+  OPENS_TAB,
   pluginFacts,
+  PLUGINS_TITLE,
   problemsWords,
+  REMOVE,
   removePluginQuestion,
+  removeWords,
   SEE_IN_MCPS,
-  UPDATE_AVAILABLE,
   unusedWords,
+  UPDATE_AVAILABLE,
+  updateToWords,
+  WEBSITE,
 } from '../domain/pluginMessages';
-import { bringsNothing, describe, oneLine, shortCommit } from '../domain/plugins';
+import { bringsNothing, describe, oneLine } from '../domain/plugins';
 import type { GitHubStanding, PluginDetail, PluginFailure } from '../domain/plugins';
 import { hashOfMarketplace, hashOfPlugin, PLUGINS_HASH_LIST } from '../domain/pluginsRoute';
 import { hashOfSection } from '../domain/sections';
@@ -75,7 +81,7 @@ export function PluginPage({
     return (
       <>
         {back}
-        <ConnectionsLoading label="Loading the plugin…" rows={2} />
+        <ConnectionsLoading label={LOADING_PLUGIN} rows={2} />
       </>
     );
   }
@@ -191,8 +197,8 @@ function PluginHead({
                 rel="noopener noreferrer"
                 title={plugin.homepage}
               >
-                Website
-                <span className="connections-sr"> (opens in a new tab)</span>
+                {WEBSITE}
+                <span className="connections-sr">{OPENS_TAB}</span>
               </a>
             </span>
           )}
@@ -211,7 +217,7 @@ function PluginHead({
               }
             >
               <RotateCw size={14} aria-hidden="true" />
-              Update to {shortCommit(plugin.updateAvailable)}
+              {updateToWords(plugin.updateAvailable)}
             </button>
           )}
           {!ask.asking && (
@@ -224,7 +230,7 @@ function PluginHead({
                 ask.setAsking(true);
               }}
             >
-              Remove
+              {REMOVE}
             </button>
           )}
         </div>
@@ -235,7 +241,7 @@ function PluginHead({
       {ask.asking && (
         <AskFirst
           question={removePluginQuestion(plugin.title)}
-          confirm={`Remove ${title}`}
+          confirm={removeWords(plugin.title)}
           pending={pending}
           failure={failure === null ? null : <FailureWords failure={failure} gitHub={gitHub} />}
           onKeep={() => ask.setAsking(false)}
