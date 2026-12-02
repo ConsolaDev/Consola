@@ -31,6 +31,7 @@ import type {
   SkillWritten,
 } from './plugins';
 import { GIVES_NOTHING } from './pluginUpdate';
+import type { InstalledGiven } from './pluginUpdate';
 import { addressFit, addressTemplateOf } from './pluginAddress';
 import type { AddressFit, SlotKind } from './pluginAddress';
 import { serverKey, serverStart } from './pluginServers';
@@ -614,9 +615,18 @@ export const NOT_GIVEN_TITLE = 'What agents don’t get';
 export const NOT_GIVEN = 'Not given to agents';
 export const NOT_GIVEN_HINT = 'Agents are given nothing of this plugin';
 
-/** Over an installed plugin agents are given nothing of, with why. */
-export function notGivenWords(notGiven: string): string {
-  return `Agents get nothing from this plugin for now. ${describe(notGiven)}`;
+/** Over an installed plugin agents are given nothing of, with why; null when they are given it. */
+export function installedGivenWords(installed: InstalledGiven): string | null {
+  switch (installed.kind) {
+    case 'given':
+      return null;
+    case 'nothing':
+      return GIVES_NOTHING;
+    case 'refused':
+      return `Agents get nothing from this plugin. ${installed.reason}`;
+    case 'again':
+      return `Agents get nothing from this plugin until an owner or admin approves it again. ${installed.reason}`;
+  }
 }
 export const REVIEW_AND_UPDATE = 'Review and update';
 

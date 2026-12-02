@@ -345,7 +345,11 @@ describe('a preview', () => {
     ).toBe(true);
     expect(updateOffers(at, { kind: 'changes' })).toBe(true);
     // Agents are not given what is installed, or nothing says they are: the same again, to approve.
-    expect(updateOffers(at, { kind: 'new', reasons: ['Not stored.'] })).toBe(true);
+    const asNew = { kind: 'new' as const, reasons: ['Not stored.'] };
+    expect(updateOffers(at, { ...asNew, toApprove: true })).toBe(true);
+    // A plugin that gives agents nothing, and is the very same: there is nothing to approve.
+    expect(updateOffers(at, { ...asNew, toApprove: false })).toBe(false);
+    expect(updateOffers({ ...at, to: 'b' }, { ...asNew, toApprove: false })).toBe(true);
   });
 
   it('tells the skills agents get from those they do not', () => {

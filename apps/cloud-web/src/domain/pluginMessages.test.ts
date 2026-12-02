@@ -16,6 +16,7 @@ import {
   GIVEN_TO_AGENTS,
   givenWords,
   hookTitle,
+  installedGivenWords,
   installedNotice,
   installedWords,
   listed,
@@ -28,7 +29,6 @@ import {
   neededByWords,
   needsWords,
   NOT_THE_PLUGINS_ADDRESS,
-  notGivenWords,
   notRunWords,
   PERSON_ONLY,
   pluginAddressNote,
@@ -312,8 +312,15 @@ describe('what agents get', () => {
 
 describe('an installed plugin agents get nothing of', () => {
   it('says so, and why', () => {
-    expect(notGivenWords('Its files are missing\u{200B}.')).toBe(
-      'Agents get nothing from this plugin for now. Its files are missing[U+200B].',
+    expect(installedGivenWords({ kind: 'given' })).toBeNull();
+    expect(installedGivenWords({ kind: 'nothing' })).toBe(
+      'Agents get nothing from this plugin: it has no skill for them.',
+    );
+    expect(installedGivenWords({ kind: 'refused', reason: 'It names too many files.' })).toBe(
+      'Agents get nothing from this plugin. It names too many files.',
+    );
+    expect(installedGivenWords({ kind: 'again', reason: 'Its files are missing.' })).toBe(
+      'Agents get nothing from this plugin until an owner or admin approves it again. Its files are missing.',
     );
   });
 });

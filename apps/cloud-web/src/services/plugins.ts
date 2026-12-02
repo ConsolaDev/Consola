@@ -325,11 +325,20 @@ const isUpdatePreview = (value: unknown): value is PluginUpdatePreview =>
 const updatePreviewOf = (value: unknown): PluginUpdatePreview | null =>
   isUpdatePreview(value) && changesAreShown(value) ? value : null;
 
+const GIVEN_STATES: ReadonlySet<unknown> = new Set([
+  'given',
+  'nothing',
+  'refused',
+  'not_approved',
+  'missing',
+]);
+
 const isDetail = (value: unknown): value is PluginDetail =>
   isObject(value) &&
   typeof value.canManage === 'boolean' &&
   hasTexts(value, 'marketplace', 'path', 'marketplaceRepository') &&
   [value.uncheckedCommit, value.notGiven].every(isTextOrNull) &&
+  GIVEN_STATES.has(value.given) &&
   [value.author, value.homepage, value.license].every(isTextOrNone) &&
   listOf(value.dependencies, isDependency) &&
   listOf(value.neededBy, isNamedPlugin) &&

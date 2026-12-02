@@ -54,7 +54,7 @@ import type {
 } from '../domain/plugins';
 import { hashOfPlugin } from '../domain/pluginsRoute';
 import { standingOf } from '../domain/pluginUpdate';
-import type { UpdateStanding } from '../domain/pluginUpdate';
+import type { InstalledGiven, UpdateStanding } from '../domain/pluginUpdate';
 import { pluginsService } from '../services/plugins';
 import { ConnectionsLoading, TryAgain } from './ConnectionParts';
 import './NewFactoryDialog.css';
@@ -70,8 +70,8 @@ export type PluginDialogMode =
       kind: 'update';
       installId: string;
       title: string;
-      /** Why agents are given nothing of it as it is installed, or null. */
-      notGiven: string | null;
+      /** What it gives agents as it is installed. */
+      installed: InstalledGiven;
     };
 
 /** The key the dialog is mounted under, so each open starts afresh. */
@@ -144,7 +144,7 @@ export function PluginDialog({
             shown: {
               kind: 'update',
               preview: answer.preview,
-              standing: standingOf(answer.preview, mode.notGiven),
+              standing: standingOf(answer.preview, mode.installed),
             },
           }
         : answer;
