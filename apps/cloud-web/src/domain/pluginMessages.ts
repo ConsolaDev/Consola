@@ -23,6 +23,8 @@ import type {
   PreviewedPlugin,
   PreviewMoves,
 } from './plugins';
+import { addressFit, addressTemplateOf } from './pluginAddress';
+import type { AddressFit, SlotKind } from './pluginAddress';
 import { serverKey, serverStart } from './pluginServers';
 import type { PluginServerState } from './pluginServers';
 import { messageForRefusal } from './refusal';
@@ -128,7 +130,7 @@ export function versionWords(version: string | undefined): string | null {
 
 /** An installed plugin's line: what it brings, then where it came from. */
 export function pluginMeta(plugin: PluginSummary): string {
-  return [countsWords(plugin.counts), plugin.repository].join(' · ');
+  return [countsWords(plugin.counts), oneLine(plugin.repository)].join(' · ');
 }
 
 export const UPDATE_AVAILABLE = 'Update available';
@@ -221,8 +223,11 @@ export function unusedWords(unused: readonly string[]): string {
   return `It also holds ${listed(unused.map((name) => oneLine(name, 60)))}, which Consola doesn’t use.`;
 }
 
-export const PERSON_ONLY = 'Only for people';
-export const PERSON_ONLY_HINT = 'Only a person may run this skill, so agents don’t get it.';
+/** Beside a skill agents are given, and one they are not. */
+export const GIVEN_TO_AGENTS = 'Given to agents';
+export const GIVEN_TO_AGENTS_HINT = 'A factory’s agents get this skill in every run.';
+export const PERSON_ONLY = 'Only a person can run this';
+export const PERSON_ONLY_HINT = 'Its author made it a person’s to run, so agents don’t get it.';
 
 /** Where a plugin an installed one needs stands. */
 export function dependencyWords(dependency: PluginDependency): string {
@@ -256,7 +261,7 @@ export function marketplaceMeta(
 ): string {
   const { repository, ref, visibility, pluginCount } = marketplace;
   return [
-    ref === undefined ? repository : `${repository} at ${oneLine(ref, 60)}`,
+    ref === undefined ? oneLine(repository) : `${oneLine(repository)} at ${oneLine(ref, 60)}`,
     VISIBILITY_WORDS[visibility],
     plural(pluginCount, 'plugin'),
   ].join(' · ');
@@ -316,7 +321,7 @@ export function updateTitle(name: string): string {
 
 /** Whose instructions these are, said before anyone installs them. */
 export function trustWords(plugins: ReadonlyArray<Pick<PreviewedPlugin, 'repository'>>): string {
-  const repositories = [...new Set(plugins.map((plugin) => plugin.repository))];
+  const repositories = [...new Set(plugins.map((plugin) => oneLine(plugin.repository)))];
   return `Its instructions come from ${listed(repositories)}, and your agents will follow them. Install it only if you trust who writes there.`;
 }
 
@@ -324,7 +329,7 @@ export function trustWords(plugins: ReadonlyArray<Pick<PreviewedPlugin, 'reposit
 export function trustUpdateWords(
   plugins: ReadonlyArray<Pick<PreviewedPlugin, 'repository'>>,
 ): string {
-  const repositories = [...new Set(plugins.map((plugin) => plugin.repository))];
+  const repositories = [...new Set(plugins.map((plugin) => oneLine(plugin.repository)))];
   return `Its new instructions come from ${listed(repositories)}, and your agents will follow them.`;
 }
 
@@ -417,7 +422,7 @@ export const PREVIEW_MANAGERS_ONLY =
 
 /** An entry whose files are in another repository. */
 export function elsewhereWords(repository: string): string {
-  return `Its files are in ${repository}`;
+  return `Its files are in ${oneLine(repository)}`;
 }
 
 // A marketplace's entries.
@@ -518,6 +523,7 @@ export function mcpStartOf(row: McpRow): McpStart {
   return {
     id: `${row.installId} ${row.name}`,
     draft: serverStart(row),
+    template: row.url ?? null,
     keyHint: key.kind === 'header' ? keyHint(key.name, key.written) : null,
     notes: serverNotes(row),
   };
@@ -529,6 +535,53 @@ function keyHint(name: string, written: string | null): string | null {
   if (said === '') return null;
   if (written === null) return `The plugin calls this key \`${said}\`.`;
   return `The plugin calls this key \`${said}\`, and sends it as \`${oneLine(written, 120)}\`: type it whole, the same way.`;
+}
+
+// An address filled in from a plugin's.
+
+/** Under an address the person changed from the plugin's: it is theirs now, and may be added. */
+export const NOT_THE_PLUGINS_ADDRESS = 'This address is not the plugin’s.';
+
+/** What a part of a plugin's address may hold, by where it stands. */
+const SLOT_WORDS: Record<SlotKind, string> = {
+  label: 'one part of a host name: letters, digits and hyphens',
+  host: 'a host name, like `mcp.example.com`',
+  origin: 'the start of an `https` address, like `https://mcp.example.com`',
+  segment: 'one part of the path, with no `/`, `..`, `?`, `#` or `%`',
+};
+
+/** What is wrong with an address filled in from a plugin's, or null when nothing is. */
+export function addressFitWords(fit: AddressFit): string | null {
+  switch (fit.kind) {
+    case 'plugin':
+    case 'own':
+      return null;
+    case 'refused':
+      return `Fill \`\${${oneLine(fit.slot.name, 80)}}\` with ${SLOT_WORDS[fit.slot.kind]}.`;
+    case 'differs':
+      return `Fill \`\${${oneLine(fit.name, 80)}}\` with the same value each time it appears.`;
+    case 'elsewhere':
+      return 'With what you filled in, the address goes somewhere other than the plugin’s. Check each part.';
+  }
+}
+
+/** How an address stands against the plugin's (`template`), or null when there is none to read. */
+function fitAgainst(template: string | null, url: string): AddressFit | null {
+  if (template === null) return null;
+  const read = addressTemplateOf(template);
+  return read === null ? null : addressFit(read, url.trim());
+}
+
+/** Why Save is refused for an address filled in from a plugin's, or null when it is not. */
+export function pluginAddressProblem(template: string | null, url: string): string | null {
+  const fit = fitAgainst(template, url);
+  return fit === null ? null : addressFitWords(fit);
+}
+
+/** What the address's hint says once the person made it their own, or null. */
+export function pluginAddressNote(template: string | null, url: string): string | null {
+  if (url.trim() === '') return null;
+  return fitAgainst(template, url)?.kind === 'own' ? NOT_THE_PLUGINS_ADDRESS : null;
 }
 
 /** "Needs TRACKER_TOKEN": the values a person fills in. */
@@ -569,6 +622,9 @@ export function hookTypeWords(type: string): string {
 export const TEXT_LOADING = 'Loading the text…';
 export const TEXT_GONE = 'The plugin no longer has this file. Reload to see what it has now.';
 export const TEXT_EMPTY = 'This file is empty.';
+
+/** Over a text that holds tag characters or bidirectional controls, which the reader marks. */
+export const TEXT_HOLDS_UNSEEN = 'This text holds characters you cannot see.';
 
 // What went wrong.
 

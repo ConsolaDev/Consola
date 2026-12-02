@@ -31,7 +31,10 @@ import {
  *
  * Nothing in the file is run or loaded: a link opens only on ⌘-click (Ctrl-click), only to an
  * address written out in full; an image shows its description, never its picture. In a state that
- * is read-only (`CodeReader`) no mark comes back, whatever has the keyboard, and no box ticks.
+ * is read-only (`CodeReader`) no mark comes back, whatever has the keyboard, and no box ticks; and
+ * since nobody there can put the caret in a link to see where it goes, a link or an image keeps
+ * its target in sight unless it is a plain `http(s)` address with no title (`keepsTarget`), so a
+ * file someone else wrote hides no title and no other kind of address.
  */
 export function renderedMarkdown(): Extension {
   return [
@@ -258,6 +261,16 @@ function listDepth(node: SyntaxNode): number {
   return Math.max(1, Math.min(depth, DEPTH_CAP));
 }
 
+/**
+ * Whether a link's or an image's `](…)` stays in sight with its marks hidden: only in a read-only
+ * state, and only when hiding it would hide something a person should see, a title or a target
+ * that is no `http(s)` address written out in full (a reference, a relative path, `javascript:`).
+ */
+function keepsTarget(state: EditorState, node: SyntaxNode, address: string): boolean {
+  if (!state.readOnly) return false;
+  return node.getChild('LinkTitle') !== null || linkTarget(address) === null;
+}
+
 function linkAttributes(href: string | null): Record<string, string> {
   return href ? { 'data-href': href, title: `${href}\n${OPEN_HINT}` } : {};
 }
@@ -345,7 +358,7 @@ function visit(draw: Drawing, node: SyntaxNode): boolean {
       }
       if (!draw.shows(node.from, node.to)) {
         draw.hide(open.from, open.to, name === 'Image' ? IMAGE_MARK : undefined);
-        draw.hide(close.from, node.to);
+        if (!keepsTarget(draw.state, node, address)) draw.hide(close.from, node.to);
       }
       return false;
     }

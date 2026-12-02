@@ -19,6 +19,11 @@ export function placeholdersIn(text: string): string[] {
   return [...new Set(names)];
 }
 
+/** The names of the placeholders in `text`, in order, each as often as it is written. */
+export function placeholderSlots(text: string): string[] {
+  return [...text.matchAll(PLACEHOLDER)].map((match) => read(match[1] ?? '').name);
+}
+
 /** Whether any is left, a half-written one included. */
 export function hasPlaceholder(text: string): boolean {
   return text.includes('${');

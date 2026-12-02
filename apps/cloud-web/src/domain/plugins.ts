@@ -6,6 +6,7 @@ import {
   SUBAGENTS_SECTION_ID,
 } from './pluginsRoute';
 import type { Refusal } from './refusal';
+import { oneLineOf } from './unseen';
 
 /**
  * Agent plugins as the web app sees them (CON-268): the marketplaces an owner or admin added, the
@@ -133,19 +134,13 @@ export const NAME_SHOWN_MAX = 120;
 export const DESCRIPTION_SHOWN_MAX = 600;
 
 /**
- * Characters that draw nothing, or reorder what is drawn around them: controls, the invisible ones
- * (zero-width, the byte-order mark) and the bidirectional marks, embeddings and isolates.
- */
-const UNSEEN = /[\p{Cc}\p{Cf}]/gu;
-
-/**
- * A text of someone else's on one line: its line breaks and runs of space are one space, nothing in
- * it is invisible or reorders the page, and it is cut to `max` characters.
+ * A text of someone else's on one line: its line breaks and runs of space are one space, it is cut
+ * to `max` characters, and every character in it a person cannot see (a zero-width space, a
+ * bidirectional override, a tag character) is written out (`[U+202E]`), never dropped, so a name
+ * reads as what it is.
  */
 export function oneLine(text: string, max = NAME_SHOWN_MAX): string {
-  const line = text.replaceAll(/\s+/gu, ' ').replaceAll(UNSEEN, '').trim();
-  const characters = Array.from(line);
-  return characters.length <= max ? line : `${characters.slice(0, max - 1).join('').trimEnd()}…`;
+  return oneLineOf(text, max);
 }
 
 /** A description on one line, cut to what a row can hold. */
@@ -259,13 +254,13 @@ export function sortPlugins(plugins: readonly PluginSummary[]): PluginSummary[] 
 }
 
 /** Whether every word searched for is somewhere in `texts`, in any case. */
-export function matchesSearch(
-  query: string,
-  texts: ReadonlyArray<string | undefined>,
-): boolean {
+export function matchesSearch(query: string, texts: ReadonlyArray<string | undefined>): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const held = texts.filter((text) => text !== undefined).join('\n').toLowerCase();
+  const held = texts
+    .filter((text) => text !== undefined)
+    .join('\n')
+    .toLowerCase();
   return words.every((word) => held.includes(word));
 }
 
@@ -376,7 +371,9 @@ export function previewOffers(
 }
 
 /** Whether an update would change anything: the commit it is at is the one it would move to. */
-export function updateOffers(preview: Pick<PluginUpdatePreview, 'from' | 'to' | 'plugins'>): boolean {
+export function updateOffers(
+  preview: Pick<PluginUpdatePreview, 'from' | 'to' | 'plugins'>,
+): boolean {
   return preview.from !== preview.to || preview.plugins.length > 1;
 }
 

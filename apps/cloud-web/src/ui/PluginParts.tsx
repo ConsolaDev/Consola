@@ -11,6 +11,8 @@ import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState } fr
 import type { ReactNode, Ref } from 'react';
 import { hashOfConnectionPage } from '../domain/connectionsCatalogue';
 import {
+  GIVEN_TO_AGENTS,
+  GIVEN_TO_AGENTS_HINT,
   gitHubLink,
   hookTitle,
   hookTypeWords,
@@ -27,10 +29,13 @@ import {
   serverReach,
   serverWords,
   TEXT_EMPTY,
+  TEXT_HOLDS_UNSEEN,
   TEXT_LOADING,
 } from '../domain/pluginMessages';
+import type { MarkdownView } from '../domain/markdownView';
 import { describe, oneLine, PLUGIN_PARTS, textPath } from '../domain/plugins';
 import { pluginServerState } from '../domain/pluginServers';
+import { holdsDeceiving } from '../domain/unseen';
 import type {
   GitHubStanding,
   HookPart,
@@ -318,13 +323,33 @@ const CodeReader = lazy(() =>
   import('./CodeReader').then((module) => ({ default: module.CodeReader })),
 );
 
-/** A file's text, in the read-only view. */
-export function FileText({ path, text }: { path: string; text: string }) {
+/**
+ * A file's text, in the read-only view, which marks every character a person cannot see; one that
+ * holds tag characters or bidirectional controls, which can make it read other than it does, says
+ * so over it. A preview's opens in Source (`startIn`).
+ */
+export function FileText({
+  path,
+  text,
+  startIn,
+}: {
+  path: string;
+  text: string;
+  startIn?: MarkdownView;
+}) {
   if (text.trim() === '') return <p className="plugins-quiet">{TEXT_EMPTY}</p>;
   return (
-    <Suspense fallback={<TextLoading />}>
-      <CodeReader path={path} text={text} />
-    </Suspense>
+    <div className="plugins-text">
+      {holdsDeceiving(text) && (
+        <p className="plugins-unseen">
+          <TriangleAlert size={14} aria-hidden="true" />
+          {TEXT_HOLDS_UNSEEN}
+        </p>
+      )}
+      <Suspense fallback={<TextLoading />}>
+        <CodeReader path={path} text={text} startIn={startIn} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -408,12 +433,15 @@ export function RowText({
   );
 }
 
-/** A skill only a person may run says so. */
-export function PersonOnlyMark() {
+/** Whether a skill is given to agents, or only a person can run it. */
+export function SkillMark({ personOnly }: { personOnly: boolean }) {
+  const [said, hint] = personOnly
+    ? [PERSON_ONLY, PERSON_ONLY_HINT]
+    : [GIVEN_TO_AGENTS, GIVEN_TO_AGENTS_HINT];
   return (
-    <span className="settings-chip" title={PERSON_ONLY_HINT}>
-      {PERSON_ONLY}
-      <span className="connections-sr">. {PERSON_ONLY_HINT}</span>
+    <span className={personOnly ? 'settings-chip' : 'settings-chip plugins-given'} title={hint}>
+      {said}
+      <span className="connections-sr">. {hint}</span>
     </span>
   );
 }
@@ -474,12 +502,15 @@ export function PartSections({
   held,
   level,
   notes,
+  startIn,
 }: {
   held: PluginPartsHeld;
   /** The sections' heading level: 2 on a page, 3 in a dialog, which has its own title. */
   level: 2 | 3;
   /** A line under a section's heading, such as where its servers are connected. */
   notes?: Partial<Record<PluginPart, ReactNode>>;
+  /** The view a text opens in, for a preview: Source. */
+  startIn?: MarkdownView;
 }) {
   const id = useId();
   const Heading = level === 2 ? 'h2' : 'h3';
@@ -492,18 +523,26 @@ export function PartSections({
         {notes?.[part]}
       </div>
       <ul className="connections-list">
-        <PartRows held={held} part={part} />
+        <PartRows held={held} part={part} startIn={startIn} />
       </ul>
     </section>
   ));
 }
 
-function PartRows({ held, part }: { held: PluginPartsHeld; part: PluginPart }) {
+function PartRows({
+  held,
+  part,
+  startIn,
+}: {
+  held: PluginPartsHeld;
+  part: PluginPart;
+  startIn?: MarkdownView;
+}) {
   switch (part) {
     case 'skills':
     case 'agents':
     case 'commands':
-      return <TextRows held={held} part={part} />;
+      return <TextRows held={held} part={part} startIn={startIn} />;
     case 'mcpServers':
       return held.mcpServers.map((server, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: two servers may share a name; the list is read once.
@@ -521,7 +560,15 @@ function PartRows({ held, part }: { held: PluginPartsHeld; part: PluginPart }) {
   }
 }
 
-function TextRows({ held, part }: { held: PluginPartsHeld; part: TextPart }) {
+function TextRows({
+  held,
+  part,
+  startIn,
+}: {
+  held: PluginPartsHeld;
+  part: TextPart;
+  startIn?: MarkdownView;
+}) {
   const rows: ReadonlyArray<{
     name: string;
     description: string;
@@ -536,15 +583,22 @@ function TextRows({ held, part }: { held: PluginPartsHeld; part: TextPart }) {
       key={at}
       name={row.name}
       description={row.description}
-      marks={
-        row.personOnly ? (
-          <PersonOnlyMark />
-        ) : row.model !== undefined ? (
-          <span className="plugins-model">{oneLine(row.model, 40)}</span>
-        ) : undefined
-      }
+      marks={<PartMark part={part} row={row} />}
     >
-      {() => <FileText path={textPath(part, row)} text={row.text} />}
+      {() => <FileText path={textPath(part, row)} text={row.text} startIn={startIn} />}
     </TextRow>
   ));
+}
+
+/** What a row says beside its name: a skill whether agents get it, a subagent its model. */
+export function PartMark({
+  part,
+  row,
+}: {
+  part: TextPart;
+  row: { personOnly?: boolean; model?: string };
+}) {
+  if (part === 'skills') return <SkillMark personOnly={row.personOnly === true} />;
+  if (row.model === undefined) return null;
+  return <span className="plugins-model">{oneLine(row.model, 40)}</span>;
 }

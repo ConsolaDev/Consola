@@ -83,11 +83,15 @@ const entry = (over: Partial<MarketplaceEntry> = {}): MarketplaceEntry => ({
   ...over,
 });
 describe('oneLine', () => {
-  it('puts someone else’s text on one line, with nothing in it that hides or reorders', () => {
+  it('puts someone else’s text on one line, writing out what hides or reorders', () => {
     expect(oneLine('  Review\n\n  kit\t2 ')).toBe('Review kit 2');
-    expect(oneLine(`re${String.fromCharCode(0x202e)}view`)).toBe('review');
-    expect(oneLine(`a${String.fromCharCode(0x200b)}b${String.fromCharCode(7)}c`)).toBe('abc');
-    expect(oneLine(`a${String.fromCharCode(0x2028)}b`)).toBe('a b');
+    expect(oneLine(`re${String.fromCharCode(0x20_2e)}view`)).toBe('re[U+202E]view');
+    expect(oneLine(`a${String.fromCharCode(0x20_0b)}b${String.fromCharCode(7)}c`)).toBe(
+      'a[U+200B]b[U+0007]c',
+    );
+    expect(oneLine(`a${String.fromCharCode(0x20_28)}b`)).toBe('a b');
+    // The byte-order mark is no space to fold away: it is written out, at the ends too.
+    expect(oneLine('\uFEFFkit\uFEFF')).toBe('[U+FEFF]kit[U+FEFF]');
   });
 
   it('cuts a long one, by character', () => {

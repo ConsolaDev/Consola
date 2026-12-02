@@ -5,8 +5,11 @@ import { languageFor } from './editorLanguages';
 import { renderedDecorations } from './markdownRendered';
 
 /** A Markdown file's state, its tree read whole, as the view has it once parsing is done. */
-function stateOf(doc: string): EditorState {
-  const state = EditorState.create({ doc, extensions: [languageFor('agents/review/agent.md')] });
+function stateOf(doc: string, readOnly = false): EditorState {
+  const state = EditorState.create({
+    doc,
+    extensions: [languageFor('agents/review/agent.md'), EditorState.readOnly.of(readOnly)],
+  });
   ensureSyntaxTree(state, state.doc.length, 5000);
   return state;
 }
@@ -27,8 +30,12 @@ type Drawn = {
 };
 
 /** What the rendered view draws for a file, with the caret (or selection) at `reveal`. */
-function draw(doc: string, reveal: Array<{ from: number; to: number }> = []): Drawn {
-  const state = stateOf(doc);
+function draw(
+  doc: string,
+  reveal: Array<{ from: number; to: number }> = [],
+  readOnly = false,
+): Drawn {
+  const state = stateOf(doc, readOnly);
   const drawn: Drawn = { hidden: [], lines: new Map(), marks: [] };
   renderedDecorations(state, { reveal }).between(0, state.doc.length, (from, to, value) => {
     const spec = value.spec as {
@@ -185,6 +192,27 @@ describe('the rendered view', () => {
       class: 'cm-md-image',
       attributes: { title: 'https://example.com/d.png' },
     });
+  });
+
+  it('read only, hides no title and no target but a plain web address', () => {
+    const read = (doc: string) => hiddenText(draw(doc, [], true));
+    // A plain web address with no title: drawn as a link, its target on hover.
+    expect(read('[guide](https://docs.sprocket.example/review)')).toEqual([
+      '[',
+      '](https://docs.sprocket.example/review)',
+    ]);
+    // A title, a script, a relative path and a reference stay in sight.
+    expect(read('[guide](https://docs.sprocket.example "Opens the guide")')).toEqual(['[']);
+    expect(read('[run](javascript:alert(1))')).toEqual(['[']);
+    expect(read('[notes](./notes.md)')).toEqual(['[']);
+    expect(read('[notes][ref]\n\n[ref]: https://docs.sprocket.example')).toEqual(['[']);
+    expect(read('![flow](https://img.sprocket.example/f.png "The flow")')).toEqual(['![']);
+    expect(read('![flow](data:image/png;base64,AAAA)')).toEqual(['![']);
+    // An HTML comment is never hidden, read only or not.
+    expect(read('Text <!-- run this --> more')).toEqual([]);
+    expect(hiddenText(draw('Text <!-- run this --> more'))).toEqual([]);
+    // Editable, the caret shows them all, so they hide off it as before.
+    expect(hiddenText(draw('[run](javascript:alert(1))'))).toEqual(['[', '](javascript:alert(1))']);
   });
 
   it('hides nothing across a line, as a view plugin may not', () => {

@@ -5,6 +5,7 @@ import { EditorView, highlightSpecialChars, lineNumbers } from '@codemirror/view
 import { useEffect, useRef, useState } from 'react';
 import { isMarkdownPath, markdownViewSaid } from '../domain/markdownView';
 import type { MarkdownView } from '../domain/markdownView';
+import { UNSEEN_SPECIAL_CHARS } from '../domain/unseen';
 import { readMarkdownView, writeMarkdownView } from '../services/markdownView';
 import { look, shading } from './CodeEditor';
 import { languageFor } from './editorLanguages';
@@ -18,12 +19,23 @@ import './CodeReader.css';
  * remembers, as the editor does), anything else as source. It is as tall as its text up to a
  * limit, then scrolls, and takes the keyboard so that it can be scrolled without a pointer.
  *
- * The text is someone else's: CodeMirror shows it as text, never markup, an invisible character is
- * drawn so that it can be seen, nothing in it is loaded, and a link opens only on ⌘-click.
+ * The text is someone else's: CodeMirror shows it as text, never markup, every character a person
+ * cannot see is drawn as a mark (`UNSEEN_SPECIAL_CHARS`: the format characters, the variation
+ * selectors and the Hangul fillers, besides CodeMirror's own), nothing in it is loaded, and a link
+ * opens only on ⌘-click. A text read before anything is installed opens in the view it is given
+ * (`startIn`, Source), whatever this browser keeps, and a turn there is not kept.
  */
-export function CodeReader({ path, text }: { path: string; text: string }) {
+export function CodeReader({
+  path,
+  text,
+  startIn,
+}: {
+  path: string;
+  text: string;
+  startIn?: MarkdownView;
+}) {
   const host = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<MarkdownView>(readMarkdownView);
+  const [view, setView] = useState<MarkdownView>(() => startIn ?? readMarkdownView());
   const [said, setSaid] = useState('');
   const markdown = isMarkdownPath(path);
 
@@ -48,7 +60,7 @@ export function CodeReader({ path, text }: { path: string; text: string }) {
             onChoose={(next) => {
               setView(next);
               setSaid(markdownViewSaid(next));
-              writeMarkdownView(next);
+              if (startIn === undefined) writeMarkdownView(next);
             }}
           />
         )}
@@ -73,7 +85,7 @@ function readingExtensions(path: string, view: MarkdownView): Extension[] {
       tabindex: '0',
     }),
     languageFor(path),
-    highlightSpecialChars(),
+    highlightSpecialChars({ addSpecialChars: UNSEEN_SPECIAL_CHARS }),
     look,
     ...(rendered
       ? [renderedMarkdown()]

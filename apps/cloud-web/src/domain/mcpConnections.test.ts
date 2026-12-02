@@ -498,6 +498,7 @@ describe('an address with parts left to fill in', () => {
           header: 'x-api-key',
           scheme: 'raw',
         },
+        template: 'https://${HOST}/mcp',
         keyHint: null,
         notes: [],
       },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addressFitWords,
   addressPartsWords,
   alsoInstalled,
   changedPart,
@@ -7,6 +8,7 @@ import {
   dayWords,
   dependencyWords,
   elsewhereWords,
+  GIVEN_TO_AGENTS,
   gitHubLink,
   hookTitle,
   installedNotice,
@@ -20,7 +22,12 @@ import {
   missingWords,
   needsWords,
   neededByWords,
+  NOT_THE_PLUGINS_ADDRESS,
   notRunWords,
+  pluginAddressNote,
+  pluginAddressProblem,
+  PERSON_ONLY,
+  pluginMeta,
   previewMovedWords,
   problemWords,
   readWords,
@@ -110,9 +117,9 @@ describe('a plugin', () => {
       '1 MCP server that runs as a program: the cloud can’t start it yet.',
       '1 skill only a person may run: agents don’t get it.',
     ]);
-    expect(notRunWords({ skills: [], mcpServers: [], agents: [], commands: [], hooks: [] })).toEqual(
-      [],
-    );
+    expect(
+      notRunWords({ skills: [], mcpServers: [], agents: [], commands: [], hooks: [] }),
+    ).toEqual([]);
   });
 
   it('says where each plugin it needs stands', () => {
@@ -262,6 +269,7 @@ describe('connecting a plugin’s server', () => {
         header: '',
         scheme: 'bearer',
       },
+      template: 'https://api.${SPROCKET_REGION}.sprocket.example/mcp',
       keyHint: 'The plugin calls this key `TRACKER_TOKEN`.',
       notes: [],
     });
@@ -281,12 +289,71 @@ describe('connecting a plugin’s server', () => {
     ]);
   });
 
+  it('refuses a part filled in against its place, and says so of an address made one’s own', () => {
+    const { template } = mcpStartOf(row);
+    expect(pluginAddressProblem(template, 'https://api.eu2.sprocket.example/mcp')).toBeNull();
+    expect(pluginAddressNote(template, 'https://api.eu2.sprocket.example/mcp')).toBeNull();
+    expect(pluginAddressProblem(template, 'https://api.evil.example/x.sprocket.example/mcp')).toBe(
+      'Fill `${SPROCKET_REGION}` with one part of a host name: letters, digits and hyphens.',
+    );
+    // Away from the plugin's pieces, the address is the person's own: said, and not refused.
+    expect(pluginAddressProblem(template, 'https://mcp.other.example/mcp')).toBeNull();
+    expect(pluginAddressNote(template, 'https://mcp.other.example/mcp')).toBe(
+      NOT_THE_PLUGINS_ADDRESS,
+    );
+    expect(pluginAddressNote(template, '  ')).toBeNull();
+    // With no address of the plugin's, there is nothing to hold it to.
+    expect(pluginAddressProblem(null, 'https://mcp.other.example/mcp')).toBeNull();
+    expect(pluginAddressNote(null, 'https://mcp.other.example/mcp')).toBeNull();
+  });
+
+  it('says what each part of an address may hold', () => {
+    const slot = (kind: 'origin' | 'host' | 'label' | 'segment') =>
+      addressFitWords({ kind: 'refused', slot: { name: 'X', kind } });
+    expect(slot('host')).toBe('Fill `${X}` with a host name, like `mcp.example.com`.');
+    expect(slot('origin')).toBe(
+      'Fill `${X}` with the start of an `https` address, like `https://mcp.example.com`.',
+    );
+    expect(slot('segment')).toBe(
+      'Fill `${X}` with one part of the path, with no `/`, `..`, `?`, `#` or `%`.',
+    );
+    expect(addressFitWords({ kind: 'differs', name: 'R' })).toBe(
+      'Fill `${R}` with the same value each time it appears.',
+    );
+    expect(addressFitWords({ kind: 'elsewhere' })).toContain('somewhere other than the plugin’s');
+    expect(addressFitWords({ kind: 'plugin' })).toBeNull();
+    expect(addressFitWords({ kind: 'own' })).toBeNull();
+    // A name with a character nobody sees is written out.
+    expect(addressFitWords({ kind: 'differs', name: 'R\u{202E}' })).toContain('R[U+202E]');
+  });
+
   it('says which parts of the address to fill in, and who shares it', () => {
     expect(addressPartsWords(row.url)).toBe('You fill in SPROCKET_REGION in its address');
     expect(addressPartsWords('https://api.${REGION:-eu}.example')).toBeNull();
     expect(addressPartsWords(undefined)).toBeNull();
     expect(sameAddressWords(['Atlas', 'Jig'])).toBe('Same address as Atlas and Jig');
     expect(sameAddressWords([])).toBeNull();
+  });
+});
+
+describe('a skill', () => {
+  it('says whether agents are given it, or only a person can run it', () => {
+    expect(GIVEN_TO_AGENTS).toBe('Given to agents');
+    expect(PERSON_ONLY).toBe('Only a person can run this');
+  });
+});
+
+describe('a repository named by a plugin or a marketplace', () => {
+  it('is put on one line with what nobody sees written out', () => {
+    const odd = 'sprocket/kit\u{202E}';
+    expect(pluginMeta({ ...summary('Kit'), repository: odd })).toBe(
+      'Nothing Consola uses · sprocket/kit[U+202E]',
+    );
+    expect(elsewhereWords(odd)).toBe('Its files are in sprocket/kit[U+202E]');
+    expect(trustWords([{ repository: odd }])).toContain('sprocket/kit[U+202E]');
+    expect(marketplaceMeta({ repository: odd, visibility: 'public', pluginCount: 1 })).toBe(
+      'sprocket/kit[U+202E] · Public · 1 plugin',
+    );
   });
 });
 

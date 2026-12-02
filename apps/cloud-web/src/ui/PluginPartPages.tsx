@@ -9,15 +9,7 @@ import {
   TEXT_GONE,
 } from '../domain/pluginMessages';
 import type { PartPage } from '../domain/pluginMessages';
-import {
-  matchesSearch,
-  oneLine,
-  rowKey,
-  SEARCH_FROM,
-  sortHooks,
-  sortRows,
-  textOf,
-} from '../domain/plugins';
+import { matchesSearch, rowKey, SEARCH_FROM, sortHooks, sortRows, textOf } from '../domain/plugins';
 import type { HookRow, PluginsView, TextPart } from '../domain/plugins';
 import { hashOfPlugin, PLUGINS_HASH_LIST } from '../domain/pluginsRoute';
 import { ConnectionsLoading, NoteCard, ReadFailed, TryAgain } from './ConnectionParts';
@@ -27,7 +19,7 @@ import {
   HookText,
   NothingMatches,
   PageHead,
-  PersonOnlyMark,
+  PartMark,
   SearchField,
   StaleNote,
   TextLoading,
@@ -196,13 +188,7 @@ function TextList({
           key={rowKey(row)}
           name={row.name}
           description={row.description}
-          marks={
-            row.personOnly ? (
-              <PersonOnlyMark />
-            ) : row.model !== undefined ? (
-              <span className="plugins-model">{oneLine(row.model, 40)}</span>
-            ) : undefined
-          }
+          marks={<PartMark part={part} row={row} />}
           aside={<FromPlugin href={hashOfPlugin(row.installId)} plugin={row.plugin} />}
           onOpen={() => void open(row.installId)}
         >

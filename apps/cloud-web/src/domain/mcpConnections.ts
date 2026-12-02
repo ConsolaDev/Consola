@@ -187,12 +187,13 @@ export type FactoryName = { id: string; name: string };
 /**
  * What a new connection's form starts with when something else says where the server is, such as a
  * plugin: its name, address and how its key is sent (never the key), and what the dialog says of
- * it: lines under its title (`notes`), and what the key is (`keyHint`). `id` tells one start from
- * another.
+ * it: lines under its title (`notes`), and what the key is (`keyHint`). `template` is the address
+ * as the plugin writes it, which the person's is held to. `id` tells one start from another.
  */
 export type McpStart = {
   id: string;
   draft: Pick<McpDraft, 'displayName' | 'name' | 'url' | 'header' | 'scheme'>;
+  template: string | null;
   keyHint: string | null;
   notes: string[];
 };

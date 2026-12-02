@@ -50,6 +50,7 @@ import type {
   McpStart,
   Owner,
 } from '../domain/mcpConnections';
+import { pluginAddressNote, pluginAddressProblem } from '../domain/pluginMessages';
 import { mcpConnectionsService } from '../services/mcpConnections';
 import { ToolList, Words } from './McpConnections';
 import './NewFactoryDialog.css';
@@ -158,9 +159,20 @@ export function McpConnectionDialog({
     if (focusRequest !== null) focusField(focusRequest.field);
   }, [focusRequest]);
 
+  /**
+   * What is wrong before sending: the form's own rules, and for a plugin's server, an address held
+   * to the plugin's, each part it leaves filled in as its place allows (`pluginAddressProblem`).
+   */
+  function formProblems(next: McpDraft): McpProblems {
+    const problems = mcpFormProblems(next, editing);
+    if (start === undefined || problems.url !== undefined) return problems;
+    const address = pluginAddressProblem(start.template, next.url);
+    return address === null ? problems : { ...problems, url: address };
+  }
+
   function change(next: McpDraft) {
     setDraft(next);
-    if (tried) setMessages(mcpFormProblems(next, editing));
+    if (tried) setMessages(formProblems(next));
   }
 
   /** Shows what is wrong, and takes the keyboard to the first field it is about. */
@@ -232,7 +244,7 @@ export function McpConnectionDialog({
     event.preventDefault();
     if (pending) return;
     setTried(true);
-    const problems = mcpFormProblems(draft, editing);
+    const problems = formProblems(draft);
     if (Object.keys(problems).length > 0) {
       refuse(problems);
       return;
@@ -392,7 +404,13 @@ export function McpConnectionDialog({
                 onChange={(event) => change({ ...draft, url: event.target.value })}
               />
               <p id={`${id}-url-hint`} className="hint">
-                <Words text={fillInWords(draft.url) ?? URL_HINT} />
+                <Words
+                  text={
+                    fillInWords(draft.url) ??
+                    (start === undefined ? null : pluginAddressNote(start.template, draft.url)) ??
+                    URL_HINT
+                  }
+                />
               </p>
               {fieldError('url')}
             </div>

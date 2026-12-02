@@ -396,6 +396,7 @@ function PluginBlock({ plugin, main = false }: { plugin: PreviewedPlugin; main?:
     <PartSections
       held={plugin}
       level={3}
+      startIn="source"
       notes={{ mcpServers: <p className="connections-group-purpose">{CLOUD_SERVERS_LATER}</p> }}
     />
   );

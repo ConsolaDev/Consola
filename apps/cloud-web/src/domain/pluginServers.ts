@@ -1,6 +1,7 @@
 import type { McpConnection, McpDraft } from './mcpConnections';
 import { suggestMcpName } from './mcpConnections';
-import { fixedPieces, hasPlaceholder, placeholdersIn, withDefaults } from './placeholders';
+import { addressFit, addressTemplateOf, hostIsFixed } from './pluginAddress';
+import { placeholdersIn, withDefaults } from './placeholders';
 import { oneLine } from './plugins';
 import type { McpPart, McpRow } from './plugins';
 
@@ -46,40 +47,36 @@ function addressOf(url: string): string {
   try {
     return new URL(url).href.replace(/\/$/, '');
   } catch {
-    return url;
+    return url.replace(/\/$/, '');
   }
 }
 
-/** Whether `address` is what `template` gives once its placeholders are filled in. */
-function fits(template: string, address: string): boolean {
-  const pieces = fixedPieces(template);
-  if (pieces[0] === '') return false;
-  const pattern = pieces.map(escaped).join('[^/?#]+');
-  return new RegExp(`^${pattern}/?$`, 'i').test(address);
-}
-
-const escaped = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
-
 /**
  * The connection that reaches a plugin's server already, by its address, or null. An address with
- * a part to fill in fits more than one server, so it must carry the name the dialog gives it too.
+ * parts to fill in is found by its fixed pieces (`addressFit`, never an expression made of the
+ * plugin's text). One whose host the person fills in fits any server at that path, so the
+ * connection must carry the name the dialog gives it too; one whose host is the plugin's own is
+ * found by its address alone, whichever plugin named it.
  */
 export function connectionOf(
   server: Pick<McpPart, 'name' | 'url'>,
   connections: readonly McpConnection[] | null,
 ): McpConnection | null {
   if (server.url === undefined || connections === null) return null;
-  const url = withDefaults(server.url);
-  if (hasPlaceholder(url)) {
-    const name = suggestMcpName(server.name);
-    return (
-      connections.find(
-        (connection) => connection.name === name && fits(url, connection.url),
-      ) ?? null
-    );
+  const template = addressTemplateOf(server.url.replace(/\/$/, ''));
+  if (template === null) return null;
+  if (template.slots.length === 0) {
+    const wanted = addressOf(withDefaults(server.url));
+    return connections.find((connection) => addressOf(connection.url) === wanted) ?? null;
   }
-  const wanted = addressOf(url);
-  return connections.find((connection) => addressOf(connection.url) === wanted) ?? null;
+  const name = suggestMcpName(server.name);
+  return (
+    connections.find(
+      (connection) =>
+        (hostIsFixed(template) || connection.name === name) &&
+        addressFit(template, addressOf(connection.url)).kind === 'plugin',
+    ) ?? null
+  );
 }
 
 /**
@@ -101,7 +98,13 @@ export function sharedWith(row: McpRow, rows: readonly McpRow[]): string[] {
 /** Where a server's key goes, as its plugin says it. */
 export type ServerKey =
   /** In one header, with the name the plugin gives the key, if it gives one. */
-  | { kind: 'header'; header: string; scheme: McpDraft['scheme']; name: string; written: string | null }
+  | {
+      kind: 'header';
+      header: string;
+      scheme: McpDraft['scheme'];
+      name: string;
+      written: string | null;
+    }
   /** In more than one header, and a connection sends one. */
   | { kind: 'many'; headers: string[] }
   /** The plugin names no header: the server may take a key, or ask for a browser sign-in. */
