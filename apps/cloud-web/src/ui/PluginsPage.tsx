@@ -76,7 +76,7 @@ import { currentHash, onHashChange, openHash, replaceHash } from '../services/ad
 import { pluginsService } from '../services/plugins';
 import { AddMarketplaceDialog } from './AddMarketplaceDialog';
 import { BrandTile } from './BrandTile';
-import { Notice, ReadFailed, TryAgain } from './ConnectionParts';
+import { Notice, ReadFailed } from './ConnectionParts';
 import { CustomizeHeader, SearchBox } from './CustomizeHeader';
 import { ItemGrid, ItemGroup, ItemRow, ItemsLoading, NothingFound } from './ItemRow';
 import { MarketplacePage } from './MarketplacePage';
@@ -84,7 +84,7 @@ import { SyncButton, SyncSaid, SyncWords, useMarketplaceSync } from './Marketpla
 import { PluginDialog, pluginDialogKey } from './PluginDialog';
 import type { PluginDialogMode } from './PluginDialog';
 import { PluginDrawer } from './PluginDrawer';
-import { FailureWords, StaleNote, useLimited } from './PluginParts';
+import { FailureWords, ReadAgain, StaleNote, useLimited } from './PluginParts';
 import { InstalledRow, ListedRow } from './PluginRows';
 import type { SectionProps } from './sections';
 import { useAvailablePlugins, useConnectionsHeld, usePlugins } from './usePlugins';
@@ -421,7 +421,10 @@ function Lists({
         </ItemGroup>
       ) : answer.kind !== 'loaded' || kept === null ? (
         <ItemGroup title={AVAILABLE_TITLE}>
-          <Unread onRetry={() => available.reload()} />
+          <div className="plugins-unread">
+            <p className="plugins-quiet">{AVAILABLE_UNREAD}</p>
+            <ReadAgain onRetry={() => available.reload()} />
+          </div>
         </ItemGroup>
       ) : (
         (!searching || kept.length > 0) && (
@@ -435,22 +438,6 @@ function Lists({
         )
       )}
     </>
-  );
-}
-
-function Unread({ onRetry }: { onRetry: () => Promise<void> }) {
-  const [pending, setPending] = useState(false);
-  return (
-    <div className="plugins-unread">
-      <p className="plugins-quiet">{AVAILABLE_UNREAD}</p>
-      <TryAgain
-        pending={pending}
-        onPress={() => {
-          setPending(true);
-          void onRetry().then(() => setPending(false));
-        }}
-      />
-    </div>
   );
 }
 

@@ -118,7 +118,9 @@ The app is built in layers, and imports point inward only.
   the files agents would get of a plugin and where two texts differ
   (`pluginGiven.ts`: `givenGroups`, `fileChanges`, `shownAtFirst`,
   `changedLines`), how an update stands against what was approved
-  (`pluginUpdate.ts`: `updateStanding`), a page's reads of one thing (`reading.ts`) and their sentences
+  (`pluginUpdate.ts`: `updateStanding`), looking through plugins
+  (`pluginsBrowse.ts`), the letters a search matched (`highlight.ts`), whose
+  logo a thing wears (`brands.ts`), a page's reads of one thing (`reading.ts`) and their sentences
   (`pluginMessages.ts`; see "Plugins"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
   `throughGateway`, `ChatConnection`, and an
@@ -231,8 +233,8 @@ The app is built in layers, and imports point inward only.
   `McpConnections.tsx`, `McpConnectionDialog.tsx` and `McpFromPlugins.tsx`
   (see "MCP connections"), whose loading shape it shares with Connections
   (`ConnectionParts.tsx`), Customize's plugin pages (`PluginsPage.tsx` with
-  `MarketplacePage`, `PluginPage`, `PluginDialog`, `AddMarketplaceDialog`,
-  what agents get of one, `PluginGiven.tsx`,
+  `MarketplacePage`, `PluginDrawer`, `PluginDialog`, `AddMarketplaceDialog`,
+  `PluginRows`, `MarketplaceSync`, what agents get of one, `PluginGiven.tsx`,
   the pieces they share, `PluginParts.tsx`, a file's text to read,
   `CodeReader.tsx`, and the hooks `usePlugins.ts` and `useReading.ts`; and
   `PluginPartPages.tsx`: Skills, Subagents, Commands and Hooks; see
@@ -1991,43 +1993,69 @@ answer holds a key, and the page never keeps one.
 Claude Code plugins an owner or admin installs for the whole workspace from
 marketplaces, GitHub repositories in Claude Code's format (CON-268). The API
 is the authority on everything (`apps/cloud-api`'s `pluginsContract.ts`):
-it syncs each marketplace from GitHub (as it is added, on Refresh, once a day
+it syncs each marketplace from GitHub (as it is added, on Sync now, once a day
 and on a push) and stores what it lists, pins every install to a commit and
 keeps its files, and answers whether the person may manage (`canManage`),
 which every page shows its controls by. Every page reads what the API
-stored: only an owner's or admin's Add and Refresh read GitHub while they
+stored: only an owner's or admin's Add and Sync now read GitHub while they
 wait, so a preview loads at once. Every call goes through `pluginsService`
 (`services/plugins.ts`), which names the workspace and reads each answer
 strictly. Six pages under Customize, in this order:
 
-- **Plugins** (`#/plugins`, `ui/PluginsPage.tsx`): Installed (each plugin,
-  what it brings, its repository, "Update available", parts that could not be
-  read), Marketplaces with Add a marketplace (`AddMarketplaceDialog`:
-  `owner/name` or its GitHub address, and a branch, tag or commit), and the
-  suggestions the API offers that the workspace has not added, each added with
-  one press. An installed plugin's page is `#/plugins/<installId>`
-  (`PluginPage`): its facts, where its files are (`SourceLink`, its folder at
-  the pinned commit on GitHub), what it needs and what needs it, what of it
-  does nothing in Consola yet, and its skills, MCP servers, subagents,
-  commands and hooks in sections; Update and Remove (asked in place) for
-  owners and admins. A marketplace's page is `#/plugins/marketplaces/<id>`
-  (`MarketplacePage`): Refresh (sync it now), Remove (refused in words while
-  a plugin of it is installed), and its plugins with a search, each Install
-  (View for a member), Installed (a link), "Not synced yet" (no sync stored it,
-  `pending`) or why it cannot be (`refused`, in the API's words). A
-  marketplace's sync is one quiet line on its page and its row (`SyncLine`,
-  `syncWords`): "Synced 3 hours ago" (with the commit it read, on its page),
-  "Syncing…", or, in amber, "Last sync didn't finish: <the API's words>. Next
-  try at 14:00." (a sync stopped part-way kept what it read); while one syncs,
-  its page and the list read themselves again every few seconds, quietly.
-  Refresh says whether GitHub was read again (`refreshedWords`). A member is
-  never shown a private marketplace's plugins inside (`mayPreview`): only each
-  entry's own words. The address is read by `pluginsRouteOfHash`, and Settings open over
-  the section leaves it where it was. A page opened from another takes the
-  keyboard to its title, once it has one, and starts at its top.
+- **Plugins** (`#/plugins`, `ui/PluginsPage.tsx`): Installed, Available and Marketplaces. An
+  installed plugin's row says how it stands only when there is something to see to: "Update
+  available", "Connect jira to use it" (`serversToConnect`, for who may connect it), parts that
+  could not be read. Available is every plugin the workspace's marketplaces list and it has not
+  installed (`GET /api/plugins/available`, `pluginsService.available`), in the marketplaces' order,
+  the first `ENTRIES_SHOWN` until "Show all", with a filter for each marketplace when there is more
+  than one (`marketplaceFilters`). One no sync has read yet is quiet ("Not read yet"), and one that
+  can't be installed says why. One search filters both as the person types (`searchInstalled`,
+  `searchListed`: name, title, description, keywords, category and author, those it named first);
+  `/` goes to it, Escape empties it, the letters it matched are marked (`matchedParts`, which builds
+  no expression), and what it found is said for a screen reader. Marketplaces has a row each, then
+  those the API suggests with Add. Before any marketplace is added the page offers Consola's own
+  first. Add marketplace opens `AddMarketplaceDialog` (`owner/name` or its GitHub address, and a
+  branch, tag or commit).
+- **One plugin is a drawer** (`ui/PluginDrawer.tsx`) over the page it was opened from, by its
+  address (`pluginsRouteOfHash`): an installed one is `#/plugins/<installId>` and a listed one
+  `#/plugins/available/<marketplaceId>/<name>`, over Plugins, and any plugin of a marketplace
+  `#/plugins/marketplaces/<id>/<name>`, over its marketplace. Closing it goes back to that page
+  (`hashUnder`), in place, so no drawer is left in the history. It shows what the plugin brings,
+  what of that does nothing in Consola yet, and its facts with its folder at its commit on GitHub
+  (`sourceUrl`); an installed one has Update and Remove (asked in place) for owners and admins, a
+  listed one Install and what its preview says. A server that waits for a connection only links to
+  MCPs. A listed plugin that is installed is drawn as the installed one, so its drawer changes
+  under the dialog that installed it. The page holds the install dialog and the drawer, so neither
+  goes as a row does, and the keyboard goes to the drawer's or the page's title when what opened it
+  is gone.
+- **A marketplace's page** is `#/plugins/marketplaces/<id>` (`MarketplacePage`): Remove (refused in
+  words while a plugin of it is installed), and its plugins in the same rows, with the same search.
+- **A sync is shown where its marketplace is** (`ui/MarketplaceSync.tsx`, on the row and the page):
+  when it last synced (`syncWords`, the exact time as its title; before its first whole sync, when
+  its list was read), and Sync now for owners and admins. Only what went wrong is amber
+  (`syncFailed`): one a limit holds back (`syncWaiting`) says how much of it was read and that the
+  rest follow on their own. Sync now never says it worked when GitHub was not asked
+  (`syncOutcome`, `heldWords`): it says when the next sync is, and after a refusal it reads the
+  marketplace again to know. While one syncs, the page reads itself again every few seconds,
+  quietly. A member is never shown a private marketplace's plugins inside (`mayPreview`): only each
+  entry's own words. The address is read by `pluginsRouteOfHash`, and Settings open over the section
+  leaves it where it was. A page opened from another takes the keyboard to its title, once it has
+  one, shows no ring for it, and starts at its top.
+- **A logo says whose a thing is** (`domain/brands.ts`, drawn by `BrandTile` from `ui/brandMarks.ts`:
+  Simple Icons' paths (CC0), in the app, never loaded from another site). An MCP server wears the
+  logo of the vendor whose host its https address is at (`brandOfHost`). A plugin wears one only
+  when it comes from a marketplace Consola suggests, at its default branch (`brandOf`): a name, a
+  title, a vendor's repository (GitHub serves anyone's fork's commits under it) or a vendor's server
+  named beside other things is not enough. `SUGGESTED_REPOSITORIES` is the API's own list, held to
+  it by a test. Anything else wears a letter on a quiet tint. A new vendor is one entry there with
+  its path, which the test asks for: list as `domains` only what nobody else can publish under.
+- **The shared pieces** of Customize's pages are each a file with its own CSS: `CustomizeHeader`
+  (with `SearchBox`), `ItemRow` (with `ItemGroup`, `ItemGrid`, `NothingFound`, `ItemsLoading`),
+  `BrandTile`, `StateDot`, `DetailDrawer` (with `DrawerSection`), `FactsList` and `NoticeCard`.
 - **An install shows everything first** (`PluginDialog`, a native modal
   dialog drawn as New factory's, its head and foot fixed and its body
-  scrolled): who is trusted (the marketplace, `trustWords`, with the API's
+  scrolled): its facts (what it brings, its version, its folder at its commit),
+  a notice of who is trusted (the marketplace, `trustWords`, with the API's
   words for a plugin whose files are in another repository, since nobody
   checked that its commit is on a branch there), then each plugin that would
   be installed, the one asked for and then each it needs, as a block of its
@@ -2081,11 +2109,10 @@ strictly. Six pages under Customize, in this order:
   its target and title with it, and so are HTML comments and a fence's words. No regular expression is built from
   a plugin's text: a placeholder address is matched by a scan of its fixed
   pieces (`pluginAddress.ts`), with the parts and the length capped.
-- **A limit for reading GitHub is said in the API's words.** The contract
-  no longer answers it (syncs read GitHub, not people), but should a 503
+- **A limit for reading GitHub is said in the API's words.** Should a 503
   `github_rate_limited` come, with `message` and `resetsAt`, the page shows
   `message` as text on one line (`rateLimitWords`) and holds Try again, Add,
-  Refresh, Install and Update until `resetsAt` passes (`limitedUntil`,
+  Sync now, Install and Update until `resetsAt` passes (`limitedUntil`,
   `useLimited`).
 - **Every read keeps what it showed** (`useReading`, `domain/reading.ts`): a
   quiet read after a change that found Consola Cloud not answering marks the

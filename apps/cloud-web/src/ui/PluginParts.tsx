@@ -1,4 +1,11 @@
-import { ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, TriangleAlert } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  LoaderCircle,
+  RotateCw,
+  TriangleAlert,
+} from 'lucide-react';
 import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hashOfConnectionPage } from '../domain/connectionsCatalogue';
@@ -113,6 +120,26 @@ export function StaleNote({ onRetry }: { onRetry: () => Promise<void> }) {
         {pending ? TRYING_AGAIN : TRY_AGAIN}
       </button>
     </p>
+  );
+}
+
+/** Try again under what could not be read, its arrow turning while the read is on its way. */
+export function ReadAgain({ onRetry }: { onRetry: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  return (
+    <button
+      type="button"
+      className="item-button"
+      aria-disabled={pending}
+      onClick={() => {
+        if (pending) return;
+        setPending(true);
+        void onRetry().then(() => setPending(false));
+      }}
+    >
+      <RotateCw className={pending ? 'connections-spin' : undefined} size={14} aria-hidden="true" />
+      {pending ? TRYING_AGAIN : TRY_AGAIN}
+    </button>
   );
 }
 

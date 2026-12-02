@@ -14,6 +14,13 @@
   padding-inline: 8px;
 }
 
+/* On a narrow window a row keeps its room for the words: the arrow alone, which its name says. */
+@media (max-width: 640px) {
+  .item-aside .sync-button-words {
+    display: none;
+  }
+}
+
 .sync-said {
   margin: 0;
   color: var(--text-2);

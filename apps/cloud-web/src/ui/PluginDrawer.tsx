@@ -66,7 +66,6 @@ import { hashOfSection } from '../domain/sections';
 import { installedGiven } from '../domain/pluginUpdate';
 import { pluginsService } from '../services/plugins';
 import { BrandTile } from './BrandTile';
-import { TryAgain } from './ConnectionParts';
 import { DetailDrawer, DrawerSection } from './DetailDrawer';
 import { FactsList } from './FactsList';
 import type { Fact } from './FactsList';
@@ -79,6 +78,7 @@ import {
   GitHubLink,
   PartSections,
   Problems,
+  ReadAgain,
   useAskFirst,
 } from './PluginParts';
 import { StateDot } from './StateDot';
@@ -133,7 +133,7 @@ export function PluginDrawer({
   if (answer.kind !== 'loaded') {
     return (
       <PlainDrawer title={messageForPluginFailure(answer, shared.gitHub)} onClose={shared.onClose}>
-        <Again onRetry={() => available.reload()} />
+        <ReadAgain onRetry={() => available.reload()} />
       </PlainDrawer>
     );
   }
@@ -177,19 +177,6 @@ function PlainDrawer({
   );
 }
 
-function Again({ onRetry }: { onRetry: () => Promise<void> }) {
-  const [pending, setPending] = useState(false);
-  return (
-    <TryAgain
-      pending={pending}
-      onPress={() => {
-        setPending(true);
-        void onRetry().then(() => setPending(false));
-      }}
-    />
-  );
-}
-
 // An installed plugin.
 
 type Answer = { kind: 'loaded'; plugin: PluginDetail } | PluginFailure;
@@ -226,7 +213,7 @@ function InstalledDrawer({
   if (answer !== null && answer.kind !== 'loaded') {
     return (
       <PlainDrawer title={messageForPluginFailure(answer, gitHub)} onClose={onClose}>
-        {answer.kind !== 'plugin-not-found' && <Again onRetry={() => reload()} />}
+        {answer.kind !== 'plugin-not-found' && <ReadAgain onRetry={() => reload()} />}
       </PlainDrawer>
     );
   }
@@ -477,7 +464,7 @@ function ListedDrawer({
             <p className="plugins-quiet" role="alert">
               {answer.kind === 'loaded' ? null : <FailureWords failure={answer} gitHub={gitHub} />}
             </p>
-            <Again onRetry={() => reload()} />
+            <ReadAgain onRetry={() => reload()} />
           </div>
         ) : (
           <>

@@ -162,7 +162,7 @@ export function SyncButton({
             aria-hidden="true"
           />
         )}
-        {SYNC_NOW}
+        <span className="sync-button-words">{SYNC_NOW}</span>
       </button>
       <span className="sr-only" role="status">
         {sync.running ? SYNCING : sync.current ? UP_TO_DATE : null}

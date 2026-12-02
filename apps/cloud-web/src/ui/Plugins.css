@@ -56,6 +56,12 @@
   outline-offset: 0;
 }
 
+@media (pointer: coarse) {
+  .plugins-filter {
+    min-height: 34px;
+  }
+}
+
 .item-button.plugins-more {
   align-self: center;
   margin-top: 6px;

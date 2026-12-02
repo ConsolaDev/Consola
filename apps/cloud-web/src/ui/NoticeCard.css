@@ -3,6 +3,7 @@
 
 .detail-notice {
   --edge: var(--gray-a8);
+  --mark: var(--text-2);
 
   display: flex;
   flex-direction: column;
@@ -16,10 +17,12 @@
 
 .detail-notice[data-tone="caution"] {
   --edge: var(--amber-9);
+  --mark: var(--amber-11);
 }
 
 .detail-notice[data-tone="bad"] {
   --edge: var(--red-9);
+  --mark: var(--red-11);
 }
 
 .detail-notice-title {
@@ -34,7 +37,7 @@
 
 .detail-notice-title svg {
   flex-shrink: 0;
-  color: var(--edge);
+  color: var(--mark);
 }
 
 .detail-notice-body {

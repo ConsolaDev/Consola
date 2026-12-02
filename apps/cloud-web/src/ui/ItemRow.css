@@ -270,6 +270,13 @@
   color: var(--red-11);
 }
 
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  .item-button {
+    min-height: 36px;
+  }
+}
+
 /* ---- Nothing found, and rows on their way ---- */
 
 .item-nothing {
