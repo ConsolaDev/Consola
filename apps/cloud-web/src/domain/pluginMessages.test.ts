@@ -28,6 +28,7 @@ import {
   neededByWords,
   needsWords,
   NOT_THE_PLUGINS_ADDRESS,
+  notGivenWords,
   notRunWords,
   PERSON_ONLY,
   pluginAddressNote,
@@ -297,6 +298,14 @@ describe('what agents get', () => {
       '1 file in its folder is not text, so agents don’t get it.',
       'It names 2 files for servers or hooks, which agents don’t get.',
     ]);
+  });
+});
+
+describe('an installed plugin agents get nothing of', () => {
+  it('says so, and why', () => {
+    expect(notGivenWords('Its files are missing\u{200B}.')).toBe(
+      'Agents get nothing from this plugin until an owner or admin approves it again. Its files are missing[U+200B].',
+    );
   });
 });
 

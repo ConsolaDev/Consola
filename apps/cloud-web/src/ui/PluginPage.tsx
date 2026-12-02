@@ -11,7 +11,7 @@ import {
   messageForPluginFailure,
   neededByWords,
   NEEDS_TITLE,
-  NOT_GIVEN_NOW,
+  notGivenWords,
   NOT_RUN_TITLE,
   notRunWords,
   OPENS_TAB,
@@ -21,10 +21,10 @@ import {
   REMOVE,
   removePluginQuestion,
   removeWords,
-  REVIEW_AGAIN,
   SEE_IN_MCPS,
   unusedWords,
   UPDATE_AVAILABLE,
+  UPDATE_TO_APPROVE,
   updateToWords,
   WEBSITE,
 } from '../domain/pluginMessages';
@@ -118,9 +118,7 @@ export function PluginPage({
       {plugin.notGiven !== null && (
         <p className="plugins-moved">
           <TriangleAlert size={14} aria-hidden="true" />
-          <span>
-            {NOT_GIVEN_NOW}: {describe(plugin.notGiven)}
-          </span>
+          <span>{notGivenWords(plugin.notGiven)}</span>
         </p>
       )}
       <About plugin={plugin} />
@@ -246,13 +244,13 @@ function PluginHead({
                   kind: 'update',
                   installId: plugin.installId,
                   title: plugin.title,
-                  again: plugin.notGiven !== null,
+                  notGiven: plugin.notGiven,
                 })
               }
             >
               <RotateCw size={14} aria-hidden="true" />
               {plugin.updateAvailable === null
-                ? REVIEW_AGAIN
+                ? UPDATE_TO_APPROVE
                 : updateToWords(plugin.updateAvailable)}
             </button>
           )}

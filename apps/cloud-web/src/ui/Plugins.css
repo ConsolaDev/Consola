@@ -660,6 +660,8 @@
 }
 
 .plugins-dialog-body {
+  /* What is placed in it (words for a screen reader alone) scrolls with it, not with the dialog. */
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -715,6 +717,19 @@
 .plugins-moved svg {
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+/* How much agents get, under its heading, as a sentence reads. */
+.plugins-given-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 2px;
+}
+
+.plugins-given-head > * {
+  margin: 0;
+  text-align: left;
 }
 
 /* ---- What agents get: a skill's files under what agents read of it, or the shared ones ---- */
@@ -787,6 +802,11 @@
 
 .plugins-group .plugins-files .plugins-row-body {
   padding-left: 28px;
+}
+
+/* A text not near enough to the screen to be drawn yet. */
+.plugins-later {
+  height: 240px;
 }
 
 /* A file's whole path: one cut short could hide where it ends. */

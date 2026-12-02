@@ -6,6 +6,7 @@ import {
   SUBAGENTS_SECTION_ID,
 } from './pluginsRoute';
 import type { Refusal } from './refusal';
+import type { UpdateStanding } from './pluginUpdate';
 import { oneLineOf } from './unseen';
 
 /**
@@ -422,33 +423,20 @@ export function previewOffers(
   return preview.installId === null && preview.canManage ? 'install' : 'nothing';
 }
 
-/** Whether the API names nothing that an update would change of what agents get. */
-export function givesTheSame({ beforeUnknown, facts, skills, files }: CarriedChanges): boolean {
-  return (
-    beforeUnknown === null &&
-    facts.length === 0 &&
-    skills.length === 0 &&
-    files.added.length === 0 &&
-    files.removed.length === 0 &&
-    files.changed.length === 0
-  );
-}
-
 /**
- * Whether there is an update to approve: another commit, a plugin it now needs, anything it would
- * change, or an installed plugin agents are not given (`again`), which an update approves again.
+ * Whether there is an update to approve: another commit, a plugin it now needs, a part that changes,
+ * or anything but the very same for agents that they are given now (`standing`).
  */
 export function updateOffers(
   preview: Pick<PluginUpdatePreview, 'from' | 'to' | 'plugins' | 'changes'>,
-  again = false,
+  standing: UpdateStanding,
 ): boolean {
-  const { added, removed, changed, carried } = preview.changes;
+  const { added, removed, changed } = preview.changes;
   return (
-    again ||
+    standing.kind !== 'same' ||
     preview.from !== preview.to ||
     preview.plugins.length > 1 ||
-    added.length + removed.length + changed.length > 0 ||
-    !givesTheSame(carried)
+    added.length + removed.length + changed.length > 0
   );
 }
 

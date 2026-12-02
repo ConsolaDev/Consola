@@ -9,7 +9,6 @@ import {
   entryState,
   matchesSearch,
   mayPreview,
-  givesTheSame,
   movesBetween,
   NAME_SHOWN_MAX,
   notUsedYet,
@@ -332,29 +331,20 @@ describe('a preview', () => {
     };
     const changes = { added: [], removed: [], changed: [], carried: same };
     const at = { from: 'a', to: 'a', plugins: [plugin('x', 'a')], changes };
-    expect(updateOffers({ ...at, to: 'b' })).toBe(true);
-    expect(updateOffers(at)).toBe(false);
-    // Agents are not given what is installed: the same again, to approve it.
-    expect(updateOffers(at, true)).toBe(true);
-    expect(updateOffers({ ...at, plugins: [plugin('x', 'a'), plugin('y', 'b')] })).toBe(true);
+    expect(updateOffers(at, { kind: 'same' })).toBe(false);
+    expect(updateOffers({ ...at, to: 'b' }, { kind: 'same' })).toBe(true);
     expect(
-      updateOffers({ ...at, changes: { ...changes, added: [{ kind: 'hook', name: 'Stop' }] } }),
+      updateOffers({ ...at, plugins: [plugin('x', 'a'), plugin('y', 'b')] }, { kind: 'same' }),
     ).toBe(true);
-    const file = { path: 'a.md', sha256: 's', characters: 1, text: 'a' };
-    const written = { name: 'a', description: '', personOnly: false };
-    const others: CarriedChanges[] = [
-      { ...same, beforeUnknown: 'Its files are not stored.' },
-      { ...same, facts: [{ what: 'title', from: 'a', to: 'b' }] },
-      { ...same, skills: [{ path: 'skills/a', from: null, to: written }] },
-      { ...same, files: { ...same.files, added: ['a.md'] } },
-      { ...same, files: { ...same.files, removed: [file] } },
-      { ...same, files: { ...same.files, changed: [{ path: 'a.md', was: file }] } },
-    ];
-    expect(givesTheSame(same)).toBe(true);
-    for (const other of others) {
-      expect(givesTheSame(other)).toBe(false);
-      expect(updateOffers({ ...at, changes: { ...changes, carried: other } })).toBe(true);
-    }
+    expect(
+      updateOffers(
+        { ...at, changes: { ...changes, added: [{ kind: 'hook', name: 'Stop' }] } },
+        { kind: 'same' },
+      ),
+    ).toBe(true);
+    expect(updateOffers(at, { kind: 'changes' })).toBe(true);
+    // Agents are not given what is installed, or nothing says they are: the same again, to approve.
+    expect(updateOffers(at, { kind: 'new', reasons: ['Not stored.'] })).toBe(true);
   });
 
   it('tells the skills agents get from those they do not', () => {

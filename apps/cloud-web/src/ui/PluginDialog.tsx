@@ -53,10 +53,13 @@ import type {
   PreviewedPlugin,
 } from '../domain/plugins';
 import { hashOfPlugin } from '../domain/pluginsRoute';
+import { standingOf } from '../domain/pluginUpdate';
+import type { UpdateStanding } from '../domain/pluginUpdate';
 import { pluginsService } from '../services/plugins';
 import { ConnectionsLoading, TryAgain } from './ConnectionParts';
 import './NewFactoryDialog.css';
 import { Changes, Given } from './PluginGiven';
+import type { GivenOpen } from './PluginGiven';
 import { FailureWords, PartSections, Problems, SourceLink, useLimited } from './PluginParts';
 import { useReading } from './useReading';
 
@@ -67,8 +70,8 @@ export type PluginDialogMode =
       kind: 'update';
       installId: string;
       title: string;
-      /** Agents are not given it as it is installed, so an update that changes nothing is offered. */
-      again: boolean;
+      /** Why agents are given nothing of it as it is installed, or null. */
+      notGiven: string | null;
     };
 
 /** The key the dialog is mounted under, so each open starts afresh. */
@@ -80,22 +83,25 @@ export function pluginDialogKey(mode: PluginDialogMode): string {
 
 type Shown =
   | { kind: 'install'; preview: PluginPreview }
-  | { kind: 'update'; preview: PluginUpdatePreview };
+  /** With how it stands against what was approved, decided once for all the dialog shows. */
+  | { kind: 'update'; preview: PluginUpdatePreview; standing: UpdateStanding };
 type Answer = ({ kind: 'loaded' } & { shown: Shown }) | PluginFailure;
 
 /** What was done: what to say, where to open it, and what did not come. */
 type Done = { notice: string; installId: string | null; missing: MissingPlugin[] };
 
 /** Why nothing is offered, or null when Install or Update is. */
-function nothingOffered(shown: Shown, again: boolean): string | null {
-  if (shown.kind === 'update') return updateOffers(shown.preview, again) ? null : NOTHING_TO_UPDATE;
+function nothingOffered(shown: Shown): string | null {
+  if (shown.kind === 'update') {
+    return updateOffers(shown.preview, shown.standing) ? null : NOTHING_TO_UPDATE;
+  }
   return shown.preview.installId === null ? null : ALREADY_INSTALLED;
 }
 
-function offers(shown: Shown, again: boolean): boolean {
+function offers(shown: Shown): boolean {
   if (!shown.preview.canManage) return false;
   return shown.kind === 'update'
-    ? updateOffers(shown.preview, again)
+    ? updateOffers(shown.preview, shown.standing)
     : previewOffers(shown.preview) === 'install';
 }
 
@@ -133,7 +139,14 @@ export function PluginDialog({
     if (mode.kind === 'update') {
       const answer = await pluginsService.previewUpdate(at, mode.installId);
       return answer.kind === 'loaded'
-        ? { kind: 'loaded', shown: { kind: 'update', preview: answer.preview } }
+        ? {
+            kind: 'loaded',
+            shown: {
+              kind: 'update',
+              preview: answer.preview,
+              standing: standingOf(answer.preview, mode.notGiven),
+            },
+          }
         : answer;
     }
     const answer = await pluginsService.preview(at, mode.marketplaceId, mode.name);
@@ -167,7 +180,6 @@ export function PluginDialog({
   const readLimited = useLimited(answer !== null && answer.kind !== 'loaded' ? answer : null);
   const approveLimited = useLimited(failure);
   const updating = mode.kind === 'update';
-  const again = mode.kind === 'update' && mode.again;
   const title = updating ? updateTitle(mode.title) : installTitle(mode.title);
 
   async function approve(seen: Shown) {
@@ -254,7 +266,7 @@ export function PluginDialog({
               <span>{moved}</span>
             </p>
           )}
-          <Previewed shown={shown} again={again} />
+          <Previewed shown={shown} />
         </div>
       ) : answer === null || answer.kind === 'loaded' ? (
         <div className="plugins-dialog-body connections">
@@ -305,9 +317,9 @@ export function PluginDialog({
                   if (!pending) onClose();
                 }}
               >
-                {shown !== null && offers(shown, again) ? CANCEL : CLOSE}
+                {shown !== null && offers(shown) ? CANCEL : CLOSE}
               </button>
-              {shown !== null && offers(shown, again) && (
+              {shown !== null && offers(shown) && (
                 <button
                   type="button"
                   className={approveLimited ? 'button primary plugins-held' : 'button primary'}
@@ -329,11 +341,17 @@ export function PluginDialog({
   );
 }
 
+/** How the files of the plugin asked for start: as new where nothing can be compared. */
+function givenOpen(shown: Shown): GivenOpen {
+  if (shown.kind === 'install') return 'listed';
+  return shown.standing.kind === 'new' ? 'new' : 'folded';
+}
+
 /** The plugins a preview brings, the plugin asked for first, and what to know before going on. */
-function Previewed({ shown, again }: { shown: Shown; again: boolean }) {
+function Previewed({ shown }: { shown: Shown }) {
   const { plugins, missing, marketplaceRepository } = shown.preview;
   const [first, ...others] = plugins;
-  const nothing = nothingOffered(shown, again);
+  const nothing = nothingOffered(shown);
   if (first === undefined) return null;
   const updating = shown.kind === 'update';
   const unchecked = uncheckedWords(first.uncheckedCommit);
@@ -344,13 +362,17 @@ function Previewed({ shown, again }: { shown: Shown; again: boolean }) {
         {trustWords(marketplaceRepository, updating)} {unchecked !== null && `${unchecked} `}
         {PINNED}
       </p>
-      {shown.kind === 'update' && <Changes preview={shown.preview} />}
-      <PluginBlock plugin={first} main folded={updating} />
+      {shown.kind === 'update' && <Changes preview={shown.preview} standing={shown.standing} />}
+      <PluginBlock plugin={first} main startsOpen={givenOpen(shown)} />
       {others.length > 0 && (
         <section className="plugins-others">
           <h3 className="plugins-subhead">{alsoInstalled(others.length)}</h3>
           {others.map((plugin) => (
-            <PluginBlock key={`${plugin.name} ${plugin.carried.digest}`} plugin={plugin} />
+            <PluginBlock
+              key={`${plugin.name} ${plugin.carried.digest}`}
+              plugin={plugin}
+              startsOpen="folded"
+            />
           ))}
         </section>
       )}
@@ -381,12 +403,11 @@ function NotInstalled({ missing }: { missing: readonly MissingPlugin[] }) {
 function PluginBlock({
   plugin,
   main = false,
-  folded = false,
+  startsOpen,
 }: {
   plugin: PreviewedPlugin;
   main?: boolean;
-  /** Its files start folded: what changed of them is listed above. */
-  folded?: boolean;
+  startsOpen: GivenOpen;
 }) {
   const facts = previewFacts(plugin);
   const description = describe(plugin.description);
@@ -408,7 +429,7 @@ function PluginBlock({
         key={plugin.carried.digest}
         carried={plugin.carried}
         level={main ? 3 : 4}
-        folded={folded || !main}
+        startsOpen={startsOpen}
       />
       {notRun.length > 0 && (
         <div className="plugins-not-run">

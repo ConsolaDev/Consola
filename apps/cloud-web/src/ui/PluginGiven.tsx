@@ -1,5 +1,5 @@
 import { ChevronRight, TriangleAlert } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   changedLines,
@@ -13,6 +13,7 @@ import {
 import type { FileChanges } from '../domain/pluginGiven';
 import {
   AFTER,
+  ALL_AS_NEW,
   BEFORE,
   CHANGE_WORDS,
   changedLinesWords,
@@ -23,6 +24,7 @@ import {
   GIVEN_TITLE,
   givenWords,
   movesWords,
+  NEW_FILE,
   NO_CHANGES,
   PARTS_CHANGE_TITLE,
   SHARED_HINT,
@@ -32,13 +34,14 @@ import {
   textWords,
 } from '../domain/pluginMessages';
 import type { BeforeAfter } from '../domain/pluginMessages';
-import { describe, givesTheSame, oneLine } from '../domain/plugins';
+import { describe, oneLine } from '../domain/plugins';
 import type {
   CarriedFile,
   CarriedSkill,
   PluginCarried,
   PluginUpdatePreview,
 } from '../domain/plugins';
+import type { UpdateStanding } from '../domain/pluginUpdate';
 import { Words } from './McpConnections';
 import { FileText } from './PluginParts';
 
@@ -50,24 +53,31 @@ import { FileText } from './PluginParts';
 /** The longest path a plugin's file has, which a row shows whole: a cut path could hide its end. */
 const PATH_SHOWN_MAX = 400;
 
+/**
+ * How the files start: each group open on its list when there are few (`listed`), all folded, as
+ * where what changed is listed first, or every file open, as one nothing is known to compare with.
+ */
+export type GivenOpen = 'listed' | 'folded' | 'new';
+
 /** What agents get of a plugin: how much, then each skill's files and the shared ones. */
 export function Given({
   carried,
   level,
-  folded = false,
+  startsOpen,
 }: {
   carried: PluginCarried;
   level: 3 | 4;
-  /** Every group starts folded, as where what changed is listed first. */
-  folded?: boolean;
+  startsOpen: GivenOpen;
 }) {
   const Heading = level === 3 ? 'h3' : 'h4';
   const id = useId();
   const refused = carried.refused !== null;
-  const open = !folded && givenFiles(carried).length <= FILES_LISTED_OPEN;
+  const asNew = startsOpen === 'new';
+  const open =
+    asNew || (startsOpen === 'listed' && givenFiles(carried).length <= FILES_LISTED_OPEN);
   return (
     <section className="connections-group" aria-labelledby={id}>
-      <div className="connections-group-head">
+      <div className="plugins-given-head">
         <Heading id={id} className="connections-group-label">
           {GIVEN_TITLE}
         </Heading>
@@ -84,6 +94,7 @@ export function Given({
           files={group.files}
           characters={group.characters}
           startsOpen={open}
+          asNew={asNew}
         />
       ))}
     </section>
@@ -96,11 +107,14 @@ function Group({
   files,
   characters,
   startsOpen,
+  asNew,
 }: {
   skill: CarriedSkill | null;
   files: readonly CarriedFile[];
   characters: number;
   startsOpen: boolean;
+  /** Each file is marked new, and open. */
+  asNew: boolean;
 }) {
   const said = skill === null ? SHARED_HINT : describe(skill.description);
   return (
@@ -127,8 +141,18 @@ function Group({
       </summary>
       <ul className="plugins-files">
         {files.map((file) => (
-          <FileRow key={file.path} path={file.path} characters={file.characters}>
-            {() => <FileText path={file.path} text={file.text} startIn="source" />}
+          <FileRow
+            key={file.path}
+            path={file.path}
+            characters={file.characters}
+            startsOpen={asNew}
+            mark={asNew ? <span className="settings-chip plugins-given">{NEW_FILE}</span> : null}
+          >
+            {() => (
+              <WhenNear>
+                {() => <FileText path={file.path} text={file.text} startIn="source" />}
+              </WhenNear>
+            )}
           </FileRow>
         ))}
       </ul>
@@ -141,11 +165,14 @@ function FileRow({
   path,
   characters,
   startsOpen = false,
+  mark = null,
   children,
 }: {
   path: string;
   characters: number;
   startsOpen?: boolean;
+  /** A small word beside its path. */
+  mark?: ReactNode;
   children: () => ReactNode;
 }) {
   const id = useId();
@@ -162,6 +189,7 @@ function FileRow({
         >
           <ChevronRight className="plugins-row-chevron" size={14} aria-hidden="true" />
           <code className="plugins-file-path">{oneLine(path, PATH_SHOWN_MAX)}</code>
+          {mark}
           <span className="plugins-model">{textWords(characters)}</span>
         </button>
       </div>
@@ -172,14 +200,42 @@ function FileRow({
   );
 }
 
+/**
+ * Draws a text once it comes near what is on screen, keeping room for it until then: a plugin of
+ * hundreds of files, all open, loads no more of them at once than a person can read.
+ */
+function WhenNear({ children }: { children: () => ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (near || !box.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { rootMargin: '600px 0px' },
+    );
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, [near]);
+  return near ? children() : <div ref={box} className="plugins-later" />;
+}
+
 // What an update changes.
 
 /**
  * What an update changes, first and open: what names and describes the plugin, its skills, and
  * every file agents get that is changed, added or removed, with the old text beside the new. Then
- * the other parts it holds. That nothing agents get changes is said only when the API lists nothing.
+ * the other parts it holds. How it stands against what was approved (`standing`) is decided for the
+ * whole dialog: one that cannot be compared says why, and its files are listed below as new.
  */
-export function Changes({ preview }: { preview: PluginUpdatePreview }) {
+export function Changes({
+  preview,
+  standing,
+}: {
+  preview: PluginUpdatePreview;
+  standing: UpdateStanding;
+}) {
   const [plugin] = preview.plugins;
   const { carried } = preview.changes;
   const id = useId();
@@ -190,13 +246,17 @@ export function Changes({ preview }: { preview: PluginUpdatePreview }) {
       <h3 id={id} className="plugins-subhead">
         {movesWords(preview.from, preview.to)}
       </h3>
-      {carried.beforeUnknown !== null && (
-        <p className="plugins-unseen">
-          <TriangleAlert size={14} aria-hidden="true" />
-          <span>{describe(carried.beforeUnknown)}</span>
-        </p>
+      {standing.kind === 'new' &&
+        standing.reasons.map((reason) => (
+          <p key={reason} className="plugins-unseen">
+            <TriangleAlert size={14} aria-hidden="true" />
+            <span>{reason}</span>
+          </p>
+        ))}
+      {standing.kind === 'new' && givenFiles(plugin.carried).length > 0 && (
+        <p className="plugins-quiet">{ALL_AS_NEW}</p>
       )}
-      {givesTheSame(carried) && <p className="plugins-quiet">{NO_CHANGES}</p>}
+      {standing.kind === 'same' && <p className="plugins-quiet">{NO_CHANGES}</p>}
       <BeforeAfterList changes={factChanges(carried.facts)} />
       {carried.skills.map((each) => {
         const change = skillChange(each);
@@ -212,7 +272,14 @@ export function Changes({ preview }: { preview: PluginUpdatePreview }) {
           )
         );
       })}
-      {files !== null && <ChangedFiles files={files} />}
+      {files !== null && (
+        <ChangedFiles
+          files={
+            // As new, no file is told apart as changed or added: only those that go are listed.
+            standing.kind === 'new' ? { changed: [], added: [], removed: files.removed } : files
+          }
+        />
+      )}
       <ChangedParts preview={preview} />
     </section>
   );

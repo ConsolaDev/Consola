@@ -29,6 +29,7 @@ import type {
   PreviewedPlugin,
   PreviewMoves,
 } from './plugins';
+import { GIVES_NOTHING } from './pluginUpdate';
 import { addressFit, addressTemplateOf } from './pluginAddress';
 import type { AddressFit, SlotKind } from './pluginAddress';
 import { serverKey, serverStart } from './pluginServers';
@@ -543,8 +544,13 @@ export function changedPart(part: PluginPartName): string {
   return `${KIND_WORDS[part.kind]} \`${oneLine(part.name, 160).replaceAll('`', "'")}\``;
 }
 
-/** Said only when the API lists nothing that would change for agents, in just what it lists. */
-export const NO_CHANGES = 'No file, skill or description agents get changes.';
+/** Said only of an update that stands as `same` (`updateStanding`). */
+export const NO_CHANGES = 'Nothing agents get changes.';
+
+/** Of an update that stands as `new`, under why. */
+export const ALL_AS_NEW =
+  'Every file agents would get is listed below as new. Read it as you would before installing it.';
+export const NEW_FILE = 'New';
 
 /** The heading over the kinds of parts an update adds, removes and changes. */
 export const PARTS_CHANGE_TITLE = 'Parts of the plugin';
@@ -573,7 +579,7 @@ export function givenWords(
 ): string {
   if (carried.refused !== null) return describe(carried.refused);
   const files = givenFiles(carried).length;
-  if (files === 0) return 'Agents get nothing from this plugin: it has no skill for them.';
+  if (files === 0) return GIVES_NOTHING;
   return `Agents get ${plural(files, 'file')}, ${textWords(carried.characters)} of text in all. Every one of them is listed here.`;
 }
 
@@ -604,9 +610,11 @@ export const NOT_GIVEN_TITLE = 'What agents don’t get';
 export const NOT_GIVEN = 'Not given to agents';
 export const NOT_GIVEN_HINT = 'Agents are given nothing of this plugin';
 
-/** Over an installed plugin agents are given nothing of, though they should be. */
-export const NOT_GIVEN_NOW = 'Agents are not given this plugin';
-export const REVIEW_AGAIN = 'Review it again';
+/** Over an installed plugin agents are given nothing of, with why. */
+export function notGivenWords(notGiven: string): string {
+  return `Agents get nothing from this plugin until an owner or admin approves it again. ${describe(notGiven)}`;
+}
+export const UPDATE_TO_APPROVE = 'Update to approve it again';
 
 export function showAllWords(characters: number): string {
   return `Show all (${textWords(characters)})`;
