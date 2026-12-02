@@ -508,6 +508,8 @@ export const PLUGIN_SERVERS_UNREAD = 'The servers your plugins name couldn’t b
 
 export const CONNECT = 'Connect';
 export const CONNECT_ELSEWHERE = 'Connect in MCPs';
+/** The same link for a member, who connects nothing. */
+export const SEE_IN_MCPS = 'See them in MCPs';
 export const SERVER_CONNECTED = 'Connected';
 export const SERVER_NOT_CONNECTED = 'Not connected';
 

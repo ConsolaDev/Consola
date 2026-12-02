@@ -16,6 +16,7 @@ import {
   pluginFacts,
   problemsWords,
   removePluginQuestion,
+  SEE_IN_MCPS,
   UPDATE_AVAILABLE,
   unusedWords,
 } from '../domain/pluginMessages';
@@ -115,7 +116,7 @@ export function PluginPage({
             <p className="connections-group-purpose">
               {CLOUD_SERVERS_LATER}{' '}
               <a className="plugins-link" href={hashOfSection(MCPS_SECTION_ID)}>
-                {CONNECT_ELSEWHERE}
+                {plugin.canManage ? CONNECT_ELSEWHERE : SEE_IN_MCPS}
               </a>
             </p>
           ),
