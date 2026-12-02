@@ -1,13 +1,18 @@
+import { sameRepository } from '../../shared/pluginPlace.js';
 import { SYNC_CUT_OFF_SECONDS } from '../../shared/pluginSync.js';
 import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 import { mayManageConnections } from './connections.js';
+import { forRunDigest, forRunShown, PLUGIN_BYTES_MAX, pluginForRun } from '@consola/factory-spec';
+import { AGENT_RUN_FACTORY_DIR } from '@consola/runner-protocol';
 import type {
+  CarriedFile,
   Marketplace,
   MarketplaceEntry,
   Plugin,
   PluginDependency,
   PluginFiles,
+  PluginForRun,
   PluginMcpServer,
   PluginProblem,
 } from '@consola/factory-spec';
@@ -106,6 +111,10 @@ export type PluginInstall = {
   /** What its folder held, as the reader digests one, and the bytes of its texts. */
   digest: string;
   bytes: number;
+  /** The marketplace's repository, as it was named when it was approved. */
+  marketplaceRepository: string;
+  /** Of everything a run is given of it, as it was approved: a run given anything else is given none. */
+  forRunDigest: string;
   /**
    * The marketplace's entry as it was approved, the author's own fields included: internal, never
    * answered or logged. What it carries into a run is read with it, whatever a later sync finds.
@@ -175,6 +184,12 @@ export const SUGGESTED_MARKETPLACES = [
     description: 'The plugin marketplace Anthropic keeps for Claude Code.',
   },
 ] as const;
+
+/**
+ * The most bytes of texts one review shows, so that its answer is bounded and a person reads all of
+ * what they approve: what does not fit is not installed with the rest. Any one plugin fits.
+ */
+export const REVIEW_BYTES_MAX = 2 * PLUGIN_BYTES_MAX;
 
 /** The most plugins one install brings with it, so no chain of needs goes on for good. */
 export const DEPENDENCIES_INSTALLED_MAX = 20;
@@ -343,6 +358,158 @@ export type PartOfPlugin = {
 };
 
 type Read = { plugin: Plugin; files: PluginFiles };
+
+/** A plugin as it is installed, or would be, with what decides everything a run gets of it. */
+export type ApprovedPlugin = Read & {
+  /** The name its marketplace lists it under. */
+  name: string;
+  /** Where its files are from, and the marketplace that lists it, each as `owner/name`. */
+  repository: string;
+  marketplaceRepository: string;
+  path: string;
+  entry: MarketplaceEntry;
+};
+
+/**
+ * The one object of a plugin: all a run gets of it. A preview shows it, an approval names its
+ * digest, an update is compared by it, and a run's start makes it again. Nothing else says what
+ * agents are given.
+ */
+export const forRunOf = (of: Omit<ApprovedPlugin, 'path'>): PluginForRun =>
+  pluginForRun(
+    of.plugin,
+    of.files,
+    {
+      root: AGENT_RUN_FACTORY_DIR,
+      name: of.name,
+      repository: of.repository,
+      marketplace: of.marketplaceRepository,
+    },
+    of.entry,
+  );
+
+/**
+ * What a person is told of a plugin whose files are from another repository than the marketplace's:
+ * whoever writes the list chooses the commit, and GitHub serves a fork's under the same name.
+ */
+export const uncheckedCommitOf = (of: {
+  repository: string;
+  marketplaceRepository: string;
+}): string | null =>
+  sameRepository(of.repository, of.marketplaceRepository)
+    ? null
+    : `Consola has not checked that this commit is on a branch of ${of.repository}.`;
+
+/** A skill as its plugin writes it: offered to agents, or a person's alone. */
+export type SkillWritten = { name: string; description: string; personOnly: boolean };
+
+/** What of a plugin itself an update changes, besides its files and skills. */
+export const PLUGIN_FACTS = [
+  'title',
+  'description',
+  'version',
+  'repository',
+  'folder',
+  'marketplace',
+] as const;
+export type PluginFact = (typeof PLUGIN_FACTS)[number];
+
+/** What agents would be given anew, no longer, or written again, after an update. */
+export type CarriedChanges = {
+  /** Why what agents are given now cannot be shown beside it, in words, or null. */
+  beforeUnknown: string | null;
+  facts: Array<{ what: PluginFact; from: string; to: string }>;
+  skills: Array<{ path: string; from: SkillWritten | null; to: SkillWritten | null }>;
+  files: {
+    /** Paths of what the plugin would carry, which holds their texts. */
+    added: string[];
+    removed: CarriedFile[];
+    changed: Array<{ path: string; was: CarriedFile }>;
+  };
+};
+
+/** What an install's page says when runs are given none of it. */
+export const FILES_MISSING =
+  'Its files are missing in Consola, so agents are given none of it. Install it again.';
+export const NOT_WHAT_WAS_APPROVED =
+  'What agents would be given is not what was approved, so they are given none of it. Update it to approve it again.';
+
+/** Why runs are given none of an install, or null: it is the rule a run's start holds it to. */
+export function notGivenOf(install: PluginInstall, files: PluginFiles | null): string | null {
+  if (files === null) return FILES_MISSING;
+  const given = forRunOf({ ...install, files });
+  if (forRunDigest(given) !== install.forRunDigest) return NOT_WHAT_WAS_APPROVED;
+  return given.refused;
+}
+
+const FILES_NOT_STORED =
+  'The files of the installed version are not stored, so every file is shown as new.';
+
+const factsOf = (of: Omit<ApprovedPlugin, 'files'>): Record<PluginFact, string> => ({
+  title: titleOf({ name: of.name, displayName: of.plugin.displayName }),
+  description: of.plugin.description,
+  version: of.plugin.version ?? '',
+  repository: of.repository,
+  folder: of.path,
+  marketplace: of.marketplaceRepository,
+});
+
+const carriedFiles = (of: ApprovedPlugin): Map<string, CarriedFile> => {
+  const { skills, shared } = forRunShown(forRunOf(of));
+  const files = [...shared, ...skills.flatMap((skill) => skill.files)];
+  return new Map(files.map((file) => [file.path, file]));
+};
+
+/**
+ * What an update changes of everything a run gets, and of what names and describes it. `before`
+ * with no files is an install whose files are not stored.
+ */
+export function carriedChanges(
+  before: Omit<ApprovedPlugin, 'files'> & { files: PluginFiles | null },
+  after: ApprovedPlugin,
+): CarriedChanges {
+  const { files: filesBefore } = before;
+  const was =
+    filesBefore === null
+      ? new Map<string, CarriedFile>()
+      : carriedFiles({ ...before, files: filesBefore });
+  const is = carriedFiles(after);
+  const added: string[] = [];
+  const changed: Array<{ path: string; was: CarriedFile }> = [];
+  for (const [path, file] of is) {
+    const earlier = was.get(path);
+    if (!earlier) added.push(path);
+    else if (earlier.text !== file.text) changed.push({ path, was: earlier });
+  }
+  const removed = [...was].filter(([path]) => !is.has(path)).map(([, file]) => file);
+
+  const written = (plugin: Plugin) =>
+    new Map(
+      plugin.skills.map(({ path, name, description, personOnly }) => [
+        path,
+        { name, description, personOnly },
+      ]),
+    );
+  const skillsWere = written(before.plugin);
+  const skillsAre = written(after.plugin);
+  const skills = [...new Set([...skillsAre.keys(), ...skillsWere.keys()])].flatMap((path) => {
+    const from = skillsWere.get(path) ?? null;
+    const to = skillsAre.get(path) ?? null;
+    return JSON.stringify(from) === JSON.stringify(to) ? [] : [{ path, from, to }];
+  });
+
+  const factsWere = factsOf(before);
+  const factsAre = factsOf(after);
+  const facts = PLUGIN_FACTS.flatMap((what) =>
+    factsWere[what] === factsAre[what] ? [] : [{ what, from: factsWere[what], to: factsAre[what] }],
+  );
+  return {
+    beforeUnknown: filesBefore === null ? FILES_NOT_STORED : null,
+    facts,
+    skills,
+    files: { added, removed, changed },
+  };
+}
 
 /** Every part of a plugin, with all that is written of it, so two can be compared. */
 function partsWritten({ plugin, files }: Read): Map<string, { part: PartOfPlugin; as: string }> {

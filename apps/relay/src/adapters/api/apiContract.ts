@@ -8361,7 +8361,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8807,7 +8807,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -11168,6 +11168,8 @@ export interface components {
             marketplaceId: string;
             /** @description The marketplace’s title. */
             marketplace: string;
+            /** @description The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted. */
+            marketplaceRepository: string;
             /** @description The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve. */
             marketplaceCommit: string;
             canManage: boolean;
@@ -11207,10 +11209,13 @@ export interface components {
             path: string;
             /** @enum {string} */
             visibility: "public" | "private";
-            /** @description The commit read, 40 hex digits. Sent back under its name in `commits`. */
+            /** @description The commit read, 40 hex digits. Sent back under its name in `plugins`. */
             commit: string;
+            /** @description What to say where its files are from another repository than its marketplace’s: Consola has not checked the commit. Null where they are the marketplace’s own. */
+            uncheckedCommit: string | null;
             dependencies: components["schemas"]["PluginDependencyView"][];
             counts: components["schemas"]["PluginCounts"];
+            carried: components["schemas"]["PluginCarried"];
             skills: components["schemas"]["PluginSkillPart"][];
             mcpServers: components["schemas"]["PluginMcpPart"][];
             agents: components["schemas"]["PluginAgentPart"][];
@@ -11231,6 +11236,41 @@ export interface components {
              */
             status: "installed" | "available" | "missing";
             installId: string | null;
+        };
+        /** @description Everything agent runs are given of a plugin, and nothing else: what an approval covers. */
+        PluginCarried: {
+            /** @description Of everything a run is given of the plugin, 64 hex digits. Sent back in `plugins`. */
+            digest: string;
+            /** @description Why agents are given none of it, in words, when it has skills for them: none of its files is listed then. */
+            refused: string | null;
+            /** @description What its files hold together. */
+            characters: number;
+            /** @description The skills offered to agents, each with its folder’s files. */
+            skills: components["schemas"]["PluginCarriedSkill"][];
+            /** @description The files of no skill’s folder, which every skill may read. */
+            shared: components["schemas"]["PluginCarriedFile"][];
+        };
+        PluginCarriedSkill: {
+            /** @description `<plugin>:<skill>`, as agents see it. */
+            name: string;
+            description: string;
+            /** @description Its SKILL.md, in the plugin. */
+            path: string;
+            /** @description How many files of its folder are not text, and are not given. */
+            binaries: number;
+            /** @description How many files of servers or hooks its SKILL.md names, which are not given. */
+            withheld: number;
+            files: components["schemas"]["PluginCarriedFile"][];
+        };
+        /** @description A file agent runs are given of a plugin. */
+        PluginCarriedFile: {
+            /** @description Its path in the plugin. */
+            path: string;
+            /** @description Of its text as UTF-8, 64 hex digits. */
+            sha256: string;
+            characters: number;
+            /** @description As a run gets it, its placeholders filled in. Untrusted. */
+            text: string;
         };
         PluginSkillPart: {
             name: string;
@@ -11301,9 +11341,12 @@ export interface components {
         PluginApproval: {
             /** @description The preview’s `marketplaceCommit`. */
             marketplaceCommit: string;
-            /** @description Each plugin of the preview’s `plugins`, by name, with its commit: exactly those, each installed at exactly that commit. */
-            commits: {
-                [key: string]: string;
+            /** @description Each plugin of the preview’s `plugins`, by name, with its `commit` and its `carried.digest`: exactly those, each installed at exactly that commit, giving agents exactly that. */
+            plugins: {
+                [key: string]: {
+                    commit: string;
+                    digest: string;
+                };
             };
         };
         /** @description An installed plugin, and everything it brought. */
@@ -11342,6 +11385,12 @@ export interface components {
             marketplace: string;
             /** @description Its folder in the repository, empty for the root. */
             path: string;
+            /** @description The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted. */
+            marketplaceRepository: string;
+            /** @description What to say where its files are from another repository than its marketplace’s: Consola has not checked the commit. Null where they are the marketplace’s own. */
+            uncheckedCommit: string | null;
+            /** @description Why agent runs are given none of it, in words, or null: its files are missing, or what they would be given is not what was approved. An update approves it again. */
+            notGiven: string | null;
             dependencies: components["schemas"]["PluginDependencyView"][];
             /** @description The installed plugins that need it. */
             neededBy: {
@@ -11362,6 +11411,8 @@ export interface components {
             marketplaceId: string;
             /** @description The marketplace’s title. */
             marketplace: string;
+            /** @description The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted. */
+            marketplaceRepository: string;
             /** @description The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve. */
             marketplaceCommit: string;
             canManage: boolean;
@@ -11379,6 +11430,7 @@ export interface components {
                 added: components["schemas"]["PluginPartName"][];
                 removed: components["schemas"]["PluginPartName"][];
                 changed: components["schemas"]["PluginPartName"][];
+                carried: components["schemas"]["PluginCarriedChanges"];
             };
             /** @description The plugin as it would be, then the plugins it newly needs. */
             plugins: components["schemas"]["PreviewedPlugin"][];
@@ -11388,6 +11440,41 @@ export interface components {
             kind: "skill" | "mcpServer" | "agent" | "command" | "hook";
             /** @description Its name. A hook has none, so its event, with what it matches and runs. */
             name: string;
+        };
+        /** @description What agent runs would be given otherwise. */
+        PluginCarriedChanges: {
+            /** @description Why what agents are given now cannot be shown, in words: every file reads as added then. */
+            beforeUnknown: string | null;
+            /** @description What names, describes or places the plugin, changed. */
+            facts: {
+                /** @enum {string} */
+                what: "title" | "description" | "version" | "repository" | "folder" | "marketplace";
+                from: string;
+                to: string;
+            }[];
+            /** @description The skills that come (`from` null), go (`to` null), or are named, described or offered otherwise. */
+            skills: {
+                /** @description Its folder in the plugin. */
+                path: string;
+                from: components["schemas"]["PluginSkillWritten"] | null;
+                to: components["schemas"]["PluginSkillWritten"] | null;
+            }[];
+            files: {
+                /** @description Paths of the first plugin’s `carried`, which holds their texts. */
+                added: string[];
+                removed: components["schemas"]["PluginCarriedFile"][];
+                /** @description Each as it was. `carried` holds it as it would be. */
+                changed: {
+                    path: string;
+                    was: components["schemas"]["PluginCarriedFile"];
+                }[];
+            };
+        };
+        PluginSkillWritten: {
+            name: string;
+            description: string;
+            /** @description Only a person may run it. */
+            personOnly: boolean;
         };
         PluginUpdated: {
             /** @description The plugin, updated. */

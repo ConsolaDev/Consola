@@ -5958,6 +5958,10 @@
             "type": "string",
             "description": "The marketplace’s title."
           },
+          "marketplaceRepository": {
+            "type": "string",
+            "description": "The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted."
+          },
           "marketplaceCommit": {
             "type": "string",
             "description": "The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve."
@@ -6010,6 +6014,7 @@
         "required": [
           "marketplaceId",
           "marketplace",
+          "marketplaceRepository",
           "marketplaceCommit",
           "canManage",
           "name",
@@ -6103,7 +6108,18 @@
           },
           "commit": {
             "type": "string",
-            "description": "The commit read, 40 hex digits. Sent back under its name in `commits`."
+            "description": "The commit read, 40 hex digits. Sent back under its name in `plugins`."
+          },
+          "uncheckedCommit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to say where its files are from another repository than its marketplace’s: Consola has not checked the commit. Null where they are the marketplace’s own."
           },
           "dependencies": {
             "type": "array",
@@ -6113,6 +6129,9 @@
           },
           "counts": {
             "$ref": "#/components/schemas/PluginCounts"
+          },
+          "carried": {
+            "$ref": "#/components/schemas/PluginCarried"
           },
           "skills": {
             "type": "array",
@@ -6168,8 +6187,10 @@
           "path",
           "visibility",
           "commit",
+          "uncheckedCommit",
           "dependencies",
           "counts",
+          "carried",
           "skills",
           "mcpServers",
           "agents",
@@ -6218,6 +6239,120 @@
         ],
         "additionalProperties": false,
         "description": "A plugin this one needs."
+      },
+      "PluginCarried": {
+        "type": "object",
+        "properties": {
+          "digest": {
+            "type": "string",
+            "description": "Of everything a run is given of the plugin, 64 hex digits. Sent back in `plugins`."
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why agents are given none of it, in words, when it has skills for them: none of its files is listed then."
+          },
+          "characters": {
+            "type": "integer",
+            "description": "What its files hold together."
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginCarriedSkill"
+            },
+            "description": "The skills offered to agents, each with its folder’s files."
+          },
+          "shared": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginCarriedFile"
+            },
+            "description": "The files of no skill’s folder, which every skill may read."
+          }
+        },
+        "required": [
+          "digest",
+          "refused",
+          "characters",
+          "skills",
+          "shared"
+        ],
+        "additionalProperties": false,
+        "description": "Everything agent runs are given of a plugin, and nothing else: what an approval covers."
+      },
+      "PluginCarriedSkill": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`<plugin>:<skill>`, as agents see it."
+          },
+          "description": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its SKILL.md, in the plugin."
+          },
+          "binaries": {
+            "type": "integer",
+            "description": "How many files of its folder are not text, and are not given."
+          },
+          "withheld": {
+            "type": "integer",
+            "description": "How many files of servers or hooks its SKILL.md names, which are not given."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginCarriedFile"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "path",
+          "binaries",
+          "withheld",
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "PluginCarriedFile": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Its path in the plugin."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Of its text as UTF-8, 64 hex digits."
+          },
+          "characters": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string",
+            "description": "As a run gets it, its placeholders filled in. Untrusted."
+          }
+        },
+        "required": [
+          "path",
+          "sha256",
+          "characters",
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "A file agent runs are given of a plugin."
       },
       "PluginSkillPart": {
         "type": "object",
@@ -6446,18 +6581,31 @@
             "maxLength": 64,
             "description": "The preview’s `marketplaceCommit`."
           },
-          "commits": {
+          "plugins": {
             "type": "object",
             "additionalProperties": {
-              "type": "string",
-              "maxLength": 64
+              "type": "object",
+              "properties": {
+                "commit": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "digest": {
+                  "type": "string",
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "commit",
+                "digest"
+              ]
             },
-            "description": "Each plugin of the preview’s `plugins`, by name, with its commit: exactly those, each installed at exactly that commit."
+            "description": "Each plugin of the preview’s `plugins`, by name, with its `commit` and its `carried.digest`: exactly those, each installed at exactly that commit, giving agents exactly that."
           }
         },
         "required": [
           "marketplaceCommit",
-          "commits"
+          "plugins"
         ],
         "description": "Exactly what the person saw in a preview, and approves."
       },
@@ -6546,6 +6694,32 @@
             "type": "string",
             "description": "Its folder in the repository, empty for the root."
           },
+          "marketplaceRepository": {
+            "type": "string",
+            "description": "The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted."
+          },
+          "uncheckedCommit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to say where its files are from another repository than its marketplace’s: Consola has not checked the commit. Null where they are the marketplace’s own."
+          },
+          "notGiven": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why agent runs are given none of it, in words, or null: its files are missing, or what they would be given is not what was approved. An update approves it again."
+          },
           "dependencies": {
             "type": "array",
             "items": {
@@ -6633,6 +6807,9 @@
           "canManage",
           "marketplace",
           "path",
+          "marketplaceRepository",
+          "uncheckedCommit",
+          "notGiven",
           "dependencies",
           "neededBy",
           "skills",
@@ -6655,6 +6832,10 @@
           "marketplace": {
             "type": "string",
             "description": "The marketplace’s title."
+          },
+          "marketplaceRepository": {
+            "type": "string",
+            "description": "The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted."
           },
           "marketplaceCommit": {
             "type": "string",
@@ -6707,12 +6888,16 @@
                 "items": {
                   "$ref": "#/components/schemas/PluginPartName"
                 }
+              },
+              "carried": {
+                "$ref": "#/components/schemas/PluginCarriedChanges"
               }
             },
             "required": [
               "added",
               "removed",
-              "changed"
+              "changed",
+              "carried"
             ],
             "additionalProperties": false,
             "description": "What the plugin itself would gain, lose and have written again."
@@ -6728,6 +6913,7 @@
         "required": [
           "marketplaceId",
           "marketplace",
+          "marketplaceRepository",
           "marketplaceCommit",
           "canManage",
           "name",
@@ -6763,6 +6949,166 @@
         "required": [
           "kind",
           "name"
+        ],
+        "additionalProperties": false
+      },
+      "PluginCarriedChanges": {
+        "type": "object",
+        "properties": {
+          "beforeUnknown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why what agents are given now cannot be shown, in words: every file reads as added then."
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "what": {
+                  "type": "string",
+                  "enum": [
+                    "title",
+                    "description",
+                    "version",
+                    "repository",
+                    "folder",
+                    "marketplace"
+                  ]
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "what",
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            },
+            "description": "What names, describes or places the plugin, changed."
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Its folder in the plugin."
+                },
+                "from": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PluginSkillWritten"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "to": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PluginSkillWritten"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "path",
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The skills that come (`from` null), go (`to` null), or are named, described or offered otherwise."
+          },
+          "files": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Paths of the first plugin’s `carried`, which holds their texts."
+              },
+              "removed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginCarriedFile"
+                }
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "was": {
+                      "$ref": "#/components/schemas/PluginCarriedFile"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "was"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Each as it was. `carried` holds it as it would be."
+              }
+            },
+            "required": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "beforeUnknown",
+          "facts",
+          "skills",
+          "files"
+        ],
+        "additionalProperties": false,
+        "description": "What agent runs would be given otherwise."
+      },
+      "PluginSkillWritten": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "personOnly": {
+            "type": "boolean",
+            "description": "Only a person may run it."
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "personOnly"
         ],
         "additionalProperties": false
       },
@@ -21722,7 +22068,7 @@
             }
           },
           "409": {
-            "description": "What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22556,7 +22902,7 @@
             }
           },
           "409": {
-            "description": "What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {

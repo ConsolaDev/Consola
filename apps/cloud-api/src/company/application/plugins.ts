@@ -1,3 +1,4 @@
+import { forRunDigest, forRunShown } from '@consola/factory-spec';
 import type {
   MarketplaceEntry,
   Plugin,
@@ -12,26 +13,31 @@ import { NEVER_SYNCED } from '../../shared/pluginSync.js';
 import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
 import {
   ACCESS_LOST,
+  carriedChanges,
   changesBetween,
   connectable,
   dependencyState,
   DEPENDENCIES_INSTALLED_MAX,
   entryOf,
   entryStateOf,
+  forRunOf,
   isAccessLost,
   isSha,
   MARKETPLACES_MAX,
   mayReadMarketplace,
   neededBy,
   NOT_COVERED,
+  notGivenOf,
   NOT_SYNCED_YET,
   PLUGINS_INSTALLED_MAX,
   readRef,
   readRepository,
+  REVIEW_BYTES_MAX,
   shownSync,
   SUGGESTED_MARKETPLACES,
   textAt,
   titleOf,
+  uncheckedCommitOf,
   updateOf,
   webAddress,
 } from '../domain/plugins.js';
@@ -242,6 +248,8 @@ function marketplaceDetail(
   };
 }
 
+const NO_FILES: PluginFiles = { texts: [], binaries: [] };
+
 function aboutOf(plugin: Plugin) {
   const homepage = webAddress(plugin.homepage);
   return {
@@ -290,7 +298,7 @@ const named = (installs: readonly PluginInstall[]): NamedInstall[] =>
 
 function detailOf(
   install: PluginInstall,
-  files: PluginFiles,
+  files: PluginFiles | null,
   marketplace: StoredMarketplace,
   all: Everything,
   canManage: boolean,
@@ -299,10 +307,13 @@ function detailOf(
   return {
     ...summaryOf(install, marketplace),
     ...aboutOf(plugin),
-    ...partsOf(plugin, files),
+    ...partsOf(plugin, files ?? NO_FILES),
     canManage,
     marketplace: marketplace.listing.marketplace.name,
     path: install.path,
+    marketplaceRepository: install.marketplaceRepository,
+    uncheckedCommit: uncheckedCommitOf(install),
+    notGiven: notGivenOf(install, files),
     dependencies: dependenciesOf(plugin, marketplace, all),
     neededBy: named(neededBy(install, all)),
     problemList: plugin.problems,
@@ -348,12 +359,15 @@ type PlannedPlugin = {
   entry: MarketplaceEntry;
   home: FolderHome;
   repository: string;
+  marketplaceRepository: string;
   commit: string;
   path: string;
   digest: string;
   bytes: number;
   plugin: Plugin;
   files: PluginFiles;
+  /** Of everything a run would get of it: what an approval names. */
+  forRunDigest: string;
 };
 
 type Refusal =
@@ -375,6 +389,9 @@ const TOO_MANY_PLUGINS = invalidPlugin(
   `A workspace installs at most ${PLUGINS_INSTALLED_MAX} plugins: remove some first.`,
 );
 
+const TOO_MUCH_TO_REVIEW =
+  'With the plugins before it, it is more than one review shows: install it on its own first.';
+
 const TOO_MANY_MARKETPLACES = {
   kind: 'invalid-marketplace' as const,
   problems: [
@@ -385,11 +402,15 @@ const TOO_MANY_MARKETPLACES = {
   ],
 };
 
-/** What a plugin installed or approved now would hold, as its marketplace's syncs stored it. */
+/**
+ * What a plugin installed or approved now would hold, as its marketplace's syncs stored it. Only as
+ * many bytes of texts are read as there is room for in one review: `room` is what is left of it.
+ */
 async function plannedOf(
   ports: PluginPorts,
   marketplace: StoredMarketplace,
   names: readonly string[],
+  room: { bytes: number },
 ): Promise<Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>> {
   const answers = new Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>();
   const wanted: string[] = [];
@@ -414,17 +435,27 @@ async function plannedOf(
       continue;
     }
     const { home, repository, commit, path, digest, bytes, summary } = found;
+    if (bytes > room.bytes) {
+      answers.set(name, invalidPlugin(TOO_MUCH_TO_REVIEW));
+      continue;
+    }
+    room.bytes -= bytes;
     const key = { repository, commit, path, digest };
     const files =
       home === 'private'
         ? await ports.store.privateFiles(privateKeyOf(marketplace), key)
         : await ports.catalog.files(key);
-    answers.set(
-      name,
-      files === null
-        ? { kind: 'not-synced' }
-        : { name, entry, home, repository, commit, path, digest, bytes, plugin: summary, files },
-    );
+    if (files === null) {
+      answers.set(name, { kind: 'not-synced' });
+      continue;
+    }
+    const marketplaceRepository = marketplace.repository;
+    const approved = { name, repository, marketplaceRepository, entry, plugin: summary, files };
+    answers.set(name, {
+      ...approved,
+      ...{ home, commit, path, digest, bytes },
+      forRunDigest: forRunDigest(forRunOf(approved)),
+    });
   }
   return answers;
 }
@@ -448,17 +479,22 @@ async function planOf(
   first: string,
   approval?: PluginApproval,
 ): Promise<Plan> {
-  const approvedFor = (name: string): string | undefined =>
-    approval && Object.hasOwn(approval.commits, name) ? approval.commits[name] : undefined;
+  const approvedFor = (name: string) =>
+    approval && Object.hasOwn(approval.plugins, name) ? approval.plugins[name] : undefined;
+  const isApproved = ({ name, commit, forRunDigest: digest }: Omit<PlannedPlugin, 'neededBy'>) => {
+    const approved = approvedFor(name);
+    return approved?.commit === commit && approved.digest === digest;
+  };
   if (marketplace.isLost) return invalidPlugin(ACCESS_LOST);
   if (approval) {
     if (approval.marketplaceCommit !== marketplace.listing.commit) return { kind: 'moved' };
-    const commits = Object.values(approval.commits);
+    const commits = Object.values(approval.plugins).map((each) => each.commit);
     if (approvedFor(first) === undefined || !commits.every(isSha)) return { kind: 'moved' };
   }
-  const main = (await plannedOf(ports, marketplace, [first])).get(first);
+  const room = { bytes: REVIEW_BYTES_MAX };
+  const main = (await plannedOf(ports, marketplace, [first], room)).get(first);
   if (!main || 'kind' in main) return main ?? { kind: 'not-synced' };
-  if (approval && approvedFor(first) !== main.commit) return { kind: 'moved' };
+  if (approval && !isApproved(main)) return { kind: 'moved' };
 
   const plugins: PlannedPlugin[] = [{ ...main, neededBy: null }];
   const missing: MissingPlugin[] = [];
@@ -483,7 +519,7 @@ async function planOf(
         } else asked.set(name, by);
       }
     }
-    const answers = await plannedOf(ports, marketplace, [...asked.keys()]);
+    const answers = await plannedOf(ports, marketplace, [...asked.keys()], room);
     level = [];
     for (const [name, by] of asked) {
       const answer = answers.get(name) ?? { kind: 'not-synced' as const };
@@ -498,10 +534,8 @@ async function planOf(
     plugins.push(...level);
   }
   if (approval) {
-    const approved = Object.keys(approval.commits);
-    const exact =
-      approved.length === plugins.length &&
-      plugins.every((each) => approvedFor(each.name) === each.commit);
+    const approved = Object.keys(approval.plugins);
+    const exact = approved.length === plugins.length && plugins.every(isApproved);
     if (!exact) return { kind: 'moved' };
   }
   return { kind: 'planned', plugins, missing };
@@ -525,8 +559,10 @@ function previewedPlugin(
     path: planned.path,
     visibility: planned.home === 'private' ? 'private' : 'public',
     commit: planned.commit,
+    uncheckedCommit: uncheckedCommitOf(planned),
     dependencies: dependenciesOf(plugin, marketplace, all),
     counts: countsOf(plugin),
+    carried: forRunShown(forRunOf(planned)),
     problems: plugin.problems,
   };
 }
@@ -542,6 +578,7 @@ function previewOf(
   return {
     marketplaceId: marketplace.marketplaceId,
     marketplace: marketplace.listing.marketplace.name,
+    marketplaceRepository: marketplace.repository,
     marketplaceCommit: marketplace.listing.commit,
     canManage: mayManageConnections(caller.role),
     name,
@@ -568,6 +605,8 @@ const installOf = (
   path: planned.path,
   digest: planned.digest,
   bytes: planned.bytes,
+  marketplaceRepository: planned.marketplaceRepository,
+  forRunDigest: planned.forRunDigest,
   entry: planned.entry,
   plugin: planned.plugin,
   installedBy: caller.personId,
@@ -630,8 +669,6 @@ const filesOfInstall = (
     ? ports.store.privateFiles(privateKeyOf(install), { commit, path, digest })
     : ports.catalog.files({ repository, commit, path, digest });
 };
-
-const NO_FILES: PluginFiles = { texts: [], binaries: [] };
 
 /** The plugins' use cases, on the ports the deployment has. */
 export function createPlugins(ports: PluginPorts): Plugins {
@@ -884,7 +921,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const found = installAndMarketplace(all, installId);
       if (!found) return { kind: 'plugin-not-found' };
       const { install, marketplace } = found;
-      const files = (await filesOfInstall(ports, install)) ?? NO_FILES;
+      const files = await filesOfInstall(ports, install);
       const canManage = mayManageConnections(caller.role);
       return { kind: 'found', plugin: detailOf(install, files, marketplace, all, canManage) };
     },
@@ -901,10 +938,8 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (plan.kind !== 'planned') return plan;
       const [next] = plan.plugins;
       if (!next) throw new Error('A plan of no plugin.');
-      const before = {
-        plugin: install.plugin,
-        files: (await filesOfInstall(ports, install)) ?? NO_FILES,
-      };
+      const files = await filesOfInstall(ports, install);
+      const before = { plugin: install.plugin, files: files ?? NO_FILES };
       return {
         kind: 'read',
         preview: {
@@ -912,7 +947,10 @@ export function createPlugins(ports: PluginPorts): Plugins {
           installId,
           from: install.commit,
           to: next.commit,
-          changes: changesBetween(before, next),
+          changes: {
+            ...changesBetween(before, next),
+            carried: carriedChanges({ ...install, files }, next),
+          },
         },
       };
     },
@@ -961,8 +999,8 @@ export function createPlugins(ports: PluginPorts): Plugins {
 /**
  * Every plugin installed for a workspace, with its stored files, wherever they live, and the
  * marketplace's entry it was approved with, in their names' order. Nothing is asked of GitHub, and
- * no marketplace is read: what a later sync found changes nothing. It throws when an install's
- * files are not stored, so nothing is made with fewer plugins than were installed.
+ * no marketplace is read: what a later sync found changes nothing. One whose files are not stored
+ * has none, which whoever hands them to a run says.
  */
 export async function installedPluginFiles(
   ports: {
@@ -974,9 +1012,12 @@ export async function installedPluginFiles(
   const found: InstalledPlugin[] = [];
   for (const install of await ports.store.installs(workspaceId)) {
     const { installId, name, repository, commit, path, plugin, entry } = install;
+    const { marketplaceRepository, forRunDigest: digest } = install;
     const files = await filesOfInstall(ports, install);
-    if (files === null) throw new Error(`The files of plugin install ${installId} are not stored.`);
-    found.push({ installId, name, repository, commit, path, plugin, entry, files });
+    found.push({
+      ...{ installId, name, repository, commit, path, plugin, entry, files },
+      ...{ marketplaceRepository, forRunDigest: digest },
+    });
   }
   return found;
 }

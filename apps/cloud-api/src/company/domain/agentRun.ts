@@ -1,9 +1,10 @@
-import { planAgentRun, planWebRequest, pluginSkillFiles } from '@consola/factory-spec';
+import { forRunDigest, planAgentRun, planWebRequest } from '@consola/factory-spec';
 import type {
   AgentRunCaps,
   AgentRunPlaces,
   AgentRunPlan,
   AgentTeam,
+  InstalledPluginSkills,
   InstalledSkills,
   MarketplaceEntry,
   Plugin,
@@ -27,6 +28,7 @@ import {
 import type { AgentRun, AgentRunCheckout, Harness } from '@consola/runner-protocol';
 import type { CellFailureCode, CloudSession, SessionOrigin, WebOrigin } from './cloudSession.js';
 import { CONTROLS, cutTo, firstLineOf, oneLineOf } from './oneLine.js';
+import { forRunOf } from './plugins.js';
 import { isoOfSeconds, REQUEST_TEXT_MAX_BYTES, stepRecordOf, WEB_TRIGGER_DETAIL } from './run.js';
 import type { RunItem, RunStatus, RunWrite, StepStatus, WaitingOn } from './run.js';
 
@@ -133,10 +135,14 @@ export type PluginOfRun = {
    * skills' names (`<name>:<skill>`), never its manifest's own.
    */
   name: string;
-  /** The GitHub repository its files came from, `owner/name`. */
+  /** The GitHub repository its files came from, and its marketplace's when it was approved. */
   repository: string;
+  marketplaceRepository: string;
+  /** Of everything a run is given of it, as an admin approved it. */
+  forRunDigest: string;
   plugin: Plugin;
-  files: PluginFiles;
+  /** Null when they are not stored: the run is given none of it, and says so. */
+  files: PluginFiles | null;
   /**
    * Its marketplace's entry, as it was approved: what the entry names for servers or hooks is never
    * carried, with or without a `plugin.json`.
@@ -145,19 +151,28 @@ export type PluginOfRun = {
 };
 
 /**
- * The skills of the plugins installed for a workspace, as a run's plan takes them: each plugin's
- * skills an agent may use and the files they need, from the files kept at install (so a run uses
- * the commit an admin approved, and nothing is fetched), within `AGENT_RUN_CAPS`.
+ * The skills of the plugins installed for a workspace, as a run's plan takes them, within
+ * `AGENT_RUN_CAPS`: of each, the one object an admin approved (`forRunOf`), made again from the
+ * files kept at install, or nothing. One whose files are missing, or whose object is not the one
+ * approved, is refused: the run says so, and carries the others.
  */
 export function installedSkillsOf(plugins: readonly PluginOfRun[]): InstalledSkills {
-  return {
-    plugins: plugins.map((each) => ({
-      ...pluginSkillFiles(each.plugin, each.files, AGENT_RUN_FACTORY_DIR, each.name, each.entry),
-      id: each.installId,
-      repository: each.repository,
-    })),
-    caps: AGENT_RUN_CAPS,
-  };
+  const given: InstalledPluginSkills[] = [];
+  const refused: Array<NonNullable<InstalledSkills['refused']>[number]> = [];
+  for (const each of plugins) {
+    const { installId: id, name, repository, marketplaceRepository: marketplace, files } = each;
+    const about = { id, plugin: name, repository, marketplace };
+    if (files === null) {
+      refused.push({ ...about, reason: 'missing' });
+      continue;
+    }
+    const object = forRunOf({ ...each, files });
+    if (forRunDigest(object) === each.forRunDigest) {
+      const { refused: _words, ...carried } = object;
+      given.push({ ...carried, id });
+    } else refused.push({ ...about, reason: 'not-approved' });
+  }
+  return { plugins: given, refused, caps: AGENT_RUN_CAPS };
 }
 
 /** What becomes of a run's plan: the start a runner is handed, and which plugins it carries. */

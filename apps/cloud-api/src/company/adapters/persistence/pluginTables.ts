@@ -217,8 +217,10 @@ export const pluginContentFiles = pgTable(
 /**
  * A plugin installed for the workspace, by the name its marketplace lists it under, once per
  * marketplace: the stored files it is pinned to (`home`, the repository, its name in lowercase,
- * the commit and the folder, and their digest), the marketplace's entry it was approved with and
- * what was read of it then, both JSON and internal. Its marketplace stays while it is installed.
+ * the commit and the folder, and their digest), the repository of its marketplace as it was then,
+ * the digest of everything a run is given of it as it was approved, the marketplace's entry it was
+ * approved with and what was read of it then, both JSON and internal. Its marketplace stays while it
+ * is installed.
  */
 export const pluginInstalls = pgTable(
   'plugin_install',
@@ -234,6 +236,8 @@ export const pluginInstalls = pgTable(
     path: text('path').notNull(),
     digest: text('digest').notNull(),
     bytes: integer('bytes').notNull(),
+    marketplaceRepository: text('marketplace_repository').notNull(),
+    forRunDigest: text('for_run_digest').notNull(),
     entry: text('entry').notNull(),
     plugin: text('plugin').notNull(),
     installedBy: text('installed_by').notNull(),

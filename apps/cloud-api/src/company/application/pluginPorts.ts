@@ -404,6 +404,10 @@ export type InstalledPlugin = {
   /** The GitHub repository its files came from, `owner/name`, and the commit they are of. */
   repository: string;
   commit: string;
+  /** The repository of the marketplace that lists it, as it was named when it was approved. */
+  marketplaceRepository: string;
+  /** Of everything a run is given of it, as it was approved. */
+  forRunDigest: string;
   /** Its folder in that repository, `` for the root. */
   path: string;
   /** What factory-spec's `readPlugin` read of it, with `entry`, as it was approved. */
@@ -413,8 +417,8 @@ export type InstalledPlugin = {
    * answered or logged. A later sync that changes the entry changes nothing of an install.
    */
   entry: MarketplaceEntry;
-  /** Its files, by their paths inside the plugin: the texts, and the paths of what is not text. */
-  files: PluginFiles;
+  /** Its files, by their paths inside the plugin, or null when they are not stored. */
+  files: PluginFiles | null;
 };
 
 /**

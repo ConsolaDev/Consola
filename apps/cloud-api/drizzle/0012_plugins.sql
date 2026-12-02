@@ -51,6 +51,8 @@ CREATE TABLE "plugin_install" (
 	"path" text NOT NULL,
 	"digest" text NOT NULL,
 	"bytes" integer NOT NULL,
+	"marketplace_repository" text NOT NULL,
+	"for_run_digest" text NOT NULL,
 	"entry" text NOT NULL,
 	"plugin" text NOT NULL,
 	"installed_by" text NOT NULL,
