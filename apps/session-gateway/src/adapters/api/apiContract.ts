@@ -11389,7 +11389,12 @@ export interface components {
             marketplaceRepository: string;
             /** @description What to say where its files are from another repository than its marketplace’s: Consola has not checked the commit. Null where they are the marketplace’s own. */
             uncheckedCommit: string | null;
-            /** @description Why agent runs are given none of it, in words, or null: its files are missing, or what they would be given is not what was approved. An update approves it again. */
+            /**
+             * @description Whether agent runs are given it. `nothing`: it has no skill for agents. `refused`: it has, and none of it can be given, as an admin approved it. `not_approved`, `missing`: what is stored is not what was approved, or is not there, until an admin approves it again.
+             * @enum {string}
+             */
+            given: "given" | "nothing" | "refused" | "not_approved" | "missing";
+            /** @description Why agent runs are given none of it, in words, or null (`given`, `nothing`). An update approves it again, at the same commit too. */
             notGiven: string | null;
             dependencies: components["schemas"]["PluginDependencyView"][];
             /** @description The installed plugins that need it. */

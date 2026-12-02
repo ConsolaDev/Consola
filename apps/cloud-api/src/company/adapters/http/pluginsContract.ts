@@ -1,5 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import { PLUGIN_FACTS } from '../../domain/plugins.js';
+import { GIVEN_STATES, PLUGIN_FACTS } from '../../domain/plugins.js';
 import { callerFailures, changeFailures } from './caller.js';
 
 /**
@@ -402,10 +402,16 @@ const PluginDetail = z
     path: z.string().openapi({ description: 'Its folder in the repository, empty for the root.' }),
     marketplaceRepository: marketplaceRepository(),
     uncheckedCommit: uncheckedCommit(),
+    given: z.enum(GIVEN_STATES).openapi({
+      description:
+        'Whether agent runs are given it. `nothing`: it has no skill for agents. `refused`: it has, ' +
+        'and none of it can be given, as an admin approved it. `not_approved`, `missing`: what is ' +
+        'stored is not what was approved, or is not there, until an admin approves it again.',
+    }),
     notGiven: z.union([z.string(), z.null()]).openapi({
       description:
-        'Why agent runs are given none of it, in words, or null: its files are missing, or what ' +
-        'they would be given is not what was approved. An update approves it again.',
+        'Why agent runs are given none of it, in words, or null (`given`, `nothing`). An update ' +
+        'approves it again, at the same commit too.',
     }),
     dependencies: z.array(PluginDependencyView),
     neededBy: z

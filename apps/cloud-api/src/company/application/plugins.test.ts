@@ -1473,7 +1473,9 @@ describe('updating', () => {
       market.push(nextFiles(pluginFilesAt('plugins/notes', 'notes', {}, 'Better.')));
       await refresh(owner, id);
       await database.db.execute(sql.raw(change));
-      expect(await plugins.plugin(member, installId)).toMatchObject({ plugin: { notGiven } });
+      expect(await plugins.plugin(member, installId)).toMatchObject({
+        plugin: { notGiven, given: notGiven === FILES_MISSING ? 'missing' : 'not_approved' },
+      });
       const { changes } = await previewedUpdate(installId);
       expect(changes).toMatchObject({ added: [{ kind: 'skill', name: 'notes' }], changed: [] });
       expect(changes.carried).toMatchObject({
@@ -1493,7 +1495,9 @@ describe('updating', () => {
       expect((await handedTo(owner.workspaceId))[0]?.read).toBeDefined();
       const answer = await plugins.update(owner, installId, approvalOf(preview));
       expect(answer).toMatchObject({ kind: 'updated' });
-      expect(await plugins.plugin(member, installId)).toMatchObject({ plugin: { notGiven: null } });
+      expect(await plugins.plugin(member, installId)).toMatchObject({
+        plugin: { notGiven: null, given: 'given' },
+      });
       const again = await previewedUpdate(installId);
       expect(again.changes.carried).toMatchObject({ unchanged: true, beforeUnknown: null });
     });
@@ -1671,6 +1675,32 @@ describe('what the workspace sees', () => {
       plugin: { neededBy: [{ installId: review, title: 'Review kit' }] },
     });
     expect(await plugins.plugin(elsewhere, review)).toEqual({ kind: 'plugin-not-found' });
+  });
+});
+
+describe('what an installed plugin’s page says agents are given', () => {
+  it.each([
+    ['given', {}, { 'plugins/notes/scripts/run.sh': 'echo hi' }, null],
+    [
+      'nothing',
+      {},
+      {
+        'plugins/notes/skills/notes/SKILL.md':
+          '---\ndescription: Mine.\ndisable-model-invocation: true\n---\nMine.',
+      },
+      null,
+    ],
+    ['refused', { mcpServers: '../out' }, {}, expect.stringContaining('cannot tell')],
+  ])('is %s', async (given, manifest, files, notGiven) => {
+    gitHub.repository(REPOSITORY, {
+      ...standardFiles(),
+      ...pluginFilesAt('plugins/notes', 'notes', manifest),
+      ...files,
+    });
+    const id = await added();
+    const { installed: made } = await installed(id, 'notes');
+    const answer = await plugins.plugin(member, made[0]?.installId ?? '');
+    expect(answer).toMatchObject({ kind: 'found', plugin: { given, notGiven } });
   });
 });
 

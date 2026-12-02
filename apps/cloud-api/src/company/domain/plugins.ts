@@ -535,11 +535,25 @@ export function asApproved(
   return forRunDigest(given) === install.forRunDigest ? { ...install, files, given } : null;
 }
 
-/** Why runs are given none of an install, or null: the rule a run's start holds it to, in words. */
-export function notGivenOf(install: ApprovedInstall, files: PluginFiles | null): string | null {
-  if (files === null) return FILES_MISSING;
+/**
+ * Whether runs are given an install: `given`; `nothing`, when it has no skill for agents; `refused`,
+ * when it has, and Consola gives none of it, as was approved; `not_approved` or `missing`, when what
+ * is stored is not what was approved, or is not there, and an admin has to approve it again.
+ */
+export const GIVEN_STATES = ['given', 'nothing', 'refused', 'not_approved', 'missing'] as const;
+export type GivenState = (typeof GIVEN_STATES)[number];
+
+/** Whether runs are given an install, the rule a run's start holds it to, and why not, in words. */
+export function givenOf(
+  install: ApprovedInstall,
+  files: PluginFiles | null,
+): { state: GivenState; notGiven: string | null } {
+  if (files === null) return { state: 'missing', notGiven: FILES_MISSING };
   const approved = asApproved(install, files);
-  return approved === null ? NOT_WHAT_WAS_APPROVED : approved.given.refused;
+  if (approved === null) return { state: 'not_approved', notGiven: NOT_WHAT_WAS_APPROVED };
+  const { refused, skills } = approved.given;
+  if (refused !== null) return { state: 'refused', notGiven: refused };
+  return { state: skills.length > 0 ? 'given' : 'nothing', notGiven: null };
 }
 
 /** What an update says when what it moves from is not what was approved. */

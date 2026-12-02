@@ -24,6 +24,7 @@ import {
   entryOf,
   entryStateOf,
   forRunOf,
+  givenOf,
   INSTALLED_MAX,
   installFactsOf,
   isAccessLost,
@@ -32,7 +33,6 @@ import {
   mayReadMarketplace,
   neededBy,
   NOT_COVERED,
-  notGivenOf,
   NOT_SYNCED_YET,
   readRef,
   readRepository,
@@ -300,6 +300,7 @@ function detailOf(
   canManage: boolean,
 ): PluginDetail {
   const { plugin } = install;
+  const given = givenOf(install, files);
   return {
     ...summaryOf(install, marketplace),
     ...aboutOf(plugin),
@@ -309,7 +310,8 @@ function detailOf(
     path: install.path,
     marketplaceRepository: install.marketplaceRepository,
     uncheckedCommit: uncheckedCommitOf(install),
-    notGiven: notGivenOf(install, files),
+    given: given.state,
+    notGiven: given.notGiven,
     dependencies: dependenciesOf(plugin, marketplace, all),
     neededBy: named(neededBy(install, all)),
     problemList: plugin.problems,

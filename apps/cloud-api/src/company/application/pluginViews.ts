@@ -3,7 +3,7 @@
 
 import type { PluginCarried } from '@consola/factory-spec';
 import type { Caller } from '../domain/caller.js';
-import type { CarriedChanges } from '../domain/plugins.js';
+import type { CarriedChanges, GivenState } from '../domain/plugins.js';
 
 /** Something that could not be read, where (a path inside the repository or plugin), and why. */
 export type Problem = { path: string; message: string };
@@ -139,6 +139,8 @@ export type PluginDetail = PluginSummary &
     path: string;
     marketplaceRepository: string;
     uncheckedCommit: string | null;
+    /** Whether agents are given it. */
+    given: GivenState;
     /** Why agents are given none of it, in words, or null. */
     notGiven: string | null;
     dependencies: DependencyView[];
