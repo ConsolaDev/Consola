@@ -1,4 +1,17 @@
-import { and, asc, desc, eq, exists, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  ilike,
+  inArray,
+  isNull,
+  ne,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { RunFilter, RunFound, RunStore } from '../../application/ports.js';
@@ -9,6 +22,7 @@ import {
   progressOf,
   requestPhase,
   stepRecordOf,
+  WEB_TRIGGER_DETAIL,
 } from '../../domain/run.js';
 import type { CheckedRun, Phase, PhaseCounts, RunSummary } from '../../domain/run.js';
 import type { RunAnswer } from '../../domain/runApproval.js';
@@ -20,6 +34,7 @@ type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 type Executor = Database | Transaction;
 
 const child = alias(runs, 'child');
+const parentRequest = alias(runs, 'parent_request');
 
 /** What a summary reads of a run's row and its factory's. */
 const SUMMARY = {
@@ -111,6 +126,40 @@ const ofFactory = and(
   eq(factories.factoryId, runs.factoryId),
 );
 
+/**
+ * The runs `viewerId` may see, beyond seeing their factory (`mayViewRun`): any run but a private
+ * one (a request from the web app), and a private one only when they started it. Every read of a
+ * person's goes through it: the list, its counts and facets, a run, its request and its runs.
+ */
+const viewableBy = (table: typeof runs, viewerId: string) =>
+  or(
+    isNull(table.triggerDetail),
+    ne(table.triggerDetail, WEB_TRIGGER_DETAIL),
+    eq(table.startedBy, viewerId),
+  );
+
+/**
+ * The runs whose request, if they have one, `viewerId` may see: whoever sees a run sees its
+ * request, so a run of another person's private request is no more theirs to see than it is.
+ */
+const underViewableRequest = (db: Executor, viewerId: string) =>
+  or(
+    isNull(runs.parentRunId),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(parentRequest)
+        .where(
+          and(
+            eq(parentRequest.workspaceId, runs.workspaceId),
+            eq(parentRequest.runId, runs.parentRunId),
+            eq(parentRequest.triggerDetail, WEB_TRIGGER_DETAIL),
+            or(isNull(parentRequest.startedBy), ne(parentRequest.startedBy, viewerId)),
+          ),
+        ),
+    ),
+  );
+
 /** `text` inside a LIKE pattern, its own `%`, `_` and `\` matched as themselves. */
 const likeText = (text: string) => text.replaceAll(/[\\%_]/g, (c) => `\\${c}`);
 
@@ -121,6 +170,7 @@ function kept(db: Executor, workspaceId: string, filter: RunFilter): SQL | undef
     eq(runs.workspaceId, workspaceId),
     isNull(runs.parentRunId),
     inArray(runs.factoryId, [...filter.factoryIds]),
+    viewableBy(runs, filter.viewerId),
     filter.triggers.length > 0 ? inArray(runs.trigger, [...filter.triggers]) : undefined,
     filter.startedBy !== null ? eq(runs.startedBy, filter.startedBy) : undefined,
     automation !== null
@@ -354,7 +404,7 @@ export function createRunStore(db: Database): RunStore {
       return counts satisfies PhaseCounts;
     },
 
-    async automations(workspaceId, factoryIds) {
+    async automations(workspaceId, factoryIds, viewerId) {
       if (factoryIds.length === 0) return [];
       const rows = await db
         .selectDistinct({ factoryId: runs.factoryId, name: runs.automation })
@@ -364,6 +414,8 @@ export function createRunStore(db: Database): RunStore {
             eq(runs.workspaceId, workspaceId),
             inArray(runs.factoryId, [...factoryIds]),
             sql`${runs.automation} is not null`,
+            viewableBy(runs, viewerId),
+            underViewableRequest(db, viewerId),
           ),
         )
         .orderBy(asc(runs.automation), asc(runs.factoryId));
@@ -400,7 +452,9 @@ export function createRunStore(db: Database): RunStore {
       }
     },
 
-    async get(workspaceId, runId): Promise<RunFound | null> {
+    async get(workspaceId, runId, viewerId): Promise<RunFound | null> {
+      const viewable = (table: typeof runs) =>
+        viewerId === null ? undefined : viewableBy(table, viewerId);
       const [row] = await db
         .select({
           ...SUMMARY,
@@ -410,7 +464,7 @@ export function createRunStore(db: Database): RunStore {
         })
         .from(runs)
         .innerJoin(factories, ofFactory)
-        .where(and(eq(runs.workspaceId, workspaceId), eq(runs.runId, runId)));
+        .where(and(eq(runs.workspaceId, workspaceId), eq(runs.runId, runId), viewable(runs)));
       if (!row) return null;
       const { request, requestText, conversation, ...summaryRow } = row;
 
@@ -419,8 +473,17 @@ export function createRunStore(db: Database): RunStore {
         const [found] = await db
           .select({ id: runs.runId, title: runs.title })
           .from(runs)
-          .where(and(eq(runs.workspaceId, workspaceId), eq(runs.runId, summaryRow.parentId)));
-        parent = found ?? null;
+          .where(
+            and(
+              eq(runs.workspaceId, workspaceId),
+              eq(runs.runId, summaryRow.parentId),
+              viewable(runs),
+            ),
+          );
+        // Whoever sees a run sees its request: a run of a request the viewer may not see is
+        // not theirs to see either.
+        if (!found) return null;
+        parent = found;
       }
 
       const childRows =
@@ -429,7 +492,9 @@ export function createRunStore(db: Database): RunStore {
               .select(SUMMARY)
               .from(runs)
               .innerJoin(factories, ofFactory)
-              .where(and(eq(runs.workspaceId, workspaceId), eq(runs.parentRunId, runId)))
+              .where(
+                and(eq(runs.workspaceId, workspaceId), eq(runs.parentRunId, runId), viewable(runs)),
+              )
               .orderBy(asc(runs.parentMove), asc(runs.createdAt), asc(runs.runId))
           : [];
       const children = childRows.map((childRow) => summaryOf(childRow, []));

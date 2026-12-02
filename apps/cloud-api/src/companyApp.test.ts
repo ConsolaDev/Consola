@@ -1349,6 +1349,7 @@ describe('runs', () => {
       },
       children: [{ id: 'ship-review', parentId: 'ship', trigger: 'manual', startedBy: null }],
       conversation: null,
+      agents: [],
     });
 
     const child = await ask(getRun, '/api/runs/ship-review', member);
@@ -1758,7 +1759,21 @@ describe('agent teams', () => {
     ]);
     const id = runs[0]?.id ?? '';
     const read = await ask(getRun, `/api/runs/${id}`, member);
-    expect(read).toMatchObject({ status: 200, body: { conversation: { sessionId: id } } });
+    expect(read).toMatchObject({
+      status: 200,
+      body: {
+        conversation: { sessionId: id },
+        // What each agent's file asks for, at the version the run executed.
+        agents: [
+          {
+            name: 'orchestrator',
+            file: 'agents/orchestrator/agent.md',
+            model: 'claude-sonnet-5-5',
+          },
+          { name: 'review', file: 'agents/review/agent.md', model: 'claude-opus-5-5' },
+        ],
+      },
+    });
     expect(await ask(listCloudSessions, '/api/cloud-sessions', member)).toEqual({
       status: 200,
       body: [],

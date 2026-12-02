@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { FACTORY_PAGE_LABELS } from '../domain/factoryMessages';
 import { factoryLanding, factoryRouteOfHash, hashOfFactoryPage } from '../domain/factoryNav';
+import { runsHashOfOldSession } from '../domain/runsRoute';
 import { chooseSection, hashOfSection, sectionIdOfHash } from '../domain/sections';
 import { SETTINGS_SECTION_ID } from '../domain/settings';
 import { pagesOf, panelToggleWords, railSectionOf } from '../domain/shell';
@@ -52,7 +53,7 @@ function useNarrowWindow(): boolean {
  * The rail holds the sections (`RAIL_SECTIONS`): Agents under Consola's C, and Customize at its
  * foot, over the workspace's tile and the person's picture, which open the workspace and account
  * menu (`WorkspaceAccountMenu`: Settings, Members, switching workspaces, invites, a new workspace,
- * Sign out). The Agents panel lists Overview, Runs and Sessions (`SECTIONS`), then the Factories
+ * Sign out). The Agents panel lists Overview and Runs (`SECTIONS`), then the Factories
  * group, every factory the person sees with its pages under it (`FactoriesNav`,
  * `#/factories/<id>/<page>`); the Customize panel lists MCPs. Every row is a link and the address
  * picks the page, so a reload, a shared link and the browser's back and forward all land where
@@ -90,7 +91,13 @@ export function Dashboard({
   onCreate: () => void;
   invites: MyInvitation[] | null;
 }) {
-  const hash = useHash();
+  const address = useHash();
+  // An address of the Sessions section, which is gone, leads to Runs, in place of itself.
+  const moved = runsHashOfOldSession(address);
+  useEffect(() => {
+    if (moved !== null) replaceHash(moved);
+  }, [moved]);
+  const hash = moved ?? address;
   const settingsOpen = sectionIdOfHash(hash) === SETTINGS_SECTION_ID;
   // The page under Settings: the last address before it opened.
   const behind = useRef('');
@@ -216,7 +223,13 @@ export function Dashboard({
             section={section}
             factoryId={openFactory?.factoryId ?? null}
             factoryPage={openFactory?.page ?? null}
-            landing={factoryRoute?.kind === 'landing'}
+            opening={
+              moved !== null
+                ? 'Opening Runs…'
+                : factoryRoute?.kind === 'landing'
+                  ? 'Opening your factories…'
+                  : null
+            }
             factories={factories.state}
             onFactoriesChanged={factories.reload}
           />
@@ -254,7 +267,7 @@ export function Dashboard({
 }
 
 /**
- * The page the address names, on the sheet: a factory's page, the factories' landing, or a
+ * The page the address names, on the sheet: a factory's page, an address on its way elsewhere, or a
  * section's page. Memoised on what it shows, so showing or hiding the panel, which renders the
  * dashboard again, does not render a heavy page (the definition's editor, a chat) again with it.
  */
@@ -265,14 +278,15 @@ const SheetPage = memo(function SheetPage({
   section,
   factoryId,
   factoryPage,
-  landing,
+  opening,
   factories,
   onFactoriesChanged,
 }: SectionProps & {
   section: Section;
   factoryId: string | null;
   factoryPage: FactoryPageId | null;
-  landing: boolean;
+  /** What the page says while its address gives way to the one it leads to; null otherwise. */
+  opening: string | null;
   factories: FactoriesState | null;
   onFactoriesChanged: () => Promise<void>;
 }) {
@@ -289,10 +303,10 @@ const SheetPage = memo(function SheetPage({
       />
     );
   }
-  if (landing) {
+  if (opening !== null) {
     return (
       <p className="muted" role="status">
-        Opening your factories…
+        {opening}
       </p>
     );
   }

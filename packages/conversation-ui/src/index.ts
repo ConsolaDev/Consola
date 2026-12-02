@@ -135,10 +135,13 @@ export {
 } from './modelPicker/permissions.ts';
 export {
   currentLevel,
+  currentSpeed,
   FAVOURITES_KEPT,
   isFavourite,
   type ModelFavourite,
   modelFavouritesOf,
+  type ModelModes,
+  modelModesOf,
   type ModelPickerModel,
   type ModelPickerProvider,
   type ModelRow,

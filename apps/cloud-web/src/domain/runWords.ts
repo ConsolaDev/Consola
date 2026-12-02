@@ -265,6 +265,33 @@ export function slackSourceOf(run: {
   return { words: words ?? 'From Slack', url: item ? safeItemUrl(item.url) : null };
 }
 
+/**
+ * The `triggerDetail` of a request a person made from Consola's web app: a session they started
+ * with a factory from its New session page. Its run is private: only they see it.
+ */
+export const WEB_TRIGGER_DETAIL = 'web';
+
+/** How a request from the web app came, wherever Slack's way is said. */
+export const WEB_SOURCE_WORDS = 'Started in Consola';
+
+/** The tag a request from the web app wears in the list, where an item's would be. */
+export const WEB_SOURCE_TAG = 'Consola';
+
+/** What a request from the web app means to its person, the only one who sees it. */
+export const WEB_SOURCE_PRIVATE_WORDS = 'Private to you';
+
+/** The same, said in full, for a pointer and a screen reader. */
+export const WEB_SOURCE_TITLE = 'Started in Consola, private to you: nobody else sees this run.';
+
+/**
+ * Whether a run is a request a person made from the web app (`triggerDetail` `web`, and no item:
+ * it is about none). Any other detail, one this build does not know included, is not: it is said
+ * as the API sent it, never as this.
+ */
+export function isWebRequest(run: { kind: string; triggerDetail: string | null }): boolean {
+  return run.kind === 'request' && run.triggerDetail === WEB_TRIGGER_DETAIL;
+}
+
 /** Where a run ran, in words: the cloud by its name, any other runner as the API names it. */
 export function runnerWords(runner: string): string {
   return runner === 'cloud' ? 'Consola Cloud' : asSent(runner);

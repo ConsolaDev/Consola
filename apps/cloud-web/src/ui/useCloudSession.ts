@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   chatOnRead,
   keepsShownOn,
@@ -12,6 +12,8 @@ import type {
   SessionAnswer,
 } from '../domain/cloudSession';
 import { messageForPassAnswer } from '../domain/cloudSessionMessages';
+import { mergeChatFacts, NO_CHAT_FACTS } from '../domain/runFacts';
+import type { ChatFacts } from '../domain/runFacts';
 import type { MyWorkspace } from '../domain/workspace';
 import { cloudSessionsService } from '../services/cloudSessions';
 import { sweepOldChatLeftovers } from '../services/oldChatLeftovers';
@@ -47,8 +49,7 @@ export type ChatConnect = {
 };
 
 /**
- * One cloud session, read while it is shown, and the way into its chat. Its session page and its
- * run's Conversation tab (an agent run's) both hold a session this way.
+ * One cloud session, read while its run's page shows it, and the way into its chat.
  *
  * It reads the session again every 2 s while it starts and every 10 s while it runs (5 s for an
  * agent run, whose report moves), and never once it has ended. It asks the API for a pass once it
@@ -60,10 +61,22 @@ export type ChatConnect = {
  * no conversation, and its page shows why it ended. A read that fails while the API is out keeps the session
  * as it was read, saying when (`keepsShownOn`); any other refusal (gone, signed out, another
  * workspace) shows instead, and the chat goes with it.
+ *
+ * What its chat says of how the run ran (`tellFacts`) is kept here (`facts`), so the page still says
+ * it while another tab is in front and the chat is away.
  */
 export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
   const [view, setView] = useState<SessionView>({ kind: 'loading' });
   const [access, setAccess] = useState<ChatAccess>({ kind: 'none' });
+  const [facts, setFacts] = useState<ChatFacts>(NO_CHAT_FACTS);
+  const tellFacts = useCallback(
+    (next: ChatFacts) =>
+      setFacts((seen) => {
+        const merged = mergeChatFacts(seen, next);
+        return JSON.stringify(merged) === JSON.stringify(seen) ? seen : merged;
+      }),
+    [],
+  );
   // What the chat before this one (t3's) kept in this browser goes, once per page load.
   useEffect(() => sweepOldChatLeftovers(), []);
   // What the reads and the chat's renewal see as they start.
@@ -107,7 +120,7 @@ export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
     return sessionPollIntervalMs(session);
   });
 
-  /** What the chat asks of the page, the same object while the session's page is shown. */
+  /** What the chat asks of the page, the same object while the session is shown. */
   const connect = useMemo<ChatConnect>(
     () => ({
       workspace,
@@ -134,7 +147,7 @@ export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
     readNow();
   };
 
-  return { view, access, readNow, connect, showStopped };
+  return { view, access, readNow, connect, showStopped, facts, tellFacts };
 }
 
 /** One cloud session as a page holds it (`useCloudSession`), for the parts of the page that show it. */

@@ -1,7 +1,5 @@
-import { hasAgentTeam, parseAgentTeam } from '@consola/factory-spec';
 import { FAILURE_WORDS } from '../domain/agentRun.js';
-import type { AgentRunFacts } from '../domain/agentRun.js';
-import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
+import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
 import { admitCaller } from '../domain/caller.js';
 import { factoriesSeenBy } from '../domain/factory.js';
@@ -32,8 +30,8 @@ import {
   WHO_MAY_TALK_WORDS,
 } from '../domain/slackRequests.js';
 import { slackThreadAuthors, slackThreadOf } from '../domain/slackThread.js';
-import { recordAgentRun } from './agentRuns.js';
-import { handToRunner, stopSession } from './cloudSessions.js';
+import { stopSession } from './cloudSessions.js';
+import { prepareOrchestratorStart, startOrchestratorSession } from './orchestratorStart.js';
 import { sendFollowUp } from './followUps.js';
 import type { FollowUpAnswer } from './followUps.js';
 import { botOf } from './slackBot.js';
@@ -323,9 +321,6 @@ export async function followUpInThread(
   return { kind: 'follow-up', sessionId, answer };
 }
 
-/** When an agent run started, as its run records it: an ISO 8601 time. */
-const ISO = (seconds: number) => new Date(seconds * 1000).toISOString();
-
 /**
  * What a request is told of the thread its message was written in: its earlier messages, read
  * from Slack (`Bot.thread`) and kept to what fits (`slackThreadOf`). None for a message that
@@ -405,23 +400,23 @@ async function membersOf(
  * (`threads` are the factory's requests there, oldest first). The checks come first, each refusal
  * said in the thread in words, and nothing is recorded or sent:
  *
- * 1. the factory's latest files hold an agent team with no issues and an orchestrator, and every
- *    server its agents name resolves (`serversForRun`; the first problem is what the thread hears);
- * 2. the request works in the first repository the factory lists (`factory.yml`'s `repos:`), or
- *    in none when it lists none: its sandbox then starts in an empty folder, with no git token;
- * 3. the workspace's runner offers that repository, if there is one (in any case), and the
- *    orchestrator's harness (`claude` when it names none), in the words `startAgentRun` records;
- * 4. Slack gives the message's permalink, which the run names;
- * 5. the plan reads (`slackRequestStart`), told what the thread said before the message when it
+ * 1. every request for the factory's orchestrator's (`prepareOrchestratorStart`): a team with no
+ *    issues and an orchestrator, every server its agents name resolving (the first problem is
+ *    what the thread hears), the first repository the factory lists or none (an empty folder, with
+ *    no git token), and a runner that offers it and the orchestrator's harness, in the words
+ *    `startAgentRun` records;
+ * 2. Slack gives the message's permalink, which the run names;
+ * 3. the plan reads (`slackRequestStart`), told what the thread said before the message when it
  *    was written in one (`threadContextOf`).
  *
- * Then the session is recorded (an agent run, `personId` null, its origin the message), the
- * thread with it (`slack_request`, which the session's row must hold first, its first turn taking
- * the message), and its run, a request started by the author's person (`recordAgentRun`); the
- * start is handed to the runner (`handToRunner`); and, if it went, Consola reacts 👀 on the
- * message, shows Slack's own status in the thread, and, for the first request of the factory in
- * the thread alone, says there where to follow along: only the first thing Consola posts in a
- * thread links its run. Its title is `<factory> · Slack: <first line>`.
+ * Then it starts as every request for an orchestrator does (`startOrchestratorSession`): the
+ * session is recorded (an agent run, `personId` null, its origin the message), the thread with it
+ * (`slack_request`, which the session's row must hold first, its first turn taking the message),
+ * and its run, a request started by the author's person, and the start is handed to the runner.
+ * If it went, Consola reacts 👀 on the message, shows Slack's own status in the thread, and, for
+ * the first request of the factory in the thread alone, says there where to follow along: only
+ * the first thing Consola posts in a thread links its run. Its title is
+ * `<factory> · Slack: <first line>`.
  */
 export async function startSlackRequest(
   ports: SlackRequestPorts,
@@ -447,34 +442,20 @@ export async function startSlackRequest(
   };
   const factoryUrl = factoryPageUrl(ports.publicUrl, factory.id);
 
-  const version = await ports.factories.version(workspaceId, factory.id, factory.latestVersion);
-  const files = version?.files ?? [];
-  const parsed = hasAgentTeam(files) ? parseAgentTeam(files) : null;
-  const orchestrator = parsed?.team.orchestrator;
-  if (parsed === null || parsed.issues.length > 0 || orchestrator === undefined) {
-    return decline('no-orchestrator', START_WORDS.noOrchestrator(factoryUrl));
+  const prepared = await prepareOrchestratorStart(ports, workspaceId, factory);
+  if (!prepared.ok) {
+    const { refusal } = prepared;
+    switch (refusal.kind) {
+      case 'no-orchestrator':
+        return decline('no-orchestrator', START_WORDS.noOrchestrator(factoryUrl));
+      case 'connections':
+        return decline('connections', refusal.message);
+      default:
+        return decline(refusal.kind, FAILURE_WORDS[refusal.kind]);
+    }
   }
-  const { team } = parsed;
-  // An agent naming a server that does not resolve starts nothing: the first problem is the answer.
-  const { problems } = await ports.serversForRun(workspaceId, factory.id, team);
-  if (problems.size > 0) {
-    const first = team.agents.flatMap((agent) => problems.get(agent.name) ?? []).at(0);
-    return decline('connections', first?.message ?? FAILURE_WORDS.connections_unresolved);
-  }
-  // A factory that lists no repository works in none: nothing to clone, and no git token.
-  const wanted = team.repositories.at(0) ?? null;
-
-  const harness = orchestrator.harness ?? 'claude';
+  const { team, orchestrator, repository } = prepared.value;
   const refusedFor = (code: CellFailureCode) => decline(code, FAILURE_WORDS[code]);
-  const offer = ports.runners.connected(workspaceId);
-  if (!offer) return refusedFor(CELL_FAILURE_CODES.runnerUnavailable);
-  let repository: string | null = null;
-  if (wanted !== null) {
-    const offered = offer.repositories.find((each) => each.toLowerCase() === wanted.toLowerCase());
-    if (offered === undefined) return refusedFor(CELL_FAILURE_CODES.repositoryNotOffered);
-    repository = offered;
-  }
-  if (!offer.harnesses.includes(harness)) return refusedFor(CELL_FAILURE_CODES.harnessNotOffered);
 
   const permalink = await bot.permalink({ channel: message.channelId, ts: message.ts });
   if (permalink === null) return decline('no-permalink', START_WORDS.noPermalink);
@@ -499,65 +480,48 @@ export async function startSlackRequest(
     return refusedFor(CELL_FAILURE_CODES.agentRunInvalid);
   }
 
-  const session: CloudSession = {
+  // The thread is recorded with the session, before its run: its row needs the session's first.
+  let threadRecorded = false;
+  const started = await startOrchestratorSession(ports, {
     id,
+    now,
+    about,
     workspaceId,
+    factory,
+    prepared: prepared.value,
     personId: null,
-    repository,
-    harness,
-    status: 'starting',
-    title: slackRequestTitle(factory.name, message.text),
-    hostUrl: null,
-    error: null,
-    errorCode: null,
-    runnerId: offer.runnerId,
-    createdAt: now,
-    endedAt: null,
     origin: slackOrigin(factory, orchestrator.name, {
       teamId: app.install.teamId,
       message,
       permalink,
     }),
-    agentRun: null,
-  };
-  const facts: AgentRunFacts = {
-    factoryVersion: factory.latestVersion,
-    text: start.value.prompt,
-    createdAt: ISO(now),
+    title: slackRequestTitle(factory.name, message.text),
     startedBy: personId,
-  };
-  await ports.sessions.insert(session);
-  // From here on the session exists: a failure ends it, so it is never left `starting`.
-  let threadRecorded = false;
-  let held: CloudSession;
-  try {
-    await ports.requests.record({
-      workspaceId,
-      sessionId: id,
-      factoryId: factory.id,
-      slackTeamId: app.install.teamId,
-      channelId: message.channelId,
-      threadTs: message.threadTs,
-      messageTs: message.ts,
-      startedBy: personId,
-      turn: 0,
-      posted: null,
-      taken: [takenEntry(message.ts, message.via)],
-      createdAt: new Date(now * 1000),
-    });
-    threadRecorded = true;
-    await recordAgentRun(ports, session, facts);
-    held = await handToRunner(ports, session, offer.runnerId, { agentRun: start.value });
-  } catch (error) {
-    ports.report(`Could not start ${about} as run ${id}: ${whatFailed(error)}.`);
-    const failed = await failStart(ports, session, facts);
+    agentRun: start.value,
+    afterInsert: async () => {
+      await ports.requests.record({
+        workspaceId,
+        sessionId: id,
+        factoryId: factory.id,
+        slackTeamId: app.install.teamId,
+        channelId: message.channelId,
+        threadTs: message.threadTs,
+        messageTs: message.ts,
+        startedBy: personId,
+        turn: 0,
+        posted: null,
+        taken: [takenEntry(message.ts, message.via)],
+        createdAt: new Date(now * 1000),
+      });
+      threadRecorded = true;
+    },
+  });
+  if (started.kind === 'start-failed') {
     // With its thread recorded, the session's follower says there that the run stopped.
     if (!threadRecorded) await say(START_WORDS.somethingWentWrong);
-    return { kind: 'start-failed', session: failed };
+    return started;
   }
-  ports.report(
-    `Started ${about} as run ${id}${held.status === 'failed' ? ', which its runner could not be told of' : ''}.`,
-  );
+  const held = started.session;
   if (held.status === 'failed') return { kind: 'started', session: held };
 
   const first = threads.length === 0;
@@ -573,36 +537,6 @@ export async function startSlackRequest(
     first ? { fresh: true, title: slackStatusTitle(message.text) } : { fresh: true },
   );
   return { kind: 'started', session: held };
-}
-
-/**
- * Ends a session whose start failed after it was recorded: `failed`, from `starting` only (a
- * compare-and-set, so an end already written stands), with the app's `runner_unreachable`, since
- * nothing was handed to its runner. Its run is recorded again from the session as it is then, so
- * the run says why. Never throws: a database that still does not answer is logged.
- */
-async function failStart(
-  ports: SlackRequestPorts,
-  session: CloudSession,
-  facts: AgentRunFacts,
-): Promise<CloudSession> {
-  const ended = transition(session, 'failed', ports.clock.nowSeconds());
-  const changes = {
-    status: ended.status,
-    endedAt: ended.endedAt,
-    errorCode: CELL_FAILURE_CODES.runnerUnreachable,
-  };
-  try {
-    await ports.sessions.update(session.id, 'starting', changes);
-    const held = (await ports.sessions.find(session.id)) ?? { ...ended, ...changes };
-    await recordAgentRun(ports, held, facts);
-    return held;
-  } catch (error) {
-    ports.report(
-      `Run ${session.id} could not be ended after its start failed: ${whatFailed(error)}.`,
-    );
-    return { ...ended, ...changes };
-  }
 }
 
 /**

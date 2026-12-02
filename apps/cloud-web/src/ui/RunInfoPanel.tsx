@@ -1,40 +1,61 @@
 import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Bot,
   CalendarClock,
   ChevronRight,
   CircleDot,
+  Clock,
   Cloud,
   Coins,
   CornerLeftUp,
+  Cpu,
   Factory,
   FileCode,
   FolderGit2,
+  Gauge,
+  GitBranch,
   GitCommitVertical,
   GitPullRequest,
+  Layers,
   Link2,
+  Lock,
   MessageCircleQuestion,
   Radar,
+  Repeat,
   ShieldCheck,
+  Sparkles,
+  SquareTerminal,
   Tag,
   Timer,
+  Wallet,
   Webhook,
   Workflow,
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import {
-  agentRunPhase,
-  dispatchedAgents,
-  isAgentRun,
-  repositoryTitle,
-  repositoryWords,
-  showsRepository,
-} from '../domain/cloudSession';
+import { agentRunPhase, dispatchedAgents, isAgentRun } from '../domain/cloudSession';
 import type { AgentRun, CloudSession, DispatchedAgentStatus } from '../domain/cloudSession';
 import {
   DISPATCHED_STATUS_WORDS,
   NO_AGENT_REPORT,
   noAgentsWords,
+  READING_SESSION_WORDS,
 } from '../domain/cloudSessionMessages';
+import { hashOfFactoryPage } from '../domain/factoryNav';
+import {
+  agentNamed,
+  askedModelWords,
+  DISPATCHED_NOT_COUNTED_WORDS,
+  firstAgentOf,
+  harnessFacts,
+  momentsOf,
+  neverRan,
+  placesOf,
+  stepsFacts,
+  usageFacts,
+} from '../domain/runFacts';
+import type { FactId, Facts, Place, RunFactsInput } from '../domain/runFacts';
 import {
   appliesToWords,
   fileVersionWords,
@@ -43,13 +64,14 @@ import {
 } from '../domain/runFile';
 import { NO_CHILDREN_WORDS } from '../domain/runMessages';
 import { isLive, safeItemUrl, starterOf } from '../domain/runs';
-import type { RunDetail, RunSource, RunSummary, Starter } from '../domain/runs';
+import type { RunAgent, RunDetail, RunSource, RunSummary, Starter } from '../domain/runs';
 import { hashOfRun } from '../domain/runsRoute';
 import {
   agoInWords,
   costInWords,
   durationInWords,
   fullTime,
+  isWebRequest,
   itemLabel,
   lookOf,
   progressWords,
@@ -60,40 +82,50 @@ import {
   statusWords,
   triggerWords,
   versionWords,
+  WEB_SOURCE_PRIVATE_WORDS,
+  WEB_SOURCE_TITLE,
+  WEB_SOURCE_WORDS,
   workedFor,
 } from '../domain/runWords';
 import type { RunLook } from '../domain/runWords';
 import type { WorkspaceMember } from '../domain/teams';
 import { Avatar } from './Avatar';
-import { InfoPanel, InfoQuiet, InfoRow, InfoSection } from './InfoPanel';
+import { InfoFact, InfoFacts, InfoPanel, InfoQuiet, InfoRow, InfoSection } from './InfoPanel';
 import { StatusGlyph } from './RunStatusIcon';
 import { ServiceMark } from './serviceMarks';
+import type { HeldSession } from './useCloudSession';
 
 const ICON = 14;
 
 /** The info panel's sections, by id: what the page keeps folded. */
 export type RunInfoSectionId =
   | 'request'
+  | 'harness'
+  | 'sandbox'
   | 'agents'
   | 'automations'
+  | 'usage'
   | 'budget'
   | 'run'
   | 'definition';
 
 /**
- * A run's facts beside it, as the desktop's info panel states a session's. A request has three
- * sections: the request itself (with the repository its session works in, once read), the
- * automations it started (each live, each opening in the request's Automations tab) and its
- * budget; an agent run adds, after the request, the agents its orchestrator dispatched, each with
- * its status, opening on its last report (its result is the conversation's last message, and each
- * agent's report reaches the conversation as Consola's message once it ends). An automation run has what it is, what started it (its request, when one
- * did, which it links to) and what it cost; then, when the API holds the file it ran, its
+ * A run's facts beside it, as the desktop's info panel states a session's. A request has the
+ * request itself, the automations it started (each live, each opening in the request's Automations
+ * tab) and its budget. An agent run, whose conversation is a cloud session, says how it ran
+ * (`domain/runFacts.ts`): Harness and model, Usage (its budget too, when it has none), Sandbox, and
+ * the agents its orchestrator dispatched (each with its status, opening on its last report; each
+ * report also reaches the conversation as Consola's message once its agent ends).
+ * What its session and its chat say takes its row from the start and fills as it is known
+ * (`held`). An automation run has what it is, what started it (its request, when one did, which it
+ * links to) and how its agent steps ran together; then, when the API holds the file it ran, its
  * Definition: the file (a link to its File view), the version against the latest, the trigger,
  * the mode and what it applies to.
  */
 export function RunInfoPanel({
   detail,
-  session,
+  held,
+  chatOpen,
   onShowChild,
   members,
   latestVersion,
@@ -102,8 +134,10 @@ export function RunInfoPanel({
   onToggle,
 }: {
   detail: RunDetail;
-  /** The cloud session a request's conversation is held in, once read; null for any other run. */
-  session: CloudSession | null;
+  /** The cloud session a request's conversation is held in; null for any other run. */
+  held: HeldSession | null;
+  /** Whether the request's Conversation tab is in front, so its chat reads how the run ran. */
+  chatOpen: boolean;
   /** Shows an automation the request started in its Automations tab, open and scrolled to. */
   onShowChild: (childId: string) => void;
   members: WorkspaceMember[] | null;
@@ -117,22 +151,23 @@ export function RunInfoPanel({
   const fold = (id: RunInfoSectionId) => ({ open: isOpen(id), onToggle: () => onToggle(id) });
 
   if (request) {
+    const session = held?.view.kind === 'shown' ? held.view.session : null;
+    // A session that could not be read says nothing: its conversation says why.
+    const inSession = held !== null && held.view.kind !== 'refused';
     const ended = detail.children.filter((child) => !isLive(child)).length;
-    const agentRun = session !== null && isAgentRun(session) ? session : null;
+    const input: RunFactsInput | null = inSession
+      ? { detail, session, chat: held.facts, chatOpen, now }
+      : null;
+    const usage = input ? usageFacts(input) : null;
     return (
       <InfoPanel label="Request info">
         <InfoSection title="Request" {...fold('request')}>
-          <StatusRow run={run} now={now} />
+          <StatusRow run={run} session={session} now={now} />
           <StarterRow run={run} starter={starter} parent={null} now={now} />
+          <AutomationRow run={run} session={session} reading={inSession && session === null} />
           <FactoryRow run={run} latestVersion={latestVersion} />
+          <AgentRow name={firstAgentOf(detail.steps, session)} agents={detail.agents} />
           <ItemRow run={run} />
-          {session && showsRepository(session) && (
-            <InfoRow
-              icon={<FolderGit2 size={ICON} />}
-              label={repositoryWords(session.repository)}
-              title={repositoryTitle(session.repository)}
-            />
-          )}
           {request.question && (
             <InfoRow
               icon={<MessageCircleQuestion size={ICON} />}
@@ -141,10 +176,32 @@ export function RunInfoPanel({
               tone="warning"
             />
           )}
-          <InfoRow icon={<Cloud size={ICON} />} label={`Runs on ${runnerWords(run.runner)}`} />
+          <MomentRows run={run} session={session} />
+          {!inSession && <RunnerRow runner={run.runner} />}
         </InfoSection>
 
-        {agentRun && <AgentsSection run={agentRun} fold={fold('agents')} />}
+        {input && (
+          <InfoSection title="Harness and model" {...fold('harness')}>
+            <FactRows facts={harnessFacts(input)} />
+          </InfoSection>
+        )}
+
+        {usage && (usage.facts.length > 0 || usage.notes.length > 0) && (
+          <InfoSection title="Usage" {...fold('usage')}>
+            <FactRows facts={usage} />
+          </InfoSection>
+        )}
+
+        {input && (
+          <InfoSection title="Sandbox" {...fold('sandbox')}>
+            {placesOf(session, run).map((place) => (
+              <PlaceRow key={place.id} place={place} />
+            ))}
+            <RunnerRow runner={run.runner} />
+          </InfoSection>
+        )}
+
+        {input && <AgentsSection session={session} agents={detail.agents} fold={fold('agents')} />}
 
         <InfoSection
           title="Automations"
@@ -172,17 +229,21 @@ export function RunInfoPanel({
           )}
         </InfoSection>
 
-        <InfoSection title="Budget" {...fold('budget')}>
-          <BudgetRows budget={request.budget} spent={request.spent} />
-        </InfoSection>
+        {/* An agent run with no budget says so in Usage: nothing counts what it spends. */}
+        {(detail.conversation === null || request.budget !== null) && (
+          <InfoSection title="Budget" {...fold('budget')}>
+            <BudgetRows budget={request.budget} spent={request.spent} />
+          </InfoSection>
+        )}
       </InfoPanel>
     );
   }
 
+  const steps = stepsFacts(detail.steps, run);
   return (
     <InfoPanel label="Run info">
       <InfoSection title="Run" {...fold('run')}>
-        <StatusRow run={run} now={now} />
+        <StatusRow run={run} session={null} now={now} />
         {run.automation && (
           <InfoRow
             icon={<Workflow size={ICON} />}
@@ -194,17 +255,154 @@ export function RunInfoPanel({
         <FactoryRow run={run} latestVersion={latestVersion} />
         <StarterRow run={run} starter={starter} parent={detail.parent} now={now} />
         <ItemRow run={run} />
-        <InfoRow icon={<Cloud size={ICON} />} label={`Runs on ${runnerWords(run.runner)}`} />
-        {run.costUsd !== null && (
-          <InfoRow icon={<Coins size={ICON} />} label="Cost" value={costInWords(run.costUsd)} />
-        )}
+        <MomentRows run={run} session={null} />
+        <RunnerRow runner={run.runner} />
       </InfoSection>
+      {steps.facts.length > 0 && (
+        <InfoSection title="Usage" {...fold('usage')}>
+          <FactRows facts={steps} />
+        </InfoSection>
+      )}
       {detail.source && (
         <InfoSection title="Definition" {...fold('definition')}>
           <DefinitionRows runId={run.id} source={detail.source} />
         </InfoSection>
       )}
     </InfoPanel>
+  );
+}
+
+/** Each fact's icon, by its id. */
+const FACT_ICONS: Readonly<Record<FactId, ReactNode>> = {
+  harness: <SquareTerminal size={ICON} />,
+  model: <Cpu size={ICON} />,
+  effort: <Gauge size={ICON} />,
+  speed: <Zap size={ICON} />,
+  ultracode: <Sparkles size={ICON} />,
+  access: <ShieldCheck size={ICON} />,
+  turns: <Repeat size={ICON} />,
+  worked: <Timer size={ICON} />,
+  input: <ArrowDownToLine size={ICON} />,
+  output: <ArrowUpFromLine size={ICON} />,
+  context: <Layers size={ICON} />,
+  subagents: <Bot size={ICON} />,
+  agent: <Bot size={ICON} />,
+  cost: <Coins size={ICON} />,
+  budget: <Wallet size={ICON} />,
+};
+
+/** A section's facts by their names, then what must be said of them. */
+function FactRows({ facts: { facts, notes } }: { facts: Facts }) {
+  return (
+    <>
+      {facts.length > 0 && (
+        <InfoFacts>
+          {facts.map((fact) => (
+            <InfoFact
+              key={fact.id}
+              icon={FACT_ICONS[fact.id]}
+              label={fact.label}
+              value={fact.value}
+              title={fact.title}
+            />
+          ))}
+        </InfoFacts>
+      )}
+      {notes.map((note) => (
+        <InfoQuiet key={note}>{note}</InfoQuiet>
+      ))}
+    </>
+  );
+}
+
+const PLACE_ICONS: Readonly<Record<Place['id'], ReactNode>> = {
+  repository: <FolderGit2 size={ICON} />,
+  commit: <GitCommitVertical size={ICON} />,
+  checkout: <GitBranch size={ICON} />,
+};
+
+/** One of the places a run works in; a link to GitHub when it names one there. */
+function PlaceRow({ place }: { place: Place }) {
+  if (place.name === null) return <PendingRow icon={PLACE_ICONS[place.id]} />;
+  return (
+    <InfoRow
+      icon={PLACE_ICONS[place.id]}
+      label={
+        place.code ? <code className="run-info-code run-info-path">{place.name}</code> : place.name
+      }
+      value={place.note}
+      title={place.title}
+      href={place.url ?? undefined}
+      external
+    />
+  );
+}
+
+/** A row still to come, which keeps its place. */
+function PendingRow({ icon }: { icon: ReactNode }) {
+  return (
+    <InfoRow
+      icon={icon}
+      tone="muted"
+      label={
+        <>
+          <span aria-hidden="true">–</span>
+          <span className="sr-only">Not known yet</span>
+        </>
+      }
+    />
+  );
+}
+
+function RunnerRow({ runner }: { runner: string }) {
+  return <InfoRow icon={<Cloud size={ICON} />} label={`Runs on ${runnerWords(runner)}`} />;
+}
+
+/** When a run started (or was asked for) and ended. */
+function MomentRows({ run, session }: { run: RunSummary; session: CloudSession | null }) {
+  return momentsOf(run, session).map(({ id, label, at }) => (
+    <InfoRow key={id} icon={<Clock size={ICON} />} label={label} value={fullTime(at)} />
+  ));
+}
+
+/** The agent that takes the run's first turn, and the file that defines it. */
+function AgentRow({ name, agents }: { name: string | null; agents: readonly RunAgent[] }) {
+  if (name === null) return null;
+  const file = agentNamed(agents, name)?.file;
+  return (
+    <InfoRow
+      icon={<Bot size={ICON} />}
+      label={<code className="run-info-code run-info-path">{name}</code>}
+      value="Agent"
+      title={file ? `It takes the first turn. Defined in ${file}.` : 'It takes the first turn.'}
+    />
+  );
+}
+
+/**
+ * The automation that started an agent run on a pull request, a link to its factory's definition.
+ * Which automation it was is the session's to say, so its row waits for that.
+ */
+function AutomationRow({
+  run,
+  session,
+  reading,
+}: {
+  run: RunSummary;
+  session: CloudSession | null;
+  reading: boolean;
+}) {
+  const icon = <Workflow size={ICON} />;
+  if (reading && run.item?.kind === 'pr') return <PendingRow icon={icon} />;
+  if (session?.origin?.kind !== 'automation') return null;
+  return (
+    <InfoRow
+      icon={icon}
+      label={session.origin.automation}
+      value="Automation"
+      title={`Open ${run.factory.name}’s definition`}
+      href={hashOfFactoryPage(run.factory.id, 'definition')}
+    />
   );
 }
 
@@ -219,16 +417,21 @@ const AGENT_LOOKS: Record<DispatchedAgentStatus, RunLook> = {
  * The agents an agent run's orchestrator dispatched, as the runner last reported them, live with
  * the page's reads of the session: each a row of its status and name that opens on its last
  * report, kept as written with its line breaks (as text: anyone who can reach an agent can put
- * anything in it). Uncontrolled, so a row the person opened stays open through the reads.
+ * anything in it), under the model its file asks for (what it ran on is in its own conversation,
+ * which this page does not follow). Uncontrolled, so a row the person opened stays open through the reads.
  */
 function AgentsSection({
-  run,
+  session,
+  agents: team,
   fold,
 }: {
-  run: AgentRun;
+  session: CloudSession | null;
+  /** The team's agents, as their files say. */
+  agents: readonly RunAgent[];
   fold: { open: boolean; onToggle: () => void };
 }) {
-  const agents = dispatchedAgents(run);
+  const run: AgentRun | null = session && isAgentRun(session) ? session : null;
+  const agents = run ? dispatchedAgents(run) : [];
   const ended = agents.filter((agent) => agent.status !== 'working').length;
   return (
     <InfoSection
@@ -242,11 +445,14 @@ function AgentsSection({
         ) : undefined
       }
     >
-      {agents.length === 0 ? (
+      {run === null ? (
+        <InfoQuiet>{READING_SESSION_WORDS}</InfoQuiet>
+      ) : agents.length === 0 ? (
         <InfoQuiet>{noAgentsWords(agentRunPhase(run), run.origin.agent)}</InfoQuiet>
       ) : (
         agents.map((agent) => {
           const look = AGENT_LOOKS[agent.status];
+          const asked = agentNamed(team, agent.agent);
           return (
             <details key={agent.id} className="info-agent">
               <summary
@@ -262,6 +468,7 @@ function AgentsSection({
                 <span className="info-row-value">{DISPATCHED_STATUS_WORDS[agent.status]}</span>
                 <ChevronRight className="info-agent-chevron" size={12} aria-hidden="true" />
               </summary>
+              {asked && <p className="info-agent-asked">{askedModelWords(asked)}</p>}
               <p className="info-agent-report">
                 {agent.summary?.trim() ? agent.summary : NO_AGENT_REPORT}
               </p>
@@ -269,6 +476,7 @@ function AgentsSection({
           );
         })
       )}
+      {agents.length > 0 && <InfoQuiet>{DISPATCHED_NOT_COUNTED_WORDS}</InfoQuiet>}
     </InfoSection>
   );
 }
@@ -327,8 +535,17 @@ function LookIcon({ run }: { run: Pick<RunSummary, 'status' | 'phase' | 'waiting
   );
 }
 
-function StatusRow({ run, now }: { run: RunSummary; now: number }) {
-  const worked = workedFor(run, now);
+/** Where a run stands, and how long it has gone on: not for one whose session never ran. */
+function StatusRow({
+  run,
+  session,
+  now,
+}: {
+  run: RunSummary;
+  session: CloudSession | null;
+  now: number;
+}) {
+  const worked = session !== null && neverRan(session) ? null : workedFor(run, now);
   return (
     <InfoRow
       icon={<LookIcon run={run} />}
@@ -390,6 +607,9 @@ function StarterRow({
     );
   }
   const slack = slackSourceOf(run);
+  if (isWebRequest(run)) {
+    return <InfoRow icon={<Lock size={ICON} />} label={WEB_SOURCE_WORDS} value={when} title={at} />;
+  }
   return (
     <InfoRow
       icon={TRIGGER_ICONS[run.trigger] ?? <Timer size={ICON} />}
@@ -420,16 +640,28 @@ function FactoryRow({ run, latestVersion }: { run: RunSummary; latestVersion: nu
         older ? `v${run.factory.version} · latest v${latestVersion}` : `v${run.factory.version}`
       }
       title={`Factory ${run.factory.name}, ${versionWords(run.factory.version, latestVersion)}`}
+      href={hashOfFactoryPage(run.factory.id, 'definition')}
     />
   );
 }
 
 /**
- * The run's pull request or issue, a link to it on its own site; or, for a request from Slack,
- * how it came (a mention, a direct message), a link to its message in Slack.
+ * The run's pull request or issue, a link to it on its own site; for a request from Slack, how it
+ * came (a mention, a direct message), a link to its message in Slack; for a request from the web
+ * app, which is about no item, that it was started in Consola and is private to its person.
  */
 function ItemRow({ run }: { run: RunSummary }) {
   const { item } = run;
+  if (isWebRequest(run)) {
+    return (
+      <InfoRow
+        icon={<Lock size={ICON} />}
+        label={WEB_SOURCE_WORDS}
+        value={WEB_SOURCE_PRIVATE_WORDS}
+        title={WEB_SOURCE_TITLE}
+      />
+    );
+  }
   const slack = slackSourceOf(run);
   if (slack) {
     return (

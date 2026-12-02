@@ -136,6 +136,7 @@ export function messagesForFactoryChange(change: FactoryChange): FactoryFormMess
 
 /** Each page of a factory, as the sidebar lists it and the page's title names it. */
 export const FACTORY_PAGE_LABELS: Record<FactoryPageId, string> = {
+  session: 'New session',
   definition: 'Factory definition',
   settings: 'Settings',
 };

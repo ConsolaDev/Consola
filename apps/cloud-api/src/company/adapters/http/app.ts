@@ -10,6 +10,7 @@ import type {
   SandboxLinkStore,
   TeamStore,
 } from '../../application/ports.js';
+import type { WebSessionPorts } from '../../application/webSessions.js';
 import { requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
 import { cloudSessionRoutes } from './cloudSessions.js';
@@ -36,6 +37,7 @@ import {
   postCloudSessionPass,
   postCloudSessionStop,
   postFactory,
+  postFactorySession,
   postFactoryVersion,
   postRunApproval,
   postTeam,
@@ -45,6 +47,7 @@ import {
 import { factoryRoutes } from './factories.js';
 import { runRoutes } from './runs.js';
 import { teamRoutes } from './teams.js';
+import { webSessionRoutes } from './webSessions.js';
 
 /** Every route of company's contract, in the order `registerCompanyRoutes` registers them. */
 export const COMPANY_ROUTES = [
@@ -75,6 +78,7 @@ export const COMPANY_ROUTES = [
   getCloudSessionLinks,
   putCloudSessionLinkScope,
   postCloudSessionLinkAddress,
+  postFactorySession,
 ];
 
 /** What company's routes need: who is asking, their membership, and the use cases' ports. */
@@ -101,6 +105,11 @@ export type CompanyRouteDeps = {
    * deployment serves none (no `SANDBOX_LINKS_URL`).
    */
   sandboxLinks: SandboxLinkPorts['sandboxLinks'];
+  /**
+   * What a person's sessions with factories need: the cloud sessions' ports, the factories and
+   * their servers, the runs and the teams.
+   */
+  webSessions: WebSessionPorts;
 };
 
 /**
@@ -136,4 +145,5 @@ export function registerCompanyRoutes(app: OpenAPIHono, deps: CompanyRouteDeps):
     links,
     sandboxLinks,
   });
+  webSessionRoutes(app, { caller, ports: deps.webSessions });
 }
