@@ -7915,7 +7915,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The run's session ended: its token reaches nothing more. The relay drops what it kept for the token. */
+                /** @description The run's session ended, or its token is past its 12 hours: it reaches nothing more. The relay drops what it kept for the token. */
                 410: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -9430,7 +9430,7 @@ export interface components {
         McpServerProblem: {
             server: string | null;
             /** @enum {string} */
-            code: "not_connected" | "tools_unread" | "unknown_tool" | "write_needs_grant" | "no_read_only_tools" | "not_in_cloud_runs_yet";
+            code: "not_connected" | "tools_unread" | "unknown_tool" | "write_needs_grant" | "no_read_only_tools";
             message: string;
         };
         /** @description Where the gateway forwards a running session's traffic. */

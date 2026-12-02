@@ -27,7 +27,7 @@ import type { Harness, Member } from './testing/harness.js';
 // The relay's routes on the app as `main.ts` composes it (`startApi`, through `composeApi`), with
 // the relay's internal door stood in for by a `node:http` server on loopback, so a connection is
 // checked as it is saved: what a run token reaches, what a refused request is answered, and the
-// calls the relay reports. A run's token is minted as step 7 will at a run's start.
+// calls the relay reports. A run's token is minted as a run's start mints it.
 
 // Stand-ins, never real credentials.
 const SECRETS_KEY = 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=';
