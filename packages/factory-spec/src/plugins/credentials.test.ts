@@ -159,6 +159,74 @@ describe('safeArguments', () => {
     });
   });
 
+  it.each(['&', ';', '|', ',', ')', '}', '"', "'", ' ', '=', '$', '`', '\\', '#', '\n'])(
+    'takes the whole of a value that holds %j',
+    (mark) => {
+      const value = `hun${mark}ter2`;
+      for (const name of [
+        '--token',
+        '--api-key',
+        '-token',
+        'SPROCKET_TOKEN',
+        'DB_PASS',
+        'api_key',
+      ]) {
+        expect(safeArguments([`${name}=${value}`]).args).toEqual([`${name}=[removed]`]);
+      }
+      expect(safeArguments(['--token', value]).args).toEqual(['--token', '[removed]']);
+      expect(safeArguments(['-u', `amy:${value}`]).args).toEqual(['-u', '[removed]']);
+      expect(safeArguments([`--user=amy:${value}`]).args).toEqual(['--user=[removed]']);
+    },
+  );
+
+  it.each([
+    [
+      ['-u', 'amy:hunter2'],
+      ['-u', '[removed]'],
+    ],
+    [
+      ['--user', 'amy:hunter2'],
+      ['--user', '[removed]'],
+    ],
+    [
+      ['-u', 'amy:${X}hunter2'],
+      ['-u', '[removed]'],
+    ],
+    [
+      ['--token', '-hunter2'],
+      ['--token', '[removed]'],
+    ],
+    [
+      ['--token', '--hunter2'],
+      ['--token', '[removed]'],
+    ],
+    [
+      ['--token', '-Z'],
+      ['--token', '[removed]'],
+    ],
+    [
+      ['--token', '-hunter'],
+      ['--token', '[removed]'],
+    ],
+  ])('takes the credential out of %j', (args, safe) => {
+    expect(safeArguments(args)).toEqual({ args: safe, removed: true });
+  });
+
+  it.each([
+    [['-u', '1000:1000']],
+    [['-u', 'amy']],
+    [['--user=amy']],
+    [['-u', '${NAME}:${PASSWORD}']],
+    [['--token', '--verbose']],
+    [['--token', '-v']],
+    [['--token', '--log=debug']],
+    [['--token=']],
+    [['--token=${SPROCKET_TOKEN}']],
+    [['TOKEN_URL=https://sprocket.example/token']],
+  ])('keeps %j', (args) => {
+    expect(safeArguments(args)).toEqual({ args, removed: false });
+  });
+
   it('finds one beside a placeholder, and in a default', () => {
     expect(
       safeArguments(['--token', '${X}hunter2', '--token=${X:-hunter2}', 'A_TOKEN=${X}hunter2'])
@@ -194,6 +262,7 @@ describe('redacted', () => {
     ['curl -H "Authorization: Bearer hunter2" x', 'curl -H "Authorization: Bearer [removed]" x'],
     ['{"api_key": "hunter2"}', '{"api_key": "[removed]"}'],
     ['SPROCKET_TOKEN=hunter2 review', 'SPROCKET_TOKEN=[removed] review'],
+    ['review --token -hunter2', 'review --token [removed]'],
     ['review --password "my dog"', 'review --password [removed]'],
     ['a -----BEGIN RSA PRIVATE KEY-----\nabc', 'a [removed]'],
     [`review ${RANDOM} now`, 'review [removed] now'],
@@ -205,6 +274,8 @@ describe('redacted', () => {
     'curl -H "Authorization: Bearer $SPROCKET_TOKEN" https://sprocket.example',
     'SPROCKET_TOKEN=$(security find sprocket) review',
     'review --token "$SPROCKET_TOKEN"',
+    'review --token --verbose -v',
+    'review --token -v',
     'git clone ssh://git@github.com/sprocket/review',
     'bash "${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh"',
     'npm_config_registry=https://registry.sprocket.example npm ci',

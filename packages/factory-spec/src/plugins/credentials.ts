@@ -1,7 +1,11 @@
 /*
- * The placeholders a plugin leaves to fill, and the credentials it wrote in instead. A guess at what
- * is one, on the safe side: what looks like a credential is taken out, and no problem repeats it.
- * Every check runs on the very text that is kept, already cleaned by its caller. Internal.
+ * The placeholders a plugin leaves to fill, and the credentials it wrote in instead. What looks like
+ * a credential is taken out, and no problem repeats it. Every check runs on the very text that is
+ * kept, already cleaned by its caller.
+ *
+ * This is a best effort, over text its author already published in their repository, and where it
+ * errs it removes too much. It is never the wall: the wall is that Consola runs no command of a
+ * plugin's and fills in no value from one. Internal.
  */
 
 /** `${NAME}`, `${NAME:-default}` or `${user_config.NAME}`. */
@@ -85,7 +89,10 @@ const VALUE = `("[^"]*"|'[^']*'|(?:\\$\\{[^{}]*\\}|\\$\\([^()]*\\)|[^\\s"'&;|,)}
 /** `API_KEY=…`, `--token=…`, `?api_key=…`. */
 const PAIR = new RegExp(`((?:^|[^\\w-])[\\w-]*(?:${SECRET_WORD})["']?=)${VALUE}`, 'gi');
 /** `--token …`. */
-const FLAG = new RegExp(`((?:^|\\s)-{1,2}[\\w-]*(?:${SECRET_WORD})\\s+)(?!-)${VALUE}`, 'gi');
+const FLAG = new RegExp(
+  `((?:^|\\s)-{1,2}[\\w-]*(?:${SECRET_WORD})\\s+)(?!--[a-z][a-z-]*(?:[=\\s]|$)|-[cdefhinpqtuvy](?:\\s|$))${VALUE}`,
+  'gi',
+);
 /** `Authorization: Bearer …`, `"x-api-key": "…"`. */
 const HEADER = new RegExp(
   `((?:^|[^\\w-])(?:(?:proxy-)?authorization|[\\w-]*[-_](?:key|token|secret|password|auth))["']?\\s*[:=]\\s*["']?)((?:(?:bearer|basic|token|digest)\\s+)?)${VALUE}`,
@@ -176,18 +183,47 @@ export function isSecretVariable(name: string, value: string): boolean {
   return leftover(value, false) !== '';
 }
 
+/** Another flag, clearly: `--word`, `--word=…`, or a short one that commands commonly take. */
+const ANOTHER_FLAG = /^(?:--[a-z][a-z-]*(?:=|$)|-[cdefhinpqtuvy]$)/i;
+/** `name=` or `--name=` at the start of an argument. */
+const ARGUMENT_NAME = /^-{0,2}([\w.-]{1,100})=/;
+const NAME_ENDS_SECRET = new RegExp(`(?:${SECRET_WORD})$`, 'i');
+const LOGIN_ARGUMENT = /^(?:-u|--user)$/;
+
+const isWrittenIn = (value: string): boolean =>
+  leftover(value, false) !== '' && !SETTING.test(value);
+
+/** `name:password`, and not the numbers of a user and a group. */
+const isLogin = (value: string): boolean =>
+  /^[^:]+:[\s\S]/.test(value) && !/^\d+:\d+$/.test(value) && isWrittenIn(value);
+
+/** An argument that is `name=value` with a secret's name: all of its value is the secret. */
+function safePair(arg: string): string | undefined {
+  const found = ARGUMENT_NAME.exec(arg);
+  if (!found) return undefined;
+  const [start, name] = found;
+  const value = arg.slice(start.length);
+  const isSecret =
+    (NAME_ENDS_SECRET.test(name) && isWrittenIn(value)) ||
+    isSecretVariable(name.replace(/[-.]/g, '_'), value) ||
+    (/^--?u(?:ser)?=/.test(start) && isLogin(value));
+  return isSecret ? `${start}${REMOVED}` : undefined;
+}
+
+/** Whether an argument is the value of the flag before it, and a secret for that. */
+function followsSecretFlag(before: string | undefined, arg: string): boolean {
+  if (before === undefined) return false;
+  if (LOGIN_ARGUMENT.test(before)) return isLogin(arg);
+  return SECRET_FLAG.test(before) && !ANOTHER_FLAG.test(arg) && isWrittenIn(arg);
+}
+
 /** A command's arguments, with `[removed]` in place of each credential. */
-export function safeArguments(
-  args: readonly string[],
-  inShell = false,
-): { args: string[]; removed: boolean } {
+export function safeArguments(args: readonly string[]): { args: string[]; removed: boolean } {
   let removed = false;
   const safe = args.map((arg, index) => {
-    const follows = index > 0 && SECRET_FLAG.test(args[index - 1]) && !arg.startsWith('-');
-    const one: Redacted =
-      follows && leftover(arg, inShell) !== '' && !SETTING.test(arg)
-        ? { text: REMOVED, removed: true }
-        : redacted(arg, inShell);
+    const pair = safePair(arg);
+    const whole = pair ?? (followsSecretFlag(args[index - 1], arg) ? REMOVED : undefined);
+    const one: Redacted = whole === undefined ? redacted(arg) : { text: whole, removed: true };
     removed = removed || one.removed;
     return one.text;
   });
