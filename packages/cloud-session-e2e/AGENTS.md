@@ -175,6 +175,35 @@ shares it with the workspace and narrows it back; and once the session stops,
 the app lists it ended, gives no address and no route, and the gateway opens
 it no more. Like the gateway's case, it needs `*.localhost` to resolve.
 
+The relay's case (CON-269) runs a cloud agent run that reaches its factory's
+MCP server through the relay (`apps/relay`, built: its `dist/main.js`). With
+the app stopped, the test writes the GitHub App's installation the workspace
+holds into its folder (`github_installation`, installation `4242001`), starts
+`apps/relay`'s stub MCP server on loopback (`src/testing/stubMcpServer.ts`, by
+path: three tools, two read-only and one that writes, behind a key of its
+own), the relay with every variable it reads (its run door and internal door
+on free ports, `RELAY_ALLOW_LOOPBACK`), and the app with the relay's settings,
+`CONNECTION_SECRETS_KEY` and `GITHUB_WEBHOOK_SECRET`; the runner's sandboxes
+run `@consola/host`'s `src/testing/relayCliSession.ts`, the session command
+over a stand-in CLI that writes down, in a folder of the test's, the MCP
+servers the host hands it as a query opens. As the person, it makes a factory
+whose orchestrator names `tracker: [list_issues]`, and connects `tracker` for
+the workspace, granted to the factory to read, its tools read by the relay as
+it is saved. A signed `pull_request` `opened` delivery starts the run. The
+host hands the orchestrator's CLI exactly `tracker`, at the relay's run door
+with a run token, beside Consola's own server, and tells it to load no other
+(strict mode, claude.ai's connectors off). Then the test is the CLI: through
+the relay the granted tool answers with the stub's words (the stub's key added
+there, never the token), and another read-only tool and a tool that writes
+under the read grant are refused, neither reaching the stub. Once the person
+stops the run, the app's resolve answers the token `410` at once, and the
+relay, which keeps an answer a minute at most, refuses a new session within
+that minute and a half (`401`). Nothing the app, the relay or the runner
+printed holds the relay's secret, the server's key, the sealing key or the
+token. The variables the app reads for these (`RELAY_*`,
+`CONNECTION_SECRETS_KEY`) are empty in every other case, so the developer's
+`.env` fills none.
+
 ## Rules
 
 - **No CLI of the developer's runs.** The test process takes the host's setup
@@ -209,8 +238,8 @@ pnpm exec turbo run test typecheck --filter=@consola/cloud-session-e2e
 ```
 
 Turborepo builds what the test spawns first (`^build`): its `devDependencies`
-name the cloud app, the session gateway, the host, the runner and the
-packages they load from `dist/` (`@consola/runner-protocol`,
+name the cloud app, the session gateway, the relay, the host, the runner and
+the packages they load from `dist/` (`@consola/runner-protocol`,
 `@consola/sandbox`), and PGlite at the app's version, which writes the person
 into the app's folder.
 `pnpm --filter @consola/cloud-session-e2e test` alone builds nothing: on a

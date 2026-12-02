@@ -22,7 +22,15 @@ import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import type { JsonWebKey } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { lookup } from 'node:dns/promises';
 import { createServer as createNetServer } from 'node:net';
@@ -47,6 +55,7 @@ import {
   readStandInLinkPage,
   STAND_IN_LINK_PAGE,
 } from '@consola/runner/src/testing/standInLink.ts';
+import { startStubMcpServer } from '@consola/relay/src/testing/stubMcpServer.ts';
 import {
   STAND_IN_RECORD_NOTICE,
   STAND_IN_RECORD_STARTED_AT,
@@ -127,6 +136,18 @@ const REPLAY_APP_SESSION_HOST = [
  * the runner's stand-in secrets are `test`, which it scrubs out of an entry as out of any line.
  */
 const SCRAPE_POLICY = { connectDomains: ['https://catalog-portal.sprocket.example'] };
+/**
+ * What a local sandbox runs for the relay's case: the host's session command over a stand-in CLI
+ * that writes down, in `folder`, the MCP servers the host hands it as each query opens
+ * (`@consola/host`'s `src/testing/relayCliSession.ts`).
+ */
+const relayCliSessionHost = (folder: string) => [
+  join(dirname(resolve('@consola/host/package.json')), 'src', 'testing', 'relayCliSession.ts'),
+  folder,
+];
+/** The relay as `pnpm --filter @consola/relay build` writes it. */
+const RELAY_MAIN = join(dirname(resolve('@consola/relay/package.json')), 'dist', 'main.js');
+
 /** The session gateway as `pnpm --filter @consola/session-gateway build` writes it. */
 const GATEWAY_MAIN = join(
   dirname(resolve('@consola/session-gateway/package.json')),
@@ -148,6 +169,14 @@ const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
 const AUTH_SECRET = 'auth-secret-sprocket-e2e-0123456789abcdef';
 /** The secret the gateway presents to the app's gateway routes: the app's `GATEWAY_SECRET`. */
 const GATEWAY_SECRET = 'gateway-secret-sprocket-e2e-0123456789abcdef';
+/** The secret the relay and the app present to each other: both's `RELAY_SECRET`. */
+const RELAY_SECRET = 'relay-secret-sprocket-e2e-0123456789abcdef';
+/** The key the app seals an MCP connection's key with (`CONNECTION_SECRETS_KEY`): made for the run. */
+const CONNECTION_SECRETS_KEY = randomBytes(32).toString('base64');
+/** What GitHub signs its webhooks with: the app's `GITHUB_WEBHOOK_SECRET`. */
+const WEBHOOK_SECRET = 'webhook-secret-sprocket-e2e-0123456789abcdef';
+/** The stub MCP server's own key, which only the relay may present to it. */
+const TRACKER_KEY = 'tracker-key-sprocket-e2e-0123456789abcdef';
 const RUNNER_ID = 'r-1';
 const REPOSITORY = 'sprocket/catalog-portal';
 /** Acme's person, whom the test signs in. */
@@ -387,6 +416,7 @@ const appEnvironment = (
   port: number,
   runner: AppRunner | null,
   gateway: AppGateway | null,
+  extra: NodeJS.ProcessEnv = {},
 ): NodeJS.ProcessEnv => ({
   ...env,
   DATABASE_URL: `pglite:${database}`,
@@ -414,19 +444,26 @@ const appEnvironment = (
   SESSION_GATEWAY_URL: gateway === null ? '' : gatewayTemplate(gateway),
   APP_DOCUMENTS_URL: gateway === null ? '' : appDocumentsTemplate(gateway),
   SANDBOX_LINKS_URL: gateway === null ? '' : linksTemplate(gateway),
+  // No relay and no MCP connection, unless a case sets them (`extra`).
+  RELAY_SECRET: '',
+  RELAY_URL: '',
+  RELAY_INTERNAL_URL: '',
+  RELAY_ALLOW_LOOPBACK: '',
+  CONNECTION_SECRETS_KEY: '',
+  ...extra,
 });
 
 /** Starts the app on `port` (a free one when not named), once it listens. */
 const startApp = async (
   on: Machine,
   runner: AppRunner | null,
-  options: { port?: number; gateway?: AppGateway } = {},
+  options: { port?: number; gateway?: AppGateway; extra?: NodeJS.ProcessEnv } = {},
 ): Promise<App> => {
   const port = options.port ?? (await freePort());
   const started = startNode(
     APP_MAIN,
     [],
-    appEnvironment(on, port, runner, options.gateway ?? null),
+    appEnvironment(on, port, runner, options.gateway ?? null, options.extra),
   );
   apps.push(started);
   await waitFor(() => {
@@ -1630,6 +1667,367 @@ describe('a sandbox link through the session gateway', () => {
         return late.status === 404 ? true : undefined;
       }, 'the gateway to stop opening the ended link');
       expectNothingSecretPrinted([grant, cookie.slice(LINK_COOKIE.length + 1)]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+});
+
+/** The GitHub App's installation the workspace holds: an id of the test's, for `sprocket`. */
+const INSTALLATION_ID = 4_242_001;
+/** The pull request whose event starts the agent run, at a head of the test's. */
+const PULL_REQUEST = { number: 7, head: 'a'.repeat(40) } as const;
+
+/**
+ * Writes the GitHub App's installation the workspace holds into the app's folder, with the app
+ * stopped, as the app's own connect writes it once GitHub answered (`github_installation`).
+ */
+const writeInstallation = async (database: string, workspaceId: string) => {
+  const db = new PGlite(database);
+  try {
+    await db.query(
+      'insert into github_installation (installation_id, workspace_id, account_id, account_login, account_type, connected_by, connected_at) values ($1, $2, $3, $4, $5, $6, $7)',
+      [
+        INSTALLATION_ID,
+        workspaceId,
+        9001,
+        'sprocket',
+        'Organization',
+        PERSON.id,
+        new Date().toISOString(),
+      ],
+    );
+  } finally {
+    await db.close();
+  }
+};
+
+/**
+ * The factory's agent team: an orchestrator that may call one tool of the `tracker` server, and
+ * an automation that hands it every pull request opened.
+ */
+const RELAY_TEAM_FILES = [
+  {
+    path: 'agents/orchestrator/agent.md',
+    content:
+      "---\ndescription: Looks up Sprocket's catalog issues.\nagentType: ORCHESTRATOR\nmcpServers:\n  - tracker: [list_issues]\n---\n# Orchestrator\n\nYou look up the issues of Sprocket's catalog.\n",
+  },
+  {
+    path: 'automations/catalog-issues/automation.md',
+    content:
+      "---\nagent: orchestrator\ntriggers:\n  - provider: github\n    event: pull_request_opened\n---\nLook up the catalog's issues this pull request touches.\n",
+  },
+];
+
+/** Delivers GitHub's `pull_request` `opened` event to the app, signed as GitHub signs it. */
+const deliverPullRequest = async (app: App) => {
+  const body = JSON.stringify({
+    action: 'opened',
+    number: PULL_REQUEST.number,
+    pull_request: {
+      number: PULL_REQUEST.number,
+      html_url: `https://github.com/${REPOSITORY}/pull/${PULL_REQUEST.number}`,
+      title: 'Price the catalog in euros',
+      body: 'Customers in Lyon asked.',
+      draft: false,
+      user: { login: 'octocat', type: 'User' },
+      head: { sha: PULL_REQUEST.head, ref: 'euros' },
+      base: { ref: 'main' },
+      labels: [],
+    },
+    repository: { full_name: REPOSITORY },
+    installation: { id: INSTALLATION_ID },
+  });
+  const signature = createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex');
+  const response = await fetch(`${app.url}/api/github/webhooks`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-github-event': 'pull_request',
+      'x-github-delivery': randomUUID(),
+      'x-hub-signature-256': `sha256=${signature}`,
+    },
+    body,
+  });
+  expect(response.status, await response.text()).toBe(201);
+};
+
+/** What the stand-in CLI wrote down as a query opened (`relayCliSession.ts`). */
+type HeardQuery = {
+  readonly servers: Record<
+    string,
+    { readonly type: string; readonly url: string; readonly headers?: Record<string, string> }
+  >;
+  readonly onlyThese: boolean;
+  readonly claudeAiConnectors: boolean;
+};
+
+type McpAnswer = {
+  readonly status: number;
+  readonly session: string | null;
+  readonly answer: {
+    readonly result?: Record<string, unknown>;
+    readonly error?: { readonly message: string };
+  } | null;
+};
+
+/**
+ * One JSON-RPC message to an MCP server over Streamable HTTP, as a CLI sends it: its answer (from
+ * JSON or an event stream), the session the server named, and the status.
+ */
+const askMcp = async (
+  url: string,
+  authorization: string,
+  session: string | null,
+  message: { readonly id?: number; readonly method: string; readonly params?: object },
+): Promise<McpAnswer> => {
+  const headers: Record<string, string> = {
+    authorization,
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': '2025-06-18',
+  };
+  if (session !== null) headers['mcp-session-id'] = session;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ jsonrpc: '2.0', ...message }),
+  });
+  const text = await response.text();
+  const streamed = (response.headers.get('content-type') ?? '').includes('text/event-stream');
+  const messages: Array<{ id?: number }> = streamed
+    ? text
+        .split('\n')
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => JSON.parse(line.slice('data:'.length)) as { id?: number })
+    : response.ok && text !== ''
+      ? [JSON.parse(text) as { id?: number }]
+      : [];
+  const answer = messages.find((each) => message.id !== undefined && each.id === message.id);
+  return {
+    status: response.status,
+    session: response.headers.get('mcp-session-id'),
+    answer: (answer as McpAnswer['answer'] | undefined) ?? null,
+  };
+};
+
+/** Opens an MCP session at `url` as a CLI does: `initialize`, then `notifications/initialized`. */
+const openMcp = async (url: string, authorization: string): Promise<McpAnswer> => {
+  const opened = await askMcp(url, authorization, null, {
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'sprocket-e2e', version: '1.0.0' },
+    },
+  });
+  if (opened.status === 200 && opened.session !== null) {
+    await askMcp(url, authorization, opened.session, { method: 'notifications/initialized' });
+  }
+  return opened;
+};
+
+describe("a cloud agent run's MCP servers", () => {
+  it(
+    'reaches the tool its file names through the relay, no other, and nothing once the run ends',
+    async () => {
+      // The app and the runner of `beforeEach` go: this case's app has a relay, MCP connections
+      // and GitHub's webhooks, and its runner's sandboxes run the stand-in CLI.
+      const before = current();
+      before.runner.child.kill('SIGTERM');
+      expect(await before.runner.exited).toEqual({ code: 0, signal: null });
+      await stopApp(before.app);
+      const { machine: on, signedIn, passPrivateKey } = before;
+      await writeInstallation(on.database, signedIn.workspaceId);
+
+      const stub = await startStubMcpServer({
+        tools: ['list_issues', 'get_issue', 'save_comment'],
+        key: { header: 'authorization', value: `Bearer ${TRACKER_KEY}` },
+        onCall: (call) => ({
+          content: [{ type: 'text', text: `Sprocket's catalog has 3 issues (${call.name}).` }],
+        }),
+      });
+      try {
+        const [appPort, runPort, internalPort] = [
+          await freePort(),
+          await freePort(),
+          await freePort(),
+        ];
+        const relayUrl = `http://127.0.0.1:${runPort}`;
+        // The relay as it is built, every variable it reads set here, so `apps/relay/.env`, the
+        // developer's own, fills none.
+        const relay = startNode(RELAY_MAIN, [], {
+          ...on.env,
+          RELAY_SECRET,
+          API_URL: `http://127.0.0.1:${appPort}`,
+          HOST: '127.0.0.1',
+          INTERNAL_HOST: '127.0.0.1',
+          RUN_PORT: String(runPort),
+          INTERNAL_PORT: String(internalPort),
+          RELAY_ALLOW_LOOPBACK: 'true',
+        });
+        gateways.push(relay);
+        await waitFor(() => {
+          if (!isRunning(relay.child)) {
+            throw new Error(`the relay exited; its stderr:\n${relay.stderr()}`);
+          }
+          return relay.stdout().includes('Consola relay:') ? true : undefined;
+        }, 'the relay to listen');
+
+        const app = await startApp(
+          on,
+          { workspaceId: signedIn.workspaceId, passPrivateKey },
+          {
+            port: appPort,
+            extra: {
+              RELAY_SECRET,
+              RELAY_URL: relayUrl,
+              RELAY_INTERNAL_URL: `http://127.0.0.1:${internalPort}`,
+              RELAY_ALLOW_LOOPBACK: 'true',
+              CONNECTION_SECRETS_KEY,
+              GITHUB_WEBHOOK_SECRET: WEBHOOK_SECRET,
+            },
+          },
+        );
+        const heard = join(on.root, 'heard');
+        mkdirSync(heard);
+        const runner = startRunner(on, app, relayCliSessionHost(heard));
+        cloud = { ...before, app, runner };
+        await untilRunnerConnected(runner);
+
+        // A factory whose orchestrator names one tool of `tracker`, and `tracker` connected for
+        // the workspace and granted to it to read, its tools read by the relay as it is saved.
+        const teams = await askApp<{ teams: Array<{ id: string }> }>('GET', '/api/teams');
+        const teamId = teams.body.teams[0]?.id ?? '';
+        const made = await askApp<{ id: string }>('POST', '/api/factories', {
+          name: 'Catalog',
+          teamId,
+        });
+        expect(made.status).toBe(201);
+        const factoryId = made.body.id;
+        const saved = await askApp<unknown>('POST', `/api/factories/${factoryId}/versions`, {
+          baseVersion: 1,
+          files: RELAY_TEAM_FILES,
+        });
+        expect(saved.status).toBe(201);
+        const connected = await askApp<{
+          health: string;
+          tools: { names: Array<{ name: string; readOnly: boolean }> } | null;
+        }>('POST', '/api/mcp-connections', {
+          name: 'tracker',
+          displayName: 'Sprocket tracker',
+          url: stub.url,
+          scheme: 'bearer',
+          apiKey: TRACKER_KEY,
+          owner: { kind: 'workspace' },
+          grants: [{ factoryId, access: 'read' }],
+        });
+        expect(connected.status).toBe(201);
+        expect(connected.body).toMatchObject({
+          health: 'ok',
+          tools: {
+            names: [
+              { name: 'list_issues', readOnly: true },
+              { name: 'get_issue', readOnly: true },
+              { name: 'save_comment', readOnly: false },
+            ],
+          },
+        });
+
+        // GitHub's event starts the run, which the runner starts in a sandbox of its own.
+        await deliverPullRequest(app);
+        const run = await waitFor(async () => {
+          const runs = await askApp<{ runs: Array<{ id: string }> }>('GET', '/api/runs');
+          return runs.body.runs[0];
+        }, 'the agent run to be recorded');
+        const running = await sessionOnceNot(run.id, 'starting');
+        expect(running).toMatchObject({ status: 'running', error: null, errorCode: null });
+        const sandbox = sandboxProcesses();
+
+        // The host gave the orchestrator's CLI its server through the relay beside Consola's
+        // own, and told it to load no other.
+        const query = await waitFor(() => {
+          const [first] = readdirSync(heard);
+          return first === undefined
+            ? undefined
+            : (JSON.parse(readFileSync(join(heard, first), 'utf8')) as HeardQuery);
+        }, "the orchestrator's query to open");
+        expect(Object.keys(query.servers).sort()).toEqual(['t3-code', 'tracker']);
+        expect(query.onlyThese).toBe(true);
+        expect(query.claudeAiConnectors).toBe(false);
+        const tracker = query.servers.tracker;
+        expect(tracker).toMatchObject({ type: 'http', url: `${relayUrl}/mcp/tracker` });
+        const authorization = tracker?.headers?.Authorization ?? '';
+        expect(authorization).toMatch(/^Bearer [A-Za-z0-9_-]{64}$/);
+        const token = authorization.slice('Bearer '.length);
+
+        // As the CLI: the granted tool works, through the relay, with the stub's own key added
+        // there; another tool is refused, and so is a tool that writes under a read grant.
+        const url = `${relayUrl}/mcp/tracker`;
+        const opened = await openMcp(url, authorization);
+        expect(opened.status).toBe(200);
+        const session = opened.session;
+        const listed = await askMcp(url, authorization, session, { id: 2, method: 'tools/list' });
+        const tools = (listed.answer?.result?.tools ?? []) as Array<{ name: string }>;
+        expect(tools.map((tool) => tool.name)).toEqual(['list_issues']);
+        const called = await askMcp(url, authorization, session, {
+          id: 3,
+          method: 'tools/call',
+          params: { name: 'list_issues', arguments: {} },
+        });
+        expect(JSON.stringify(called.answer?.result)).toContain("Sprocket's catalog has 3 issues");
+        expect(stub.calls.map((call) => call.name)).toEqual(['list_issues']);
+        for (const [id, name] of [
+          [4, 'get_issue'],
+          [5, 'save_comment'],
+        ] as const) {
+          const refused = await askMcp(url, authorization, session, {
+            id,
+            method: 'tools/call',
+            params: { name, arguments: { id: 'CAT-1', issueId: 'CAT-1', body: 'Done.' } },
+          });
+          expect(refused.answer?.error?.message ?? '', name).toContain(name);
+          expect(refused.answer?.result, name).toBeUndefined();
+        }
+        expect(stub.calls.map((call) => call.name)).toEqual(['list_issues']);
+        // Every request the stub had carried the key the relay added, never the run's token.
+        expect(JSON.stringify(stub.requests)).not.toContain(token);
+
+        // The run ends: the app answers the token as ended at once, and the relay, which keeps
+        // an answer a minute at most, refuses it once that minute is over.
+        const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${run.id}/stop`);
+        expect(stopped.status).toBe(202);
+        const resolved = await fetch(`${app.url}/api/relay/resolve`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${RELAY_SECRET}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ token, server: 'tracker' }),
+        });
+        expect(resolved.status).toBe(410);
+        await noneAlive(sandbox, "the sandbox's processes to end");
+        await waitFor(
+          async () => {
+            const late = await openMcp(url, authorization);
+            return late.status === 401 ? true : undefined;
+          },
+          'the relay to refuse the ended run',
+          WAIT_MS,
+        );
+        expect(stub.calls.map((call) => call.name)).toEqual(['list_issues']);
+
+        const printed = [relay.stdout(), relay.stderr()].join('\n');
+        for (const secret of [RELAY_SECRET, TRACKER_KEY, token]) {
+          expect(printed).not.toContain(secret);
+        }
+        expectNothingSecretPrinted([]);
+        for (const started of [...apps, runner]) {
+          const said = [started.stdout(), started.stderr()].join('\n');
+          for (const secret of [RELAY_SECRET, TRACKER_KEY, CONNECTION_SECRETS_KEY, token]) {
+            expect(said).not.toContain(secret);
+          }
+        }
+      } finally {
+        await stub.close();
+      }
     },
     TEST_TIMEOUT_MS,
   );
