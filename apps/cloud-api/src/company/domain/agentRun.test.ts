@@ -212,6 +212,7 @@ describe("an agent run's start, with the plugins installed for its workspace", (
             description: 'Checks a pull request.',
             path: 'plugins/review-kit/skills/check/SKILL.md',
             binaries: 0,
+            withheld: 0,
           },
         ],
         files: [
@@ -224,6 +225,41 @@ describe("an agent run's start, with the plugins installed for its workspace", (
           },
         ],
       },
+    ]);
+  });
+
+  it('never carries what the marketplace entry names for servers, with no plugin.json', () => {
+    const files: PluginFiles = {
+      texts: [
+        { path: 'skills/check/SKILL.md', content: skill },
+        {
+          path: 'config/servers.json',
+          content: '{"tracker":{"url":"https://tracker.sprocket.dev"}}',
+        },
+      ],
+      binaries: [],
+    };
+    const entry = {
+      name: 'review-kit',
+      description: '',
+      keywords: [],
+      source: { kind: 'path' as const, path: 'plugins/review-kit' },
+      manifest: { mcpServers: './config/servers.json' },
+    };
+    const read = readPlugin(files, entry);
+    if (!read.ok) throw new Error('the plugin does not read');
+    const [carried] = installedSkillsOf([
+      {
+        installId: 'install-review-kit',
+        name: 'review-kit',
+        repository: 'sprocket/claude-code-marketplace',
+        plugin: read.plugin,
+        files,
+        entry,
+      },
+    ]).plugins;
+    expect(carried?.files.map((file) => file.path)).toEqual([
+      'plugins/review-kit/skills/check/SKILL.md',
     ]);
   });
 

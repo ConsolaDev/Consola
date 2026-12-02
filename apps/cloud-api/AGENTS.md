@@ -1575,11 +1575,18 @@ in `company/domain/agentRun.ts`, the use cases in
   under (its marketplace entry's, never its manifest's own): the skills an
   agent may use (not person-only), named `<name>:<skill>`, and its text files
   under `plugins/<name>/`, with `${CLAUDE_PLUGIN_ROOT}` and
-  `${CLAUDE_SKILL_DIR}` filled in with their places in the sandbox and every
-  other placeholder left as written. Its hooks, commands, subagents, manifests,
-  MCP and language servers' files, a person-only skill's files and every file
-  that is not text stay out (the catalogue says how many files of a skill were
-  not text). The plan carries the factory's own files first, always whole,
+  `${CLAUDE_SKILL_DIR}` filled in with their places in the sandbox (braced,
+  or bare where no letter, digit or `_` follows) and every other placeholder
+  left as written. Its hooks, commands, subagents, manifests, a person-only
+  skill's files and every file that is not text stay out, and so does every
+  file of servers or hooks, whoever names it: a `.mcp.json`, `mcp.json`,
+  `.lsp.json` or `hooks.json` in any folder, a `.mcpb` or `.dxt` bundle, what
+  the manifest or the marketplace's entry names under `mcpServers`,
+  `lspServers` or `hooks` (`installedPluginsForRuns` hands each plugin its
+  entry as its marketplace was last read, since an install keeps none), and a
+  JSON file holding one of those keys. The catalogue says how many files of a
+  skill were not text, and how many server or hook files its `SKILL.md`
+  names. The plan carries the factory's own files first, always whole,
   then whole plugins in name order while `AGENT_RUN_CAPS` hold (the protocol's
   files, characters, path length, prompt and weight in bytes, less 1 KiB for
   the pull request's checkout). A plugin that does not fit, whose name an

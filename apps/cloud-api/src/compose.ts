@@ -60,9 +60,9 @@ import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
-import { createPlugins, installedPluginFiles } from './company/application/plugins.js';
+import { createPlugins } from './company/application/plugins.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
-import { keepingRunsInStep } from './company/application/agentRuns.js';
+import { installedPluginsForRuns, keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
 import { checkHealth as checkCompanyHealth } from './company/application/health.js';
 import { answeringInSlack } from './company/application/slackAnswers.js';
@@ -382,8 +382,7 @@ export async function composeApi(
         runs: company.runs,
         serversForRun: (workspaceId, factoryId, team) =>
           mcpConnections.serversForRun(workspaceId, factoryId, team),
-        installedPluginFiles: (workspaceId) =>
-          installedPluginFiles({ store: pluginStore }, workspaceId),
+        installedPluginFiles: (workspaceId) => installedPluginsForRuns(pluginStore, workspaceId),
         report,
       },
     },
@@ -434,7 +433,7 @@ export async function composeApi(
                 serversForRun: (workspaceId, factoryId, team) =>
                   mcpConnections.serversForRun(workspaceId, factoryId, team),
                 installedPluginFiles: (workspaceId) =>
-                  installedPluginFiles({ store: pluginStore }, workspaceId),
+                  installedPluginsForRuns(pluginStore, workspaceId),
                 teams: company.teams,
                 membership,
                 apps: slackStores.apps,

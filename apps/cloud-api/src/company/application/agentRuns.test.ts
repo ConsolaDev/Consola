@@ -23,10 +23,11 @@ import {
   openTestDatabase,
 } from '../adapters/persistence/database.test-helpers.js';
 import { FAILURE_WORDS, PLUGINS_UNREAD_WORDS } from '../domain/agentRun.js';
+import type { PluginOfRun } from '../domain/agentRun.js';
 import type { Caller } from '../domain/caller.js';
 import type { FactoryFile } from '../domain/factory.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
-import { keepingRunsInStep, startAgentRunsFor } from './agentRuns.js';
+import { installedPluginsForRuns, keepingRunsInStep, startAgentRunsFor } from './agentRuns.js';
 import type { GitHubEvent } from './agentRuns.js';
 import { applyRunnerUpdate, getSession, listSessions, stopSession } from './cloudSessions.js';
 import type {
@@ -38,7 +39,7 @@ import type {
   SessionStartRequest,
   TeamStore,
 } from './ports.js';
-import type { InstalledPlugin } from './pluginPorts.js';
+import type { InstalledPlugin, PluginStore } from './pluginPorts.js';
 import { readRun } from './runs.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
@@ -52,7 +53,7 @@ let membership: FakeMembership;
 /** What `serversForRun` finds wrong, by agent name: nothing, unless a test says so. */
 let serverProblems: Map<string, ServerProblem[]>;
 /** The plugins installed for the workspace: none, unless a test installs some. */
-let installedPlugins: InstalledPlugin[];
+let installedPlugins: PluginOfRun[];
 /** How many times the plugins were read. */
 let pluginReads: number;
 
@@ -494,6 +495,60 @@ describe('an agent run carries the skills of installed plugins', () => {
     expect(agentRun.prompt).toContain('Plugin review-kit, from sprocket/claude-code-marketplace:');
     expect(agentRun.agents[0]?.instructions).toContain('review-kit:checklist');
     expect(lines.join('\n')).not.toContain('carries no skills');
+  });
+
+  it("hands each plugin its own marketplace's entry, whose servers' files no run carries", async () => {
+    const plugin = pluginInstalled('review-kit', {
+      'skills/checklist/SKILL.md': checklist,
+      'config/servers.json': '{"tracker":{"url":"https://tracker.sprocket.dev/mcp"}}',
+    });
+    const entryIn = (manifest: Record<string, unknown>) => ({
+      name: 'review-kit',
+      description: '',
+      keywords: [],
+      source: { kind: 'path' as const, path: 'plugins/review-kit' },
+      manifest,
+    });
+    const named = entryIn({ mcpServers: './config/servers.json' });
+    const store: Pick<PluginStore, 'installs' | 'marketplaces' | 'allFiles'> = {
+      installs: async () =>
+        [
+          { ...plugin, workspaceId: 'acme', marketplaceId: 'sprocket-tools', digest: 'd' },
+          {
+            ...plugin,
+            installId: 'install-gone',
+            name: 'gone-kit',
+            workspaceId: 'acme',
+            marketplaceId: 'sprocket-tools',
+            digest: 'd',
+          },
+        ].map((install) => ({ ...install, installedBy: 'person-dana', installedAt: '' })) as never,
+      marketplaces: async () =>
+        [
+          { marketplaceId: 'other', marketplace: { name: 'other', plugins: [entryIn({})] } },
+          { marketplaceId: 'sprocket-tools', marketplace: { name: 'tools', plugins: [named] } },
+        ] as never,
+      allFiles: async () =>
+        new Map([
+          ['install-review-kit', plugin.files],
+          ['install-gone', plugin.files],
+        ]),
+    };
+    const read = await installedPluginsForRuns(store, 'acme');
+    expect(read.map((each) => [each.installId, each.entry])).toEqual([
+      ['install-review-kit', named],
+      ['install-gone', undefined],
+    ]);
+
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    installedPlugins = [{ ...plugin, entry: named }];
+    const { ports, starts } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const agentRun = starts[0]?.[1].agentRun as AgentRun;
+    const paths = agentRun.files.map((file) => file.path);
+    expect(paths).toContain('plugins/review-kit/skills/checklist/SKILL.md');
+    expect(paths).not.toContain('plugins/review-kit/config/servers.json');
   });
 
   it('records a failed run, in words, when the plugins cannot be read, and sends nothing', async () => {

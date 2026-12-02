@@ -4,6 +4,7 @@ import type {
   AgentRunPlan,
   AgentTeam,
   InstalledSkills,
+  MarketplaceEntry,
   Plugin,
   PluginFiles,
   PluginNotCarried,
@@ -113,6 +114,11 @@ export type PluginOfRun = {
   repository: string;
   plugin: Plugin;
   files: PluginFiles;
+  /**
+   * Its entry in its marketplace, as the marketplace was last read, when it still lists it: what
+   * the entry names for servers or hooks is never carried, with or without a `plugin.json`.
+   */
+  entry?: MarketplaceEntry | undefined;
 };
 
 /**
@@ -123,7 +129,7 @@ export type PluginOfRun = {
 export function installedSkillsOf(plugins: readonly PluginOfRun[]): InstalledSkills {
   return {
     plugins: plugins.map((each) => ({
-      ...pluginSkillFiles(each.plugin, each.files, AGENT_RUN_FACTORY_DIR, each.name),
+      ...pluginSkillFiles(each.plugin, each.files, AGENT_RUN_FACTORY_DIR, each.name, each.entry),
       id: each.installId,
       repository: each.repository,
     })),
