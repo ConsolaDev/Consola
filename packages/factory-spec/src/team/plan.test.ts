@@ -659,14 +659,18 @@ describe('the skills of installed plugins', () => {
   const MARKETPLACE = 'sprocket/claude-code-marketplace';
   const skill = (description: string, body = 'Do it.') =>
     `---\ndescription: ${JSON.stringify(description)}\n---\n${body}`;
-  /** An installed plugin named `name` (its manifest's), of these files besides its manifest. */
+  /** A plugin installed as `name` (its manifest's name too), of these files besides its manifest. */
   const installed = (
     name: string,
     contents: Readonly<Record<string, string | null>>,
     id = `install-${name}`,
   ): InstalledPluginSkills => {
     const files = filesOf({ '.claude-plugin/plugin.json': JSON.stringify({ name }), ...contents });
-    return { ...pluginSkillFiles(pluginOf(files), files, '/factory'), id, repository: MARKETPLACE };
+    return {
+      ...pluginSkillFiles(pluginOf(files), files, '/factory', name),
+      id,
+      repository: MARKETPLACE,
+    };
   };
   const reviewKit = installed('review-kit', {
     'skills/checklist/SKILL.md': skill(

@@ -69,9 +69,11 @@ function filledIn(text: string, pluginRoot: string, skillDir: string | undefined
 }
 
 /**
- * What a run carries of one installed plugin, its files under `plugins/<plugin>/` (factory-relative)
- * and `root` the factory's folder in the sandbox: every skill an agent may use (not `personOnly`),
- * named `<plugin>:<skill>`, with its description on one line and its `SKILL.md`'s path; and the
+ * What a run carries of one installed plugin, its files under `plugins/<name>/` (factory-relative)
+ * and `root` the factory's folder in the sandbox. `name` is the name it is installed under, its
+ * marketplace entry's, which routes and installs use: never its manifest's own (`plugin.name`),
+ * which may differ. Every skill an agent may use (not `personOnly`), named `<name>:<skill>`, with
+ * its description on one line and its `SKILL.md`'s path; and the
  * plugin's text files its skills may read, which are all of them but its other parts (its manifests,
  * `hooks/`, `commands/`, `agents/`, its MCP and language servers' files, and the files of a skill
  * only a person may run). `${CLAUDE_PLUGIN_ROOT}` becomes the plugin's folder in the sandbox, and
@@ -87,16 +89,17 @@ export function pluginSkillFiles(
   plugin: Plugin,
   files: PluginFiles,
   root: string,
+  name: string,
 ): TeamSkillsFromPlugin {
   const folder = folderOfFiles(files, new Problems());
   const given = plugin.skills.filter((skill) => !skill.personOnly);
-  const none: TeamSkillsFromPlugin = { plugin: plugin.name, skills: [], files: [] };
+  const none: TeamSkillsFromPlugin = { plugin: name, skills: [], files: [] };
   if (given.length === 0) return none;
 
   let end = root.length;
   while (end > 0 && root[end - 1] === '/') end -= 1;
-  const pluginRoot = `${root.slice(0, end)}/${PLUGINS_FOLDER}/${plugin.name}`;
-  const inFactory = (path: string) => `${PLUGINS_FOLDER}/${plugin.name}/${path}`;
+  const pluginRoot = `${root.slice(0, end)}/${PLUGINS_FOLDER}/${name}`;
+  const inFactory = (path: string) => `${PLUGINS_FOLDER}/${name}/${path}`;
 
   const named = new Set(namedServerFiles(folder));
   const parts = new Set([...plugin.commands, ...plugin.agents].map((part) => foldPath(part.path)));
@@ -131,12 +134,12 @@ export function pluginSkillFiles(
     if (!paths.has(path)) return [];
     return [
       {
-        name: `${plugin.name}:${skill.name}`,
+        name: `${name}:${skill.name}`,
         description: oneLine(skill.description, PLUGIN_SKILL_DESCRIPTION_MAX),
         path,
         binaries: binaries.get(skill) ?? 0,
       },
     ];
   });
-  return skills.length === 0 ? none : { plugin: plugin.name, skills, files: carried };
+  return skills.length === 0 ? none : { plugin: name, skills, files: carried };
 }

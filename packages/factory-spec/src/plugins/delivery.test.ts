@@ -8,7 +8,7 @@ const ROOT = '/workspace/factory';
 const skill = (frontmatter = 'description: Checks a pull request.', body = 'Check it.') =>
   `---\n${frontmatter}\n---\n${body}`;
 const delivered = (files: PluginFiles, root = ROOT) =>
-  pluginSkillFiles(pluginOf(files), files, root);
+  pluginSkillFiles(pluginOf(files), files, root, 'review-kit');
 const pathsOf = (files: PluginFiles, root = ROOT) =>
   delivered(files, root).files.map((file) => file.path);
 const contentOf = (files: PluginFiles, path: string) =>
@@ -37,6 +37,29 @@ describe('pluginSkillFiles', () => {
         { path: 'plugins/review-kit/scripts/lint.sh', content: 'echo lint' },
         { path: 'plugins/review-kit/skills/checklist/SKILL.md', content: skill() },
         { path: 'plugins/review-kit/skills/checklist/refs/rules.md', content: 'Rules.' },
+      ],
+    });
+  });
+
+  it("names its folder and its skills by the name it is installed under, not its manifest's", () => {
+    const files = reviewKit({
+      'skills/checklist/SKILL.md': skill(undefined, 'At ${CLAUDE_PLUGIN_ROOT}.'),
+    });
+    expect(pluginSkillFiles(pluginOf(files), files, ROOT, 'sprocket-review')).toEqual({
+      plugin: 'sprocket-review',
+      skills: [
+        {
+          name: 'sprocket-review:checklist',
+          description: 'Checks a pull request.',
+          path: 'plugins/sprocket-review/skills/checklist/SKILL.md',
+          binaries: 0,
+        },
+      ],
+      files: [
+        {
+          path: 'plugins/sprocket-review/skills/checklist/SKILL.md',
+          content: skill(undefined, 'At /workspace/factory/plugins/sprocket-review.'),
+        },
       ],
     });
   });
@@ -131,7 +154,7 @@ describe('pluginSkillFiles', () => {
     expect(contentOf(files, "plugins/review-kit/skills/a$&b$'/SKILL.md")).toBe(
       skill(undefined, "At /workspace/factory/plugins/review-kit/skills/a$&b$'."),
     );
-    const slashed = pluginSkillFiles(pluginOf(files), files, '/workspace/factory//');
+    const slashed = pluginSkillFiles(pluginOf(files), files, '/workspace/factory//', 'review-kit');
     expect(slashed.files[0]?.content).toContain(
       "/workspace/factory/plugins/review-kit/skills/a$&b$'.",
     );

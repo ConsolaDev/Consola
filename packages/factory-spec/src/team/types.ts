@@ -165,7 +165,10 @@ export type SlackRequest = {
 
 /** One skill of an installed plugin, as a run's catalogue lists it (`pluginSkillFiles`). */
 export type PluginSkillEntry = {
-  /** `<plugin>:<skill>`: a plugin's skills are always named with their plugin's name. */
+  /**
+   * `<plugin>:<skill>`: a plugin's skills are always named with the name it is installed under
+   * (its marketplace entry's).
+   */
   name: string;
   /** Its description, on one line. Text the plugin's author wrote. */
   description: string;
@@ -180,7 +183,7 @@ export type PluginSkillEntry = {
  * the text files they may read, by factory-relative path under `plugins/<plugin>/`.
  */
 export type TeamSkillsFromPlugin = {
-  /** The plugin's name, as its manifest gives it: the folder its files are in. */
+  /** The name it is installed under, its marketplace entry's: the folder its files are in. */
   plugin: string;
   skills: PluginSkillEntry[];
   files: TeamFile[];
