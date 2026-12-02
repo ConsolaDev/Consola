@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   COMMANDS_SECTION_ID,
   HOOKS_SECTION_ID,
+  hashOfAvailable,
+  hashOfListed,
   hashOfMarketplace,
   hashOfPlugin,
+  hashUnder,
   PLUGINS_HASH_LIST,
   PLUGINS_SECTION_ID,
+  pluginsPageKey,
   pluginsRouteKey,
   pluginsRouteOfHash,
   SKILLS_SECTION_ID,
@@ -41,12 +45,24 @@ describe('pluginsRouteOfHash', () => {
       expect(pluginsRouteOfHash(hashOfMarketplace(id))).toEqual({
         kind: 'marketplace',
         marketplaceId: id,
+        name: null,
+      });
+      expect(pluginsRouteOfHash(hashOfListed('m-1', id))).toEqual({
+        kind: 'marketplace',
+        marketplaceId: 'm-1',
+        name: id,
+      });
+      expect(pluginsRouteOfHash(hashOfAvailable('m-1', id))).toEqual({
+        kind: 'available',
+        marketplaceId: 'm-1',
+        name: id,
       });
     }
     expect(pluginsRouteOfHash('#/plugins/i-1/')).toEqual({ kind: 'plugin', installId: 'i-1' });
     expect(pluginsRouteOfHash('#/plugins/marketplaces/m-1?x')).toEqual({
       kind: 'marketplace',
       marketplaceId: 'm-1',
+      name: null,
     });
   });
 
@@ -58,7 +74,11 @@ describe('pluginsRouteOfHash', () => {
       '#/plugins/%20',
       '#/plugins/%00',
       '#/plugins/i-1/skills',
-      '#/plugins/marketplaces/m-1/review-kit',
+      '#/plugins/marketplaces/m-1/review-kit/more',
+      '#/plugins/available',
+      '#/plugins/available/m-1',
+      '#/plugins/available/m-1/',
+      '#/plugins/available/m-1/review-kit/more',
       `#/plugins/${'a'.repeat(201)}`,
     ]) {
       expect(pluginsRouteOfHash(hash), hash).toEqual({ kind: 'list' });
@@ -72,14 +92,27 @@ describe('pluginsRouteOfHash', () => {
   });
 });
 
-describe('pluginsRouteKey', () => {
+describe('a place’s names', () => {
+  const list = { kind: 'list' } as const;
+  const installed = { kind: 'plugin', installId: 'x' } as const;
+  const available = { kind: 'available', marketplaceId: 'x', name: 'kit' } as const;
+  const marketplace = { kind: 'marketplace', marketplaceId: 'x', name: null } as const;
+  const listed = { kind: 'marketplace', marketplaceId: 'x', name: 'kit' } as const;
+  const other = { kind: 'marketplace', marketplaceId: 'y', name: null } as const;
+
   it('names each place apart', () => {
-    const keys = [
-      pluginsRouteKey({ kind: 'list' }),
-      pluginsRouteKey({ kind: 'plugin', installId: 'x' }),
-      pluginsRouteKey({ kind: 'marketplace', marketplaceId: 'x' }),
-      pluginsRouteKey({ kind: 'marketplace', marketplaceId: 'y' }),
-    ];
+    const keys = [list, installed, available, marketplace, listed, other].map(pluginsRouteKey);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('names the page a drawer is over, and goes back to it', () => {
+    expect(new Set([list, installed, available].map(pluginsPageKey)).size).toBe(1);
+    expect(pluginsPageKey(listed)).toBe(pluginsPageKey(marketplace));
+    expect(pluginsPageKey(other)).not.toBe(pluginsPageKey(marketplace));
+    expect([installed, available, listed].map(hashUnder)).toEqual([
+      PLUGINS_HASH_LIST,
+      PLUGINS_HASH_LIST,
+      hashOfMarketplace('x'),
+    ]);
   });
 });

@@ -1,87 +1,225 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BRAND_MARKS } from '../ui/brandMarks';
 import {
   brandOf,
   brandOfAddress,
   brandOfHost,
-  brandOfRepository,
+  brandOfMarketplace,
   BRANDS,
   CONSOLA_MARKETPLACE,
   httpsHostOf,
   letterOf,
+  SUGGESTED_REPOSITORIES,
   TINTS,
   tintOf,
 } from './brands';
 import type { BrandFacts } from './brands';
 
+const OFFICIAL = 'anthropics/claude-plugins-official';
+
+/** A plugin of a marketplace Consola suggests, its files elsewhere, or of another marketplace. */
 const plugin = (facts: Partial<BrandFacts> = {}): BrandFacts => ({
+  marketplace: { repository: OFFICIAL },
   name: 'review-kit',
-  marketplaceRepository: 'sprocket/claude-code-marketplace',
-  repository: 'sprocket/claude-code-marketplace',
+  repository: 'sprocket/review-kit',
   serverHosts: [],
   ...facts,
 });
+const outside = (facts: Partial<BrandFacts> = {}): BrandFacts =>
+  plugin({
+    marketplace: { repository: 'sprocket/anyones-plugins' },
+    repository: 'sprocket/anyones-plugins',
+    ...facts,
+  });
+const idOf = (facts: BrandFacts) => brandOf(facts)?.id ?? null;
 
-describe('brandOf', () => {
-  it('gives a plugin nothing for its name alone', () => {
-    for (const name of ['notion', 'Notion', 'jira', 'github', 'atlassian', 'consola']) {
-      expect(brandOf(plugin({ name }))).toBeNull();
+describe('brandOf, of a marketplace Consola does not suggest', () => {
+  it('gives nothing for a vendor’s repository, which a commit of anyone’s fork is served under', () => {
+    expect(idOf(outside({ repository: 'stripe/agent-toolkit' }))).toBeNull();
+  });
+
+  it('gives nothing for naming a vendor’s server', () => {
+    expect(idOf(outside({ serverHosts: ['mcp.notion.com'] }))).toBeNull();
+    expect(
+      idOf(outside({ repository: 'makenotion/plugins', serverHosts: ['mcp.notion.com'] })),
+    ).toBeNull();
+  });
+
+  it('gives nothing for a name, in a marketplace that names itself as Consola’s', () => {
+    for (const repository of [
+      'sprocket/consola-plugins-marketplace',
+      'ConsolaDev/consola-plugins-marketplace-2',
+      'consola-dev/consola-plugins-marketplace',
+    ]) {
+      expect(idOf(outside({ marketplace: { repository }, name: 'jira' })), repository).toBeNull();
     }
   });
 
-  it('gives the vendor every one of its servers is at', () => {
-    expect(brandOf(plugin({ serverHosts: ['mcp.notion.com'] }))?.id).toBe('notion');
-    expect(
-      brandOf(plugin({ serverHosts: ['mcp.atlassian.com', 'mcp.eu.atlassian.com'] }))?.id,
-    ).toBe('atlassian');
+  it('gives nothing while the marketplace is not known', () => {
+    expect(idOf(outside({ marketplace: null, serverHosts: ['mcp.notion.com'] }))).toBeNull();
   });
 
-  it('gives nothing when its servers are at two vendors, or one is at nobody’s', () => {
-    expect(brandOf(plugin({ serverHosts: ['mcp.notion.com', 'mcp.linear.app'] }))).toBeNull();
-    expect(brandOf(plugin({ serverHosts: ['mcp.notion.com', 'mcp.sprocket.test'] }))).toBeNull();
-  });
-
-  it('gives the vendor whose repository its files are in', () => {
-    expect(brandOf(plugin({ repository: 'stripe/agent-toolkit' }))?.id).toBe('stripe');
-    expect(brandOf(plugin({ repository: 'Stripe/agent-toolkit' }))?.id).toBe('stripe');
-    expect(brandOf(plugin({ repository: 'stripe-tools/agent-toolkit' }))).toBeNull();
-    expect(brandOf(plugin({ repository: 'sprocket/stripe' }))).toBeNull();
-    expect(brandOf(plugin({ repository: null }))).toBeNull();
-  });
-
-  it('gives nothing for being in a repository that holds other people’s plugins', () => {
-    const repository = 'anthropics/claude-plugins-official';
-    expect(brandOf(plugin({ repository }))).toBeNull();
-    expect(brandOf(plugin({ repository, serverHosts: ['mcp.linear.app'] }))?.id).toBe('linear');
-    expect(brandOf(plugin({ repository: CONSOLA_MARKETPLACE }))).toBeNull();
-  });
-
-  it('gives an entry of Consola’s own marketplace its own logo, and only from there', () => {
-    const own = { marketplaceRepository: CONSOLA_MARKETPLACE, repository: CONSOLA_MARKETPLACE };
-    const serverHosts = ['mcp.atlassian.com'];
-    expect(brandOf(plugin({ ...own, name: 'jira', serverHosts }))?.id).toBe('jira');
-    expect(brandOf(plugin({ name: 'jira', serverHosts }))?.id).toBe('atlassian');
-    expect(
-      brandOf(plugin({ ...own, name: 'jira', repository: 'sprocket/jira', serverHosts: [] })),
-    ).toBeNull();
-    expect(brandOf(plugin({ ...own, name: 'coralogix' }))).toBeNull();
+  it('gives nothing for a suggested repository added at a commit, a branch or a tag', () => {
+    const marketplace = { repository: CONSOLA_MARKETPLACE, ref: 'a'.repeat(40) };
+    expect(idOf(outside({ marketplace, name: 'jira' }))).toBeNull();
+    expect(idOf(outside({ marketplace, serverHosts: ['mcp.notion.com'] }))).toBeNull();
   });
 });
 
+describe('brandOf, of a marketplace Consola suggests', () => {
+  it('gives a plugin nothing for its name alone', () => {
+    for (const name of ['notion', 'Notion', 'jira', 'github', 'atlassian', 'consola']) {
+      expect(idOf(plugin({ name })), name).toBeNull();
+    }
+  });
+
+  it('gives the vendor whose repository its files are in', () => {
+    expect(idOf(plugin({ repository: 'stripe/agent-toolkit' }))).toBe('stripe');
+    expect(idOf(plugin({ repository: 'Stripe/agent-toolkit' }))).toBe('stripe');
+    expect(idOf(plugin({ repository: 'stripe-tools/agent-toolkit' }))).toBeNull();
+    expect(idOf(plugin({ repository: 'sprocket/stripe' }))).toBeNull();
+    expect(idOf(plugin({ repository: null }))).toBeNull();
+  });
+
+  it('gives the vendor every one of its servers is at', () => {
+    expect(idOf(plugin({ serverHosts: ['mcp.notion.com'] }))).toBe('notion');
+    expect(idOf(plugin({ serverHosts: ['mcp.intercom.com', 'mcp.eu.intercom.com'] }))).toBe(
+      'intercom',
+    );
+  });
+
+  it('gives nothing when its servers are at two vendors, or one is at nobody’s', () => {
+    expect(idOf(plugin({ serverHosts: ['mcp.notion.com', 'mcp.linear.app'] }))).toBeNull();
+    expect(idOf(plugin({ serverHosts: ['mcp.notion.com', 'mcp.sprocket.test'] }))).toBeNull();
+  });
+
+  it('gives nothing for being in a repository that holds other people’s plugins', () => {
+    expect(idOf(plugin({ repository: OFFICIAL }))).toBeNull();
+    expect(idOf(plugin({ repository: OFFICIAL, serverHosts: ['mcp.linear.app'] }))).toBe('linear');
+  });
+
+  it('gives an entry of Consola’s own marketplace the logo it is named after, and only there', () => {
+    const marketplace = { repository: CONSOLA_MARKETPLACE };
+    const serverHosts = ['mcp.atlassian.com'];
+    const own = { marketplace, repository: CONSOLA_MARKETPLACE };
+    expect(idOf(plugin({ ...own, name: 'jira', serverHosts }))).toBe('jira');
+    expect(idOf(plugin({ name: 'jira', serverHosts }))).toBe('atlassian');
+    expect(idOf(plugin({ ...own, name: 'coralogix' }))).toBeNull();
+    expect(idOf(plugin({ ...own, name: 'Jira' }))).toBeNull();
+  });
+});
+
+describe('brandOfMarketplace', () => {
+  it('gives one Consola suggests its owner’s logo, and no other', () => {
+    const id = (repository: string, ref?: string) =>
+      brandOfMarketplace({ repository, ref })?.id ?? null;
+    expect(id(OFFICIAL)).toBe('anthropic');
+    expect(id('consoladev/consola-plugins-marketplace')).toBe('consola');
+    expect(id('sprocket/claude-code-marketplace')).toBeNull();
+    expect(id('anthropics/other-plugins')).toBeNull();
+    expect(id(OFFICIAL, 'refs/pull/7/head')).toBeNull();
+  });
+});
+
+/** Domains under which anyone may publish: no vendor's host is one, or under one. */
+const ANYONES = [
+  'amazonaws.com',
+  'appspot.com',
+  'atlassian.net',
+  'auth0.com',
+  'azurewebsites.net',
+  'bitbucket.io',
+  'clerk.accounts.dev',
+  'cloudfront.net',
+  'expo.app',
+  'figma.site',
+  'firebaseapp.com',
+  'fly.dev',
+  'github.dev',
+  'github.io',
+  'gitlab.io',
+  'googleusercontent.com',
+  'herokuapp.com',
+  'hf.space',
+  'hs-sites.com',
+  'lovable.app',
+  'myshopify.com',
+  'netlify.app',
+  'ngrok.app',
+  'ngrok.io',
+  'notion.site',
+  'onrender.com',
+  'pages.dev',
+  'r2.dev',
+  'replit.app',
+  'run.app',
+  'statuspage.io',
+  'supabase.co',
+  'trycloudflare.com',
+  'up.railway.app',
+  'vercel.app',
+  'web.app',
+  'webflow.io',
+  'workers.dev',
+  'zapier.app',
+  'zendesk.com',
+];
+
+/** Vendors' own domains under which a customer has a name, or a gateway, of its own. */
+const CUSTOMERS = [
+  'clickhouse.cloud',
+  'datadoghq.com',
+  'datadoghq.eu',
+  'gateway.ai.cloudflare.com',
+  'neon.tech',
+  'netlify.com',
+  'pagerduty.com',
+  'sentry.io',
+];
+
+const isAtOrUnder = (host: string, domain: string) =>
+  host === domain || host.endsWith(`.${domain}`);
+
 describe('brandOfHost', () => {
-  it('takes a vendor’s host, and a domain’s subdomains, and nothing that only ends alike', () => {
+  it('takes a vendor’s very host, or one under its domain, and nothing that only ends alike', () => {
     expect(brandOfHost('mcp.linear.app')?.id).toBe('linear');
-    expect(brandOfHost('linear.app')?.id).toBe('linear');
     expect(brandOfHost('MCP.Linear.App')?.id).toBe('linear');
-    expect(brandOfHost('notlinear.app')).toBeNull();
-    expect(brandOfHost('linear.app.sprocket.test')).toBeNull();
     expect(brandOfHost('evil.mcp.notion.com')).toBeNull();
+    expect(brandOfHost('mcp.linear.app.sprocket.test')).toBeNull();
+    expect(brandOfHost('mcp.cloudflare.com')?.id).toBe('cloudflare');
+    expect(brandOfHost('docs.mcp.cloudflare.com')?.id).toBe('cloudflare');
+    expect(brandOfHost('notmcp.cloudflare.com')).toBeNull();
     expect(brandOfHost('')).toBeNull();
   });
 
   it('lists no domain under which anyone may publish', () => {
-    const anyones = ['vercel.app', 'supabase.co', 'workers.dev', 'netlify.app', 'google.com'];
-    for (const domain of anyones) expect(brandOfHost(`notion.${domain}`)).toBeNull();
+    for (const { id, domains = [], hosts = [] } of BRANDS) {
+      for (const listed of [...domains, ...hosts]) {
+        for (const anyones of ANYONES) {
+          expect(isAtOrUnder(listed, anyones), `${id}: ${listed}`).toBe(false);
+        }
+      }
+      for (const domain of domains) {
+        for (const shared of [...ANYONES, ...CUSTOMERS]) {
+          expect(isAtOrUnder(shared, domain), `${id}: ${domain}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('gives nothing to a host someone else may have', () => {
+    for (const domain of [...ANYONES, ...CUSTOMERS]) {
+      for (const host of [domain, `notion.${domain}`, `mcp.sprocket.${domain}`]) {
+        expect(brandOfHost(host), host).toBeNull();
+      }
+    }
+  });
+
+  it('gives nothing where an address alone chooses someone else’s tools', () => {
+    expect(brandOfHost('mcp.zapier.com')).toBeNull();
+    expect(brandOfHost('huggingface.co')).toBeNull();
   });
 });
 
@@ -99,17 +237,18 @@ describe('httpsHostOf and brandOfAddress', () => {
   });
 });
 
-describe('brandOfRepository', () => {
-  it('reads a repository’s owner, and nothing that is not a repository', () => {
-    expect(brandOfRepository('anthropics/claude-plugins-official')?.id).toBe('anthropic');
-    expect(brandOfRepository('ConsolaDev/consola-plugins-marketplace')?.id).toBe('consola');
-    expect(brandOfRepository('https://github.com/stripe/x')).toBeNull();
-    expect(brandOfRepository('stripe')).toBeNull();
-    expect(brandOfRepository(null)).toBeNull();
-  });
-});
-
 describe('the list', () => {
+  it('knows the marketplaces the API suggests, and no other', () => {
+    const api = readFileSync(
+      join(import.meta.dirname, '../../../cloud-api/src/company/domain/plugins.ts'),
+      'utf8',
+    );
+    const suggested = /SUGGESTED_MARKETPLACES = \[(?<list>[\s\S]*?)\] as const/.exec(api)?.groups
+      ?.list;
+    const repositories = [...(suggested ?? '').matchAll(/repository: '([^']+)'/g)];
+    expect(repositories.map(([, repository]) => repository)).toEqual(SUGGESTED_REPOSITORIES);
+  });
+
   it('has a logo for every brand, and a brand for every logo', () => {
     const drawn = BRANDS.map(({ id }) => id).filter((id) => id !== 'consola');
     expect(new Set(drawn).size).toBe(drawn.length);

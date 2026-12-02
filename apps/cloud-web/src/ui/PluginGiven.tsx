@@ -38,8 +38,8 @@ import { describe, oneLine } from '../domain/plugins';
 import type {
   CarriedFile,
   CarriedSkill,
-  PluginCarried,
   PluginUpdatePreview,
+  PreviewedPlugin,
 } from '../domain/plugins';
 import type { UpdateStanding } from '../domain/pluginUpdate';
 import { Words } from './McpConnections';
@@ -61,16 +61,17 @@ export type GivenOpen = 'listed' | 'folded' | 'new';
 
 /** What agents get of a plugin: how much, then each skill's files and the shared ones. */
 export function Given({
-  carried,
+  plugin,
   level,
   startsOpen,
 }: {
-  carried: PluginCarried;
+  plugin: Pick<PreviewedPlugin, 'carried' | 'mcpServers'>;
   level: 3 | 4;
   startsOpen: GivenOpen;
 }) {
   const Heading = level === 3 ? 'h3' : 'h4';
   const id = useId();
+  const { carried } = plugin;
   const refused = carried.refused !== null;
   const asNew = startsOpen === 'new';
   const open =
@@ -83,7 +84,7 @@ export function Given({
         </Heading>
         <p className={refused ? 'plugins-unseen' : 'connections-group-purpose'}>
           {refused && <TriangleAlert size={14} aria-hidden="true" />}
-          <span>{givenWords(carried)}</span>
+          <span>{givenWords(plugin)}</span>
         </p>
       </div>
       {givenGroups(carried).map((group, at) => (

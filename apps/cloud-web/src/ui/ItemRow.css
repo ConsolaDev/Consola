@@ -32,7 +32,7 @@
 
 .item-group-count {
   margin-left: 8px;
-  color: var(--gray-a10);
+  color: var(--text-2);
   font-weight: var(--font-weight-normal);
   font-variant-numeric: tabular-nums;
 }
@@ -54,10 +54,9 @@
 .item-row {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
-  min-height: 36px;
   padding: 8px 10px;
   border-radius: 8px;
   transition: background 120ms ease;
@@ -68,8 +67,11 @@
   flex: 1;
   flex-direction: column;
   align-items: flex-start;
+  /* As tall as the tile beside it, so a name alone sits in its middle. */
+  justify-content: center;
   gap: 1px;
   min-width: 0;
+  min-height: 36px;
 }
 
 .item-name-line {
@@ -130,7 +132,7 @@
 .item-line {
   max-width: 100%;
   overflow: hidden;
-  color: var(--gray-a10);
+  color: var(--text-2);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   text-overflow: ellipsis;
@@ -141,13 +143,37 @@
   max-width: 100%;
 }
 
+/* A row on one line: how it stands sits at the right of its name, or under it where that is too
+   long for the line. */
+.item-grid[data-dense] > .item-row {
+  gap: 10px;
+  padding-block: 3px;
+}
+
+.item-grid[data-dense] > .item-row > .brand-tile {
+  margin-top: 3px;
+}
+
+.item-grid[data-dense] > .item-row > .item-text {
+  flex-flow: row wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-height: 0;
+  padding-block: 5px;
+}
+
+.item-grid[data-dense] > .item-row > .item-aside {
+  min-height: 30px;
+}
+
 /* Nothing to do with it, or not yet: its tile and its name step back. */
 .item-row[data-quiet] .brand-tile {
-  opacity: 0.55;
+  opacity: 0.65;
 }
 
 .item-row[data-quiet] .item-name {
-  color: var(--gray-a11);
+  color: var(--text-2);
   font-weight: var(--font-weight-normal);
 }
 
@@ -155,6 +181,11 @@
   border-radius: 2px;
   background: var(--accent-a4);
   color: inherit;
+}
+
+/* Quieter in the line, so the name reads first. */
+.item-line > .item-matched {
+  background: var(--accent-a3);
 }
 
 /* ---- What to do with a row, at its right, over the link the row is ---- */
@@ -166,14 +197,14 @@
   flex-shrink: 0;
   align-items: center;
   gap: 4px;
+  min-height: 36px;
 }
 
 @media (hover: hover) {
   .item-row[data-aside="shows"] .item-aside {
     position: absolute;
-    top: 0;
+    top: 8px;
     right: 10px;
-    bottom: 0;
     opacity: 0;
     transition: opacity 120ms ease;
   }
@@ -232,13 +263,18 @@
 .item-button.bare {
   border-color: transparent;
   background: transparent;
-  color: var(--gray-a11);
+  color: var(--text-2);
 }
 
 .item-button.bare:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: transparent;
   background: var(--gray-a3);
   color: var(--gray-12);
+}
+
+/* At a row's end, its words line up with the column's edge. */
+.item-aside > .item-button.bare {
+  margin-right: -8px;
 }
 
 .item-button.primary {
@@ -252,13 +288,17 @@
   background: var(--accent-10);
 }
 
-.item-button.danger {
+/* Red only as it is about to be pressed. */
+.item-button.danger:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) {
+  background: var(--red-a3);
   color: var(--red-11);
 }
 
-.item-button.danger:hover:not(:disabled, [aria-disabled="true"]) {
-  background: var(--red-a3);
-  color: var(--red-11);
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  .item-button {
+    min-height: 36px;
+  }
 }
 
 /* ---- Nothing found, and rows on their way ---- */
@@ -269,7 +309,7 @@
   align-items: center;
   gap: 12px;
   padding: 40px 16px;
-  color: var(--gray-a11);
+  color: var(--text-2);
   font-size: var(--font-size-md);
   text-align: center;
   overflow-wrap: anywhere;

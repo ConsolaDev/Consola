@@ -1,0 +1,66 @@
+/* A marketplace's sync (`MarketplaceSync`), and the check that draws itself when something is done. */
+
+/* The mark sits in the line, so a long one wraps under it as words do. */
+.sync-words svg {
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+
+.sync-words[data-failed] {
+  color: var(--amber-11);
+}
+
+.sync-button {
+  padding-inline: 8px;
+}
+
+/* On a narrow window a row keeps its room for the words: the arrow alone, which its name says. */
+@media (max-width: 640px) {
+  .item-aside .sync-button-words {
+    display: none;
+  }
+}
+
+.sync-said {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.sync-said[data-failed] {
+  color: var(--red-11);
+}
+
+.drawn-check {
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--green-11);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sync-turning {
+    animation: sync-turn 900ms linear infinite;
+  }
+
+  .drawn-check path {
+    stroke-dasharray: 1;
+    animation: check-draws 220ms ease-out backwards;
+  }
+}
+
+@keyframes sync-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes check-draws {
+  from {
+    stroke-dashoffset: 1;
+  }
+}

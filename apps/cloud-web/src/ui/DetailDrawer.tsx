@@ -5,6 +5,9 @@ import { mcpDialogClosed, openMcpDialog } from '../domain/mcpConnections';
 import { CLOSE } from '../domain/pluginMessages';
 import './DetailDrawer.css';
 
+/** The longest line the head holds; a longer one is whole at the body's top instead. */
+const LINE_SHOWN = 110;
+
 /**
  * One thing in full, in a drawer at the window's right (the whole window where it is narrow), over
  * the list it came from: its tile, its name and one line, how it stands and its main action, then
@@ -35,6 +38,8 @@ export function DetailDrawer({
   children: ReactNode;
 }) {
   const id = useId();
+  const said = line === undefined || line === '' ? null : line;
+  const isLong = said !== null && said.length > LINE_SHOWN;
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // Closed in a layout effect's cleanup, while it is still in the page, so it hands the keyboard
@@ -74,12 +79,15 @@ export function DetailDrawer({
             <h2 ref={heading} id={id} tabIndex={-1} className="detail-drawer-title">
               {title}
             </h2>
-            {line !== undefined && line !== '' && <p className="detail-drawer-line">{line}</p>}
+            {said !== null && !isLong && <p className="detail-drawer-line">{said}</p>}
             {state}
           </div>
           {actions !== undefined && <div className="detail-drawer-actions">{actions}</div>}
         </header>
-        <div className="detail-drawer-body">{children}</div>
+        <div className="detail-drawer-body">
+          {isLong && <p className="detail-drawer-about">{said}</p>}
+          {children}
+        </div>
       </div>
     </dialog>
   );

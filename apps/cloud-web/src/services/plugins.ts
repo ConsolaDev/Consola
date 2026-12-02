@@ -1,5 +1,6 @@
 import { fileChanges } from '../domain/pluginGiven';
 import type {
+  AvailablePlugin,
   CarriedChanges,
   CarriedFile,
   CarriedSkill,
@@ -83,6 +84,8 @@ function isMarketplace(value: unknown): value is MarketplaceView {
     hasTexts(value, 'commit', 'readAt') &&
     isTextOrNone(value.ref) &&
     Number.isInteger(value.pluginCount) &&
+    Number.isInteger(value.readCount) &&
+    typeof value.syncWaiting === 'boolean' &&
     listOf(value.problems, isProblem) &&
     SYNC_STATES.has(value.syncState) &&
     [value.syncedAt, value.syncedCommit, value.syncProblem, value.nextSyncAt].every(isTextOrNull)
@@ -107,6 +110,19 @@ const isEntry = (value: unknown): value is MarketplaceDetail['entries'][number] 
   isTextOrNull(value.commit) &&
   isTextOrNull(value.problem) &&
   [value.version, value.category, value.author, value.homepage].every(isTextOrNone);
+
+const isAvailable = (value: unknown): value is AvailablePlugin =>
+  isObject(value) &&
+  hasTexts(value, 'marketplaceId', 'name', 'title', 'description') &&
+  listOf(value.keywords, isText) &&
+  isSource(value.source) &&
+  isTextOrNull(value.installId) &&
+  ENTRY_STATES.has(value.state) &&
+  isTextOrNull(value.commit) &&
+  isTextOrNull(value.problem) &&
+  [value.version, value.category, value.author].every(isTextOrNone) &&
+  (value.counts === null || isCounts(value.counts)) &&
+  listOf(value.serverHosts, isText);
 
 const isMarketplaceDetail = (value: unknown): value is MarketplaceDetail =>
   isObject(value) &&
@@ -420,6 +436,10 @@ type Workspace = { id: string };
 
 export type PluginsService = {
   load(workspace: Workspace): Promise<{ kind: 'loaded'; plugins: PluginsView } | PluginFailure>;
+  /** Every plugin the workspace's marketplaces list, installed or not. */
+  available(
+    workspace: Workspace,
+  ): Promise<{ kind: 'loaded'; plugins: AvailablePlugin[] } | PluginFailure>;
   /** Sends no `ref` for one left empty, which is the repository's default branch. */
   addMarketplace(
     workspace: Workspace,
@@ -493,6 +513,17 @@ export function createPluginsService(options: ApiOptions = {}): PluginsService {
         200,
         (api) => api.GET('/api/plugins'),
         (data) => (isPlugins(data) ? { kind: 'loaded', plugins: data } : null),
+      ),
+
+    available: (workspace) =>
+      reading(
+        workspace,
+        200,
+        (api) => api.GET('/api/plugins/available'),
+        (data) =>
+          isObject(data) && listOf(data.plugins, isAvailable)
+            ? { kind: 'loaded', plugins: data.plugins }
+            : null,
       ),
 
     addMarketplace: (workspace, { repository, ref }) =>

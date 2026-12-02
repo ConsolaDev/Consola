@@ -19,7 +19,7 @@
 }
 
 .detail-facts dt {
-  color: var(--gray-a10);
+  color: var(--text-2);
   font-size: var(--font-size-xs);
   letter-spacing: 0.05em;
   text-transform: uppercase;

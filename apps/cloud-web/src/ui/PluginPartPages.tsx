@@ -1,27 +1,29 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import {
+  CLEAR_SEARCH,
   GO_TO_PLUGINS,
   loadingWords,
   messageForPluginFailure,
+  nothingMatches,
   PART_EMPTY,
   PART_INTROS,
   PART_WORDS,
+  plural,
+  searchLabel,
   TEXT_GONE,
 } from '../domain/pluginMessages';
 import type { PartPage } from '../domain/pluginMessages';
 import { matchesSearch, rowKey, SEARCH_FROM, sortHooks, sortRows, textOf } from '../domain/plugins';
 import type { HookRow, PluginsView, TextPart } from '../domain/plugins';
 import { hashOfPlugin, PLUGINS_HASH_LIST } from '../domain/pluginsRoute';
-import { ConnectionsLoading, NoteCard, ReadFailed, TryAgain } from './ConnectionParts';
+import { ConnectionsLoading, ReadFailed, TryAgain } from './ConnectionParts';
+import { CustomizeHeader, SearchBox } from './CustomizeHeader';
+import { NothingFound } from './ItemRow';
 import {
   FileText,
   FromPlugin,
   HookText,
-  NothingMatches,
-  PageHead,
   PartMark,
-  SearchField,
   StaleNote,
   TextLoading,
   TextRow,
@@ -53,15 +55,25 @@ export function HooksPage({ workspace }: SectionProps) {
 
 function PluginPartPage({ workspaceId, part }: { workspaceId: string; part: PartPage }) {
   const plugins = usePlugins(workspaceId);
-  const { title, many } = PART_WORDS[part];
+  const { title, one, many } = PART_WORDS[part];
   const [query, setQuery] = useState('');
   const { state } = plugins;
   const view = state?.answer.kind === 'loaded' ? state.answer.plugins : null;
   const count = view?.components[part].length ?? 0;
+  const found = view === null ? 0 : keptOf(view.components, part, query).length;
 
   return (
     <div className="connections mcp-page">
-      <PageHead title={title} intro={PART_INTROS[part]} />
+      <CustomizeHeader title={title} line={PART_INTROS[part]}>
+        {count >= SEARCH_FROM && (
+          <SearchBox
+            label={searchLabel(many)}
+            value={query}
+            onChange={setQuery}
+            found={query.trim() === '' ? null : `${plural(found, one, many)}.`}
+          />
+        )}
+      </CustomizeHeader>
       {state === null ? (
         <ConnectionsLoading label={loadingWords(many)} rows={3} />
       ) : state.answer.kind !== 'loaded' ? (
@@ -70,70 +82,68 @@ function PluginPartPage({ workspaceId, part }: { workspaceId: string; part: Part
           onRetry={() => plugins.reload()}
         />
       ) : count === 0 ? (
-        <NoteCard
-          text={PART_EMPTY[part]}
-          aside={
-            <a className="settings-button plugins-button-link" href={PLUGINS_HASH_LIST}>
-              {GO_TO_PLUGINS}
-            </a>
-          }
+        <div className="item-nothing">
+          <p>{PART_EMPTY[part]}</p>
+          <a className="item-button" href={PLUGINS_HASH_LIST}>
+            {GO_TO_PLUGINS}
+          </a>
+        </div>
+      ) : found === 0 ? (
+        <NothingFound
+          words={nothingMatches(query)}
+          clear={CLEAR_SEARCH}
+          onClear={() => setQuery('')}
         />
       ) : (
-        <div className="connections-group">
-          {count >= SEARCH_FROM && <SearchField many={many} value={query} onChange={setQuery} />}
-          <PartList
-            workspaceId={workspaceId}
-            part={part}
-            components={state.answer.plugins.components}
-            query={query}
-          />
+        <div className="item-group">
           {state.stale && <StaleNote onRetry={() => plugins.reload(true)} />}
+          <ul className="plugins-rows">
+            {part === 'hooks' ? (
+              <HookRows rows={hooksKept(state.answer.plugins.components.hooks, query)} />
+            ) : (
+              <TextRows
+                workspaceId={workspaceId}
+                part={part}
+                rows={rowsKept(state.answer.plugins.components[part], query)}
+              />
+            )}
+          </ul>
         </div>
       )}
     </div>
   );
 }
 
-function PartList({
-  workspaceId,
-  part,
-  components,
-  query,
-}: {
-  workspaceId: string;
-  part: PartPage;
-  components: PluginsView['components'];
-  query: string;
-}) {
-  return part === 'hooks' ? (
-    <HookList rows={components.hooks} query={query} />
-  ) : (
-    <TextList workspaceId={workspaceId} part={part} rows={components[part]} query={query} />
-  );
-}
-
-/** The rows a search keeps, or that it keeps none. */
-function Kept({ query, rows }: { query: string; rows: ReactNode[] }) {
-  if (rows.length === 0) return <NothingMatches query={query} />;
-  return <ul className="connections-list">{rows}</ul>;
-}
-
-function HookList({ rows, query }: { rows: readonly HookRow[]; query: string }) {
-  const kept = sortHooks(rows).filter((hook) =>
+/** The hooks a search keeps, by their event. */
+function hooksKept(rows: readonly HookRow[], query: string): HookRow[] {
+  return sortHooks(rows).filter((hook) =>
     matchesSearch(query, [hook.event, hook.matcher, hook.command, hook.type, hook.plugin]),
   );
-  return (
-    <Kept
-      query={query}
-      rows={kept.map((hook, at) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: two hooks of one plugin may be alike.
-        <li key={`${hook.installId} ${at}`} className="plugins-row flat">
-          <HookText hook={hook} />
-          <FromPlugin href={hashOfPlugin(hook.installId)} plugin={hook.plugin} />
-        </li>
-      ))}
-    />
+}
+
+/** The skills, subagents or commands a search keeps, by name. */
+function rowsKept(rows: readonly Row[], query: string): Row[] {
+  return sortRows(rows).filter((row) =>
+    matchesSearch(query, [row.name, row.description, row.plugin]),
   );
+}
+
+function keptOf(
+  components: PluginsView['components'],
+  part: PartPage,
+  query: string,
+): ReadonlyArray<Row | HookRow> {
+  return part === 'hooks' ? hooksKept(components.hooks, query) : rowsKept(components[part], query);
+}
+
+function HookRows({ rows }: { rows: readonly HookRow[] }) {
+  return rows.map((hook, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: two hooks of one plugin may be alike.
+    <li key={`${hook.installId} ${at}`} className="plugins-row flat">
+      <HookText hook={hook} />
+      <FromPlugin href={hashOfPlugin(hook.installId)} plugin={hook.plugin} />
+    </li>
+  ));
 }
 
 /** A row of skills, subagents or commands. */
@@ -147,21 +157,16 @@ type Row = {
   model?: string;
 };
 
-function TextList({
+function TextRows({
   workspaceId,
   part,
   rows,
-  query,
 }: {
   workspaceId: string;
   part: TextPart;
   rows: readonly Row[];
-  query: string;
 }) {
   const { texts, open } = usePluginTexts(workspaceId);
-  const kept = sortRows(rows).filter((row) =>
-    matchesSearch(query, [row.name, row.description, row.plugin]),
-  );
 
   function text(row: Row) {
     const held = texts[row.installId];
@@ -181,21 +186,16 @@ function TextList({
     return <FileText path={file.path} text={file.text} />;
   }
 
-  return (
-    <Kept
-      query={query}
-      rows={kept.map((row) => (
-        <TextRow
-          key={rowKey(row)}
-          name={row.name}
-          description={row.description}
-          marks={<PartMark part={part} row={row} />}
-          aside={<FromPlugin href={hashOfPlugin(row.installId)} plugin={row.plugin} />}
-          onOpen={() => void open(row.installId)}
-        >
-          {() => text(row)}
-        </TextRow>
-      ))}
-    />
-  );
+  return rows.map((row) => (
+    <TextRow
+      key={rowKey(row)}
+      name={row.name}
+      description={row.description}
+      marks={<PartMark part={part} row={row} />}
+      aside={<FromPlugin href={hashOfPlugin(row.installId)} plugin={row.plugin} />}
+      onOpen={() => void open(row.installId)}
+    >
+      {() => text(row)}
+    </TextRow>
+  ));
 }

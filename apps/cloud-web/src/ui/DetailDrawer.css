@@ -49,7 +49,7 @@
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--gray-a11);
+  color: var(--text-2);
   cursor: pointer;
 }
 
@@ -61,6 +61,15 @@
 .detail-drawer-close:focus-visible {
   outline: 2px solid var(--accent-8);
   outline-offset: 0;
+}
+
+@media (pointer: coarse) {
+  .detail-drawer-close {
+    top: 10px;
+    right: 10px;
+    width: 36px;
+    height: 36px;
+  }
 }
 
 .detail-drawer-head {
@@ -96,8 +105,16 @@
 
 .detail-drawer-line {
   margin: 0;
-  color: var(--gray-a11);
+  color: var(--text-2);
   font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+/* A long one, whole, at the body's top. */
+.detail-drawer-about {
+  margin: 0;
+  color: var(--text-2);
   line-height: var(--line-height-normal);
   overflow-wrap: anywhere;
 }
@@ -135,8 +152,26 @@
 
 .detail-drawer-note {
   margin: -6px 0 0;
-  color: var(--gray-a11);
+  color: var(--text-2);
   font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+/* Groups drawn as the pages draw them take a section's heading here. */
+.detail-drawer .connections-group-label {
+  padding: 0;
+  color: var(--gray-12);
+  font-size: var(--font-size-md);
+}
+
+.detail-drawer .connections-group-head {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.detail-drawer .connections-group-purpose {
+  padding: 0;
+  color: var(--text-2);
   line-height: var(--line-height-normal);
 }
 

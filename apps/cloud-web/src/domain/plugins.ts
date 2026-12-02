@@ -27,6 +27,8 @@ export type MarketplaceView = Schemas['MarketplaceView'];
 export type MarketplaceDetail = Schemas['MarketplaceDetail'];
 export type MarketplaceEntry = Schemas['MarketplaceEntryView'];
 export type SuggestedMarketplace = Schemas['SuggestedMarketplace'];
+/** A plugin one of the workspace's marketplaces lists, installed or not. */
+export type AvailablePlugin = Schemas['AvailablePlugin'];
 /** What installing a plugin would bring: the plugin, then each plugin it needs, each pinned. */
 export type PluginPreview = Schemas['PluginPreview'];
 /** What updating an installed plugin would do: what it adds, removes and changes first. */
@@ -313,8 +315,8 @@ export function searchEntries(
 /** A list with fewer rows than this is read at a glance, so it offers no search. */
 export const SEARCH_FROM = 8;
 
-/** How many of a marketplace's entries are drawn at first, and how many Show more adds. */
-export const ENTRIES_SHOWN = 100;
+/** How many of a long list's plugins are drawn until the person asks for all of them. */
+export const ENTRIES_SHOWN = 40;
 
 /**
  * What one entry offers: its install to open, to preview it, why it cannot be installed (in the

@@ -1,10 +1,19 @@
 import { repositoryOf, sameRepository } from './plugins';
 
 /**
- * Whose logo a plugin or an MCP server may wear. A name is easily faked, so a logo shows only when
- * something harder to fake says so: its MCP servers are at the vendor's own https hosts, its files
- * are in the vendor's own repositories on GitHub, or Consola's own marketplace lists it. Anything
- * else wears a letter (`letterOf`). The logos themselves are `ui/brandMarks.ts`'s.
+ * Whose logo an MCP server, a plugin or a marketplace may wear. A logo says "this is the vendor's",
+ * so it shows only for what an outsider can't make up:
+ *
+ * - An MCP server is whoever's host its https address is at (`brandOfHost`): that is where every
+ *   call to it goes.
+ * - A plugin wears one only when it comes from a marketplace Consola itself suggests, at its default
+ *   branch, whose keeper chose the entry (`brandOf`). Nothing the plugin says of itself is enough.
+ *   A repository's owner is not: GitHub serves a commit of anyone's fork or pull request under the
+ *   vendor's own name, and an entry may pin one. Its servers' hosts are not: any plugin may name
+ *   `mcp.notion.com` beside skills and hooks of its own. So a plugin of any other marketplace wears
+ *   a letter, a private one's too.
+ *
+ * Whatever wears no logo wears a letter (`letterOf`). The logos are `ui/brandMarks.ts`'s.
  */
 
 export type Brand = {
@@ -13,7 +22,7 @@ export type Brand = {
   name: string;
   /**
    * Domains whose every host is the vendor's: itself and any subdomain. Never one under which
-   * someone else may put a page or run code (`vercel.app`, `supabase.co`): those are `hosts`.
+   * someone else may have a subdomain, as a customer does (`sentry.io`) or a site (`vercel.app`).
    */
   domains?: readonly string[];
   /** Single hosts that are the vendor's. */
@@ -22,14 +31,26 @@ export type Brand = {
   owners?: readonly string[];
 };
 
+/**
+ * The vendors. Checked on 2026-12-02, each for itself, and only what the vendor says is here:
+ *
+ * - A host is the one the vendor's own documentation gives for its MCP server. A host where the
+ *   address alone chooses someone else's tools is left out, whoever runs it: at `mcp.zapier.com` a
+ *   token in the address, and at `huggingface.co` a Space named in it.
+ * - An owner is an organisation GitHub shows as verified for the vendor's domain, or one the vendor's
+ *   own site links to.
+ *
+ * A new one is checked the same way: `brands.test.ts` refuses the domains it knows anyone may publish
+ * under, and can't know them all.
+ */
 export const BRANDS: readonly Brand[] = [
   { id: 'airtable', name: 'Airtable', hosts: ['mcp.airtable.com'], owners: ['airtable'] },
   { id: 'anthropic', name: 'Anthropic', owners: ['anthropics'] },
-  { id: 'asana', name: 'Asana', domains: ['asana.com'], owners: ['asana'] },
+  { id: 'asana', name: 'Asana', hosts: ['mcp.asana.com'], owners: ['asana'] },
   {
     id: 'atlassian',
     name: 'Atlassian',
-    domains: ['atlassian.com'],
+    hosts: ['mcp.atlassian.com'],
     owners: ['atlassian', 'atlassian-labs'],
   },
   { id: 'auth0', name: 'Auth0', owners: ['auth0'] },
@@ -37,7 +58,7 @@ export const BRANDS: readonly Brand[] = [
   {
     id: 'circleci',
     name: 'CircleCI',
-    domains: ['circleci.com'],
+    hosts: ['mcp.circleci.com'],
     owners: ['circleci', 'circleci-public'],
   },
   { id: 'clerk', name: 'Clerk', hosts: ['mcp.clerk.com'], owners: ['clerk'] },
@@ -51,21 +72,29 @@ export const BRANDS: readonly Brand[] = [
   {
     id: 'cloudflare',
     name: 'Cloudflare',
-    domains: ['cloudflare.com'],
+    domains: ['mcp.cloudflare.com'],
     owners: ['cloudflare'],
   },
-  { id: 'databricks', name: 'Databricks', owners: ['databricks', 'databricks-solutions'] },
+  { id: 'databricks', name: 'Databricks', owners: ['databricks'] },
   {
     id: 'datadog',
     name: 'Datadog',
-    domains: ['datadoghq.com', 'datadoghq.eu'],
+    hosts: [
+      'mcp.datadoghq.com',
+      'mcp.us3.datadoghq.com',
+      'mcp.us5.datadoghq.com',
+      'mcp.ap1.datadoghq.com',
+      'mcp.ap2.datadoghq.com',
+      'mcp.uk1.datadoghq.com',
+      'mcp.datadoghq.eu',
+    ],
     owners: ['datadog', 'datadog-labs'],
   },
   { id: 'expo', name: 'Expo', hosts: ['mcp.expo.dev'], owners: ['expo'] },
   { id: 'figma', name: 'Figma', hosts: ['mcp.figma.com'], owners: ['figma'] },
   { id: 'firebase', name: 'Firebase', owners: ['firebase'] },
-  { id: 'github', name: 'GitHub', domains: ['githubcopilot.com'], owners: ['github'] },
-  { id: 'gitlab', name: 'GitLab', hosts: ['gitlab.com'], owners: ['gitlabhq'] },
+  { id: 'github', name: 'GitHub', hosts: ['api.githubcopilot.com'], owners: ['github'] },
+  { id: 'gitlab', name: 'GitLab', hosts: ['gitlab.com'] },
   {
     id: 'googlecloud',
     name: 'Google Cloud',
@@ -73,54 +102,74 @@ export const BRANDS: readonly Brand[] = [
   },
   { id: 'hashicorp', name: 'HashiCorp', owners: ['hashicorp'] },
   { id: 'hubspot', name: 'HubSpot', hosts: ['mcp.hubspot.com'], owners: ['hubspot', 'hubspotdev'] },
-  { id: 'huggingface', name: 'Hugging Face', hosts: ['huggingface.co'], owners: ['huggingface'] },
-  { id: 'intercom', name: 'Intercom', hosts: ['mcp.intercom.com'], owners: ['intercom'] },
-  // Jira's host is Atlassian's, so only Consola's own entry wears Jira's logo.
+  { id: 'huggingface', name: 'Hugging Face', owners: ['huggingface'] },
+  {
+    id: 'intercom',
+    name: 'Intercom',
+    hosts: ['mcp.intercom.com', 'mcp.eu.intercom.com'],
+    owners: ['intercom'],
+  },
+  // Jira's host is Atlassian's, so only the entry of that name in Consola's own marketplace wears it.
   { id: 'jira', name: 'Jira' },
-  { id: 'linear', name: 'Linear', domains: ['linear.app'], owners: ['linear'] },
-  { id: 'miro', name: 'Miro', domains: ['miro.com'], owners: ['miroapp'] },
+  { id: 'linear', name: 'Linear', hosts: ['mcp.linear.app'], owners: ['linear'] },
+  { id: 'miro', name: 'Miro', hosts: ['mcp.miro.com'], owners: ['miroapp'] },
   { id: 'mongodb', name: 'MongoDB', owners: ['mongodb', 'mongodb-js'] },
   { id: 'neon', name: 'Neon', hosts: ['mcp.neon.tech'], owners: ['neondatabase'] },
-  { id: 'netlify', name: 'Netlify', domains: ['netlify.com'], owners: ['netlify'] },
+  { id: 'netlify', name: 'Netlify', hosts: ['mcp.netlify.com'], owners: ['netlify'] },
   { id: 'notion', name: 'Notion', hosts: ['mcp.notion.com'], owners: ['makenotion'] },
-  { id: 'pagerduty', name: 'PagerDuty', hosts: ['mcp.pagerduty.com'], owners: ['pagerduty'] },
-  { id: 'paypal', name: 'PayPal', domains: ['paypal.com'], owners: ['paypal'] },
+  {
+    id: 'pagerduty',
+    name: 'PagerDuty',
+    hosts: ['mcp.pagerduty.com', 'mcp.eu.pagerduty.com'],
+    owners: ['pagerduty'],
+  },
+  {
+    id: 'paypal',
+    name: 'PayPal',
+    hosts: ['mcp.paypal.com', 'mcp.sandbox.paypal.com'],
+    owners: ['paypal'],
+  },
   { id: 'planetscale', name: 'PlanetScale', hosts: ['mcp.pscale.dev'], owners: ['planetscale'] },
   { id: 'posthog', name: 'PostHog', hosts: ['mcp.posthog.com'], owners: ['posthog'] },
-  { id: 'postman', name: 'Postman', hosts: ['mcp.postman.com'], owners: ['postmanlabs'] },
+  {
+    id: 'postman',
+    name: 'Postman',
+    hosts: ['mcp.postman.com', 'mcp.eu.postman.com'],
+    owners: ['postmanlabs'],
+  },
   { id: 'prisma', name: 'Prisma', hosts: ['mcp.prisma.io'], owners: ['prisma'] },
   { id: 'railway', name: 'Railway', hosts: ['mcp.railway.com'], owners: ['railwayapp'] },
   { id: 'redis', name: 'Redis', owners: ['redis'] },
   { id: 'render', name: 'Render', hosts: ['mcp.render.com'], owners: ['render-oss'] },
   { id: 'resend', name: 'Resend', owners: ['resend'] },
-  { id: 'sentry', name: 'Sentry', domains: ['sentry.dev', 'sentry.io'], owners: ['getsentry'] },
+  { id: 'sentry', name: 'Sentry', hosts: ['mcp.sentry.dev'], owners: ['getsentry'] },
   { id: 'shopify', name: 'Shopify', owners: ['shopify'] },
-  { id: 'stripe', name: 'Stripe', domains: ['stripe.com'], owners: ['stripe'] },
+  { id: 'stripe', name: 'Stripe', hosts: ['mcp.stripe.com'], owners: ['stripe'] },
   { id: 'supabase', name: 'Supabase', hosts: ['mcp.supabase.com'], owners: ['supabase'] },
   { id: 'vercel', name: 'Vercel', hosts: ['mcp.vercel.com'], owners: ['vercel', 'vercel-labs'] },
   { id: 'webflow', name: 'Webflow', hosts: ['mcp.webflow.com'], owners: ['webflow'] },
-  { id: 'zapier', name: 'Zapier', hosts: ['mcp.zapier.com'], owners: ['zapier'] },
+  { id: 'zapier', name: 'Zapier', owners: ['zapier'] },
   { id: 'consola', name: 'Consola', owners: ['consoladev'] },
 ];
 
-const BY_ID = new Map(BRANDS.map((brand) => [brand.id, brand]));
-
-/** Consola's own marketplace, whose entries are Consola's to name. */
+/** Consola's own marketplace, whose entries Consola names. */
 export const CONSOLA_MARKETPLACE = 'ConsolaDev/consola-plugins-marketplace';
 
-/** The entries of Consola's own marketplace that wear a logo, by their name there. */
-const CONSOLA_ENTRIES: ReadonlyMap<string, string> = new Map([
-  ['atlassian', 'atlassian'],
-  ['jira', 'jira'],
-  ['miro', 'miro'],
-  ['notion', 'notion'],
-]);
+/**
+ * The marketplaces Consola suggests: the API's own list (`SUGGESTED_MARKETPLACES`, `cloud-api`'s
+ * `company/domain/plugins.ts`), which its answers leave the added ones out of. `brands.test.ts`
+ * keeps the two in step.
+ */
+export const SUGGESTED_REPOSITORIES: readonly string[] = [
+  CONSOLA_MARKETPLACE,
+  'anthropics/claude-plugins-official',
+];
 
 /**
  * Repositories that hold other people's plugins beside their owner's, so a plugin in one wears
  * nothing for being there.
  */
-const COLLECTIONS: readonly string[] = [CONSOLA_MARKETPLACE, 'anthropics/claude-plugins-official'];
+const COLLECTIONS = SUGGESTED_REPOSITORIES;
 
 /** The vendor whose host it is, or null. */
 export function brandOfHost(host: string): Brand | null {
@@ -152,19 +201,38 @@ export function brandOfAddress(address: string | undefined): Brand | null {
   return host === null ? null : brandOfHost(host);
 }
 
-/** The vendor a repository belongs to, or null. */
-export function brandOfRepository(repository: string | null): Brand | null {
-  if (repository === null || repositoryOf(repository) !== repository) return null;
+/** The vendor whose owner on GitHub a repository is under, or null. */
+function vendorOfRepository(repository: string): Brand | null {
+  if (repositoryOf(repository) !== repository) return null;
   const owner = repository.split('/')[0]?.toLowerCase();
   return BRANDS.find(({ owners = [] }) => owners.some((each) => each === owner)) ?? null;
 }
 
-/** What is known of a plugin that is harder to fake than its name. */
+/** A marketplace: its repository, and the branch, tag or commit it was added at, if any. */
+export type MarketplaceAt = { repository: string; ref?: string };
+
+/**
+ * Whether Consola itself suggests a marketplace: by its repository alone, never by what it calls
+ * itself, and only at its default branch, since a commit of someone's fork may be added under the
+ * same repository.
+ */
+function isSuggested({ repository, ref }: MarketplaceAt): boolean {
+  return (
+    ref === undefined && SUGGESTED_REPOSITORIES.some((each) => sameRepository(each, repository))
+  );
+}
+
+/** The vendor whose logo a marketplace wears: one Consola suggests, under the vendor's owner. */
+export function brandOfMarketplace(marketplace: MarketplaceAt): Brand | null {
+  return isSuggested(marketplace) ? vendorOfRepository(marketplace.repository) : null;
+}
+
+/** What a plugin's logo is decided by. */
 export type BrandFacts = {
-  /** Its name in its marketplace. */
+  /** The marketplace it comes from, or null when it is not known. */
+  marketplace: MarketplaceAt | null;
+  /** Its name in that marketplace. */
   name: string;
-  /** The marketplace's repository, or null when it is not known. */
-  marketplaceRepository: string | null;
   /** The repository its files are in, or null when it is not known. */
   repository: string | null;
   /** The https hosts of its remote MCP servers. */
@@ -172,17 +240,16 @@ export type BrandFacts = {
 };
 
 /**
- * The vendor whose logo a plugin wears, or null: an entry of Consola's own marketplace by its name
- * there, else the one vendor every one of its servers' hosts belongs to, else the vendor whose
- * repository its files are in.
+ * The vendor whose logo a plugin wears, or null. Only a plugin of a marketplace Consola suggests
+ * wears any: the one its name is the id of in Consola's own marketplace, else the one vendor every
+ * one of its servers' hosts belongs to, else the one whose repository its files are in.
  */
 export function brandOf(facts: BrandFacts): Brand | null {
-  const { marketplaceRepository, repository, serverHosts } = facts;
-  const isConsolas = (held: string | null) =>
-    held !== null && sameRepository(held, CONSOLA_MARKETPLACE);
-  if (isConsolas(marketplaceRepository) && isConsolas(repository)) {
-    const entry = CONSOLA_ENTRIES.get(facts.name);
-    if (entry !== undefined) return BY_ID.get(entry) ?? null;
+  const { marketplace, name, repository, serverHosts } = facts;
+  if (marketplace === null || !isSuggested(marketplace)) return null;
+  if (sameRepository(marketplace.repository, CONSOLA_MARKETPLACE)) {
+    const named = BRANDS.find(({ id }) => id === name);
+    if (named !== undefined) return named;
   }
   const vendors = new Set(serverHosts.map(brandOfHost));
   const [vendor] = vendors;
@@ -190,7 +257,7 @@ export function brandOf(facts: BrandFacts): Brand | null {
   if (repository === null || COLLECTIONS.some((each) => sameRepository(each, repository))) {
     return null;
   }
-  return brandOfRepository(repository);
+  return vendorOfRepository(repository);
 }
 
 // What anything without a logo wears.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CANNOT_COMPARE,
   GAVE_NOTHING,
-  GIVES_NOTHING,
+  NO_SKILLS,
   installedGiven,
   NOT_KNOWN_GIVEN,
   updateStanding,
@@ -83,8 +83,8 @@ describe('updateStanding', () => {
         [carried, null],
         [{ ...carried, skills: [], shared: [file] }, null],
         [{ refused: REFUSED, skills: [], shared: [] }, REFUSED],
-        [{ refused: null, skills: [], shared: [] }, GIVES_NOTHING],
-        [{ refused: null, skills: [{ ...skill, files: [] }], shared: [] }, GIVES_NOTHING],
+        [{ refused: null, skills: [], shared: [] }, NO_SKILLS],
+        [{ refused: null, skills: [{ ...skill, files: [] }], shared: [] }, NO_SKILLS],
       ] as const) {
         for (const lists of [empty, changed]) {
           for (const unchanged of [true, false, undefined]) {
@@ -137,7 +137,7 @@ describe('updateStanding', () => {
     const changes = { ...empty, unchanged: true };
     expect(updateStanding({ installed: { kind: 'nothing' }, carried: none, changes })).toEqual({
       kind: 'new',
-      reasons: [GIVES_NOTHING],
+      reasons: [NO_SKILLS],
       toApprove: false,
     });
     // Refused, the same reason is said once.

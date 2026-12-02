@@ -1,3 +1,6 @@
+import { pluginServerState } from './pluginServers';
+import type { PreviewedPlugin } from './plugins';
+
 /**
  * The files agents would get of a plugin, as a preview lays them out (CON-268): by the skill they
  * belong to, then the ones every skill shares; and how much of a long text is drawn at first.
@@ -26,6 +29,14 @@ export type GivenGroup<File extends Placed, Skill extends Offered<File>> = {
 /** Every file agents get, each once. */
 export function givenFiles<File extends Placed>(given: Given<File, Offered<File>>): File[] {
   return [...given.skills.flatMap((skill) => skill.files), ...given.shared];
+}
+
+/** What agents may use of a plugin, as a preview or an installed one's page holds it. */
+type Servers = Pick<PreviewedPlugin, 'mcpServers'>;
+
+/** The MCP servers a plugin names that can be connected: those an agent may use one day. */
+export function connectableServers({ mcpServers }: Servers): PreviewedPlugin['mcpServers'] {
+  return mcpServers.filter((server) => pluginServerState(server, []).kind === 'connectable');
 }
 
 /** How much text files hold together. */
