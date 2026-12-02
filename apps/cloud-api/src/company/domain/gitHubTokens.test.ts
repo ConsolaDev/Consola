@@ -48,6 +48,13 @@ describe('TOKEN_PURPOSES', () => {
     });
   });
 
+  it('only reads a plugin, from one repository', () => {
+    expect(TOKEN_PURPOSES['plugin-read']).toEqual({
+      permissions: { contents: 'read' },
+      maxRepositories: 1,
+    });
+  });
+
   it('never gives administration, workflows, secrets or anything beyond its purpose', () => {
     for (const { permissions } of Object.values(TOKEN_PURPOSES)) {
       expect(
