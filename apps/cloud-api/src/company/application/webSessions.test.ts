@@ -1,5 +1,5 @@
-import { CODE_REVIEW_TEAM_FILES, PLUGIN_MANIFEST_PATH, readPlugin } from '@consola/factory-spec';
-import type { PluginFiles } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
+
 import { AGENT_RUN_FACTORY_DIR, AGENT_RUN_FILES_MAX_BYTES } from '@consola/runner-protocol';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';

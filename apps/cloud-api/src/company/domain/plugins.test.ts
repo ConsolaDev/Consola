@@ -1,12 +1,20 @@
-import { entryDigest } from '@consola/factory-spec';
-import type { MarketplaceEntry, Plugin, PluginMcpServer } from '@consola/factory-spec';
+import { entryDigest, forRunDigest, readPlugin } from '@consola/factory-spec';
+import type {
+  MarketplaceEntry,
+  Plugin,
+  PluginForRun,
+  PluginMcpServer,
+} from '@consola/factory-spec';
 import { describe, expect, it } from 'vitest';
 import {
   ACCESS_LOST,
+  BEFORE_UNKNOWN,
+  carriedChanges,
   changesBetween,
   connectable,
   dependencyState,
   entryStateOf,
+  forRunOf,
   installFactsOf,
   isAccessLost,
   mayReadMarketplace,
@@ -20,7 +28,14 @@ import {
   updateOf,
   webAddress,
 } from './plugins.js';
-import type { EntryState, Listing, PluginInstall, StoredMarketplace } from './plugins.js';
+import type {
+  CarriedChanges,
+  EntryState,
+  GivenPlugin,
+  Listing,
+  PluginInstall,
+  StoredMarketplace,
+} from './plugins.js';
 import type { SyncFacts } from '../../shared/pluginSync.js';
 
 const SHA = 'a'.repeat(40);
@@ -329,6 +344,120 @@ describe('a plugin’s parts', () => {
       removed: [{ kind: 'command', name: 'old' }],
       changed: [{ kind: 'skill', name: 'review' }],
     });
+  });
+});
+
+describe('what an update changes of everything a run gets', () => {
+  const files = {
+    texts: [
+      { path: 'skills/one/SKILL.md', content: '---\ndescription: One.\n---\nOne.' },
+      { path: 'skills/one/rules.md', content: 'Rules.' },
+      { path: 'skills/two/SKILL.md', content: '---\ndescription: Two.\n---\nTwo.' },
+      { path: 'notes.md', content: 'Notes.' },
+    ],
+    binaries: ['skills/one/logo.png'],
+  };
+  const about = {
+    ...{
+      name: 'review-kit',
+      repository: 'sprocket/kits',
+      marketplaceRepository: 'sprocket/market',
+    },
+    ...{ path: 'plugins/review-kit', entry: entry('review-kit', { kind: 'path', path: '' }) },
+  };
+  const found = readPlugin(files, about.entry);
+  if (!found.ok) throw new Error('the plugin does not read');
+  const given = forRunOf({ ...about, plugin: found.plugin, files });
+  const before: GivenPlugin = { ...about, plugin: found.plugin, given };
+
+  /** Every way one field of the object can be another, each alone. */
+  function others(): Array<[string, PluginForRun]> {
+    const changed: Array<[string, PluginForRun]> = [
+      ['its name', { ...given, plugin: 'other-kit' }],
+      ['its repository', { ...given, repository: 'sprocket/other' }],
+      ['its marketplace', { ...given, marketplace: 'sprocket/other' }],
+      ['one skill less', { ...given, skills: given.skills.slice(1) }],
+      ['one file less', { ...given, files: given.files.slice(1) }],
+      [
+        'one skill more',
+        {
+          ...given,
+          skills: [
+            ...given.skills,
+            {
+              ...{ name: 'review-kit:new', description: '', binaries: 0, withheld: 0 },
+              path: 'plugins/review-kit/skills/new/SKILL.md',
+            },
+          ],
+        },
+      ],
+      [
+        'one file more',
+        { ...given, files: [...given.files, { path: 'plugins/review-kit/new.md', content: '' }] },
+      ],
+    ];
+    for (const [at, skill] of given.skills.entries()) {
+      for (const key of Object.keys(skill) as Array<keyof typeof skill>) {
+        const was = skill[key];
+        const other =
+          typeof was === 'number'
+            ? was + 1
+            : key === 'path'
+              ? was.replace('/SKILL.md', '-moved/SKILL.md')
+              : `${was} changed`;
+        const skills = given.skills.map((each, index) =>
+          index === at ? { ...skill, [key]: other } : each,
+        );
+        changed.push([`the ${key} of ${skill.name}`, { ...given, skills }]);
+      }
+    }
+    for (const [at, file] of given.files.entries()) {
+      for (const key of ['path', 'content'] as const) {
+        const list = given.files.map((each, index) =>
+          index === at ? { ...file, [key]: `${file[key]}x` } : each,
+        );
+        changed.push([`the ${key} of ${file.path}`, { ...given, files: list }]);
+      }
+    }
+    return changed;
+  }
+
+  const listed = ({ facts, skills, files: its }: CarriedChanges) =>
+    facts.length + skills.length + its.added.length + its.removed.length + its.changed.length;
+
+  it('is nothing while the object is the same', () => {
+    const changes = carriedChanges(before, { ...before, given: structuredClone(given) });
+    expect([changes.unchanged, changes.beforeUnknown, listed(changes)]).toEqual([true, null, 0]);
+  });
+
+  it.each(others())('is said, and shown in a list, when it is %s alone', (_what, other) => {
+    expect(forRunDigest(other)).not.toBe(forRunDigest(given));
+    for (const [was, is] of [
+      [given, other],
+      [other, given],
+    ] as const) {
+      const changes = carriedChanges({ ...before, given: was }, { ...before, given: is });
+      expect(changes.unchanged).toBe(false);
+      expect(listed(changes)).toBeGreaterThan(0);
+    }
+  });
+
+  it('is the same whatever order its skills and files come in', () => {
+    const turned = {
+      ...given,
+      skills: [...given.skills].reverse(),
+      files: [...given.files].reverse(),
+    };
+    const changes = carriedChanges(before, { ...before, given: turned });
+    expect([changes.unchanged, listed(changes)]).toEqual([true, 0]);
+  });
+
+  it('is all of it, and never the same, with nothing approved to compare with', () => {
+    const changes = carriedChanges(null, before);
+    expect(changes).toMatchObject({ unchanged: false, beforeUnknown: BEFORE_UNKNOWN });
+    expect(changes.files.added).toHaveLength(given.files.length);
+    const nothing = { ...before, given: { ...given, skills: [], files: [] } };
+    expect(listed(carriedChanges(null, nothing))).toBeGreaterThan(0);
   });
 });
 

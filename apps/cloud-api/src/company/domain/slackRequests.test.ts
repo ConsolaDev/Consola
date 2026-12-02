@@ -1,9 +1,4 @@
-import {
-  CODE_REVIEW_TEAM_FILES,
-  parseAgentTeam,
-  readPlugin,
-  SLACK_NO_REPLY,
-} from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, parseAgentTeam, SLACK_NO_REPLY } from '@consola/factory-spec';
 import { readFollowUp } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
 import { installedSkillsOf, offerOf } from './agentRun.js';

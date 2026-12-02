@@ -3,13 +3,7 @@
 // shares (`PublicPluginCatalog`, which the composition ring hands in), and what a workspace keeps of
 // its own (`adapters/persistence/plugins.ts`).
 
-import type {
-  Marketplace,
-  MarketplaceEntry,
-  Plugin,
-  PluginFiles,
-  PluginProblem,
-} from '@consola/factory-spec';
+import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import type {
   AskedPlace,
   FolderSource,

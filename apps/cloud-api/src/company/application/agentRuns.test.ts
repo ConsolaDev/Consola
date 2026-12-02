@@ -3,11 +3,9 @@ import {
   matchPullRequestAutomations,
   parseAgentTeam,
   planAgentRun,
-  PLUGIN_MANIFEST_PATH,
   pullRequestEventOf,
-  readPlugin,
 } from '@consola/factory-spec';
-import type { MarketplaceEntry, PluginFiles } from '@consola/factory-spec';
+
 import {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_FILES_MAX_BYTES,
@@ -540,6 +538,100 @@ describe('an agent run carries the skills of installed plugins', () => {
     expect(log).toContain('the plugins installed for workspace acme could not be read');
     expect(log).toContain('The agent run run-1 of automation review-pull-requests');
     expect(log).not.toContain('second line');
+  });
+
+  describe('reads them as a run can take them:', () => {
+    /** Installed plugins whose reads are noted, each with a skill of `size` characters. */
+    const noted = (sizes: Readonly<Record<string, number>>) => {
+      const reads: string[] = [];
+      let open = 0;
+      let mostOpen = 0;
+      const plugins = Object.entries(sizes).map(([name, size]): InstalledForRun => {
+        const plugin = pluginInstalled(name, {
+          'skills/one/SKILL.md': `---\ndescription: One.\n---\n${'x'.repeat(size)}`,
+        });
+        return {
+          ...plugin,
+          async read() {
+            reads.push(name);
+            open += 1;
+            mostOpen = Math.max(mostOpen, open);
+            await Promise.resolve();
+            open -= 1;
+            return plugin.read();
+          },
+        };
+      });
+      return { plugins, reads, mostOpen: () => mostOpen };
+    };
+
+    it.each([
+      ['no runner is connected', null, 'runner_unavailable'],
+      [
+        'the runner does not offer the repository',
+        { ...offer, repositories: ['sprocket/billing'] },
+        'repository_not_offered',
+      ],
+    ])('none when %s', async (_what, connected, errorCode) => {
+      await holdAcme();
+      await factoryWith(CODE_REVIEW_TEAM_FILES);
+      const { plugins, reads } = noted({ 'review-kit': 100 });
+      installedPlugins = plugins;
+      const { ports } = portsFor(connected);
+      await startAgentRunsFor(ports, eventOf());
+      expect(await agentRunSessions()).toMatchObject([{ status: 'failed', errorCode }]);
+      expect([pluginReads, reads]).toEqual([0, []]);
+    });
+
+    it('one at a time, and no more than there is room for', async () => {
+      await holdAcme();
+      await factoryWith(CODE_REVIEW_TEAM_FILES);
+      const half = AGENT_RUN_FILES_MAX_BYTES / 2;
+      const { plugins, reads, mostOpen } = noted({
+        ...{ 'a-kit': half, 'b-kit': half, 'c-kit': half, 'd-kit': half, 'e-kit': 100 },
+      });
+      installedPlugins = plugins;
+      const { ports, starts } = portsFor();
+      await startAgentRunsFor(ports, eventOf());
+      // Two runs' worth is kept at most: what is past it is never read, and a smaller one still is.
+      expect(reads).toEqual(['a-kit', 'b-kit', 'c-kit', 'e-kit']);
+      expect(mostOpen()).toBe(1);
+      const agentRun = starts[0]?.[1].agentRun as AgentRun;
+      expect(agentRun.prompt).toContain('Plugin d-kit, listed by');
+      expect(agentRun.files.map((file) => file.path)).toContain(
+        'plugins/e-kit/skills/one/SKILL.md',
+      );
+    });
+
+    it('not one that gives agents nothing', async () => {
+      await holdAcme();
+      await factoryWith(CODE_REVIEW_TEAM_FILES);
+      const { plugins, reads } = noted({ 'review-kit': 100, 'empty-kit': 100 });
+      installedPlugins = plugins.map((each) =>
+        each.name === 'empty-kit' ? { ...each, carried: 0 } : each,
+      );
+      const { ports } = portsFor();
+      await startAgentRunsFor(ports, eventOf());
+      expect(reads).toEqual(['review-kit']);
+    });
+
+    it('and one whose files are missing is refused alone, in the prompt and the log', async () => {
+      await holdAcme();
+      await factoryWith(CODE_REVIEW_TEAM_FILES);
+      const lost = { ...pluginInstalled('lost-kit', { 'skills/one/SKILL.md': checklist }) };
+      installedPlugins = [
+        { ...lost, read: async () => null },
+        pluginInstalled('review-kit', { 'skills/checklist/SKILL.md': checklist }),
+      ];
+      const { ports, starts, lines } = portsFor();
+      await startAgentRunsFor(ports, eventOf());
+      const agentRun = starts[0]?.[1].agentRun as AgentRun;
+      expect(agentRun.prompt).toContain(
+        'Plugin lost-kit, listed by sprocket/claude-code-marketplace: not carried, its files are missing in Consola',
+      );
+      expect(agentRun.prompt).toContain('- review-kit:checklist');
+      expect(lines.join('\n')).toContain('install-lost-kit (lost-kit): its files are not stored');
+    });
   });
 
   it('leaves out whole a plugin too large for the run, and says so in one line of ids and names', async () => {

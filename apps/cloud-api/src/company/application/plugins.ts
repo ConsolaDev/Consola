@@ -74,7 +74,6 @@ import type {
   NamedInstall,
   PluginApproval,
   PluginComponents,
-  PluginCounts,
   PluginDetail,
   PluginParts,
   Plugins,

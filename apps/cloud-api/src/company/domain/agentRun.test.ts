@@ -1,11 +1,5 @@
-import {
-  CODE_REVIEW_TEAM_FILES,
-  parseAgentTeam,
-  PLUGIN_MANIFEST_PATH,
-  pullRequestEventOf,
-  readPlugin,
-} from '@consola/factory-spec';
-import type { PluginFiles } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, parseAgentTeam, pullRequestEventOf } from '@consola/factory-spec';
+
 import {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_FILE_PATH_MAX,

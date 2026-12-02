@@ -1,10 +1,5 @@
-import {
-  CODE_REVIEW_TEAM_FILES,
-  PLUGIN_MANIFEST_PATH,
-  readPlugin,
-  SLACK_NO_REPLY,
-} from '@consola/factory-spec';
-import type { MarketplaceEntry, PluginFiles } from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
+
 import { AGENT_RUN_FILES_MAX_BYTES } from '@consola/runner-protocol';
 import type { AgentRun, FollowUp } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';

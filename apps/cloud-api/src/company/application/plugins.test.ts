@@ -17,7 +17,6 @@ import { SYNC_LIMITS } from '../../shared/pluginSync.js';
 import {
   BEFORE_UNKNOWN,
   FILES_MISSING,
-  INSTALLED_MAX,
   MARKETPLACES_MAX,
   NOT_WHAT_WAS_APPROVED,
   PLUGINS_INSTALLED_MAX,
@@ -1311,8 +1310,160 @@ describe('updating', () => {
       ],
       removed: [],
       changed: [{ kind: 'skill', name: 'notes' }],
+      carried: {
+        unchanged: false,
+        beforeUnknown: null,
+        facts: [],
+        skills: [
+          {
+            path: 'skills/notes',
+            from: notesWritten('Use notes.', 'notes'),
+            to: notesWritten('Better.', 'notes'),
+          },
+        ],
+        files: {
+          added: [],
+          removed: [],
+          changed: [
+            {
+              path: 'skills/notes/SKILL.md',
+              was: expect.objectContaining({
+                text: '---\nname: notes\ndescription: Use notes.\n---\nUse notes.\n',
+              }) as object,
+            },
+          ],
+        },
+      },
     });
     expect(preview.plugins.map((each) => [each.name, each.commit])).toEqual([['notes', to]]);
+  });
+
+  /** A skill as an update shows it. */
+  const notesWritten = (description: string, name: string) => ({
+    ...{ name, description, personOnly: false },
+    given: { name: `notes:${name}`, description, binaries: 0, withheld: 0 },
+  });
+
+  it('shows every file added and removed, and a skill only a person may run now', async () => {
+    const { market, id, installId } = await installedOne('notes');
+    const skillFile = 'plugins/notes/skills/notes/SKILL.md';
+    market.push(
+      nextFiles({
+        [skillFile]:
+          '---\nname: notes\ndescription: Use notes.\ndisable-model-invocation: true\n---\nMine.',
+        'plugins/notes/skills/other/SKILL.md': '---\nname: other\ndescription: Other.\n---\nOther.',
+        'plugins/notes/scripts/run.sh': 'echo hi',
+      }),
+    );
+    await refresh(owner, id);
+    const { changes, plugins: shown } = await previewedUpdate(installId);
+    expect(changes.carried.files).toMatchObject({
+      added: ['scripts/run.sh', 'skills/other/SKILL.md'],
+      removed: [{ path: 'skills/notes/SKILL.md', text: expect.stringContaining('Use notes.') }],
+      changed: [],
+    });
+    expect(
+      changes.carried.skills.map(({ path, to }) => [path, to?.personOnly, !!to?.given]),
+    ).toEqual([
+      ['skills/notes', true, false],
+      ['skills/other', false, true],
+    ]);
+    // The new texts are in what the plugin would carry, under its skills or shared.
+    expect(shown[0]?.carried).toMatchObject({
+      shared: [{ path: 'scripts/run.sh', text: 'echo hi' }],
+      skills: [{ name: 'notes:other', files: [{ path: 'skills/other/SKILL.md' }] }],
+    });
+  });
+
+  it('is offered, and shows what changes, when only the marketplace’s entry did', async () => {
+    const { market, id, installId } = await installedOne('notes');
+    const files = { 'plugins/notes/extra.md': 'Read me.' };
+    market.push(nextFiles(files));
+    await refresh(owner, id);
+    await plugins.update(owner, installId, approvalOf(await previewedUpdate(installId)));
+    const moved = market.push({
+      ...nextFiles(files),
+      '.claude-plugin/marketplace.json': marketplaceFile([
+        { name: 'notes', mcpServers: './extra.md' },
+      ]),
+    });
+    await refresh(owner, id);
+    expect((await plugins.list(owner)).plugins[0]?.updateAvailable).toBe(moved);
+    const { changes } = await previewedUpdate(installId);
+    expect(changes.carried.unchanged).toBe(false);
+    expect(changes.carried.files.removed.map((file) => file.path)).toEqual(['extra.md']);
+  });
+
+  it('says agents get the same when only what they are not given changed', async () => {
+    const { market, id, installId } = await installedOne('notes');
+    market.push(nextFiles({ 'plugins/notes/commands/jot.md': '---\ndescription: Jot\n---\nJot.' }));
+    await refresh(owner, id);
+    const { changes } = await previewedUpdate(installId);
+    expect(changes.added).toEqual([{ kind: 'command', name: 'jot' }]);
+    expect(changes.carried).toEqual({
+      ...{ unchanged: true, beforeUnknown: null, facts: [], skills: [] },
+      files: { added: [], removed: [], changed: [] },
+    });
+  });
+
+  describe('from what is not what was approved', () => {
+    const cases: Array<[string, string, string]> = [
+      [
+        'its files are missing',
+        'delete from plugin_content where commit = (select commit from plugin_install)',
+        FILES_MISSING,
+      ],
+      [
+        'one of its files is missing',
+        "delete from plugin_content_file where file_path = 'skills/notes/SKILL.md' and commit = (select commit from plugin_install)",
+        NOT_WHAT_WAS_APPROVED,
+      ],
+      [
+        'what is stored of it changed',
+        "update plugin_install set plugin = replace(plugin, 'Use notes.', 'Never approved.')",
+        NOT_WHAT_WAS_APPROVED,
+      ],
+      [
+        'it was approved as an earlier version of what a digest is of',
+        "update plugin_install set for_run_digest = '" + NO_DIGEST + "'",
+        NOT_WHAT_WAS_APPROVED,
+      ],
+    ];
+    it.each(cases)('shows all of it as new, when %s', async (_what, change, notGiven) => {
+      const market = gitHub.repository(REPOSITORY, nextFiles(), {
+        private: true,
+        coveredBy: INSTALLATION,
+      });
+      const id = await added();
+      const { installed: made } = await installed(id, 'notes');
+      const installId = made[0]?.installId ?? '';
+      market.push(nextFiles(pluginFilesAt('plugins/notes', 'notes', {}, 'Better.')));
+      await refresh(owner, id);
+      await database.db.execute(sql.raw(change));
+      expect(await plugins.plugin(member, installId)).toMatchObject({ plugin: { notGiven } });
+      const { changes } = await previewedUpdate(installId);
+      expect(changes).toMatchObject({ added: [{ kind: 'skill', name: 'notes' }], changed: [] });
+      expect(changes.carried).toMatchObject({
+        unchanged: false,
+        beforeUnknown: BEFORE_UNKNOWN,
+        skills: [{ path: 'skills/notes', from: null, to: { name: 'notes' } }],
+        files: { added: ['skills/notes/SKILL.md'], removed: [], changed: [] },
+      });
+      expect(changes.carried.facts).toContainEqual({ what: 'title', from: '', to: 'notes' });
+    });
+
+    it.each(cases.slice(2))('is approved again at the same commit, when %s', async (_w, change) => {
+      const { installId } = await installedOne('notes');
+      await database.db.execute(sql.raw(change));
+      const preview = await previewedUpdate(installId);
+      expect([preview.from, preview.changes.carried.unchanged]).toEqual([preview.to, false]);
+      expect((await handedTo(owner.workspaceId))[0]?.read).toBeDefined();
+      const answer = await plugins.update(owner, installId, approvalOf(preview));
+      expect(answer).toMatchObject({ kind: 'updated' });
+      expect(await plugins.plugin(member, installId)).toMatchObject({ plugin: { notGiven: null } });
+      const again = await previewedUpdate(installId);
+      expect(again.changes.carried).toMatchObject({ unchanged: true, beforeUnknown: null });
+    });
   });
 
   it('replaces the plugin’s files with those approved', async () => {
@@ -1713,7 +1864,7 @@ describe('how many a workspace may have', () => {
     problems: [
       {
         path: '',
-        message: `A workspace installs at most ${PLUGINS_INSTALLED_MAX} plugins: remove some first.`,
+        message: `A workspace installs at most ${PLUGINS_INSTALLED_MAX} plugins, and at most 16 MB of files for agents with them: remove some first.`,
       },
     ],
   };
