@@ -235,14 +235,14 @@ export type BrandFacts = {
   name: string;
   /** The repository its files are in, or null when it is not known. */
   repository: string | null;
-  /** The https hosts of its remote MCP servers. */
-  serverHosts: readonly string[];
+  /** The https hosts of its MCP servers; null when that of any of them is not certain. */
+  serverHosts: readonly string[] | null;
 };
 
 /**
  * The vendor whose logo a plugin wears, or null. Only a plugin of a marketplace Consola suggests
  * wears any: the one its name is the id of in Consola's own marketplace, else the one vendor every
- * one of its servers' hosts belongs to, else the one whose repository its files are in.
+ * one of its servers is at, else the one whose repository its files are in.
  */
 export function brandOf(facts: BrandFacts): Brand | null {
   const { marketplace, name, repository, serverHosts } = facts;
@@ -251,7 +251,7 @@ export function brandOf(facts: BrandFacts): Brand | null {
     const named = BRANDS.find(({ id }) => id === name);
     if (named !== undefined) return named;
   }
-  const vendors = new Set(serverHosts.map(brandOfHost));
+  const vendors = new Set((serverHosts ?? []).map(brandOfHost));
   const [vendor] = vendors;
   if (vendors.size === 1 && vendor) return vendor;
   if (repository === null || COLLECTIONS.some((each) => sameRepository(each, repository))) {

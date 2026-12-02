@@ -2098,7 +2098,8 @@ strictly. Six pages under Customize, in this order:
   logo of the vendor whose host its https address is at (`brandOfHost`). A plugin wears one only
   when it comes from a marketplace Consola suggests, at its default branch (`brandOf`): a name, a
   title, a vendor's repository (GitHub serves anyone's fork's commits under it) or a vendor's server
-  named beside other things is not enough. `SUGGESTED_REPOSITORIES` is the API's own list, held to
+  named beside other things is not enough. Its servers' hosts count only when every server has a certain one
+  (`certainHosts`). `SUGGESTED_REPOSITORIES` is the API's own list, held to
   it by a test. Anything else wears a letter on a quiet tint. A new vendor is one entry there with
   its path, which the test asks for, checked as the list's comment says: a host from the vendor's own
   documentation, an owner GitHub shows as verified for its domain or its own site links to. List as

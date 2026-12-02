@@ -127,9 +127,21 @@ export function sourceRepository(
   return source.kind === 'github' ? source.repository : null;
 }
 
+/**
+ * The hosts of a listed plugin's servers, or null where one of them has no certain host. The API names
+ * only the certain ones, each once, so fewer hosts than servers may be a program, or two servers at
+ * one host: the page can't tell the two apart.
+ */
+function certainHosts({
+  counts,
+  serverHosts,
+}: Pick<AvailablePlugin, 'counts' | 'serverHosts'>): readonly string[] | null {
+  return counts !== null && counts.mcpServers === serverHosts.length ? serverHosts : null;
+}
+
 /** Whose logo a listed plugin wears. */
 export function brandOfListed(
-  plugin: Pick<AvailablePlugin, 'name' | 'source' | 'serverHosts'>,
+  plugin: Pick<AvailablePlugin, 'name' | 'source' | 'counts' | 'serverHosts'>,
   marketplace: Pick<MarketplaceView, 'repository' | 'ref'> | null,
 ): Brand | null {
   if (marketplace === null) return null;
@@ -137,7 +149,7 @@ export function brandOfListed(
     marketplace,
     name: plugin.name,
     repository: sourceRepository(plugin.source, marketplace),
-    serverHosts: plugin.serverHosts,
+    serverHosts: certainHosts(plugin),
   });
 }
 
@@ -146,13 +158,16 @@ export function brandOfInstalled(
   plugin: Pick<PluginSummary, 'installId' | 'name' | 'marketplaceId' | 'repository'>,
   view: Pick<PluginsView, 'marketplaces' | 'components'>,
 ): Brand | null {
-  const servers = view.components.mcpServers.filter((row) => row.installId === plugin.installId);
+  const hosts = view.components.mcpServers
+    .filter((row) => row.installId === plugin.installId)
+    .map((row) => httpsHostOf(row.url));
+  const certain = hosts.filter((host) => host !== null);
   return brandOf({
     marketplace:
       view.marketplaces.find(({ marketplaceId }) => marketplaceId === plugin.marketplaceId) ?? null,
     name: plugin.name,
     repository: plugin.repository,
-    serverHosts: servers.map((row) => httpsHostOf(row.url)).filter((host) => host !== null),
+    serverHosts: certain.length === hosts.length ? certain : null,
   });
 }
 

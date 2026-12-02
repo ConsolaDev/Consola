@@ -225,6 +225,46 @@ describe('whose logo a plugin wears', () => {
     expect(brandOfInstalled({ ...plugin, marketplaceId: 'gone' }, view(consola))).toBeNull();
   });
 
+  it('is no listed plugin’s for its servers’ hosts where a server has no certain one', () => {
+    const at = (mcpServers: number, hosts: string[]) =>
+      brandOfListed(
+        available('tracker', { counts: { ...counts, mcpServers }, serverHosts: hosts }),
+        consola,
+      )?.id ?? null;
+    expect(at(1, ['mcp.notion.com'])).toBe('notion');
+    expect(at(2, ['mcp.intercom.com', 'mcp.eu.intercom.com'])).toBe('intercom');
+    // One more server than hosts: a program, or an address with a part of its host to fill in. Two
+    // servers at one host look the same from here, so they wear a letter too.
+    expect(at(2, ['mcp.notion.com'])).toBeNull();
+    expect(
+      brandOfListed(
+        available('tracker', { counts: null, serverHosts: ['mcp.notion.com'] }),
+        consola,
+      ),
+    ).toBeNull();
+  });
+
+  it('is an installed one’s only when every one of its servers is at the vendor’s host', () => {
+    const at = (...servers: ReturnType<typeof server>[]) =>
+      brandOfInstalled(installed('tracker'), {
+        marketplaces: [consola],
+        components: { skills: [], agents: [], commands: [], hooks: [], mcpServers: servers },
+      })?.id ?? null;
+    const notion = server({ url: 'https://mcp.notion.com/mcp' });
+    expect(at(notion, server({ name: 'two', url: 'https://mcp.notion.com/sse' }))).toBe('notion');
+    expect(at(notion, server({ name: 'local', transport: 'stdio', url: undefined }))).toBeNull();
+    expect(
+      at(notion, server({ name: 'own', url: 'https://${TENANT}.sprocket.example/mcp' })),
+    ).toBeNull();
+    // Another plugin's servers are no part of it.
+    expect(
+      at(
+        notion,
+        server({ installId: 'i-other', name: 'local', transport: 'stdio', url: undefined }),
+      ),
+    ).toBe('notion');
+  });
+
   it('reads no repository where Consola can’t', () => {
     expect(sourceRepository({ kind: 'unsupported', message: 'npm' }, consola)).toBeNull();
     expect(sourceRepository({ kind: 'path', path: 'x' }, consola)).toBe(CONSOLA_MARKETPLACE);

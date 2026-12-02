@@ -95,6 +95,11 @@ describe('brandOf, of a marketplace Consola suggests', () => {
     expect(idOf(plugin({ serverHosts: ['mcp.notion.com', 'mcp.sprocket.test'] }))).toBeNull();
   });
 
+  it('gives nothing for its servers when the host of any of them is not certain', () => {
+    expect(idOf(plugin({ serverHosts: null }))).toBeNull();
+    expect(idOf(plugin({ serverHosts: null, repository: 'stripe/agent-toolkit' }))).toBe('stripe');
+  });
+
   it('gives nothing for being in a repository that holds other people’s plugins', () => {
     expect(idOf(plugin({ repository: OFFICIAL }))).toBeNull();
     expect(idOf(plugin({ repository: OFFICIAL, serverHosts: ['mcp.linear.app'] }))).toBe('linear');
