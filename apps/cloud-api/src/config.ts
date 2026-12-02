@@ -104,6 +104,8 @@ export type CloudConfig = {
   databaseUrl: string;
   authSecret: string;
   publicUrl: string;
+  /** `HOST` (`127.0.0.1` when unset): the address the API listens on. */
+  host: string;
   port: number;
   /** The deployment's region (`REGION`), which every new workspace is made in. */
   region: Region;
@@ -162,6 +164,7 @@ export type CloudConfig = {
 };
 
 /** Where the web app's dev proxy, the runner and the webhook tunnel expect the API. */
+export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 3100;
 
 /** The region of a deployment that names none. */
@@ -244,6 +247,36 @@ const MAKE_A_SECRET = '`openssl rand -base64 32` makes one';
 const MAKE_A_PASS_KEY = '`pnpm --filter @consola/cloud-api pass-key:generate` makes one';
 /** What a header carries: printable ASCII and no space, since `Bearer <secret>` splits on one. */
 const HEADER_SAFE = /^[\x21-\x7e]+$/;
+
+/**
+ * A DNS host name or dotted IPv4 address: labels of ASCII letters, digits and inner dashes.
+ * `new URL` then checks that an IPv4 address's octets are in range.
+ */
+const BIND_HOST_LABELS =
+  /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+
+/**
+ * Whether `value` (already trimmed) is a bind host Node's `net.Server.listen` accepts: an IPv4
+ * address, an unbracketed IPv6 address (`::`, `::1`), or a DNS host name, with no scheme, port,
+ * path or whitespace.
+ */
+function isBindHost(value: string): boolean {
+  if (!HEADER_SAFE.test(value) || /[/?#@\\[\]]/.test(value)) return false;
+  if (!value.includes(':') && !BIND_HOST_LABELS.test(value)) return false;
+  try {
+    const url = new URL(value.includes(':') ? `http://[${value}]/` : `http://${value}/`);
+    return (
+      url.pathname === '/' &&
+      url.search === '' &&
+      url.hash === '' &&
+      url.port === '' &&
+      url.username === '' &&
+      url.password === ''
+    );
+  } catch {
+    return false;
+  }
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -415,6 +448,19 @@ const rawEnv = z.object({
     .string()
     .refine(isRegion, `must be one of ${REGIONS.join(', ')}`)
     .optional(),
+  HOST: z
+    .string()
+    .transform((value, context) => {
+      const trimmed = value.trim();
+      if (trimmed === '') return undefined;
+      if (isBindHost(trimmed)) return trimmed;
+      context.addIssue({
+        code: 'custom',
+        message: 'must be a host name or IP address with no scheme, port or spaces',
+      });
+      return z.NEVER;
+    })
+    .optional(),
   PORT: z.coerce
     .number({ error: 'must be a whole number' })
     .int('must be a whole number')
@@ -546,6 +592,7 @@ const unsetWhenEmpty = (value: string | undefined) => (value === '' ? undefined 
 /** The variables that are optional one by one, each unset when empty. */
 const OPTIONAL = [
   'REGION',
+  'HOST',
   'PORT',
   ...RUNNER_SETTINGS,
   ...GATEWAY_SETTINGS,
@@ -753,6 +800,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     databaseUrl: parsed.DATABASE_URL,
     authSecret: parsed.BETTER_AUTH_SECRET,
     publicUrl: parsed.PUBLIC_URL,
+    host: parsed.HOST ?? DEFAULT_HOST,
     port: parsed.PORT ?? DEFAULT_PORT,
     region: parsed.REGION ?? DEFAULT_REGION,
     google: { clientId: parsed.GOOGLE_CLIENT_ID, clientSecret: parsed.GOOGLE_CLIENT_SECRET },

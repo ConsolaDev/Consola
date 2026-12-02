@@ -9,7 +9,7 @@ This file guides coding agents working in `apps/cloud-api`
 ## What the app is
 
 One app, with one database and one migration chain, hosted in one region
-(the deployment's `REGION`). It listens on `127.0.0.1:3100` (`PORT`). The web
+(the deployment's `REGION`). It listens on `127.0.0.1:3100` (`HOST`, `PORT`). The web
 app (`apps/cloud-web`) reaches it through the web app's own origin, since Vite
 proxies `/api` here; a workspace's runner reaches it over the runner's socket;
 GitHub reaches it with the App's webhooks; the session gateway

@@ -45,9 +45,11 @@ try {
   cannotStart(error.problems);
 }
 
-const server = serve({ fetch: api.app.fetch, hostname: '127.0.0.1', port: config.port }, (info) => {
+const listenHost = config.host.includes(':') ? `[${config.host}]` : config.host;
+
+const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config.port }, (info) => {
   console.log(
-    `Consola Cloud API on http://127.0.0.1:${info.port}, in ${config.region} (web origin ${config.publicUrl})`,
+    `Consola Cloud API on http://${listenHost}:${info.port}, in ${config.region} (web origin ${config.publicUrl})`,
   );
   // How GitHub's webhooks get here in development: through a tunnel this process does not start.
   console.log(
@@ -73,7 +75,7 @@ api.injectWebSocket(server);
 // Only a failure to start listening (the port in use, say); later server errors are not this.
 function cannotListen(error: Error) {
   const reason = describeStartupFailure(error, config);
-  cannotStart([`The API could not listen on 127.0.0.1:${config.port}: ${reason}`]);
+  cannotStart([`The API could not listen on ${listenHost}:${config.port}: ${reason}`]);
 }
 server.once('error', cannotListen);
 server.once('listening', () => server.off('error', cannotListen));

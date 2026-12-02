@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, seedRefusal } from './config.js';
+import { ConfigError, DEFAULT_HOST, loadConfig, seedRefusal } from './config.js';
 
 const valid = {
   DATABASE_URL: 'pglite:memory',
@@ -25,6 +25,7 @@ describe('loadConfig', () => {
       databaseUrl: 'pglite:memory',
       authSecret: 'x'.repeat(32),
       publicUrl: 'http://localhost:5175',
+      host: DEFAULT_HOST,
       port: 3100,
       region: 'eu',
       google: { clientId: 'id.apps.googleusercontent.com', clientSecret: 's' },
@@ -191,6 +192,43 @@ describe('loadConfig', () => {
     it('never quote the client secret', () => {
       const failure = failureOf({ ...valid, GITHUB_APP_CLIENT_SECRET: 'sprocket-secret-value' });
       expect(failure.message).not.toContain('sprocket-secret-value');
+    });
+  });
+
+  describe('HOST', () => {
+    it('is 127.0.0.1 when unset, empty or whitespace-only', () => {
+      expect(loadConfig(valid).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, HOST: '' }).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, HOST: '   \t ' }).host).toBe('127.0.0.1');
+    });
+
+    it.each([
+      ['0.0.0.0', '0.0.0.0'],
+      [' 0.0.0.0 ', '0.0.0.0'],
+      ['localhost', 'localhost'],
+      ['::', '::'],
+      ['::1', '::1'],
+      ['api.internal', 'api.internal'],
+    ])('reads %s as %s', (raw, expected) => {
+      expect(loadConfig({ ...valid, HOST: raw }).host).toBe(expected);
+    });
+
+    it.each([
+      ['inner whitespace', '127.0.0.1 0.0.0.0'],
+      ['a tab inside', '0.0.0.0\t1'],
+      ['a scheme', 'http://0.0.0.0'],
+      ['a port', '0.0.0.0:3100'],
+      ['a hostname with a port', 'localhost:3100'],
+      ['a path', 'localhost/api'],
+      ['a query', 'localhost?x=1'],
+      ['brackets around IPv6', '[::1]'],
+      ['an out-of-range IPv4', '999.999.999.999'],
+      ['an empty label', 'foo..bar'],
+    ])('refuses a HOST with %s', (_what, host) => {
+      const failure = failureOf({ ...valid, HOST: host });
+      expect(failure.problems).toEqual([
+        'HOST: must be a host name or IP address with no scheme, port or spaces',
+      ]);
     });
   });
 

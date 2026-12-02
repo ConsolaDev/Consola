@@ -6,6 +6,7 @@ const config: CloudConfig = {
   databaseUrl: 'postgres://consola:s3cret%2Fsprocket@db.sprocket.test:5432/consola_cloud',
   authSecret: 'sprocket-test-secret-that-is-long-enough-to-sign-with',
   publicUrl: 'http://localhost:5175',
+  host: '127.0.0.1',
   port: 3100,
   region: 'eu',
   google: { clientId: 'sprocket-test-client-id', clientSecret: 'sprocket-test-client-secret' },

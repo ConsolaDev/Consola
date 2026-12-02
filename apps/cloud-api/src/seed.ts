@@ -37,19 +37,28 @@ try {
 const refusal = seedRefusal(config.databaseUrl);
 if (refusal !== null) refuse(refusal);
 
-/** Whether anything answers HTTP on the API's port: the API with the folder open, most likely. */
-async function apiAnswers(port: number): Promise<boolean> {
+const probeHost =
+  config.host === '0.0.0.0'
+    ? '127.0.0.1'
+    : config.host === '::'
+      ? '[::1]'
+      : config.host.includes(':')
+        ? `[${config.host}]`
+        : config.host;
+
+/** Whether anything answers HTTP on the API's address: the API with the folder open, most likely. */
+async function apiAnswers(host: string, port: number): Promise<boolean> {
   try {
-    await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
+    await fetch(`http://${host}:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
     return true;
   } catch {
     return false;
   }
 }
 
-if (await apiAnswers(config.port)) {
+if (await apiAnswers(probeHost, config.port)) {
   refuse(
-    `something answers on 127.0.0.1:${config.port}, the API most likely. Stop it first: PGlite's folder takes one process at a time.`,
+    `something answers on ${probeHost}:${config.port}, the API most likely. Stop it first: PGlite's folder takes one process at a time.`,
   );
 }
 
