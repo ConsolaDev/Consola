@@ -17,6 +17,7 @@ import { SYNC_LIMITS } from '../../shared/pluginSync.js';
 import {
   BEFORE_UNKNOWN,
   FILES_MISSING,
+  INSTALLED_MAX,
   MARKETPLACES_MAX,
   NOT_WHAT_WAS_APPROVED,
   PLUGINS_INSTALLED_MAX,
@@ -1037,6 +1038,37 @@ describe('installing', () => {
     expect(gitHub.askedSince()).toEqual([]);
   });
 
+  it('brings only as much as one review shows, and says what it leaves out', async () => {
+    const dependencies = ['one', 'two', 'three'];
+    const big = 'x'.repeat(2.5 * 1024 * 1024);
+    gitHub.repository(REPOSITORY, {
+      '.claude-plugin/marketplace.json': marketplaceFile(
+        ['kit', ...dependencies].map((name) => ({ name })),
+      ),
+      ...pluginFilesAt('plugins/kit', 'kit', { dependencies }),
+      ...Object.fromEntries(
+        dependencies.flatMap((name) =>
+          Object.entries({
+            ...pluginFilesAt(`plugins/${name}`, name),
+            [`plugins/${name}/commands/big.md`]: `${name} ${big}`,
+          }),
+        ),
+      ),
+      'plugins/kit/commands/big.md': big,
+    });
+    const id = await added();
+    const preview = await previewed(id, 'kit');
+    expect(preview.plugins.map((each) => each.name)).toEqual(['kit', 'one', 'two']);
+    expect(preview.missing).toEqual([
+      {
+        ...{ name: 'three', neededBy: 'kit' },
+        message: expect.stringContaining('more than one review shows') as string,
+      },
+    ]);
+    const answer = await plugins.install(owner, id, 'kit', approvalOf(preview));
+    expect(answer).toMatchObject({ kind: 'installed', missing: [{ name: 'three' }] });
+  });
+
   describe('writes nothing when what it would bring is not exactly what was approved:', () => {
     type Named = PluginApproval['plugins'];
     /** The approval, with other plugins named. */
@@ -1896,6 +1928,48 @@ describe('how many a workspace may have', () => {
     const before = await written();
     expect(await plugins.update(owner, installId, approvalOf(update.preview))).toEqual(TOO_MANY);
     expect(await written()).toEqual(before);
+  });
+
+  it.each([
+    ['files for agents', `carried = ${INSTALLED_MAX.carried}`],
+    ['what was read of them', `plugin = plugin || repeat(' ', ${INSTALLED_MAX.read})`],
+  ])('is held to by what they hold together too: %s', async (_what, change) => {
+    const market = gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added();
+    const { installed: made } = await installed(id, 'notes');
+    await full(owner.workspaceId, id, 1);
+    await database.db.execute(
+      sql.raw(`update plugin_install set ${change} where install_id = 'full-0'`),
+    );
+    const before = await written();
+    const tools = approvalOf(await previewed(id, 'diff-tools'));
+    expect(await plugins.install(owner, id, 'diff-tools', tools)).toEqual(TOO_MANY);
+    market.push({ ...standardFiles(), ...pluginFilesAt('plugins/notes', 'notes', {}, 'Longer.') });
+    await refresh(owner, id);
+    const installId = made[0]?.installId ?? '';
+    const update = await plugins.previewUpdate(owner, installId);
+    if (update.kind !== 'read') throw new Error(update.kind);
+    expect(await plugins.update(owner, installId, approvalOf(update.preview))).toEqual(TOO_MANY);
+    expect(await written()).toEqual(before);
+    // Another workspace's are its own.
+    const theirs = await added(REPOSITORY, elsewhere);
+    const shown = approvalOf(await previewed(theirs, 'notes', elsewhere));
+    expect(await plugins.install(elsewhere, theirs, 'notes', shown)).toMatchObject({
+      kind: 'installed',
+    });
+  });
+
+  it('is never read whole by a list: no list reads what was read of a plugin', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added();
+    await installed(id, 'notes');
+    await database.db.execute(sql.raw("update plugin_install set plugin = '{', entry = '{'"));
+    expect(await plugins.marketplace(member, id)).toMatchObject({ kind: 'found' });
+    expect(await previewed(id, 'diff-tools')).toMatchObject({ name: 'diff-tools' });
+    expect(await plugins.removeMarketplace(owner, id)).toMatchObject({
+      kind: 'in-use',
+      plugins: [{ title: 'notes' }],
+    });
   });
 
   it('is never passed by two installs at once', async () => {
