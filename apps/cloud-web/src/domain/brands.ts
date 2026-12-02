@@ -1,10 +1,19 @@
 import { repositoryOf, sameRepository } from './plugins';
 
 /**
- * Whose logo a plugin or an MCP server may wear. A name is easily faked, so a logo shows only when
- * something harder to fake says so: its MCP servers are at the vendor's own https hosts, its files
- * are in the vendor's own repositories on GitHub, or Consola's own marketplace lists it. Anything
- * else wears a letter (`letterOf`). The logos themselves are `ui/brandMarks.ts`'s.
+ * Whose logo an MCP server, a plugin or a marketplace may wear. A logo says "this is the vendor's",
+ * so it shows only for what an outsider can't make up:
+ *
+ * - An MCP server is whoever's host its https address is at (`brandOfHost`): that is where every
+ *   call to it goes.
+ * - A plugin wears one only when it comes from a marketplace Consola itself suggests, at its default
+ *   branch, whose keeper chose the entry (`brandOf`). Nothing the plugin says of itself is enough.
+ *   A repository's owner is not: GitHub serves a commit of anyone's fork or pull request under the
+ *   vendor's own name, and an entry may pin one. Its servers' hosts are not: any plugin may name
+ *   `mcp.notion.com` beside skills and hooks of its own. So a plugin of any other marketplace wears
+ *   a letter, a private one's too.
+ *
+ * Whatever wears no logo wears a letter (`letterOf`). The logos are `ui/brandMarks.ts`'s.
  */
 
 export type Brand = {
@@ -75,7 +84,7 @@ export const BRANDS: readonly Brand[] = [
   { id: 'hubspot', name: 'HubSpot', hosts: ['mcp.hubspot.com'], owners: ['hubspot', 'hubspotdev'] },
   { id: 'huggingface', name: 'Hugging Face', hosts: ['huggingface.co'], owners: ['huggingface'] },
   { id: 'intercom', name: 'Intercom', hosts: ['mcp.intercom.com'], owners: ['intercom'] },
-  // Jira's host is Atlassian's, so only Consola's own entry wears Jira's logo.
+  // Jira's host is Atlassian's, so only the entry of that name in Consola's own marketplace wears it.
   { id: 'jira', name: 'Jira' },
   { id: 'linear', name: 'Linear', domains: ['linear.app'], owners: ['linear'] },
   { id: 'miro', name: 'Miro', domains: ['miro.com'], owners: ['miroapp'] },
@@ -103,24 +112,24 @@ export const BRANDS: readonly Brand[] = [
   { id: 'consola', name: 'Consola', owners: ['consoladev'] },
 ];
 
-const BY_ID = new Map(BRANDS.map((brand) => [brand.id, brand]));
-
-/** Consola's own marketplace, whose entries are Consola's to name. */
+/** Consola's own marketplace, whose entries Consola names. */
 export const CONSOLA_MARKETPLACE = 'ConsolaDev/consola-plugins-marketplace';
 
-/** The entries of Consola's own marketplace that wear a logo, by their name there. */
-const CONSOLA_ENTRIES: ReadonlyMap<string, string> = new Map([
-  ['atlassian', 'atlassian'],
-  ['jira', 'jira'],
-  ['miro', 'miro'],
-  ['notion', 'notion'],
-]);
+/**
+ * The marketplaces Consola suggests: the API's own list (`SUGGESTED_MARKETPLACES`, `cloud-api`'s
+ * `company/domain/plugins.ts`), which its answers leave the added ones out of. `brands.test.ts`
+ * keeps the two in step.
+ */
+export const SUGGESTED_REPOSITORIES: readonly string[] = [
+  CONSOLA_MARKETPLACE,
+  'anthropics/claude-plugins-official',
+];
 
 /**
  * Repositories that hold other people's plugins beside their owner's, so a plugin in one wears
  * nothing for being there.
  */
-const COLLECTIONS: readonly string[] = [CONSOLA_MARKETPLACE, 'anthropics/claude-plugins-official'];
+const COLLECTIONS = SUGGESTED_REPOSITORIES;
 
 /** The vendor whose host it is, or null. */
 export function brandOfHost(host: string): Brand | null {
@@ -152,19 +161,38 @@ export function brandOfAddress(address: string | undefined): Brand | null {
   return host === null ? null : brandOfHost(host);
 }
 
-/** The vendor a repository belongs to, or null. */
-export function brandOfRepository(repository: string | null): Brand | null {
-  if (repository === null || repositoryOf(repository) !== repository) return null;
+/** The vendor whose owner on GitHub a repository is under, or null. */
+function vendorOfRepository(repository: string): Brand | null {
+  if (repositoryOf(repository) !== repository) return null;
   const owner = repository.split('/')[0]?.toLowerCase();
   return BRANDS.find(({ owners = [] }) => owners.some((each) => each === owner)) ?? null;
 }
 
-/** What is known of a plugin that is harder to fake than its name. */
+/** A marketplace: its repository, and the branch, tag or commit it was added at, if any. */
+export type MarketplaceAt = { repository: string; ref?: string };
+
+/**
+ * Whether Consola itself suggests a marketplace: by its repository alone, never by what it calls
+ * itself, and only at its default branch, since a commit of someone's fork may be added under the
+ * same repository.
+ */
+function isSuggested({ repository, ref }: MarketplaceAt): boolean {
+  return (
+    ref === undefined && SUGGESTED_REPOSITORIES.some((each) => sameRepository(each, repository))
+  );
+}
+
+/** The vendor whose logo a marketplace wears: one Consola suggests, under the vendor's owner. */
+export function brandOfMarketplace(marketplace: MarketplaceAt): Brand | null {
+  return isSuggested(marketplace) ? vendorOfRepository(marketplace.repository) : null;
+}
+
+/** What a plugin's logo is decided by. */
 export type BrandFacts = {
-  /** Its name in its marketplace. */
+  /** The marketplace it comes from, or null when it is not known. */
+  marketplace: MarketplaceAt | null;
+  /** Its name in that marketplace. */
   name: string;
-  /** The marketplace's repository, or null when it is not known. */
-  marketplaceRepository: string | null;
   /** The repository its files are in, or null when it is not known. */
   repository: string | null;
   /** The https hosts of its remote MCP servers. */
@@ -172,17 +200,16 @@ export type BrandFacts = {
 };
 
 /**
- * The vendor whose logo a plugin wears, or null: an entry of Consola's own marketplace by its name
- * there, else the one vendor every one of its servers' hosts belongs to, else the vendor whose
- * repository its files are in.
+ * The vendor whose logo a plugin wears, or null. Only a plugin of a marketplace Consola suggests
+ * wears any: the one its name is the id of in Consola's own marketplace, else the one vendor every
+ * one of its servers' hosts belongs to, else the one whose repository its files are in.
  */
 export function brandOf(facts: BrandFacts): Brand | null {
-  const { marketplaceRepository, repository, serverHosts } = facts;
-  const isConsolas = (held: string | null) =>
-    held !== null && sameRepository(held, CONSOLA_MARKETPLACE);
-  if (isConsolas(marketplaceRepository) && isConsolas(repository)) {
-    const entry = CONSOLA_ENTRIES.get(facts.name);
-    if (entry !== undefined) return BY_ID.get(entry) ?? null;
+  const { marketplace, name, repository, serverHosts } = facts;
+  if (marketplace === null || !isSuggested(marketplace)) return null;
+  if (sameRepository(marketplace.repository, CONSOLA_MARKETPLACE)) {
+    const named = BRANDS.find(({ id }) => id === name);
+    if (named !== undefined) return named;
   }
   const vendors = new Set(serverHosts.map(brandOfHost));
   const [vendor] = vendors;
@@ -190,7 +217,7 @@ export function brandOf(facts: BrandFacts): Brand | null {
   if (repository === null || COLLECTIONS.some((each) => sameRepository(each, repository))) {
     return null;
   }
-  return brandOfRepository(repository);
+  return vendorOfRepository(repository);
 }
 
 // What anything without a logo wears.
