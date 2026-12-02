@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MCP_CATALOGUE, catalogueAddress, draftFromCatalogue } from './mcpCatalogue';
+import {
+  catalogueAddress,
+  catalogueAddresses,
+  draftFromCatalogue,
+  MCP_CATALOGUE,
+} from './mcpCatalogue';
 import { newMcpDraft } from './mcpConnections';
 
 describe('the MCP catalogue', () => {
@@ -14,6 +19,9 @@ describe('the MCP catalogue', () => {
       expect(new URL(catalogueAddress(entry)).protocol).toBe('https:');
       expect(entry.auth.length).toBeGreaterThan(0);
       expect(entry.line.length).toBeLessThan(200);
+      // A few words, which a row and a sentence both use.
+      expect(entry.what).not.toMatch(/\.$/);
+      expect(entry.what.length).toBeLessThan(60);
     }
   });
 
@@ -26,6 +34,17 @@ describe('the MCP catalogue', () => {
     );
     expect(catalogueAddress(coralogix, 'evil.example/x?')).toBe(
       'https://api.eu1.coralogix.com/mgmt/api/v1/mcp',
+    );
+  });
+
+  it('has an address for each of its regions, or the one it is', () => {
+    const at = (id: string) => MCP_CATALOGUE.find((entry) => entry.id === id);
+    const [notion, coralogix] = [at('notion'), at('coralogix')];
+    if (!notion || !coralogix) throw new Error('no such service');
+    expect(catalogueAddresses(notion)).toEqual(['https://mcp.notion.com/mcp']);
+    expect(catalogueAddresses(coralogix)).toHaveLength(coralogix.regions?.length ?? 0);
+    expect(catalogueAddresses(coralogix)).toContain(
+      'https://api.us1.coralogix.com/mgmt/api/v1/mcp',
     );
   });
 

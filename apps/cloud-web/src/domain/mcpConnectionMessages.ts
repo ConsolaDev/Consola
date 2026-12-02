@@ -1,3 +1,9 @@
+import { brandOfMcp } from './mcpList';
+import type { AvailableMcp } from './mcpList';
+import { serverKey } from './pluginServers';
+import type { PluginServerState } from './pluginServers';
+import { oneLine } from './plugins';
+import type { McpRow } from './plugins';
 import { messageForRefusal } from './refusal';
 import type {
   FactoryMcpConnections,
@@ -20,9 +26,13 @@ import type {
 /** Where MCP servers are checked, edited, granted and removed, as a sentence names the page. */
 export const MCPS_PLACE = 'Customize › MCPs';
 
+export const MCPS_TITLE = 'MCPs';
+export const ADD_MCP = 'Add MCP';
+export const SEARCH_MCPS = 'Search MCPs';
+
 /** What the MCPs page says under its title. */
 export function mcpsIntro(workspaceName: string): string {
-  return `The remote servers whose tools ${workspaceName}’s agents may use, each granted to the factories that need it.`;
+  return `Servers whose tools ${workspaceName}’s agents can use.`;
 }
 
 /**
@@ -31,13 +41,20 @@ export function mcpsIntro(workspaceName: string): string {
  */
 export const ADDED_TITLE = 'Added';
 
-/** What an MCP connection is for. */
-export const MCP_PURPOSE =
-  'An MCP connection gives a factory’s agents the tools of a remote server. You sign in to it or give an API key, which Consola keeps sealed and never shows again.';
+/** The title of the servers that are not added. */
+export const AVAILABLE_TITLE = 'Available';
 
-/** What an owner or admin reads while nothing is connected. */
-export const MCP_ADD_HINT =
-  'Connect a server by its address, with a sign-in or an API key, then grant it to the factories that may use it.';
+/** Over whose account a sign-in gives the agents, in the dialog. */
+export const ACTS_AS_YOU = 'Agents will act as you';
+
+/** What the Add dialog says under its title. */
+export const MCP_DIALOG_INTRO = 'Agents of the factories you choose get its tools.';
+
+/** What the page says in Added's place while nothing is, to who may add one and to who may not. */
+export const NOTHING_ADDED =
+  'Nothing is connected yet. Start with one below, or add your own by its address.';
+export const NOTHING_ADDED_ASK =
+  'Nothing is connected yet. Ask an owner or admin to connect a server.';
 
 /** What a member who may not connect one reads. */
 export const MCP_ASK_HINT = 'Ask an owner or admin to connect a server.';
@@ -140,7 +157,7 @@ export const MCP_HEALTH_LABELS: Record<McpHealth, string> = {
   ok: 'Connected',
   unreachable: 'Not answering',
   refused: 'Refused',
-  needs_reconnect: 'Needs its key again',
+  needs_reconnect: 'Key needed',
 };
 
 /** What a grant lets a factory do, in words. */
@@ -155,25 +172,25 @@ export function factoryNamer(factories: readonly FactoryName[] | null): (id: str
   return (id) => names.get(id) ?? 'a factory';
 }
 
-/** "MCP · workspace · 12 tools (8 read, 4 write)", or "MCP · Support Desk" before tools are read. */
-export function connectionMeta(connection: McpConnection, nameOf: (id: string) => string): string {
-  const { owner, tools } = connection;
-  return [
-    'MCP',
-    owner.kind === 'workspace' ? 'workspace' : nameOf(owner.factoryId),
-    tools === null ? null : toolsSummary(tools.names),
-  ]
-    .filter((part) => part !== null)
-    .join(' · ');
+/** A connection's one line: its server's host, and the factory whose own it is. */
+export function connectionLine(connection: McpConnection, nameOf: (id: string) => string): string {
+  const { owner, url } = connection;
+  const host = hostOf(url);
+  return owner.kind === 'workspace' ? host : `${host} · ${nameOf(owner.factoryId)}`;
 }
 
-/** "Granted to: On-Call (read and write), Support Desk (read)", by name. */
-export function grantsWords(connection: McpConnection, nameOf: (id: string) => string): string {
-  if (connection.grants.length === 0) return 'Granted to no factory yet.';
-  const named = connection.grants
-    .map((grant) => ({ name: nameOf(grant.factoryId), access: grant.access }))
+/** The factories a connection is granted to, by name, each with what it may do. */
+export function grantedTo(
+  connection: McpConnection,
+  nameOf: (id: string) => string,
+): Array<{ factoryId: string; name: string; access: string }> {
+  return connection.grants
+    .map(({ factoryId, access }) => ({
+      factoryId,
+      name: nameOf(factoryId),
+      access: ACCESS_WORDS[access],
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return `Granted to: ${named.map(({ name, access }) => `${name} (${ACCESS_WORDS[access]})`).join(', ')}`;
 }
 
 /** The warning on a connection whose server listed other tools since an admin checked it. */
@@ -199,9 +216,8 @@ export function removeQuestion(connection: McpConnection): string {
 
 // The dialog's words.
 
-export const DISPLAY_NAME_HINT = 'How Consola’s pages show it, like Linear.';
-export const NAME_HINT =
-  'What agents’ files call it, under `mcpServers:`. It can’t change once the server is added.';
+export const DISPLAY_NAME_HINT = 'How Consola’s pages show it.';
+export const NAME_HINT = 'Under `mcpServers:` in agents’ files. It can’t change later.';
 export const URL_HINT = 'The server’s remote MCP address, `https://…`.';
 export const HEADER_BEARER_LABEL = 'Authorization: Bearer <key>';
 export const HEADER_OTHER_LABEL = 'Another header';
@@ -213,12 +229,11 @@ export function headerNameHint(scheme: McpConnection['scheme']): string {
 export const KEY_ADD_HINT = 'Consola seals it and never shows it again.';
 export const KEY_EDIT_HINT =
   'Leave it empty to keep the key it has. Consola never shows a key again.';
-export const OWNER_HINT =
-  'A workspace connection is granted to the factories that may use it. A factory’s own is only that factory’s.';
+export const OWNER_HINT = 'The workspace can let any factory use it. A factory keeps it to itself.';
 export const GRANTS_HINT =
-  'None may use it until granted. Read gives the tools the server marks read-only; Read and write also the tools that change things, when an agent’s file names them.';
+  'None may use it until granted. Read gives its read-only tools; Read and write also those that change things, when an agent’s file names them.';
 export const OWN_ACCESS_HINT =
-  'Read gives the tools the server marks read-only; Read and write also the tools that change things, when an agent’s file names them.';
+  'Read gives its read-only tools; Read and write also those that change things, when an agent’s file names them.';
 export const NO_FACTORIES_TO_GRANT = 'There’s no factory to grant it to yet.';
 export const NOT_GRANTED_HINT = 'No factory may use it yet: Edit it to grant it to one.';
 export const FACTORIES_UNREAD =
@@ -280,12 +295,12 @@ function hostOf(url: string): string {
 }
 
 /**
- * What the dialog and Reconnect say before the person leaves for the service: whose account the
+ * What the dialog and Sign in again say before the person leaves for the service: whose account the
  * connection will use, and which server will use it, by host. Never by the name shown, which
  * anyone who edits the connection chooses.
  */
 export function accountUseWords({ url, signInHost }: SignInTo): string {
-  return `Your account at ${signInHost} will be used by the server at ${hostOf(url)}. Every run of the agents granted this connection will act as you there. A service account is better for something several people use.`;
+  return `You sign in at ${signInHost}. The server at ${hostOf(url)} then uses your account there, and every agent granted this connection acts as you. A service account is better for something several people use.`;
 }
 
 /** The warning beside it when the two hosts are not one site; null when they are. */
@@ -295,14 +310,25 @@ export function otherSiteWarning({ url, signInHost, sameSite }: SignInTo): strin
     : `Careful: ${signInHost} and ${hostOf(url)} are different sites, so different people may run them. Continue only if you trust the server at ${hostOf(url)} with your account at ${signInHost}.`;
 }
 
-/** The choices of how a connection proves who it is, as the dialog labels them. */
-export function signInLabel(signInHost: string): string {
-  return `Sign in at ${signInHost}`;
+/**
+ * The main button where a server offers a sign-in: "Sign in with Notion", by the vendor whose host
+ * the server's is, else by that host.
+ */
+export function signInWithLabel(url: string): string {
+  return `Sign in with ${brandOfMcp(url)?.name ?? hostOf(url)}`;
 }
-export const API_KEY_LABEL = 'API key';
+export const USE_API_KEY = 'Use an API key instead';
+export const USE_SIGN_IN = 'Sign in instead';
 
-/** What the dialog says while it asks whether the address offers a sign-in. */
-export const ASKING_SIGN_IN = 'Asking the server how it is signed in to…';
+/** How an address's sign-in stands, under it in the dialog. */
+export const NOT_ASKED_SIGN_IN = 'Consola asks the server how to sign in.';
+export const ASKING_SIGN_IN = 'Asking the server how to sign in…';
+export const SIGN_IN_UNKNOWN =
+  'Consola couldn’t ask this server how to sign in. Use an API key, or';
+export const TRY_AGAIN_INLINE = 'try again';
+export function signInOffered(signInHost: string): string {
+  return `You can sign in at ${signInHost}.`;
+}
 
 /** Why an address offers no sign-in Consola can use, so an API key is the way. */
 export function noSignInWords(reason: NoSignInReason): string {
@@ -340,16 +366,16 @@ export function actsAsWords(
   return name === null ? 'Acts as someone no longer in this workspace.' : `Acts as ${name}.`;
 }
 
-/** The action that signs a connection in: Sign in the first time, Reconnect after. */
+/** The action that signs a connection in: Sign in the first time, Sign in again after. */
 export function signInActionLabel(actsAs: string | null): string {
-  return actsAs === null ? 'Sign in' : 'Reconnect';
+  return actsAs === null ? 'Sign in' : 'Sign in again';
 }
 
 /** How a sign-in ended, as the page says once it is sent back (`?mcp=`). */
 export function signInResultWords(result: McpSignInResult | 'unknown'): string {
   switch (result) {
     case 'connected':
-      return 'Signed in. The connection acts as you, and its tools were read.';
+      return 'The connection acts as you, and its tools were read.';
     case 'denied':
       return 'The sign-in was cancelled at the service, and nothing changed.';
     case 'refused':
@@ -384,8 +410,8 @@ export function signInHealthWords(
 ): string | null {
   if (actsAs === null && health !== 'needs_reconnect') {
     return place === 'servers' || place === 'servers-no-relay'
-      ? 'Not signed in yet: press Sign in to connect it.'
-      : 'Not signed in yet: an owner or admin signs it in.';
+      ? 'Press Sign in to connect it.'
+      : 'An owner or admin signs it in.';
   }
   if (health !== 'needs_reconnect') return null;
   const why =
@@ -393,8 +419,8 @@ export function signInHealthWords(
       ? 'The person this connection acted as left the workspace.'
       : 'Its sign-in ended or the service refused it.';
   return place === 'servers' || place === 'servers-no-relay'
-    ? `${why} Press ${signInActionLabel(actsAs)} to sign in again.`
-    : `${why} An owner or admin reconnects it.`;
+    ? `${why} Press ${signInActionLabel(actsAs)} to connect it.`
+    : `${why} An owner or admin signs it in again.`;
 }
 
 /** What the page says when a sign-in could not start, or what to do about it. */
@@ -456,9 +482,51 @@ export function connectionHealthLabel(
   connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
 ): string {
   const { auth, actsAs, health } = connection;
-  if (auth === 'oauth' && health === 'needs_reconnect') return 'Needs signing in again';
+  if (auth === 'oauth' && health === 'needs_reconnect') return 'Sign in again';
   if (auth === 'oauth' && actsAs === null) return 'Not signed in';
   return MCP_HEALTH_LABELS[health];
+}
+
+/** How a connection's dot is coloured: works, waits for a person, does not work, or not known. */
+export type McpTone = 'good' | 'waits' | 'bad' | 'quiet';
+
+const HEALTH_TONES: Record<McpHealth, McpTone> = {
+  ok: 'good',
+  unchecked: 'quiet',
+  unreachable: 'waits',
+  needs_reconnect: 'waits',
+  refused: 'bad',
+};
+
+/**
+ * How a connection stands, beside its name: its health in a word or two, and for one that works,
+ * that no factory may use it yet or that its server's tools changed.
+ */
+export function connectionState(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health' | 'tools' | 'grants'>,
+  canManage: boolean,
+): { tone: McpTone; words: string } {
+  const words = connectionHealthLabel(connection);
+  if (!isConnected(connection)) {
+    const waits = needOf(connection) !== null;
+    return { tone: waits ? 'waits' : HEALTH_TONES[connection.health], words };
+  }
+  if (connection.tools?.changed) return { tone: 'waits', words: `${words} · tools changed` };
+  return {
+    tone: 'good',
+    // A member sees only the grants to the factories they see, so "none" is not theirs to say.
+    words:
+      canManage && connection.grants.length === 0 ? `${words} · no factory may use it yet` : words,
+  };
+}
+
+/** What a person has to do before a connection works: sign in, enter its key, or nothing known. */
+export function needOf(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
+): 'sign-in' | 'key' | null {
+  const { auth, actsAs, health } = connection;
+  if (auth === 'oauth') return health === 'needs_reconnect' || actsAs === null ? 'sign-in' : null;
+  return health === 'needs_reconnect' ? 'key' : null;
 }
 
 /** Whether a connection works as it was last found: only then does a page call it Connected. */
@@ -467,3 +535,160 @@ export function isConnected(
 ): boolean {
   return connectionHealthLabel(connection) === MCP_HEALTH_LABELS.ok;
 }
+
+// The MCPs page's rows.
+
+export const MANAGE = 'Manage';
+export const ENTER_KEY = 'Enter key';
+
+/** Why a server a plugin names can't be connected, in a word or two; its drawer says it whole. */
+export function cannotConnectLabel(
+  state: Exclude<PluginServerState, { kind: 'connected' | 'connectable' }>,
+): string {
+  switch (state.kind) {
+    case 'stdio':
+      return 'Runs on a computer, not in the cloud';
+    case 'sse':
+      return 'Uses SSE, which Consola can’t connect to';
+    case 'incomplete':
+      return 'Its plugin gives no address';
+    case 'address':
+      return 'Its address isn’t https';
+  }
+}
+
+/** "From the Jira plugin", or "From the Atlassian and Jira plugins", each once. */
+export function fromPluginsWords(plugins: readonly string[]): string {
+  const names = [...new Set(plugins)].map((plugin) => oneLine(plugin, 60));
+  const [last] = names.slice(-1);
+  if (names.length < 2) return `From the ${last ?? ''} plugin`;
+  return `From the ${names.slice(0, -1).join(', ')} and ${last} plugins`;
+}
+
+/** The one line of a server that is not added: the plugins that name it, or what it is for. */
+export function availableLine(mcp: AvailableMcp): string {
+  return mcp.kind === 'service'
+    ? mcp.service.what
+    : fromPluginsWords(mcp.rows.map((row) => row.plugin));
+}
+
+/** What a server that is not added is called. */
+export function availableName(mcp: AvailableMcp): string {
+  return mcp.kind === 'service' ? mcp.service.name : oneLine(mcp.row.name);
+}
+
+/** What a search found, for a screen reader. */
+export function mcpsFoundWords(count: number): string {
+  return count === 0 ? 'No MCP found' : `${plural(count, 'MCP')} found`;
+}
+
+/** Said when a search keeps nothing. */
+export function noMcpMatches(query: string): string {
+  return `No MCP matches “${oneLine(query, 80)}”.`;
+}
+
+/** Said when an address names an MCP that is not there. */
+export const MCP_GONE_TITLE = 'That MCP isn’t here';
+export const MCP_GONE = 'It was removed, or it isn’t shared with you.';
+
+/** Said when the connections could not be read. */
+export const MCPS_UNREAD_TITLE = 'The connections couldn’t be read';
+
+/** How a sign-in the API sent the person back from ended, as its notice's title. */
+export function signInResultTitle(result: McpSignInResult | 'unknown'): string {
+  return result === 'connected' ? 'Signed in' : 'Not signed in';
+}
+
+// One MCP, in its drawer.
+
+export const ABOUT_TITLE = 'About';
+export const TOOLS_TITLE = 'Tools';
+export const WHO_TITLE = 'Who may use it';
+export const READ_TOOLS = 'Read-only';
+export const WRITE_TOOLS = 'Can change things';
+export const NO_TOOLS = 'The server lists no tools.';
+export const TOOLS_AFTER_CONNECT = 'Connect to see its tools.';
+export const TOOLS_AFTER_SIGN_IN = 'Sign in to see its tools.';
+export const TOOLS_NOT_READ = 'Its tools haven’t been read yet.';
+export function noFactoryWords(canManage: boolean): string {
+  return canManage ? NOT_GRANTED_HINT : 'None of the factories you see may use it.';
+}
+
+/** What it takes for an agent to use a connection, and a server once it is one. */
+export function howAgentsUse(name: string): string {
+  return `An agent uses it when its factory is listed here and its file names \`${name}\`.`;
+}
+export const HOW_ONCE_CONNECTED =
+  'Once it is connected, an agent uses it when its factory is granted it and its file names it.';
+
+/** "Read 4 minutes ago", for when a check read the tools. */
+export function toolsReadAt(ago: string | null): string {
+  return ago === null ? 'Read by the last check.' : `Read ${ago}.`;
+}
+
+/** How many tools are shown before the rest are asked for. */
+export const TOOLS_SHOWN = 24;
+
+/** Over why something pressed in the drawer came to nothing. */
+export const CHECK_FAILED = 'It couldn’t be checked';
+export const SIGN_IN_FAILED = 'The sign-in couldn’t start';
+export const REMOVE_FAILED = 'It couldn’t be removed';
+
+/** What sharing a connection means, in its drawer. */
+export const SHARED_TITLE = 'Shared connection';
+export function sharedWords(auth: McpConnection['auth']): string {
+  return auth === 'oauth'
+    ? 'Agents of every factory it’s granted to act as the person who signed in. A service account is safer than a person’s own.'
+    : 'Agents of every factory it’s granted to use this one key. A key made for agents is safer than a person’s own.';
+}
+
+/** What to weigh before connecting a server. */
+export const TRUST_TITLE = 'Before you connect';
+export function trustServerWords(host: string | null): string {
+  const who = host === null ? 'whoever runs it' : `whoever runs ${oneLine(host, 120)}`;
+  return `Consola doesn’t run or check this server. Agents read what its tools answer, and may change things there. Connect it only if you trust ${who}.`;
+}
+
+/** Why a server can't be connected, over its reason. */
+export const CANNOT_TITLE = 'Can’t be connected';
+/** Over who to ask, for a member. */
+export const NOT_CONNECTED_TITLE = 'Not connected yet';
+
+/** How a connection proves who it is, as a fact: "As Dana", or "API key, in x-api-key". */
+export function signInFact(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'header' | 'scheme'>,
+  nameOf: (personId: string) => string | null | undefined,
+): string {
+  if (connection.auth === 'oauth') return actsAsWords(connection.actsAs, nameOf).replace(/\.$/, '');
+  return keyFact(connection.header, connection.scheme);
+}
+
+function keyFact(header: string, scheme: McpConnection['scheme']): string {
+  return scheme === 'bearer' && header === 'authorization'
+    ? 'API key, as a Bearer token'
+    : `API key, in ${oneLine(header, 80)}`;
+}
+
+/** How a server that is not added is signed in to, as far as its plugin or the list says. */
+export function availableSignInFact(mcp: AvailableMcp): string {
+  if (mcp.kind === 'service') {
+    return mcp.service.auth.includes('api_key') ? 'A sign-in or an API key' : 'A sign-in';
+  }
+  const key = serverKey(mcp.row);
+  switch (key.kind) {
+    case 'header':
+      return keyFact(key.header, key.scheme);
+    case 'many':
+      return `API keys, in ${key.headers.map((header) => oneLine(header, 60)).join(', ')}`;
+    case 'unsaid':
+      return 'A sign-in or an API key';
+  }
+}
+
+/** How a server is reached, as a fact. */
+export const TRANSPORT_WORDS: Record<McpRow['transport'], string> = {
+  http: 'HTTP',
+  sse: 'SSE',
+  stdio: 'A program',
+  incomplete: 'Not said',
+};

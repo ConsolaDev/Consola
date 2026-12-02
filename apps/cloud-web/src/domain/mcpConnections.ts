@@ -449,11 +449,13 @@ export function mcpDialogKey(
         kind: 'add';
         owner?: { kind: 'workspace' } | { kind: 'factory'; factoryId: string };
         start?: { id: string };
+        service?: string;
       }
     | { kind: 'edit'; connection: { connectionId: string } },
 ): string {
   if (mode.kind === 'edit') return `edit:${mode.connection.connectionId}`;
   if (mode.start !== undefined) return `add:${mode.start.id}`;
+  if (mode.service !== undefined) return `add:service:${mode.service}`;
   return mode.owner?.kind === 'factory' ? `add:${mode.owner.factoryId}` : 'add';
 }
 

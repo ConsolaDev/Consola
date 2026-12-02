@@ -1,25 +1,41 @@
 import { MCP_SIGN_IN_RESULTS } from './mcpConnections';
 import { describe, expect, it } from 'vitest';
+import { MCP_CATALOGUE } from './mcpCatalogue';
 import type { McpConnection } from './mcpConnections';
+import type { AvailableMcp } from './mcpList';
+import type { McpRow } from './plugins';
 import {
   accountUseWords,
   actsAsWords,
+  availableLine,
+  availableName,
+  availableSignInFact,
   agentServerWords,
   connectionHealthLabel,
   connectionHealthWords,
-  connectionMeta,
+  connectionLine,
+  connectionState,
   factoryConnectionMeta,
   factoryNamer,
-  grantsWords,
+  fromPluginsWords,
+  grantedTo,
   healthWords,
+  howAgentsUse,
   isConnected,
   MCP_HEALTH_LABELS,
   MCP_HEALTHS,
+  mcpsFoundWords,
+  needOf,
+  noMcpMatches,
   otherSiteWarning,
   shadowedWords,
+  signInFact,
+  signInResultTitle,
   signInResultWords,
   signInStartWords,
+  signInWithLabel,
   toolsReadWords,
+  trustServerWords,
 } from './mcpConnectionMessages';
 
 const connection: McpConnection = {
@@ -57,20 +73,17 @@ describe('how a connection is said', () => {
     expect(factoryNamer(null)('f-desk')).toBe('a factory');
   });
 
-  it('says whose it is and what tools it has', () => {
-    expect(connectionMeta(connection, nameOf)).toBe('MCP · workspace · 2 tools (1 read, 1 write)');
+  it('says where its server is, and the factory whose own it is', () => {
+    expect(connectionLine(connection, nameOf)).toBe('mcp.sprocket.example');
     expect(
-      connectionMeta(
-        { ...connection, owner: { kind: 'factory', factoryId: 'f-call' }, tools: null },
-        nameOf,
-      ),
-    ).toBe('MCP · On-Call');
+      connectionLine({ ...connection, owner: { kind: 'factory', factoryId: 'f-call' } }, nameOf),
+    ).toBe('mcp.sprocket.example · On-Call');
   });
 
   it('says who it is granted to, by name and in words', () => {
-    expect(grantsWords(connection, nameOf)).toBe('Granted to no factory yet.');
+    expect(grantedTo(connection, nameOf)).toEqual([]);
     expect(
-      grantsWords(
+      grantedTo(
         {
           ...connection,
           grants: [
@@ -80,9 +93,132 @@ describe('how a connection is said', () => {
         },
         nameOf,
       ),
-    ).toBe('Granted to: On-Call (read and write), Support Desk (read)');
+    ).toEqual([
+      { factoryId: 'f-call', name: 'On-Call', access: 'read and write' },
+      { factoryId: 'f-desk', name: 'Support Desk', access: 'read' },
+    ]);
   });
 
+  it('says how it stands, and only to who sees every grant that no factory may use it', () => {
+    const granted = {
+      ...connection,
+      grants: [{ factoryId: 'f-desk', access: 'read' as const }],
+    };
+    expect(connectionState(granted, true)).toEqual({ tone: 'good', words: 'Connected' });
+    expect(connectionState(connection, true)).toEqual({
+      tone: 'good',
+      words: 'Connected · no factory may use it yet',
+    });
+    expect(connectionState(connection, false)).toEqual({ tone: 'good', words: 'Connected' });
+    const changed = { names: [], checkedAt: '2026-11-29T10:00:00.000Z', changed: true };
+    expect(connectionState({ ...granted, tools: changed }, true)).toEqual({
+      tone: 'waits',
+      words: 'Connected · tools changed',
+    });
+    const states = [
+      ['unchecked', 'quiet', 'Not checked'],
+      ['unreachable', 'waits', 'Not answering'],
+      ['refused', 'bad', 'Refused'],
+      ['needs_reconnect', 'waits', 'Key needed'],
+    ] as const;
+    for (const [health, tone, words] of states) {
+      expect(connectionState({ ...connection, health }, true)).toEqual({ tone, words });
+    }
+    expect(connectionState({ ...connection, auth: 'oauth', health: 'unchecked' }, true)).toEqual({
+      tone: 'waits',
+      words: 'Not signed in',
+    });
+  });
+
+  it('says what a person has to do before it works', () => {
+    expect(needOf(connection)).toBeNull();
+    expect(needOf({ ...connection, health: 'needs_reconnect' })).toBe('key');
+    expect(needOf({ auth: 'oauth', actsAs: null, health: 'unchecked' })).toBe('sign-in');
+    expect(needOf({ auth: 'oauth', actsAs: 'p-1', health: 'needs_reconnect' })).toBe('sign-in');
+    expect(needOf({ auth: 'oauth', actsAs: 'p-1', health: 'ok' })).toBeNull();
+    // A server that does not answer is nothing a sign-in puts right.
+    expect(needOf({ auth: 'oauth', actsAs: 'p-1', health: 'unreachable' })).toBeNull();
+  });
+
+  it('says how it proves who it is, as a fact', () => {
+    expect(signInFact(connection, () => null)).toBe('API key, as a Bearer token');
+    expect(signInFact({ ...connection, header: 'x-api-key', scheme: 'raw' }, () => null)).toBe(
+      'API key, in x-api-key',
+    );
+    expect(signInFact({ ...connection, auth: 'oauth', actsAs: 'p-1' }, () => 'Dana')).toBe(
+      'Acts as Dana',
+    );
+  });
+
+  it('says what an agent needs to use it', () => {
+    expect(howAgentsUse('tracker')).toContain('factory is listed here');
+    expect(howAgentsUse('tracker')).toContain('`tracker`');
+  });
+});
+
+describe('a server that is not added', () => {
+  const row: McpRow = {
+    installId: 'i-1',
+    plugin: 'Tracker',
+    marketplace: 'Sprocket',
+    name: 'tracker\nserver',
+    transport: 'http',
+    url: 'https://mcp.sprocket.example/mcp',
+    headers: {},
+    args: [],
+    needs: [],
+    connectable: true,
+  };
+  const named = (over: Partial<McpRow> = {}): AvailableMcp => ({
+    kind: 'plugin',
+    row: { ...row, ...over },
+    rows: [{ ...row, ...over }],
+    state: { kind: 'connectable' },
+    service: null,
+  });
+
+  it('is said by its name and the plugins that name it, each on one line', () => {
+    expect(availableName(named())).toBe('tracker server');
+    expect(availableLine(named())).toBe('From the Tracker plugin');
+    expect(fromPluginsWords(['Tracker', 'Wiki', 'Tracker'])).toBe(
+      'From the Tracker and Wiki plugins',
+    );
+    expect(fromPluginsWords(['A', 'B', 'C'])).toBe('From the A, B and C plugins');
+    const [service] = MCP_CATALOGUE;
+    if (service === undefined) throw new Error('no service');
+    expect(availableName({ kind: 'service', service })).toBe('Atlassian');
+    expect(availableLine({ kind: 'service', service })).toBe('Jira, Confluence and Compass');
+  });
+
+  it('says how it is signed in to, as far as it is known', () => {
+    expect(availableSignInFact(named())).toBe('A sign-in or an API key');
+    expect(availableSignInFact(named({ headers: { 'X-Api-Key': '${KEY}' } }))).toBe(
+      'API key, in x-api-key',
+    );
+    expect(availableSignInFact(named({ headers: { A: '${A}', B: '${B}' } }))).toBe(
+      'API keys, in A, B',
+    );
+    const miro = MCP_CATALOGUE.find(({ id }) => id === 'miro');
+    if (miro === undefined) throw new Error('no Miro');
+    expect(availableSignInFact({ kind: 'service', service: miro })).toBe('A sign-in');
+  });
+
+  it('names the host to trust, never a name', () => {
+    expect(trustServerWords('mcp.sprocket.example')).toContain('whoever runs mcp.sprocket.example');
+    expect(trustServerWords(null)).toContain('whoever runs it');
+  });
+});
+
+describe('a search of the MCPs', () => {
+  it('says what it found, and what it looked for on one line', () => {
+    expect(mcpsFoundWords(0)).toBe('No MCP found');
+    expect(mcpsFoundWords(1)).toBe('1 MCP found');
+    expect(mcpsFoundWords(3)).toBe('3 MCPs found');
+    expect(noMcpMatches('tra\ncker')).toBe('No MCP matches “tra cker”.');
+  });
+});
+
+describe('what is said of an MCP connection', () => {
   it('labels every health', () => {
     for (const health of MCP_HEALTHS) expect(MCP_HEALTH_LABELS[health]).not.toBe('');
   });
@@ -143,7 +279,14 @@ describe('signing in (CON-270)', () => {
 
   it('names whose account which server will use, by host, before the person leaves', () => {
     expect(accountUseWords(tracker)).toBe(
-      'Your account at auth.tracker.example will be used by the server at mcp.tracker.example. Every run of the agents granted this connection will act as you there. A service account is better for something several people use.',
+      'You sign in at auth.tracker.example. The server at mcp.tracker.example then uses your account there, and every agent granted this connection acts as you. A service account is better for something several people use.',
+    );
+  });
+
+  it('names the vendor only where the server’s host is its own, else the host', () => {
+    expect(signInWithLabel('https://mcp.notion.com/mcp')).toBe('Sign in with Notion');
+    expect(signInWithLabel('https://mcp.notion.com.sprocket.example/mcp')).toBe(
+      'Sign in with mcp.notion.com.sprocket.example',
     );
   });
 
@@ -180,6 +323,9 @@ describe('signing in (CON-270)', () => {
       const words = signInResultWords(result);
       expect(words.length).toBeGreaterThan(10);
       expect(words).not.toContain('_');
+      expect(signInResultTitle(result)).toBe(
+        result === 'connected' ? 'Signed in' : 'Not signed in',
+      );
     }
   });
 
@@ -193,8 +339,8 @@ describe('signing in (CON-270)', () => {
     expect(connectionHealthWords(oauth, 'servers')).toMatch(/Sign in/);
     expect(connectionHealthLabel(oauth)).toBe('Not signed in');
     const lapsed = { ...oauth, actsAs: 'p-1', health: 'needs_reconnect' as const };
-    expect(connectionHealthWords(lapsed, 'member')).toMatch(/owner or admin reconnects/);
-    expect(connectionHealthLabel(lapsed)).toBe('Needs signing in again');
+    expect(connectionHealthWords(lapsed, 'member')).toMatch(/owner or admin signs it in again/);
+    expect(connectionHealthLabel(lapsed)).toBe('Sign in again');
     const keyed = { ...lapsed, auth: 'api_key' as const, actsAs: null };
     expect(connectionHealthWords(keyed, 'servers')).toBe(healthWords('needs_reconnect', 'servers'));
   });
@@ -207,12 +353,12 @@ describe('signing in (CON-270)', () => {
       reconnectReason: 'person_left' as const,
     };
     expect(connectionHealthWords(left, 'servers')).toBe(
-      'The person this connection acted as left the workspace. Press Sign in to sign in again.',
+      'The person this connection acted as left the workspace. Press Sign in to connect it.',
     );
     expect(connectionHealthWords(left, 'factory')).toBe(
-      'The person this connection acted as left the workspace. An owner or admin reconnects it.',
+      'The person this connection acted as left the workspace. An owner or admin signs it in again.',
     );
-    expect(connectionHealthLabel(left)).toBe('Needs signing in again');
+    expect(connectionHealthLabel(left)).toBe('Sign in again');
   });
 });
 
