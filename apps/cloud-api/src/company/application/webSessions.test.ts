@@ -500,6 +500,17 @@ describe('a session started from the web carries its skills and its way to its s
     ]);
   });
 
+  it('but nothing of a plugin whose files are not the ones approved', async () => {
+    installedPlugins = new Map([['sprocket', [{ ...kit(), forRunDigest: '0'.repeat(64) }]]]);
+    serversResolved.set('orchestrator', [tracker()]);
+    relayMinting();
+    expect((await startWebSession(ports(), fay(), factory.id, TEXT)).kind).toBe('ok');
+    const agentRun = starts[0]?.[1].agentRun;
+    expect(agentRun?.files.some((file) => file.path.startsWith('plugins/'))).toBe(false);
+    expect(agentRun?.relay?.agents).toHaveLength(1);
+    expect(lines.join('\n')).toContain('its files are not the ones approved');
+  });
+
   it('or neither: plugins that cannot be read make no token and send nothing', async () => {
     installedPlugins = new Error('the database went away');
     serversResolved.set('orchestrator', [tracker()]);

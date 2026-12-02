@@ -737,6 +737,21 @@ describe('an agent run carries the skills of installed plugins', () => {
     ]);
   });
 
+  it('but nothing of a plugin whose files are not the ones approved', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const kit = pluginInstalled('review-kit', { 'skills/checklist/SKILL.md': checklist });
+    installedPlugins = [{ ...kit, forRunDigest: '0'.repeat(64) }];
+    serversResolved.set('review', [tracker()]);
+    relayMinting();
+    const { ports, starts, lines } = portsFor();
+    await startAgentRunsFor(ports, eventOf());
+    const agentRun = starts[0]?.[1].agentRun;
+    expect(agentRun?.files.some((file) => file.path.startsWith('plugins/'))).toBe(false);
+    expect(agentRun?.relay?.agents).toHaveLength(1);
+    expect(lines.join('\n')).toContain('its files are not the ones approved');
+  });
+
   it('and makes no token when the plugins cannot be read', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);

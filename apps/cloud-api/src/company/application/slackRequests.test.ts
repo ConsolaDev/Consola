@@ -795,6 +795,18 @@ describe('starting a request from Slack', () => {
     expect(agentRun.relay?.agents).toEqual([{ agent: 'review', token, servers: ['tracker'] }]);
   });
 
+  it('hands the runner nothing of a plugin whose files are not the ones approved', async () => {
+    await saveFiles(TEAM_FILES);
+    const kit = pluginInstalled('review-kit', {
+      'skills/checklist/SKILL.md': '---\ndescription: Checks a pull request.\n---\nCheck.\n',
+    });
+    installedPlugins = [{ ...kit, forRunDigest: '0'.repeat(64) }];
+    expect(await handle(mention())).toMatchObject({ kind: 'started' });
+    const agentRun = starts[0]?.[1].agentRun as AgentRun;
+    expect(agentRun.files.some((file) => file.path.startsWith('plugins/'))).toBe(false);
+    expect(lines.join('\n')).toContain('its files are not the ones approved');
+  });
+
   it('makes no token when the plugins cannot be read, and sends no skills when the servers cannot be reached', async () => {
     await saveFiles(TEAM_FILES);
     serversResolved.set('review', [
