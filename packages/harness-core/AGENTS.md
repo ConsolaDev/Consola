@@ -270,8 +270,10 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
 too: `servers` (`McpExtraServer`: an address and headers that hold a
 credential), the servers a thread's CLI is given beside Consola's own, and
 `onlyTheseServers`, that it loads no other (a cloud agent run's, CON-269;
-`packages/host/AGENTS.md`, "Agent runs"). Claude's adapter reads both; a
-harness that reads neither gives its CLI Consola's server alone, as before.
+`packages/host/AGENTS.md`, "Agent runs"). **Only Claude's adapter reads them.**
+Every other harness gives its CLI Consola's server and ignores both, so
+`onlyTheseServers` does not stop its CLI loading servers of its own: the
+checkout's, the user's or a launch argument's.
 
 What the orchestration used of the rest of `contracts` and `shared` moved into
 it in 42.54 (CON-222, its `src/contracts/` and `src/shared/`), before 42.56

@@ -178,8 +178,23 @@ named as Consola's own (`isOwnServerName`); all of them go over stdin
 runs with `strictMcpConfig` (`--strict-mcp-config`: no `.mcp.json` or user
 config adds a server) and `ENABLE_CLAUDEAI_MCP_SERVERS=false` in its
 environment (no claude.ai connector), on every turn, and a live query opened
-without it is never reused for one (`claudeEffectiveQueryPolicyKey`). The
-servers' headers hold a credential: `loggedClaudeQueryOptions` says only that
+without it is never reused for one (`claudeEffectiveQueryPolicyKey`).
+
+**A server that does not connect is never silent.** With `onlyTheseServers`, the
+open asks the CLI how each named server stands (`mcpServerStatus`) once it has
+registered them, and waits while one is still connecting. Those not connected
+are taken away and added again, once. If one still is not connected, the open
+fails with `ClaudeMcpServersUnavailableError`: the turn does not run, and the
+conversation says which servers. Consola's own server counts too. The error
+names servers and nothing else, since a server's error can quote a header. It is
+a refusal before the prompt (`claudeRefusedBeforePrompt`), and its words reach a
+person only because `harness-core`'s `failure.ts` lists it. Any other session
+goes on without a server that failed, as t3's do. The check runs as a query
+opens, not between the turns of one already open: there, a lost server's calls
+fail in words the agent hears.
+
+The servers'
+headers hold a credential: `loggedClaudeQueryOptions` says only that
 there are servers and that strict mode is on. The replay kit's `connect` hears
 the servers, and whether the CLI is told to load no other, before the open is
 held to the recording (`@consola/host`'s `testing/relayCliSession.ts`).

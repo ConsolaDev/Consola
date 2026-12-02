@@ -142,6 +142,7 @@ function curatedCauseMessages(cause: unknown): {
         case 'ClaudeAppendSystemPromptMissingValueError':
         case 'ClaudeSettingsLaunchArgError':
         case 'ClaudeMcpRegistrationTimeoutError':
+        case 'ClaudeMcpServersUnavailableError':
         case 'ClaudeCodeRootRefusalError':
         case 'ClaudeCodeNotFoundError':
         case 'ClaudeCodeStartupExitError':

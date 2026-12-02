@@ -36,6 +36,7 @@ import {
   spawnClaudeProcessGroup,
 } from './ClaudeAdapterV2.ts';
 import type { ClaudeAgentSdkQueryOpenInput } from './ClaudeAdapterV2.ts';
+import { claudeRefusedBeforePrompt } from './turnFailures.ts';
 
 vi.mock('@anthropic-ai/claude-agent-sdk', { spy: true });
 
@@ -527,6 +528,201 @@ it.effect('reports MCP startup after the CLI boots, while it registers the serve
     assert.deepEqual(steps, ['booted', 'mcp', 'registered', 'ended']);
   }).pipe(Effect.provide(realQueryRunner)),
 );
+
+type StrictServers = Record<string, 'connected' | 'failed' | 'needs-auth' | 'pending' | undefined>;
+
+/**
+ * A query whose MCP servers stand as `attempts` say after each registration of all of them: the
+ * names `setMcpServers` answers with an error, whether it throws, and each server's status.
+ */
+const strictQuery = (
+  attempts: ReadonlyArray<{
+    readonly errors?: readonly string[];
+    readonly throws?: boolean;
+    readonly status?: StrictServers;
+    readonly statusThrows?: boolean;
+  }>,
+) => {
+  const all = ['t3-code', 'tracker'];
+  const registered: string[][] = [];
+  let attempt = -1;
+  const now = () => attempts[Math.min(attempt, attempts.length - 1)] ?? {};
+  const querySpy = vi.spyOn(ClaudeSdk, 'query').mockImplementation(
+    () =>
+      ({
+        initializationResult: async () => ({}),
+        setMcpServers: async (servers: Record<string, unknown>) => {
+          registered.push(Object.keys(servers).sort());
+          if (Object.keys(servers).length < all.length) {
+            return { added: [], removed: [], errors: {} };
+          }
+          attempt += 1;
+          if (now().throws === true) throw new Error('Bearer hunter2-relay-token');
+          return {
+            added: all,
+            removed: [],
+            errors: Object.fromEntries(
+              (now().errors ?? []).map((name) => [name, 'Bearer hunter2-relay-token']),
+            ),
+          };
+        },
+        mcpServerStatus: async () => {
+          if (now().statusThrows === true) throw new Error('Bearer hunter2-relay-token');
+          return all.flatMap((name) => {
+            const stands = { 't3-code': 'connected', tracker: 'connected', ...now().status };
+            const status = stands[name as 't3-code' | 'tracker'];
+            return status === undefined ? [] : [{ name, status }];
+          });
+        },
+        close: vi.fn(),
+        [Symbol.asyncDispose]: async () => {},
+      }) as unknown as ClaudeSdk.Query,
+  );
+  return { registered, querySpy };
+};
+
+const strictInput = {
+  ...resumedMcpQueryInput,
+  options: {
+    ...resumedMcpQueryInput.options,
+    strictMcpConfig: true,
+    mcpServers: {
+      ...resumedMcpQueryInput.options.mcpServers,
+      tracker: {
+        type: 'http' as const,
+        url: 'https://relay.sprocket.dev/mcp/tracker',
+        headers: { Authorization: 'Bearer hunter2-relay-token' },
+      },
+    },
+  },
+} satisfies ClaudeAgentSdkQueryOpenInput;
+
+const openedStrict = Effect.fn('openedStrict')(function* (
+  attempts: Parameters<typeof strictQuery>[0],
+  input: ClaudeAgentSdkQueryOpenInput = strictInput,
+) {
+  const { registered, querySpy } = strictQuery(attempts);
+  yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
+  const runner = yield* ClaudeAgentSdkQueryRunner;
+  const result = yield* runner.open(input).pipe(Effect.result);
+  if (result._tag === 'Success') yield* result.success.close;
+  const said =
+    result._tag === 'Success'
+      ? null
+      : makeProviderFailure({
+          cause: { _tag: 'ProviderAdapterTurnStartError', cause: result.failure },
+        }).message;
+  return { result, said, registered };
+});
+
+describe('a session that may use only the MCP servers it is given', () => {
+  it.effect('opens when every one of them connected, registering them once', () =>
+    Effect.gen(function* () {
+      const { result, registered } = yield* openedStrict([{}]);
+      assert.equal(result._tag, 'Success');
+      assert.deepEqual(registered, [['t3-code', 'tracker']]);
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.effect.each([
+    { case: 'answered with an error', first: { errors: ['tracker'] } },
+    { case: 'that failed', first: { status: { tracker: 'failed' } } },
+    { case: 'that wants a sign-in', first: { status: { tracker: 'needs-auth' } } },
+    { case: 'the CLI does not list', first: { status: { tracker: undefined } } },
+  ] as const)('retries one server $case, taken away and added again, then opens', ({ first }) =>
+    Effect.gen(function* () {
+      const { result, registered } = yield* openedStrict([first, {}]);
+      assert.equal(result._tag, 'Success');
+      assert.deepEqual(registered, [['t3-code', 'tracker'], ['t3-code'], ['t3-code', 'tracker']]);
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.effect.each([
+    { case: 'answers with an error', attempt: { errors: ['tracker'] } },
+    { case: 'fails', attempt: { status: { tracker: 'failed' } } },
+    { case: 'wants a sign-in', attempt: { status: { tracker: 'needs-auth' } } },
+    { case: 'is not listed', attempt: { status: { tracker: undefined } } },
+  ] as const)('refuses the turn, naming the server, when it $case twice', ({ attempt }) =>
+    Effect.gen(function* () {
+      const { result, said, registered } = yield* openedStrict([attempt]);
+      assert.equal(result._tag, 'Failure');
+      assert.equal(
+        said,
+        'This agent could not connect to its MCP server `tracker`, so this turn did not run. Check that connection, then try again.',
+      );
+      // Retried once, and no more.
+      assert.equal(registered.filter((names) => names.length === 2).length, 2);
+      if (result._tag === 'Failure') {
+        assert.isTrue(claudeRefusedBeforePrompt(result.failure.cause));
+      }
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.effect("refuses the turn when Consola's own server did not connect", () =>
+    Effect.gen(function* () {
+      const { said } = yield* openedStrict([{ status: { 't3-code': 'failed' } }]);
+      assert.equal(
+        said,
+        "This agent could not connect to Consola's own tools, so this turn did not run. Try again.",
+      );
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.effect.each([
+    { case: 'the registration throws', attempt: { throws: true } },
+    { case: 'their status cannot be read', attempt: { statusThrows: true } },
+  ] as const)('refuses the turn, naming them all, when $case twice', ({ attempt }) =>
+    Effect.gen(function* () {
+      const { said } = yield* openedStrict([attempt]);
+      assert.equal(
+        said,
+        "This agent could not connect to Consola's own tools and its MCP server `tracker`, so this turn did not run. Check that connection, then try again.",
+      );
+      // Errors can quote a header: the reason names servers alone.
+      assert.notInclude(said ?? '', 'hunter2');
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.effect('waits for a server that is still connecting', () =>
+    Effect.gen(function* () {
+      const status: StrictServers = { tracker: 'pending' };
+      const { querySpy } = strictQuery([{ status }]);
+      yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
+      const runner = yield* ClaudeAgentSdkQueryRunner;
+      const opening = yield* runner.open(strictInput).pipe(Effect.result, Effect.forkChild);
+      yield* TestClock.adjust('2 seconds');
+      assert.isUndefined(opening.pollUnsafe());
+      status.tracker = 'connected';
+      yield* TestClock.adjust('1 second');
+      const result = yield* Fiber.join(opening);
+      assert.equal(result._tag, 'Success');
+      if (result._tag === 'Success') yield* result.success.close;
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.effect('refuses the turn for a server that never finishes connecting', () =>
+    Effect.gen(function* () {
+      const { querySpy } = strictQuery([{ status: { tracker: 'pending' } }]);
+      yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
+      const runner = yield* ClaudeAgentSdkQueryRunner;
+      const opening = yield* runner.open(strictInput).pipe(Effect.result, Effect.forkChild);
+      yield* TestClock.adjust('2 minutes');
+      const result = yield* Fiber.join(opening);
+      assert.equal(result._tag, 'Failure');
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.effect('leaves every other session as it was: a server that failed stops nothing', () =>
+    Effect.gen(function* () {
+      const { result, registered } = yield* openedStrict([{ errors: ['t3-code', 'tracker'] }], {
+        ...strictInput,
+        options: { ...strictInput.options, strictMcpConfig: false },
+      });
+      assert.equal(result._tag, 'Success');
+      assert.equal(registered.length, 1);
+    }).pipe(Effect.provide(realQueryRunner)),
+  );
+});
 
 it.effect('retries a fresh session once after MCP registration times out', () =>
   Effect.gen(function* () {

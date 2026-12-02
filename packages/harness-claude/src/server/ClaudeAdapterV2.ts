@@ -390,6 +390,10 @@ export const CLAUDE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_PROV
 // The SDK has no control-request deadline; the CLI waits up to 30 s per MCP server.
 const CLAUDE_MCP_REGISTRATION_TIMEOUT = '90 seconds';
 const CLAUDE_BOOT_TIMEOUT = '5 minutes';
+// How long a session that may use only its own MCP servers waits for one still connecting, and how
+// often it looks: the CLI's own time for one connection is 30 seconds.
+const CLAUDE_MCP_CONNECT_POLL = '250 millis';
+const CLAUDE_MCP_CONNECT_POLLS = 140;
 // Claude can consume a subagent result before the launching turn ends, leaving
 // its notification with no native wake turn to answer the continuation.
 const CLAUDE_WAKE_TURN_START_DEADLINE = '2 minutes';
@@ -935,6 +939,32 @@ class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegi
     return this.phase === 'initialize'
       ? 'Claude timed out while starting up. Retry the turn; if it keeps failing, check Claude and the server logs.'
       : 'Claude timed out while registering its MCP tools. Retry the turn; if it keeps failing, check Claude and the server logs.';
+  }
+}
+
+/**
+ * A session that may use only the MCP servers it is given (`strictMcpConfig`, a cloud agent run's)
+ * could not connect to some of them, tried twice. It never goes on with fewer tools than its agent's
+ * file names, or without Consola's own. It names servers alone: an error can quote their headers.
+ */
+export class ClaudeMcpServersUnavailableError extends Schema.TaggedError<ClaudeMcpServersUnavailableError>()(
+  'ClaudeMcpServersUnavailableError',
+  { servers: Schema.Array(Schema.String) },
+) {
+  override get message(): string {
+    const others = this.servers.filter((name) => name !== CONSOLA_MCP_SERVER);
+    const named = others.map((name) => `\`${name}\``).join(', ');
+    const parts = [
+      ...(others.length < this.servers.length ? ["Consola's own tools"] : []),
+      ...(others.length === 0
+        ? []
+        : [others.length === 1 ? `its MCP server ${named}` : `its MCP servers ${named}`]),
+    ];
+    const next =
+      others.length === 0
+        ? 'Try again.'
+        : `Check ${others.length === 1 ? 'that connection' : 'those connections'}, then try again.`;
+    return `This agent could not connect to ${parts.join(' and ')}, so this turn did not run. ${next}`;
   }
 }
 
@@ -1957,25 +1987,84 @@ export const layerQueryRunner: Layer.Layer<
                   const onStartupPhase = input.onStartupPhase ?? (() => Effect.void);
                   yield* onStartupPhase('mcp');
                   // Errors and mcp_status can echo headers; log only server names.
-                  const failed = yield* Effect.tryPromise({
+                  const names = Object.keys(mcpServers);
+                  const register = Effect.tryPromise({
                     try: () => queryRuntime.setMcpServers(mcpServers),
                     catch: (cause) => queryRunnerError(cause, 'setMcpServers'),
                   }).pipe(
                     Effect.map((result) => Object.keys(result.errors)),
-                    Effect.orElseSucceed(() => Object.keys(mcpServers)),
+                    Effect.orElseSucceed(() => names),
                     Effect.timeoutOrElse({
                       duration: CLAUDE_MCP_REGISTRATION_TIMEOUT,
                       orElse: timedOut('setMcpServers'),
                     }),
-                    // A timed-out registration reopens the CLI, which boots before it registers again.
-                    Effect.ensuring(Effect.suspend(() => onStartupPhase(undefined))),
                   );
-                  if (failed.length > 0) {
-                    yield* Effect.logWarning('orchestration-v2.claude-mcp-servers-unavailable', {
+                  const unavailable = (servers: readonly string[]) =>
+                    Effect.logWarning('orchestration-v2.claude-mcp-servers-unavailable', {
                       threadId: input.threadId,
-                      servers: failed,
+                      servers,
                     });
-                  }
+                  // A timed-out registration reopens the CLI, which boots before it registers again.
+                  yield* Effect.gen(function* () {
+                    const failed = yield* register;
+                    // Any other session goes on without a server that failed, as t3's do.
+                    if (input.options.strictMcpConfig !== true) {
+                      if (failed.length > 0) yield* unavailable(failed);
+                      return;
+                    }
+                    // The servers that did not connect: those registering answered an error for, and
+                    // those the CLI does not say are connected, once none is still connecting.
+                    const missing = Effect.fnUntraced(function* (errors: readonly string[]) {
+                      for (let poll = 0; ; poll += 1) {
+                        const statuses = yield* Effect.tryPromise({
+                          try: () => queryRuntime.mcpServerStatus(),
+                          catch: (cause) => queryRunnerError(cause, 'mcpServerStatus'),
+                        }).pipe(
+                          Effect.orElseSucceed(
+                            (): Awaited<ReturnType<ClaudeQuery['mcpServerStatus']>> => [],
+                          ),
+                          Effect.timeoutOrElse({
+                            duration: CLAUDE_MCP_REGISTRATION_TIMEOUT,
+                            orElse: timedOut('setMcpServers'),
+                          }),
+                        );
+                        const stands = new Map(statuses.map(({ name, status }) => [name, status]));
+                        const connecting = names.some((name) => stands.get(name) === 'pending');
+                        if (!connecting || poll >= CLAUDE_MCP_CONNECT_POLLS) {
+                          return names.filter(
+                            (name) => errors.includes(name) || stands.get(name) !== 'connected',
+                          );
+                        }
+                        yield* Effect.sleep(CLAUDE_MCP_CONNECT_POLL);
+                      }
+                    });
+                    const first = yield* missing(failed);
+                    if (first.length === 0) return;
+                    yield* unavailable(first);
+                    // Once more: taken away and added again, so the CLI connects to them afresh.
+                    yield* Effect.tryPromise({
+                      try: () =>
+                        queryRuntime.setMcpServers(
+                          Object.fromEntries(
+                            Object.entries(mcpServers).filter(([name]) => !first.includes(name)),
+                          ),
+                        ),
+                      catch: (cause) => queryRunnerError(cause, 'setMcpServers'),
+                    }).pipe(
+                      Effect.ignore,
+                      Effect.timeoutOrElse({
+                        duration: CLAUDE_MCP_REGISTRATION_TIMEOUT,
+                        orElse: timedOut('setMcpServers'),
+                      }),
+                    );
+                    const still = yield* register.pipe(Effect.flatMap(missing));
+                    if (still.length === 0) return;
+                    yield* unavailable(still);
+                    return yield* queryRunnerError(
+                      new ClaudeMcpServersUnavailableError({ servers: still }),
+                      'setMcpServers',
+                    );
+                  }).pipe(Effect.ensuring(Effect.suspend(() => onStartupPhase(undefined))));
                 }
                 yield* logProtocolEvent({
                   direction: 'outgoing',
