@@ -22,6 +22,7 @@ import {
   NOT_SYNCED_YET,
   readRef,
   readRepository,
+  serverHostsOf,
   shownSync,
   SUGGESTED_MARKETPLACES,
   SYNC_CUT_OFF,
@@ -221,6 +222,60 @@ describe('a private marketplace the workspace can no longer read', () => {
     expect(
       dependencyState({ name: 'diff-tools' }, lost, { marketplaces: [lost], installs: [] }),
     ).toEqual({ status: 'missing', message: ACCESS_LOST });
+  });
+});
+
+describe('the hosts of a plugin’s remote MCP servers', () => {
+  const server = (
+    url: string | undefined,
+    transport: PluginMcpServer['transport'] = 'http',
+  ): PluginMcpServer => ({
+    name: 'tracker',
+    transport,
+    ...(url === undefined ? {} : { url }),
+    headers: {},
+    args: [],
+    needs: [],
+  });
+  const hostsOf = (...mcpServers: PluginMcpServer[]) => serverHostsOf({ mcpServers });
+
+  it('are in lowercase, each once, in the plugin’s order', () => {
+    expect(
+      hostsOf(
+        server('https://MCP.Tracker.example/v1'),
+        server('https://docs.sprocket.example:8443/sse', 'sse'),
+        server('https://mcp.tracker.example/other?key=${KEY}'),
+      ),
+    ).toEqual(['mcp.tracker.example', 'docs.sprocket.example']);
+  });
+
+  it.each([
+    ['plain http', server('http://mcp.tracker.example/v1')],
+    ['another scheme', server('wss://mcp.tracker.example/v1')],
+    ['no address', server(undefined)],
+    ['not an address', server('${BASE_URL}/v1')],
+    ['a program, whatever address it names', server('https://mcp.tracker.example', 'stdio')],
+    ['a server not said how to reach', server('https://mcp.tracker.example', 'incomplete')],
+    // Each could be filled in to lead anywhere.
+    ['a placeholder in the host', server('https://${TENANT}.tracker.example/v1')],
+    ['a default in the host', server('https://${TENANT:-x}.tracker.example/v1')],
+    ['a placeholder before an @', server('https://${WHO}@mcp.tracker.example/v1')],
+    ['a placeholder for a password', server('https://sprocket:${WHO}@mcp.tracker.example/v1')],
+    ['no host name', server('https://[::1]/v1')],
+  ])('leave out %s', (_what, left) => {
+    expect(hostsOf(left)).toEqual([]);
+  });
+
+  it('are the address’s own, not what it is written to look like', () => {
+    expect(hostsOf(server('https://evil.example/https://mcp.tracker.example'))).toEqual([
+      'evil.example',
+    ]);
+    expect(hostsOf(server(String.raw`https://evil.example\@mcp.tracker.example/`))).toEqual([
+      'evil.example',
+    ]);
+    expect(hostsOf(server('https://mcp.tracker.example.evil.example/'))).toEqual([
+      'mcp.tracker.example.evil.example',
+    ]);
   });
 });
 

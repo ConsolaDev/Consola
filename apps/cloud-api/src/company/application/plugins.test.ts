@@ -28,7 +28,7 @@ import type { PluginStore, PublicPluginCatalog } from './pluginPorts.js';
 import { createInstallationLimits } from './pluginRepositories.js';
 import { createPluginSyncs } from './pluginSync.js';
 import type { PluginSyncs } from './pluginSync.js';
-import { createPlugins, installedPlugins } from './plugins.js';
+import { createPlugins, INSIDES_PER_READ, installedPlugins } from './plugins.js';
 import type { PluginPorts } from './plugins.js';
 import {
   commitNamed,
@@ -533,6 +533,223 @@ describe('who may have a private marketplace read', () => {
     });
     expect(await plugins.preview(member, id, 'notes')).toMatchObject({ kind: 'read' });
     expect(gitHub.minted).toEqual([]);
+  });
+});
+
+describe('every plugin the workspace could install', () => {
+  const withServers = (...urls: string[]) => ({
+    mcpServers: Object.fromEntries(
+      urls.map((url, index) => [`server-${index}`, { type: 'http', url }]),
+    ),
+  });
+  const trackerFiles = () => ({
+    '.claude-plugin/marketplace.json': marketplaceFile(
+      [
+        {
+          name: 'tracker',
+          displayName: 'Tracker',
+          description: 'Issues',
+          version: '2.0.0',
+          category: 'planning',
+          keywords: ['issues'],
+          author: { name: 'Sprocket' },
+          homepage: 'https://sprocket.example',
+        },
+        { name: 'archive', source: { source: 'npm', package: '@sprocket/archive' } },
+      ],
+      'tracker-tools',
+    ),
+    ...pluginFilesAt(
+      'plugins/tracker',
+      'tracker',
+      withServers('https://MCP.Tracker.example/v1', 'https://mcp.tracker.example/v2'),
+    ),
+  });
+  const NONE = { skills: 0, mcpServers: 0, agents: 0, commands: 0, hooks: 0 };
+  const privately = { private: true, coveredBy: INSTALLATION };
+  const availableTo = async (caller: Parameters<Plugins['available']>[0]) =>
+    (await plugins.available(caller)).plugins;
+
+  it('is in the order the marketplaces were added, then each one’s own', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    const tracker = gitHub.repository('sprocket/tracker-tools', trackerFiles());
+    const first = await added();
+    const second = await added('sprocket/tracker-tools');
+    const [install] = (await installed(first, 'notes')).installed;
+    gitHub.askedSince();
+
+    const available = await availableTo(member);
+    expect(available.map((each) => [each.marketplaceId, each.name])).toEqual([
+      [first, 'review-kit'],
+      [first, 'diff-tools'],
+      [first, 'notes'],
+      [second, 'tracker'],
+      [second, 'archive'],
+    ]);
+    expect(available[0]).toMatchObject({ title: 'Review kit', description: 'Reviews' });
+    expect(available.map((each) => each.installId)).toEqual([
+      null,
+      null,
+      install?.installId,
+      null,
+      null,
+    ]);
+    // Whole, so nothing an author wrote beside it (a homepage, a field of its own) is answered.
+    expect(available[3]).toEqual({
+      marketplaceId: second,
+      name: 'tracker',
+      title: 'Tracker',
+      description: 'Issues',
+      version: '2.0.0',
+      category: 'planning',
+      keywords: ['issues'],
+      author: 'Sprocket',
+      source: { kind: 'path', path: 'plugins/tracker' },
+      installId: null,
+      state: 'ready',
+      commit: tracker.sha,
+      problem: null,
+      counts: { ...NONE, skills: 1, mcpServers: 2 },
+      serverHosts: ['mcp.tracker.example'],
+    });
+    expect(available[4]).toMatchObject({
+      state: 'refused',
+      problem: expect.any(String) as string,
+      counts: null,
+      serverHosts: [],
+    });
+    // It reads only what is stored.
+    expect(gitHub.askedSince()).toEqual([]);
+  });
+
+  it('shows a member a private marketplace’s list, and nothing inside its plugins', async () => {
+    gitHub.repository(REPOSITORY, trackerFiles(), privately);
+    const id = await added();
+    const inside = { counts: { ...NONE, skills: 1, mcpServers: 2 } };
+    const hosts = { serverHosts: ['mcp.tracker.example'] };
+    expect((await availableTo(owner))[0]).toMatchObject({ name: 'tracker', ...inside, ...hosts });
+    expect((await availableTo(admin))[0]).toMatchObject({ name: 'tracker', ...inside, ...hosts });
+
+    const shown = await availableTo(member);
+    expect(shown).toMatchObject([
+      { name: 'tracker', state: 'ready', counts: null, serverHosts: [] },
+      { name: 'archive', state: 'refused', counts: null, serverHosts: [] },
+    ]);
+    // Word for word what the marketplace's own page lists for the member.
+    const page = await plugins.marketplace(member, id);
+    if (page.kind !== 'found') throw new Error(page.kind);
+    expect(
+      shown.map(({ marketplaceId: _id, counts: _counts, serverHosts: _hosts, ...entry }) => entry),
+    ).toEqual(page.marketplace.entries.map(({ homepage: _homepage, ...entry }) => entry));
+  });
+
+  it('is this workspace’s alone', async () => {
+    gitHub.repository(REPOSITORY, trackerFiles(), privately);
+    gitHub.repository('sprocket/shared-tools', standardFiles());
+    await added();
+    const theirs = await added('sprocket/shared-tools', elsewhere);
+    expect((await availableTo(elsewhere)).map((each) => [each.marketplaceId, each.name])).toEqual([
+      [theirs, 'review-kit'],
+      [theirs, 'diff-tools'],
+      [theirs, 'notes'],
+    ]);
+    expect((await availableTo(owner)).map((each) => each.name)).toEqual(['tracker', 'archive']);
+  });
+
+  it('says nothing of what is inside one no sync has read, or that can no longer be read', async () => {
+    gitHub.repository(
+      REPOSITORY,
+      {
+        '.claude-plugin/marketplace.json': marketplaceFile([
+          { name: 'notes' },
+          { name: 'outside', source: { source: 'github', repo: 'sprocket/outside' } },
+        ]),
+        ...pluginFilesAt('plugins/notes', 'notes'),
+      },
+      privately,
+    );
+    gitHub.repository('sprocket/outside', pluginFilesAt('', 'outside'));
+    gitHub.state.limitedUntil = new Date((now + 1800) * 1000).toISOString();
+    await added();
+    expect(await availableTo(owner)).toMatchObject([
+      { name: 'notes', state: 'ready', counts: { ...NONE, skills: 1 } },
+      { name: 'outside', state: 'pending', commit: null, problem: null, counts: null },
+    ]);
+
+    await createInstallationStore(database.db).disconnect({
+      workspaceId: owner.workspaceId,
+      installationId: INSTALLATION,
+    });
+    expect(await availableTo(owner)).toMatchObject([
+      { name: 'notes', state: 'refused', counts: null, serverHosts: [] },
+      { name: 'outside', state: 'pending', counts: null, serverHosts: [] },
+    ]);
+  });
+
+  it.each([true, false])(
+    'is read a batch at a time, with no file read (private: %s)',
+    async (isPrivate) => {
+      const names = Array.from({ length: INSIDES_PER_READ * 2 + 1 }, (_, index) => `p${index}`);
+      gitHub.repository(
+        REPOSITORY,
+        {
+          '.claude-plugin/marketplace.json': marketplaceFile(names.map((name) => ({ name }))),
+          ...Object.assign({}, ...names.map((name) => pluginFilesAt(`plugins/${name}`, name))),
+        },
+        { private: isPrivate, coveredBy: INSTALLATION },
+      );
+      await added();
+      const batches: number[] = [];
+      const noFiles = () => Promise.reject(new Error('A file was read.'));
+      plugins = createPlugins({
+        ...pluginPorts,
+        store: {
+          ...store,
+          privateFiles: noFiles,
+          privateReady: (key, asked, commit) => {
+            batches.push(asked.length);
+            return store.privateReady(key, asked, commit);
+          },
+        },
+        catalog: {
+          ...catalog,
+          files: noFiles,
+          ready: (key, asked, commit) => {
+            batches.push(asked.length);
+            return catalog.ready(key, asked, commit);
+          },
+        },
+      });
+      const available = await availableTo(owner);
+      expect(available.map((each) => each.name)).toEqual(names);
+      expect(available.every((each) => each.counts?.skills === 1)).toBe(true);
+      expect(batches).toEqual([INSIDES_PER_READ, INSIDES_PER_READ, 1]);
+    },
+  );
+
+  it('says nothing of a commit other than the one it lists', async () => {
+    gitHub.repository(REPOSITORY, trackerFiles());
+    await added();
+    // A sync lands between the two reads, and stores the plugin anew under the same list.
+    plugins = createPlugins({
+      ...pluginPorts,
+      catalog: {
+        ...catalog,
+        ready: async (key, names, commit) =>
+          new Map(
+            [...(await catalog.ready(key, names, commit))].map(([name, entry]) => [
+              name,
+              { ...entry, commit: commitNamed('later') },
+            ]),
+          ),
+      },
+    });
+    expect((await availableTo(owner))[0]).toMatchObject({
+      name: 'tracker',
+      state: 'ready',
+      counts: null,
+      serverHosts: [],
+    });
   });
 });
 

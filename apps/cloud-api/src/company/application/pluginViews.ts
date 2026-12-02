@@ -79,6 +79,17 @@ export type MarketplaceDetail = MarketplaceView & {
   entries: MarketplaceEntryView[];
 };
 
+/** A plugin a marketplace of the workspace lists, with what is inside it as far as it is known. */
+export type AvailablePlugin = Omit<MarketplaceEntryView, 'homepage'> & {
+  marketplaceId: string;
+  /** Null until a sync stored it, and where the person may not see inside. */
+  counts: PluginCounts | null;
+  /** The https hosts of its remote MCP servers: none where `counts` is null. */
+  serverHosts: string[];
+};
+
+export type AvailablePlugins = { plugins: AvailablePlugin[] };
+
 type SkillFacts = { name: string; description: string; path: string; personOnly: boolean };
 type PartFacts = { name: string; description: string; path: string };
 type McpFacts = {
@@ -302,6 +313,8 @@ export type RemovePluginAnswer =
 /** The plugins' use cases, as the routes call them. */
 export type Plugins = {
   list(caller: Caller): Promise<PluginsView>;
+  /** Every plugin the workspace's marketplaces list, installed or not. */
+  available(caller: Caller): Promise<AvailablePlugins>;
   addMarketplace(
     caller: Caller,
     asked: { repository: string; ref?: string | undefined },
