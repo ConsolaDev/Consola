@@ -339,6 +339,82 @@ describe('the migration chain and the schema', () => {
   });
 });
 
+describe('the migrations of MCP servers in runs, sign-ins and plugins', () => {
+  it('take a database at 0011 with its rows: each run token goes, and the rest stays as it was', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0011_slack_thread_turns');
+    const journal = JSON.parse(
+      readFileSync(new URL('../../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
+    ) as { entries: Array<{ tag: string; when: number }> };
+    try {
+      expect(journal.entries.slice(12, 15).map((entry) => entry.tag)).toEqual([
+        '0012_relay_token_agents',
+        '0013_mcp_sign_in',
+        '0014_plugins',
+      ]);
+      // Drizzle applies what is newer than the last applied, so their times must rise too.
+      const times = journal.entries.map((entry) => entry.when);
+      expect(times).toEqual([...times].sort((one, other) => one - other));
+      const at = "'2026-12-01T09:00:00.000Z'";
+      for (const statement of [
+        `insert into connection (workspace_id, connection_id, provider, name, display_name, settings, health, connected_by, connected_at)
+           values ('ws-1', 'c-1', 'mcp', 'tracker', 'Tracker', '{"url":"https://mcp.sprocket.example/mcp","header":"authorization","scheme":"bearer"}', 'ok', 'dana', ${at})`,
+        `insert into connection_secret (workspace_id, connection_id, role, purpose, sealed, key_id, granted_by)
+           values ('ws-1', 'c-1', 'bot', 'api_token', 'v2.sealed', 'key-1', 'dana')`,
+        `insert into cloud_session (id, workspace_id, harness, status, created_at)
+           values ('s-1', 'ws-1', 'claude', 'running', 1796000000)`,
+        `insert into relay_token (workspace_id, session_id, token_hash, servers, created_at)
+           values ('ws-1', 's-1', 'hash-1', '[]', ${at})`,
+        `insert into github_token_mint (workspace_id, installation_id, purpose, repository_ids, permissions, minted_at, expires_at)
+           values ('ws-1', 7, 'review-run', '[1]', '{}', now(), now())`,
+      ]) {
+        await client.exec(statement);
+      }
+      const mint = (purpose: string) =>
+        client.exec(
+          `insert into github_token_mint (workspace_id, installation_id, purpose, repository_ids, permissions, minted_at, expires_at)
+             values ('ws-1', 7, '${purpose}', '[1]', '{}', now(), now())`,
+        );
+      await expect(mint('plugin-read')).rejects.toThrow(/purpose_check/);
+
+      await migrateTheRest();
+
+      const rows = async (text: string) => (await client.query(text)).rows;
+      // A run's token from before has no agent, so it goes; its session stays.
+      expect(await rows('select session_id from relay_token')).toEqual([]);
+      expect(await rows('select id, status from cloud_session')).toEqual([
+        { id: 's-1', status: 'running' },
+      ]);
+      expect(await rows('select connection_id, health, reconnect_reason from connection')).toEqual([
+        { connection_id: 'c-1', health: 'ok', reconnect_reason: null },
+      ]);
+      expect(await rows('select purpose, sealed from connection_secret')).toEqual([
+        { purpose: 'api_token', sealed: 'v2.sealed' },
+      ]);
+      expect(await rows('select purpose from github_token_mint')).toEqual([
+        { purpose: 'review-run' },
+      ]);
+      // What each migration brings takes rows.
+      for (const agent of ['orchestrator', 'review']) {
+        await client.exec(
+          `insert into relay_token (workspace_id, session_id, agent, token_hash, servers, created_at)
+             values ('ws-1', 's-1', '${agent}', 'hash-${agent}', '[]', ${at})`,
+        );
+      }
+      await client.exec(
+        `insert into connection_refresh (workspace_id, connection_id, holder, until)
+           values ('ws-1', 'c-1', 'refresh-1', ${at})`,
+      );
+      await client.exec(
+        `insert into plugin_marketplace (workspace_id, marketplace_id, repository, repository_id, private, added_by, added_at)
+           values ('ws-1', 'm-1', 'sprocket/claude-code-marketplace', 1, false, 'dana', ${at})`,
+      );
+      await mint('plugin-read');
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 describe('member', () => {
   const person = (id: string) =>
     `insert into "user" (id, name, email, email_verified) values ('${id}', '${id}', '${id}@sprocket.test', true)`;
