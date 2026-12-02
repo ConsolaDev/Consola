@@ -29,7 +29,7 @@ const BOX_MAX_HEIGHT = 320;
  * message goes to the factory's orchestrator; the start belongs to the workspace and the factory,
  * not to this page (`factorySessionStarts.ts`), so a page of the same factory shows it sending,
  * whenever it is mounted. Once the session started, the text held for the box
- * (`factorySessionDrafts.ts`) is let go, and its page opens if this one is still shown. A
+ * (`factorySessionDrafts.ts`) is let go, and its run opens if this page is still shown. A
  * refusal, or a session that ended at once, keeps the text and says why under the box, however
  * long after.
  */

@@ -76,7 +76,7 @@ describe("a factory's start", () => {
     again();
   });
 
-  it('opens the session it started, and lets the draft go, while the page is shown', async () => {
+  it('opens the run of the session it started, and lets the draft go, while the page is shown', async () => {
     const factory = aFactory();
     const { deps, opened, answer } = stand();
     setFactorySessionDraft('w-1', factory.id, 'Price it');
@@ -84,13 +84,13 @@ describe("a factory's start", () => {
     const sent = sendFactorySession('w-1', factory, 'Price it', deps);
     answer({ kind: 'started', session: session('cs-1') });
     expect(await sent).toBe('opened');
-    expect(opened).toEqual(['#/sessions/cs-1']);
+    expect(opened).toEqual(['#/runs/cs-1']);
     expect(factorySessionDraftOf('w-1', factory.id)).toBe('');
     expect(factorySessionStartOf('w-1', factory.id)).toEqual({ sending: false, problem: null });
     hide();
   });
 
-  it('moves nobody once they left the page: the session is in Runs', async () => {
+  it('moves nobody once they left the page: the run is in Runs', async () => {
     const factory = aFactory();
     const { deps, opened, answer } = stand();
     setFactorySessionDraft('w-1', factory.id, 'Price it');
@@ -159,13 +159,13 @@ describe("a factory's start", () => {
     const second = showFactorySessionPage('w-1', factory.id);
     first();
     first();
-    // The second page still shows, so a start that lands would open its session.
+    // The second page still shows, so a start that lands would open its run.
     const { deps, opened, answer } = stand();
     const sent = sendFactorySession('w-1', factory, 'Price it', deps);
     answer({ kind: 'started', session: session('cs-3') });
     return sent.then((outcome) => {
       expect(outcome).toBe('opened');
-      expect(opened).toEqual(['#/sessions/cs-3']);
+      expect(opened).toEqual(['#/runs/cs-3']);
       second();
     });
   });

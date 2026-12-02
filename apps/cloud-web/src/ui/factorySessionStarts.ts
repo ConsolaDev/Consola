@@ -6,7 +6,7 @@ import {
   factorySessionRefusalWords,
   START_NOT_HANDED_WORDS,
 } from '../domain/factorySessionMessages';
-import { hashOfSession } from '../domain/sessionsRoute';
+import { hashOfRun } from '../domain/runsRoute';
 import { openHash } from '../services/address';
 import { cloudSessionsService } from '../services/cloudSessions';
 import { clearFactorySessionDraft } from './factorySessionDrafts';
@@ -18,9 +18,9 @@ import { clearFactorySessionDraft } from './factorySessionDrafts';
  * memory, beside the drafts (`factorySessionDrafts.ts`), and the page subscribes:
  *
  * - while a start is on its way for a factory, its page shows it sending and sends no other;
- * - a start the API took clears the draft, and opens the session only while that factory's New
- *   session page is still shown (`showFactorySessionPage`); otherwise nothing moves, and the
- *   session is in Runs;
+ * - a start the API took clears the draft, and opens its run only while that factory's New
+ *   session page is still shown (`showFactorySessionPage`); otherwise nothing moves, and the run
+ *   is in Runs;
  * - a refusal keeps the draft and its sentence, which the page shows when the person comes back,
  *   until they change the text or send again.
  *
@@ -62,7 +62,7 @@ export function factorySessionStartOf(
 
 /**
  * Says the factory's New session page is shown, until the function it answers is called (as the
- * page unmounts). A start that lands opens its session only while one is.
+ * page unmounts). A start that lands opens its run only while one is.
  */
 export function showFactorySessionPage(workspaceId: string, factoryId: string): () => void {
   const key = keyOf(workspaceId, factoryId);
@@ -99,8 +99,8 @@ const PAGE_DEPS: FactorySessionStartDeps = {
 /**
  * Starts a session with the factory with `text`, unless a start is already on its way for it
  * (`busy`, and nothing is sent). Once the API answers: a session it took clears the draft and
- * opens, if the factory's New session page is still shown (`opened`; else `started`, and nothing
- * moves); a refusal, or a session that ended at once because its runner could not be told, keeps
+ * opens its run, whose id is the session's, if the factory's New session page is still shown
+ * (`opened`; else `started`, and nothing moves); a refusal, or a session that ended at once because its runner could not be told, keeps
  * the draft and holds its sentence for the page (`refused`).
  */
 export async function sendFactorySession(
@@ -123,7 +123,7 @@ export async function sendFactorySession(
     clearFactorySessionDraft(workspaceId, factory.id);
     put(key, IDLE);
     if ((shown.get(key) ?? 0) === 0) return 'started';
-    deps.open(hashOfSession(answer.session.id));
+    deps.open(hashOfRun(answer.session.id));
     return 'opened';
   }
   const problem =
