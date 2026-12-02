@@ -96,7 +96,15 @@ export function registerRelayRoutes(app: OpenAPIHono, deps: RelayRouteDeps): voi
           case 'unknown':
             return c.json({ error: 'not_found' } as const, 404, NO_STORE);
           case 'ended':
-            return c.json({ error: 'ended' } as const, 410, NO_STORE);
+            return c.json(
+              {
+                error: 'ended',
+                workspaceId: answer.workspaceId,
+                sessionId: answer.sessionId,
+              } as const,
+              410,
+              NO_STORE,
+            );
           case 'unavailable':
             return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
         }

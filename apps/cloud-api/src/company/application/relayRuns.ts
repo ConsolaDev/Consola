@@ -52,17 +52,17 @@ export type RelayRunStart = {
  * What a token reaches on a server: `resolved`, with the answer; `unknown` for a token or server
  * the run does not have, a connection gone or no longer granted to the run's factory, or none of
  * the run's tools left under the grant as it is now; `ended` once the run's session ended, or
- * its token is past its 12 hours (`RELAY_TOKEN_SECONDS`);
+ * its token is past its 12 hours (`RELAY_TOKEN_SECONDS`), with the run as the token's own row names
+ * it, so the relay ends every token of it;
  * `unavailable` when the connection's key does not open.
  */
 export type RelayResolving =
   | { kind: 'resolved'; answer: RelayResolve }
   | { kind: 'unknown' }
-  | { kind: 'ended' }
+  | { kind: 'ended'; workspaceId: string; sessionId: string }
   | { kind: 'unavailable' };
 
 const UNKNOWN = { kind: 'unknown' } as const;
-const ENDED = { kind: 'ended' } as const;
 const UNAVAILABLE = { kind: 'unavailable' } as const;
 
 const runKey = (workspaceId: string, sessionId: string) => JSON.stringify([workspaceId, sessionId]);
@@ -114,10 +114,11 @@ export function createRelayRuns(ports: RelayRunPorts) {
       if (run === null) return UNKNOWN;
       const { workspaceId, sessionId, factoryId } = run;
       const ends = relayTokenEnds(run);
-      if (ports.clock.nowSeconds() >= ends) return ENDED;
+      const ended = { kind: 'ended', workspaceId, sessionId } as const;
+      if (ports.clock.nowSeconds() >= ends) return ended;
       const session = await ports.sessions.find(sessionId);
       if (session === null || session.workspaceId !== workspaceId || isEnded(session.status)) {
-        return ENDED;
+        return ended;
       }
       // An agent's file names a server once.
       const given = run.servers.find((each) => each.name === server);

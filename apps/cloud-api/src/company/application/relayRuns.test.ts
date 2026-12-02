@@ -236,7 +236,7 @@ describe('resolve', () => {
   it.each(['stopped', 'failed'] as const)('answers ended once the session is %s', async (end) => {
     const token = await runOf(await linear());
     await sessions.update('s1', 'running', { status: end, endedAt: NOW + 5 });
-    expect(await resolve(token)).toEqual({ kind: 'ended' });
+    expect(await resolve(token)).toEqual({ kind: 'ended', workspaceId: W, sessionId: 's1' });
   });
 
   it('answers unknown for a token it never made, and a server the run was not given', async () => {
@@ -414,6 +414,8 @@ describe('resolve, for a run nobody ends', () => {
     ).toBe('resolved');
     expect(await later(RELAY_TOKEN_SECONDS).resolve(tokens.hashOf(token), 'linear')).toEqual({
       kind: 'ended',
+      workspaceId: W,
+      sessionId: 's1',
     });
   });
 
@@ -492,7 +494,11 @@ describe('resolve across workspaces', () => {
       [{ name: 'linear', connectionId, tools: ['list_issues'], bare: false }],
       'cobalt',
     );
-    expect(await resolve(token)).toEqual({ kind: 'ended' });
+    expect(await resolve(token)).toEqual({
+      kind: 'ended',
+      workspaceId: 'cobalt',
+      sessionId: 's1',
+    });
     expect(reported).toEqual([]);
   });
 });

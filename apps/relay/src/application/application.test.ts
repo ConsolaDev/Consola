@@ -168,7 +168,7 @@ describe('the resolve cache', () => {
     let ended = false;
     const api = fakeApi((_token, server) =>
       ended && server === SERVER
-        ? { kind: 'ended' }
+        ? { kind: 'ended', run: null }
         : { kind: 'resolved', answer: reach(clock.now() + 60_000) },
     );
     const cache = createResolveCache(api, clock, sha256);
@@ -178,7 +178,7 @@ describe('the resolve cache', () => {
     expect(api.asked).toHaveLength(3);
     await clock.advance(LIMITS.resolveCacheMs);
     ended = true;
-    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'ended' });
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'ended', run: null });
     // `sentry` was kept for the same token: it is asked again, not served.
     await cache.resolve(TOKEN, 'sentry');
     expect(api.asked.at(-1)).toEqual({ token: TOKEN, server: 'sentry' });
@@ -190,7 +190,7 @@ describe('the resolve cache', () => {
     let ended = false;
     const api = fakeApi((token) =>
       ended && token === TOKEN
-        ? { kind: 'ended' }
+        ? { kind: 'ended', run: null }
         : forRunOf(token, { kind: 'resolved', answer: reach(clock.now() + 60_000) }),
     );
     const cache = createResolveCache(api, clock, sha256);
@@ -202,11 +202,66 @@ describe('the resolve cache', () => {
     await clock.advance(LIMITS.resolveCacheMs / 2);
     ended = true;
     const before = api.asked.length;
-    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'ended' });
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'ended', run: null });
     // The other agent's token is asked for again, not served; another run's is served.
     await cache.resolve(SIBLING_TOKEN, SERVER);
     await cache.resolve(OTHER_TOKEN, SERVER);
     expect(api.asked.slice(before).map((each) => each.token)).toEqual([TOKEN, SIBLING_TOKEN]);
+  });
+
+  it('ends every token of a run the API names, its own answers long since let go', async () => {
+    const clock = fakeClock();
+    let state: 'running' | 'ended' | 'down' = 'running';
+    const api = fakeApi((token) => {
+      if (state === 'down') return { kind: 'unavailable' };
+      if (state === 'ended') {
+        return {
+          kind: 'ended',
+          run: { workspaceId: 'workspace-sprocket', sessionId: 'session-1' },
+        };
+      }
+      // The sibling's answer lasts long past the relay's minute; the first token's does not.
+      const until = clock.now() + (token === SIBLING_TOKEN ? 3_600_000 : 10_000);
+      return { kind: 'resolved', answer: reach(until) };
+    });
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    await cache.resolve(SIBLING_TOKEN, SERVER);
+    // Nothing is left of the first token: its answer went, and what run it was of.
+    await clock.advance(10 * LIMITS.resolveCacheMs);
+    cache.sweep();
+    state = 'down';
+    expect((await cache.resolve(SIBLING_TOKEN, SERVER)).kind).toBe('resolved');
+    state = 'ended';
+    expect((await cache.resolve(TOKEN, SERVER)).kind).toBe('ended');
+    // The sibling's kept answer went with its run: the API's silence no longer serves it.
+    state = 'down';
+    expect(await cache.resolve(SIBLING_TOKEN, SERVER)).toEqual({ kind: 'unavailable' });
+  });
+
+  it('ends every token of a run the API does not name, from what it still keeps of the token', async () => {
+    const clock = fakeClock();
+    let state: 'running' | 'ended' | 'down' = 'running';
+    const api = fakeApi((token) => {
+      if (state === 'down') return { kind: 'unavailable' };
+      // An API older than this relay names no run in its 410.
+      if (state === 'ended' && token === TOKEN) return { kind: 'ended', run: null };
+      return { kind: 'resolved', answer: reach(clock.now() + 3_600_000) };
+    });
+    const cache = createResolveCache(api, clock, sha256);
+    await cache.resolve(TOKEN, SERVER);
+    await cache.resolve(SIBLING_TOKEN, SERVER);
+    // Served from what it kept while the API is down, for longer than it remembers an idle token.
+    state = 'down';
+    for (let minute = 0; minute < 10; minute += 1) {
+      await clock.advance(LIMITS.resolveCacheMs);
+      cache.sweep();
+      expect((await cache.resolve(SIBLING_TOKEN, SERVER)).kind).toBe('resolved');
+    }
+    state = 'ended';
+    expect((await cache.resolve(TOKEN, SERVER)).kind).toBe('ended');
+    state = 'down';
+    expect(await cache.resolve(SIBLING_TOKEN, SERVER)).toEqual({ kind: 'unavailable' });
   });
 
   it('does not believe an answer for another agent’s token asked before the run ended', async () => {
@@ -220,7 +275,7 @@ describe('the resolve cache', () => {
             answerSibling = resolve;
           });
         }
-        if (ended) return Promise.resolve({ kind: 'ended' });
+        if (ended) return Promise.resolve({ kind: 'ended', run: null });
         return Promise.resolve({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
       },
       report: async () => 'recorded',
@@ -230,9 +285,9 @@ describe('the resolve cache', () => {
     const slow = cache.resolve(SIBLING_TOKEN, SERVER);
     ended = true;
     await clock.advance(LIMITS.resolveCacheMs);
-    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'ended' });
+    expect(await cache.resolve(TOKEN, SERVER)).toEqual({ kind: 'ended', run: null });
     answerSibling?.({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
-    expect(await slow).toEqual({ kind: 'ended' });
+    expect(await slow).toEqual({ kind: 'ended', run: null });
     expect(cache.size).toBe(0);
   });
 
@@ -339,7 +394,7 @@ describe('the resolve cache', () => {
     const api: ResolvePort = {
       resolve(_token, server) {
         asked.push(server);
-        if (ended) return Promise.resolve({ kind: 'ended' });
+        if (ended) return Promise.resolve({ kind: 'ended', run: null });
         // A's first ask waits, as one the API is slow to answer.
         if (server === 'linear') {
           return new Promise((resolve) => {
@@ -354,12 +409,12 @@ describe('the resolve cache', () => {
     const a = cache.resolve(TOKEN, 'linear');
     // While A is asked, B learns the run ended.
     ended = true;
-    expect(await cache.resolve(TOKEN, 'sentry')).toEqual({ kind: 'ended' });
+    expect(await cache.resolve(TOKEN, 'sentry')).toEqual({ kind: 'ended', run: null });
     // A's ask, started before the end, now answers as if the run went on: it is not believed.
     answerA?.({ kind: 'resolved', answer: reach(clock.now() + 60_000) });
-    expect(await a).toEqual({ kind: 'ended' });
+    expect(await a).toEqual({ kind: 'ended', run: null });
     // Nothing was kept: the next ask for A goes to the API, which refuses it.
-    expect(await cache.resolve(TOKEN, 'linear')).toEqual({ kind: 'ended' });
+    expect(await cache.resolve(TOKEN, 'linear')).toEqual({ kind: 'ended', run: null });
     expect(asked).toEqual(['linear', 'sentry', 'linear']);
   });
 
@@ -995,7 +1050,7 @@ describe('the run door', () => {
   });
 
   it.each([
-    ['ended', { kind: 'ended' }, 'access_ended'],
+    ['ended', { kind: 'ended', run: null }, 'access_ended'],
     ['lost its grant', { kind: 'unknown' }, 'access_ended'],
   ] as const)(
     'asks again for an open and a list that waited, and reaches no server for a run that %s meanwhile',
@@ -1030,6 +1085,72 @@ describe('the run door', () => {
     },
   );
 
+  it.each([
+    ['a call', 'tool'],
+    ['a document’s read', 'read'],
+  ] as const)(
+    'asks again for %s once it holds its slot, and sends nothing the run may no longer use',
+    async (_what, kind) => {
+      const clock = fakeClock();
+      let answer: ResolveAnswer = resolvedFor(clock);
+      const run = door(() => answer, clock);
+      run.server.tools = [
+        { ...(LIVE[0] as ToolDefinition), _meta: { ui: { resourceUri: 'ui://linear/board' } } },
+      ];
+      const session = await run.open();
+      const act = () =>
+        kind === 'tool'
+          ? session.callTool('list_issues', {}, never)
+          : session.readResource('ui://linear/board', never);
+      const sent = () => run.server.calls.length + run.server.reads.length;
+      // It never listed, so it lists first: that list is what it waits for, while its access goes.
+      let finish: () => void = () => {};
+      const gate = () => {
+        run.server.listGate = new Promise((done) => {
+          finish = done;
+        });
+      };
+      gate();
+      const acting = act();
+      await clock.advance(0);
+      answer = { kind: 'resolved', answer: reach(clock.now() + 600_000, { tools: ['get_issue'] }) };
+      await clock.advance(LIMITS.resolveCacheMs);
+      finish();
+      const refused = await acting;
+      expect(refused instanceof Refusal && refused.code).toBe(
+        kind === 'tool' ? 'not_granted' : 'not_an_app_document',
+      );
+      expect(sent()).toBe(0);
+      // Its slot went back: the run has all eight again.
+      answer = resolvedFor(clock);
+      await clock.advance(LIMITS.resolveCacheMs);
+      const held = heldCalls(run.server);
+      const calls = Array.from({ length: LIMITS.callsPerRun }, () =>
+        session.callTool('list_issues', {}, never),
+      );
+      await clock.advance(0);
+      expect(run.server.calls).toHaveLength(LIMITS.callsPerRun);
+      for (const done of held.splice(0)) done();
+      await Promise.all(calls);
+
+      // And one whose run ended while it waited for that list is refused as ended.
+      const other = await run.open();
+      gate();
+      const late =
+        kind === 'tool'
+          ? other.callTool('list_issues', {}, never)
+          : other.readResource('ui://linear/board', never);
+      const before = sent();
+      await clock.advance(0);
+      answer = { kind: 'ended', run: null };
+      await clock.advance(LIMITS.resolveCacheMs);
+      finish();
+      const ended = await late;
+      expect(ended instanceof Refusal && ended.code).toBe('access_ended');
+      expect(sent()).toBe(before);
+    },
+  );
+
   it('lists only what the run may call once its slot is free, not what it might as it began to wait', async () => {
     const clock = fakeClock();
     let tools = ['list_issues', 'get_issue'];
@@ -1054,7 +1175,7 @@ describe('the run door', () => {
   it('refuses to open a session for a token the API does not know, a run that ended, or while it is down', async () => {
     for (const [answer, code] of [
       [{ kind: 'unknown' }, 'access_ended'],
-      [{ kind: 'ended' }, 'access_ended'],
+      [{ kind: 'ended', run: null }, 'access_ended'],
       [{ kind: 'unavailable' }, 'api_unavailable'],
     ] as const) {
       const run = door(() => answer);

@@ -263,7 +263,11 @@ describe("the relay's resolve", () => {
     const answer = await resolve(run.token);
     expect(answer.status).toBe(410);
     expect(answer.headers.get('cache-control')).toBe('no-store');
-    expect(await answerOf(postRelayResolve, answer)).toEqual({ error: 'ended' });
+    expect(await answerOf(postRelayResolve, answer)).toEqual({
+      error: 'ended',
+      workspaceId: run.owner.workspaceId,
+      sessionId: run.sessionId,
+    });
   });
 
   it('answers 404 for a server the run does not have, and a token the app did not make', async () => {

@@ -331,7 +331,8 @@ session, a 401 marking the server failed):
   (`application/resolveCache.ts`): an answer is kept until
   `min(until, now + LIMITS.resolveCacheMs)`, a 404 drops it (for that
   server), a 410 drops every server of the whole run, each of its agents'
-  tokens included, an ask that started before
+  tokens included (it names the run; an API that names none has the run the
+  relay knows the token by, kept as long as any answer of that token), an ask that started before
   its run's latest 410 settles as ended and keeps nothing, and while the API
   does not answer a kept answer is served only until its own `until`. So a
   grant taken away stops a run's calls within a minute, and never from a
@@ -369,9 +370,11 @@ session, a 401 marking the server failed):
   up (its agent gone, its session closed, the run server closing, which stops
   every `initialize` in the door) leaves its place at once, and no slot freed
   after is handed to it. A shared list takes no one asker's stop, and is
-  bounded by its own time. **One that has its slot asks the API again** before
-  it reaches the server, so a run that ended, or lost its grant, while it waited
-  reaches nothing, and a list is cut to the tools the run has then. And
+  bounded by its own time. **Whatever holds its slot asks the API again** before
+  it reaches the server: an open, a list, a call and a document's read all go
+  through one helper (`inSlot`: take a slot, ask, then act on that answer), so a
+  run that ended, or lost its grant, while it waited reaches nothing, a list is
+  cut to the tools the run has then, and a tool taken away is not called. And
   **`LIMITS.sessionsPerRun` sessions**, all the run's agents together: an
   `initialize` holds its run's slot from the moment the run is known, so
   initializes that come together cannot each find room; past the most, the run's least recently used idle

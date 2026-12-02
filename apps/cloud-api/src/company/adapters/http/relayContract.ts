@@ -84,6 +84,17 @@ export const RelayResolve = z
     description: 'Where a run reaches a server, with what credential and which tools.',
   });
 
+export const RelayEnded = z
+  .strictObject({
+    error: z.literal('ended'),
+    workspaceId: z.string().openapi({ description: "The run's workspace." }),
+    sessionId: z.string().openapi({
+      description:
+        "The run's cloud session. A run has a token for each of its agents, and all of them end with it.",
+    }),
+  })
+  .openapi('RelayEnded', { description: 'Which run ended, for the relay to end all its tokens.' });
+
 export const postRelayResolve = createRoute({
   method: 'post',
   path: RELAY_RESOLVE_PATH,
@@ -101,8 +112,8 @@ export const postRelayResolve = createRoute({
       "A token the app did not make, a server the run was not given, a connection gone or no longer granted to the run's factory, or none of the run's tools left under the checked list and the grant as they are now. The relay drops what it kept for the token.",
     ),
     410: json(
-      failure('ended'),
-      "The run's session ended, or its token is past its 12 hours: it reaches nothing more. The relay drops what it kept for the token.",
+      RelayEnded,
+      "The run's session ended, or its token is past its 12 hours: it reaches nothing more. The relay drops what it kept for every token of the run, which this names.",
     ),
     503: json(
       failure('unavailable'),

@@ -5216,6 +5216,32 @@
         "additionalProperties": false,
         "description": "Where a run reaches a server, with what credential and which tools."
       },
+      "RelayEnded": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "ended"
+            ]
+          },
+          "workspaceId": {
+            "type": "string",
+            "description": "The run's workspace."
+          },
+          "sessionId": {
+            "type": "string",
+            "description": "The run's cloud session. A run has a token for each of its agents, and all of them end with it."
+          }
+        },
+        "required": [
+          "error",
+          "workspaceId",
+          "sessionId"
+        ],
+        "additionalProperties": false,
+        "description": "Which run ended, for the relay to end all its tokens."
+      },
       "RelayResolveRequest": {
         "type": "object",
         "properties": {
@@ -19349,7 +19375,7 @@
             }
           },
           "410": {
-            "description": "The run's session ended, or its token is past its 12 hours: it reaches nothing more. The relay drops what it kept for the token.",
+            "description": "The run's session ended, or its token is past its 12 hours: it reaches nothing more. The relay drops what it kept for every token of the run, which this names.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -19364,19 +19390,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "ended"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
+                  "$ref": "#/components/schemas/RelayEnded"
                 }
               }
             }

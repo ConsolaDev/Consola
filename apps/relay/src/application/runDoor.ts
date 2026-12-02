@@ -241,6 +241,28 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
     });
   };
 
+  /**
+   * The one way a request reaches a server: it waits for what `slot` says, asks what the token
+   * reaches now, and only then acts, on that answer alone. Its run may have ended, or its grant been
+   * lowered, since it was first asked. The slot goes back whatever happens. Answers how the wait
+   * ended when it got none.
+   */
+  const inSlot = async <T extends object>(
+    run: string,
+    slot: SlotWait | Promise<SlotWait>,
+    ask: () => Promise<RunReach | Refusal>,
+    act: (reach: RunReach) => Promise<T | Refusal>,
+  ): Promise<T | Refusal | Exclude<SlotWait, 'taken'>> => {
+    const wait = await slot;
+    if (wait !== 'taken') return wait;
+    try {
+      const reach = await ask();
+      return reach instanceof Refusal ? reach : await act(reach);
+    } finally {
+      release(run);
+    }
+  };
+
   return {
     async open(token, server, events, signal, admit = () => true) {
       const first = await resolve.resolve(token, server);
@@ -305,41 +327,46 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
       // The handshake is a request to the server like a call: it holds one of the run's slots
       // while it runs, so a run's opens cannot take every connection to a server many runs share.
       // It waits for one, since an agent's CLI whose connect is refused marks the server failed.
-      const slot = await slotFor(run, signal);
-      if (slot === 'stopped') {
-        // The agent went away as it waited: its own abort, as one during the handshake would be.
-        signal?.throwIfAborted();
-      }
-      if (slot !== 'taken') return new Refusal('too_many_calls', RUN_WORDS.tooManyOpens);
       let startedAt = clock.now();
+      let reached: Upstream | Refusal | Exclude<SlotWait, 'taken'>;
       try {
-        // The run may have ended, or its grant gone, as this waited: the API says what it reaches
-        // now, and that is what it connects with.
-        const again = await resolve.resolve(token, server);
-        if (again.kind === 'unavailable') {
-          return new Refusal('api_unavailable', RUN_WORDS.apiUnavailable);
-        }
-        if (again.kind !== 'resolved') {
-          return new Refusal('access_ended', RUN_WORDS.accessEnded(server));
-        }
-        signal?.throwIfAborted();
-        opened = again.answer;
-        secrets = Object.values(opened.headers);
-        startedAt = clock.now();
-        upstream = await ports.open({ url: opened.url, headers: { ...opened.headers } }, signal, {
-          toolsChanged: () => {
-            if (!ended) events.toolsChanged();
+        reached = await inSlot(
+          run,
+          slotFor(run, signal),
+          async () => {
+            const again = await resolve.resolve(token, server);
+            if (again.kind === 'resolved') return again.answer;
+            return again.kind === 'unavailable'
+              ? new Refusal('api_unavailable', RUN_WORDS.apiUnavailable)
+              : new Refusal('access_ended', RUN_WORDS.accessEnded(server));
           },
-          ended: end,
-        });
+          async (reach) => {
+            signal?.throwIfAborted();
+            // What it connects with is what the API says now.
+            opened = reach;
+            secrets = Object.values(reach.headers);
+            startedAt = clock.now();
+            upstream = await ports.open({ url: reach.url, headers: { ...reach.headers } }, signal, {
+              toolsChanged: () => {
+                if (!ended) events.toolsChanged();
+              },
+              ended: end,
+            });
+            return upstream;
+          },
+        );
       } catch (error) {
         if (!(error instanceof UpstreamFailed)) throw error;
         reported(startedAt, null, OUTCOME_OF[error.kind], null, 0);
         return new Refusal('upstream_failed', wordsOf(error));
-      } finally {
-        release(run);
       }
-      const connected = upstream;
+      // The agent went away as it waited: its own abort, as one during the handshake would be.
+      if (reached === 'stopped') signal?.throwIfAborted();
+      if (reached === 'stopped' || reached === 'busy') {
+        return new Refusal('too_many_calls', RUN_WORDS.tooManyOpens);
+      }
+      if (reached instanceof Refusal) return reached;
+      const connected = reached;
       /** The list open in this session, which every list asked meanwhile shares. */
       let listing: Promise<ToolDefinition[] | Refusal> | undefined;
       /** What the session's last list said of its apps: undefined until it lists. */
@@ -377,6 +404,14 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         return answer.answer;
       };
 
+      /** A request of this session's to its server, in one of the run's slots (`inSlot`). */
+      const onServer = <T extends object>(
+        slot: SlotWait | Promise<SlotWait>,
+        act: (reach: RunReach) => Promise<T | Refusal>,
+      ) => inSlot(run, slot, now, act);
+      /** A call and a read never wait for a slot: the agent hears the refusal, and goes on. */
+      const slotNow = (): SlotWait => (take(run) ? 'taken' : 'busy');
+
       const session: RunSession = {
         run,
         get ended() {
@@ -386,43 +421,37 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         listTools() {
           listing ??= (async (): Promise<ToolDefinition[] | Refusal> => {
             const started = clock.now();
+            const refuse = (refusal: Refusal): Refusal => {
+              reported(started, null, 'refused', refusal.code, 0);
+              return refusal;
+            };
+            // Refused at once when the session goes no further, before it waits for anything.
             const reach = await now();
-            if (reach instanceof Refusal) {
-              reported(started, null, 'refused', reach.code, 0);
-              return reach;
-            }
+            if (reach instanceof Refusal) return refuse(reach);
             // A list is a request to the server like a call: it takes one of the run's slots,
             // waiting for one, since an agent's CLI whose first list is refused marks the server
             // failed.
-            const slot = await slotFor(run, stopping.signal);
-            if (slot === 'busy') {
-              reported(started, null, 'refused', 'too_many_calls', 0);
-              return new Refusal('too_many_calls', RUN_WORDS.tooManyCalls);
-            }
-            if (slot === 'stopped' || ended) {
-              // The session ended as the list waited (handed a slot as it did, it gives it back).
-              if (slot === 'taken') release(run);
-              reported(started, null, 'refused', 'session_ended', 0);
-              return new Refusal('session_ended', RUN_WORDS.sessionEnded(server));
-            }
-            let tools: ToolDefinition[];
-            let allowed: string[];
+            let listed: { tools: ToolDefinition[]; allowed: string[] };
             try {
-              // The run may have ended, or its grant been lowered, as this waited.
-              const still = await now();
-              if (still instanceof Refusal) {
-                reported(started, null, 'refused', still.code, 0);
-                return still;
+              const got = await onServer(slotFor(run, stopping.signal), async (still) => ({
+                allowed: still.tools,
+                tools: await connected.list(),
+              }));
+              if (got === 'busy') {
+                return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
               }
-              allowed = still.tools;
-              tools = await connected.list();
+              // The session ended as the list waited.
+              if (got === 'stopped') {
+                return refuse(new Refusal('session_ended', RUN_WORDS.sessionEnded(server)));
+              }
+              if (got instanceof Refusal) return refuse(got);
+              listed = got;
             } catch (error) {
               if (!(error instanceof UpstreamFailed)) throw error;
               reported(started, null, OUTCOME_OF[error.kind], null, 0);
               return new Refusal('upstream_failed', wordsOf(error));
-            } finally {
-              release(run);
             }
+            const { tools, allowed } = listed;
             // The hash is of the list as the server gave it, on this list's report alone, dated by
             // its start: a call carries none, so a call made after a Check never brings back a
             // list read before it. The agent sees the list granted, masked, less the tools only an
@@ -471,10 +500,6 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           if (known.appOnly.has(name)) {
             return refuse(new Refusal('app_only', RUN_WORDS.appOnly(name)));
           }
-          // A call never waits for a slot: the agent hears the refusal, and calls again.
-          if (!take(run)) {
-            return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
-          }
           try {
             const heard =
               onProgress === undefined
@@ -485,10 +510,17 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
                         ? progress
                         : { ...progress, message: redactedText(progress.message, secrets) },
                     );
-            const result = redactedEverywhere(
-              await connected.call(name, args, callers, heard),
-              secrets,
+            const answered = await onServer(slotNow(), async (still) =>
+              // Its first list, or a grant lowered meanwhile, may have taken the tool away.
+              still.tools.includes(name)
+                ? connected.call(name, args, callers, heard)
+                : new Refusal('not_granted', refusalWords(name)),
             );
+            if (answered === 'busy' || answered === 'stopped') {
+              return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
+            }
+            if (answered instanceof Refusal) return refuse(answered);
+            const result = redactedEverywhere(answered, secrets);
             const outcome = result.isError === true ? 'tool_error' : 'ok';
             reported(started, tool, outcome, null, utf8Bytes(JSON.stringify(result)));
             return result;
@@ -506,8 +538,6 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             // Never the error's own words: the agent hears fixed ones (the SDK sends only a
             // message), and the cause stays in the relay.
             throw new Error(RUN_WORDS.relayFailed, { cause: error });
-          } finally {
-            release(run);
           }
         },
 
@@ -525,15 +555,19 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           // Only a document a tool of the run names, as the session's last list said and the API's
           // grant says now: never another resource, and never another server's.
           const named = known.documents.get(uri) ?? [];
-          if (!named.some((tool) => reach.tools.includes(tool))) {
-            return refuse(new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument));
-          }
-          // Nor does a read: refused, the app's tool stays a plain row.
-          if (!take(run)) {
-            return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
-          }
+          const admitted = (may: RunReach) => named.some((tool) => may.tools.includes(tool));
+          const refused = () => new Refusal('not_an_app_document', RUN_WORDS.notAnAppDocument);
+          if (!admitted(reach)) return refuse(refused());
+          // Refused when the run's slots are full, the app's tool stays a plain row.
           try {
-            const result = redactedEverywhere(await connected.read(uri, callers), secrets);
+            const answered = await onServer(slotNow(), async (still) =>
+              admitted(still) ? connected.read(uri, callers) : refused(),
+            );
+            if (answered === 'busy' || answered === 'stopped') {
+              return refuse(new Refusal('too_many_calls', RUN_WORDS.tooManyCalls));
+            }
+            if (answered instanceof Refusal) return refuse(answered);
+            const result = redactedEverywhere(answered, secrets);
             reported(started, null, 'ok', null, utf8Bytes(JSON.stringify(result)));
             return result;
           } catch (error) {
@@ -547,8 +581,6 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             }
             reported(started, null, 'upstream_unreachable', null, 0);
             throw new Error(RUN_WORDS.relayFailed, { cause: error });
-          } finally {
-            release(run);
           }
         },
 

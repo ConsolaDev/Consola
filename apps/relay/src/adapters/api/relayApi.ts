@@ -76,6 +76,13 @@ async function reachOf(
   }
 }
 
+/** The run a 410 names (`RelayEnded`), or null when it names none this reads. */
+function readEnded(value: unknown): { workspaceId: string; sessionId: string } | null {
+  if (!isObject(value) || !('workspaceId' in value) || !('sessionId' in value)) return null;
+  const { workspaceId, sessionId } = value;
+  return isId(workspaceId) && isId(sessionId) ? { workspaceId, sessionId } : null;
+}
+
 /** A resolve's answer as the API's `RelayResolve` is, or null. */
 function readReach(value: unknown): RunReach | null {
   if (!isObject(value)) return null;
@@ -158,8 +165,10 @@ export function createRelayApi(options: {
   return {
     async resolve(token, server): Promise<ResolveAnswer> {
       let response: Response;
+      // What an answer that is no 200 says: the client has read it, as JSON when it is.
+      let said: unknown;
       try {
-        ({ response } = await client.POST('/api/relay/resolve', {
+        ({ response, error: said } = await client.POST('/api/relay/resolve', {
           body: { token, server },
           ...asRelay(),
         }));
@@ -167,10 +176,14 @@ export function createRelayApi(options: {
         say('resolve', 'did not answer a resolve');
         return { kind: 'unavailable' };
       }
-      if (response.status === 404 || response.status === 410) {
-        await response.body?.cancel().catch(() => undefined);
+      if (response.status === 410) {
+        // Ended whatever it says: the run it names only says whose other tokens end too.
         say('resolve', null);
-        return { kind: response.status === 404 ? 'unknown' : 'ended' };
+        return { kind: 'ended', run: readEnded(said) };
+      }
+      if (response.status === 404) {
+        say('resolve', null);
+        return { kind: 'unknown' };
       }
       if (response.status !== 200) {
         await response.body?.cancel().catch(() => undefined);

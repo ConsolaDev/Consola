@@ -125,13 +125,14 @@ export type RunReach = {
 
 /**
  * The API's answer for a run's token on a server: what it reaches; `unknown` (404: a token or a
- * server the run does not have, or a grant gone); `ended` (410: the run ended); or `unavailable`,
+ * server the run does not have, or a grant gone); `ended` (410: the run ended, and which run, or
+ * null from an API that does not say); or `unavailable`,
  * the API did not answer as it should, so nothing is known.
  */
 export type ResolveAnswer =
   | { kind: 'resolved'; answer: RunReach }
   | { kind: 'unknown' }
-  | { kind: 'ended' }
+  | { kind: 'ended'; run: { workspaceId: string; sessionId: string } | null }
   | { kind: 'unavailable' };
 
 /**

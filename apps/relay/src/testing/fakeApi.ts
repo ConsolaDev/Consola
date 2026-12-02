@@ -54,6 +54,8 @@ export type FakeApi = {
   failWith: number | undefined;
   /** Answers resolves with this body as it is, when set. */
   resolveBody: string | undefined;
+  /** What a 410 says in place of the run that ended, when set. */
+  endedBody: string | undefined;
   /** Answers each resolve this many milliseconds late, when set: an API under load. */
   resolveDelayMs: number | undefined;
   close(): Promise<void>;
@@ -157,6 +159,7 @@ export async function startFakeApi(options: { now?: () => number } = {}): Promis
     refusedSecrets: 0,
     failWith: undefined,
     resolveBody: undefined,
+    endedBody: undefined,
     resolveDelayMs: undefined,
     close: async () => undefined,
   };
@@ -205,7 +208,15 @@ export async function startFakeApi(options: { now?: () => number } = {}): Promis
       }
       const run = runs.get(body.token);
       if (run?.ended === true) {
-        json(response, 410, { error: 'ended' });
+        if (api.endedBody !== undefined) {
+          response.writeHead(410, { 'content-type': 'application/json' }).end(api.endedBody);
+          return;
+        }
+        json(response, 410, {
+          error: 'ended',
+          workspaceId: 'workspace-sprocket',
+          sessionId: 'session-1',
+        });
         return;
       }
       const reach = run?.servers.get(body.server);

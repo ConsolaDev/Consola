@@ -63,8 +63,9 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
    */
   const endedAt = new Map<string, { epoch: number; at: number }>();
   /**
-   * The run each token belongs to, as its last answer said, and when. A token in use is asked for
-   * every minute, so one not heard of for two has no session left that its run's end must reach.
+   * The run each token belongs to, as its last answer said, and when. Kept while any answer of the
+   * token is, and two minutes past its last use: a token in use is asked for every minute, so past
+   * that it has no session left for its run's end to reach.
    */
   const runs = new Map<string, { run: string; at: number }>();
 
@@ -79,16 +80,29 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     for (const [token, end] of endedAt) {
       if (now - end.at >= LIMITS.resolveCacheMs) endedAt.delete(token);
     }
+    const inUse = new Set([...kept.keys()].map(tokenOf));
     for (const [token, held] of runs) {
-      if (now - held.at >= 2 * LIMITS.resolveCacheMs) runs.delete(token);
+      if (now - held.at >= 2 * LIMITS.resolveCacheMs && !inUse.has(token)) runs.delete(token);
     }
   };
 
-  /** The API said `token`'s run is over: nothing kept for any of that run's tokens is served. */
-  const endRunOf = (token: string): void => {
+  /** The run `token` belongs to: what it still keeps of it says, or what its last answer said. */
+  const runOf = (token: string): string | undefined => {
+    for (const [key, entry] of kept) if (tokenOf(key) === token) return runKey(entry.answer);
+    return runs.get(token)?.run;
+  };
+
+  /**
+   * The API said `token`'s run is over: nothing kept for any of that run's tokens is served. The run
+   * is the one the API names, or, from an API that names none, the one the relay knows the token by.
+   */
+  const endRunOf = (
+    token: string,
+    named: { workspaceId: string; sessionId: string } | null,
+  ): void => {
     epoch += 1;
     const end = { epoch, at: clock.now() };
-    const run = runs.get(token)?.run;
+    const run = named === null ? runOf(token) : runKey(named);
     endedAt.set(token, end);
     if (run !== undefined) endedAt.set(run, end);
     for (const [key, entry] of [...kept]) {
@@ -98,7 +112,7 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
 
   /** Whether `token`, or the run its answer names, ended after the ask that began in `askedIn`. */
   const endedSince = (token: string, answer: ResolveAnswer, askedIn: number): boolean => {
-    const run = answer.kind === 'resolved' ? runKey(answer.answer) : runs.get(token)?.run;
+    const run = answer.kind === 'resolved' ? runKey(answer.answer) : runOf(token);
     const ends = [endedAt.get(token), run === undefined ? undefined : endedAt.get(run)];
     return ends.some((end) => end !== undefined && end.epoch > askedIn);
   };
@@ -114,7 +128,7 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     if (endedSince(token, answer, askedIn)) {
       // The run ended while this was asked: whatever the API said then, it is over now.
       kept.delete(key);
-      return { kind: 'ended' };
+      return { kind: 'ended', run: null };
     }
     switch (answer.kind) {
       case 'resolved': {
@@ -137,11 +151,13 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
         return answer;
       }
       case 'ended':
-        endRunOf(token);
+        endRunOf(token, answer.run);
         return answer;
       case 'unavailable': {
         const old = kept.get(key);
         if (old !== undefined && now < old.answer.untilMs) {
+          // Still in use, so still known by its run.
+          runs.set(token, { run: runKey(old.answer), at: now });
           return { kind: 'resolved', answer: old.answer };
         }
         kept.delete(key);

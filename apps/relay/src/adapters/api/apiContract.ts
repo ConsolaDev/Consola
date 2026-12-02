@@ -8074,7 +8074,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The run's session ended, or its token is past its 12 hours: it reaches nothing more. The relay drops what it kept for the token. */
+                /** @description The run's session ended, or its token is past its 12 hours: it reaches nothing more. The relay drops what it kept for every token of the run, which this names. */
                 410: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -8082,10 +8082,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "ended";
-                        };
+                        "application/json": components["schemas"]["RelayEnded"];
                     };
                 };
                 /** @description A body over what the app reads. */
@@ -9692,6 +9689,15 @@ export interface components {
             tools: string[];
             /** @description How long the relay may keep this answer, at most 60 seconds from now; then it asks again. */
             until: string;
+        };
+        /** @description Which run ended, for the relay to end all its tokens. */
+        RelayEnded: {
+            /** @enum {string} */
+            error: "ended";
+            /** @description The run's workspace. */
+            workspaceId: string;
+            /** @description The run's cloud session. A run has a token for each of its agents, and all of them end with it. */
+            sessionId: string;
         };
         /** @description What a run token reaches on one server. */
         RelayResolveRequest: {

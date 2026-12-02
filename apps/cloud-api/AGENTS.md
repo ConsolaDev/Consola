@@ -2707,7 +2707,8 @@ call out for MCP is the relay's internal door.
     connectionId, url, headers, tools, until }` when, in this order: the token
     is one the app made (else 404 `not_found`); it is not past its 12 hours
     and its session has not ended, `starting` or `running` (else 410
-    `ended`); the token's agent was given the server;
+    `ended`, naming the run's workspace and session, so the relay ends the
+    tokens of all its agents together); the token's agent was given the server;
     its connection is still there and still granted to the run's factory
     (`availableToFactory`: a factory's own connection has its own grant); some
     of that agent's tools are left under the checked list and the grant as they

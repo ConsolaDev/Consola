@@ -66,7 +66,10 @@ describe('the API’s relay routes', () => {
     const { fake, api, lines } = await setUp();
     expect(await api.resolve(TOKEN, 'sentry')).toEqual({ kind: 'unknown' });
     fake.runs.set(TOKEN, { servers: new Map(), ended: true });
-    expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'ended' });
+    expect(await api.resolve(TOKEN, 'linear')).toEqual({
+      kind: 'ended',
+      run: { workspaceId: 'workspace-sprocket', sessionId: 'session-1' },
+    });
     for (const status of [400, 401, 500, 503]) {
       fake.failWith = status;
       expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'unavailable' });
@@ -79,6 +82,19 @@ describe('the API’s relay routes', () => {
       'the API answered a resolve 500',
       'the API answered a resolve 503',
     ]);
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['what is not JSON', 'ended'],
+    ['no run', JSON.stringify({ error: 'ended' })],
+    ['half a run', JSON.stringify({ error: 'ended', sessionId: 'session-1' })],
+    ['a run that is not text', JSON.stringify({ error: 'ended', workspaceId: 7, sessionId: [] })],
+  ])('answer ended, naming no run, for a 410 that says %s', async (_what, body) => {
+    const { fake, api } = await setUp();
+    fake.runs.set(TOKEN, { servers: new Map(), ended: true });
+    fake.endedBody = body;
+    expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'ended', run: null });
   });
 
   it('read a resolve strictly, so a wrong answer reaches nothing', async () => {
