@@ -1,8 +1,10 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
+import { connectionSignIns } from './company/adapters/persistence/connectionTables.js';
 import type { ROUTES } from './compose.js';
 import { startApi } from './testing/harness.js';
 import type { Harness, Member } from './testing/harness.js';
@@ -126,6 +128,10 @@ afterEach(async () => {
   await new Promise<void>((resolve) => relay.close(() => resolve()));
 });
 
+/** What the relay was asked to revoke, in order. */
+const revokedKinds = () =>
+  asked.filter((each) => each.path === '/internal/oauth/revoke').map((each) => each.body.tokenKind);
+
 /** The cookie alone, as a browser sends it on a service's redirect back. */
 const cookieOf = (headers: Headers): Headers =>
   new Headers({ cookie: headers.get('cookie') ?? '' });
@@ -151,12 +157,19 @@ async function addSigningIn(owner: Member): Promise<string> {
   return added.connectionId;
 }
 
-/** Starts a sign-in as `who`, and answers the state the sign-in page was sent. */
-async function stateFor(who: Member, connectionId: string): Promise<string> {
-  const response = await harness.app.request(`/api/mcp-connections/${connectionId}/sign-in`, {
+/** What a person is shown of sprocket's tracker before they sign in. */
+const SHOWN = { url: SERVER_URL, signInHost: 'auth.tracker.example' };
+
+const startAs = (who: Member, connectionId: string, shown: Record<string, string> = SHOWN) =>
+  harness.app.request(`/api/mcp-connections/${connectionId}/sign-in`, {
     method: 'POST',
     headers: who.headers,
+    body: JSON.stringify(shown),
   });
+
+/** Starts a sign-in as `who`, and answers the state the sign-in page was sent. */
+async function stateFor(who: Member, connectionId: string): Promise<string> {
+  const response = await startAs(who, connectionId);
   expect(response.status).toBe(200);
   const { url } = (await answerOf(
     'POST',
@@ -198,6 +211,7 @@ describe('signing in to an MCP server', () => {
     expect(await answerOf('POST', '/api/mcp-connections/sign-in-options', answered)).toEqual({
       offered: true,
       signInHost: 'auth.tracker.example',
+      sameSite: true,
     });
     expect(asked.map((each) => [each.path, each.authorization])).toEqual([
       ['/internal/oauth/discover', `Bearer ${RELAY_SECRET}`],
@@ -272,6 +286,87 @@ describe('signing in to an MCP server', () => {
     expect(asked.some((each) => each.path === '/internal/oauth/exchange')).toBe(false);
   });
 
+  it('is started only for the server and sign-in page the person was shown, a few times', async () => {
+    const owner = await harness.member('owner');
+    const connectionId = await addSigningIn(owner);
+    const path = '/api/mcp-connections/{connectionId}/sign-in';
+    const moved = await startAs(owner, connectionId, {
+      ...SHOWN,
+      url: 'https://mcp.other.example/mcp',
+    });
+    expect(moved.status).toBe(409);
+    expect(await answerOf('POST', path, moved)).toEqual({ error: 'address_changed' });
+    const elsewhere = await startAs(owner, connectionId, {
+      ...SHOWN,
+      signInHost: 'login.accounts.example',
+    });
+    expect(elsewhere.status).toBe(409);
+    expect(await answerOf('POST', path, elsewhere)).toEqual({ error: 'sign_in_moved' });
+    const blind = await startAs(owner, connectionId, {});
+    expect(blind.status).toBe(400);
+    expect(asked.some((each) => each.path === '/internal/oauth/register')).toBe(false);
+    // The one refused for the sign-in page counted: the relay asked the server for it.
+    for (let n = 1; n < 10; n++) expect((await startAs(owner, connectionId)).status).toBe(200);
+    const one = await startAs(owner, connectionId);
+    expect(one.status).toBe(429);
+    expect(await answerOf('POST', path, one)).toEqual({ error: 'too_many_sign_ins' });
+  });
+
+  it('a person sent back while the database fails reads so on the page, never a raw 500', async () => {
+    const logs = captureLogs();
+    const owner = await harness.member('owner');
+    const connectionId = await addSigningIn(owner);
+    const state = await stateFor(owner, connectionId);
+    await harness.close();
+    expect(await returnFrom(owner, { code: 'code-sprocket-1', state, iss: ISSUER })).toBe(
+      `${MCPS}not_saved#/mcps`,
+    );
+    expect(logs()).toContain('could not be finished');
+    expect(logs()).not.toContain('code-sprocket-1');
+  });
+
+  it('a member removed takes their sign-ins with them: the connection says so, and the tokens are revoked', async () => {
+    const owner = await harness.member('owner');
+    const admin = await harness.member('admin', { workspace: owner.workspaceId });
+    const connectionId = await addSigningIn(owner);
+    const state = await stateFor(admin, connectionId);
+    await returnFrom(admin, { code: 'c', state, iss: ISSUER });
+    const removed = await harness.app.request(`/api/me/workspace/members/${admin.personId}`, {
+      method: 'DELETE',
+      headers: owner.headers,
+    });
+    expect(removed.status).toBe(200);
+    const response = await harness.app.request('/api/mcp-connections', { headers: owner.headers });
+    const listed = (await answerOf('GET', '/api/mcp-connections', response)) as {
+      connections: unknown[];
+    };
+    expect(listed.connections).toEqual([
+      expect.objectContaining({
+        actsAs: null,
+        health: 'needs_reconnect',
+        reconnectReason: 'person_left',
+      }),
+    ]);
+    await vi.waitFor(() => expect(revokedKinds()).toEqual(['refresh_token', 'access_token']));
+  });
+
+  it('sweeps the sign-ins that expired, and leaves the rest', async () => {
+    const owner = await harness.member('owner');
+    const admin = await harness.member('admin', { workspace: owner.workspaceId });
+    const connectionId = await addSigningIn(owner);
+    await stateFor(owner, connectionId);
+    const state = await stateFor(admin, connectionId);
+    await harness.db.company.execute(
+      sql`update connection_sign_in set expires_at = now() - interval '1 second' where person_id = ${owner.personId}`,
+    );
+    await harness.api.sweep();
+    const rows = await harness.db.company.select().from(connectionSignIns);
+    expect(rows.map((row) => row.personId)).toEqual([admin.personId]);
+    expect(await returnFrom(admin, { code: 'c', state, iss: ISSUER })).toBe(
+      `${MCPS}connected#/mcps`,
+    );
+  });
+
   it('serves Consola’s client metadata document only at an https origin a service can reach', async () => {
     const here = await harness.app.request('/api/mcp-connections/oauth/client-metadata.json');
     expect(await answerOf('GET', '/api/mcp-connections/oauth/client-metadata.json', here)).toEqual({
@@ -303,10 +398,6 @@ describe('signing in to an MCP server', () => {
       headers: owner.headers,
     });
     expect(removed.status).toBe(204);
-    expect(
-      asked
-        .filter((each) => each.path === '/internal/oauth/revoke')
-        .map((each) => each.body.tokenKind),
-    ).toEqual(['refresh_token', 'access_token']);
+    await vi.waitFor(() => expect(revokedKinds()).toEqual(['refresh_token', 'access_token']));
   });
 });

@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
 import { systemClock } from './company/adapters/clock/systemClock.js';
+import { systemWaits } from './company/adapters/clock/systemWaits.js';
 import {
   RELAY_CALLS_PATH,
   RELAY_RESOLVE_PATH,
@@ -184,6 +185,8 @@ async function aRunningRun(): Promise<Running> {
       relay: null,
       configured: [],
       clock: systemClock,
+      ids: randomIds,
+      waits: systemWaits,
       report: () => {},
     }),
     clock: systemClock,

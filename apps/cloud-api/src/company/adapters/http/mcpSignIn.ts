@@ -5,6 +5,7 @@ import { clientMetadataDocument, metadataDocumentAddress } from '../../domain/mc
 import type { McpSignInResult } from '../../domain/mcpSignIn.js';
 import { requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
+import { describeFailure } from './relay.js';
 import {
   getMcpClientMetadata,
   getMcpSignInCallback,
@@ -29,6 +30,8 @@ export type McpSignInRouteDeps = {
   signIn: McpSignIn;
   /** The web app's origin, the only place the callback ever sends a browser. */
   publicUrl: string;
+  /** Hears a callback that could not be finished, in one line that holds nothing it was sent. */
+  report: (line: string) => void;
 };
 
 const NOT_ALLOWED = { error: 'not_allowed' } as const;
@@ -43,7 +46,7 @@ const RELAY_UNAVAILABLE = { error: 'relay_unavailable' } as const;
  * `Cache-Control: no-store` but the document's, which services may keep for an hour.
  */
 export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDeps): void {
-  const { whoIsAsking, membership, signIn, publicUrl } = deps;
+  const { whoIsAsking, membership, signIn, publicUrl, report } = deps;
   const caller = requireCaller({ whoIsAsking, membership });
   const origin = new URL(publicUrl).origin;
 
@@ -54,7 +57,11 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
       case 'options':
         return c.json(
           answer.offered
-            ? { offered: true as const, signInHost: answer.signInHost }
+            ? {
+                offered: true as const,
+                signInHost: answer.signInHost,
+                sameSite: answer.sameSite,
+              }
             : { offered: false as const, reason: answer.reason },
           200,
         );
@@ -73,10 +80,20 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
 
   app.openapi({ ...postMcpSignIn, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
-    const answer = await signIn.start(c.var.caller, c.req.valid('param').connectionId);
+    const answer = await signIn.start(
+      c.var.caller,
+      c.req.valid('param').connectionId,
+      c.req.valid('json'),
+    );
     switch (answer.kind) {
       case 'started':
         return c.json({ url: answer.url }, 200);
+      case 'address-changed':
+        return c.json({ error: 'address_changed' } as const, 409);
+      case 'sign-in-moved':
+        return c.json({ error: 'sign_in_moved' } as const, 409);
+      case 'too-many':
+        return c.json({ error: 'too_many_sign_ins' } as const, 429);
       case 'not-oauth':
         return c.json({ error: 'not_oauth' } as const, 409);
       case 'no-sign-in':
@@ -104,18 +121,25 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
       c.header('referrer-policy', 'no-referrer');
       return c.redirect(`${origin}/?mcp=${result}${MCPS_PAGE}`, 302);
     };
-    const signedIn = await whoIsAsking(c.req.raw.headers);
     const query = (name: string) => c.req.query(name);
     const [code, state, iss, error] = ['code', 'state', 'iss', 'error'].map(query);
-    const result = await signIn.finish(
-      signedIn === null ? null : { personId: signedIn.personId, sessionId: signedIn.sessionId },
-      {
-        ...(code === undefined ? {} : { code }),
-        ...(state === undefined ? {} : { state }),
-        ...(iss === undefined ? {} : { iss }),
-        ...(error === undefined ? {} : { error }),
-      },
-    );
+    let result: McpSignInResult;
+    try {
+      const signedIn = await whoIsAsking(c.req.raw.headers);
+      result = await signIn.finish(
+        signedIn === null ? null : { personId: signedIn.personId, sessionId: signedIn.sessionId },
+        {
+          ...(code === undefined ? {} : { code }),
+          ...(state === undefined ? {} : { state }),
+          ...(iss === undefined ? {} : { iss }),
+          ...(error === undefined ? {} : { error }),
+        },
+      );
+    } catch (failure) {
+      // A person sent back by a service reads a page that says so, never a bare 500.
+      report(`A sign-in to an MCP server could not be finished (${describeFailure(failure)}).`);
+      result = 'not_saved';
+    }
     return back(result);
   });
 

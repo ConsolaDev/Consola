@@ -1,9 +1,11 @@
 import { createRoute, z } from '@hono/zod-openapi';
+import { RECONNECT_REASONS } from '../../domain/mcpConnections.js';
 import {
   MCP_CLIENT_METADATA_PATH,
   MCP_SIGN_IN_CALLBACK_PATH,
   MCP_SIGN_IN_RESULTS,
   NO_SIGN_IN_REASONS,
+  STARTS_PER_PERSON,
 } from '../../domain/mcpSignIn.js';
 import { callerFailures, changeFailures } from './caller.js';
 
@@ -90,6 +92,7 @@ const MCP_AUTH = ['api_key', 'oauth'] as const;
 const MCP_DRAFT_FIELDS = ['name', 'displayName', 'url', 'header', 'apiKey'] as const;
 const MCP_PROBLEM_CODES = [
   'not_connected',
+  'needs_reconnect',
   'tools_unread',
   'unknown_tool',
   'write_needs_grant',
@@ -134,7 +137,14 @@ export const McpConnection = z
         'The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null for an API key, or before anyone signed in.',
     }),
     owner: McpOwner,
-    health: z.enum(MCP_HEALTHS),
+    health: z.enum(MCP_HEALTHS).openapi({
+      description:
+        'How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, or enters its key again.',
+    }),
+    reconnectReason: z.union([z.enum(RECONNECT_REASONS), z.null()]).openapi({
+      description:
+        'Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`).',
+    }),
     tools: z
       .union([
         z.strictObject({
@@ -444,7 +454,14 @@ const McpSignInOptions = z
   .union([
     z.strictObject({
       offered: z.literal(true),
-      signInHost: z.string().openapi({ description: 'The host of the service’s sign-in page.' }),
+      signInHost: z.string().openapi({
+        description:
+          'The host of the service’s sign-in page: whose account the server will use. A start sends it back.',
+      }),
+      sameSite: z.boolean().openapi({
+        description:
+          'Whether that host and the server’s are one site (one registrable domain, by the Public Suffix List). Two sites may be run by different people.',
+      }),
     }),
     z.strictObject({
       offered: z.literal(false),
@@ -504,8 +521,24 @@ export const postMcpSignIn = createRoute({
   description:
     'Begins a sign-in to a connection that signs in, as the person asking: its client chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier kept sealed, and a state signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `' +
     MCP_SIGN_IN_CALLBACK_PATH +
-    '`. Signing in again (Reconnect) replaces its sign-in once the new one finishes. Only an owner or admin may.',
-  request: { params: connectionParams },
+    '`. The body is what the person was shown before they said yes (the connection’s address and the sign-in page’s host); either one different now is refused, so nobody signs in somewhere they were not told of. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.',
+  request: {
+    params: connectionParams,
+    ...body(
+      z
+        .strictObject({
+          url: z.string().max(URL_MAX).openapi({
+            description: 'The connection’s address, as the person was shown it.',
+          }),
+          signInHost: z.string().max(URL_MAX).openapi({
+            description: 'The sign-in page’s host, as `sign-in-options` answered it.',
+          }),
+        })
+        .openapi('McpSignInAsk', {
+          description: 'What the person was shown: whose account which server will use.',
+        }),
+    ),
+  },
   responses: {
     ...changeFailures,
     200: json(
@@ -516,13 +549,21 @@ export const postMcpSignIn = createRoute({
         .openapi('McpSignInStart'),
       'Where the browser goes to sign in.',
     ),
+    400: invalidRequest,
     403: managersOnly,
     404: connectionNotFound,
     409: conflict(
-      'It holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`).',
+      'The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`).',
+      failure('address_changed'),
+      failure('sign_in_moved'),
       failure('not_oauth'),
       z.strictObject({ error: z.literal('no_sign_in'), reason: z.enum(NO_SIGN_IN_REASONS) }),
       failure('registration_refused'),
+    ),
+    415: unsupportedMediaType,
+    429: json(
+      failure('too_many_sign_ins'),
+      `The person began ${STARTS_PER_PERSON} sign-ins in the last ten minutes.`,
     ),
     503: relayFailures('Nothing changed.'),
   },
@@ -533,7 +574,7 @@ export const getMcpSignInCallback = createRoute({
   path: MCP_SIGN_IN_CALLBACK_PATH,
   summary: 'Where a service sends a person back after signing in',
   description:
-    'The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, this session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page with how it ended in `?mcp=`: one of ' +
+    'The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page with how it ended in `?mcp=`: one of ' +
     `${MCP_SIGN_IN_RESULTS.map((result) => `\`${result}\``).join(', ')}.`,
   responses: {
     302: {
