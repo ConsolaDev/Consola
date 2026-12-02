@@ -725,9 +725,15 @@
 
 /* Narrower, the crumbs keep the run's name alone. */
 @media (max-width: 760px) {
-  /* Stop's question needs a row of its own; the buttons beside it stay reachable. */
-  .run-header:has(.run-stop > span) {
+  /* Stop, and the question it asks, take a row of their own rather than push past the edge. */
+  .run-header:has(.run-stop) {
     flex-wrap: wrap;
+  }
+
+  .run-header:has(.run-stop) .run-controls {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .run-crumb-parent {

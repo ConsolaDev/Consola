@@ -46,8 +46,14 @@
   transition: border-color 120ms ease;
 }
 
-.factory-session-box:focus-within {
-  border-color: var(--text-3);
+/* The box wears a field's focus (`.input:focus`), not the text area inside it. */
+.factory-session-box:has(.factory-session-input:focus) {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px var(--cyan-muted);
+}
+
+.factory-session-input:focus-visible {
+  outline: none;
 }
 
 .factory-session-input {
