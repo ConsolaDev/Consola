@@ -369,6 +369,63 @@ export function readWords(
 }
 
 export const REFRESHED = 'Synced from GitHub.';
+
+/** Where a marketplace's sync with GitHub stands, as the API answers it. */
+export type SyncFacts = {
+  syncState: 'ok' | 'syncing' | 'failed';
+  syncedAt: string | null;
+  syncProblem: string | null;
+  nextSyncAt: string | null;
+};
+
+const SINCE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const AT_TIME = new Intl.DateTimeFormat('en', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** "just now", "5 minutes ago", "3 hours ago", then as `dayWords`; null for a time unread. */
+export function agoWords(at: string, now: Date): string | null {
+  const then = new Date(at);
+  if (Number.isNaN(then.getTime())) return null;
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return SINCE.format(-minutes, 'minute');
+  if (minutes < 24 * 60) return SINCE.format(-Math.floor(minutes / 60), 'hour');
+  return dayWords(at, now);
+}
+
+/** "at 14:00" today, "on Dec 3, 2026 at 14:00" another day; null for a time unread. */
+export function atWords(at: string, now: Date): string | null {
+  const when = new Date(at);
+  if (Number.isNaN(when.getTime())) return null;
+  const sameDay = when.toDateString() === now.toDateString();
+  const time = AT_TIME.format(when);
+  return sameDay ? `at ${time}` : `on ${ON_DATE.format(when)} at ${time}`;
+}
+
+/**
+ * A marketplace's sync, on one quiet line: "Synced 3 hours ago", "Syncing…", or "Last sync
+ * failed: GitHub didn't answer. Next try at 14:00." The problem is the API's words, on one line.
+ */
+export function syncWords(sync: SyncFacts, now: Date): string {
+  switch (sync.syncState) {
+    case 'syncing':
+      return 'Syncing…';
+    case 'ok': {
+      const ago = sync.syncedAt === null ? null : agoWords(sync.syncedAt, now);
+      return ago === null ? 'Not synced yet' : `Synced ${ago}`;
+    }
+    case 'failed': {
+      const problem = sync.syncProblem === null ? '' : oneLine(sync.syncProblem, 300);
+      const said = problem.replace(/[.!?…]+$/u, '');
+      const failed = said === '' ? 'Last sync failed.' : `Last sync failed: ${said}.`;
+      const next = sync.nextSyncAt === null ? null : atWords(sync.nextSyncAt, now);
+      return next === null ? failed : `${failed} Next try ${next}.`;
+    }
+  }
+}
 export const NO_ENTRIES = 'This marketplace lists no plugin.';
 
 /** Remove's question, asked in place. */

@@ -40,6 +40,7 @@ import {
   serverReach,
   serverWords,
   sourceWords,
+  syncWords,
   trustUpdateWords,
   trustWords,
   UNTIL_LIMIT_RESETS,
@@ -247,6 +248,46 @@ describe('a marketplace', () => {
     );
     expect(marketplaceInUse([{ title: 'A' }, { title: 'B' }])).toBe(
       'A and B are installed from it. Remove those plugins first.',
+    );
+  });
+});
+
+describe('a marketplace’s sync', () => {
+  const ok = { syncState: 'ok', syncProblem: null, nextSyncAt: null } as const;
+  const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+
+  it('says how long ago it synced', () => {
+    expect(syncWords({ ...ok, syncedAt: ago(0) }, NOW)).toBe('Synced just now');
+    expect(syncWords({ ...ok, syncedAt: ago(5) }, NOW)).toBe('Synced 5 minutes ago');
+    expect(syncWords({ ...ok, syncedAt: ago(180) }, NOW)).toBe('Synced 3 hours ago');
+    expect(syncWords({ ...ok, syncedAt: ago(60 * 24 * 3) }, NOW)).toBe('Synced 3 days ago');
+    expect(syncWords({ ...ok, syncedAt: null }, NOW)).toBe('Not synced yet');
+    // A clock a little ahead of the server's is not a time to come.
+    expect(syncWords({ ...ok, syncedAt: ago(-2) }, NOW)).toBe('Synced just now');
+  });
+
+  it('says it is syncing', () => {
+    expect(syncWords({ ...ok, syncState: 'syncing', syncedAt: ago(90) }, NOW)).toBe('Syncing…');
+  });
+
+  it('says why the last sync failed, in the API’s words, and when it tries again', () => {
+    const failed = {
+      syncState: 'failed',
+      syncedAt: ago(600),
+      syncProblem: 'GitHub didn’t answer.',
+      nextSyncAt: new Date(2026, 11, 2, 14, 0).toISOString(),
+    } as const;
+    expect(syncWords(failed, NOW)).toBe(
+      'Last sync failed: GitHub didn’t answer. Next try at 14:00.',
+    );
+    expect(
+      syncWords({ ...failed, nextSyncAt: new Date(2026, 11, 3, 9, 5).toISOString() }, NOW),
+    ).toMatch(/^Last sync failed: GitHub didn’t answer\. Next try on .+ at 09:05\.$/);
+    expect(
+      syncWords({ ...failed, syncProblem: 'Gone\u{202E}\nfor now', nextSyncAt: null }, NOW),
+    ).toBe('Last sync failed: Gone[U+202E] for now.');
+    expect(syncWords({ ...failed, syncProblem: null, nextSyncAt: 'soon' }, NOW)).toBe(
+      'Last sync failed.',
     );
   });
 });
