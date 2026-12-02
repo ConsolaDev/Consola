@@ -1702,14 +1702,20 @@ const writeInstallation = async (database: string, workspaceId: string) => {
 };
 
 /**
- * The factory's agent team: an orchestrator that may call one tool of the `tracker` server, and
- * an automation that hands it every pull request opened.
+ * The factory's agent team: an orchestrator that names the `tracker` server bare (so its read-only
+ * tools alone), an agent it may dispatch that may call one tool of the same server, which writes,
+ * and an automation that hands the orchestrator every pull request opened.
  */
 const RELAY_TEAM_FILES = [
   {
     path: 'agents/orchestrator/agent.md',
     content:
-      "---\ndescription: Looks up Sprocket's catalog issues.\nagentType: ORCHESTRATOR\nmcpServers:\n  - tracker: [list_issues]\n---\n# Orchestrator\n\nYou look up the issues of Sprocket's catalog.\n",
+      "---\ndescription: Looks up Sprocket's catalog issues.\nagentType: ORCHESTRATOR\nmcpServers:\n  - tracker\n---\n# Orchestrator\n\nYou look up the issues of Sprocket's catalog.\n",
+  },
+  {
+    path: 'agents/writer/agent.md',
+    content:
+      "---\ndescription: Comments on Sprocket's catalog issues.\nmcpServers:\n  - tracker: [save_comment]\n---\n# Writer\n\nYou comment on the issues of Sprocket's catalog.\n",
   },
   {
     path: 'automations/catalog-issues/automation.md',
@@ -1895,8 +1901,8 @@ describe("a cloud agent run's MCP servers", () => {
         cloud = { ...before, app, runner };
         await untilRunnerConnected(runner);
 
-        // A factory whose orchestrator names one tool of `tracker`, and `tracker` connected for
-        // the workspace and granted to it to read, its tools read by the relay as it is saved.
+        // A factory whose two agents name `tracker` differently, and `tracker` connected for the
+        // workspace and granted to it to read and write, its tools read by the relay as it is saved.
         const teams = await askApp<{ teams: Array<{ id: string }> }>('GET', '/api/teams');
         const teamId = teams.body.teams[0]?.id ?? '';
         const made = await askApp<{ id: string }>('POST', '/api/factories', {
@@ -1920,7 +1926,7 @@ describe("a cloud agent run's MCP servers", () => {
           scheme: 'bearer',
           apiKey: TRACKER_KEY,
           owner: { kind: 'workspace' },
-          grants: [{ factoryId, access: 'read' }],
+          grants: [{ factoryId, access: 'write' }],
         });
         expect(connected.status).toBe(201);
         expect(connected.body).toMatchObject({
@@ -1944,84 +1950,175 @@ describe("a cloud agent run's MCP servers", () => {
         expect(running).toMatchObject({ status: 'running', error: null, errorCode: null });
         const sandbox = sandboxProcesses();
 
-        // The host gave the orchestrator's CLI its server through the relay beside Consola's
-        // own, and told it to load no other.
-        const query = await waitFor(() => {
-          const [first] = readdirSync(heard);
-          return first === undefined
-            ? undefined
-            : (JSON.parse(readFileSync(join(heard, first), 'utf8')) as HeardQuery);
-        }, "the orchestrator's query to open");
-        expect(Object.keys(query.servers).sort()).toEqual(['t3-code', 'tracker']);
-        expect(query.onlyThese).toBe(true);
-        expect(query.claudeAiConnectors).toBe(false);
-        const tracker = query.servers.tracker;
-        expect(tracker).toMatchObject({ type: 'http', url: `${relayUrl}/mcp/tracker` });
-        const authorization = tracker?.headers?.Authorization ?? '';
-        expect(authorization).toMatch(/^Bearer [A-Za-z0-9_-]{64}$/);
-        const token = authorization.slice('Bearer '.length);
-
-        // As the CLI: the granted tool works, through the relay, with the stub's own key added
-        // there; another tool is refused, and so is a tool that writes under a read grant.
+        /** What the next CLI to open a query was handed, beyond those heard already. */
+        const seen = new Set<string>();
+        const nextQuery = (what: string, wanted: (query: HeardQuery) => boolean = () => true) =>
+          waitFor(() => {
+            for (const file of readdirSync(heard).sort()) {
+              if (seen.has(file)) continue;
+              const query = JSON.parse(readFileSync(join(heard, file), 'utf8')) as HeardQuery;
+              seen.add(file);
+              if (wanted(query)) return query;
+            }
+            return undefined;
+          }, what);
         const url = `${relayUrl}/mcp/tracker`;
-        const opened = await openMcp(url, authorization);
-        expect(opened.status).toBe(200);
-        const session = opened.session;
-        const listed = await askMcp(url, authorization, session, { id: 2, method: 'tools/list' });
-        const tools = (listed.answer?.result?.tools ?? []) as Array<{ name: string }>;
-        expect(tools.map((tool) => tool.name)).toEqual(['list_issues']);
-        const called = await askMcp(url, authorization, session, {
-          id: 3,
-          method: 'tools/call',
-          params: { name: 'list_issues', arguments: {} },
-        });
-        expect(JSON.stringify(called.answer?.result)).toContain("Sprocket's catalog has 3 issues");
-        expect(stub.calls.map((call) => call.name)).toEqual(['list_issues']);
-        for (const [id, name] of [
-          [4, 'get_issue'],
-          [5, 'save_comment'],
-        ] as const) {
-          const refused = await askMcp(url, authorization, session, {
-            id,
-            method: 'tools/call',
-            params: { name, arguments: { id: 'CAT-1', issueId: 'CAT-1', body: 'Done.' } },
-          });
+        /** The credential a CLI was handed for `tracker`, at the relay's run door. */
+        const trackerOf = (query: HeardQuery) => {
+          // Its own server through the relay beside Consola's own, and told to load no other.
+          expect(Object.keys(query.servers).sort()).toEqual(['t3-code', 'tracker']);
+          expect(query.onlyThese).toBe(true);
+          expect(query.claudeAiConnectors).toBe(false);
+          expect(query.servers.tracker).toMatchObject({ type: 'http', url });
+          const authorization = query.servers.tracker?.headers?.Authorization ?? '';
+          expect(authorization).toMatch(/^Bearer [A-Za-z0-9_-]{64}$/);
+          return authorization;
+        };
+        /** As a CLI: opens a session on `tracker`, lists its tools, and answers how it calls one. */
+        const asCli = async (authorization: string) => {
+          const opened = await openMcp(url, authorization);
+          expect(opened.status).toBe(200);
+          const { session } = opened;
+          const listed = await askMcp(url, authorization, session, { id: 2, method: 'tools/list' });
+          const tools = (listed.answer?.result?.tools ?? []) as Array<{ name: string }>;
+          let id = 2;
+          const call = (name: string) => {
+            id += 1;
+            const args = { id: 'CAT-1', issueId: 'CAT-1', body: 'Done.' };
+            return askMcp(url, authorization, session, {
+              id,
+              method: 'tools/call',
+              params: { name, arguments: name === 'list_issues' ? {} : args },
+            });
+          };
+          return { tools: tools.map((tool) => tool.name), call };
+        };
+        const refuses = async (cli: Awaited<ReturnType<typeof asCli>>, name: string) => {
+          const refused = await cli.call(name);
           expect(refused.answer?.error?.message ?? '', name).toContain(name);
           expect(refused.answer?.result, name).toBeUndefined();
-        }
-        expect(stub.calls.map((call) => call.name)).toEqual(['list_issues']);
+        };
+
+        const query = await nextQuery("the orchestrator's query to open");
+        const authorization = trackerOf(query);
+        const token = authorization.slice('Bearer '.length);
+
+        // As the orchestrator's CLI, it has its host dispatch the other agent, whose own CLI is
+        // then handed the same server with a token of its own.
+        const own = query.servers['t3-code'];
+        const ownKey = own?.headers?.Authorization ?? '';
+        const ownSession = await openMcp(own?.url ?? '', ownKey);
+        const dispatched = await askMcp(own?.url ?? '', ownKey, ownSession.session, {
+          id: 2,
+          method: 'tools/call',
+          params: {
+            name: 'delegate_task',
+            arguments: { agent: 'writer', task: 'Say it is done.' },
+          },
+        });
+        expect(JSON.stringify(dispatched.answer?.result)).toContain('running');
+        const writersQuery = await nextQuery(
+          "the writer's query to open",
+          (each) => each.servers.tracker?.headers?.Authorization !== authorization,
+        );
+        const writersAuthorization = trackerOf(writersQuery);
+        const writersToken = writersAuthorization.slice('Bearer '.length);
+
+        // Each sees exactly its own list, and calls nothing of the other's: the bare name gives the
+        // read-only tools alone, though the other agent's file and the grant allow a write.
+        const orchestrator = await asCli(authorization);
+        expect(orchestrator.tools).toEqual(['list_issues', 'get_issue']);
+        const writer = await asCli(writersAuthorization);
+        expect(writer.tools).toEqual(['save_comment']);
+        const called = await orchestrator.call('list_issues');
+        expect(JSON.stringify(called.answer?.result)).toContain("Sprocket's catalog has 3 issues");
+        await refuses(orchestrator, 'save_comment');
+        const wrote = await writer.call('save_comment');
+        expect(JSON.stringify(wrote.answer?.result)).toContain('(save_comment)');
+        await refuses(writer, 'list_issues');
+        await refuses(writer, 'get_issue');
+        expect(stub.calls.map((call) => call.name)).toEqual(['list_issues', 'save_comment']);
         // Every request the stub had carried the key the relay added, never the run's token.
         expect(JSON.stringify(stub.requests)).not.toContain(token);
+        expect(JSON.stringify(stub.requests)).not.toContain(writersToken);
 
         // The run ends: the app answers the token as ended at once, and the relay, which keeps
         // an answer a minute at most, refuses it once that minute is over.
         const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${run.id}/stop`);
         expect(stopped.status).toBe(202);
-        const resolved = await fetch(`${app.url}/api/relay/resolve`, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${RELAY_SECRET}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ token, server: 'tracker' }),
-        });
-        expect(resolved.status).toBe(410);
+        for (const each of [token, writersToken]) {
+          const resolved = await fetch(`${app.url}/api/relay/resolve`, {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${RELAY_SECRET}`,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ token: each, server: 'tracker' }),
+          });
+          expect(resolved.status).toBe(410);
+          expect(await resolved.json()).toMatchObject({ error: 'ended', sessionId: run.id });
+        }
         await noneAlive(sandbox, "the sandbox's processes to end");
-        await waitFor(
-          async () => {
-            const late = await openMcp(url, authorization);
-            return late.status === 401 ? true : undefined;
-          },
-          'the relay to refuse the ended run',
-          WAIT_MS,
+        for (const each of [authorization, writersAuthorization]) {
+          await waitFor(
+            async () => {
+              const late = await openMcp(url, each);
+              return late.status === 401 ? true : undefined;
+            },
+            'the relay to refuse the ended run',
+            WAIT_MS,
+          );
+        }
+        expect(stub.calls.map((call) => call.name)).toEqual(['list_issues', 'save_comment']);
+
+        // A session the person starts with the factory from the web app reaches the same server
+        // the same way, with a token of its own.
+        for (const file of readdirSync(heard)) seen.add(file);
+        const webStart = await askApp<CloudSession>(
+          'POST',
+          `/api/factories/${factoryId}/sessions`,
+          { text: 'Which catalog issues are open?' },
         );
-        expect(stub.calls.map((call) => call.name)).toEqual(['list_issues']);
+        expect(webStart.status).toBe(201);
+        const webSession = webStart.body;
+        expect(webSession).toMatchObject({ status: 'starting', origin: { kind: 'web' } });
+        expect(await sessionOnceNot(webSession.id, 'starting')).toMatchObject({
+          status: 'running',
+          error: null,
+        });
+        const webQuery = await nextQuery("the web session's query to open");
+        const webAuthorization = trackerOf(webQuery);
+        expect([authorization, writersAuthorization]).not.toContain(webAuthorization);
+        const webCli = await asCli(webAuthorization);
+        expect(webCli.tools).toEqual(['list_issues', 'get_issue']);
+        const webCalled = await webCli.call('list_issues');
+        expect(JSON.stringify(webCalled.answer?.result)).toContain(
+          "Sprocket's catalog has 3 issues",
+        );
+        const webSandbox = sandboxProcesses();
+        const webStopped = await askApp<CloudSession>(
+          'POST',
+          `/api/cloud-sessions/${webSession.id}/stop`,
+        );
+        expect(webStopped.status).toBe(202);
+        await noneAlive(webSandbox, "the web session's processes to end");
 
         const printed = [relay.stdout(), relay.stderr()].join('\n');
-        for (const secret of [RELAY_SECRET, TRACKER_KEY, token]) {
+        const webToken = webAuthorization.slice('Bearer '.length);
+        for (const secret of [RELAY_SECRET, TRACKER_KEY, token, writersToken, webToken]) {
           expect(printed).not.toContain(secret);
         }
         expectNothingSecretPrinted([]);
         for (const started of [...apps, runner]) {
           const said = [started.stdout(), started.stderr()].join('\n');
-          for (const secret of [RELAY_SECRET, TRACKER_KEY, CONNECTION_SECRETS_KEY, token]) {
+          for (const secret of [
+            RELAY_SECRET,
+            TRACKER_KEY,
+            CONNECTION_SECRETS_KEY,
+            token,
+            writersToken,
+            webToken,
+          ]) {
             expect(said).not.toContain(secret);
           }
         }

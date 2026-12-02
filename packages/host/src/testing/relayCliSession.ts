@@ -6,8 +6,8 @@
  *
  *   node src/testing/relayCliSession.ts <folder> session …
  *
- * Each query the adapter opens writes `<folder>/<n>.json`: `{ servers, onlyThese,
- * claudeAiConnectors }`, the servers as the adapter hands them to the CLI over its stdin (their
+ * Each query the adapter opens writes `<folder>/<pid>-<n>.json`, in the order they open and apart
+ * from another session's: `{ servers, onlyThese, claudeAiConnectors }`, the servers as the adapter hands them to the CLI over its stdin (their
  * addresses and headers, a run's relay token in them: a stand-in the test's own cloud app made,
  * in a folder of the test's own) and whether the CLI is told to load no other server. Its Claude
  * replays t3's `simple` fixture (recorded in `full-access`, as an agent run runs), which an agent
@@ -41,7 +41,7 @@ runHostProcess(
                   connect: (servers, loads) => {
                     opened += 1;
                     writeFileSync(
-                      join(folder, `${opened}.json`),
+                      join(folder, `${process.pid}-${String(opened).padStart(4, '0')}.json`),
                       JSON.stringify({ servers: servers ?? {}, ...loads }),
                     );
                   },
