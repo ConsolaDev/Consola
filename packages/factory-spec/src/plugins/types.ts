@@ -1,0 +1,120 @@
+/*
+ * Agent plugins, in Claude Code's format: a marketplace lists plugins
+ * (`.claude-plugin/marketplace.json`), and a plugin is a folder of skills, commands, subagents, MCP
+ * servers and hooks (`.claude-plugin/plugin.json`). These are what Consola reads of either. Reading
+ * does no I/O: texts come in, and problems come back as words, never as throws.
+ */
+
+/** Something that could not be read, where (a path inside the repository or plugin), and why. */
+export type PluginProblem = { path: string; message: string };
+
+/** Where a marketplace's entry says its plugin is. */
+export type PluginSource =
+  /** A folder of the marketplace's own repository, relative to its root (`plugins/review`; `` for the root). */
+  | { kind: 'path'; path: string }
+  /** A GitHub repository, or a folder of one. `sha` (40 hex) wins over `ref`; neither follows the default branch. */
+  | { kind: 'github'; repository: string; path?: string; ref?: string; sha?: string }
+  /** A source Consola cannot fetch (npm, an archive, a command, another git host), and why in words. */
+  | { kind: 'unsupported'; message: string };
+
+/** One plugin a marketplace lists. */
+export type MarketplaceEntry = {
+  name: string;
+  displayName?: string;
+  description: string;
+  version?: string;
+  category?: string;
+  keywords: string[];
+  author?: string;
+  homepage?: string;
+  source: PluginSource;
+  /** The entry's own manifest fields, as it wrote them: a plugin with no `plugin.json` is described by its entry. */
+  manifest: Record<string, unknown>;
+};
+
+export type Marketplace = {
+  name: string;
+  description: string;
+  owner?: string;
+  /** In the order written, each name once. */
+  plugins: MarketplaceEntry[];
+};
+
+/** A plugin this one needs, by name; `marketplace` when it says which. */
+export type PluginDependency = { name: string; marketplace?: string };
+
+export type PluginSkill = {
+  name: string;
+  description: string;
+  /** Its folder inside the plugin (`skills/review`; `` when the plugin's root is the skill). */
+  path: string;
+  /** Only a person may run it (`disable-model-invocation: true`): never offered to an agent. */
+  personOnly: boolean;
+  /** The folder's files, paths inside the plugin, sorted, `SKILL.md` included. */
+  files: string[];
+};
+
+export type PluginCommand = { name: string; description: string; path: string };
+
+export type PluginAgent = {
+  name: string;
+  description: string;
+  model?: string;
+  path: string;
+};
+
+export type PluginMcpServer = {
+  name: string;
+  /** `incomplete`: the plugin names a server without saying how to reach it. */
+  transport: 'http' | 'sse' | 'stdio' | 'incomplete';
+  url?: string;
+  /** Header names and their values as written, placeholders unfilled. A literal credential is dropped, with a problem. */
+  headers: Record<string, string>;
+  command?: string;
+  args: string[];
+  /** The placeholder names (`${NAME}`) a person has to fill, sorted, each once. */
+  needs: string[];
+};
+
+export type PluginHook = {
+  event: string;
+  matcher?: string;
+  /** `command`, `http`, `prompt`… as written. */
+  type: string;
+  /** What it runs, for a person to read. Consola runs no plugin hook. */
+  command?: string;
+};
+
+/** A plugin's folder as it was read: its texts, and the paths of what is not text. */
+export type PluginFiles = {
+  texts: ReadonlyArray<{ path: string; content: string }>;
+  binaries: readonly string[];
+};
+
+export type Plugin = {
+  name: string;
+  displayName?: string;
+  description: string;
+  version?: string;
+  author?: string;
+  homepage?: string;
+  license?: string;
+  keywords: string[];
+  dependencies: PluginDependency[];
+  skills: PluginSkill[];
+  commands: PluginCommand[];
+  agents: PluginAgent[];
+  mcpServers: PluginMcpServer[];
+  hooks: PluginHook[];
+  /** Other parts it holds that Consola does not use (`lspServers`, `outputStyles`, `themes`, `monitors`, `bin`…). */
+  unused: string[];
+  problems: PluginProblem[];
+};
+
+export type MarketplaceRead =
+  | { ok: true; marketplace: Marketplace; problems: PluginProblem[] }
+  | { ok: false; problems: PluginProblem[] };
+
+export type PluginRead =
+  | { ok: true; plugin: Plugin }
+  | { ok: false; problems: PluginProblem[] };
