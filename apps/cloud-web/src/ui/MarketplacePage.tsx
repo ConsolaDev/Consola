@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { brandOfMarketplace } from '../domain/brands';
 import {
@@ -91,16 +91,19 @@ export function MarketplacePage({ marketplaceId, ...shared }: Shared & { marketp
   // While it syncs, the page reads it again now and then, quietly, so it shows when it is done.
   const syncing =
     state?.answer.kind === 'loaded' && state.answer.marketplace.syncState === 'syncing';
-  const readAgain = useEffectEvent(() => {
-    void reload(true);
-    onChanged();
-  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new answer arms the next read.
   useEffect(() => {
     if (!syncing) return;
-    const timer = setTimeout(readAgain, SYNC_READ_MS);
+    const timer = setTimeout(() => void reload(true), SYNC_READ_MS);
     return () => clearTimeout(timer);
-  }, [syncing, state]);
+  }, [syncing, state, reload]);
+  // Once it is done, the workspace's lists have more to say of it.
+  const wasSyncing = useRef(syncing);
+  const ended = useEffectEvent(() => onChanged());
+  useEffect(() => {
+    if (wasSyncing.current && !syncing) ended();
+    wasSyncing.current = syncing;
+  }, [syncing]);
   // An install or a removal elsewhere on the page changed what the workspace's lists say.
   const isRead = state !== null;
   const followed = useEffectEvent(() => {

@@ -127,6 +127,19 @@ export function PluginsPage({ me, workspace }: SectionProps) {
     await Promise.all([plugins.reload(true), available.reload(true)]);
   }
 
+  // A sync that read more of a marketplace changed what there is to install, which is read again
+  // only then: the list is long, and the page looks at the syncs every few seconds.
+  const synced = view?.marketplaces
+    .map(({ marketplaceId, readCount, syncState }) => `${marketplaceId} ${readCount} ${syncState}`)
+    .join('\n');
+  const lastSynced = useRef(synced);
+  const readAvailable = useEffectEvent(() => void available.reload(true));
+  useEffect(() => {
+    const before = lastSynced.current;
+    lastSynced.current = synced;
+    if (before !== undefined && synced !== undefined && before !== synced) readAvailable();
+  }, [synced]);
+
   // A page opened from the other takes the keyboard to its title, once it has one to take.
   const [arriving, setArriving] = useState<string | null>(null);
   const shownKey = useRef(key);
@@ -262,15 +275,14 @@ function Overview({
   const { state, reload } = plugins;
   const view = state?.answer.kind === 'loaded' ? state.answer.plugins : null;
   const listed = available.state?.answer.kind === 'loaded' ? available.state.answer.plugins : null;
-  // While a marketplace syncs, the lists read themselves again now and then, quietly.
+  // While a marketplace syncs, the page reads where it is again now and then, quietly.
   const syncing = view?.marketplaces.some(({ syncState }) => syncState === 'syncing') === true;
-  const readAgain = useEffectEvent(() => void onChanged());
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new answer arms the next read.
   useEffect(() => {
     if (!syncing) return;
-    const timer = setTimeout(readAgain, SYNC_READ_MS);
+    const timer = setTimeout(() => void reload(true), SYNC_READ_MS);
     return () => clearTimeout(timer);
-  }, [syncing, state]);
+  }, [syncing, state, reload]);
   const servers = view?.canManage === true && view.components.mcpServers.length > 0;
   const connections = useConnectionsHeld(workspace.id, servers);
 
