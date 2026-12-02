@@ -13,7 +13,7 @@ import type {
   PreviewedPlugin,
 } from './plugins';
 import { listed, plural } from './pluginMessages';
-import { givenFiles } from './pluginGiven';
+import { connectableServers, givenFiles } from './pluginGiven';
 import { pluginServerState } from './pluginServers';
 
 /**
@@ -182,9 +182,7 @@ export function connectWords(servers: readonly string[]): string | null {
  * Install is then not the button to press first.
  */
 export function givesNothing(plugin: Pick<PreviewedPlugin, 'carried' | 'mcpServers'>): boolean {
-  const { carried, mcpServers } = plugin;
+  const { carried } = plugin;
   const files = carried.refused === null ? givenFiles(carried).length : 0;
-  const isServer = (server: PreviewedPlugin['mcpServers'][number]) =>
-    pluginServerState(server, []).kind === 'connectable';
-  return files === 0 && !mcpServers.some(isServer);
+  return files + connectableServers(plugin).length === 0;
 }

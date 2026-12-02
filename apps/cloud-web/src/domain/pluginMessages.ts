@@ -1,4 +1,4 @@
-import { changedLines, givenFiles, onlyLineEndsDiffer } from './pluginGiven';
+import { changedLines, connectableServers, givenFiles, onlyLineEndsDiffer } from './pluginGiven';
 import type { FileChanges } from './pluginGiven';
 import { whenConnected } from './connections';
 import type { McpStart } from './mcpConnections';
@@ -29,7 +29,7 @@ import type {
   PreviewMoves,
   SkillWritten,
 } from './plugins';
-import { GIVES_NOTHING } from './pluginUpdate';
+import { NO_SKILLS } from './pluginUpdate';
 import type { InstalledGiven } from './pluginUpdate';
 import { addressFit, addressTemplateOf } from './pluginAddress';
 import type { AddressFit, SlotKind } from './pluginAddress';
@@ -305,8 +305,8 @@ export function neededByWords(plugins: readonly NamedPlugin[]): string {
 export const NOT_RUN_TITLE = 'What won’t work yet';
 export const NEEDS_TITLE = 'Needs';
 export const DETAILS_TITLE = 'Details';
-/** Over why agents get nothing from an installed plugin that was meant to give them something. */
-export const NOT_GIVEN_NOW = 'Agents get nothing from it';
+/** Over why agents get no file of an installed plugin that was meant to give them some. */
+export const NOT_GIVEN_NOW = 'Agents get none of its skills';
 export const BRINGS_NOTHING = 'This plugin brings nothing Consola uses.';
 
 /**
@@ -717,13 +717,26 @@ export function filesWords(files: number, characters: number): string {
   return `${plural(files, 'file')} · ${textWords(characters)}`;
 }
 
-/** How much agents get, in a sentence; or why they get none of it. */
-export function givenWords(
-  carried: Pick<PluginCarried, 'skills' | 'shared' | 'characters' | 'refused'>,
-): string {
+/** Said of a plugin that gives agents neither a file nor an MCP server. */
+export const GIVES_NOTHING =
+  'Agents get nothing from this plugin: it has no skills for them, and no MCP server they can use.';
+
+/** Of a plugin with no file for agents: the MCP servers it names for them, or that it gives nothing. */
+function onlyServersWords(servers: number): string {
+  if (servers === 0) return GIVES_NOTHING;
+  const named = plural(servers, PART_WORDS.mcpServers.one, PART_WORDS.mcpServers.many);
+  return `${NO_SKILLS} It names ${named}, which agents can use once ${servers === 1 ? 'it is' : 'they are'} connected.`;
+}
+
+/** How much agents get, in a sentence; or why they get none of it, with what they may use instead. */
+export function givenWords(plugin: {
+  carried: Pick<PluginCarried, 'skills' | 'shared' | 'characters' | 'refused'>;
+  mcpServers: PreviewedPlugin['mcpServers'];
+}): string {
+  const { carried } = plugin;
   if (carried.refused !== null) return describe(carried.refused);
   const files = givenFiles(carried).length;
-  if (files === 0) return GIVES_NOTHING;
+  if (files === 0) return onlyServersWords(connectableServers(plugin).length);
   const text = `${textWords(carried.characters)} of text`;
   return files === 1
     ? `Agents get 1 file, ${text}. It is listed here.`
@@ -755,19 +768,22 @@ export const NOT_GIVEN_TITLE = 'What agents don’t get';
 
 /** A skill agents would be offered, of a plugin they are given nothing of. */
 export const NOT_GIVEN = 'Not given to agents';
-export const NOT_GIVEN_HINT = 'Agents are given nothing of this plugin';
+export const NOT_GIVEN_HINT = 'Agents are given none of this plugin’s skills';
 
-/** Over an installed plugin agents are given nothing of, with why; null when they are given it. */
-export function installedGivenWords(installed: InstalledGiven): string | null {
+/**
+ * Over an installed plugin agents are given no file of, with why; null when they are given them.
+ * `servers` is how many MCP servers it names for them, which its page lists.
+ */
+export function installedGivenWords(installed: InstalledGiven, servers: number): string | null {
   switch (installed.kind) {
     case 'given':
       return null;
     case 'nothing':
-      return GIVES_NOTHING;
+      return servers === 0 ? GIVES_NOTHING : NO_SKILLS;
     case 'refused':
-      return `Agents get nothing from this plugin. ${installed.reason}`;
+      return `Agents get none of this plugin’s skills. ${installed.reason}`;
     case 'again':
-      return `Agents get nothing from this plugin until an owner or admin approves it again. ${installed.reason}`;
+      return `Agents get none of this plugin’s skills until an owner or admin approves it again. ${installed.reason}`;
   }
 }
 export const REVIEW_AND_UPDATE = 'Review and update';

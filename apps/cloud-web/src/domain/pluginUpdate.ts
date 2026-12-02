@@ -14,9 +14,9 @@ export type UpdateStanding =
   | { kind: 'new'; reasons: string[]; toApprove: boolean };
 
 /**
- * What an installed plugin gives agents: its files (`given`), nothing since it has no skill for them
- * (`nothing`), nothing though it was approved that way (`refused`), or nothing until an admin
- * approves it again (`again`).
+ * What an installed plugin gives agents of its files: them (`given`), none since it has no skill for
+ * agents (`nothing`), none though it was approved that way (`refused`), or none until an admin
+ * approves it again (`again`). Its MCP servers are connected apart from that.
  */
 export type InstalledGiven =
   | { kind: 'given' }
@@ -31,11 +31,11 @@ export const CANNOT_COMPARE =
 /** Said when what an installed plugin gives agents is not known. */
 export const NOT_KNOWN_GIVEN = 'Consola can’t tell whether agents are given what was approved.';
 
-/** Said when the installed version gives agents nothing, and an update may. */
-export const GAVE_NOTHING = 'The installed version gives agents nothing: it has no skill for them.';
+/** Said when the installed version gives agents no file, and an update may. */
+export const GAVE_NOTHING = 'The installed version has no skills for agents.';
 
-/** Said when agents get nothing from the plugin, so there is nothing to compare. */
-export const GIVES_NOTHING = 'Agents get nothing from this plugin: it has no skill for them.';
+/** Said when agents get no file of the plugin, so there is nothing to compare. */
+export const NO_SKILLS = 'This plugin has no skills for agents.';
 
 /**
  * What the decision is made from. Every part may be missing or be something else than this build
@@ -90,7 +90,7 @@ function listsOf(changes: Record<string, unknown>): unknown[][] | null {
   return lists;
 }
 
-/** Why agents would get nothing, or null when they would get something. */
+/** Why agents would get no file, or null when they would get one. */
 function nothingGiven(carried: unknown): string | null {
   if (!isObject(carried)) return CANNOT_COMPARE;
   if (carried.refused !== null) return reasonOf(carried.refused);
@@ -101,7 +101,7 @@ function nothingGiven(carried: unknown): string | null {
       isObject(skill) && Array.isArray(skill.files) ? count + skill.files.length : count,
     shared.length,
   );
-  return files === 0 ? GIVES_NOTHING : null;
+  return files === 0 ? NO_SKILLS : null;
 }
 
 /** How an update stands. Whatever is not known stands as `new`. */

@@ -267,6 +267,18 @@ describe('a preview', () => {
 });
 
 describe('what agents get', () => {
+  const server = (over: Record<string, unknown> = {}) =>
+    ({
+      name: 'miro',
+      transport: 'http',
+      url: 'https://mcp.miro.com/',
+      headers: {},
+      args: [],
+      needs: [],
+      connectable: true,
+      ...over,
+    }) as PreviewedPlugin['mcpServers'][number];
+
   const file = (path: string, text: string) => ({
     path,
     sha256: 's',
@@ -290,10 +302,11 @@ describe('what agents get', () => {
   };
 
   it('is counted in a sentence', () => {
-    expect(givenWords(given)).toBe(
+    expect(givenWords({ carried: given, mcpServers: [] })).toBe(
       'Agents get 2 files, 12,400 characters of text in all. Every one of them is listed here.',
     );
-    expect(givenWords({ ...given, characters: 549, shared: [] })).toBe(
+    const one = { ...given, characters: 549, shared: [] };
+    expect(givenWords({ carried: one, mcpServers: [] })).toBe(
       'Agents get 1 file, 549 characters of text. It is listed here.',
     );
     expect(filesWords(1, 1)).toBe('1 file · 1 character');
@@ -304,9 +317,25 @@ describe('what agents get', () => {
 
   it('that is nothing says why', () => {
     const none = { refused: null, characters: 0, skills: [], shared: [] };
-    expect(givenWords(none)).toBe('Agents get nothing from this plugin: it has no skill for them.');
-    expect(givenWords({ ...none, refused: 'It names too many\nfiles\u{200B}.' })).toBe(
+    const program = { name: 'local', transport: 'stdio', command: 'run', connectable: false };
+    for (const mcpServers of [[], [server(program)]]) {
+      expect(givenWords({ carried: none, mcpServers })).toBe(
+        'Agents get nothing from this plugin: it has no skills for them, and no MCP server they can use.',
+      );
+    }
+    const refused = { ...none, refused: 'It names too many\nfiles\u{200B}.' };
+    expect(givenWords({ carried: refused, mcpServers: [] })).toBe(
       'It names too many files[U+200B].',
+    );
+  });
+
+  it('that is MCP servers alone says so, and never that they get nothing', () => {
+    const none = { refused: null, characters: 0, skills: [], shared: [] };
+    expect(givenWords({ carried: none, mcpServers: [server()] })).toBe(
+      'This plugin has no skills for agents. It names 1 MCP server, which agents can use once it is connected.',
+    );
+    expect(givenWords({ carried: none, mcpServers: [server(), server({ name: 'other' })] })).toBe(
+      'This plugin has no skills for agents. It names 2 MCP servers, which agents can use once they are connected.',
     );
   });
 
@@ -319,17 +348,20 @@ describe('what agents get', () => {
   });
 });
 
-describe('an installed plugin agents get nothing of', () => {
+describe('an installed plugin agents get no file of', () => {
   it('says so, and why', () => {
-    expect(installedGivenWords({ kind: 'given' })).toBeNull();
-    expect(installedGivenWords({ kind: 'nothing' })).toBe(
-      'Agents get nothing from this plugin: it has no skill for them.',
+    expect(installedGivenWords({ kind: 'given' }, 0)).toBeNull();
+    expect(installedGivenWords({ kind: 'nothing' }, 0)).toBe(
+      'Agents get nothing from this plugin: it has no skills for them, and no MCP server they can use.',
     );
-    expect(installedGivenWords({ kind: 'refused', reason: 'It names too many files.' })).toBe(
-      'Agents get nothing from this plugin. It names too many files.',
+    expect(installedGivenWords({ kind: 'nothing' }, 1)).toBe(
+      'This plugin has no skills for agents.',
     );
-    expect(installedGivenWords({ kind: 'again', reason: 'Its files are missing.' })).toBe(
-      'Agents get nothing from this plugin until an owner or admin approves it again. Its files are missing.',
+    expect(installedGivenWords({ kind: 'refused', reason: 'It names too many files.' }, 1)).toBe(
+      'Agents get none of this plugin’s skills. It names too many files.',
+    );
+    expect(installedGivenWords({ kind: 'again', reason: 'Its files are missing.' }, 0)).toBe(
+      'Agents get none of this plugin’s skills until an owner or admin approves it again. Its files are missing.',
     );
   });
 });

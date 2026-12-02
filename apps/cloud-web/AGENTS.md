@@ -2066,8 +2066,11 @@ strictly. Six pages under Customize, in this order:
   file agents would get** (`Given` in `PluginGiven.tsx`): a sentence says how
   many files and how much text, or why there are none, then each skill's files
   and the shared ones in groups that fold, each file by its whole path, opening
-  in Source. What agents don't get folds under that name, with what is needed
-  and would not come last. What the list holds is the API's `carried`, whole,
+  in Source. The MCP servers it names that can be connected (`connectableServers`)
+  are listed under them, and never among what agents don't get, which folds under that name: a
+  plugin that brings only servers says so, and "Agents get nothing" is said of one that gives
+  neither, the same plugins whose Install is not the main button (`givesNothing`). What is needed
+  and would not come is last. What the list holds is the API's `carried`, whole,
   and nothing of this app decides what is in it. A long text is drawn from its
   start with Show all (`shownAtFirst`).
 - **An update lists what it changes first, open** (`Changes`): what names and

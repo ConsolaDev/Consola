@@ -55,6 +55,7 @@ import type {
   PreviewedPlugin,
 } from '../domain/plugins';
 import { givesNothing } from '../domain/pluginsBrowse';
+import { connectableServers } from '../domain/pluginGiven';
 import { hashOfPlugin } from '../domain/pluginsRoute';
 import { standingOf } from '../domain/pluginUpdate';
 import type { InstalledGiven, UpdateStanding } from '../domain/pluginUpdate';
@@ -439,7 +440,8 @@ function BlockFacts({ plugin }: { plugin: PreviewedPlugin }) {
 
 /**
  * One plugin of a preview: its name, where its files are and the commit they would stay at, every
- * file agents would get of it, then what else it holds and what of that does nothing yet.
+ * file agents would get of it, the MCP servers it names for them, then what else it holds and what of
+ * that does nothing yet.
  */
 function PluginBlock({
   plugin,
@@ -451,7 +453,14 @@ function PluginBlock({
   startsOpen: GivenOpen;
 }) {
   const notRun = notRunWords(plugin);
-  const rest = { ...plugin, skills: skillsNotGiven(plugin) };
+  // A server that can be connected is for agents, so it is never among what they don't get.
+  const servers = connectableServers(plugin);
+  const named = { skills: [], mcpServers: servers, agents: [], commands: [], hooks: [] };
+  const rest = {
+    ...plugin,
+    skills: skillsNotGiven(plugin),
+    mcpServers: plugin.mcpServers.filter((server) => !servers.includes(server)),
+  };
   const restHolds = PLUGIN_PARTS.some((part) => rest[part].length > 0);
   return (
     <article className="plugins-block" data-main={main || undefined}>
@@ -468,9 +477,16 @@ function PluginBlock({
       <Problems title={problemsWords(plugin.problems.length)} problems={plugin.problems} />
       <Given
         key={plugin.carried.digest}
-        carried={plugin.carried}
+        plugin={plugin}
         level={main ? 3 : 4}
         startsOpen={startsOpen}
+      />
+      <PartSections
+        held={named}
+        level={3}
+        notes={{
+          mcpServers: <p className="connections-group-purpose">{HOW_AGENTS_USE_SERVERS}</p>,
+        }}
       />
       {notRun.length > 0 && (
         <div className="plugins-not-run">
@@ -487,15 +503,7 @@ function PluginBlock({
         <details className="plugins-fold">
           <summary>{NOT_GIVEN_TITLE}</summary>
           <div className="plugins-rest">
-            <PartSections
-              held={rest}
-              level={3}
-              startIn="source"
-              withheld
-              notes={{
-                mcpServers: <p className="connections-group-purpose">{HOW_AGENTS_USE_SERVERS}</p>,
-              }}
-            />
+            <PartSections held={rest} level={3} startIn="source" withheld />
           </div>
         </details>
       )}

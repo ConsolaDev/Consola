@@ -60,6 +60,7 @@ import type {
   PluginsView,
 } from '../domain/plugins';
 import { brandOfInstalled, brandOfListed, givesNothing } from '../domain/pluginsBrowse';
+import { connectableServers } from '../domain/pluginGiven';
 import { hashOfMarketplace, hashOfPlugin } from '../domain/pluginsRoute';
 import type { PluginsRoute } from '../domain/pluginsRoute';
 import { hashOfSection } from '../domain/sections';
@@ -315,7 +316,7 @@ function InstalledDrawer({
 
 function InstalledBody({ plugin, personId }: { plugin: PluginDetail; personId: string }) {
   const installed = installedGiven(plugin);
-  const given = installedGivenWords(installed);
+  const given = installedGivenWords(installed, connectableServers(plugin).length);
   return (
     <>
       {given !== null &&
