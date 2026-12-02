@@ -109,7 +109,10 @@ The app is built in layers, and imports point inward only.
   plugin leaves parts of to fill in (`placeholders.ts`, `pluginAddress.ts`:
   `addressTemplateOf`, `addressFit`), the characters a person cannot see
   (`unseen.ts`: `UNSEEN_SPECIAL_CHARS`, `writeOutUnseen`, `holdsDeceiving`),
-  a page's reads of one thing (`reading.ts`) and their sentences
+  the files agents would get of a plugin and where two texts differ
+  (`pluginGiven.ts`: `givenGroups`, `fileChanges`, `shownAtFirst`,
+  `changedLines`), how an update stands against what was approved
+  (`pluginUpdate.ts`: `updateStanding`), a page's reads of one thing (`reading.ts`) and their sentences
   (`pluginMessages.ts`; see "Plugins"); a
   session's chat (`sessionChat.ts`: `CONVERSATION_IMAGE_ORIGINS`,
   `throughGateway`, `ChatConnection`, and an
@@ -222,6 +225,7 @@ The app is built in layers, and imports point inward only.
   (see "MCP connections"), whose loading shape it shares with Connections
   (`ConnectionParts.tsx`), Customize's plugin pages (`PluginsPage.tsx` with
   `MarketplacePage`, `PluginPage`, `PluginDialog`, `AddMarketplaceDialog`,
+  what agents get of one, `PluginGiven.tsx`,
   the pieces they share, `PluginParts.tsx`, a file's text to read,
   `CodeReader.tsx`, and the hooks `usePlugins.ts` and `useReading.ts`; and
   `PluginPartPages.tsx`: Skills, Subagents, Commands and Hooks; see
@@ -1966,18 +1970,36 @@ strictly. Six pages under Customize, in this order:
   keyboard to its title, once it has one, and starts at its top.
 - **An install shows everything first** (`PluginDialog`, a native modal
   dialog drawn as New factory's, its head and foot fixed and its body
-  scrolled): whose instructions these are, then each plugin that would be
-  installed, the one asked for and then each it needs, as a block of its own
-  with its facts, its folder at its commit, what it brings and what of that
-  does nothing yet, every text readable in place, and what is needed and would
-  not come. Install sends exactly that list of commits (`approvalOf`); a 409
-  `plugin_moved` reads the preview again and says what moved
-  (`movesBetween`, `previewMovedWords`), and nothing was installed; a 409
-  `plugin_not_synced` says it is ready after the marketplace's next sync. An
-  update is the same, with what it adds, removes and changes first. A
-  repository GitHub would not show says why with what would fix it: connect
-  GitHub, or have the connection cover it, linked to Settings › Connections'
-  GitHub page, which closes the dialog on the way.
+  scrolled): who is trusted (the marketplace, `trustWords`, with the API's
+  words for a plugin whose files are in another repository, since nobody
+  checked that its commit is on a branch there), then each plugin that would
+  be installed, the one asked for and then each it needs, as a block of its
+  own with its facts and its folder at its commit. Each block lists **every
+  file agents would get** (`Given` in `PluginGiven.tsx`): a sentence says how
+  many files and how much text, or why there are none, then each skill's files
+  and the shared ones in groups that fold, each file by its whole path, opening
+  in Source. What agents don't get folds under that name, with what is needed
+  and would not come last. What the list holds is the API's `carried`, whole,
+  and nothing of this app decides what is in it. A long text is drawn from its
+  start with Show all (`shownAtFirst`).
+- **An update lists what it changes first, open** (`Changes`): what names and
+  describes the plugin, each skill with what agents are told of it, and every
+  file changed (the old text beside the new, the lines that differ marked),
+  added and removed. How it stands against what was approved is decided once,
+  by `updateStanding` (`domain/pluginUpdate.ts`), for the whole dialog. "Nothing
+  agents get changes" shows only for `same`: the API says `unchanged`, the
+  before is known, every list came and is empty, agents get something from the
+  plugin, and its page has no `notGiven`. Anything missing or not known stands
+  as `new`: its reason, and every file open as new.
+- **An approval is exactly what was shown** (`approvalOf`): each plugin's
+  commit and the digest of what agents get of it. A 409 `plugin_moved` reads
+  the preview again and says what moved (`movesBetween`, `previewMovedWords`),
+  and nothing was installed; a 409 `plugin_not_synced` says it is ready after
+  the marketplace's next sync. An installed plugin agents are given nothing of
+  (`notGiven`) says so on its page, with Review and update. A repository GitHub
+  would not show says why with what would fix it: connect GitHub, or have the
+  connection cover it, linked to Settings › Connections' GitHub page, which
+  closes the dialog on the way.
 - **Skills, MCPs, Subagents, Commands and Hooks**: what every installed plugin
   brought, one list each (`PluginPartPages.tsx`; MCPs is "MCP connections"'s
   page, its plugins' servers under From plugins), each row naming its plugin
