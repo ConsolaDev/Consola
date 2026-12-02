@@ -2337,9 +2337,16 @@ what the syncs stored, and ask GitHub nothing.
   rest is cleaned in batches, at the end of a sync and every ten minutes,
   across workspaces and with no sync needed: private files unused since the
   last sync that found them, and catalog rows no listing and no workspace has
-  used for two hours (`UNUSED_GRACE_SECONDS`). A workspace that loses a
-  repository (GitHub disconnected, say) keeps what is installed until it
-  removes it, and stops syncing.
+  used for two hours (`UNUSED_GRACE_SECONDS`).
+- **A private repository that can no longer be read** (`isAccessLost`). Its last
+  sync found so (`access_lost`), or the workspace no longer holds the
+  installation that read it (`installation_id`): both are stored, so nothing is
+  asked of GitHub. What is installed keeps working until someone removes it.
+  Every preview, install and update from it is refused in words
+  (`ACCESS_LOST`, 422 `invalid_plugin`), its entries read `refused`, and it
+  offers no update. The next sync that reads it ends this. A signed webhook
+  that says the workspace's installation changed syncs its private marketplaces
+  at once (`accessChanged`). A GitHub that does not answer says nothing of it.
 - **Who may.** Owners and admins add, refresh and remove marketplaces, and
   install, update and remove plugins (`mayManageConnections`); a member is
   refused (403 `not_allowed`) before anything is read. Every member reads the

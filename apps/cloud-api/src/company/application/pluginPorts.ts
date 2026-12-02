@@ -197,6 +197,8 @@ export type PrivateListingOf = {
 
 /** A private marketplace's list, read with the workspace's credential. */
 export type PrivateList = {
+  /** The GitHub installation whose token read it. */
+  installationId: number;
   repository: string;
   repositoryId: number;
   commit: string;
@@ -232,7 +234,7 @@ export type PrivateContent = {
 };
 
 /** A marketplace a workspace adds. */
-export type NewMarketplace = Omit<StoredMarketplace, 'listing'>;
+export type NewMarketplace = Omit<StoredMarketplace, 'listing' | 'isLost'>;
 
 /** A workspace's marketplace as it keeps it: a public one's listing is the catalog's. */
 export type KeptMarketplace = NewMarketplace & { listing: Listing | null };
@@ -274,7 +276,8 @@ export type PluginStore = {
   /**
    * In one transaction, the installs, and, for a private marketplace, only while its list is of
    * `commit` and the files are stored: `already_installed` when the first is installed already,
-   * `changed` when one it needs is, or the list moved, or the marketplace is gone; `full` when the
+   * `changed` when one it needs is, or the list moved or can no longer be read, or the marketplace is
+   * gone; `full` when the
    * workspace would have more than `most`, counted so that no two installs at once pass it. Nothing
    * is written unless all of it is.
    */
@@ -341,11 +344,14 @@ export type PluginStore = {
     startedAt: string,
     synced: SyncedListing,
   ): Promise<'saved' | 'superseded'>;
-  /** Keeps what was stored, and says why that sync did not finish and when it tries again. */
+  /**
+   * Keeps what was stored, and says why that sync did not finish and when it tries again, and, when
+   * it could tell, whether its repository can no longer be read (`lost`).
+   */
   saveSyncFailed(
     key: PrivateKey,
     startedAt: string,
-    failure: { problem: string; nextSyncAt: string },
+    failure: { problem: string; nextSyncAt: string; lost?: boolean },
   ): Promise<void>;
   /** Which of these private folders are stored, by `folderKey`, each marked as found now. */
   contentsKnown(
@@ -362,10 +368,10 @@ export type PluginStore = {
   dropUnused(before: string, only?: PrivateKey): Promise<number>;
   /** Every workspace's private listings whose next sync is due, the most overdue first. */
   due(now: string, cutOff: string): Promise<PrivateKey[]>;
-  /** A workspace's private marketplaces of a repository, by its id on GitHub, with their refs. */
+  /** A workspace's private marketplaces, or those of a repository by its id on GitHub, with refs. */
   privateMarketplacesOf(
     workspaceId: string,
-    repositoryId: number,
+    repositoryId?: number,
   ): Promise<Array<{ marketplaceId: string; ref: string | null }>>;
 };
 

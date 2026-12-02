@@ -8,7 +8,7 @@ import type {
 } from '../../application/gitHubPorts.js';
 import type { AgentRunPorts } from '../../application/ports.js';
 import { receiveGitHubWebhook } from '../../application/webhooks.js';
-import type { Pushed, WebhookOutcome } from '../../application/webhooks.js';
+import type { AccessChanged, Pushed, WebhookOutcome } from '../../application/webhooks.js';
 import { GITHUB_PAYLOAD_MAX_BYTES } from '../../domain/webhooks.js';
 import { postGitHubWebhook } from './gitHubContract.js';
 
@@ -72,6 +72,8 @@ export type WebhookRouteDeps = {
   agentRuns?: AgentRunPorts;
   /** Hears a push to a repository a workspace holds; left out, a push syncs nothing. */
   pushed?: Pushed;
+  /** Hears that an installation a workspace holds changed; left out, nothing is checked then. */
+  accessChanged?: AccessChanged;
   /** The GitHub App, which forgets an installation GitHub says changed; null when not configured. */
   github?: Pick<GitHubApp, 'forgetInstallation'> | null;
   log: WebhookLog;
@@ -86,7 +88,7 @@ export type WebhookRouteDeps = {
  * before anything else. Each outcome is logged in one line, and answered with its status.
  */
 export function webhookRoutes(app: OpenAPIHono, deps: WebhookRouteDeps): void {
-  const { signatures, installations, events, agentRuns, pushed, github, log } = deps;
+  const { signatures, installations, events, agentRuns, pushed, accessChanged, github, log } = deps;
 
   const size = bodyLimit({
     maxSize: GITHUB_PAYLOAD_MAX_BYTES,
@@ -98,7 +100,7 @@ export function webhookRoutes(app: OpenAPIHono, deps: WebhookRouteDeps): void {
 
   app.openapi({ ...postGitHubWebhook, middleware: [size] as const }, async (c) => {
     const outcome = await receiveGitHubWebhook(
-      { signatures, installations, events, agentRuns, pushed, github },
+      { signatures, installations, events, agentRuns, pushed, accessChanged, github },
       {
         body: new Uint8Array(await c.req.arrayBuffer()),
         signature: c.req.header('x-hub-signature-256'),

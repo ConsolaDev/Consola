@@ -70,6 +70,8 @@ CREATE TABLE "plugin_listing" (
 	"sync_started_at" timestamp (3) with time zone,
 	"sync_round_at" timestamp (3) with time zone,
 	"sync_wanted" boolean DEFAULT false NOT NULL,
+	"installation_id" bigint NOT NULL,
+	"access_lost" boolean DEFAULT false NOT NULL,
 	CONSTRAINT "plugin_listing_pk" PRIMARY KEY("workspace_id","marketplace_id")
 );
 --> statement-breakpoint

@@ -31,7 +31,7 @@ import {
   postGitHubWebhook,
 } from './gitHubContract.js';
 import type { GITHUB_CALLBACK_RESULTS } from './gitHubContract.js';
-import type { Pushed } from '../../application/webhooks.js';
+import type { AccessChanged, Pushed } from '../../application/webhooks.js';
 import { webhookRoutes } from './webhooks.js';
 import type { WebhookLog } from './webhooks.js';
 
@@ -100,6 +100,8 @@ export type GitHubRouteDeps = {
     agentRuns?: AgentRunPorts;
     /** Hears a push to a repository a workspace holds; left out, a push syncs nothing. */
     pushed?: Pushed;
+    /** Hears that an installation a workspace holds changed; left out, nothing is checked then. */
+    accessChanged?: AccessChanged;
     log?: WebhookLog;
   };
 };
@@ -274,6 +276,7 @@ export function registerGitHubRoutes(app: OpenAPIHono, deps: GitHubRouteDeps): v
     events: deps.webhooks.events,
     agentRuns: deps.webhooks.agentRuns,
     ...(deps.webhooks.pushed ? { pushed: deps.webhooks.pushed } : {}),
+    ...(deps.webhooks.accessChanged ? { accessChanged: deps.webhooks.accessChanged } : {}),
     github,
     log: deps.webhooks.log ?? console,
   });

@@ -1,9 +1,12 @@
 import type { MarketplaceEntry, Plugin, PluginMcpServer } from '@consola/factory-spec';
 import { describe, expect, it } from 'vitest';
 import {
+  ACCESS_LOST,
   changesBetween,
   connectable,
   dependencyState,
+  entryStateOf,
+  isAccessLost,
   mayReadMarketplace,
   neededBy,
   NOT_SYNCED_YET,
@@ -96,6 +99,7 @@ const marketplace = (over: Partial<StoredMarketplace> = {}): StoredMarketplace =
   addedBy: 'ana',
   addedAt: '2026-12-02T09:00:00.000Z',
   listing: listing(),
+  isLost: false,
   ...over,
 });
 
@@ -170,6 +174,32 @@ describe('an update', () => {
 
   it('reads no name an object has of its own', () => {
     expect(updateOf(install({ name: 'constructor' }), reading(undefined))).toBeNull();
+  });
+});
+
+describe('a private marketplace the workspace can no longer read', () => {
+  const lost = marketplace({ private: true, isLost: true });
+
+  it('is one its last sync could not read, or whose installation is no longer held', () => {
+    expect(isAccessLost({ installationId: 41, lost: false }, [41, 42])).toBe(false);
+    expect(isAccessLost({ installationId: 41, lost: true }, [41])).toBe(true);
+    expect(isAccessLost({ installationId: 41, lost: false }, [42])).toBe(true);
+    expect(isAccessLost({ installationId: 41, lost: false }, [])).toBe(true);
+  });
+
+  it('has every plugin refused in words, and offers no update', () => {
+    expect(entryStateOf(lost, 'review-kit')).toEqual({
+      state: 'refused',
+      problem: ACCESS_LOST,
+      commit: SHA,
+    });
+    expect(entryStateOf(lost, 'unread')).toBeUndefined();
+    const moved = { ...lost, listing: listing({ 'review-kit': readyAt('x', OTHER, 'digest-2') }) };
+    expect(updateOf(install(), moved)).toBeNull();
+    expect(updateOf(install(), { ...moved, isLost: false })).toBe(OTHER);
+    expect(
+      dependencyState({ name: 'diff-tools' }, lost, { marketplaces: [lost], installs: [] }),
+    ).toEqual({ status: 'missing', message: ACCESS_LOST });
   });
 });
 

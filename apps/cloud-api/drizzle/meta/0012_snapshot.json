@@ -1,5 +1,5 @@
 {
-  "id": "3bb09344-6624-4cda-b634-aebdbefea6e5",
+  "id": "cea74cf7-e68f-4dee-8b96-154fbb650811",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -4346,6 +4346,19 @@
         },
         "sync_wanted": {
           "name": "sync_wanted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_lost": {
+          "name": "access_lost",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

@@ -150,6 +150,7 @@ function listingOf(row: ListingRow, entries: readonly EntryRow[]): Listing {
       nextSyncAt: row.nextSyncAt?.toISOString() ?? null,
       startedAt: row.syncStartedAt?.toISOString() ?? null,
     },
+    access: { installationId: row.installationId, lost: row.accessLost },
   };
 }
 
@@ -203,6 +204,8 @@ const listColumns = (list: PrivateList) => ({
   readAt: new Date(list.readAt),
   marketplace: JSON.stringify(list.marketplace),
   problems: JSON.stringify(list.problems),
+  installationId: list.installationId,
+  accessLost: false,
 });
 
 function entryRow(key: PrivateKey, name: string, row: WrittenRow<Plugin>, checkedAt: Date) {
@@ -334,10 +337,10 @@ async function holdApproved(
   if (at === null) return;
   if (!(await hold(tx, at.key))) throw new Changed();
   const [listing] = await tx
-    .select({ commit: pluginListings.commit })
+    .select({ commit: pluginListings.commit, lost: pluginListings.accessLost })
     .from(pluginListings)
     .where(theListing(at.key));
-  if (listing?.commit !== at.commit) throw new Changed();
+  if (listing?.commit !== at.commit || listing.lost) throw new Changed();
   const own = installs.filter((each) => each.home === 'private');
   const stored = await storedOf(tx, at.key, own);
   // The very files that were shown: the same folder, with the same digest.
@@ -780,10 +783,15 @@ export function createPluginStore(db: Database): PluginStore {
       );
     },
 
-    async saveSyncFailed(key, startedAt, { problem, nextSyncAt }) {
+    async saveSyncFailed(key, startedAt, { problem, nextSyncAt, lost }) {
       await db
         .update(pluginListings)
-        .set({ syncState: 'failed', syncProblem: problem, nextSyncAt: new Date(nextSyncAt) })
+        .set({
+          syncState: 'failed',
+          syncProblem: problem,
+          nextSyncAt: new Date(nextSyncAt),
+          ...(lost === undefined ? {} : { accessLost: lost }),
+        })
         .where(itsSync(key, startedAt));
     },
 
@@ -918,7 +926,9 @@ export function createPluginStore(db: Database): PluginStore {
         .where(
           and(
             eq(pluginMarketplaces.workspaceId, workspaceId),
-            eq(pluginMarketplaces.repositoryId, repositoryId),
+            repositoryId === undefined
+              ? undefined
+              : eq(pluginMarketplaces.repositoryId, repositoryId),
             eq(pluginMarketplaces.private, true),
           ),
         );

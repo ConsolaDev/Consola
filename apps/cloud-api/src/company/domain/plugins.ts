@@ -62,6 +62,8 @@ export type Listing = {
   /** Each entry a sync has reached, by the entry's name; none yet, pending. */
   entries: Record<string, EntryState>;
   sync: SyncFacts;
+  /** Of a private one alone. */
+  access?: RepositoryAccess;
 };
 
 /** A marketplace a workspace added, with its listing, wherever that is stored. */
@@ -80,6 +82,8 @@ export type StoredMarketplace = {
   addedBy: string;
   addedAt: string;
   listing: Listing;
+  /** A private one the workspace can no longer read: nothing new is installed or updated from it. */
+  isLost: boolean;
 };
 
 /** A plugin installed for a workspace, pinned to the stored files of one commit. */
@@ -117,10 +121,30 @@ export function shownSync(sync: SyncFacts, now: number): SyncFacts {
   return { ...sync, state: 'failed', problem: SYNC_CUT_OFF };
 }
 
-/** What a private marketplace the workspace can no longer read says. */
-export const NOT_COVERED =
-  'Its repository cannot be read: it is gone, or not covered by the workspace’s GitHub connection. ' +
-  'What is installed stays, and it syncs no more until it can be read again.';
+/** What a private marketplace the workspace can no longer read refuses an install or update with. */
+export const ACCESS_LOST =
+  'Consola can no longer read this repository. Reconnect GitHub to install or update from it.';
+
+/** The same, as what such a marketplace says of itself. */
+export const NOT_COVERED = `${ACCESS_LOST} What is installed keeps working.`;
+
+/** How a private marketplace's repository was last read. */
+export type RepositoryAccess = {
+  /** The GitHub installation whose token read it. */
+  installationId: number;
+  /** The last sync that could tell found that it can no longer be read. */
+  lost: boolean;
+};
+
+/**
+ * Whether a private marketplace's repository can no longer be read, as far as what is stored says:
+ * its last sync found so, or the workspace no longer holds the installation that read it. Nothing
+ * is asked of GitHub. The next sync that reads it ends this.
+ */
+export const isAccessLost = (
+  access: RepositoryAccess,
+  heldInstallations: readonly number[],
+): boolean => access.lost || !heldInstallations.includes(access.installationId);
 
 /**
  * The most marketplaces a workspace adds and plugins it installs. Each marketplace is read every day
@@ -196,6 +220,20 @@ export const entryOf = (marketplace: Marketplace, name: string): MarketplaceEntr
   marketplace.plugins.find((entry) => entry.name === name) ?? null;
 
 /**
+ * Where an entry of a marketplace stands: as a sync left it, refused while the marketplace's
+ * repository can no longer be read, or undefined before any sync reached it.
+ */
+export function entryStateOf(
+  marketplace: Pick<StoredMarketplace, 'listing' | 'isLost'>,
+  name: string,
+): EntryState | undefined {
+  const { entries } = marketplace.listing;
+  const state = Object.hasOwn(entries, name) ? entries[name] : undefined;
+  if (!state || !marketplace.isLost) return state;
+  return { state: 'refused', problem: ACCESS_LOST, commit: state.commit };
+}
+
+/**
  * The commit an update would move the install to, as its marketplace's last sync found its entry:
  * null when the marketplace no longer lists it, its entry cannot be installed now, or its folder
  * holds the same files there.
@@ -204,8 +242,7 @@ export function updateOf(
   install: PluginInstall,
   marketplace: StoredMarketplace | undefined,
 ): string | null {
-  if (!marketplace || !Object.hasOwn(marketplace.listing.entries, install.name)) return null;
-  const now = marketplace.listing.entries[install.name];
+  const now = marketplace && entryStateOf(marketplace, install.name);
   if (now?.state !== 'ready' || now.digest === install.digest) return null;
   return now.commit === install.commit && now.path === install.path ? null : now.commit;
 }
@@ -248,9 +285,7 @@ export function dependencyState(
   if (!entryOf(marketplace.listing.marketplace, needed.name)) {
     return { status: 'missing', message: 'The marketplace does not list it.' };
   }
-  const state = Object.hasOwn(marketplace.listing.entries, needed.name)
-    ? marketplace.listing.entries[needed.name]
-    : undefined;
+  const state = entryStateOf(marketplace, needed.name);
   if (state === undefined) return { status: 'missing', message: NOT_SYNCED_YET };
   if (state.state === 'refused') return { status: 'missing', message: state.problem };
   return { status: 'available' };

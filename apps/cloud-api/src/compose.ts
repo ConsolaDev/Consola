@@ -458,6 +458,10 @@ export async function composeApi(
       pushed: (workspaceId, push) => {
         later(() => pluginSyncs.pushed(workspaceId, push));
       },
+      // An installation that changed may have lost, or won back, a private marketplace's repository.
+      accessChanged: (workspaceId) => {
+        later(() => pluginSyncs.accessChanged(workspaceId));
+      },
     },
   });
 

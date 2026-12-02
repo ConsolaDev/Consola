@@ -51,7 +51,8 @@ export const pluginMarketplaces = pgTable(
  * list's commit, when, factory-spec's `Marketplace` and its problems as JSON, and how its syncs
  * stand: `sync_started_at` names the sync that runs, `sync_round_at` is when the round of syncs that
  * goes on began, once one left some of its entries for the next, and `sync_wanted` says a push came
- * that none has read.
+ * that none has read. `installation_id` is the GitHub installation whose token last read it, and
+ * `access_lost` says the last sync that could tell found it can no longer be read.
  */
 export const pluginListings = pgTable(
   'plugin_listing',
@@ -70,6 +71,8 @@ export const pluginListings = pgTable(
     syncStartedAt: at('sync_started_at'),
     syncRoundAt: at('sync_round_at'),
     syncWanted: boolean('sync_wanted').notNull().default(false),
+    installationId: bigint('installation_id', { mode: 'number' }).notNull(),
+    accessLost: boolean('access_lost').notNull().default(false),
   },
   (table) => [
     primaryKey({ name: 'plugin_listing_pk', columns: [table.workspaceId, table.marketplaceId] }),

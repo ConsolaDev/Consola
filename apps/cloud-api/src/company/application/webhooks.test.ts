@@ -152,6 +152,25 @@ describe('a push', () => {
     expect(heard).toEqual([]);
   });
 
+  it('is told apart from a change of the installation, heard for its workspace alone', async () => {
+    const changed: string[] = [];
+    const receiveChange = (sent: WebhookDelivery) =>
+      receiveGitHubWebhook(
+        { signatures, installations, events, accessChanged: (id) => changed.push(id) },
+        sent,
+      );
+    const removed = { action: 'removed', installation: { id: 41 } };
+    const sent = delivery(removed, { event: 'installation_repositories' });
+    await receiveChange(sent);
+    await receiveChange(sent);
+    await receiveChange(delivery(pushed, { event: 'push', deliveryId: 'a-push' }));
+    const other = { ...removed, installation: { id: 99 } };
+    await receiveChange(delivery(other, { event: 'installation', deliveryId: 'another' }));
+    const unsigned = { event: 'installation', deliveryId: 'unsigned', signature: undefined };
+    await receiveChange(delivery(removed, unsigned));
+    expect(changed).toEqual(['sprocket']);
+  });
+
   it('that cannot be recorded is not heard', async () => {
     await client.close();
     expect(await receivePush(delivery(pushed, { event: 'push' }))).toMatchObject({

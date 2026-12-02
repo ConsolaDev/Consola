@@ -9,17 +9,21 @@ import type { Caller } from '../domain/caller.js';
 import { mayManageConnections } from '../domain/connections.js';
 import { sameRepository } from '../../shared/pluginPlace.js';
 import { NEVER_SYNCED } from '../../shared/pluginSync.js';
-import type { FolderHome } from '../../shared/pluginSync.js';
+import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
 import {
+  ACCESS_LOST,
   changesBetween,
   connectable,
   dependencyState,
   DEPENDENCIES_INSTALLED_MAX,
   entryOf,
+  entryStateOf,
+  isAccessLost,
   isSha,
   MARKETPLACES_MAX,
   mayReadMarketplace,
   neededBy,
+  NOT_COVERED,
   NOT_SYNCED_YET,
   PLUGINS_INSTALLED_MAX,
   readRef,
@@ -182,8 +186,11 @@ function summaryOf(
 }
 
 function marketplaceView(marketplace: StoredMarketplace, now: number): MarketplaceView {
-  const { listing } = marketplace;
-  const sync = shownSync(listing.sync, now);
+  const { listing, isLost } = marketplace;
+  const synced = shownSync(listing.sync, now);
+  // Known from what is stored before a sync says so, when GitHub was disconnected.
+  const sync: SyncFacts =
+    isLost && synced.state === 'ok' ? { ...synced, state: 'failed', problem: NOT_COVERED } : synced;
   return {
     marketplaceId: marketplace.marketplaceId,
     repository: marketplace.repository,
@@ -221,9 +228,7 @@ function marketplaceDetail(
     ...(owner === undefined ? {} : { owner }),
     entries: plugins.map(({ manifest: _manifest, displayName, homepage, ...entry }) => {
       const address = webAddress(homepage);
-      const state = Object.hasOwn(marketplace.listing.entries, entry.name)
-        ? marketplace.listing.entries[entry.name]
-        : undefined;
+      const state = entryStateOf(marketplace, entry.name);
       return {
         ...entry,
         title: titleOf({ name: entry.name, displayName }),
@@ -388,9 +393,7 @@ async function plannedOf(
   const answers = new Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>();
   const wanted: string[] = [];
   for (const name of names) {
-    const state = Object.hasOwn(marketplace.listing.entries, name)
-      ? marketplace.listing.entries[name]
-      : undefined;
+    const state = entryStateOf(marketplace, name);
     if (state === undefined) answers.set(name, { kind: 'not-synced' });
     else if (state.state === 'refused') answers.set(name, invalidPlugin(state.problem));
     else wanted.push(name);
@@ -446,6 +449,7 @@ async function planOf(
 ): Promise<Plan> {
   const approvedFor = (name: string): string | undefined =>
     approval && Object.hasOwn(approval.commits, name) ? approval.commits[name] : undefined;
+  if (marketplace.isLost) return invalidPlugin(ACCESS_LOST);
   if (approval) {
     if (approval.marketplaceCommit !== marketplace.listing.commit) return { kind: 'moved' };
     const commits = Object.values(approval.commits);
@@ -570,20 +574,31 @@ const installOf = (
 
 /** A workspace's marketplaces with their listings, wherever those are stored, and its installs. */
 async function everythingOf(
-  ports: Pick<PluginPorts, 'store'> & { catalog: Pick<PublicPluginCatalog, 'listings'> },
+  ports: Pick<PluginPorts, 'store' | 'github' | 'installations'> & {
+    catalog: Pick<PublicPluginCatalog, 'listings'>;
+  },
   workspaceId: string,
 ): Promise<Everything> {
   const { marketplaces: kept, installs } = await ports.store.everything(workspaceId);
+  // What the workspace holds of GitHub now: none when this server has no GitHub App.
+  const asksHeld = ports.github !== null && kept.some((each) => each.private);
+  const held = asksHeld ? await ports.installations.ofWorkspace(workspaceId) : [];
+  const heldIds = held.map((each) => each.id);
   const publicKeys = kept.filter((each) => !each.private).map(publicKeyOf);
   const listings = await ports.catalog.listings(publicKeys);
   const marketplaces = kept.map((each): StoredMarketplace => {
-    if (each.private) return { ...each, listing: each.listing ?? noListing(each) };
+    if (each.private) {
+      const listing = each.listing ?? noListing(each);
+      const isLost = listing.access !== undefined && isAccessLost(listing.access, heldIds);
+      return { ...each, listing, isLost };
+    }
     const found = listings.find(
       (listing) => listing.repositoryId === each.repositoryId && listing.ref === each.ref,
     );
-    if (!found) return { ...each, listing: noListing(each) };
+    if (!found) return { ...each, listing: noListing(each), isLost: false };
     // Its name is the one its repository has now.
-    return { ...each, repository: found.repository, listing: listingOfPublic(found) };
+    const listing = listingOfPublic(found);
+    return { ...each, repository: found.repository, listing, isLost: false };
   });
   return { marketplaces, installs };
 }
@@ -650,7 +665,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
     }
     if (answer.kind === 'not-found') return { kind: 'repository-not-found' } as const;
     if (answer.kind !== 'read') return { kind: 'repository-unavailable' } as const;
-    const { list } = answer;
+    const list = { ...answer.list, installationId: opening.installationId };
     const key = { workspaceId: caller.workspaceId, marketplaceId: ports.ids.newId() };
     const inserted = await store.insertMarketplace(
       {

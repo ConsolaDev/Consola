@@ -66,7 +66,7 @@ export type SyncPorts = RepositoryAccessPorts & {
 };
 
 export type ListAnswer =
-  | { kind: 'read'; list: PrivateList }
+  | { kind: 'read'; list: Omit<PrivateList, 'installationId'> }
   | { kind: 'invalid'; problems: PluginProblem[] }
   | Unreadable;
 
@@ -243,20 +243,16 @@ async function syncStarted(
   const { store, clock, limits } = ports;
   const { startedAt } = started;
   const now = () => clock.nowSeconds();
-  const failed = async (
-    failure: Unreadable,
-    { problem, nextAt }: { problem: string; nextAt: number },
-  ): Promise<SyncAnswer> => {
-    await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt: isoOf(nextAt) });
+  const unread = async (failure: Unreadable): Promise<SyncAnswer> => {
+    const isLost = failure.kind === 'not-found';
+    const { problem, nextAt } = isLost
+      ? { problem: NOT_COVERED, nextAt: now() + DAILY_SYNC_SECONDS }
+      : stopWords(failure, now());
+    // A GitHub that did not answer says nothing of whether it can be read.
+    const lost = isLost ? { lost: true } : {};
+    await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt: isoOf(nextAt), ...lost });
     return { kind: 'failed', failure };
   };
-  const unread = (failure: Unreadable): Promise<SyncAnswer> =>
-    failed(
-      failure,
-      failure.kind === 'not-found'
-        ? { problem: NOT_COVERED, nextAt: now() + DAILY_SYNC_SECONDS }
-        : stopWords(failure, now()),
-    );
 
   const before = await store.privateListing(key);
   if (!before) return { kind: 'missing' };
@@ -270,13 +266,13 @@ async function syncStarted(
       const words = answer.problems[0]?.message ?? 'It is no plugin marketplace.';
       const problem = `Its list could not be read: ${words}`;
       const nextSyncAt = isoOf(nextDailySync(keyText(key), now()));
-      await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt });
+      await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt, lost: false });
       return answer;
     }
     if (answer.kind === 'rate-limited') limits.reached(opening.installationId, answer.resetsAt);
     if (answer.kind !== 'read') return await unread(answer);
 
-    const { list } = answer;
+    const list: PrivateList = { ...answer.list, installationId: opening.installationId };
     const reads = ports.catalog.publicReads(key.workspaceId);
     const entryOf = new Map(list.marketplace.plugins.map((entry) => [entry.name, entry]));
     const read = await syncEntries<PluginFiles, Plugin>({
@@ -414,6 +410,22 @@ export function createPluginSyncs(ports: SyncPorts, syncLimits: Partial<SyncLimi
             const asked = { notWithin: PUSH_SPACING_SECONDS, wanted: true };
             return once('push', key, () => syncListing(key, asked));
           }),
+      );
+    },
+
+    /**
+     * GitHub says an installation of the workspace's changed: each of its private marketplaces
+     * syncs, at most once a minute, so what can no longer be read is known at once, and what can
+     * be again.
+     */
+    async accessChanged(workspaceId: string): Promise<void> {
+      const marketplaces = await store.privateMarketplacesOf(workspaceId);
+      await Promise.all(
+        marketplaces.map(({ marketplaceId }) => {
+          const key = { workspaceId, marketplaceId };
+          const asked = { notWithin: PUSH_SPACING_SECONDS, wanted: true };
+          return once('push', key, () => syncListing(key, asked));
+        }),
       );
     },
 

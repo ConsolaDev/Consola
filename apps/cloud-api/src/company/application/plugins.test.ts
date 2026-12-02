@@ -497,29 +497,141 @@ describe('who may have a private marketplace read', () => {
     expect(await plugins.preview(member, id, 'notes')).toMatchObject({ kind: 'read' });
     expect(gitHub.minted).toEqual([]);
   });
+});
 
-  it('syncs no more once the workspace lost it, says so, and keeps what is installed', async () => {
-    const { repository } = gitHub.repository(REPOSITORY, standardFiles(), {
-      private: true,
-      coveredBy: INSTALLATION,
-    });
+describe('a private marketplace whose repository can no longer be read', () => {
+  const WORDS =
+    'Consola can no longer read this repository. Reconnect GitHub to install or update from it.';
+  const REFUSED = { kind: 'invalid-plugin', problems: [{ path: '', message: WORDS }] };
+  const privately = { private: true, coveredBy: INSTALLATION };
+
+  /** One of its plugins installed, and an update of it waiting. */
+  async function installedWithUpdate() {
+    const market = gitHub.repository(REPOSITORY, standardFiles(), privately);
     const id = await added();
     const { installed: made } = await installed(id, 'notes');
-    const minted = gitHub.minted.length;
-    gitHub.covered.delete(INSTALLATION);
-    expect(await refresh(owner, id)).toEqual({ kind: 'repository-not-found' });
+    market.push({
+      ...standardFiles(),
+      ...pluginFilesAt('plugins/notes', 'notes', {}, 'Better.'),
+    });
+    await refresh(owner, id);
+    const installId = made[0]?.installId ?? '';
+    const preview = await previewed(id, 'review-kit');
+    const update = await plugins.previewUpdate(owner, installId);
+    if (update.kind !== 'read') throw new Error(update.kind);
+    const approved = { install: approvalOf(preview), update: approvalOf(update.preview) };
+    return { market, id, installId, approved };
+  }
+  type Made = Awaited<ReturnType<typeof installedWithUpdate>>;
+
+  const disconnect = () =>
+    createInstallationStore(database.db).disconnect({
+      workspaceId: owner.workspaceId,
+      installationId: INSTALLATION,
+    });
+
+  const ways: Array<[string, (made: Made) => Promise<unknown>]> = [
+    [
+      'no longer covered, as its last sync found',
+      async ({ id }) => {
+        gitHub.covered.delete(INSTALLATION);
+        expect(await refresh(owner, id)).toEqual({ kind: 'repository-not-found' });
+      },
+    ],
+    ['with GitHub disconnected, before any sync', disconnect],
+    [
+      'after GitHub says the installation changed',
+      async () => {
+        gitHub.covered.delete(INSTALLATION);
+        now += 60;
+        await syncs.accessChanged(owner.workspaceId);
+      },
+    ],
+    [
+      'on a server with no GitHub App any more',
+      async () => {
+        plugins = createPlugins({ ...pluginPorts, github: null });
+      },
+    ],
+  ];
+
+  it.each(ways)('installs and updates nothing, in words: %s', async (_way, lose) => {
+    const made = await installedWithUpdate();
+    const { id, installId, approved } = made;
+    await lose(made);
+    const before = await written();
+    gitHub.askedSince();
+    expect(await plugins.preview(owner, id, 'review-kit')).toEqual(REFUSED);
+    expect(await plugins.install(owner, id, 'review-kit', approved.install)).toEqual(REFUSED);
+    expect(await plugins.previewUpdate(owner, installId)).toEqual(REFUSED);
+    expect(await plugins.update(owner, installId, approved.update)).toEqual(REFUSED);
+    expect(await written()).toEqual(before);
     expect(await plugins.marketplace(member, id)).toMatchObject({
       marketplace: {
         syncState: 'failed',
-        syncProblem: expect.stringContaining('not covered by the workspace') as string,
+        syncProblem: `${WORDS} What is installed keeps working.`,
+        entries: [
+          { name: 'review-kit', state: 'refused', problem: WORDS },
+          { name: 'diff-tools', state: 'refused', problem: WORDS },
+          { name: 'notes', state: 'refused', problem: WORDS },
+        ],
       },
     });
-    expect(gitHub.minted).toHaveLength(minted);
-    expect(repository.private).toBe(true);
-    const detail = await plugins.plugin(member, made[0]?.installId ?? '');
-    expect(detail).toMatchObject({
-      plugin: { skills: [{ text: expect.stringContaining('Use notes.') as string }] },
+    expect((await plugins.list(member)).plugins[0]?.updateAvailable).toBeNull();
+    expect(gitHub.askedSince()).toEqual([]);
+
+    // What is installed keeps working, until someone removes it.
+    const [handed] = await installedPluginFiles({ store, catalog }, owner.workspaceId);
+    expect(handed?.plugin.skills[0]?.description).toBe('Use notes.');
+    expect(await plugins.plugin(member, installId)).toMatchObject({ kind: 'found' });
+    expect(await plugins.remove(owner, installId)).toEqual({ kind: 'removed' });
+  });
+
+  it('comes back by itself with the next sync that reads it', async () => {
+    const { market, id, installId } = await installedWithUpdate();
+    gitHub.covered.delete(INSTALLATION);
+    await refresh(owner, id);
+    gitHub.covered.set(INSTALLATION, [market.repository.id]);
+    expect(await plugins.preview(owner, id, 'review-kit')).toEqual(REFUSED);
+    now += 26 * 3600;
+    expect(await syncs.syncDue()).toBe(1);
+    expect(await plugins.preview(owner, id, 'review-kit')).toMatchObject({ kind: 'read' });
+    expect(await plugins.previewUpdate(owner, installId)).toMatchObject({ kind: 'read' });
+  });
+
+  it('is none of those only because GitHub does not answer', async () => {
+    const { id } = await installedWithUpdate();
+    gitHub.state.down = true;
+    expect(await refresh(owner, id)).toEqual({ kind: 'repository-unavailable' });
+    expect(await plugins.preview(owner, id, 'review-kit')).toMatchObject({ kind: 'read' });
+  });
+
+  it('leaves another workspace’s, and a public marketplace, as they were', async () => {
+    await installedWithUpdate();
+    gitHub.repository('sprocket/open', standardFiles());
+    const open = await added('sprocket/open');
+    await disconnect();
+    expect(await plugins.preview(owner, open, 'notes')).toMatchObject({ kind: 'read' });
+  });
+
+  it('lost as an install is on its way writes nothing', async () => {
+    const { id, approved } = await installedWithUpdate();
+    const before = await written();
+    const racing = createPlugins({
+      ...pluginPorts,
+      store: {
+        ...store,
+        async insertInstalls(...asked) {
+          gitHub.covered.delete(INSTALLATION);
+          await refresh(owner, id);
+          return store.insertInstalls(...asked);
+        },
+      },
     });
+    expect(await racing.install(owner, id, 'review-kit', approved.install)).toEqual({
+      kind: 'moved',
+    });
+    expect(await written()).toEqual(before);
   });
 });
 
@@ -1886,6 +1998,7 @@ describe('a private marketplace’s syncs', () => {
     const list = {
       repository: REPOSITORY,
       repositoryId: 1,
+      installationId: INSTALLATION,
       commit: commitNamed('stale'),
       readAt: at(now),
       marketplace: { name: 'stale', description: '', plugins: [] },
