@@ -117,9 +117,11 @@ export function GitHubLink({ href, children }: { href: string | null; children: 
   return (
     <a className="plugins-link plugins-mono" href={href} target="_blank" rel="noopener noreferrer">
       {children}
-      {/* A word joiner, so the mark never wraps onto a line of its own. */}
-      {'\u{2060}'}
-      <ExternalLink size={12} aria-hidden="true" />
+      {/* A word joiner in a box that never wraps, so the mark never sits on a line of its own. */}
+      <span className="plugins-link-mark">
+        {'\u{2060}'}
+        <ExternalLink size={12} aria-hidden="true" />
+      </span>
       <span className="connections-sr">{OPENS_GITHUB}</span>
     </a>
   );

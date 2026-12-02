@@ -101,6 +101,10 @@
   vertical-align: -1px;
 }
 
+.plugins-link-mark {
+  white-space: nowrap;
+}
+
 /* A marketplace's sync: quiet while it is fine or under way, amber once its last one failed. */
 .plugins-sync {
   display: inline-flex;
