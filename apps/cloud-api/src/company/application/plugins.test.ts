@@ -1834,10 +1834,100 @@ describe('how much a private marketplace may hold', () => {
     );
     const id = await added();
     await installed(id, 'one');
-    market.push({ ...listed('one'), ...big('one', 2000), 'plugins/one/more.md': 'More.' });
+    market.push({
+      ...listed('one'),
+      ...pluginFilesAt('plugins/one', 'one', {}, 'y'.repeat(2000)),
+    });
     await refresh(owner, id);
     gitHub.repository('sprocket/second', { ...listed('two'), ...big('two', 2000) }, privately);
     expect(await statesOf(await added('sprocket/second'))).toEqual(['two refused']);
+  });
+
+  const textBytes = async () =>
+    (await database.db.select().from(pluginTexts)).reduce((total, row) => total + row.bytes, 0);
+
+  it('holds almost nothing of a refused plugin, and does not download it again', async () => {
+    const broken = (name: string) => ({
+      [`plugins/${name}/.claude-plugin/plugin.json`]: '{',
+      [`plugins/${name}/skills/${name}/SKILL.md`]: 'x'.repeat(4000),
+    });
+    withRoom({ stored: 9000 });
+    const names = ['bad-1', 'bad-2', 'bad-3'];
+    const files = {
+      ...listed('one', ...names),
+      ...big('one', 1500),
+      ...Object.assign({}, ...names.map(broken)),
+    };
+    gitHub.repository(REPOSITORY, files, privately);
+    const id = await added();
+    expect(await statesOf(id)).toEqual(['one ready', ...names.map((name) => `${name} refused`)]);
+    expect((await privateFiles()).every((file) => file.includes('plugins/one'))).toBe(true);
+    expect(await textBytes()).toBeLessThan(4000);
+    gitHub.askedSince();
+    await refresh(owner, id);
+    expect(gitHub.askedSince().filter((each) => each.what === 'read')).toHaveLength(1);
+    expect(await statesOf(id)).toEqual(['one ready', ...names.map((name) => `${name} refused`)]);
+  });
+
+  it('downloads a refused plugin again only for another entry that leads to it', async () => {
+    const at = (entry: Record<string, unknown>) => ({
+      '.claude-plugin/marketplace.json': marketplaceFile([{ name: 'kit', ...entry }]),
+      'README.md': JSON.stringify(entry),
+    });
+    const outside = gitHub.repository(REPOSITORY, at({}), privately);
+    const pinned = outside.push({
+      'kit/skills/kit/SKILL.md': '---\nname: kit\ndescription: A kit.\n---\nUse it.\n',
+      'kit/.claude-plugin/plugin.json': '{',
+    });
+    const source = { source: 'github', repo: REPOSITORY, path: 'kit', sha: pinned };
+    outside.push(at({ source }));
+    const id = await added();
+    expect(await statesOf(id)).toEqual(['kit refused']);
+    outside.push(at({ source, description: 'Other words.' }));
+    gitHub.askedSince();
+    await refresh(owner, id);
+    const reads = gitHub.askedSince().filter((each) => each.what === 'read');
+    expect(reads.map((each) => each.sha)).toContain(pinned);
+  });
+
+  it('counts an install whose entry is gone', async () => {
+    withRoom({ stored: 9000 });
+    const market = gitHub.repository(
+      REPOSITORY,
+      { ...listed('old'), ...big('old', 3000) },
+      privately,
+    );
+    const id = await added();
+    await installed(id, 'old');
+    market.push({ ...listed('new', 'next'), ...big('new', 1200), ...big('next', 1200) });
+    await refresh(owner, id);
+    expect(await statesOf(id)).toEqual(['new ready', 'next refused']);
+    // Once it is removed, there is room.
+    await plugins.remove(owner, (await plugins.list(owner)).plugins[0]?.installId ?? '');
+    await refresh(owner, id);
+    expect(await statesOf(id)).toEqual(['new ready', 'next ready']);
+  });
+
+  it('stays within it through many commits of one plugin, installed at the first', async () => {
+    withRoom({ stored: 9000 });
+    const market = gitHub.repository(
+      REPOSITORY,
+      { ...listed('kit'), ...big('kit', 1500) },
+      privately,
+    );
+    const id = await added();
+    await installed(id, 'kit');
+    for (let commit = 0; commit < 6; commit++) {
+      market.push({
+        ...listed('kit'),
+        ...pluginFilesAt('plugins/kit', 'kit', {}, `${commit}`.repeat(2000)),
+      });
+      await refresh(owner, id);
+      expect(await statesOf(id)).toEqual(['kit ready']);
+      expect(await textBytes()).toBeLessThanOrEqual(9000);
+    }
+    const [handed] = await installedPluginFiles({ store, catalog }, owner.workspaceId);
+    expect(handed?.commit).toBe(market.sha);
   });
 
   it('counts a folder many entries lead to once', async () => {

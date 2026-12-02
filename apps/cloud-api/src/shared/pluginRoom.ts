@@ -1,75 +1,75 @@
 /*
- * How much one plugin marketplace may hold (CON-268), for the two parts that keep one: the public
- * plugin catalog (`catalog`) and `company`, for a workspace's private ones. Counted as a sync is
- * saved, in its transaction. Plain TypeScript, no I/O.
+ * How much plugin marketplaces may hold (CON-268), for the two parts that keep them: the public
+ * plugin catalog (`catalog`) and `company`, for a workspace's private ones. A sync's save counts what
+ * is really stored, each text once by its digest, in its own transaction, and asks here what fits.
+ * Plain TypeScript, no I/O.
  */
-
-/** A stored folder, by a key of its own, and the bytes of its texts. */
-export type Held = { key: string; bytes: number };
 
 /** Why a plugin was left out: its marketplace is full, or its workspace is. */
 export type NoRoom = 'marketplace' | 'workspace';
 
-/** Folders, each counted once however many entries lead to it. */
-function tally(start: readonly Held[]) {
-  const held = new Map<string, { bytes: number; times: number }>();
-  let total = 0;
-  const add = ({ key, bytes }: Held) => {
-    const known = held.get(key);
-    if (known) known.times += 1;
-    else {
-      held.set(key, { bytes, times: 1 });
-      total += bytes;
-    }
-  };
-  const remove = ({ key }: Held) => {
-    const known = held.get(key);
-    if (!known) return;
-    known.times -= 1;
-    if (known.times > 0) return;
-    held.delete(key);
-    total -= known.bytes;
-  };
-  for (const each of start) add(each);
-  return { add, remove, total: () => total };
-}
+/** What is stored, and may be, in bytes of text. */
+export type Room = {
+  /** What one marketplace may hold. */
+  most: number;
+  /** What its workspace's other private marketplaces hold, and all of them may: a private one's. */
+  workspace?: { others: number; most: number };
+};
 
 /**
- * Which of the plugins a sync read have no room, by name. `staying` is what its other entries hold.
- * Each plugin read takes the place of what its own row holds (`old`), or leaves that where it is
- * when there is no room: so what is held never grows past `most`, and never stops working for it.
- * With `workspace`, the same is held to what the workspace's other private marketplaces and its
- * installs hold (`used`, and this marketplace's own installs, `pinned`).
+ * How many of the plugins a sync read fit, in their order: `base` is what stays stored whatever is
+ * kept of them, and each of `added` what its plugin stores beyond that and the ones before it. Past
+ * the first that does not fit, none does, and `reason` says what was full.
  */
-export function withoutRoom(given: {
-  staying: readonly Held[];
-  read: ReadonlyArray<{ name: string; folder: Held; old: Held | null }>;
-  most: number;
-  workspace?: { most: number; used: number; pinned: readonly Held[] };
-}): Map<string, NoRoom> {
-  const { staying, read, most, workspace } = given;
-  const olds = read.flatMap(({ old }) => (old ? [old] : []));
-  const own = tally([...staying, ...olds]);
-  const all = tally([...staying, ...olds, ...(workspace?.pinned ?? [])]);
-  const none = new Map<string, NoRoom>();
-  for (const { name, folder, old } of read) {
-    const before = { own: own.total(), all: all.total() };
-    for (const each of [own, all]) {
-      if (old) each.remove(old);
-      each.add(folder);
-    }
-    const grewPast = (now: number, was: number, limit: number) => now > limit && now > was;
-    const isFull = grewPast(own.total(), before.own, most);
-    const isWorkspaceFull =
-      workspace !== undefined &&
-      grewPast(workspace.used + all.total(), workspace.used + before.all, workspace.most);
-    if (!isFull && !isWorkspaceFull) continue;
-    none.set(name, isFull ? 'marketplace' : 'workspace');
-    for (const each of [own, all]) {
-      each.remove(folder);
-      if (old) each.add(old);
-    }
+export function howManyFit(
+  room: Room,
+  base: number,
+  added: readonly number[],
+): { fit: number; reason: NoRoom } {
+  let total = base;
+  const reasonAt = (bytes: number): NoRoom | null => {
+    if (bytes > room.most) return 'marketplace';
+    const { workspace } = room;
+    return workspace && workspace.others + bytes > workspace.most ? 'workspace' : null;
+  };
+  for (const [index, bytes] of added.entries()) {
+    total += bytes;
+    const reason = bytes === 0 ? null : reasonAt(total);
+    if (reason !== null) return { fit: index, reason };
   }
+  return { fit: added.length, reason: 'marketplace' };
+}
+
+/** A plugin a sync read, in the order it read them. `old` is whether its stored row may stay. */
+export type ReadPlugin<Folder> = { name: string; folder: Folder; old: Folder | null };
+
+/**
+ * Which of the plugins a sync read have no room, by name: the one way both stores' saves ask. All
+ * of them are tried first in place of their stored versions. When that is too much, each stored
+ * version that may stay is counted too, and the plugins past what fits keep it, or are left out.
+ * `bytesOf` is the store's own count, of what it really holds for these folders together: the
+ * first's bytes, and what each of the next adds.
+ */
+export async function withoutRoom<Folder>(given: {
+  room: Room;
+  /** What stays stored whatever becomes of `read`: other entries', and what installs are of. */
+  staying: readonly Folder[];
+  read: readonly ReadPlugin<Folder>[];
+  bytesOf(
+    base: readonly Folder[],
+    added: readonly Folder[],
+  ): Promise<{ base: number; added: number[] }>;
+}): Promise<Map<string, NoRoom>> {
+  const { room, staying, read, bytesOf } = given;
+  const folders = read.map(({ folder }) => folder);
+  const none = new Map<string, NoRoom>();
+  if (read.length === 0) return none;
+  const all = await bytesOf(staying, folders);
+  if (howManyFit(room, all.base, all.added).fit === read.length) return none;
+  const olds = read.flatMap(({ old }) => (old === null ? [] : [old]));
+  const some = await bytesOf([...staying, ...olds], folders);
+  const { fit, reason } = howManyFit(room, some.base, some.added);
+  for (const { name } of read.slice(fit)) none.set(name, reason);
   return none;
 }
 

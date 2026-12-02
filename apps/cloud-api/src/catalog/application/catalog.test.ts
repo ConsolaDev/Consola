@@ -432,6 +432,64 @@ describe('how much one marketplace may hold', () => {
   });
 });
 
+describe('a refused plugin', () => {
+  const broken = (name: string, size: number) => ({
+    [`plugins/${name}/.claude-plugin/plugin.json`]: '{',
+    [`plugins/${name}/skills/${name}/SKILL.md`]: `${name} ${'x'.repeat(size)}`,
+  });
+
+  it('counts until its files go, keeps its record, and is not downloaded again', async () => {
+    const names = ['bad-1', 'bad-2'];
+    const list = marketplaceFile([...names, 'one'].map((name) => ({ name })));
+    const files = {
+      ...list,
+      ...Object.assign({}, ...names.map((name) => broken(name, 2000))),
+      ...pluginFiles('plugins/one', 'one', 'y'.repeat(1000)),
+    };
+    gitHub.repository(REPOSITORY, files);
+    const catalog = catalogOf({ stored: 5000 });
+    const { key } = await open(catalog);
+    expect(await statesOf(key)).toEqual({ 'bad-1': 'refused', 'bad-2': 'refused', one: 'refused' });
+    const kept = await filesKept();
+    expect(kept).toBeGreaterThan(2);
+    for (let round = 0; round < 2; round++) {
+      now += UNUSED_GRACE_SECONDS;
+      await catalog.cleanUp();
+    }
+    const rows = await database.db.select().from(publicPlugins);
+    expect(rows.filter((row) => row.path.includes('bad')).map((row) => row.state)).toEqual([
+      'dropped',
+      'dropped',
+    ]);
+    gitHub.askedSince();
+    await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
+    // With its files gone there is room, and the refused ones are asked for no more.
+    expect(await statesOf(key)).toEqual({ 'bad-1': 'refused', 'bad-2': 'refused', one: 'ready' });
+    const reads = gitHub.askedSince().filter((each) => each.startsWith('read'));
+    expect(reads.join()).not.toContain('bad');
+  });
+
+  it('keeps its files while an install is of them', async () => {
+    const pinned = gitHub.repository('sprocket/outside', pluginFiles('kit', 'kit'));
+    const sha = pinned.repository.main;
+    const source = { source: 'git-subdir', url: 'sprocket/outside', path: 'kit', sha };
+    const { push } = gitHub.repository(REPOSITORY, marketplaceFile([{ name: 'kit', source }]));
+    const catalog = catalogOf();
+    const { key } = await open(catalog);
+    const entry = (await listingOf(key)).entries.kit;
+    if (entry?.state !== 'ready') throw new Error('It is not ready.');
+    installed = [{ repository: entry.repository, commit: entry.commit, path: entry.path }];
+    // Now an entry of other words, which no plugin can be made with.
+    push(marketplaceFile([{ name: 'kit', source, strict: false, skills: ['./nowhere'] }]));
+    for (let round = 0; round < 3; round++) {
+      now += UNUSED_GRACE_SECONDS;
+      await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
+      await catalog.cleanUp();
+    }
+    expect((await store.files(entry))?.texts).toHaveLength(2);
+  });
+});
+
 describe('GitHub’s limit for reads with no credential', () => {
   it('is said with when it resets, and nothing is asked until then', async () => {
     gitHub.repository(REPOSITORY, tools(['notes']));

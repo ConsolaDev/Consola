@@ -360,10 +360,7 @@ export type PluginStore = {
     startedAt: string,
     failure: { problem: string; nextSyncAt: string; lost?: boolean },
   ): Promise<void>;
-  /**
-   * Bytes the workspace's other private marketplaces hold, with their installs: what is left of a
-   * workspace's room for this one.
-   */
+  /** Bytes of texts the workspace's other private marketplaces hold, whatever they are of. */
   bytesOfOthers(key: PrivateKey): Promise<number>;
   /** Which of these private folders are stored, by `folderKey`, each marked as found now. */
   contentsKnown(

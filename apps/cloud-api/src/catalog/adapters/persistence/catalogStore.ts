@@ -3,7 +3,6 @@ import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/f
 import { and, asc, eq, inArray, isNull, lte, notExists, notInArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { leftOutWords, noRoomWords, withoutRoom } from '../../../shared/pluginRoom.js';
-import type { Held } from '../../../shared/pluginRoom.js';
 import { folderKey } from '../../../shared/pluginSync.js';
 import type { FolderState, RowFacts, SyncState, WrittenRow } from '../../../shared/pluginSync.js';
 import type {
@@ -242,6 +241,46 @@ const folderColumns = {
   problem: publicPlugins.problem,
 };
 
+/**
+ * What these folders hold together, each text once by its digest: the bytes of `base`, and what each
+ * of `added` holds beyond it and the ones before.
+ */
+async function bytesOfFolders(
+  tx: Transaction,
+  base: readonly ContentKey[],
+  added: readonly ContentKey[],
+): Promise<{ base: number; added: number[] }> {
+  const bytes = { base: 0, added: added.map(() => 0) };
+  const all = [
+    ...base.map((folder) => ({ folder, order: 0 })),
+    ...added.map((folder, index) => ({ folder, order: index + 1 })),
+  ];
+  if (all.length === 0) return bytes;
+  const wanted = sql.join(
+    all.map(
+      ({ folder, order }) =>
+        sql`(${folder.repository.toLowerCase()}, ${folder.commit}, ${folder.path}, ${order}::int)`,
+    ),
+    sql`, `,
+  );
+  const counted = await tx.execute(sql`
+    select held.first_order as first_order, sum(held.bytes) as bytes from (
+      select file.sha256, min(wanted.sort_order) as first_order, max(body.bytes) as bytes
+      from (values ${wanted}) as wanted(repository_key, commit, path, sort_order)
+      join ${publicPluginFilePaths} as file
+        on file.repository_key = wanted.repository_key and file.commit = wanted.commit
+        and file.path = wanted.path
+      join ${publicPluginFiles} as body on body.sha256 = file.sha256
+      group by file.sha256
+    ) as held group by held.first_order`);
+  for (const row of (counted as unknown as { rows: Array<Record<string, unknown>> }).rows) {
+    const order = Number(row.first_order);
+    if (order === 0) bytes.base += Number(row.bytes);
+    else bytes.added[order - 1] = Number(row.bytes);
+  }
+  return bytes;
+}
+
 /** What is stored of these folders, each marked as used now. */
 async function foldersKnown(
   db: Database,
@@ -259,7 +298,9 @@ async function foldersKnown(
         folderKey(key),
         state === 'read' && digest !== null
           ? { state: 'read', digest, bytes }
-          : { state: 'refused', problem: problem ?? '' },
+          : state === 'dropped'
+            ? { state: 'dropped', digest: digest ?? '' }
+            : { state: 'refused', problem: problem ?? '' },
       );
     }
   });
@@ -314,19 +355,24 @@ export function createCatalogStore(db: Database): CatalogStore {
 
   async function dropFolders(used: CatalogUse, at: Date, cutOff: Date): Promise<number> {
     const referenced = new Set(used.contents.map(folderKey));
+    /** Folders no plugin could be made of: their files go, and the record of it stays. */
+    const refused = new Set<string>();
     const entries = await db
       .select({
+        state: publicPluginEntries.state,
         repository: publicPluginEntries.repositoryKey,
         commit: publicPluginEntries.commit,
         path: publicPluginEntries.path,
       })
       .from(publicPluginEntries);
-    for (const { repository, commit, path } of entries) {
+    for (const { state, repository, commit, path } of entries) {
       if (repository === null || commit === null || path === null) continue;
-      referenced.add(folderKey({ repository, commit, path }));
+      const key = folderKey({ repository, commit, path });
+      (state === 'ready' ? referenced : refused).add(key);
     }
     const rows = await db
       .select({
+        state: publicPlugins.state,
         repository: publicPlugins.repositoryKey,
         commit: publicPlugins.commit,
         path: publicPlugins.path,
@@ -336,11 +382,14 @@ export function createCatalogStore(db: Database): CatalogStore {
     const mark: ContentKey[] = [];
     const unmark: ContentKey[] = [];
     const drop: ContentKey[] = [];
-    for (const { unusedSince, ...key } of rows) {
+    const empty: ContentKey[] = [];
+    for (const { unusedSince, state, ...key } of rows) {
       const inUse = referenced.has(folderKey(key));
+      const isOld = unusedSince !== null && unusedSince <= cutOff;
       if (inUse && unusedSince !== null) unmark.push(key);
       else if (!inUse && unusedSince === null) mark.push(key);
-      else if (!inUse && unusedSince !== null && unusedSince <= cutOff) drop.push(key);
+      else if (!inUse && isOld && !refused.has(folderKey(key))) drop.push(key);
+      else if (!inUse && isOld && state === 'read') empty.push(key);
     }
     await inBatches(unmark, DROP_BATCH, (batch) =>
       db.update(publicPlugins).set({ unusedSince: null }).where(anyOf(batch)),
@@ -349,6 +398,32 @@ export function createCatalogStore(db: Database): CatalogStore {
       db.update(publicPlugins).set({ unusedSince: at }).where(anyOf(batch)),
     );
     let dropped = 0;
+    await inBatches(empty, KEYS_PER_LOOKUP, async (batch) => {
+      const gone = await db.transaction(async (tx) => {
+        const emptied = await tx
+          .update(publicPlugins)
+          .set({ state: 'dropped', bytes: 0 })
+          .where(and(anyOf(batch), lte(publicPlugins.unusedSince, cutOff)))
+          .returning(folderColumns);
+        if (emptied.length > 0) {
+          await tx
+            .delete(publicPluginFilePaths)
+            .where(
+              or(
+                ...emptied.map((key) =>
+                  and(
+                    eq(publicPluginFilePaths.repositoryKey, key.repository),
+                    eq(publicPluginFilePaths.commit, key.commit),
+                    eq(publicPluginFilePaths.path, key.path),
+                  ),
+                ),
+              ),
+            );
+        }
+        return emptied;
+      });
+      dropped += gone.length;
+    });
     await inBatches(drop, DROP_BATCH, async (batch) => {
       const gone = await db
         .delete(publicPlugins)
@@ -515,32 +590,35 @@ export function createCatalogStore(db: Database): CatalogStore {
           if (saved.length === 0) return 'superseded' as const;
 
           // What has no room is left out, or its row stays as it was.
-          const held = new Map<string, Held>();
           const before = await tx
             .select(entryColumns)
             .from(publicPluginEntries)
             .where(itsEntries(key));
+          const held = new Map<string, ContentKey>();
+          /** Refused entries' folders, whose files are dropped a while after: stored until then. */
+          const refused: ContentKey[] = [];
           for (const row of before) {
-            const entry = entryOf(row);
-            if (entry.state !== 'ready') continue;
-            held.set(row.name, { key: folderKey(entry), bytes: row.bytes ?? 0 });
+            const { repository, commit, path } = row;
+            if (repository === null || commit === null || path === null) continue;
+            const folder = { repository, commit, path };
+            if (row.state === 'ready') held.set(row.name, folder);
+            else refused.push(folder);
+          }
+          for (const row of synced.written.values()) {
+            if (row.state === 'refused' && row.folder) refused.push(row.folder);
           }
           const mayStay = new Set(synced.mayStay);
           const oldOf = (name: string) => (mayStay.has(name) ? (held.get(name) ?? null) : null);
-          const none = withoutRoom({
-            staying: [...synced.unchanged, ...synced.kept].flatMap((name) => held.get(name) ?? []),
+          const none = await withoutRoom<ContentKey>({
+            room: { most: synced.most.stored },
+            staying: [
+              ...[...synced.unchanged, ...synced.kept].flatMap((name) => held.get(name) ?? []),
+              ...refused,
+            ],
             read: [...synced.written].flatMap(([name, row]) =>
-              row.state === 'ready'
-                ? [
-                    {
-                      name,
-                      folder: { key: folderKey(row.folder), bytes: row.bytes },
-                      old: oldOf(name),
-                    },
-                  ]
-                : [],
+              row.state === 'ready' ? [{ name, folder: row.folder, old: oldOf(name) }] : [],
             ),
-            most: synced.most.stored,
+            bytesOf: (base, added) => bytesOfFolders(tx, base, added),
           });
           const staysFull = [...none.keys()].filter((name) => oldOf(name) !== null);
           const leftOut = leftOutWords([...synced.noRoom, ...none.keys()]);
@@ -702,8 +780,17 @@ export function createCatalogStore(db: Database): CatalogStore {
                 target: [publicPlugins.repositoryKey, publicPlugins.commit, publicPlugins.path],
                 set: { unusedSince: null },
               })
-              .returning({ isNew: sql<boolean>`(xmax = 0)` });
-            if (inserted[0]?.isNew && folder?.ok === true) await keepFolder(tx, key, folder.files);
+              .returning({ isNew: sql<boolean>`(xmax = 0)`, state: publicPlugins.state });
+            const [there] = inserted;
+            if (folder?.ok !== true || !(there?.isNew || there?.state === 'dropped')) continue;
+            if (!there.isNew) {
+              // Its files were dropped: these are them again.
+              await tx
+                .update(publicPlugins)
+                .set({ state: 'read', bytes: textBytesOf(folder.files) })
+                .where(theFolder(key));
+            }
+            await keepFolder(tx, key, folder.files);
           }
         }),
       );

@@ -181,7 +181,13 @@ const homeKey = (folder: SyncFolder) => `${folder.home} ${folderKey(folder)}`;
 /** What a stored folder is: files, with their digest, or why they were not kept. */
 export type FolderState =
   /** `bytes`: of its texts. */
-  { state: 'read'; digest: string; bytes: number } | { state: 'refused'; problem: string };
+  | { state: 'read'; digest: string; bytes: number }
+  | { state: 'refused'; problem: string }
+  /**
+   * Read before, and its files dropped since: no plugin could be made of them with the entry that
+   * led to it, whose row says why. Only another entry has it downloaded again.
+   */
+  | { state: 'dropped'; digest: string };
 
 /** An entry's stored row, as the last sync that reached it left it. */
 export type RowFacts = {
@@ -377,9 +383,19 @@ export async function syncEntries<Files, Summary>(
   }
   const groups = new Map<string, SyncFolder[]>();
   const wanted = new Set<string>();
-  for (const { folder } of folded) {
+  /** Its files were dropped, and the row of the very same entry says why it is refused. */
+  const isRefusedAsBefore = ({ entry: { row }, folder }: Folded) =>
+    states.get(homeKey(folder))?.state === 'dropped' &&
+    row?.state === 'refused' &&
+    row.folder?.home === folder.home &&
+    row.folder.key === folderKey(folder);
+  for (const each of folded) {
+    const { folder } = each;
     const key = homeKey(folder);
-    if (states.has(key) || wanted.has(key)) continue;
+    const state = states.get(key);
+    if (wanted.has(key) || (state && state.state !== 'dropped') || isRefusedAsBefore(each)) {
+      continue;
+    }
     wanted.add(key);
     const group = `${folder.home} ${folder.repository.toLowerCase()} ${folder.commit}`;
     const same = groups.get(group);
@@ -436,7 +452,11 @@ export async function syncEntries<Files, Summary>(
   for (const { entry, folder } of folded) {
     const { name, row } = entry;
     const state = states.get(homeKey(folder));
-    if (!state) {
+    if (isRefusedAsBefore({ entry, folder })) {
+      result.unchanged.push(name);
+      continue;
+    }
+    if (!state || state.state === 'dropped') {
       if (noRoom.has(homeKey(folder))) {
         result.noRoom.push(name);
         passOver(entry, sync.full);

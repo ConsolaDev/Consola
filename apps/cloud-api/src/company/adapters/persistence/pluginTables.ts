@@ -127,7 +127,8 @@ export const pluginEntries = pgTable(
 /**
  * A private plugin's folder at a commit of its marketplace's repository, read with the workspace's
  * credential: what it held (`digest`), or why it was not kept (`problem`), and when a sync last
- * found it (`found_at`). It is its marketplace's, and goes with it.
+ * found it (`found_at`). One whose files no plugin could be made of is `dropped`: they are gone, and
+ * its digest stays, so it is not downloaded again. It is its marketplace's, and goes with it.
  */
 export const pluginContents = pgTable(
   'plugin_content',
@@ -163,6 +164,7 @@ export const pluginTexts = pgTable(
     marketplaceId: text('marketplace_id').notNull(),
     sha256: text('sha256').notNull(),
     content: text('content').notNull(),
+    bytes: integer('bytes').notNull(),
   },
   (table) => [
     primaryKey({

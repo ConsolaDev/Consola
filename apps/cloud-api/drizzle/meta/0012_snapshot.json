@@ -1,5 +1,5 @@
 {
-  "id": "59c589b0-658e-4a58-9b89-9a413ef48e5a",
+  "id": "06340df4-258a-45b4-b00a-ebd865b79c6c",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -4570,6 +4570,12 @@
         "content": {
           "name": "content",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         }

@@ -94,6 +94,7 @@ CREATE TABLE "plugin_text" (
 	"marketplace_id" text NOT NULL,
 	"sha256" text NOT NULL,
 	"content" text NOT NULL,
+	"bytes" integer NOT NULL,
 	CONSTRAINT "plugin_text_pk" PRIMARY KEY("workspace_id","marketplace_id","sha256")
 );
 --> statement-breakpoint
