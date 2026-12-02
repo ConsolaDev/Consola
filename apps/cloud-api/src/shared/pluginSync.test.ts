@@ -1,0 +1,346 @@
+import { describe, expect, it } from 'vitest';
+import { NO_SUCH_REF, placeOf } from './pluginPlace.js';
+import { cutWords, folderKey, resetOf, stopWords, syncEntries } from './pluginSync.js';
+import type {
+  AskedPlace,
+  EntryToSync,
+  FolderSource,
+  FolderState,
+  ReadStop,
+  RowFacts,
+  SyncFolder,
+  SyncLimits,
+} from './pluginSync.js';
+
+const COMMIT = 'a'.repeat(40);
+const AT = Date.UTC(2026, 11, 2, 9) / 1000;
+
+/** A home's folders: what is stored, what GitHub answers, and how many files were held at once. */
+function fakeSource(home: SyncFolder['home'], refuses: (folder: SyncFolder) => ReadStop | null) {
+  const stored = new Map<string, FolderState>();
+  const reads: string[][] = [];
+  const opened: string[] = [];
+  const source: FolderSource<string> = {
+    known: async (folders) =>
+      new Map(
+        folders.flatMap((folder) => {
+          const state = stored.get(folderKey(folder));
+          return state ? [[folderKey(folder), state] as const] : [];
+        }),
+      ),
+    async read(folders) {
+      reads.push(folders.map(({ path }) => path));
+      const [first] = folders;
+      const stop = first ? refuses(first) : null;
+      if (stop) return stop;
+      const states = new Map(
+        folders.map((folder) => [
+          folderKey(folder),
+          { state: 'read', digest: `digest of ${folder.path}` } as const,
+        ]),
+      );
+      for (const [key, state] of states) stored.set(key, state);
+      return { kind: 'stored', states, bytes: 100 * folders.length };
+    },
+    async files(folder) {
+      opened.push(folder.path);
+      return `files of ${folder.path}`;
+    },
+  };
+  return { home, source, stored, reads, opened };
+}
+
+const folder = (path: string, home: SyncFolder['home'] = 'public'): SyncFolder => ({
+  home,
+  repository: home === 'public' ? 'sprocket/tools' : 'sprocket/secrets',
+  commit: COMMIT,
+  path,
+});
+
+const at = (name: string, row: RowFacts | null = null): EntryToSync => ({
+  name,
+  row,
+  place: { kind: 'folder', folder: folder(name) },
+});
+
+const rowOf = (name: string, checkedAt = '2026-12-01T09:00:00.000Z'): RowFacts => ({
+  state: 'ready',
+  folder: { home: 'public', key: folderKey(folder(name)) },
+  digest: `digest of ${name}`,
+  checkedAt,
+});
+
+function running(
+  given: {
+    limits?: Partial<SyncLimits>;
+    refuses?: (folder: SyncFolder) => ReadStop | null;
+    now?: () => number;
+  } = {},
+) {
+  const refuses = given.refuses ?? (() => null);
+  const open = fakeSource('public', refuses);
+  const own = fakeSource('private', refuses);
+  return {
+    open,
+    own,
+    sync: (entries: EntryToSync[], roundAt: string | null = null) =>
+      syncEntries<string, string>({
+        entries,
+        roundAt,
+        sources: { public: open.source, private: own.source },
+        read: (name, files) =>
+          name === 'broken'
+            ? { ok: false, problem: 'It is no plugin.' }
+            : { ok: true, summary: `${name} from ${files ?? 'nothing'}` },
+        nowSeconds: given.now ?? (() => AT),
+        ...(given.limits ? { limits: given.limits } : {}),
+      }),
+  };
+}
+
+const names = (count: number) => Array.from({ length: count }, (_, index) => `p${index}`);
+
+describe('syncEntries', () => {
+  it('reads each entry from its folder’s stored files, and says why one cannot be had', async () => {
+    const { sync } = running();
+    const read = await sync([
+      at('review-kit'),
+      at('broken'),
+      { name: 'npm', row: null, place: { kind: 'refused', problem: 'It is on npm.' } },
+    ]);
+    expect(read.written).toEqual(
+      new Map([
+        ['npm', { state: 'refused', problem: 'It is on npm.', folder: null }],
+        [
+          'review-kit',
+          {
+            state: 'ready',
+            folder: folder('review-kit'),
+            digest: 'digest of review-kit',
+            summary: 'review-kit from files of review-kit',
+          },
+        ],
+        ['broken', { state: 'refused', problem: 'It is no plugin.', folder: folder('broken') }],
+      ]),
+    );
+    expect(read.left).toEqual([]);
+    expect(read.stop).toBeNull();
+  });
+
+  it('downloads only what is not stored, and opens no plugin whose row is right', async () => {
+    const { sync, open } = running();
+    open.stored.set(folderKey(folder('notes')), { state: 'read', digest: 'digest of notes' });
+    open.stored.set(folderKey(folder('moved')), { state: 'read', digest: 'another digest' });
+    const read = await sync([
+      at('notes', rowOf('notes')),
+      at('moved', rowOf('moved')),
+      at('review-kit'),
+    ]);
+    expect(open.reads).toEqual([['review-kit']]);
+    expect(read.unchanged).toEqual(['notes']);
+    expect([...read.written.keys()].sort()).toEqual(['moved', 'review-kit']);
+    expect(open.opened.sort()).toEqual(['moved', 'review-kit']);
+  });
+
+  // Holding every plugin's files until the end would let one large list take the memory.
+  it('reads a few folders a download, and opens each plugin’s files only once all are stored', async () => {
+    const { sync, open } = running({ limits: { foldersPerDownload: 2 } });
+    await sync(names(5).map((name) => at(name)));
+    expect(open.reads).toEqual([['p0', 'p1'], ['p2', 'p3'], ['p4']]);
+    expect(open.opened).toEqual(names(5));
+  });
+
+  it.each([
+    ['plugins', { plugins: 4, foldersPerDownload: 2 }, 4],
+    ['bytes', { bytes: 250, foldersPerDownload: 2 }, 4],
+    ['what is held of them', { summaries: 1 }, 1],
+  ] as const)('leaves the rest for the next sync past its %s', async (_what, limits, whole) => {
+    const { sync, open } = running({ limits });
+    const entries = names(7);
+    const first = await sync(entries.map((name) => at(name)));
+    expect([...first.written.keys()]).toEqual(entries.slice(0, whole));
+    expect(first.left).toEqual(entries.slice(whole));
+    expect(first.leftStay).toEqual([]);
+    expect(first.stop).toBeNull();
+
+    // The next goes on where it stopped.
+    const read = open.opened.length;
+    const second = await sync(
+      entries.map((name) => at(name, first.written.has(name) ? rowOf(name) : null)),
+    );
+    expect(second.written.keys().next().value).toBe(entries[whole]);
+    expect(open.opened.slice(read)).not.toContain(entries[0]);
+  });
+
+  it('stops at its time, and leaves what it did not reach', async () => {
+    let now = AT;
+    const { sync } = running({ now: () => (now += 100), limits: { foldersPerDownload: 1 } });
+    const read = await sync(names(20).map((name) => at(name)));
+    expect(read.left.length).toBeGreaterThan(0);
+    expect(read.written.size + read.left.length).toBe(20);
+  });
+
+  it('keeps the row of an entry it left only while the entry is still what the row holds', async () => {
+    const { sync } = running({ limits: { plugins: 0 } });
+    const read = await sync([at('changed', null), at('same', rowOf('another folder'))]);
+    expect(read.left.sort()).toEqual(['changed', 'same']);
+    expect(read.leftStay).toEqual(['same']);
+  });
+
+  it('takes the entries no sync has reached for longest first', async () => {
+    const { sync } = running({ limits: { plugins: 2, foldersPerDownload: 1 } });
+    const read = await sync([
+      at('lately', { ...rowOf('lately', '2026-12-02T08:00:00.000Z'), digest: 'old' }),
+      at('long-ago', { ...rowOf('long-ago', '2026-11-01T08:00:00.000Z'), digest: 'old' }),
+      at('never'),
+    ]);
+    expect([...read.written.keys()]).toEqual(['never', 'long-ago']);
+  });
+
+  describe('a ref that has to be asked', () => {
+    const asking = (
+      name: string,
+      ask: () => Promise<AskedPlace>,
+      row: RowFacts | null = null,
+      home: SyncFolder['home'] = 'public',
+    ): EntryToSync => ({ name, row, place: { kind: 'ask', home, ask } });
+
+    it('is where it leads, or refused in words', async () => {
+      const { sync } = running();
+      const read = await sync([
+        asking('found', async () => ({ kind: 'folder', folder: folder('found') })),
+        asking('lost', async () => ({ kind: 'refused', problem: NO_SUCH_REF })),
+      ]);
+      expect(read.written.get('found')).toMatchObject({ state: 'ready' });
+      expect(read.written.get('lost')).toEqual({
+        state: 'refused',
+        problem: NO_SUCH_REF,
+        folder: null,
+      });
+    });
+
+    it('is not asked again in the same round of syncs, so the next ones reach the rest', async () => {
+      const { sync } = running();
+      const asked: string[] = [];
+      const ask = (name: string) => async (): Promise<AskedPlace> => {
+        asked.push(name);
+        return { kind: 'folder', folder: folder(name) };
+      };
+      const roundAt = '2026-12-02T08:30:00.000Z';
+      const read = await sync(
+        [
+          asking('done', ask('done'), rowOf('done', '2026-12-02T08:45:00.000Z')),
+          asking('not yet', ask('not yet'), rowOf('not yet', '2026-12-01T08:45:00.000Z')),
+        ],
+        roundAt,
+      );
+      expect(asked).toEqual(['not yet']);
+      expect(read.reachedBefore).toEqual(['done']);
+    });
+
+    it('that one credential’s limit stops leaves what is read with another alone', async () => {
+      const { sync, own, open } = running();
+      const limited: ReadStop = { kind: 'rate-limited', resetsAt: null };
+      let asked = 0;
+      const ask = async (): Promise<AskedPlace> => {
+        asked += 1;
+        return limited;
+      };
+      const read = await sync([
+        asking('public one', ask),
+        asking('public two', ask),
+        { name: 'own', row: null, place: { kind: 'folder', folder: folder('own', 'private') } },
+      ]);
+      expect(asked).toBe(1);
+      expect(read.left).toEqual(['public one', 'public two']);
+      expect(read.written.get('own')).toMatchObject({ state: 'ready' });
+      expect(read.stop).toEqual(limited);
+      expect([own.reads, open.reads]).toEqual([[['own']], []]);
+    });
+  });
+
+  it('goes on past a download GitHub does not answer, and stops asking after a few', async () => {
+    const { sync, open } = running({
+      limits: { foldersPerDownload: 1 },
+      refuses: ({ path }) => (path === 'p0' ? { kind: 'unavailable' } : null),
+    });
+    const read = await sync(names(3).map((name) => at(name)));
+    expect(read.left).toEqual(['p0']);
+    expect([...read.written.keys()]).toEqual(['p1', 'p2']);
+    expect(read.stop).toEqual({ kind: 'unavailable' });
+
+    const down = running({
+      limits: { foldersPerDownload: 1, unanswered: 3 },
+      refuses: () => ({ kind: 'unavailable' }),
+    });
+    const none = await down.sync(names(9).map((name) => at(name)));
+    expect(down.open.reads).toHaveLength(3);
+    expect(none.left).toHaveLength(9);
+    expect(open.reads).toHaveLength(3);
+  });
+});
+
+describe('what a sync says', () => {
+  it('says what GitHub’s limit stopped, and when it goes on', () => {
+    expect(
+      cutWords(
+        { stop: { kind: 'rate-limited', resetsAt: '2026-12-02T09:40:00.000Z' }, left: ['notes'] },
+        AT,
+      ),
+    ).toEqual({
+      problem:
+        'GitHub’s limit for reading repositories was reached. It syncs again at 09:40 UTC. ' +
+        'One plugin is left for then: notes.',
+      nextAt: Date.UTC(2026, 11, 2, 9, 40) / 1000,
+    });
+  });
+
+  it('names only some of many it left', () => {
+    const { problem, nextAt } = cutWords({ stop: null, left: names(8) }, AT);
+    expect(problem).toBe(
+      'It holds more than one sync reads, so it goes on in a few minutes. ' +
+        '8 plugins are left for then: p0, p1, p2, p3, p4 and 3 more.',
+    );
+    expect(nextAt).toBe(AT);
+  });
+
+  it('waits an hour when GitHub does not answer or does not say, and a day at most', () => {
+    expect(stopWords({ kind: 'unavailable' }, AT).nextAt).toBe(AT + 3600);
+    expect(resetOf(null, AT)).toBe(AT + 3600);
+    expect(resetOf('not a time', AT)).toBe(AT + 3600);
+    expect(resetOf('2030-01-01T00:00:00.000Z', AT)).toBe(AT + 24 * 3600);
+    expect(resetOf('2020-01-01T00:00:00.000Z', AT)).toBe(AT + 1);
+  });
+});
+
+describe('placeOf', () => {
+  const list = { repository: 'Sprocket/Tools', commit: COMMIT, ref: 'stable' };
+
+  it('is the list’s commit for its own folders, and for its own ref', () => {
+    expect(placeOf(list, { kind: 'path', path: 'plugins/a' })).toEqual({
+      kind: 'own',
+      sha: COMMIT,
+      ref: null,
+      path: 'plugins/a',
+    });
+    const own = { kind: 'github' as const, repository: 'sprocket/tools' };
+    expect(placeOf(list, { ...own, ref: 'stable' })).toMatchObject({ kind: 'own', sha: COMMIT });
+    expect(placeOf(list, { ...own, ref: 'next' })).toMatchObject({
+      kind: 'own',
+      sha: null,
+      ref: 'next',
+    });
+  });
+
+  it('is another repository at its pin or its ref', () => {
+    const source = { kind: 'github' as const, repository: 'sprocket/outside' };
+    expect(placeOf(list, { ...source, sha: COMMIT, ref: 'main' })).toEqual({
+      kind: 'elsewhere',
+      repository: 'sprocket/outside',
+      sha: COMMIT,
+      ref: 'main',
+      path: '',
+    });
+    expect(placeOf(list, source)).toMatchObject({ kind: 'elsewhere', sha: null, ref: null });
+  });
+});

@@ -1,123 +1,77 @@
+import { readMarketplaceFolder, readPlugin } from '@consola/factory-spec';
+import type { MarketplaceEntry, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
+import type { RunInLane } from '../../shared/lanes.js';
 import {
-  MARKETPLACE_PATH,
-  marketplaceOfOne,
-  PLUGIN_MANIFEST_PATH,
-  readMarketplace,
-  readPlugin,
-} from '@consola/factory-spec';
-import type {
-  Marketplace,
-  MarketplaceEntry,
-  MarketplaceRead,
-  Plugin,
-  PluginFiles,
-  PluginProblem,
-} from '@consola/factory-spec';
-import {
-  nextDailySync,
+  NO_SUCH_REF,
+  noFilesWords,
+  noRefWords,
   placeOf,
-  PRIVATE_ELSEWHERE,
+} from '../../shared/pluginPlace.js';
+import {
+  cutWords,
+  DAILY_SYNC_SECONDS,
+  folderKey,
+  isoOf,
+  nextDailySync,
+  stopWords,
   SYNC_CUT_OFF_SECONDS,
-  syncProblemOf,
-} from '../domain/plugins.js';
-import type { ContentHome, ContentKey, Listing } from '../domain/plugins.js';
-import { contentKeyOf } from './pluginPorts.js';
+  SYNC_THROTTLE_SECONDS,
+  syncEntries,
+  UNUSED_GRACE_SECONDS,
+} from '../../shared/pluginSync.js';
 import type {
-  FolderRead,
+  AskedPlace,
+  EntryToSync,
+  FolderSource,
+  FolderState,
+  ReadStop,
+  SyncLimits,
+} from '../../shared/pluginSync.js';
+import { NOT_COVERED } from '../domain/plugins.js';
+import type { Listing } from '../domain/plugins.js';
+import type {
   PluginStore,
   PrivateKey,
+  PrivateList,
   PublicPluginCatalog,
-  StoredContent,
-  SyncedEntry,
+  SyncAnswer,
   Unreadable,
 } from './pluginPorts.js';
 import { openPrivateRepository } from './pluginRepositories.js';
-import type { OwnRepository, RepositoryAccessPorts, Resolved } from './pluginRepositories.js';
+import type { Opened, OwnRepository, RepositoryAccessPorts } from './pluginRepositories.js';
 
 /*
  * A private marketplace's sync (CON-268), the one thing that reads GitHub for it, with the
  * workspace's token for its own repository alone. It reads the list at the ref's commit now and,
  * for every entry, where it leads; downloads only the folders it has not stored yet; reads each
- * entry's plugin from its stored files; and saves the entries, so preview, install and update read
- * nothing but what was stored. An entry in another repository is read as anyone could, by the
- * public plugin catalog, which keeps it for every workspace. A sync that does not finish keeps what
- * the last one stored and says why and when it tries again: at GitHub's reset for its rate limit,
- * never in a loop. A public marketplace's syncs are the catalog's.
+ * entry's plugin from its stored files (`syncEntries`); and saves the entries, so preview, install
+ * and update read nothing but what was stored. An entry in another repository is read as anyone
+ * could, by the public plugin catalog, which keeps it for every workspace. A sync that cannot read
+ * it all saves what it did, whole plugins only, says what it left and goes on at the next one; one
+ * that could not read the list keeps what was there.
+ *
+ * Nothing one workspace does stops another's: its syncs wait in a lane of their own, a rate limit
+ * is its installation's, and what it reads with no credential comes off its own part of those.
  */
 
 /** The folder of a repository that holds its marketplace's file, or a plugin's manifest. */
-export const MANIFESTS = '.claude-plugin';
+const MANIFESTS = '.claude-plugin';
 
-/** How many plugins' folders one download reads, so no sync holds every plugin's texts at once. */
-const FOLDERS_PER_DOWNLOAD = 20;
-
-export const NO_SUCH_REF =
-  'Its repository has no branch, tag or commit of the name its entry gives.';
-
-/** Runs work after any other the process runs through it: one sync at a time. */
-export type Serial = <T>(work: () => Promise<T>) => Promise<T>;
+/** A push syncs a marketplace at most this often; one that comes sooner waits for the round. */
+const PUSH_SPACING_SECONDS = 60;
 
 /** What a private sync needs. */
 export type SyncPorts = RepositoryAccessPorts & {
   store: PluginStore;
-  catalog: Pick<PublicPluginCatalog, 'resolvePublic' | 'publicFolders' | 'files'>;
-  serial: Serial;
+  catalog: Pick<PublicPluginCatalog, 'publicReads'>;
+  /** The queue every plugin sync of the process runs in. */
+  run: RunInLane;
   /** Logs a line: ids and codes only, never a repository's text. */
   report?: (line: string) => void;
 };
 
-/** A marketplace's list from its repository's `.claude-plugin` folder. */
-export function marketplaceFrom(folder: FolderRead | undefined): MarketplaceRead {
-  if (!folder) return { ok: false, problems: [{ path: MANIFESTS, message: 'It was not read.' }] };
-  if (!folder.ok) return { ok: false, problems: [{ path: MANIFESTS, message: folder.message }] };
-  const { texts, binaries } = folder.files;
-  for (const path of [MARKETPLACE_PATH, PLUGIN_MANIFEST_PATH]) {
-    const name = path.slice(MANIFESTS.length + 1);
-    const file = texts.find((each) => each.path === name);
-    if (file) {
-      return path === MARKETPLACE_PATH
-        ? readMarketplace(file.content)
-        : marketplaceOfOne(file.content);
-    }
-    if (binaries.includes(name)) {
-      return { ok: false, problems: [{ path, message: 'It is not text.' }] };
-    }
-  }
-  const message =
-    'The repository has no `marketplace.json`, and is no plugin of its own (`plugin.json`).';
-  return { ok: false, problems: [{ path: MARKETPLACE_PATH, message }] };
-}
-
-/** Each entry's plugin from its stored folder's files, or why it cannot be installed. */
-export function pluginOf(
-  files: PluginFiles | null,
-  entry: MarketplaceEntry,
-  path: string,
-): { ok: true; plugin: Plugin } | { ok: false; problem: string } {
-  if (files === null || (files.texts.length === 0 && files.binaries.length === 0)) {
-    const problem =
-      path === ''
-        ? 'The repository holds no file.'
-        : 'The repository has no such folder at this commit.';
-    return { ok: false, problem };
-  }
-  const read = readPlugin(files, entry);
-  if (!read.ok) return { ok: false, problem: read.problems[0]?.message ?? 'It is no plugin.' };
-  return { ok: true, plugin: read.plugin };
-}
-
-/** A list as one read found it. */
-export type ListRead = {
-  repository: string;
-  repositoryId: number;
-  commit: string;
-  readAt: string;
-  marketplace: Marketplace;
-  problems: PluginProblem[];
-};
-
 export type ListAnswer =
-  | { kind: 'read'; list: ListRead }
+  | { kind: 'read'; list: PrivateList }
   | { kind: 'invalid'; problems: PluginProblem[] }
   | Unreadable;
 
@@ -129,18 +83,13 @@ export async function readOwnList(
 ): Promise<ListAnswer> {
   const found = await own.resolve(ref);
   if (found.kind === 'no-such-ref') {
-    const message =
-      ref === null
-        ? 'The repository is empty.'
-        : 'The repository has no branch, tag or commit of that name.';
-    return { kind: 'invalid', problems: [{ path: '', message }] };
+    return { kind: 'invalid', problems: [{ path: '', message: noRefWords(ref) }] };
   }
   if (found.kind !== 'resolved') return found;
   const read = await own.readFolders(found.resolved.sha, [{ path: MANIFESTS, keep: 'files' }]);
   switch (read.kind) {
     case 'not-found':
     case 'unavailable':
-      return { kind: read.kind };
     case 'rate-limited':
       return read;
     case 'too-large':
@@ -148,336 +97,222 @@ export async function readOwnList(
     case 'read':
       break;
   }
-  const parsed = marketplaceFrom(read.folders[0]);
+  const [folder] = read.folders;
+  if (!folder?.ok) {
+    const message = folder?.message ?? 'It was not read.';
+    return { kind: 'invalid', problems: [{ path: MANIFESTS, message }] };
+  }
+  const parsed = readMarketplaceFolder(folder.files);
   if (!parsed.ok) return { kind: 'invalid', problems: parsed.problems };
+  const { marketplace, problems } = parsed;
+  const { id, repository, sha } = found.resolved;
   return {
     kind: 'read',
-    list: {
-      repository: found.resolved.repository,
-      repositoryId: found.resolved.id,
-      commit: found.resolved.sha,
-      readAt,
-      marketplace: parsed.marketplace,
-      problems: parsed.problems,
-    },
+    list: { repository, repositoryId: id, commit: sha, readAt, marketplace, problems },
   };
 }
 
-/** What one sync did. */
-export type SyncAnswer =
-  | { kind: 'synced' }
-  | { kind: 'busy' }
-  | { kind: 'missing' }
-  | { kind: 'invalid'; problems: PluginProblem[] }
-  | { kind: 'failed'; failure: Unreadable; problem: string };
+/** The workspace's own repository cannot be read any more: the sync saves nothing of it. */
+class RepositoryLost extends Error {}
+/** The marketplace was removed as it synced. */
+class MarketplaceGone extends Error {}
 
-/** A sync stopped by what GitHub answered: nothing of it is saved. */
-class SyncStopped extends Error {
-  constructor(readonly failure: Unreadable) {
-    super('A sync stopped on what GitHub answered.');
-  }
-}
-
-const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
 const keyText = (key: PrivateKey) => `${key.workspaceId} ${key.marketplaceId}`;
 
-/** What an entry leads to, before any folder is read. */
-type Placed =
-  | { name: string; entry: MarketplaceEntry; kind: 'refused'; problem: string }
-  | { name: string; entry: MarketplaceEntry; kind: 'folder'; home: ContentHome; key: ContentKey };
+/** A private marketplace's folders, read with the workspace's token for its repository. */
+function ownSource(
+  ports: SyncPorts,
+  key: PrivateKey,
+  opening: Opened,
+): FolderSource<PluginFiles> {
+  const { store, clock, limits } = ports;
+  const { own, installationId } = opening;
+  return {
+    known: (folders) => store.contentsKnown(key, folders, isoOf(clock.nowSeconds())),
+    async read(folders) {
+      const [first] = folders;
+      const states = new Map<string, FolderState>();
+      if (!first) return { kind: 'stored', states, bytes: 0 };
+      const { commit } = first;
+      const paths = folders.map(({ path }) => path);
+      const wanted = paths.map((path) => ({ path, keep: 'files' as const }));
+      const read = await own.readFolders(commit, wanted);
+      if (read.kind === 'not-found') throw new RepositoryLost();
+      if (read.kind === 'unavailable') return read;
+      if (read.kind === 'rate-limited') {
+        limits.reached(installationId, read.resetsAt);
+        return read;
+      }
+      const readAt = isoOf(clock.nowSeconds());
+      const kept = await store.keepContent(key, { commit, paths, read, readAt });
+      if (kept === 'gone') throw new MarketplaceGone();
+      for (const [index, folder] of folders.entries()) {
+        const state = kept[index];
+        if (state) states.set(folderKey(folder), state);
+      }
+      let bytes = 0;
+      for (const folder of read.kind === 'read' ? read.folders : []) {
+        if (!folder.ok) continue;
+        for (const file of folder.files.texts) bytes += file.content.length;
+      }
+      return { kind: 'stored', states, bytes };
+    },
+    files: (folder) => store.privateFiles(key, folder),
+  };
+}
+
+type PublicReads = ReturnType<PublicPluginCatalog['publicReads']>;
+
+/** Where an entry of the marketplace's own repository leads, for one that pins no commit. */
+async function askOwnPlace(
+  ports: SyncPorts,
+  opening: Opened,
+  at: { ref: string | null; path: string },
+): Promise<AskedPlace> {
+  const { own, installationId } = opening;
+  const found = await own.resolve(at.ref);
+  switch (found.kind) {
+    case 'resolved': {
+      const { repository, sha } = found.resolved;
+      return { kind: 'folder', folder: { home: 'private', repository, commit: sha, path: at.path } };
+    }
+    case 'no-such-ref':
+      return { kind: 'refused', problem: NO_SUCH_REF };
+    case 'not-found':
+      throw new RepositoryLost();
+    case 'rate-limited':
+      ports.limits.reached(installationId, found.resetsAt);
+      return found;
+    case 'unavailable':
+      return found;
+  }
+}
 
 /** Where each entry of a private list leads: its own folders with its token, others' as anyone. */
-async function placeEntries(
+function entriesToSync(
   ports: SyncPorts,
-  own: OwnRepository,
-  list: ListRead,
-  ref: string | null,
-): Promise<Placed[]> {
-  const asked = new Map<string, ReturnType<SyncPorts['catalog']['resolvePublic']>>();
-  const resolvePublic = (repository: string, at: string | null) => {
-    const key = `${repository.toLowerCase()} ${at ?? ''}`;
-    const known = asked.get(key);
-    if (known) return known;
-    const asking = ports.catalog.resolvePublic(repository, at);
-    asked.set(key, asking);
-    return asking;
-  };
-  const placed: Placed[] = [];
-  for (const entry of list.marketplace.plugins) {
+  opening: Opened,
+  reads: PublicReads,
+  list: PrivateList,
+  before: { ref: string | null; listing: Listing },
+  rows: Awaited<ReturnType<PluginStore['rows']>>,
+): EntryToSync[] {
+  const listedBefore = new Map(
+    before.listing.marketplace.plugins.map((entry) => [entry.name, JSON.stringify(entry)]),
+  );
+  const { repository, commit } = list;
+  return list.marketplace.plugins.map((entry): EntryToSync => {
     const { name } = entry;
-    const place = placeOf({ repository: list.repository, commit: list.commit, ref }, entry);
+    const same = listedBefore.get(name) === JSON.stringify(entry);
+    const row = (same ? rows.get(name) : undefined) ?? null;
+    const place = placeOf({ repository, commit, ref: before.ref }, entry.source);
     if (place.kind === 'unsupported') {
-      placed.push({ name, entry, kind: 'refused', problem: place.message });
-      continue;
+      return { name, row, place: { kind: 'refused', problem: place.message } };
     }
-    if (place.kind === 'own') {
-      let commit = place.sha;
-      if (commit === null) {
-        const found: Resolved = await own.resolve(place.ref);
-        if (found.kind === 'no-such-ref') {
-          placed.push({ name, entry, kind: 'refused', problem: NO_SUCH_REF });
-          continue;
-        }
-        if (found.kind === 'not-found') throw new SyncStopped({ kind: 'not-found' });
-        if (found.kind !== 'resolved') throw new SyncStopped(found);
-        commit = found.resolved.sha;
-      }
-      const key = { repository: own.repository, commit, path: place.path };
-      placed.push({ name, entry, kind: 'folder', home: 'private', key });
-      continue;
+    const { sha, ref, path } = place;
+    const home = place.kind === 'own' ? 'private' : 'public';
+    const named = place.kind === 'own' ? repository : place.repository;
+    if (sha !== null) {
+      const folder = { home, repository: named, commit: sha, path } as const;
+      return { name, row, place: { kind: 'folder', folder } };
     }
-    let found: { repository: string; commit: string };
-    if (place.sha !== null) {
-      found = { repository: place.repository, commit: place.sha };
-    } else {
-      const resolved = await resolvePublic(place.repository, place.ref);
-      if (resolved.kind === 'refused') {
-        placed.push({ name, entry, kind: 'refused', problem: resolved.problem });
-        continue;
-      }
-      if (resolved.kind !== 'resolved') throw new SyncStopped(resolved);
-      found = resolved;
-    }
-    const key = { repository: found.repository, commit: found.commit, path: place.path };
-    placed.push({ name, entry, kind: 'folder', home: 'public', key });
-  }
-  return placed;
-}
-
-type Folder = { content: StoredContent; files: PluginFiles | null };
-
-/** The workspace's own folders, the new ones downloaded with its token and kept. */
-async function ownFolders(
-  ports: SyncPorts,
-  key: PrivateKey,
-  own: OwnRepository,
-  keys: readonly ContentKey[],
-): Promise<Map<string, Folder>> {
-  const found = new Map<string, Folder>();
-  const known = await ports.store.contentsKnown(key.workspaceId, keys);
-  const byCommit = new Map<string, ContentKey[]>();
-  for (const each of keys) {
-    const text = contentKeyOf(each);
-    const content = known.get(text);
-    if (content) found.set(text, { content, files: null });
-    else if (!byCommit.get(each.commit)?.some((other) => other.path === each.path)) {
-      byCommit.set(each.commit, [...(byCommit.get(each.commit) ?? []), each]);
-    }
-  }
-  for (const [commit, group] of byCommit) {
-    for (let at = 0; at < group.length; at += FOLDERS_PER_DOWNLOAD) {
-      const batch = group.slice(at, at + FOLDERS_PER_DOWNLOAD);
-      const paths = batch.map((each) => each.path);
-      const read = await own.readFolders(
-        commit,
-        paths.map((path) => ({ path, keep: 'files' as const })),
-      );
-      if (read.kind === 'not-found') throw new SyncStopped({ kind: 'not-found' });
-      if (read.kind === 'unavailable' || read.kind === 'rate-limited') {
-        throw new SyncStopped(read.kind === 'unavailable' ? { kind: 'unavailable' } : read);
-      }
-      await ports.store.keepContent(key.workspaceId, {
-        repository: own.repository,
-        commit,
-        paths,
-        read,
-        readAt: iso(ports.clock.nowSeconds()),
-      });
-      for (const [index, each] of batch.entries()) {
-        const folder = read.kind === 'read' ? read.folders[index] : undefined;
-        const content: StoredContent =
-          read.kind === 'too-large'
-            ? { state: 'refused', problem: read.message }
-            : folder?.ok === true
-              ? { state: 'read', digest: folder.digest }
-              : { state: 'refused', problem: folder?.ok === false ? folder.message : 'It was not read.' };
-        found.set(contentKeyOf(each), { content, files: folder?.ok === true ? folder.files : null });
-      }
-    }
-  }
-  return found;
-}
-
-/** Public plugins' folders, by the catalog, which keeps the new ones for every workspace. */
-async function publicFolders(
-  ports: SyncPorts,
-  keys: readonly ContentKey[],
-): Promise<Map<string, Folder>> {
-  const found = new Map<string, Folder>();
-  const groups = new Map<string, ContentKey[]>();
-  for (const each of keys) {
-    const group = `${each.repository.toLowerCase()} ${each.commit}`;
-    groups.set(group, [...(groups.get(group) ?? []), each]);
-  }
-  for (const group of groups.values()) {
-    const [first] = group;
-    if (!first) continue;
-    const paths = [...new Set(group.map((each) => each.path))];
-    const answer = await ports.catalog.publicFolders(first.repository, first.commit, paths);
-    if (answer.kind === 'unavailable' || answer.kind === 'rate-limited') {
-      throw new SyncStopped(answer.kind === 'unavailable' ? { kind: 'unavailable' } : answer);
-    }
-    for (const each of group) {
-      const folder =
-        answer.kind === 'read'
-          ? answer.folders.get(each.path)
-          : {
-              content: {
-                state: 'refused' as const,
-                problem: answer.kind === 'refused' ? answer.problem : PRIVATE_ELSEWHERE,
-              },
-              files: null,
-            };
-      if (folder) found.set(contentKeyOf(each), folder);
-    }
-  }
-  return found;
-}
-
-/** Every entry's state, its plugin read from its folder's files unless nothing changed. */
-async function entriesOf(
-  ports: SyncPorts,
-  key: PrivateKey,
-  own: OwnRepository,
-  before: Listing,
-  placed: readonly Placed[],
-): Promise<Record<string, SyncedEntry>> {
-  const folders = placed.filter((each) => each.kind === 'folder');
-  const mine = await ownFolders(
-    ports,
-    key,
-    own,
-    folders.filter((each) => each.home === 'private').map((each) => each.key),
-  );
-  const theirs = await publicFolders(
-    ports,
-    folders.filter((each) => each.home === 'public').map((each) => each.key),
-  );
-  const unchanged = (each: Extract<Placed, { kind: 'folder' }>) => {
-    if (!Object.hasOwn(before.entries, each.name)) return false;
-    const was = before.entries[each.name];
-    const wasEntry = before.marketplace.plugins.find((entry) => entry.name === each.name);
-    return (
-      was?.state === 'ready' &&
-      was.home === each.home &&
-      contentKeyOf(was) === contentKeyOf(each.key) &&
-      JSON.stringify(wasEntry) === JSON.stringify(each.entry)
-    );
-  };
-  const kept = await ports.store.privateSummaries(
-    key,
-    folders.filter(unchanged).map((each) => each.name),
-  );
-  const entries: Record<string, SyncedEntry> = {};
-  for (const each of placed) {
-    if (each.kind === 'refused') {
-      entries[each.name] = { state: 'refused', problem: each.problem, commit: null };
-      continue;
-    }
-    const folder = (each.home === 'private' ? mine : theirs).get(contentKeyOf(each.key));
-    const refused = (problem: string): SyncedEntry => ({
-      state: 'refused',
-      problem,
-      commit: each.key.commit,
-      folder: { repository: each.key.repository, path: each.key.path },
-    });
-    if (!folder || folder.content.state === 'refused') {
-      const problem =
-        folder?.content.state === 'refused' ? folder.content.problem : 'It was not read.';
-      entries[each.name] = refused(problem);
-      continue;
-    }
-    const summary = kept.get(each.name);
-    const files =
-      summary !== undefined || folder.files !== null
-        ? folder.files
-        : each.home === 'private'
-          ? await ports.store.privateFiles(key.workspaceId, each.key)
-          : await ports.catalog.files(each.key);
-    const read = summary ? { ok: true as const, plugin: summary } : pluginOf(files, each.entry, each.key.path);
-    entries[each.name] = read.ok
-      ? {
-          state: 'ready',
-          home: each.home,
-          ...each.key,
-          digest: folder.content.digest,
-          summary: read.plugin,
-        }
-      : refused(read.problem);
-  }
-  return entries;
-}
-
-/** A list a person's add just read with the token, so the sync it starts does not read it again. */
-export type GivenList = ListRead;
-
-/** Syncs one private listing. It never throws: what goes wrong is kept on it, and answered. */
-export async function syncPrivate(
-  ports: SyncPorts,
-  key: PrivateKey,
-  given?: GivenList,
-): Promise<SyncAnswer> {
-  const { store, clock } = ports;
-  const now = clock.nowSeconds();
-  const started = await store.startSync(key, {
-    now: iso(now),
-    cutOff: iso(now - SYNC_CUT_OFF_SECONDS),
+    const ask = () =>
+      place.kind === 'own'
+        ? askOwnPlace(ports, opening, { ref, path })
+        : reads.place(named, ref, path);
+    return { name, row, place: { kind: 'ask', home, ask } };
   });
-  if (started !== 'started') return { kind: started };
+}
 
-  const failed = async (failure: Unreadable): Promise<SyncAnswer> => {
-    const { problem, nextAt } = syncProblemOf(failure, clock.nowSeconds());
-    await store.saveSyncFailed(key, { problem, nextSyncAt: iso(nextAt) });
-    return { kind: 'failed', failure, problem };
+/** A plugin, from its folder's stored files and its entry, or why it cannot be installed. */
+function pluginOf(
+  files: PluginFiles | null,
+  entry: MarketplaceEntry | undefined,
+  path: string,
+): { ok: true; summary: Plugin } | { ok: false; problem: string } {
+  if (files === null || (files.texts.length === 0 && files.binaries.length === 0)) {
+    return { ok: false, problem: noFilesWords(path) };
+  }
+  const read = readPlugin(files, entry);
+  if (!read.ok) return { ok: false, problem: read.problems[0]?.message ?? 'It is no plugin.' };
+  return { ok: true, summary: read.plugin };
+}
+
+/** Reads the list, unless it was just read, and what it can of its entries, and saves it. */
+async function syncStarted(
+  ports: SyncPorts,
+  key: PrivateKey,
+  started: { startedAt: string; roundAt: string | null },
+  given: PrivateList | undefined,
+  syncLimits: Partial<SyncLimits>,
+): Promise<SyncAnswer> {
+  const { store, clock, limits } = ports;
+  const { startedAt } = started;
+  const now = () => clock.nowSeconds();
+  const failed = async (
+    failure: Unreadable,
+    { problem, nextAt }: { problem: string; nextAt: number },
+  ): Promise<SyncAnswer> => {
+    await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt: isoOf(nextAt) });
+    return { kind: 'failed', failure };
   };
+  const unread = (failure: Unreadable): Promise<SyncAnswer> =>
+    failed(
+      failure,
+      failure.kind === 'not-found'
+        ? { problem: NOT_COVERED, nextAt: now() + DAILY_SYNC_SECONDS }
+        : stopWords(failure, now()),
+    );
 
+  const before = await store.privateListing(key);
+  if (!before) return { kind: 'missing' };
+  const opening = await openPrivateRepository(ports, key.workspaceId, before.repositoryId);
+  if (opening.kind !== 'opened') return unread(opening);
   try {
-    const stored = await store.privateListing(key);
-    if (!stored) return { kind: 'missing' };
-    const opening = await openPrivateRepository(ports, key.workspaceId, stored.repositoryId);
-    if (opening.kind !== 'opened') return await failed(opening);
-    let list: ListRead;
-    let entries: Record<string, SyncedEntry>;
-    try {
-      const answer = given
-        ? ({ kind: 'read', list: given } as const)
-        : await readOwnList(opening.own, stored.ref, iso(clock.nowSeconds()));
-      if (answer.kind === 'invalid') {
-        const words = answer.problems[0]?.message ?? 'It is no plugin marketplace.';
-        await store.saveSyncFailed(key, {
-          problem: `Its list could not be read: ${words}`,
-          nextSyncAt: iso(nextDailySync(keyText(key), clock.nowSeconds())),
-        });
-        return { kind: 'invalid', problems: answer.problems };
-      }
-      if (answer.kind !== 'read') return await failed(answer);
-      list = answer.list;
-      const placed = await placeEntries(ports, opening.own, list, stored.ref);
-      entries = await entriesOf(ports, key, opening.own, stored.listing, placed);
-    } finally {
-      await opening.close();
+    const answer: ListAnswer = given
+      ? { kind: 'read', list: given }
+      : await readOwnList(opening.own, before.ref, isoOf(now()));
+    if (answer.kind === 'invalid') {
+      const words = answer.problems[0]?.message ?? 'It is no plugin marketplace.';
+      const problem = `Its list could not be read: ${words}`;
+      const nextSyncAt = isoOf(nextDailySync(keyText(key), now()));
+      await store.saveSyncFailed(key, startedAt, { problem, nextSyncAt });
+      return answer;
     }
-    const syncedAt = clock.nowSeconds();
-    const saved = await store.saveSync(key, {
-      repository: list.repository,
-      commit: list.commit,
-      readAt: list.readAt,
-      marketplace: list.marketplace,
-      problems: list.problems,
-      entries,
-      syncedAt: iso(syncedAt),
-      nextSyncAt: iso(nextDailySync(keyText(key), syncedAt)),
+    if (answer.kind === 'rate-limited') limits.reached(opening.installationId, answer.resetsAt);
+    if (answer.kind !== 'read') return await unread(answer);
+
+    const { list } = answer;
+    const reads = ports.catalog.publicReads(key.workspaceId);
+    const entryOf = new Map(list.marketplace.plugins.map((entry) => [entry.name, entry]));
+    const read = await syncEntries<PluginFiles, Plugin>({
+      entries: entriesToSync(ports, opening, reads, list, before, await store.rows(key)),
+      roundAt: started.roundAt,
+      sources: { private: ownSource(ports, key, opening), public: reads.source },
+      read: (name, files, folder) => pluginOf(files, entryOf.get(name), folder.path),
+      nowSeconds: now,
+      limits: syncLimits,
     });
-    if (saved === 'missing') return { kind: 'missing' };
-    await store.dropUnused(key.workspaceId);
-    return { kind: 'synced' };
+    const isCut = read.left.length > 0;
+    const cut = isCut ? cutWords(read, now()) : null;
+    const saved = await store.saveSync(key, startedAt, {
+      list,
+      written: read.written,
+      unchanged: read.unchanged,
+      kept: [...read.reachedBefore, ...read.leftStay],
+      now: isoOf(now()),
+      nextSyncAt: isoOf(cut?.nextAt ?? nextDailySync(keyText(key), now())),
+      cut: cut?.problem ?? null,
+    });
+    if (saved === 'superseded') return { kind: 'busy' };
+    await store.dropUnused(isoOf(now() - UNUSED_GRACE_SECONDS), key);
+    return { kind: 'synced', cut: isCut };
   } catch (error) {
-    if (!(error instanceof SyncStopped)) {
-      ports.report?.(
-        `A plugin sync of workspace ${key.workspaceId}'s marketplace ${key.marketplaceId} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
-      );
-    }
-    return failed(error instanceof SyncStopped ? error.failure : { kind: 'unavailable' });
+    if (error instanceof RepositoryLost) return await unread({ kind: 'not-found' });
+    if (error instanceof MarketplaceGone) return { kind: 'missing' };
+    throw error;
+  } finally {
+    await opening.close();
   }
 }
 
@@ -493,61 +328,103 @@ function pushedTo(
 }
 
 /**
- * A workspace's private syncs, one at a time with every other sync of the process (`serial`): a
- * person's add or Refresh, the daily round (`syncDue`, which stops at GitHub's rate limit until its
- * reset) and a push to a private marketplace's repository (`pushed`). Each is `syncPrivate`, which
- * never throws.
+ * The workspaces' private syncs, each in its workspace's lane: a person's add or Refresh (at most
+ * once in ten minutes), the daily round (`syncDue`) and a push to a private marketplace's
+ * repository (`pushed`). None throws.
  */
-export function createPluginSyncs(ports: SyncPorts) {
-  /** Until when, in seconds, the daily round waits for GitHub's rate limit. */
-  let limitedUntil = 0;
-  const pending = new Set<string>();
-  const sync = (key: PrivateKey, given?: GivenList): Promise<SyncAnswer> =>
-    ports.serial(() => syncPrivate(ports, key, given));
+export function createPluginSyncs(ports: SyncPorts, syncLimits: Partial<SyncLimits> = {}) {
+  const { store, clock } = ports;
+
+  /** Syncs one private listing. What goes wrong is kept on it, and answered. */
+  async function syncListing(
+    key: PrivateKey,
+    asked: { notWithin?: number; wanted?: boolean; given?: PrivateList },
+  ): Promise<SyncAnswer> {
+    const now = clock.nowSeconds();
+    const started = await store.startSync(key, {
+      now: isoOf(now),
+      cutOff: isoOf(now - SYNC_CUT_OFF_SECONDS),
+      notSince: asked.notWithin === undefined ? undefined : isoOf(now - asked.notWithin),
+    });
+    if (started.kind !== 'started') {
+      if (started.kind === 'busy' && asked.wanted) await store.wantSync(key);
+      return { kind: started.kind };
+    }
+    try {
+      return await syncStarted(ports, key, started, asked.given, syncLimits);
+    } catch (error) {
+      ports.report?.(
+        `A plugin sync of workspace ${key.workspaceId}'s marketplace ${key.marketplaceId} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
+      );
+      const stop: ReadStop = { kind: 'unavailable' };
+      const { problem, nextAt } = stopWords(stop, clock.nowSeconds());
+      const failure = { problem, nextSyncAt: isoOf(nextAt) };
+      await store.saveSyncFailed(key, started.startedAt, failure).catch(() => {});
+      return { kind: 'failed', failure: stop };
+    }
+  }
+
+  const inLane = (key: PrivateKey, work: () => Promise<SyncAnswer>) =>
+    ports.run(`workspace ${key.workspaceId}`, work);
+
+  /** The syncs of the round, and of pushes, that wait their turn: each is asked for once. */
+  const waiting = new Set<string>();
+  async function once(
+    what: string,
+    key: PrivateKey,
+    work: () => Promise<SyncAnswer>,
+  ): Promise<SyncAnswer> {
+    const text = `${what} ${keyText(key)}`;
+    if (waiting.has(text)) return { kind: 'busy' };
+    waiting.add(text);
+    return inLane(key, () => {
+      // Not once it starts: a push that comes after it read the list is another.
+      waiting.delete(text);
+      return work();
+    });
+  }
 
   return {
-    sync,
+    /** The sync of a marketplace a person just added, whose list was read. */
+    syncAdded: (key: PrivateKey, list: PrivateList): Promise<SyncAnswer> =>
+      inLane(key, () => syncListing(key, { given: list })),
 
-    /** Syncs every private listing whose day is up, one at a time, until GitHub's limit. */
-    async syncDue(limit = 50): Promise<number> {
-      const now = ports.clock.nowSeconds();
-      if (now < limitedUntil) return 0;
-      const due = await ports.store.due(iso(now), iso(now - SYNC_CUT_OFF_SECONDS), limit);
-      let synced = 0;
-      for (const key of due) {
-        const answer = await sync(key);
-        if (answer.kind === 'failed' && answer.failure.kind === 'rate-limited') {
-          const resets = answer.failure.resetsAt;
-          limitedUntil =
-            resets === null ? now + SYNC_CUT_OFF_SECONDS : Math.ceil(Date.parse(resets) / 1000);
-          break;
-        }
-        if (answer.kind === 'synced') synced += 1;
-      }
-      return synced;
+    /** A person's Refresh: a sync, unless one began in the last ten minutes. */
+    refresh: (key: PrivateKey): Promise<SyncAnswer> =>
+      inLane(key, () => syncListing(key, { notWithin: SYNC_THROTTLE_SECONDS })),
+
+    /** Syncs every private listing whose day is up. One workspace's never waits for another's. */
+    async syncDue(): Promise<number> {
+      const now = clock.nowSeconds();
+      const due = await store.due(isoOf(now), isoOf(now - SYNC_CUT_OFF_SECONDS));
+      const answers = await Promise.all(
+        due.map((key) => once('round', key, () => syncListing(key, {}))),
+      );
+      return answers.filter((answer) => answer.kind === 'synced').length;
     },
 
     /**
      * A signed push to a repository the workspace holds through the app: its private marketplaces
-     * of that repository read at the ref pushed sync, once each while one waits.
+     * of that repository read at the ref pushed sync, at most once a minute each.
      */
     async pushed(
       workspaceId: string,
       push: { repositoryId: number; ref: string | null; defaultBranch: string | null },
     ): Promise<void> {
-      const marketplaces = await ports.store.privateMarketplacesOf(workspaceId, push.repositoryId);
+      const marketplaces = await store.privateMarketplacesOf(workspaceId, push.repositoryId);
       await Promise.all(
         marketplaces
           .filter((each) => pushedTo(each.ref, push))
-          .map((each) => {
-            const key = { workspaceId, marketplaceId: each.marketplaceId };
-            const text = keyText(key);
-            if (pending.has(text)) return Promise.resolve();
-            pending.add(text);
-            return sync(key).finally(() => pending.delete(text));
+          .map(({ marketplaceId }) => {
+            const key = { workspaceId, marketplaceId };
+            const asked = { notWithin: PUSH_SPACING_SECONDS, wanted: true };
+            return once('push', key, () => syncListing(key, asked));
           }),
       );
     },
+
+    /** Drops every workspace's private files that nothing uses. It waits for no sync. */
+    cleanUp: () => store.dropUnused(isoOf(clock.nowSeconds() - UNUSED_GRACE_SECONDS)),
   };
 }
 

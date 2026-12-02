@@ -6,7 +6,7 @@ import {
   PLUGIN_MANIFEST_PATH,
   PROBLEMS_MAX,
 } from './limits';
-import { marketplaceOfOne, readMarketplace } from './marketplace';
+import { marketplaceOfOne, readMarketplace, readMarketplaceFolder } from './marketplace';
 
 const SOURCE = './plugins/review-kit';
 const entry = (fields: object = {}) => ({ name: 'review-kit', source: SOURCE, ...fields });
@@ -317,6 +317,33 @@ describe('marketplaceOfOne', () => {
       problems: [
         { path: PLUGIN_MANIFEST_PATH, message: '`homepage` is not a web address (`https://…`).' },
       ],
+    });
+  });
+});
+
+describe('readMarketplaceFolder', () => {
+  const manifest = JSON.stringify({ name: 'review-kit' });
+
+  it('reads the marketplace, and the plugin only when there is none', () => {
+    const texts = [
+      { path: 'plugin.json', content: manifest },
+      { path: 'marketplace.json', content: file() },
+    ];
+    expect(readMarketplaceFolder({ texts, binaries: [] })).toEqual(readMarketplace(file()));
+    expect(readMarketplaceFolder({ texts: texts.slice(0, 1), binaries: [] })).toEqual(
+      marketplaceOfOne(manifest),
+    );
+  });
+
+  it('refuses a folder with neither, and a marketplace that is not text', () => {
+    expect(readMarketplaceFolder({ texts: [], binaries: ['logo.png'] })).toMatchObject({
+      ok: false,
+      problems: [{ path: MARKETPLACE_PATH }],
+    });
+    const texts = [{ path: 'plugin.json', content: manifest }];
+    expect(readMarketplaceFolder({ texts, binaries: ['marketplace.json'] })).toEqual({
+      ok: false,
+      problems: [{ path: MARKETPLACE_PATH, message: 'It is not text.' }],
     });
   });
 });

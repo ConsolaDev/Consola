@@ -276,6 +276,7 @@ export {
   PLUGINS_FOLDER,
   pluginSkillFiles,
   readMarketplace,
+  readMarketplaceFolder,
   readPlugin,
   type Marketplace,
   type MarketplaceEntry,

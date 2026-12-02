@@ -7,6 +7,7 @@
 import {
   bigint,
   foreignKey,
+  index,
   integer,
   pgTable,
   primaryKey,
@@ -19,8 +20,10 @@ const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 
 /**
  * A public marketplace as its last sync read it, by its repository's id on GitHub and the ref it is
  * read at (`ref_key`, `` for the default branch): its list (factory-spec's `Marketplace`, with every
- * entry's own fields, as JSON), its problems, and how its syncs stand. `unused_since` is when the
- * workspaces stopped using it, or null while one does.
+ * entry's own fields, as JSON), its problems, and how its syncs stand: `sync_started_at` names the
+ * sync that runs, and `sync_round_at` is when the round of syncs that goes on began, once one left
+ * some of its entries for the next. `unused_since` is when the workspaces stopped using it, or null
+ * while one does.
  */
 export const publicPluginListings = pgTable(
   'public_plugin_listing',
@@ -39,6 +42,7 @@ export const publicPluginListings = pgTable(
     syncedCommit: text('synced_commit'),
     nextSyncAt: at('next_sync_at'),
     syncStartedAt: at('sync_started_at'),
+    syncRoundAt: at('sync_round_at'),
     unusedSince: at('unused_since'),
   },
   (table) => [
@@ -47,9 +51,10 @@ export const publicPluginListings = pgTable(
 );
 
 /**
- * Each entry of a public listing at its last sync: where it led (a repository, its name in
- * lowercase, a commit and a folder), what that folder held (`digest`) and what was read of it with
- * the entry (`summary`, factory-spec's `Plugin` as JSON), or why it cannot be installed (`problem`).
+ * Each entry of a public listing a sync has reached, and when (`checked_at`): where it led (a
+ * repository, its name in lowercase, a commit and a folder), what that folder held (`digest`) and
+ * what was read of it with the entry (`summary`, factory-spec's `Plugin` as JSON), or why it cannot
+ * be installed (`problem`).
  */
 export const publicPluginEntries = pgTable(
   'public_plugin_entry',
@@ -65,6 +70,7 @@ export const publicPluginEntries = pgTable(
     digest: text('digest'),
     problem: text('problem'),
     summary: text('summary'),
+    checkedAt: at('checked_at').notNull(),
   },
   (table) => [
     primaryKey({
@@ -136,5 +142,6 @@ export const publicPluginFilePaths = pgTable(
       columns: [table.sha256],
       foreignColumns: [publicPluginFiles.sha256],
     }),
+    index('public_plugin_file_path_sha256').on(table.sha256),
   ],
 );

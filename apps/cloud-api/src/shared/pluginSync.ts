@@ -1,0 +1,422 @@
+/*
+ * How a plugin marketplace syncs (CON-268), for the two parts that keep one: the public plugin
+ * catalog (`catalog`, every workspace's public ones) and `company` (a workspace's private ones).
+ * When a sync is due, what it may read, and the reading itself, over the ports each part hands in.
+ * Plain TypeScript, no I/O.
+ */
+
+export const SYNC_STATES = ['ok', 'syncing', 'failed'] as const;
+export type SyncState = (typeof SYNC_STATES)[number];
+
+/** How a marketplace's syncs stand. Times are ISO; a sync under way has no next one yet. */
+export type SyncFacts = {
+  state: SyncState;
+  problem: string | null;
+  syncedAt: string | null;
+  syncedCommit: string | null;
+  nextSyncAt: string | null;
+  startedAt: string | null;
+};
+
+/** Before any sync: one is on its way. */
+export const NEVER_SYNCED: SyncFacts = {
+  state: 'syncing',
+  problem: null,
+  syncedAt: null,
+  syncedCommit: null,
+  nextSyncAt: null,
+  startedAt: null,
+};
+
+/** A marketplace is synced at most this often for a person's add or Refresh. */
+export const SYNC_THROTTLE_SECONDS = 10 * 60;
+/** A marketplace synced this recently is not synced again by the daily round. */
+export const DAILY_SYNC_SECONDS = 23 * 60 * 60;
+/** Daily syncs are spread over this much more, by marketplace, so they do not all come at once. */
+export const DAILY_SPREAD_SECONDS = 2 * 60 * 60;
+/** A sync that failed for GitHub's not answering is tried again after this. */
+export const FAILED_SYNC_RETRY_SECONDS = 60 * 60;
+/**
+ * A sync started this long ago that never finished was cut off (the process stopped). Well over
+ * what one may take (`SYNC_LIMITS.seconds`), so it is never one that still runs.
+ */
+export const SYNC_CUT_OFF_SECONDS = 30 * 60;
+/**
+ * What nothing uses is dropped once nothing has for this long: well over a sync's longest, so
+ * what a sync stored, and has not saved its entries of yet, is never dropped under it.
+ */
+export const UNUSED_GRACE_SECONDS = 2 * 60 * 60;
+
+/** A spread of whole seconds below `DAILY_SPREAD_SECONDS`, the same for the same key. */
+function spreadOf(key: string): number {
+  // FNV-1a, 32 bits: no cryptography is asked of it, only an even spread.
+  let hash = 0x81_1c_9d_c5;
+  for (let index = 0; index < key.length; index++) {
+    hash ^= key.charCodeAt(index);
+    hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
+  }
+  return hash % DAILY_SPREAD_SECONDS;
+}
+
+/** When a marketplace synced at `now` (in seconds) syncs next on its own, by its key. */
+export const nextDailySync = (key: string, now: number): number =>
+  now + DAILY_SYNC_SECONDS + spreadOf(key);
+
+export const isoOf = (seconds: number): string => new Date(seconds * 1000).toISOString();
+
+/** A time in seconds, in words a page shows: its hour and minute in UTC. */
+const atTime = (seconds: number) => `${isoOf(seconds).slice(11, 16)} UTC`;
+
+/** What stops a sync's reads with one credential, for now. */
+export type ReadStop =
+  /** GitHub's rate limit for that credential: when it resets, or null when GitHub did not say. */
+  | { kind: 'rate-limited'; resetsAt: string | null }
+  /** The share of reads with no credential that this sync may use, until then (in seconds). */
+  | { kind: 'spent'; until: number }
+  | { kind: 'unavailable' };
+
+/** When GitHub's rate limit resets, in seconds: in an hour when it did not say, a day at most. */
+export function resetOf(resetsAt: string | null, now: number): number {
+  const resets = resetsAt === null ? Number.NaN : Math.ceil(Date.parse(resetsAt) / 1000);
+  if (!Number.isFinite(resets)) return now + FAILED_SYNC_RETRY_SECONDS;
+  return Math.min(Math.max(resets, now + 1), now + 24 * 60 * 60);
+}
+
+/** What a sync that read nothing of its list says, and when it tries again (in seconds). */
+export function stopWords(stop: ReadStop, now: number): { problem: string; nextAt: number } {
+  switch (stop.kind) {
+    case 'rate-limited': {
+      const nextAt = resetOf(stop.resetsAt, now);
+      const problem = `GitHub’s limit for reading repositories was reached. It syncs again at ${atTime(nextAt)}.`;
+      return { problem, nextAt };
+    }
+    case 'spent': {
+      const problem = `It waits its turn to read GitHub. It syncs again at ${atTime(stop.until)}.`;
+      return { problem, nextAt: stop.until };
+    }
+    case 'unavailable': {
+      const nextAt = now + FAILED_SYNC_RETRY_SECONDS;
+      return { problem: `GitHub did not answer. It syncs again at ${atTime(nextAt)}.`, nextAt };
+    }
+  }
+}
+
+/** The most names a sync's words give of the plugins it left. */
+const NAMED_MAX = 5;
+
+function leftWords(left: readonly string[]): string {
+  const named = left.slice(0, NAMED_MAX).join(', ');
+  const more = left.length - NAMED_MAX;
+  const which = more > 0 ? `${named} and ${more} more` : named;
+  return left.length === 1
+    ? `One plugin is left for then: ${which}.`
+    : `${left.length} plugins are left for then: ${which}.`;
+}
+
+/**
+ * What a sync that left some plugins unread says, naming them (their names are letters, digits,
+ * `.`, `_` and `-`, as factory-spec reads them), and when it goes on (in seconds).
+ */
+export function cutWords(
+  cut: { stop: ReadStop | null; left: readonly string[] },
+  now: number,
+): { problem: string; nextAt: number } {
+  const left = leftWords(cut.left);
+  if (cut.stop === null) {
+    const problem = `It holds more than one sync reads, so it goes on in a few minutes. ${left}`;
+    return { problem, nextAt: now };
+  }
+  const { problem, nextAt } = stopWords(cut.stop, now);
+  return { problem: `${problem} ${left}`, nextAt };
+}
+
+/**
+ * The most one sync reads and holds, so no marketplace, however large, takes the process's memory,
+ * GitHub's limit or the queue for good: what is past any of them is left for the next sync.
+ */
+export type SyncLimits = {
+  /** Plugins' folders downloaded. */
+  plugins: number;
+  /** Bytes of their texts. */
+  bytes: number;
+  /** Characters of what was read of them, held until the sync is saved. */
+  summaries: number;
+  seconds: number;
+  /** How many folders one download reads, so few texts are held at once. */
+  foldersPerDownload: number;
+  /** How many downloads GitHub may not answer before the sync stops asking. */
+  unanswered: number;
+};
+
+export const SYNC_LIMITS: SyncLimits = {
+  plugins: 300,
+  bytes: 64 * 1024 * 1024,
+  summaries: 16 * 1024 * 1024,
+  seconds: 5 * 60,
+  foldersPerDownload: 10,
+  unanswered: 3,
+};
+
+/** Where a plugin's files are kept: the catalog every workspace shares, or a workspace's own. */
+export type FolderHome = 'public' | 'private';
+
+/** A plugin's folder: of a repository, at a commit (`path` is `` for the root). */
+export type SyncFolder = { home: FolderHome; repository: string; commit: string; path: string };
+
+/** A folder as one text: the same folder of a repository, whatever its name's case. */
+export const folderKey = (folder: Omit<SyncFolder, 'home'>): string =>
+  `${folder.repository.toLowerCase()} ${folder.commit} ${folder.path}`;
+
+const homeKey = (folder: SyncFolder) => `${folder.home} ${folderKey(folder)}`;
+
+/** What a stored folder is: files, with their digest, or why they were not kept. */
+export type FolderState =
+  | { state: 'read'; digest: string }
+  | { state: 'refused'; problem: string };
+
+/** An entry's stored row, as the last sync that reached it left it. */
+export type RowFacts = {
+  state: 'ready' | 'refused';
+  /** Where it led, by `folderKey`, and which home; null when it led nowhere. */
+  folder: { home: FolderHome; key: string } | null;
+  digest: string | null;
+  /** When a sync last reached it, ISO. */
+  checkedAt: string;
+};
+
+/** An entry of a list, and where it leads. */
+export type EntryToSync = {
+  name: string;
+  /** Its stored row, only when the entry is word for word what that row was read with. */
+  row: RowFacts | null;
+  place:
+    | { kind: 'refused'; problem: string }
+    | { kind: 'folder'; folder: SyncFolder }
+    /** Its ref has to be asked of GitHub, with the credential of `home`'s repository. */
+    | { kind: 'ask'; home: FolderHome; ask: () => Promise<AskedPlace> };
+};
+
+export type AskedPlace =
+  | { kind: 'folder'; folder: SyncFolder }
+  | { kind: 'refused'; problem: string }
+  | ReadStop;
+
+/** The folders of one home: what is stored of them, and reading and storing what is not. */
+export type FolderSource<Files> = {
+  /** Which are stored already, by `folderKey`. They stay stored while the sync runs. */
+  known(folders: readonly SyncFolder[]): Promise<Map<string, FolderState>>;
+  /** Reads folders of one repository and commit, and stores them. Holds none of their files. */
+  read(
+    folders: readonly SyncFolder[],
+  ): Promise<
+    | { kind: 'stored'; states: Map<string, FolderState>; bytes: number }
+    /** None of them can be read, in words; nothing was stored. */
+    | { kind: 'refused'; problem: string }
+    | ReadStop
+  >;
+  /** A stored folder's files. */
+  files(folder: SyncFolder): Promise<Files | null>;
+};
+
+/** An entry's row as a sync writes it. */
+export type WrittenRow<Summary> =
+  | { state: 'ready'; folder: SyncFolder; digest: string; summary: Summary }
+  | { state: 'refused'; problem: string; folder: SyncFolder | null };
+
+/** What one sync made of a list's entries. */
+export type EntriesRead<Summary> = {
+  /** The rows this sync read, by name. */
+  written: Map<string, WrittenRow<Summary>>;
+  /** Entries this sync reached, whose rows are right as they are. */
+  unchanged: string[];
+  /** Entries an earlier part of the same round of syncs reached, whose rows stay. */
+  reachedBefore: string[];
+  /** Entries left for the next sync. Their rows stay when the entry is still what they hold. */
+  left: string[];
+  /** The rows of `left` that stay. */
+  leftStay: string[];
+  /** What stopped it, when GitHub or a share of it did. */
+  stop: ReadStop | null;
+};
+
+export type EntriesSync<Files, Summary> = {
+  entries: readonly EntryToSync[];
+  /**
+   * When the round of syncs this one goes on with began (ISO), or null when it begins one: a ref
+   * asked since then is not asked again, so a list of many refs is got through a part at a time.
+   */
+  roundAt: string | null;
+  sources: Record<FolderHome, FolderSource<Files>>;
+  /** What a folder's files are, read with the entry: its summary, or why it cannot be installed. */
+  read(
+    name: string,
+    files: Files | null,
+    folder: SyncFolder,
+  ): { ok: true; summary: Summary } | { ok: false; problem: string };
+  nowSeconds(): number;
+  limits?: Partial<SyncLimits>;
+};
+
+type Folded = { entry: EntryToSync; folder: SyncFolder };
+
+/** The stop to say, of those that came up: what GitHub said first, then what it did not. */
+function worstStop(stops: readonly ReadStop[]): ReadStop | null {
+  for (const kind of ['rate-limited', 'unavailable', 'spent'] as const) {
+    const found = stops.find((each) => each.kind === kind);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Reads a list's entries, as far as one sync may: where each leads, the folders not stored yet, a
+ * few a download, stored as they come, and each plugin's files read back one at a time, just long
+ * enough to be parsed. The entries no sync has reached for longest come first, so a list one sync
+ * cannot read whole is got through by the next ones; an entry is read whole or left as it was.
+ * One credential's limit stops what is read with it alone. A source that throws stops it all.
+ */
+export async function syncEntries<Files, Summary>(
+  sync: EntriesSync<Files, Summary>,
+): Promise<EntriesRead<Summary>> {
+  const { sources, nowSeconds } = sync;
+  const limits = { ...SYNC_LIMITS, ...sync.limits };
+  const deadline = nowSeconds() + limits.seconds;
+  const result: EntriesRead<Summary> = {
+    written: new Map(),
+    unchanged: [],
+    reachedBefore: [],
+    left: [],
+    leftStay: [],
+    stop: null,
+  };
+  const stopped = new Map<FolderHome, ReadStop>();
+  const leave = ({ name, row }: EntryToSync) => {
+    result.left.push(name);
+    if (row) result.leftStay.push(name);
+  };
+
+  // Where each entry leads, the longest unreached first.
+  const reached = ({ row }: EntryToSync) => row?.checkedAt ?? '';
+  const inOrder = [...sync.entries].sort((a, b) => {
+    const [x, y] = [reached(a), reached(b)];
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+  const folded: Folded[] = [];
+  for (const entry of inOrder) {
+    const { name, row, place } = entry;
+    if (place.kind === 'refused') {
+      result.written.set(name, { state: 'refused', problem: place.problem, folder: null });
+      continue;
+    }
+    if (place.kind === 'folder') {
+      folded.push({ entry, folder: place.folder });
+      continue;
+    }
+    if (row !== null && sync.roundAt !== null && row.checkedAt >= sync.roundAt) {
+      result.reachedBefore.push(name);
+      continue;
+    }
+    if (stopped.has(place.home) || nowSeconds() >= deadline) {
+      leave(entry);
+      continue;
+    }
+    const asked = await place.ask();
+    if (asked.kind === 'folder') folded.push({ entry, folder: asked.folder });
+    else if (asked.kind === 'refused') {
+      result.written.set(name, { state: 'refused', problem: asked.problem, folder: null });
+    } else {
+      stopped.set(place.home, asked);
+      leave(entry);
+    }
+  }
+
+  // The folders, from what is stored and what is read now.
+  const states = new Map<string, FolderState>();
+  for (const home of ['private', 'public'] as const) {
+    const folders = folded.map(({ folder }) => folder).filter((folder) => folder.home === home);
+    if (folders.length === 0) continue;
+    for (const [key, state] of await sources[home].known(folders)) {
+      states.set(`${home} ${key}`, state);
+    }
+  }
+  const groups = new Map<string, SyncFolder[]>();
+  const wanted = new Set<string>();
+  for (const { folder } of folded) {
+    const key = homeKey(folder);
+    if (states.has(key) || wanted.has(key)) continue;
+    wanted.add(key);
+    const group = `${folder.home} ${folder.repository.toLowerCase()} ${folder.commit}`;
+    const same = groups.get(group);
+    if (same) same.push(folder);
+    else groups.set(group, [folder]);
+  }
+  const spent = { plugins: 0, bytes: 0, unanswered: { public: 0, private: 0 } };
+  for (const group of groups.values()) {
+    for (let at = 0; at < group.length; ) {
+      const [first] = group;
+      const room = Math.min(limits.foldersPerDownload, limits.plugins - spent.plugins);
+      if (
+        !first ||
+        room <= 0 ||
+        spent.bytes >= limits.bytes ||
+        nowSeconds() >= deadline ||
+        stopped.has(first.home)
+      ) {
+        break;
+      }
+      const batch = group.slice(at, at + room);
+      at += batch.length;
+      spent.plugins += batch.length;
+      const read = await sources[first.home].read(batch);
+      if (read.kind === 'stored') {
+        spent.bytes += read.bytes;
+        for (const [key, state] of read.states) states.set(`${first.home} ${key}`, state);
+      } else if (read.kind === 'refused') {
+        for (const folder of batch) {
+          states.set(homeKey(folder), { state: 'refused', problem: read.problem });
+        }
+      } else if (read.kind === 'unavailable') {
+        // One download GitHub never answers must not keep the rest from being read.
+        spent.unanswered[first.home] += 1;
+        if (spent.unanswered[first.home] >= limits.unanswered) stopped.set(first.home, read);
+        else result.stop = read;
+      } else stopped.set(first.home, read);
+    }
+  }
+
+  // Each plugin, its files read back one at a time.
+  let summaries = 0;
+  for (const { entry, folder } of folded) {
+    const { name, row } = entry;
+    const state = states.get(homeKey(folder));
+    if (!state) {
+      leave(entry);
+      continue;
+    }
+    if (state.state === 'refused') {
+      result.written.set(name, { state: 'refused', problem: state.problem, folder });
+      continue;
+    }
+    if (
+      row?.state === 'ready' &&
+      row.folder?.home === folder.home &&
+      row.folder.key === folderKey(folder) &&
+      row.digest === state.digest
+    ) {
+      result.unchanged.push(name);
+      continue;
+    }
+    if (summaries >= limits.summaries || nowSeconds() >= deadline) {
+      leave(entry);
+      continue;
+    }
+    const read = sync.read(name, await sources[folder.home].files(folder), folder);
+    if (read.ok) {
+      summaries += JSON.stringify(read.summary).length;
+      const { summary } = read;
+      result.written.set(name, { state: 'ready', folder, digest: state.digest, summary });
+    } else result.written.set(name, { state: 'refused', problem: read.problem, folder });
+  }
+  result.stop = worstStop([...stopped.values(), ...(result.stop ? [result.stop] : [])]);
+  return result;
+}

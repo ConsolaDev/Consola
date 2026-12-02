@@ -1,4 +1,5 @@
-import { sameRepository } from '../domain/plugins.js';
+import { sameRepository } from '../../shared/pluginPlace.js';
+import { isoOf, resetOf } from '../../shared/pluginSync.js';
 import type { GitHubRepository } from '../domain/connections.js';
 import type {
   GitHubApp,
@@ -8,7 +9,12 @@ import type {
 } from './gitHubPorts.js';
 import { mintGitHubToken } from './gitHubTokens.js';
 import type { TokenMintLog } from './gitHubTokens.js';
-import type { FoldersAnswer, RepositoryReader, WantedFolder } from './pluginPorts.js';
+import type {
+  FoldersAnswer,
+  RepositoryReader,
+  Unreadable,
+  WantedFolder,
+} from './pluginPorts.js';
 import type { Clock } from './ports.js';
 
 /*
@@ -76,26 +82,67 @@ export type RepositoryAccessPorts = {
   github: (Pick<GitHubApp, 'repositoriesOf'> & GitHubTokenMinter) | null;
   mints: TokenMintStore;
   clock: Clock;
+  limits: InstallationLimits;
   log?: TokenMintLog;
 };
 
+/**
+ * Until when GitHub's rate limit stops an installation's reads: one for each installation, whose
+ * limit is its own, so one workspace's never stops another's. Kept in memory.
+ */
+export type InstallationLimits = {
+  /** In seconds, or null when nothing stops it. */
+  until(installationId: number): number | null;
+  reached(installationId: number, resetsAt: string | null): void;
+};
+
+export function createInstallationLimits(clock: Clock): InstallationLimits {
+  const limited = new Map<number, number>();
+  return {
+    until(installationId) {
+      const until = limited.get(installationId);
+      if (until === undefined) return null;
+      if (until > clock.nowSeconds()) return until;
+      limited.delete(installationId);
+      return null;
+    },
+    reached(installationId, resetsAt) {
+      limited.set(installationId, resetOf(resetsAt, clock.nowSeconds()));
+    },
+  };
+}
+
 /** A repository opened with a token, which `close` revokes. */
-export type Opened = { kind: 'opened'; own: OwnRepository; close(): Promise<void> };
+export type Opened = {
+  kind: 'opened';
+  own: OwnRepository;
+  /** The installation whose token it is: a rate limit GitHub answers is that one's alone. */
+  installationId: number;
+  close(): Promise<void>;
+};
+
+export type Opening = Opened | Unreadable;
 
 /**
  * The one repository of the workspace's installations that `is` picks, opened with a token for it
  * alone that can only read (`plugin-read`), which `close` revokes. `not-found` when none of them
- * covers such a repository.
+ * covers such a repository; `rate-limited` when GitHub's limit stops one that may.
  */
 async function openWithToken(
   ports: RepositoryAccessPorts,
   workspaceId: string,
   is: (repository: GitHubRepository) => boolean,
-): Promise<Opened | { kind: 'not-found' } | { kind: 'unavailable' }> {
-  const { github } = ports;
+): Promise<Opening> {
+  const { github, limits } = ports;
   if (!github) return { kind: 'not-found' };
   let unanswered = false;
+  let limitedUntil: number | null = null;
   for (const installation of await ports.installations.ofWorkspace(workspaceId)) {
+    const until = limits.until(installation.id);
+    if (until !== null) {
+      limitedUntil = Math.min(limitedUntil ?? until, until);
+      continue;
+    }
     const listed = await github.repositoriesOf(installation.id);
     if (listed.kind === 'unavailable') unanswered = true;
     const found = listed.kind === 'listed' ? listed.repositories.find(is) : undefined;
@@ -113,6 +160,7 @@ async function openWithToken(
         return {
           kind: 'opened',
           own: opened(ports.reader, { repository: found.fullName, repositoryId: found.id }, token),
+          installationId: installation.id,
           async close() {
             if (revoked) return;
             revoked = true;
@@ -132,7 +180,8 @@ async function openWithToken(
         return { kind: 'unavailable' };
     }
   }
-  // An installation GitHub said nothing of may be the one, whatever the repository.
+  // An installation whose limit is reached, or GitHub said nothing of, may be the one.
+  if (limitedUntil !== null) return { kind: 'rate-limited', resetsAt: isoOf(limitedUntil) };
   return { kind: unanswered ? 'unavailable' : 'not-found' };
 }
 
@@ -145,6 +194,28 @@ export const openPrivateByName = (
   workspaceId: string,
   named: string,
 ) => openWithToken(ports, workspaceId, (each) => sameRepository(each.fullName, named));
+
+/**
+ * Whether the workspace's installations cover a private repository of exactly that name, as GitHub
+ * lists them: then it is read with its token, and no read with no credential is spent on it.
+ */
+export async function coversPrivate(
+  ports: RepositoryAccessPorts,
+  workspaceId: string,
+  named: string,
+): Promise<boolean> {
+  const { github, limits } = ports;
+  if (!github) return false;
+  for (const installation of await ports.installations.ofWorkspace(workspaceId)) {
+    if (limits.until(installation.id) !== null) continue;
+    const listed = await github.repositoriesOf(installation.id);
+    if (listed.kind !== 'listed') continue;
+    if (listed.repositories.some((each) => each.private && sameRepository(each.fullName, named))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** A private marketplace's own repository, by its id on GitHub, which a rename keeps. */
 export const openPrivateRepository = (

@@ -1,3 +1,5 @@
+import { SYNC_CUT_OFF_SECONDS } from '../../shared/pluginSync.js';
+import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
 import { mayManageConnections } from './connections.js';
 import type {
@@ -22,18 +24,18 @@ import type {
  * plugins it installed, each install with the commit and the entry it was approved with.
  */
 
-/** Where stored plugin files live: the store every workspace shares, or one workspace's own. */
-export type ContentHome = 'public' | 'private';
-
-/** A plugin's stored files: by the repository they came from, its commit and the plugin's folder. */
+/** Where a public plugin's stored files are: by its repository, a commit and the plugin's folder. */
 export type ContentKey = { repository: string; commit: string; path: string };
+
+/** A private plugin's, which are its marketplace's own: by a commit of its repository and a folder. */
+export type OwnContentKey = { commit: string; path: string };
 
 /** Where an entry of a marketplace led at its last sync, and what was found there. */
 export type EntryState =
   | {
       state: 'ready';
       /** Where its files are stored, and which. */
-      home: ContentHome;
+      home: FolderHome;
       repository: string;
       commit: string;
       path: string;
@@ -42,19 +44,6 @@ export type EntryState =
     }
   /** It cannot be installed, in words; at a commit when one was read. */
   | { state: 'refused'; problem: string; commit: string | null };
-
-export const SYNC_STATES = ['ok', 'syncing', 'failed'] as const;
-export type SyncState = (typeof SYNC_STATES)[number];
-
-/** How a marketplace's syncs stand. Times are ISO; a sync under way has no next one yet. */
-export type SyncFacts = {
-  state: SyncState;
-  problem: string | null;
-  syncedAt: string | null;
-  syncedCommit: string | null;
-  nextSyncAt: string | null;
-  startedAt: string | null;
-};
 
 /**
  * A marketplace's listing as its syncs stored it: shared for a public one, the workspace's for a
@@ -67,7 +56,7 @@ export type Listing = {
   readAt: string;
   marketplace: Marketplace;
   problems: PluginProblem[];
-  /** Each entry's state at the last sync that finished, by the entry's name; none yet, pending. */
+  /** Each entry a sync has reached, by the entry's name; none yet, pending. */
   entries: Record<string, EntryState>;
   sync: SyncFacts;
 };
@@ -98,7 +87,7 @@ export type PluginInstall = {
   /** The name its marketplace lists it under. */
   name: string;
   /** Where its files are stored, and which. */
-  home: ContentHome;
+  home: FolderHome;
   repository: string;
   commit: string;
   path: string;
@@ -116,38 +105,6 @@ export type PluginInstall = {
   installedAt: string;
 };
 
-/** A public marketplace is synced at most this often for every workspace's add or Refresh. */
-export const PUBLIC_SYNC_THROTTLE_SECONDS = 10 * 60;
-/** A marketplace synced this recently is not synced again by the daily round. */
-export const DAILY_SYNC_SECONDS = 23 * 60 * 60;
-/** Daily syncs are spread over this much more, by marketplace, so they do not all come at once. */
-export const DAILY_SPREAD_SECONDS = 2 * 60 * 60;
-/** A sync that failed for GitHub's not answering is tried again after this. */
-export const FAILED_SYNC_RETRY_SECONDS = 60 * 60;
-/** A sync started this long ago that never finished was cut off (the process stopped). */
-export const SYNC_CUT_OFF_SECONDS = 60 * 60;
-
-/** A spread of whole seconds below `DAILY_SPREAD_SECONDS`, the same for the same key. */
-function spreadOf(key: string): number {
-  // FNV-1a, 32 bits: no cryptography is asked of it, only an even spread.
-  let hash = 0x81_1c_9d_c5;
-  for (let index = 0; index < key.length; index++) {
-    hash ^= key.charCodeAt(index);
-    hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
-  }
-  return hash % DAILY_SPREAD_SECONDS;
-}
-
-/** When a marketplace synced at `now` (in seconds) syncs next on its own, by its key. */
-export const nextDailySync = (key: string, now: number): number =>
-  now + DAILY_SYNC_SECONDS + spreadOf(key);
-
-/** Whether a public marketplace may be synced for a person's add or Refresh now. */
-export function mayStartPublicSync(sync: SyncFacts, now: number): boolean {
-  if (sync.startedAt === null) return true;
-  return now - Date.parse(sync.startedAt) / 1000 >= PUBLIC_SYNC_THROTTLE_SECONDS;
-}
-
 export const SYNC_CUT_OFF = 'Its last sync did not finish. It syncs again on its own.';
 
 /** How a marketplace's sync is shown: one started long ago that never finished was cut off. */
@@ -157,39 +114,17 @@ export function shownSync(sync: SyncFacts, now: number): SyncFacts {
   return { ...sync, state: 'failed', problem: SYNC_CUT_OFF };
 }
 
-/** A time in seconds, in words a page shows: its hour and minute in UTC. */
-const atTime = (seconds: number) => `${new Date(seconds * 1000).toISOString().slice(11, 16)} UTC`;
+/** What a private marketplace the workspace can no longer read says. */
+export const NOT_COVERED =
+  'Its repository cannot be read: it is gone, or not covered by the workspace’s GitHub connection. ' +
+  'What is installed stays, and it syncs no more until it can be read again.';
 
-/** Why a sync did not finish, in words, and when it tries again (in seconds). */
-export function syncProblemOf(
-  failure:
-    | { kind: 'rate-limited'; resetsAt: string | null }
-    | { kind: 'unavailable' }
-    | { kind: 'not-found' },
-  now: number,
-): { problem: string; nextAt: number } {
-  switch (failure.kind) {
-    case 'rate-limited': {
-      const resets = failure.resetsAt === null ? Number.NaN : Date.parse(failure.resetsAt) / 1000;
-      const nextAt = Number.isFinite(resets) ? Math.ceil(resets) : now + FAILED_SYNC_RETRY_SECONDS;
-      return {
-        problem: `GitHub’s limit for reading repositories was reached. It syncs again at ${atTime(nextAt)}.`,
-        nextAt,
-      };
-    }
-    case 'unavailable': {
-      const nextAt = now + FAILED_SYNC_RETRY_SECONDS;
-      return { problem: `GitHub did not answer. It syncs again at ${atTime(nextAt)}.`, nextAt };
-    }
-    case 'not-found':
-      return {
-        problem:
-          'Its repository cannot be read: it is gone, or private and not covered by the ' +
-          'workspace’s GitHub connection. It keeps what it stored, and syncs again tomorrow.',
-        nextAt: now + DAILY_SYNC_SECONDS,
-      };
-  }
-}
+/**
+ * The most marketplaces a workspace adds and plugins it installs. Each marketplace is read every day
+ * and kept, so one workspace never takes more than its part of that work.
+ */
+export const MARKETPLACES_MAX = 30;
+export const PLUGINS_INSTALLED_MAX = 200;
 
 /**
  * Marketplaces a workspace is offered to add, in this order, until it has: Consola's own first.
@@ -207,11 +142,6 @@ export const SUGGESTED_MARKETPLACES = [
     description: 'The plugin marketplace Anthropic keeps for Claude Code.',
   },
 ] as const;
-
-/** What a plugin of another repository is refused with when anyone cannot read it. */
-export const PRIVATE_ELSEWHERE =
-  'This plugin is in a private repository of its own. Add that repository as a marketplace to ' +
-  'install it.';
 
 /** The most plugins one install brings with it, so no chain of needs goes on for good. */
 export const DEPENDENCIES_INSTALLED_MAX = 20;
@@ -248,10 +178,6 @@ export function readRef(
 
 export const isSha = (text: string): boolean => SHA.test(text);
 
-/** GitHub's names are the same in any case. */
-export const sameRepository = (a: string, b: string): boolean =>
-  a.toLowerCase() === b.toLowerCase();
-
 /**
  * Whether the person may have a marketplace's repository read: anyone a public one, only who may
  * manage it a private one, since that takes the workspace's own credential.
@@ -265,39 +191,6 @@ export function mayReadMarketplace(
 
 export const entryOf = (marketplace: Marketplace, name: string): MarketplaceEntry | null =>
   marketplace.plugins.find((entry) => entry.name === name) ?? null;
-
-/**
- * Where a plugin's files are, as its marketplace was last read: a folder, at the commit its entry
- * pins (the marketplace's own for a folder of it), or else the one `ref` names now.
- */
-export type PluginPlace =
-  /** In the marketplace's own repository. */
-  | { kind: 'own'; sha: string | null; ref: string | null; path: string }
-  /** In another, which is only ever read as anyone could. */
-  | { kind: 'elsewhere'; repository: string; sha: string | null; ref: string | null; path: string }
-  | { kind: 'unsupported'; message: string };
-
-export function placeOf(
-  marketplace: { repository: string; commit: string; ref: string | null },
-  entry: MarketplaceEntry,
-): PluginPlace {
-  const { source } = entry;
-  switch (source.kind) {
-    case 'path':
-      return { kind: 'own', sha: marketplace.commit, ref: null, path: source.path };
-    case 'github': {
-      const at = { sha: source.sha ?? null, ref: source.ref ?? null, path: source.path ?? '' };
-      if (!sameRepository(source.repository, marketplace.repository)) {
-        return { kind: 'elsewhere', repository: source.repository, ...at };
-      }
-      // The marketplace's own ref was read at its commit: no need to ask which it names again.
-      const sameRef = at.sha === null && at.ref === marketplace.ref;
-      return { kind: 'own', ...at, sha: sameRef ? marketplace.commit : at.sha };
-    }
-    case 'unsupported':
-      return source;
-  }
-}
 
 /**
  * The commit an update would move the install to, as its marketplace's last sync found its entry:

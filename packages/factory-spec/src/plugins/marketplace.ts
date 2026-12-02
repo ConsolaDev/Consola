@@ -19,7 +19,7 @@ import {
   readJsonObject,
 } from './text';
 import type { JsonRecord } from './text';
-import type { Marketplace, MarketplaceEntry, MarketplaceRead } from './types';
+import type { Marketplace, MarketplaceEntry, MarketplaceRead, PluginFiles } from './types';
 
 /** The entry's fields that describe its plugin when the plugin has no `plugin.json`. */
 const MANIFEST_KEYS = [
@@ -214,4 +214,26 @@ export function marketplaceOfOne(manifestText: string): MarketplaceRead {
     marketplace: { name, description, ...optional('owner', author), plugins: [entry] },
     problems: problems.list(),
   };
+}
+
+/**
+ * A repository's marketplace, from the files of its `.claude-plugin` folder, by their paths in that
+ * folder: its `marketplace.json`, or else its `plugin.json` as a marketplace of one.
+ */
+export function readMarketplaceFolder(folder: PluginFiles): MarketplaceRead {
+  const readers = [
+    [MARKETPLACE_PATH, readMarketplace],
+    [PLUGIN_MANIFEST_PATH, marketplaceOfOne],
+  ] as const;
+  for (const [path, read] of readers) {
+    const name = path.slice(path.indexOf('/') + 1);
+    const file = folder.texts.find((each) => each.path === name);
+    if (file) return read(file.content);
+    if (folder.binaries.includes(name)) {
+      return { ok: false, problems: [{ path, message: 'It is not text.' }] };
+    }
+  }
+  const message =
+    'The repository has no `marketplace.json`, and is no plugin of its own (`plugin.json`).';
+  return { ok: false, problems: [{ path: MARKETPLACE_PATH, message }] };
 }

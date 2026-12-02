@@ -19,60 +19,11 @@ import {
 
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
 
-/** How a listing's syncs stand, alike for a public and a private one. */
-const syncColumns = () => ({
-  syncState: text('sync_state').notNull(),
-  syncProblem: text('sync_problem'),
-  syncedAt: at('synced_at'),
-  syncedCommit: text('synced_commit'),
-  nextSyncAt: at('next_sync_at'),
-  syncStartedAt: at('sync_started_at'),
-});
-
-/** What a listing read: its commit, when, factory-spec's `Marketplace` and its problems, as JSON. */
-const listingColumns = () => ({
-  commit: text('commit').notNull(),
-  readAt: at('read_at').notNull(),
-  marketplace: text('marketplace').notNull(),
-  problems: text('problems').notNull(),
-});
-
 /**
- * An entry's state at its listing's last sync: where it led (a repository, its name in lowercase,
- * a commit and a folder), what that folder held (`digest`), what was read of it with the entry
- * (`summary`, factory-spec's `Plugin` as JSON), or why it cannot be installed (`problem`).
- */
-const entryColumns = () => ({
-  name: text('name').notNull(),
-  state: text('state').notNull(),
-  repository: text('repository'),
-  repositoryKey: text('repository_key'),
-  commit: text('commit'),
-  path: text('path'),
-  digest: text('digest'),
-  problem: text('problem'),
-  summary: text('summary'),
-});
-
-/** What one plugin's folder held at one commit, or why it was not kept. */
-const contentColumns = () => ({
-  repositoryKey: text('repository_key').notNull(),
-  commit: text('commit').notNull(),
-  path: text('path').notNull(),
-  repository: text('repository').notNull(),
-  state: text('state').notNull(),
-  problem: text('problem'),
-  digest: text('digest'),
-  readAt: at('read_at').notNull(),
-});
-
-// A workspace's own.
-
-/**
- * A marketplace the workspace added: a GitHub repository, its name in lowercase (`repository_key`,
- * added once per workspace), its id there, which a rename keeps, and the ref it is read at
- * (`ref_key`, `` for the default branch). A public one's listing is the catalog's of that repository
- * and ref; a private one's is its own (`plugin_listing`).
+ * A marketplace the workspace added: a GitHub repository, by its id there, which a rename keeps and
+ * no other repository of its name has (added once per workspace), its name as last read, and the ref
+ * it is read at (null for the default branch). A public one's listing is the catalog's of that
+ * repository and ref; a private one's is its own (`plugin_listing`).
  */
 export const pluginMarketplaces = pgTable(
   'plugin_marketplace',
@@ -80,10 +31,8 @@ export const pluginMarketplaces = pgTable(
     workspaceId: text('workspace_id').notNull(),
     marketplaceId: text('marketplace_id').notNull(),
     repository: text('repository').notNull(),
-    repositoryKey: text('repository_key').notNull(),
     repositoryId: bigint('repository_id', { mode: 'number' }).notNull(),
     ref: text('ref'),
-    refKey: text('ref_key').notNull(),
     private: boolean('private').notNull(),
     addedBy: text('added_by').notNull(),
     addedAt: at('added_at').notNull(),
@@ -93,18 +42,34 @@ export const pluginMarketplaces = pgTable(
       name: 'plugin_marketplace_pk',
       columns: [table.workspaceId, table.marketplaceId],
     }),
-    uniqueIndex('plugin_marketplace_repository').on(table.workspaceId, table.repositoryKey),
+    uniqueIndex('plugin_marketplace_repository').on(table.workspaceId, table.repositoryId),
   ],
 );
 
-/** A private marketplace's listing, as its last sync read it with the workspace's credential. */
+/**
+ * A private marketplace's listing, as its last sync read it with the workspace's credential: its
+ * list's commit, when, factory-spec's `Marketplace` and its problems as JSON, and how its syncs
+ * stand: `sync_started_at` names the sync that runs, `sync_round_at` is when the round of syncs that
+ * goes on began, once one left some of its entries for the next, and `sync_wanted` says a push came
+ * that none has read.
+ */
 export const pluginListings = pgTable(
   'plugin_listing',
   {
     workspaceId: text('workspace_id').notNull(),
     marketplaceId: text('marketplace_id').notNull(),
-    ...listingColumns(),
-    ...syncColumns(),
+    commit: text('commit').notNull(),
+    readAt: at('read_at').notNull(),
+    marketplace: text('marketplace').notNull(),
+    problems: text('problems').notNull(),
+    syncState: text('sync_state').notNull(),
+    syncProblem: text('sync_problem'),
+    syncedAt: at('synced_at'),
+    syncedCommit: text('synced_commit'),
+    nextSyncAt: at('next_sync_at'),
+    syncStartedAt: at('sync_started_at'),
+    syncRoundAt: at('sync_round_at'),
+    syncWanted: boolean('sync_wanted').notNull().default(false),
   },
   (table) => [
     primaryKey({ name: 'plugin_listing_pk', columns: [table.workspaceId, table.marketplaceId] }),
@@ -117,16 +82,28 @@ export const pluginListings = pgTable(
 );
 
 /**
- * Each entry of a private listing, at its last sync: its files are the workspace's own, or, for an
- * entry in another, public repository, the catalog's (`home`).
+ * Each entry of a private listing a sync has reached, and when (`checked_at`): where it led (a
+ * repository, its name in lowercase, a commit and a folder), what that folder held (`digest`) and
+ * what was read of it with the entry (`summary`, factory-spec's `Plugin` as JSON), or why it cannot
+ * be installed (`problem`). Its files are the workspace's own, or, for an entry in another, public
+ * repository, the catalog's (`home`).
  */
 export const pluginEntries = pgTable(
   'plugin_entry',
   {
     workspaceId: text('workspace_id').notNull(),
     marketplaceId: text('marketplace_id').notNull(),
+    name: text('name').notNull(),
+    state: text('state').notNull(),
     home: text('home'),
-    ...entryColumns(),
+    repository: text('repository'),
+    repositoryKey: text('repository_key'),
+    commit: text('commit'),
+    path: text('path'),
+    digest: text('digest'),
+    problem: text('problem'),
+    summary: text('summary'),
+    checkedAt: at('checked_at').notNull(),
   },
   (table) => [
     primaryKey({
@@ -141,15 +118,33 @@ export const pluginEntries = pgTable(
   ],
 );
 
-/** A private plugin's folder at a commit, read with the workspace's credential. */
+/**
+ * A private plugin's folder at a commit of its marketplace's repository, read with the workspace's
+ * credential: what it held (`digest`), or why it was not kept (`problem`), and when a sync last
+ * found it (`found_at`). It is its marketplace's, and goes with it.
+ */
 export const pluginContents = pgTable(
   'plugin_content',
-  { workspaceId: text('workspace_id').notNull(), ...contentColumns() },
+  {
+    workspaceId: text('workspace_id').notNull(),
+    marketplaceId: text('marketplace_id').notNull(),
+    commit: text('commit').notNull(),
+    path: text('path').notNull(),
+    state: text('state').notNull(),
+    problem: text('problem'),
+    digest: text('digest'),
+    foundAt: at('found_at').notNull(),
+  },
   (table) => [
     primaryKey({
       name: 'plugin_content_pk',
-      columns: [table.workspaceId, table.repositoryKey, table.commit, table.path],
+      columns: [table.workspaceId, table.marketplaceId, table.commit, table.path],
     }),
+    foreignKey({
+      name: 'plugin_content_marketplace_fk',
+      columns: [table.workspaceId, table.marketplaceId],
+      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.marketplaceId],
+    }).onDelete('cascade'),
   ],
 );
 
@@ -158,7 +153,7 @@ export const pluginContentFiles = pgTable(
   'plugin_content_file',
   {
     workspaceId: text('workspace_id').notNull(),
-    repositoryKey: text('repository_key').notNull(),
+    marketplaceId: text('marketplace_id').notNull(),
     commit: text('commit').notNull(),
     path: text('path').notNull(),
     filePath: text('file_path').notNull(),
@@ -167,14 +162,20 @@ export const pluginContentFiles = pgTable(
   (table) => [
     primaryKey({
       name: 'plugin_content_file_pk',
-      columns: [table.workspaceId, table.repositoryKey, table.commit, table.path, table.filePath],
+      columns: [
+        table.workspaceId,
+        table.marketplaceId,
+        table.commit,
+        table.path,
+        table.filePath,
+      ],
     }),
     foreignKey({
       name: 'plugin_content_file_content_fk',
-      columns: [table.workspaceId, table.repositoryKey, table.commit, table.path],
+      columns: [table.workspaceId, table.marketplaceId, table.commit, table.path],
       foreignColumns: [
         pluginContents.workspaceId,
-        pluginContents.repositoryKey,
+        pluginContents.marketplaceId,
         pluginContents.commit,
         pluginContents.path,
       ],

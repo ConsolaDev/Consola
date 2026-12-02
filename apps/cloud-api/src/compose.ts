@@ -64,7 +64,9 @@ import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
 import { createPlugins, installedPluginFiles } from './company/application/plugins.js';
+import { createInstallationLimits } from './company/application/pluginRepositories.js';
 import { createPluginSyncs } from './company/application/pluginSync.js';
+import { createLanes } from './shared/lanes.js';
 import { createCatalogStore } from './catalog/adapters/persistence/catalogStore.js';
 import { createCatalog } from './catalog/application/catalog.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
@@ -137,18 +139,8 @@ const afterTheAnswer =
 /** The machine's clock, as accounts reads it. */
 const accountsClock: Clock = { now: () => new Date() };
 
-/** Runs each work after the one before it is done: one plugin sync at a time in this process. */
-function oneAtATime() {
-  let chain: Promise<unknown> = Promise.resolve();
-  return <T>(work: () => Promise<T>): Promise<T> => {
-    const next = chain.then(work, work);
-    chain = next.then(
-      () => {},
-      () => {},
-    );
-    return next;
-  };
-}
+/** How many plugin syncs run at once in this process, each of another lane. */
+const PLUGIN_SYNCS_AT_ONCE = 3;
 
 /** How often the plugin syncs look for what is due: every listing syncs about once a day. */
 const PLUGIN_SYNC_ROUND_MS = 10 * 60 * 1000;
@@ -387,10 +379,10 @@ export async function composeApi(
   // Agent plugins. Only a marketplace's sync reads GitHub. A public one's listing and plugins are
   // the public plugin catalog's, read with no credential and kept once for every workspace; a
   // private one's are the workspace's own, read with a token of its own GitHub installation,
-  // narrowed to that repository. One sync runs at a time in this process.
+  // narrowed to that repository. Each workspace's syncs wait in a lane of their own.
   const pluginStore = createPluginStore(db.company);
   const repositoryReader = createRepositoryReader({ log: report });
-  const syncOneAtATime = oneAtATime();
+  const runPluginSync = createLanes(PLUGIN_SYNCS_AT_ONCE);
   const catalog = createCatalog({
     // The catalog's reader takes no credential, so none ever reaches it.
     reader: {
@@ -401,20 +393,24 @@ export async function composeApi(
     store: createCatalogStore(db.catalog),
     users: createPluginCatalogUse(db.company),
     clock: systemClock,
-    serial: syncOneAtATime,
+    run: runPluginSync,
     report,
   });
-  const pluginSyncs = createPluginSyncs({
-    store: pluginStore,
+  const pluginRepositories = {
     reader: repositoryReader,
     installations: gitHubStores.installations,
     github,
     mints: gitHubStores.mints,
     clock: systemClock,
-    catalog,
-    serial: syncOneAtATime,
-    report,
+    limits: createInstallationLimits(systemClock),
     log: console,
+  };
+  const pluginSyncs = createPluginSyncs({
+    ...pluginRepositories,
+    store: pluginStore,
+    catalog,
+    run: runPluginSync,
+    report,
   });
   // Every agent run carries the installed plugins' skills, from their stored files.
   const pluginsForRuns = (workspaceId: string) =>
@@ -523,22 +519,15 @@ export async function composeApi(
   registerMcpConnectionRoutes(app, { whoIsAsking, membership, connections: mcpConnections });
 
   const plugins = createPlugins({
+    ...pluginRepositories,
     store: pluginStore,
-    reader: repositoryReader,
-    installations: gitHubStores.installations,
-    github,
-    mints: gitHubStores.mints,
-    clock: systemClock,
     catalog,
     syncs: pluginSyncs,
-    serial: syncOneAtATime,
     ids: randomIds,
     wait: (ms) =>
       new Promise((resolve) => {
         setTimeout(resolve, ms).unref();
       }),
-    report,
-    log: console,
   });
   registerPluginRoutes(app, { whoIsAsking, membership, plugins });
 
@@ -591,22 +580,22 @@ export async function composeApi(
     injectWebSocket: runner.injectWebSocket,
     closeRunnerSockets: runner.closeAll,
     startPluginSyncs() {
-      let running = false;
-      const round = async () => {
-        if (running) return;
-        running = true;
-        try {
-          await catalog.syncDue();
-          await pluginSyncs.syncDue();
-        } catch (error) {
-          report(
-            `The plugin syncs' round stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
-          );
-        } finally {
-          running = false;
+      // Each on its own: none waits for another, nor for what an earlier round still runs.
+      const work = [
+        () => catalog.syncDue(),
+        () => pluginSyncs.syncDue(),
+        () => catalog.cleanUp(),
+        () => pluginSyncs.cleanUp(),
+      ];
+      const round = () => {
+        for (const each of work) {
+          each().catch((error: unknown) => {
+            const what = error instanceof Error ? error.name : 'error';
+            report(`The plugin syncs' round stopped on an error (${what}).`);
+          });
         }
       };
-      const timer = setInterval(() => void round(), PLUGIN_SYNC_ROUND_MS);
+      const timer = setInterval(round, PLUGIN_SYNC_ROUND_MS);
       timer.unref();
       return () => clearInterval(timer);
     },

@@ -11,12 +11,20 @@ import type {
   PluginProblem,
 } from '@consola/factory-spec';
 import type {
+  AskedPlace,
+  FolderSource,
+  FolderState,
+  RowFacts,
+  SyncFacts,
+  SyncFolder,
+  WrittenRow,
+} from '../../shared/pluginSync.js';
+import type {
   ContentKey,
-  EntryState,
   Listing,
+  OwnContentKey,
   PluginInstall,
   StoredMarketplace,
-  SyncFacts,
 } from '../domain/plugins.js';
 
 /** A repository as GitHub describes it, and the commit a ref of it names now. */
@@ -94,19 +102,15 @@ export type RepositoryReader = {
 
 export type FoldersAnswer = Awaited<ReturnType<RepositoryReader['readFolders']>>;
 
-
 /** GitHub's answer when a repository could not be read. */
-export type Unreadable =
-  | { kind: 'not-found' }
-  | { kind: 'unavailable' }
-  | { kind: 'rate-limited'; resetsAt: string | null };
+export type Unreadable = { kind: 'not-found' } | { kind: 'unavailable' } | RateLimited;
 
 // The public plugin catalog, as company sees it.
 
 /** A public marketplace in the catalog: a repository, by its id on GitHub, at a ref. */
 export type PublicKey = { repositoryId: number; ref: string | null };
 
-/** Where an entry of a public marketplace led at its last sync. */
+/** Where an entry of a public marketplace led when a sync last reached it. */
 export type PublicEntryState =
   | { state: 'ready'; repository: string; commit: string; path: string; digest: string }
   | { state: 'refused'; problem: string; commit: string | null };
@@ -124,21 +128,21 @@ export type PublicListing = {
   sync: SyncFacts;
 };
 
-/** What a sync of the catalog did. */
-export type PublicSyncAnswer =
-  | { kind: 'synced' }
+/** What one sync did, of a public marketplace or a private one. */
+export type SyncAnswer =
+  /** It saved what it read: all of the list, or as much as one sync could (`cut`). */
+  | { kind: 'synced'; cut: boolean }
+  /** Nothing was asked: another runs, one began a short while ago, or reads wait their turn. */
   | { kind: 'busy' }
   | { kind: 'missing' }
   | { kind: 'invalid'; problems: PluginProblem[] }
-  | { kind: 'failed'; failure: Unreadable; problem: string };
-
-/** What a stored folder is: files, or why they were not kept. */
-export type StoredContent = { state: 'read'; digest: string } | { state: 'refused'; problem: string };
+  | { kind: 'failed'; failure: Unreadable };
 
 /**
  * The public plugin catalog (`src/catalog/`), platform data above workspaces: what public GitHub
  * repositories hold, read with no credential, kept once for every workspace. Company never writes
- * it, and names its rows by their keys alone.
+ * it, and names its rows by their keys alone. `asker` is who a read is counted for, a workspace's
+ * id, so that one never uses more than its part of GitHub's one limit for reads with no credential.
  */
 export type PublicPluginCatalog = {
   /**
@@ -148,45 +152,35 @@ export type PublicPluginCatalog = {
   open(
     repository: string,
     ref: string | null,
+    asker: string,
   ): Promise<
-    | { kind: 'opened'; repositoryId: number; repository: string; synced: Promise<PublicSyncAnswer> }
+    | { kind: 'opened'; repositoryId: number; repository: string; synced: Promise<SyncAnswer> }
     | { kind: 'invalid'; problems: PluginProblem[] }
     | Unreadable
   >;
   /** A person's Refresh: a sync, unless one began in the last ten minutes. */
-  refresh(key: PublicKey): Promise<PublicSyncAnswer>;
+  refresh(listing: PublicKey & { repository: string }, asker: string): Promise<SyncAnswer>;
   listings(keys: readonly PublicKey[]): Promise<PublicListing[]>;
-  /** What each named entry was read as at its listing's last sync. */
-  summaries(key: PublicKey, names: readonly string[]): Promise<Map<string, Plugin>>;
+  /** What each named entry was read as, while its listing is of `commit`. */
+  summaries(
+    key: PublicKey,
+    names: readonly string[],
+    commit: string,
+  ): Promise<Map<string, Plugin>>;
   /** A public plugin's stored files, or null when none are stored. */
   files(key: ContentKey): Promise<PluginFiles | null>;
-  /** Where another repository's ref leads now, read as anyone could, for a private marketplace's entry. */
-  resolvePublic(
-    repository: string,
-    ref: string | null,
-  ): Promise<
-    | { kind: 'resolved'; repository: string; commit: string }
-    | { kind: 'refused'; problem: string }
-    | Unreadable
-  >;
-  /** Public plugins' folders of one repository at one commit, kept for every workspace when new. */
-  publicFolders(
-    repository: string,
-    commit: string,
-    paths: readonly string[],
-  ): Promise<
-    | {
-        kind: 'read';
-        folders: Map<string, { content: StoredContent; files: PluginFiles | null }>;
-      }
-    | { kind: 'refused'; problem: string }
-    | Unreadable
-  >;
+  /** Public repositories that a private marketplace's entries name, read as anyone could. */
+  publicReads(asker: string): {
+    /** Where another repository's ref leads now. */
+    place(repository: string, ref: string | null, path: string): Promise<AskedPlace>;
+    /** Its folders, kept for every workspace when new. */
+    source: FolderSource<PluginFiles>;
+  };
 };
 
 // What a workspace keeps.
 
-/** A workspace's private marketplace's listing. */
+/** A workspace's private marketplace. */
 export type PrivateKey = { workspaceId: string; marketplaceId: string };
 
 /** A private listing with the repository it is of. */
@@ -197,42 +191,36 @@ export type PrivateListingOf = {
   listing: Listing;
 };
 
-/** A private listing a person's add just read, before any of its plugins is stored. */
-export type NewListing = {
+/** A private marketplace's list, read with the workspace's credential. */
+export type PrivateList = {
+  repository: string;
+  repositoryId: number;
   commit: string;
   readAt: string;
   marketplace: Marketplace;
   problems: PluginProblem[];
-  sync: SyncFacts;
 };
 
-/** An entry's state as a sync stores it: a ready one with what was read of it with the entry. */
-export type SyncedEntry =
-  | (Extract<EntryState, { state: 'ready' }> & { summary: Plugin })
-  | (Extract<EntryState, { state: 'refused' }> & {
-      /** Its refused folder, when a folder was what was refused, so it is not downloaded again. */
-      folder?: { repository: string; path: string } | undefined;
-    });
-
-/** What a private sync that finished found. */
+/** What a private sync found: its list, and what it made of the list's entries. */
 export type SyncedListing = {
-  repository: string;
-  commit: string;
-  readAt: string;
-  marketplace: Marketplace;
-  problems: PluginProblem[];
-  entries: Record<string, SyncedEntry>;
-  syncedAt: string;
+  list: PrivateList;
+  written: ReadonlyMap<string, WrittenRow<Plugin>>;
+  /** Rows this sync reached and found right as they are. */
+  unchanged: readonly string[];
+  /** Rows it did not reach, which stay as they are. Every other row goes. */
+  kept: readonly string[];
+  now: string;
   nextSyncAt: string;
+  /** Why it left some for the next one, or null when it reached them all. */
+  cut: string | null;
 };
 
 /**
- * A private marketplace's own plugins' folders of one repository at one commit, read with the
+ * A private marketplace's plugins' folders at one commit of its repository, read with the
  * workspace's credential: each wanted path is `read.folders` at its index, or, for a read that
  * refused the whole repository, a folder refused in its words.
  */
 export type PrivateContent = {
-  repository: string;
   commit: string;
   paths: readonly string[];
   read: Extract<FoldersAnswer, { kind: 'read' | 'too-large' }>;
@@ -246,79 +234,123 @@ export type NewMarketplace = Omit<StoredMarketplace, 'listing'>;
 export type KeptMarketplace = NewMarketplace & { listing: Listing | null };
 
 /**
- * What a workspace keeps, every method for that workspace alone: the marketplaces it added, the
- * plugins it installed, and a private marketplace's listing and files. A failure never carries a
- * file's text in its message.
+ * What a workspace keeps, every method for that workspace alone but the two that say otherwise: the
+ * marketplaces it added, the plugins it installed, and a private marketplace's listing and files. A
+ * private marketplace's files are its own rows: they go with it. A failure never carries a file's
+ * text in its message.
  */
 export type PluginStore = {
-  /** In the order they were added, a private one with its listing. */
-  marketplaces(workspaceId: string): Promise<KeptMarketplace[]>;
   /**
-   * Adds a marketplace, with its listing when it is private: `exists` when the workspace added the
-   * repository already, whatever its letters' case.
+   * The marketplaces in the order they were added, a private one with its listing, and the installs
+   * in their names' order: all as they were at one moment.
+   */
+  everything(
+    workspaceId: string,
+  ): Promise<{ marketplaces: KeptMarketplace[]; installs: PluginInstall[] }>;
+  /** The installs alone, in their names' order. */
+  installs(workspaceId: string): Promise<PluginInstall[]>;
+  /**
+   * Adds a marketplace, with its list when it is private: `exists` when the workspace added the
+   * repository with its id already, whatever its name was then.
    */
   insertMarketplace(
     added: NewMarketplace,
-    privateListing: NewListing | null,
+    privateList: PrivateList | null,
   ): Promise<'inserted' | 'exists'>;
-  /** Removes a marketplace, unless a plugin of it is installed. */
+  /**
+   * Removes a marketplace, unless a plugin of it is installed. A private one's listing and files go
+   * in the same transaction.
+   */
   removeMarketplace(
     workspaceId: string,
     marketplaceId: string,
   ): Promise<'removed' | 'not_found' | 'in_use'>;
-  /** In their names' order. */
-  installs(workspaceId: string): Promise<PluginInstall[]>;
   /**
-   * In one transaction, the installs, and, for a private marketplace, while its listing is still at
-   * `commit` (held for it): `already_installed` when the first is installed already, `changed` when
-   * one it needs is, or the listing moved. Nothing is written unless all of it is.
+   * In one transaction, the installs, and, for a private marketplace, only while its list is of
+   * `commit` and the files are stored: `already_installed` when the first is installed already,
+   * `changed` when one it needs is, or the list moved, or the marketplace is gone. Nothing is
+   * written unless all of it is.
    */
   insertInstalls(
     installs: readonly PluginInstall[],
-    privateListing: { key: PrivateKey; commit: string } | null,
+    privateList: { key: PrivateKey; commit: string } | null,
   ): Promise<'inserted' | 'already_installed' | 'changed'>;
   /**
    * In one transaction: moves an install to other stored files, and adds the installs it newly
    * needs. `changed`, and nothing written, when it is not at `fromCommit` any more, or for what
-   * `insertInstalls` answers so.
+   * `insertInstalls` answers so. A private one's earlier files go with it, unless an entry or
+   * another install is of them.
    */
   replaceInstall(
     updated: PluginInstall,
     added: readonly PluginInstall[],
-    at: { fromCommit: string; privateListing: { key: PrivateKey; commit: string } | null },
+    at: { fromCommit: string; privateList: { key: PrivateKey; commit: string } | null },
   ): Promise<'replaced' | 'changed'>;
+  /** A private one's files go with it, unless an entry or another install is of them. */
   removeInstall(workspaceId: string, installId: string): Promise<'removed' | 'not_found'>;
 
-  /** A private listing's entries' summaries, by name. */
-  privateSummaries(key: PrivateKey, names: readonly string[]): Promise<Map<string, Plugin>>;
+  /** A private list's entries' summaries, by name, while it is of `commit`. */
+  privateSummaries(
+    key: PrivateKey,
+    names: readonly string[],
+    commit: string,
+  ): Promise<Map<string, Plugin>>;
   /** A private plugin's stored files, or null when none are stored. */
-  privateFiles(workspaceId: string, key: ContentKey): Promise<PluginFiles | null>;
+  privateFiles(key: PrivateKey, content: OwnContentKey): Promise<PluginFiles | null>;
   /** A private listing, with the repository it is of. */
   privateListing(key: PrivateKey): Promise<PrivateListingOf | null>;
+  /** A private listing's entries' rows, as a sync compares with them. */
+  rows(key: PrivateKey): Promise<Map<string, RowFacts>>;
   /**
-   * Marks a private listing's sync started: `busy` while another runs (one started after
-   * `cutOff`, not ended).
+   * Marks a private listing's sync started: `busy` while another runs (one started after `cutOff`
+   * that has not ended), or, with `notSince`, when one started after it. `startedAt` names this
+   * sync, and `roundAt` says when the round of syncs it goes on with began, null when it begins one.
    */
-  startSync(key: PrivateKey, at: { now: string; cutOff: string }): Promise<'started' | 'busy' | 'missing'>;
-  saveSync(key: PrivateKey, synced: SyncedListing): Promise<'saved' | 'missing'>;
-  saveSyncFailed(key: PrivateKey, failure: { problem: string; nextSyncAt: string }): Promise<void>;
-  /** Which of these private folders are stored, by `contentKeyOf`, and what each is. */
-  contentsKnown(workspaceId: string, keys: readonly ContentKey[]): Promise<Map<string, StoredContent>>;
-  keepContent(workspaceId: string, content: PrivateContent): Promise<void>;
-  /** Drops the workspace's private folders no entry and no install of it leads to. How many. */
-  dropUnused(workspaceId: string): Promise<number>;
-  /** Private listings whose next sync is due, every workspace's, the most overdue first. */
-  due(now: string, cutOff: string, limit: number): Promise<PrivateKey[]>;
+  startSync(
+    key: PrivateKey,
+    at: { now: string; cutOff: string; notSince?: string | undefined },
+  ): Promise<
+    { kind: 'started'; startedAt: string; roundAt: string | null } | { kind: 'busy' | 'missing' }
+  >;
+  /** A push came that no sync read yet: the listing is due. */
+  wantSync(key: PrivateKey): Promise<void>;
+  /**
+   * Saves what the sync that started at `startedAt` found, in one transaction: `superseded`, and
+   * nothing written, when another took over or the marketplace is gone. An entry whose folder is
+   * not stored is left pending.
+   */
+  saveSync(
+    key: PrivateKey,
+    startedAt: string,
+    synced: SyncedListing,
+  ): Promise<'saved' | 'superseded'>;
+  /** Keeps what was stored, and says why that sync did not finish and when it tries again. */
+  saveSyncFailed(
+    key: PrivateKey,
+    startedAt: string,
+    failure: { problem: string; nextSyncAt: string },
+  ): Promise<void>;
+  /** Which of these private folders are stored, by `folderKey`, each marked as found now. */
+  contentsKnown(
+    key: PrivateKey,
+    folders: readonly SyncFolder[],
+    now: string,
+  ): Promise<Map<string, FolderState>>;
+  /** Keeps private folders, and says what each is, in order: `gone` with their marketplace. */
+  keepContent(key: PrivateKey, content: PrivateContent): Promise<FolderState[] | 'gone'>;
+  /**
+   * Every workspace's, or one marketplace's: drops the private folders that no entry and no install
+   * is of and no sync found since `before`. It needs no sync to have finished. How many went.
+   */
+  dropUnused(before: string, only?: PrivateKey): Promise<number>;
+  /** Every workspace's private listings whose next sync is due, the most overdue first. */
+  due(now: string, cutOff: string): Promise<PrivateKey[]>;
   /** A workspace's private marketplaces of a repository, by its id on GitHub, with their refs. */
   privateMarketplacesOf(
     workspaceId: string,
     repositoryId: number,
   ): Promise<Array<{ marketplaceId: string; ref: string | null }>>;
 };
-
-/** A plugin's stored folder, as one key. */
-export const contentKeyOf = (key: ContentKey): string =>
-  `${key.repository.toLowerCase()} ${key.commit} ${key.path}`;
 
 /**
  * A plugin installed for a workspace, with its stored files and the marketplace's entry it was
@@ -332,8 +364,6 @@ export type InstalledPlugin = {
    * own manifest may give another (`plugin.name`); a page shows `plugin.displayName` when it has one.
    */
   name: string;
-  /** Its marketplace's own name, as the marketplace's file gives it. */
-  marketplace: string;
   /** The GitHub repository its files came from, `owner/name`, and the commit they are of. */
   repository: string;
   commit: string;
