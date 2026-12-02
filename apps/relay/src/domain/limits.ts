@@ -79,4 +79,16 @@ export const LIMITS = {
   refusedReportsPerRun: 20,
   /** How long an agent's MCP session may sit with no request before the relay ends it. */
   idleSessionMs: 600_000,
+  /**
+   * The most of one answer of a sign-in the relay reads (a metadata document, a registration, a
+   * token), in bytes: each is a few hundred bytes, so a larger one is no answer.
+   */
+  oauthBytes: 64 * 1024,
+  /** How long one request of a sign-in may take. */
+  oauthRequestMs: 8000,
+  /**
+   * How long one ask of the internal door's sign-in routes may take, every request of it
+   * together (a discovery asks up to a dozen addresses): within the API's wait (25 s).
+   */
+  oauthMs: 20_000,
 } as const;
