@@ -92,3 +92,21 @@ export function installationOfEvent(payload: Record<string, unknown>): number | 
   const { id } = installation as { id?: unknown };
   return typeof id === 'number' && Number.isSafeInteger(id) && id >= 1 ? id : null;
 }
+
+/** What a `push` says of where it went: the repository by its id, the ref pushed, its default branch. */
+export type PushFacts = { repositoryId: number; ref: string | null; defaultBranch: string | null };
+
+/** A `push` event's facts, or null when its payload says no repository by id. */
+export function pushOf(payload: Record<string, unknown>): PushFacts | null {
+  const repository = payload.repository;
+  if (typeof repository !== 'object' || repository === null) return null;
+  const { id, default_branch: defaultBranch } = repository as Record<string, unknown>;
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return null;
+  const ref = typeof payload.ref === 'string' && payload.ref.length <= 255 ? payload.ref : null;
+  return {
+    repositoryId: id,
+    ref,
+    defaultBranch:
+      typeof defaultBranch === 'string' && defaultBranch.length <= 255 ? defaultBranch : null,
+  };
+}

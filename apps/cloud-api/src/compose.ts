@@ -49,7 +49,10 @@ import { createRunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { createSlackStores } from './company/adapters/persistence/slackStores.js';
 import { createBoundSealer, createSecretSealer } from './company/adapters/sealing/secretSealer.js';
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
-import { createPluginStore } from './company/adapters/persistence/plugins.js';
+import {
+  createPluginCatalogUse,
+  createPluginStore,
+} from './company/adapters/persistence/plugins.js';
 import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
 import { createRelayProbe } from './company/adapters/relay/relayProbe.js';
 import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
@@ -60,9 +63,12 @@ import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
-import { createPlugins } from './company/application/plugins.js';
+import { createPlugins, installedPluginFiles } from './company/application/plugins.js';
+import { createPluginSyncs } from './company/application/pluginSync.js';
+import { createCatalogStore } from './catalog/adapters/persistence/catalogStore.js';
+import { createCatalog } from './catalog/application/catalog.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
-import { installedPluginsForRuns, keepingRunsInStep } from './company/application/agentRuns.js';
+import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
 import { checkHealth as checkCompanyHealth } from './company/application/health.js';
 import { answeringInSlack } from './company/application/slackAnswers.js';
@@ -131,6 +137,22 @@ const afterTheAnswer =
 /** The machine's clock, as accounts reads it. */
 const accountsClock: Clock = { now: () => new Date() };
 
+/** Runs each work after the one before it is done: one plugin sync at a time in this process. */
+function oneAtATime() {
+  let chain: Promise<unknown> = Promise.resolve();
+  return <T>(work: () => Promise<T>): Promise<T> => {
+    const next = chain.then(work, work);
+    chain = next.then(
+      () => {},
+      () => {},
+    );
+    return next;
+  };
+}
+
+/** How often the plugin syncs look for what is due: every listing syncs about once a day. */
+const PLUGIN_SYNC_ROUND_MS = 10 * 60 * 1000;
+
 /** The app, assembled. */
 export type Api = {
   app: OpenAPIHono;
@@ -140,6 +162,12 @@ export type Api = {
   injectWebSocket: RunnerSocket['injectWebSocket'];
   /** Closes every runner's socket, so a server that is closing is not held open by one. */
   closeRunnerSockets: () => void;
+  /**
+   * Starts the plugin marketplaces' daily round: every few minutes, the public plugin catalog's
+   * listings and the workspaces' private ones that are due sync, one at a time. `main.ts` calls it
+   * once and the answer stops it; a test never does.
+   */
+  startPluginSyncs: () => () => void;
 };
 
 /**
@@ -356,9 +384,41 @@ export async function composeApi(
         : { template: sandboxLinksAt, grants: passKey?.linkGrants ?? null },
   });
 
-  // The plugins installed for each workspace, kept at the commit they were installed at: the
-  // plugins' routes manage them, and every agent run carries their skills.
+  // Agent plugins. Only a marketplace's sync reads GitHub. A public one's listing and plugins are
+  // the public plugin catalog's, read with no credential and kept once for every workspace; a
+  // private one's are the workspace's own, read with a token of its own GitHub installation,
+  // narrowed to that repository. One sync runs at a time in this process.
   const pluginStore = createPluginStore(db.company);
+  const repositoryReader = createRepositoryReader({ log: report });
+  const syncOneAtATime = oneAtATime();
+  const catalog = createCatalog({
+    // The catalog's reader takes no credential, so none ever reaches it.
+    reader: {
+      resolve: (repository, ref) => repositoryReader.resolve(repository, { ref: ref ?? undefined }),
+      readFolders: (repository, sha, folders) =>
+        repositoryReader.readFolders(repository, sha, folders),
+    },
+    store: createCatalogStore(db.catalog),
+    users: createPluginCatalogUse(db.company),
+    clock: systemClock,
+    serial: syncOneAtATime,
+    report,
+  });
+  const pluginSyncs = createPluginSyncs({
+    store: pluginStore,
+    reader: repositoryReader,
+    installations: gitHubStores.installations,
+    github,
+    mints: gitHubStores.mints,
+    clock: systemClock,
+    catalog,
+    serial: syncOneAtATime,
+    report,
+    log: console,
+  });
+  // Every agent run carries the installed plugins' skills, from their stored files.
+  const pluginsForRuns = (workspaceId: string) =>
+    installedPluginFiles({ store: pluginStore, catalog }, workspaceId);
 
   registerGitHubRoutes(app, {
     whoIsAsking,
@@ -382,8 +442,12 @@ export async function composeApi(
         runs: company.runs,
         serversForRun: (workspaceId, factoryId, team) =>
           mcpConnections.serversForRun(workspaceId, factoryId, team),
-        installedPluginFiles: (workspaceId) => installedPluginsForRuns(pluginStore, workspaceId),
+        installedPluginFiles: pluginsForRuns,
         report,
+      },
+      // A push to a repository a workspace holds syncs its private marketplaces of it.
+      pushed: (workspaceId, push) => {
+        later(() => pluginSyncs.pushed(workspaceId, push));
       },
     },
   });
@@ -432,8 +496,7 @@ export async function composeApi(
                 runs: company.runs,
                 serversForRun: (workspaceId, factoryId, team) =>
                   mcpConnections.serversForRun(workspaceId, factoryId, team),
-                installedPluginFiles: (workspaceId) =>
-                  installedPluginsForRuns(pluginStore, workspaceId),
+                installedPluginFiles: pluginsForRuns,
                 teams: company.teams,
                 membership,
                 apps: slackStores.apps,
@@ -459,17 +522,22 @@ export async function composeApi(
   // answers 503 `relay_not_configured`.
   registerMcpConnectionRoutes(app, { whoIsAsking, membership, connections: mcpConnections });
 
-  // Agent plugins, read from GitHub repositories and kept at the commit they were installed at.
-  // A public repository needs no credential; a private one is read with a token of the workspace's
-  // own GitHub installation, narrowed to it.
   const plugins = createPlugins({
     store: pluginStore,
-    reader: createRepositoryReader({ log: report }),
+    reader: repositoryReader,
     installations: gitHubStores.installations,
     github,
     mints: gitHubStores.mints,
     clock: systemClock,
+    catalog,
+    syncs: pluginSyncs,
+    serial: syncOneAtATime,
     ids: randomIds,
+    wait: (ms) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms).unref();
+      }),
+    report,
     log: console,
   });
   registerPluginRoutes(app, { whoIsAsking, membership, plugins });
@@ -522,5 +590,25 @@ export async function composeApi(
     auth,
     injectWebSocket: runner.injectWebSocket,
     closeRunnerSockets: runner.closeAll,
+    startPluginSyncs() {
+      let running = false;
+      const round = async () => {
+        if (running) return;
+        running = true;
+        try {
+          await catalog.syncDue();
+          await pluginSyncs.syncDue();
+        } catch (error) {
+          report(
+            `The plugin syncs' round stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
+          );
+        } finally {
+          running = false;
+        }
+      };
+      const timer = setInterval(() => void round(), PLUGIN_SYNC_ROUND_MS);
+      timer.unref();
+      return () => clearInterval(timer);
+    },
   };
 }

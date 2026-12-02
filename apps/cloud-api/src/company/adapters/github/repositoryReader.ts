@@ -84,7 +84,6 @@ function rateLimitOf(response: Response, nowMs: number): RateLimited | null {
   return {
     kind: 'rate-limited',
     resetsAt: resetsAtMs === null ? null : new Date(resetsAtMs).toISOString(),
-    by: 'github',
   };
 }
 

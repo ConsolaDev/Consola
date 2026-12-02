@@ -1,0 +1,140 @@
+// The public plugin catalog's tables (CON-268): platform data, public plugin content read from
+// GitHub without any credential, which belongs to no workspace, so none carries a workspace's id
+// (`src/rules.test.ts`, `CATALOG_TABLES`). What a workspace added or installed of it is in that
+// workspace's own tables, by these tables' keys alone, with no foreign key into them. What was read
+// is JSON text: `json` and `jsonb` both refuse a `\u0000` escape, which someone else's file can hold.
+
+import {
+  bigint,
+  foreignKey,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
+
+const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
+
+/**
+ * A public marketplace as its last sync read it, by its repository's id on GitHub and the ref it is
+ * read at (`ref_key`, `` for the default branch): its list (factory-spec's `Marketplace`, with every
+ * entry's own fields, as JSON), its problems, and how its syncs stand. `unused_since` is when the
+ * workspaces stopped using it, or null while one does.
+ */
+export const publicPluginListings = pgTable(
+  'public_plugin_listing',
+  {
+    repositoryId: bigint('repository_id', { mode: 'number' }).notNull(),
+    refKey: text('ref_key').notNull(),
+    ref: text('ref'),
+    repository: text('repository').notNull(),
+    commit: text('commit').notNull(),
+    readAt: at('read_at').notNull(),
+    marketplace: text('marketplace').notNull(),
+    problems: text('problems').notNull(),
+    syncState: text('sync_state').notNull(),
+    syncProblem: text('sync_problem'),
+    syncedAt: at('synced_at'),
+    syncedCommit: text('synced_commit'),
+    nextSyncAt: at('next_sync_at'),
+    syncStartedAt: at('sync_started_at'),
+    unusedSince: at('unused_since'),
+  },
+  (table) => [
+    primaryKey({ name: 'public_plugin_listing_pk', columns: [table.repositoryId, table.refKey] }),
+  ],
+);
+
+/**
+ * Each entry of a public listing at its last sync: where it led (a repository, its name in
+ * lowercase, a commit and a folder), what that folder held (`digest`) and what was read of it with
+ * the entry (`summary`, factory-spec's `Plugin` as JSON), or why it cannot be installed (`problem`).
+ */
+export const publicPluginEntries = pgTable(
+  'public_plugin_entry',
+  {
+    repositoryId: bigint('repository_id', { mode: 'number' }).notNull(),
+    refKey: text('ref_key').notNull(),
+    name: text('name').notNull(),
+    state: text('state').notNull(),
+    repository: text('repository'),
+    repositoryKey: text('repository_key'),
+    commit: text('commit'),
+    path: text('path'),
+    digest: text('digest'),
+    problem: text('problem'),
+    summary: text('summary'),
+  },
+  (table) => [
+    primaryKey({
+      name: 'public_plugin_entry_pk',
+      columns: [table.repositoryId, table.refKey, table.name],
+    }),
+    foreignKey({
+      name: 'public_plugin_entry_listing_fk',
+      columns: [table.repositoryId, table.refKey],
+      foreignColumns: [publicPluginListings.repositoryId, publicPluginListings.refKey],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * A public plugin's folder at a commit: by its repository's name in lowercase, the commit and the
+ * folder (`` for the root), what it held (`digest`), or why it was refused (`problem`).
+ */
+export const publicPlugins = pgTable(
+  'public_plugin',
+  {
+    repositoryKey: text('repository_key').notNull(),
+    commit: text('commit').notNull(),
+    path: text('path').notNull(),
+    repository: text('repository').notNull(),
+    state: text('state').notNull(),
+    problem: text('problem'),
+    digest: text('digest'),
+    readAt: at('read_at').notNull(),
+    unusedSince: at('unused_since'),
+  },
+  (table) => [
+    primaryKey({
+      name: 'public_plugin_pk',
+      columns: [table.repositoryKey, table.commit, table.path],
+    }),
+  ],
+);
+
+/** A file's text, once, by the SHA-256 of its bytes, whichever public plugins hold it. */
+export const publicPluginFiles = pgTable('public_plugin_file', {
+  sha256: text('sha256').primaryKey(),
+  content: text('content').notNull(),
+  bytes: integer('bytes').notNull(),
+});
+
+/** Which files a public plugin's folder held, by their paths in it: `sha256` null for one not text. */
+export const publicPluginFilePaths = pgTable(
+  'public_plugin_file_path',
+  {
+    repositoryKey: text('repository_key').notNull(),
+    commit: text('commit').notNull(),
+    path: text('path').notNull(),
+    filePath: text('file_path').notNull(),
+    sha256: text('sha256'),
+  },
+  (table) => [
+    primaryKey({
+      name: 'public_plugin_file_path_pk',
+      columns: [table.repositoryKey, table.commit, table.path, table.filePath],
+    }),
+    foreignKey({
+      name: 'public_plugin_file_path_plugin_fk',
+      columns: [table.repositoryKey, table.commit, table.path],
+      foreignColumns: [publicPlugins.repositoryKey, publicPlugins.commit, publicPlugins.path],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'public_plugin_file_path_file_fk',
+      columns: [table.sha256],
+      foreignColumns: [publicPluginFiles.sha256],
+    }),
+  ],
+);

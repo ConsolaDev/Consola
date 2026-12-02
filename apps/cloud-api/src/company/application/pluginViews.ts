@@ -41,6 +41,11 @@ export type MarketplaceView = {
   readAt: string;
   pluginCount: number;
   problems: Problem[];
+  syncState: 'ok' | 'syncing' | 'failed';
+  syncedAt: string | null;
+  syncedCommit: string | null;
+  syncProblem: string | null;
+  nextSyncAt: string | null;
 };
 
 export type MarketplaceEntryView = {
@@ -57,6 +62,9 @@ export type MarketplaceEntryView = {
     | { kind: 'github'; repository: string; path?: string; ref?: string; sha?: string }
     | { kind: 'unsupported'; message: string };
   installId: string | null;
+  state: 'ready' | 'refused' | 'pending';
+  commit: string | null;
+  problem: string | null;
 };
 
 export type MarketplaceDetail = MarketplaceView & {
@@ -196,13 +204,10 @@ type MarketplaceNotFound = { kind: 'marketplace-not-found' };
 type PluginNotFound = { kind: 'plugin-not-found' };
 /** None of that name, or a private one the workspace's GitHub connection does not cover. */
 type RepositoryNotFound = { kind: 'repository-not-found' };
+/** GitHub did not answer, or refused to for now, its rate limit included. */
 type RepositoryUnavailable = { kind: 'repository-unavailable' };
-/** A limit for reading GitHub was reached: GitHub's, or the workspace's members' this minute. */
-type RateLimited = {
-  kind: 'rate-limited';
-  resetsAt: string | null;
-  by: 'github' | 'workspace';
-};
+/** No sync of its marketplace has stored the plugin yet. */
+type NotSynced = { kind: 'not-synced' };
 type InvalidMarketplace = { kind: 'invalid-marketplace'; problems: Problem[] };
 type InvalidPlugin = { kind: 'invalid-plugin'; problems: Problem[] };
 /** What would be installed is not exactly what was approved. Nothing was written. */
@@ -214,8 +219,7 @@ export type AddMarketplaceAnswer =
   | InvalidMarketplace
   | { kind: 'exists' }
   | RepositoryNotFound
-  | RepositoryUnavailable
-  | RateLimited;
+  | RepositoryUnavailable;
 
 export type RefreshMarketplaceAnswer =
   | { kind: 'refreshed'; marketplace: MarketplaceDetail }
@@ -223,8 +227,7 @@ export type RefreshMarketplaceAnswer =
   | MarketplaceNotFound
   | InvalidMarketplace
   | RepositoryNotFound
-  | RepositoryUnavailable
-  | RateLimited;
+  | RepositoryUnavailable;
 
 export type RemoveMarketplaceAnswer =
   | { kind: 'removed' }
@@ -238,9 +241,7 @@ export type PreviewAnswer =
   | MarketplaceNotFound
   | PluginNotFound
   | InvalidPlugin
-  | RepositoryNotFound
-  | RepositoryUnavailable
-  | RateLimited;
+  | NotSynced;
 
 export type InstallAnswer =
   | { kind: 'installed'; installed: PluginSummary[]; missing: MissingPlugin[] }
@@ -250,9 +251,7 @@ export type InstallAnswer =
   | InvalidPlugin
   | Moved
   | { kind: 'already-installed' }
-  | RepositoryNotFound
-  | RepositoryUnavailable
-  | RateLimited;
+  | NotSynced;
 
 export type UpdatePreviewAnswer =
   | { kind: 'read'; preview: PluginUpdatePreview }
@@ -260,9 +259,7 @@ export type UpdatePreviewAnswer =
   | PluginNotFound
   | InvalidPlugin
   | { kind: 'unlisted' }
-  | RepositoryNotFound
-  | RepositoryUnavailable
-  | RateLimited;
+  | NotSynced;
 
 export type UpdateAnswer =
   | {
@@ -276,9 +273,7 @@ export type UpdateAnswer =
   | InvalidPlugin
   | Moved
   | { kind: 'unlisted' }
-  | RepositoryNotFound
-  | RepositoryUnavailable
-  | RateLimited;
+  | NotSynced;
 
 export type RemovePluginAnswer =
   | { kind: 'removed' }

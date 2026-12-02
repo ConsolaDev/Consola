@@ -15,6 +15,8 @@ import type { InvitationHooks } from '../accounts/adapters/persistence/invitatio
 import type { RemovalHooks } from '../accounts/adapters/persistence/membershipWrites.js';
 import { schema as accountsSchema } from '../accounts/adapters/persistence/schema.js';
 import type { WorkspaceStoreHooks } from '../accounts/adapters/persistence/workspaceStore.js';
+import type { Database as CatalogDatabase } from '../catalog/adapters/persistence/database.js';
+import { schema as catalogSchema } from '../catalog/adapters/persistence/schema.js';
 import type {
   Database as CompanyDatabase,
   Transaction as CompanyTransaction,
@@ -29,21 +31,22 @@ import { schema as companySchema } from '../company/adapters/persistence/schema.
 import { openWorkspace } from '../company/adapters/persistence/teams.js';
 
 /**
- * Every table the app holds, both parts': the one schema, put together only here, where both
- * parts' tables are visible. `drizzle.config.ts` generates the one migration chain (`drizzle/`)
+ * Every table the app holds, every part's: the one schema, put together only here, where every
+ * part's tables are visible. `drizzle.config.ts` generates the one migration chain (`drizzle/`)
  * from the same files, and `src/rules.test.ts` checks it against the two rules. No store is typed
  * over it: each part types its own over its own tables alone.
  */
-export const SCHEMA = { ...accountsSchema, ...companySchema, ...gitHubTables };
+export const SCHEMA = { ...accountsSchema, ...companySchema, ...gitHubTables, ...catalogSchema };
 
 /**
  * The one database, as each part reads and writes it: a Drizzle instance per part, each typed
- * over that part's own tables, on one client. So the two share every connection and every
- * transaction, and neither sees the other's tables in its types.
+ * over that part's own tables, on one client. So the parts share every connection and every
+ * transaction, and none sees another's tables in its types.
  */
 export type AppDatabase = {
   accounts: AccountsDatabase;
   company: CompanyDatabase;
+  catalog: CatalogDatabase;
 };
 
 export type OpenDatabase = AppDatabase & { close(): Promise<void> };
@@ -76,6 +79,7 @@ export function openDatabase(url: string): OpenDatabase {
     const opened: OpenDatabase = {
       accounts: drizzlePglite(client, { schema: accountsSchema }),
       company: drizzlePglite(client, { schema: companySchema }),
+      catalog: drizzlePglite(client, { schema: catalogSchema }),
       close: () => client.close(),
     };
     migrators.set(opened, () =>
@@ -94,6 +98,7 @@ export function openDatabase(url: string): OpenDatabase {
     const opened: OpenDatabase = {
       accounts: drizzleNodePg(pool, { schema: accountsSchema }),
       company: drizzleNodePg(pool, { schema: companySchema }),
+      catalog: drizzleNodePg(pool, { schema: catalogSchema }),
       close: () => pool.end(),
     };
     migrators.set(opened, () =>

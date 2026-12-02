@@ -12,6 +12,7 @@ export default defineConfig({
     './src/company/adapters/persistence/slackTables.ts',
     './src/company/adapters/persistence/connectionTables.ts',
     './src/company/adapters/persistence/pluginTables.ts',
+    './src/catalog/adapters/persistence/catalogTables.ts',
   ],
   out: './drizzle',
 });

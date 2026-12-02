@@ -7,7 +7,6 @@ import {
 import type {
   AgentTeam,
   InstalledSkills,
-  MarketplaceEntry,
   PullRequestEvent,
   TeamAutomation,
 } from '@consola/factory-spec';
@@ -22,14 +21,12 @@ import {
   PLUGINS_UNREAD_WORDS,
   pluginsLeftOutLine,
 } from '../domain/agentRun.js';
-import type { AgentRunFacts, PluginOfRun } from '../domain/agentRun.js';
+import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import type { GitHubEvent } from '../domain/webhooks.js';
 import { handToRunner } from './cloudSessions.js';
-import type { PluginStore } from './pluginPorts.js';
-import { installedPluginFiles } from './plugins.js';
 import type { AgentRunPorts, Clock, CloudSessionStore, RunStore } from './ports.js';
 import { recordRun } from './runs.js';
 
@@ -51,32 +48,6 @@ export type { GitHubEvent } from '../domain/webhooks.js';
 
 /** The event's name GitHub gives a pull request's webhook. */
 const PULL_REQUEST = 'pull_request';
-
-/**
- * The plugins installed for a workspace, as agent runs read them (`installedPluginFiles`), each with
- * its entry in its marketplace as that was last read, when it still lists it: what an entry names
- * for servers or hooks is never carried. The install keeps no entry of its own, so an entry the
- * marketplace has changed since is the new one; a file the old one named that holds servers or
- * hooks is left out by what it holds (factory-spec's `pluginSkillFiles`).
- */
-export async function installedPluginsForRuns(
-  store: Pick<PluginStore, 'installs' | 'marketplaces' | 'allFiles'>,
-  workspaceId: string,
-): Promise<PluginOfRun[]> {
-  const [plugins, installs, marketplaces] = await Promise.all([
-    installedPluginFiles({ store }, workspaceId),
-    store.installs(workspaceId),
-    store.marketplaces(workspaceId),
-  ]);
-  const listed = new Map(marketplaces.map((each) => [each.marketplaceId, each.marketplace]));
-  const entries = new Map<string, MarketplaceEntry>();
-  for (const install of installs) {
-    const marketplace = listed.get(install.marketplaceId);
-    const entry = marketplace?.plugins.find((each) => each.name === install.name);
-    if (entry !== undefined) entries.set(install.installId, entry);
-  }
-  return plugins.map((plugin) => ({ ...plugin, entry: entries.get(plugin.installId) }));
-}
 
 /**
  * The skills of the plugins installed for a workspace, as a run's plan takes them, with each
