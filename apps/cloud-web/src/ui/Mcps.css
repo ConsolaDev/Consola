@@ -1,0 +1,300 @@
+/* Customize › MCPs, over the pieces Customize shares (`CustomizeHeader`, `ItemRow`), and what its
+   dialog adds to New factory's look. Every class here is `mcps-`, or `mcp-` in the dialog. */
+
+.mcps-page {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.mcps-none {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-md);
+}
+
+.mcps-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.mcps-spin {
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mcps-spin {
+    animation: mcps-spin 1s linear infinite;
+  }
+
+  .mcps-drawn path,
+  .mcps-copied path {
+    stroke-dasharray: 24;
+    animation: mcps-draw 220ms var(--ease-out-quart);
+  }
+
+  .mcp-dialog-tile {
+    animation: mcps-arrive 160ms var(--ease-out-quart);
+  }
+}
+
+@keyframes mcps-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mcps-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+
+@keyframes mcps-arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+/* ---- A server's tools ---- */
+
+.mcps-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mcps-tool-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.mcps-tool-kind {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.mcps-tool-kind[data-writes] {
+  color: var(--amber-11);
+}
+
+.mcps-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcps-tool-group > .mcp-link {
+  font-size: var(--font-size-sm);
+}
+
+.mcps-chip {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 8px;
+  border: 1px solid var(--gray-a4);
+  border-radius: 6px;
+  background: var(--gray-a2);
+  color: var(--gray-12);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- The dialog ---- */
+
+.factory-dialog.mcp-dialog {
+  max-height: 90vh;
+}
+
+.mcp-dialog fieldset > .label {
+  margin-bottom: 8px;
+}
+
+.mcp-address-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mcp-dialog .factory-dialog-head {
+  align-items: flex-start;
+  justify-content: flex-start;
+  margin-bottom: 12px;
+}
+
+.mcp-dialog .factory-dialog-close {
+  margin-left: auto;
+}
+
+.mcp-dialog-text {
+  display: flex;
+  flex-direction: column;
+  align-self: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mcp-dialog .factory-dialog-title {
+  overflow-wrap: anywhere;
+}
+
+.mcp-dialog-line {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mcp-dialog .factory-dialog-intro {
+  color: var(--text-2);
+}
+
+.mcp-dialog-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.mcp-dialog-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* The well-known services: a logo over a name, four across. */
+.mcp-services {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mcp-service {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 6px 10px;
+  border: 1px solid var(--gray-a4);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--gray-12);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.mcp-service:hover:not(:disabled) {
+  border-color: var(--gray-a6);
+  background: var(--gray-a3);
+}
+
+.mcp-service[aria-pressed="true"],
+.mcp-service[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: var(--accent-8);
+  background: var(--accent-a3);
+}
+
+.mcp-service:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 1px;
+}
+
+/* Two fields side by side where there is room. */
+.mcp-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* How the server is signed in to: one line, whose room stays as it changes. */
+.mcp-sign-in {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 18px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+}
+
+.mcp-sign-in svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.mcp-sign-in[data-kind="offered"] svg {
+  color: var(--green-11);
+}
+
+.mcp-dialog .actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.mcp-dialog .actions .button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Many factories scroll in their own list, so what follows it stays near. */
+.mcp-dialog .mcp-grants {
+  max-height: 236px;
+  overflow-y: auto;
+}
+
+.mcp-other-way {
+  margin-right: auto;
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 520px) {
+  .mcp-services {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mcp-service {
+    flex-direction: row;
+    padding: 8px 10px;
+  }
+
+  .mcp-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  /* On a line of its own, above the two buttons. */
+  .mcp-other-way {
+    flex-basis: 100%;
+    margin-bottom: 4px;
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcp-service {
+    transition: none;
+  }
+}

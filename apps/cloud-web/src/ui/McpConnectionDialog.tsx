@@ -1,10 +1,10 @@
-import { TriangleAlert, X } from 'lucide-react';
+import { Check, Info, LoaderCircle, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
 import {
   accountUseWords,
-  API_KEY_LABEL,
+  ACTS_AS_YOU,
   ASKING_SIGN_IN,
   connectionHealthWords,
   DISPLAY_NAME_HINT,
@@ -16,22 +16,29 @@ import {
   headerNameHint,
   noSignInWords,
   otherSiteWarning,
-  signInLabel,
+  signInOffered,
+  signInWithLabel,
+  SIGN_IN_UNKNOWN,
   signInStartWords,
   KEY_ADD_HINT,
   KEY_EDIT_HINT,
-  MCP_PURPOSE,
+  MCP_DIALOG_INTRO,
   messagesForMcpAnswer,
   NAME_HINT,
   NO_FACTORIES_TO_GRANT,
   NO_RELAY_FOR_CHECK,
+  NOT_ASKED_SIGN_IN,
   NOT_GRANTED_HINT,
   OWN_ACCESS_HINT,
   OWNER_HINT,
   toolsReadWords,
+  TRY_AGAIN_INLINE,
   URL_HINT,
+  USE_API_KEY,
+  USE_SIGN_IN,
 } from '../domain/mcpConnectionMessages';
 import { MCP_CATALOGUE, draftFromCatalogue } from '../domain/mcpCatalogue';
+import type { McpCatalogueEntry } from '../domain/mcpCatalogue';
 import {
   accessOf,
   asksForSignIn,
@@ -63,20 +70,27 @@ import type {
   Owner,
   SignInOffer,
 } from '../domain/mcpConnections';
-import { pluginAddressNote, pluginAddressProblem } from '../domain/pluginMessages';
+import { addressOfService, brandOfMcp, hostOfMcp } from '../domain/mcpList';
+import { pluginAddressNote, pluginAddressProblem, SIGN_IN_OR_KEY } from '../domain/pluginMessages';
 import { mcpConnectionsService } from '../services/mcpConnections';
 import { goToSignIn } from '../services/mcpSignInAddress';
-import { ToolList, Words } from './McpConnections';
+import { rememberSignIn, takeRememberedSignIn } from '../services/mcpSignInMemory';
+import { BrandTile } from './BrandTile';
+import { Words } from './McpConnections';
+import { ToolChips } from './McpTools';
+import { NoticeCard } from './NoticeCard';
 import './NewFactoryDialog.css';
 import './McpConnections.css';
+import './Mcps.css';
 
 /**
  * What the dialog is for: a server to add, its owner chosen in the dialog or, from a factory's
- * page, fixed to that factory, its form started with what a plugin says of it (`start`); or a
- * connection to edit, whose name and owner stay.
+ * page, fixed to that factory, its form started with what a plugin says of it (`start`) or from a
+ * well-known service (`service`, its id in `MCP_CATALOGUE`); or a connection to edit, whose name and
+ * owner stay.
  */
 export type McpDialogMode =
-  | { kind: 'add'; owner?: Owner; start?: McpStart }
+  | { kind: 'add'; owner?: Owner; start?: McpStart; service?: string }
   | { kind: 'edit'; connection: McpConnection };
 
 /** The fields, in the order the dialog shows them, for the keyboard to go to the first refused. */
@@ -90,6 +104,11 @@ const GRANT_CHOICES: ReadonlyArray<{ access: McpAccess | null; label: string }> 
   { access: 'write', label: 'Read and write' },
 ];
 
+/** A new form, started from a well-known service when one was chosen for it. */
+function startedFrom(draft: McpDraft, service: McpCatalogueEntry | undefined): McpDraft {
+  return service === undefined ? draft : draftFromCatalogue(draft, service);
+}
+
 /**
  * Add or edit an MCP connection (CON-228), a native modal dialog drawn as New factory is: the name
  * pages show and the name files use (suggested from the first until the person types one), the
@@ -98,9 +117,10 @@ const GRANT_CHOICES: ReadonlyArray<{ access: McpAccess | null; label: string }> 
  * write, none by default; for a factory's own, Read or Read and write, Read by default.
  *
  * The key is write-only: it is never shown, an edit's empty field keeps it, and the form forgets
- * it once sent. A new connection may sign in instead (CON-270): as the address is typed the page
- * asks the API whether the server offers a sign-in Consola can use, and offers Sign in where it
- * does (an API key otherwise, or as a choice); before the person leaves for the service it says
+ * it once sent. A new connection signs in where it can (CON-270): as the address is typed the page
+ * asks the API whether the server offers a sign-in Consola can use (`SignInStatus`), and no key is
+ * asked for until it answered. Where it does, "Sign in with Notion" is the main button, and an API
+ * key a quiet choice beside it; before the person leaves for the service it says
  * whose account which server will use, by host (`accountUseWords`), and warns when the two are not
  * one site (`otherSiteWarning`), then adds the connection and sends the browser to the service's
  * sign-in page, which the API refuses unless it is the one said. A short list of well-known
@@ -136,6 +156,8 @@ export function McpConnectionDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const editing = mode.kind === 'edit';
   const start = mode.kind === 'add' ? mode.start : undefined;
+  const service =
+    mode.kind === 'add' ? MCP_CATALOGUE.find(({ id: each }) => each === mode.service) : undefined;
   const ownerFixed = mode.kind === 'edit' || mode.owner !== undefined;
   // The connection as the API last answered it, which an edit compares the form with.
   const [current, setCurrent] = useState<McpConnection | null>(
@@ -144,9 +166,11 @@ export function McpConnectionDialog({
   const [draft, setDraft] = useState<McpDraft>(() =>
     mode.kind === 'edit'
       ? draftOf(mode.connection)
-      : newMcpDraft(mode.owner ?? { kind: 'workspace' }, start),
+      : startedFrom(newMcpDraft(mode.owner ?? { kind: 'workspace' }, start), service),
   );
-  const [nameTyped, setNameTyped] = useState(editing || draft.name !== '');
+  const [nameTyped, setNameTyped] = useState(
+    editing || (draft.name !== '' && service === undefined),
+  );
   const [tried, setTried] = useState(false);
   const [messages, setMessages] = useState<McpProblems>({});
   const [pending, setPending] = useState(false);
@@ -157,6 +181,8 @@ export function McpConnectionDialog({
   const [asked, setAsked] = useState<SignInOffer>({ kind: 'unasked' });
   // Whether the person chose how it connects; until then a sign-in offered is chosen for them.
   const [authChosen, setAuthChosen] = useState(editing || startsWithKey(start));
+  // Counts the person's Try again, which asks the same address once more.
+  const [askAgain, setAskAgain] = useState(0);
   const [region, setRegion] = useState<Record<string, string>>({});
   // The field the keyboard goes to once the form is enabled again after a refusal.
   const [focusRequest, setFocusRequest] = useState<{ field: Field } | null>(null);
@@ -197,6 +223,7 @@ export function McpConnectionDialog({
   });
   const workspaceId = workspace.id;
   const template = start?.template ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Try again (`askAgain`) asks the same address again.
   useEffect(() => {
     if (editing || !asksForSignIn(draft.url)) return;
     if (pluginAddressProblem(template, draft.url) !== null) return;
@@ -219,19 +246,24 @@ export function McpConnectionDialog({
       current = false;
       clearTimeout(timer);
     };
-  }, [draft.url, editing, template, workspaceId]);
+  }, [draft.url, editing, template, workspaceId, askAgain]);
 
   const focusField = useEffectEvent((field: Field) => inputs[field].current?.focus());
   useEffect(() => {
     if (focusRequest !== null) focusField(focusRequest.field);
   }, [focusRequest]);
 
+  // How the server is signed in to is not known yet, and the person chose no way: no key is asked.
+  const waiting = !editing && !authChosen && (offer.kind === 'unasked' || offer.kind === 'asking');
+
   /**
    * What is wrong before sending: the form's own rules, and for a plugin's server, an address held
    * to the plugin's, each part it leaves filled in as its place allows (`pluginAddressProblem`).
    */
   function formProblems(next: McpDraft): McpProblems {
-    const problems = mcpFormProblems(next, editing);
+    const problems = { ...mcpFormProblems(next, editing) };
+    // A key not asked for yet is not missing: the server is asked first how it is signed in to.
+    if (waiting) delete problems.apiKey;
     if (start === undefined || problems.url !== undefined) return problems;
     const address = pluginAddressProblem(start.template, next.url);
     return address === null ? problems : { ...problems, url: address };
@@ -264,7 +296,9 @@ export function McpConnectionDialog({
         answer.connection.connectionId,
         to,
       );
+      rememberSignIn(answer.connection.connectionId);
       if (started.kind === 'started' && goToSignIn(started.url)) return;
+      takeRememberedSignIn();
       setPending(false);
       setSignInError(
         signInStartWords(started.kind === 'started' ? { kind: 'unsafe-address' } : started),
@@ -360,10 +394,30 @@ export function McpConnectionDialog({
     ? `${editing ? 'Saved' : 'Added'} ${saved.displayName}`
     : mode.kind === 'edit'
       ? `Edit ${mode.connection.displayName}`
-      : 'Connect an MCP server';
+      : start !== undefined
+        ? `Connect ${start.draft.displayName}`
+        : service === undefined
+          ? 'Add an MCP'
+          : `Connect ${service.name}`;
+  // The service the form was started from, while it still carries its name.
+  const picked = MCP_CATALOGUE.find((entry) => entry.name === draft.displayName);
+  // Whose server it is, as the address typed says; a logo only where its host is the vendor's.
+  const brand = brandOfMcp(draft.url);
+  const host = hostOfMcp(draft.url);
+  // What is worth saying of the address: parts to fill in, or that it is no longer the plugin's.
+  const addressNote =
+    fillInWords(draft.url) ??
+    (start === undefined ? null : pluginAddressNote(start.template, draft.url)) ??
+    (editing ? URL_HINT : null);
   const choice = headerChoiceOf(draft);
-  // A sign-in waits until the person can read whose account which server will use.
-  const unsaid = !editing && draft.auth === 'oauth' && offer.kind !== 'offered';
+  // A sign-in waits until the person can read whose account which server will use, and a key until
+  // the server has said whether it takes a sign-in.
+  const unsaid =
+    !editing &&
+    (waiting ? offer.kind === 'asking' : draft.auth === 'oauth' && offer.kind !== 'offered');
+  const signsIn = !editing && draft.auth === 'oauth' && offer.kind === 'offered';
+  // The key's form is shown, so the other way in is the sign-in.
+  const keyed = draft.auth === 'api_key' && !waiting;
   const otherSite = offer.kind === 'offered' ? otherSiteWarning(offer) : null;
   const ownerName = (owner: Owner) =>
     owner.kind === 'workspace'
@@ -390,9 +444,19 @@ export function McpConnectionDialog({
       }}
     >
       <div className="factory-dialog-head">
-        <h2 id={`${id}-title`} className="factory-dialog-title">
-          {title}
-        </h2>
+        {(editing || start !== undefined || brand !== null) && (
+          <span key={brand?.id} className="mcp-dialog-tile">
+            <BrandTile brand={brand} name={draft.displayName} size={36} />
+          </span>
+        )}
+        <div className="mcp-dialog-text">
+          <h2 id={`${id}-title`} className="factory-dialog-title">
+            {title}
+          </h2>
+          {(editing || start !== undefined) && host !== null && (
+            <p className="mcp-dialog-line">{host}</p>
+          )}
+        </div>
         <button
           type="button"
           className="factory-dialog-close"
@@ -414,122 +478,130 @@ export function McpConnectionDialog({
         />
       ) : (
         <>
-          {!editing && <p className="factory-dialog-intro">{MCP_PURPOSE}</p>}
-          {start?.notes.map((note) => (
-            <p key={note} className="factory-dialog-notice">
-              <Words text={note} />
-            </p>
-          ))}
+          {!editing && <p className="factory-dialog-intro">{MCP_DIALOG_INTRO}</p>}
+          {start?.notes
+            // How the server is signed in to is said once, under its address, by the server itself.
+            .filter((note) => note !== SIGN_IN_OR_KEY)
+            .map((note) => (
+              <p key={note} className="mcp-dialog-note">
+                <Info size={14} aria-hidden="true" />
+                <span>
+                  <Words text={note} />
+                </span>
+              </p>
+            ))}
           <form className="form" noValidate onSubmit={(event) => void submit(event)}>
             {!editing && start === undefined && (
-              <div className="field">
-                <label className="label" htmlFor={`${id}-catalogue`}>
-                  Start from
-                </label>
-                <select
-                  id={`${id}-catalogue`}
-                  className="input select"
-                  value={MCP_CATALOGUE.find((entry) => entry.name === draft.displayName)?.id ?? ''}
-                  aria-describedby={`${id}-catalogue-hint`}
-                  disabled={pending}
-                  onChange={(event) => {
-                    const entry = MCP_CATALOGUE.find((each) => each.id === event.target.value);
-                    if (!entry) return;
-                    setNameTyped(false);
-                    setAuthChosen(false);
-                    change(draftFromCatalogue(draft, entry, region[entry.id]));
-                  }}
-                >
-                  <option value="">A server of your own</option>
+              <fieldset
+                className="field"
+                disabled={pending}
+                aria-describedby={`${id}-catalogue-hint`}
+              >
+                <legend className="label">Start from</legend>
+                <div className="mcp-services">
                   {MCP_CATALOGUE.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </option>
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className="mcp-service"
+                      aria-pressed={picked?.id === entry.id}
+                      onClick={() => {
+                        setNameTyped(false);
+                        setAuthChosen(false);
+                        change(draftFromCatalogue(draft, entry, region[entry.id]));
+                      }}
+                    >
+                      <BrandTile
+                        brand={brandOfMcp(addressOfService(entry))}
+                        name={entry.name}
+                        size={32}
+                      />
+                      <span>{entry.name}</span>
+                    </button>
                   ))}
-                </select>
-                <p id={`${id}-catalogue-hint`} className="hint">
-                  {MCP_CATALOGUE.find((entry) => entry.name === draft.displayName)?.line ??
-                    'Or type a server’s address below.'}
+                </div>
+                <p id={`${id}-catalogue-hint`} className="hint" role="status">
+                  {picked === undefined
+                    ? 'Or type a server’s address below.'
+                    : `${picked.what}. ${picked.line}`}
                 </p>
-                {MCP_CATALOGUE.filter(
-                  (entry) => entry.regions !== undefined && entry.name === draft.displayName,
-                ).map((entry) => (
-                  <div key={entry.id} className="field mcp-subfield">
+                {picked?.regions !== undefined && (
+                  <div className="field">
                     <label className="label" htmlFor={`${id}-region`}>
                       Region
                     </label>
                     <select
                       id={`${id}-region`}
                       className="input select"
-                      value={region[entry.id] ?? entry.regions?.[0] ?? ''}
-                      disabled={pending}
+                      value={region[picked.id] ?? picked.regions[0] ?? ''}
                       onChange={(event) => {
                         const chosen = event.target.value;
-                        setRegion((last) => ({ ...last, [entry.id]: chosen }));
-                        change({ ...draft, url: draftFromCatalogue(draft, entry, chosen).url });
+                        setRegion((last) => ({ ...last, [picked.id]: chosen }));
+                        change({ ...draft, url: draftFromCatalogue(draft, picked, chosen).url });
                       }}
                     >
-                      {(entry.regions ?? []).map((each) => (
+                      {picked.regions.map((each) => (
                         <option key={each} value={each}>
                           {each}
                         </option>
                       ))}
                     </select>
                   </div>
-                ))}
-              </div>
+                )}
+              </fieldset>
             )}
-            <div className="field">
-              <label className="label" htmlFor={`${id}-displayName`}>
-                Name
-              </label>
-              <input
-                ref={displayNameInput}
-                {...fieldProps('displayName')}
-                name="mcp-connection-label"
-                className="input"
-                value={draft.displayName}
-                placeholder="Linear"
-                autoComplete="off"
-                disabled={pending}
-                onChange={(event) => {
-                  const displayName = event.target.value;
-                  change({
-                    ...draft,
-                    displayName,
-                    name: nameTyped ? draft.name : suggestMcpName(displayName),
-                  });
-                }}
-              />
-              <p id={`${id}-displayName-hint`} className="hint">
-                {DISPLAY_NAME_HINT}
-              </p>
-              {fieldError('displayName')}
-            </div>
-
-            <div className="field">
-              <label className="label" htmlFor={`${id}-name`}>
-                Name in files
-              </label>
-              <input
-                ref={nameInput}
-                {...fieldProps('name')}
-                className="input mcp-mono"
-                value={draft.name}
-                placeholder="linear"
-                autoComplete="off"
-                spellCheck={false}
-                readOnly={editing}
-                disabled={pending}
-                onChange={(event) => {
-                  setNameTyped(event.target.value !== '');
-                  change({ ...draft, name: event.target.value });
-                }}
-              />
-              <p id={`${id}-name-hint`} className="hint">
-                <Words text={NAME_HINT} />
-              </p>
-              {fieldError('name')}
+            <div className="mcp-pair">
+              <div className="field">
+                <label className="label" htmlFor={`${id}-displayName`}>
+                  Name
+                </label>
+                <input
+                  ref={displayNameInput}
+                  {...fieldProps('displayName')}
+                  name="mcp-connection-label"
+                  className="input"
+                  value={draft.displayName}
+                  placeholder="Linear"
+                  autoComplete="off"
+                  disabled={pending}
+                  onChange={(event) => {
+                    const displayName = event.target.value;
+                    change({
+                      ...draft,
+                      displayName,
+                      name: nameTyped ? draft.name : suggestMcpName(displayName),
+                    });
+                  }}
+                />
+                <p id={`${id}-displayName-hint`} className="hint">
+                  {DISPLAY_NAME_HINT}
+                </p>
+                {fieldError('displayName')}
+              </div>
+              <div className="field">
+                <label className="label" htmlFor={`${id}-name`}>
+                  Name in files
+                </label>
+                <input
+                  ref={nameInput}
+                  {...fieldProps('name')}
+                  className="input mcp-mono"
+                  value={draft.name}
+                  placeholder="linear"
+                  autoComplete="off"
+                  spellCheck={false}
+                  readOnly={editing}
+                  disabled={pending}
+                  onChange={(event) => {
+                    setNameTyped(event.target.value !== '');
+                    change({ ...draft, name: event.target.value });
+                  }}
+                />
+                <p id={`${id}-name-hint`} className="hint">
+                  <Words text={NAME_HINT} />
+                </p>
+                {fieldError('name')}
+              </div>
             </div>
 
             <div className="field">
@@ -548,63 +620,29 @@ export function McpConnectionDialog({
                 disabled={pending}
                 onChange={(event) => change({ ...draft, url: event.target.value })}
               />
-              <p id={`${id}-url-hint`} className="hint">
-                <Words
-                  text={
-                    fillInWords(draft.url) ??
-                    (start === undefined ? null : pluginAddressNote(start.template, draft.url)) ??
-                    URL_HINT
-                  }
-                />
-                {editing &&
-                  draft.auth === 'oauth' &&
-                  ' Changing it forgets its sign-in: sign in again after.'}
-              </p>
+              <div id={`${id}-url-hint`} className="mcp-address-hint">
+                {addressNote !== null && (
+                  <p className="hint">
+                    <Words text={addressNote} />
+                    {editing &&
+                      draft.auth === 'oauth' &&
+                      ' Changing it forgets its sign-in: sign in again after.'}
+                  </p>
+                )}
+                {!editing && (
+                  <SignInStatus
+                    offer={offer}
+                    onAskAgain={() => {
+                      setAsked({ kind: 'unasked' });
+                      setAskAgain((count) => count + 1);
+                    }}
+                  />
+                )}
+              </div>
               {fieldError('url')}
             </div>
 
-            {!editing && (
-              <fieldset className="field" disabled={pending}>
-                <legend className="label">How it connects</legend>
-                <div className="mcp-choice">
-                  {offer.kind === 'offered' && (
-                    <label>
-                      <input
-                        type="radio"
-                        name={`${id}-auth`}
-                        checked={draft.auth === 'oauth'}
-                        onChange={() => {
-                          setAuthChosen(true);
-                          change(withAuth(draft, 'oauth'));
-                        }}
-                      />
-                      {signInLabel(offer.signInHost)}
-                    </label>
-                  )}
-                  <label>
-                    <input
-                      type="radio"
-                      name={`${id}-auth`}
-                      checked={draft.auth === 'api_key'}
-                      onChange={() => {
-                        setAuthChosen(true);
-                        change(withAuth(draft, 'api_key', start));
-                      }}
-                    />
-                    {API_KEY_LABEL}
-                  </label>
-                </div>
-                <p className="hint" role="status">
-                  {offer.kind === 'asking'
-                    ? ASKING_SIGN_IN
-                    : offer.kind === 'not-offered'
-                      ? noSignInWords(offer.reason)
-                      : null}
-                </p>
-              </fieldset>
-            )}
-
-            {draft.auth === 'api_key' && (
+            {keyed && (
               <>
                 <div className="field">
                   <label className="label" htmlFor={`${id}-apiKey`}>
@@ -735,15 +773,17 @@ export function McpConnectionDialog({
               <Grants factories={factories} draft={draft} disabled={pending} onChange={change} />
             )}
 
-            {!editing && draft.auth === 'oauth' && offer.kind === 'offered' && (
-              <div className="mcp-acts-as" role="note">
-                <p>{accountUseWords(offer)}</p>
-                {otherSite !== null && (
-                  <p className="mcp-warning">
-                    <TriangleAlert size={14} aria-hidden="true" />
-                    {otherSite}
-                  </p>
-                )}
+            {signsIn && (
+              <div role="note">
+                <NoticeCard tone="caution" title={ACTS_AS_YOU}>
+                  <p>{accountUseWords(offer)}</p>
+                  {otherSite !== null && (
+                    <p className="mcp-warning">
+                      <TriangleAlert size={14} aria-hidden="true" />
+                      {otherSite}
+                    </p>
+                  )}
+                </NoticeCard>
               </div>
             )}
 
@@ -754,6 +794,19 @@ export function McpConnectionDialog({
             )}
 
             <div className="actions">
+              {!editing && (offer.kind === 'offered' || (waiting && offer.kind === 'asking')) && (
+                <button
+                  type="button"
+                  className="mcp-link mcp-other-way"
+                  disabled={pending}
+                  onClick={() => {
+                    setAuthChosen(true);
+                    change(keyed ? withAuth(draft, 'oauth') : withAuth(draft, 'api_key', start));
+                  }}
+                >
+                  {keyed ? USE_SIGN_IN : USE_API_KEY}
+                </button>
+              )}
               <button type="button" className="button" disabled={pending} onClick={onClose}>
                 Cancel
               </button>
@@ -765,11 +818,13 @@ export function McpConnectionDialog({
                 {pending
                   ? editing
                     ? 'Saving…'
-                    : 'Connecting…'
+                    : signsIn
+                      ? 'Opening the sign-in…'
+                      : 'Connecting…'
                   : editing
                     ? 'Save'
-                    : draft.auth === 'oauth'
-                      ? 'Connect and sign in'
+                    : signsIn
+                      ? signInWithLabel(draft.url)
                       : 'Connect'}
               </button>
             </div>
@@ -777,6 +832,40 @@ export function McpConnectionDialog({
         </>
       )}
     </dialog>
+  );
+}
+
+/**
+ * How the server is signed in to, on one line whose room it keeps: not asked, being asked, offered,
+ * not offered and why, or that it could not be asked, with Try again.
+ */
+function SignInStatus({ offer, onAskAgain }: { offer: SignInOffer; onAskAgain: () => void }) {
+  return (
+    <div className="mcp-sign-in" data-kind={offer.kind} role="status">
+      {offer.kind === 'unasked' ? (
+        NOT_ASKED_SIGN_IN
+      ) : offer.kind === 'asking' ? (
+        <>
+          <LoaderCircle className="mcps-spin" size={14} aria-hidden="true" />
+          {ASKING_SIGN_IN}
+        </>
+      ) : offer.kind === 'offered' ? (
+        <>
+          <Check className="mcps-drawn" size={14} aria-hidden="true" />
+          {signInOffered(offer.signInHost)}
+        </>
+      ) : offer.kind === 'not-offered' ? (
+        noSignInWords(offer.reason)
+      ) : (
+        <span>
+          {SIGN_IN_UNKNOWN}{' '}
+          <button type="button" className="mcp-link" onClick={onAskAgain}>
+            {TRY_AGAIN_INLINE}
+          </button>
+          .
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -905,7 +994,7 @@ function Saved({
       {listed ? (
         <>
           <p role="status">{toolsReadWords(tools.names)}</p>
-          {tools.names.length > 0 && <ToolList names={tools.names} />}
+          {tools.names.length > 0 && <ToolChips names={tools.names} />}
         </>
       ) : (
         <p className="mcp-health" data-health={health} role="status">
