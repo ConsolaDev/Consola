@@ -70,16 +70,19 @@ export type PluginInstall = {
   installedAt: string;
 };
 
-/** Marketplaces a workspace is offered to add, each read exactly as any other is. */
+/**
+ * Marketplaces a workspace is offered to add, in this order, until it has: Consola's own first.
+ * Each is read exactly as any other is, with no special case.
+ */
 export const SUGGESTED_MARKETPLACES = [
   {
     repository: 'ConsolaDev/consola-plugins-marketplace',
     title: 'Consola',
-    description: 'The plugin marketplace Consola keeps.',
+    description: 'Consola’s own plugins, which connect agents to the tools a team works in.',
   },
   {
     repository: 'anthropics/claude-plugins-official',
-    title: 'Claude plugins',
+    title: 'Claude Code plugins',
     description: 'The plugin marketplace Anthropic keeps for Claude Code.',
   },
 ] as const;
