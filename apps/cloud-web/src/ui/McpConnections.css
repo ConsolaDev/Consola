@@ -132,19 +132,8 @@
   row-gap: 10px;
 }
 
-.mcp-row[data-asking] {
-  background: var(--red-a2);
-}
-
 .mcp-row .connections-text {
   gap: 3px;
-}
-
-.mcp-url {
-  overflow: hidden;
-  font-family: var(--font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Its status over its actions, at the row's right. */
@@ -155,97 +144,14 @@
   gap: 6px;
 }
 
-.mcp-actions {
-  margin: 0 -8px 0 0;
-}
-
-.mcp-actions .connections-ghost:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.mcp-actions .connections-ghost:disabled:hover {
-  background: none;
-  color: var(--gray-a10);
-}
-
-/* Remove's question, a Check's outcome and a failure, under the row's text. */
-.mcp-row-body {
-  display: flex;
-  flex-direction: column;
-  grid-column: 2 / -1;
-  gap: 10px;
-  min-width: 0;
-}
-
 .mcp-note {
   margin: 0;
   padding-inline: 2px;
 }
 
-/* The tools a check read, folded under the row. */
-.mcp-tools {
-  margin-top: 4px;
-  font-size: var(--font-size-sm);
-}
-
-.mcp-tools summary {
-  width: fit-content;
-  color: var(--gray-a10);
-  cursor: pointer;
-}
-
-.mcp-tools summary:hover {
-  color: var(--gray-12);
-}
-
-.mcp-tools summary:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: 2px solid var(--accent-8);
-  outline-offset: 2px;
-}
-
-.mcp-tools[open] summary {
-  margin-bottom: 8px;
-}
-
-.mcp-tool-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 240px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.mcp-tool-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-}
-
-.mcp-tool-list .mcp-code {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mcp-tool-kind {
-  flex-shrink: 0;
-  color: var(--gray-a10);
-  font-size: var(--font-size-xs);
-}
-
-.mcp-tool-kind[data-kind="write"] {
-  color: var(--amber-11);
-}
-
 /* ---- The dialog ---- */
 
-.mcp-dialog {
+.factory-dialog.mcp-dialog {
   width: min(560px, calc(100vw - 32px));
 }
 
@@ -389,13 +295,6 @@
 
 .mcp-saved p {
   margin: 0;
-}
-
-.mcp-saved .mcp-tool-list {
-  max-height: 320px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
 }
 
 .mcp-saved .actions {
@@ -625,10 +524,6 @@
     align-items: center;
   }
 
-  .mcp-actions {
-    margin: 0 0 0 -8px;
-  }
-
   .mcp-factory-head {
     grid-template-columns: auto minmax(0, 1fr);
     row-gap: 8px;
@@ -669,23 +564,4 @@
   border-radius: var(--radius-sm);
   outline: 2px solid var(--accent-8);
   outline-offset: 2px;
-}
-
-/* Whose account which server will use, said before the person leaves to sign in. */
-.mcp-acts-as {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--warning);
-  border-radius: 6px;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
-  color: var(--text);
-}
-
-.mcp-acts-as p {
-  margin: 0;
 }
