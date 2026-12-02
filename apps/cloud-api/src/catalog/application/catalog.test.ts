@@ -277,6 +277,31 @@ describe('a sync', () => {
     expect(await statesOf(key)).toEqual({ notes: 'ready', 'review-kit': 'ready' });
   });
 
+  it('that was taken over saves nothing while the one that took over still runs', async () => {
+    const { push } = gitHub.repository(REPOSITORY, tools(['notes']));
+    const { key } = await open(catalogOf());
+    const before = await listingOf(key);
+    push(tools(['notes', 'review-kit']));
+    now += 600;
+    let goOn: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      goOn = resolve;
+    });
+    gitHub.state.gate = gate;
+    const slow = catalogOf().refresh({ ...key, repository: REPOSITORY }, SPROCKET);
+    await expect.poll(() => gitHub.asked.at(-1)).toBe(`read ${REPOSITORY} .claude-plugin`);
+    const at = (seconds: number) => new Date(seconds * 1000).toISOString();
+    now += SYNC_CUT_OFF_SECONDS;
+    const second = await store.startSync(key, { now: at(now), cutOff: at(now) });
+    expect(second.kind).toBe('started');
+    goOn();
+    expect(await slow).toEqual({ kind: 'busy' });
+    const listing = await listingOf(key);
+    expect(listing.sync).toMatchObject({ state: 'syncing', startedAt: at(now) });
+    expect(listing.commit).toBe(before.commit);
+    expect(listing.entries).toEqual(before.entries);
+  });
+
   it('that dies half-way serves nothing half-written, and is run again', async () => {
     const { push } = gitHub.repository(REPOSITORY, tools(['notes', 'review-kit']));
     const { key } = await open(catalogOf());
