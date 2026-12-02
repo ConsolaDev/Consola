@@ -1869,8 +1869,8 @@ thread"). Slack is on only with
   (`checkRunServers`: no relay, a harness that takes none), which
   `startOrchestratorSession` checks before it records anything; the thread
   hears why.
-- **Its plugins' skills.** After the runner's checks and the message's
-  permalink, `startSlackRequest` reads the plugins installed for the workspace
+- **Its plugins' skills.** The last of the checks
+  (`prepareOrchestratorStart`) reads the plugins installed for the workspace
   (`readInstalledSkills`), and its plan carries their skills as an
   automation's run does (above, "Agent runs"). A read that fails is a
   `plugins-unread` decline: the thread hears `START_WORDS.pluginsUnread`, and

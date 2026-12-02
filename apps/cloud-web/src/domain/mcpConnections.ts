@@ -507,12 +507,21 @@ export function offerFor(offer: SignInOffer, url: string): SignInOffer {
 
 /**
  * The form with how it connects chosen. Choosing a sign-in drops a key typed and the header it
- * went in, so nothing of them is sent or kept.
+ * went in, so nothing of them is sent or kept. Choosing a key after a sign-in puts back the header
+ * a plugin says its key goes in (`start`).
  */
-export function withAuth(draft: McpDraft, auth: McpAuth): McpDraft {
-  return auth === 'oauth'
-    ? { ...draft, auth, apiKey: '', header: '', scheme: 'bearer' }
-    : { ...draft, auth };
+export function withAuth(draft: McpDraft, auth: McpAuth, start?: McpStart): McpDraft {
+  if (auth === 'oauth') return { ...draft, auth, apiKey: '', header: '', scheme: 'bearer' };
+  if (draft.auth !== 'oauth' || start === undefined) return { ...draft, auth };
+  return { ...draft, auth, header: start.draft.header, scheme: start.draft.scheme };
+}
+
+/**
+ * Whether what a form starts with says the server takes a key. The form then opens on the key, and
+ * a sign-in the server offers is a choice, never chosen for the person.
+ */
+export function startsWithKey(start: McpStart | undefined): boolean {
+  return start !== undefined && (start.keyHint !== null || start.draft.header !== '');
 }
 
 /**

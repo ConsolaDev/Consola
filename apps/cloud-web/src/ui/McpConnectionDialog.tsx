@@ -46,6 +46,7 @@ import {
   mcpFormProblems,
   newMcpDraft,
   openMcpDialog,
+  startsWithKey,
   suggestMcpName,
   withAccess,
   withAuth,
@@ -102,8 +103,12 @@ const GRANT_CHOICES: ReadonlyArray<{ access: McpAccess | null; label: string }> 
  * does (an API key otherwise, or as a choice); before the person leaves for the service it says
  * whose account which server will use, by host (`accountUseWords`), and warns when the two are not
  * one site (`otherSiteWarning`), then adds the connection and sends the browser to the service's
- * sign-in page, which the API refuses unless it is the one said. A small catalogue (`MCP_CATALOGUE`) fills the form. An edit sends only what changed (`changesOf`), so the API probes the server again
- * only when its address, header or key did, then sets the grants when they changed. Once saved,
+ * sign-in page, which the API refuses unless it is the one said. A short list of well-known
+ * services (`MCP_CATALOGUE`, the page's own, not the API's public plugin catalog) fills the form,
+ * but for a plugin's server: its address is the plugin's. There the server's sign-in is offered the
+ * same way, only for an address that keeps the plugin's rules, and a plugin that names its key's
+ * header opens on the key. An edit sends only what changed (`changesOf`), so the API probes the
+ * server again only when its address, header or key did, then sets the grants when they changed. Once saved,
  * the dialog shows the tools the relay read, which are read-only and which change things, or the
  * health that says why it could not read them. `onSaved` reads the page's list again.
  */
@@ -151,7 +156,7 @@ export function McpConnectionDialog({
   // Whether the address offers a sign-in, as the API answered for the address typed.
   const [asked, setAsked] = useState<SignInOffer>({ kind: 'unasked' });
   // Whether the person chose how it connects; until then a sign-in offered is chosen for them.
-  const [authChosen, setAuthChosen] = useState(editing);
+  const [authChosen, setAuthChosen] = useState(editing || startsWithKey(start));
   const [region, setRegion] = useState<Record<string, string>>({});
   // The field the keyboard goes to once the form is enabled again after a refusal.
   const [focusRequest, setFocusRequest] = useState<{ field: Field } | null>(null);
@@ -181,16 +186,20 @@ export function McpConnectionDialog({
 
   // Asks whether the address offers a sign-in, once typing settles on a whole address: only a new
   // connection, only an owner's or admin's dialog (the API refuses anyone else), one ask at a time.
+  // An address filled in from a plugin's that breaks its rules is asked nothing: the ask connects
+  // to the host it names.
   const offer = offerFor(asked, draft.url);
   const chooseOffered = useEffectEvent((answer: SignInOffer) => {
     setAsked(answer);
     if (!authChosen) {
-      setDraft((last) => withAuth(last, answer.kind === 'offered' ? 'oauth' : 'api_key'));
+      setDraft((last) => withAuth(last, answer.kind === 'offered' ? 'oauth' : 'api_key', start));
     }
   });
   const workspaceId = workspace.id;
+  const template = start?.template ?? null;
   useEffect(() => {
     if (editing || !asksForSignIn(draft.url)) return;
+    if (pluginAddressProblem(template, draft.url) !== null) return;
     const url = draft.url;
     let current = true;
     const timer = setTimeout(() => {
@@ -210,7 +219,7 @@ export function McpConnectionDialog({
       current = false;
       clearTimeout(timer);
     };
-  }, [draft.url, editing, workspaceId]);
+  }, [draft.url, editing, template, workspaceId]);
 
   const focusField = useEffectEvent((field: Field) => inputs[field].current?.focus());
   useEffect(() => {
@@ -581,7 +590,7 @@ export function McpConnectionDialog({
                       checked={draft.auth === 'api_key'}
                       onChange={() => {
                         setAuthChosen(true);
-                        change(withAuth(draft, 'api_key'));
+                        change(withAuth(draft, 'api_key', start));
                       }}
                     />
                     {API_KEY_LABEL}

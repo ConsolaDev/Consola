@@ -21,6 +21,7 @@ import {
   offerFor,
   openMcpDialog,
   readMcpSignInResult,
+  startsWithKey,
   suggestMcpName,
   withAccess,
   withAuth,
@@ -623,6 +624,48 @@ describe('a connection that signs in (CON-270)', () => {
     expect(draft).toMatchObject({ auth: 'oauth', apiKey: '', header: '', scheme: 'bearer' });
     expect(checkMcpDraft(draft, false)).toEqual({});
     expect(withAuth(draft, 'api_key').auth).toBe('api_key');
+  });
+
+  it('puts back the header a plugin names when a key is chosen after a sign-in', () => {
+    const start = {
+      id: 'i-1 tracker',
+      draft: {
+        displayName: 'Tracker',
+        name: 'tracker',
+        url: 'https://mcp.sprocket.example/mcp',
+        header: 'x-tracker-key',
+        scheme: 'raw' as const,
+      },
+      template: 'https://mcp.sprocket.example/mcp',
+      keyHint: null,
+      notes: [],
+    };
+    const opened = newMcpDraft({ kind: 'workspace' }, start);
+    const signsIn = withAuth(opened, 'oauth', start);
+    expect(signsIn).toMatchObject({ auth: 'oauth', header: '', scheme: 'bearer' });
+    expect(withAuth(signsIn, 'api_key', start)).toMatchObject({
+      auth: 'api_key',
+      header: 'x-tracker-key',
+      scheme: 'raw',
+    });
+    // A header the person typed is theirs: choosing the key again changes nothing.
+    const typed = { ...opened, header: 'x-other' };
+    expect(withAuth(typed, 'api_key', start).header).toBe('x-other');
+  });
+
+  it('opens on the key when a plugin says the server takes one', () => {
+    const draft = {
+      displayName: 'Tracker',
+      name: 'tracker',
+      url: 'https://mcp.sprocket.example/mcp',
+      header: '',
+      scheme: 'bearer' as const,
+    };
+    const start = { id: 'i-1', draft, template: null, keyHint: null, notes: [] };
+    expect(startsWithKey(undefined)).toBe(false);
+    expect(startsWithKey(start)).toBe(false);
+    expect(startsWithKey({ ...start, keyHint: 'The plugin calls this key `KEY`.' })).toBe(true);
+    expect(startsWithKey({ ...start, draft: { ...draft, header: 'x-key' } })).toBe(true);
   });
 
   it('asks about a sign-in only for a whole address, and keeps an answer for its own address alone', () => {
