@@ -21,7 +21,7 @@ export type ContentKey = { repository: string; commit: string; path: string };
 export type PinnedContent = ContentKey & { digest: string };
 
 /** A ready entry: where it led, what its folder held there, and what was read of it. */
-export type ReadyEntry = PinnedContent & { summary: Plugin };
+export type ReadyEntry = PinnedContent & { bytes: number; summary: Plugin };
 
 /** A listing's key as one text. */
 export const catalogKeyText = (key: CatalogKey): string => `${key.repositoryId} ${key.ref ?? ''}`;

@@ -233,6 +233,7 @@ export const pluginInstalls = pgTable(
     commit: text('commit').notNull(),
     path: text('path').notNull(),
     digest: text('digest').notNull(),
+    bytes: integer('bytes').notNull(),
     entry: text('entry').notNull(),
     plugin: text('plugin').notNull(),
     installedBy: text('installed_by').notNull(),

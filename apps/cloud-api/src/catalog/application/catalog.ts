@@ -316,6 +316,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       unchanged: read.unchanged,
       kept: [...read.reachedBefore, ...read.leftStay],
       mayStay: read.mayStay,
+      dropped: read.dropped,
       noRoom: read.noRoom,
       most: syncLimits,
       now: isoOf(now),

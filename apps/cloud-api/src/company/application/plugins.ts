@@ -351,6 +351,7 @@ type PlannedPlugin = {
   commit: string;
   path: string;
   digest: string;
+  bytes: number;
   plugin: Plugin;
   files: PluginFiles;
 };
@@ -412,7 +413,7 @@ async function plannedOf(
       answers.set(name, { kind: 'not-synced' });
       continue;
     }
-    const { home, repository, commit, path, digest, summary } = found;
+    const { home, repository, commit, path, digest, bytes, summary } = found;
     const key = { repository, commit, path, digest };
     const files =
       home === 'private'
@@ -422,7 +423,7 @@ async function plannedOf(
       name,
       files === null
         ? { kind: 'not-synced' }
-        : { name, entry, home, repository, commit, path, digest, plugin: summary, files },
+        : { name, entry, home, repository, commit, path, digest, bytes, plugin: summary, files },
     );
   }
   return answers;
@@ -566,6 +567,7 @@ const installOf = (
   commit: planned.commit,
   path: planned.path,
   digest: planned.digest,
+  bytes: planned.bytes,
   entry: planned.entry,
   plugin: planned.plugin,
   installedBy: caller.personId,

@@ -1,5 +1,5 @@
 {
-  "id": "06340df4-258a-45b4-b00a-ebd865b79c6c",
+  "id": "865fd535-806d-4d0f-8a20-8e9de12d0fda",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -4231,6 +4231,12 @@
         "digest": {
           "name": "digest",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         },

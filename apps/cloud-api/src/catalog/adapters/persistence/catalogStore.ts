@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import { and, asc, eq, inArray, isNull, lte, notExists, notInArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { leftOutWords, noRoomWords, withoutRoom } from '../../../shared/pluginRoom.js';
+import { keptOf, leftOutWords, noRoomWords, withoutRoom } from '../../../shared/pluginRoom.js';
+import type { Naming } from '../../../shared/pluginRoom.js';
 import { folderKey } from '../../../shared/pluginSync.js';
 import type { FolderState, RowFacts, SyncState, WrittenRow } from '../../../shared/pluginSync.js';
 import type {
@@ -136,6 +137,14 @@ function entryOf(row: EntryRow): CatalogEntry {
   return { state: 'refused', problem: row.problem ?? '', commit: row.commit };
 }
 
+/** What an entry names, for the rule (`keptOf`): a ready one keeps its folder, a refused one does not. */
+function namingOf(row: EntryRow): Array<Naming & { name: string }> {
+  const { name, repository, commit, path } = row;
+  if (repository === null || commit === null || path === null) return [];
+  const key = folderKey({ repository, commit, path });
+  return [{ name, key, bytes: row.bytes ?? 0, keeps: row.state === 'ready' }];
+}
+
 function listingOf(row: ListingRow, entries: readonly EntryRow[]): CatalogListing {
   return {
     repositoryId: row.repositoryId,
@@ -177,7 +186,7 @@ function entryRow(key: CatalogKey, name: string, row: WrittenRow<Plugin>, checke
     commit: row.folder?.commit ?? null,
     path: row.folder?.path ?? null,
     digest: row.state === 'ready' ? row.digest : null,
-    bytes: row.state === 'ready' ? row.bytes : null,
+    bytes: row.bytes ?? 0,
     problem: row.state === 'refused' ? row.problem : null,
     summary: row.state === 'ready' ? JSON.stringify(row.summary) : null,
     checkedAt,
@@ -240,46 +249,6 @@ const folderColumns = {
   bytes: publicPlugins.bytes,
   problem: publicPlugins.problem,
 };
-
-/**
- * What these folders hold together, each text once by its digest: the bytes of `base`, and what each
- * of `added` holds beyond it and the ones before.
- */
-async function bytesOfFolders(
-  tx: Transaction,
-  base: readonly ContentKey[],
-  added: readonly ContentKey[],
-): Promise<{ base: number; added: number[] }> {
-  const bytes = { base: 0, added: added.map(() => 0) };
-  const all = [
-    ...base.map((folder) => ({ folder, order: 0 })),
-    ...added.map((folder, index) => ({ folder, order: index + 1 })),
-  ];
-  if (all.length === 0) return bytes;
-  const wanted = sql.join(
-    all.map(
-      ({ folder, order }) =>
-        sql`(${folder.repository.toLowerCase()}, ${folder.commit}, ${folder.path}, ${order}::int)`,
-    ),
-    sql`, `,
-  );
-  const counted = await tx.execute(sql`
-    select held.first_order as first_order, sum(held.bytes) as bytes from (
-      select file.sha256, min(wanted.sort_order) as first_order, max(body.bytes) as bytes
-      from (values ${wanted}) as wanted(repository_key, commit, path, sort_order)
-      join ${publicPluginFilePaths} as file
-        on file.repository_key = wanted.repository_key and file.commit = wanted.commit
-        and file.path = wanted.path
-      join ${publicPluginFiles} as body on body.sha256 = file.sha256
-      group by file.sha256
-    ) as held group by held.first_order`);
-  for (const row of (counted as unknown as { rows: Array<Record<string, unknown>> }).rows) {
-    const order = Number(row.first_order);
-    if (order === 0) bytes.base += Number(row.bytes);
-    else bytes.added[order - 1] = Number(row.bytes);
-  }
-  return bytes;
-}
 
 /** What is stored of these folders, each marked as used now. */
 async function foldersKnown(
@@ -354,22 +323,14 @@ export function createCatalogStore(db: Database): CatalogStore {
   }
 
   async function dropFolders(used: CatalogUse, at: Date, cutOff: Date): Promise<number> {
-    const referenced = new Set(used.contents.map(folderKey));
-    /** Folders no plugin could be made of: their files go, and the record of it stays. */
-    const refused = new Set<string>();
-    const entries = await db
-      .select({
-        state: publicPluginEntries.state,
-        repository: publicPluginEntries.repositoryKey,
-        commit: publicPluginEntries.commit,
-        path: publicPluginEntries.path,
-      })
-      .from(publicPluginEntries);
-    for (const { state, repository, commit, path } of entries) {
-      if (repository === null || commit === null || path === null) continue;
-      const key = folderKey({ repository, commit, path });
-      (state === 'ready' ? referenced : refused).add(key);
-    }
+    const entries = await db.select(entryColumns).from(publicPluginEntries);
+    const namings = entries.flatMap(namingOf);
+    const { kept } = keptOf([
+      ...namings,
+      ...used.contents.map((content) => ({ key: folderKey(content), bytes: 0, keeps: true })),
+    ]);
+    /** Folders only refused entries name: their files go, and the record of it stays. */
+    const refused = new Set(namings.map((each) => each.key));
     const rows = await db
       .select({
         state: publicPlugins.state,
@@ -384,7 +345,7 @@ export function createCatalogStore(db: Database): CatalogStore {
     const drop: ContentKey[] = [];
     const empty: ContentKey[] = [];
     for (const { unusedSince, state, ...key } of rows) {
-      const inUse = referenced.has(folderKey(key));
+      const inUse = kept.has(folderKey(key));
       const isOld = unusedSince !== null && unusedSince <= cutOff;
       if (inUse && unusedSince !== null) unmark.push(key);
       else if (!inUse && unusedSince === null) mark.push(key);
@@ -415,6 +376,23 @@ export function createCatalogStore(db: Database): CatalogStore {
                     eq(publicPluginFilePaths.repositoryKey, key.repository),
                     eq(publicPluginFilePaths.commit, key.commit),
                     eq(publicPluginFilePaths.path, key.path),
+                  ),
+                ),
+              ),
+            );
+          await tx
+            .update(publicPluginEntries)
+            .set({ bytes: 0 })
+            .where(
+              and(
+                eq(publicPluginEntries.state, 'refused'),
+                or(
+                  ...emptied.map((key) =>
+                    and(
+                      eq(publicPluginEntries.repositoryKey, key.repository),
+                      eq(publicPluginEntries.commit, key.commit),
+                      eq(publicPluginEntries.path, key.path),
+                    ),
                   ),
                 ),
               ),
@@ -594,32 +572,40 @@ export function createCatalogStore(db: Database): CatalogStore {
             .select(entryColumns)
             .from(publicPluginEntries)
             .where(itsEntries(key));
-          const held = new Map<string, ContentKey>();
-          /** Refused entries' folders, whose files are dropped a while after: stored until then. */
-          const refused: ContentKey[] = [];
-          for (const row of before) {
-            const { repository, commit, path } = row;
-            if (repository === null || commit === null || path === null) continue;
-            const folder = { repository, commit, path };
-            if (row.state === 'ready') held.set(row.name, folder);
-            else refused.push(folder);
-          }
-          for (const row of synced.written.values()) {
-            if (row.state === 'refused' && row.folder) refused.push(row.folder);
-          }
+          const namings = before.flatMap(namingOf);
+          const held = new Map(
+            namings.flatMap((each) => (each.keeps ? [[each.name, each] as const] : [])),
+          );
+          const staysNamed = new Set([...synced.unchanged, ...synced.kept]);
+          const gone = new Set(synced.dropped);
+          const staying = [
+            ...namings.flatMap((each): Naming[] => {
+              if (!staysNamed.has(each.name)) return [];
+              return gone.has(each.name) ? [{ ...each, bytes: 0 }] : [each];
+            }),
+            // Until their files go.
+            ...[...synced.written.values()].flatMap((row): Naming[] =>
+              row.state === 'refused' && row.folder
+                ? [{ key: folderKey(row.folder), bytes: row.bytes ?? 0, keeps: false }]
+                : [],
+            ),
+          ];
           const mayStay = new Set(synced.mayStay);
           const oldOf = (name: string) => (mayStay.has(name) ? (held.get(name) ?? null) : null);
-          const none = await withoutRoom<ContentKey>({
-            room: { most: synced.most.stored },
-            staying: [
-              ...[...synced.unchanged, ...synced.kept].flatMap((name) => held.get(name) ?? []),
-              ...refused,
-            ],
-            read: [...synced.written].flatMap(([name, row]) =>
-              row.state === 'ready' ? [{ name, folder: row.folder, old: oldOf(name) }] : [],
+          const none = withoutRoom(
+            [{ reason: 'marketplace', most: synced.most.stored, staying }],
+            [...synced.written].flatMap(([name, row]) =>
+              row.state === 'ready'
+                ? [
+                    {
+                      name,
+                      folder: { key: folderKey(row.folder), bytes: row.bytes },
+                      old: oldOf(name),
+                    },
+                  ]
+                : [],
             ),
-            bytesOf: (base, added) => bytesOfFolders(tx, base, added),
-          });
+          );
           const staysFull = [...none.keys()].filter((name) => oldOf(name) !== null);
           const leftOut = leftOutWords([...synced.noRoom, ...none.keys()]);
           if (leftOut !== null) {
@@ -639,6 +625,12 @@ export function createCatalogStore(db: Database): CatalogStore {
                 stay.length > 0 ? notInArray(publicPluginEntries.name, stay) : undefined,
               ),
             );
+          if (synced.dropped.length > 0) {
+            await tx
+              .update(publicPluginEntries)
+              .set({ bytes: 0 })
+              .where(and(itsEntries(key), inArray(publicPluginEntries.name, [...synced.dropped])));
+          }
           if (reached.length > 0) {
             await tx
               .update(publicPluginEntries)
@@ -699,7 +691,8 @@ export function createCatalogStore(db: Database): CatalogStore {
         const entry = entryOf(row);
         if (entry.state !== 'ready' || row.summary === null) continue;
         const { state: _state, ...at } = entry;
-        found.set(row.name, { ...at, summary: parsed<Plugin>(row.summary, 'plugin') });
+        const bytes = row.bytes ?? 0;
+        found.set(row.name, { ...at, bytes, summary: parsed<Plugin>(row.summary, 'plugin') });
       }
       return found;
     },

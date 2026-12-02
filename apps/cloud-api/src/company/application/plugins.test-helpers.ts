@@ -297,7 +297,11 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
         else {
           const pinned = { ...key, digest: state.digest };
           entries[name] = { state: 'ready', ...pinned };
-          ready.set(name, { ...pinned, summary: parsed.plugin satisfies Plugin });
+          ready.set(name, {
+            ...pinned,
+            bytes: state.state === 'read' ? state.bytes : 0,
+            summary: parsed.plugin satisfies Plugin,
+          });
         }
       }
     }

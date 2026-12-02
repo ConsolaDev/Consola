@@ -113,6 +113,7 @@ const install = (over: Partial<PluginInstall> = {}): PluginInstall => ({
   commit: SHA,
   path: 'plugins/review-kit',
   digest: 'digest-1',
+  bytes: 100,
   entry: entry('review-kit', { kind: 'path', path: 'plugins/review-kit' }),
   plugin: plugin(),
   installedBy: 'ana',

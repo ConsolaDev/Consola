@@ -234,7 +234,8 @@ export type FolderSource<Files> = {
 /** An entry's row as a sync writes it. */
 export type WrittenRow<Summary> =
   | { state: 'ready'; folder: SyncFolder; digest: string; bytes: number; summary: Summary }
-  | { state: 'refused'; problem: string; folder: SyncFolder | null };
+  /** `bytes`: what its folder holds until its files are dropped. */
+  | { state: 'refused'; problem: string; folder: SyncFolder | null; bytes?: number };
 
 /** What one sync made of a list's entries. */
 export type EntriesRead<Summary> = {
@@ -250,6 +251,8 @@ export type EntriesRead<Summary> = {
   leftStay: string[];
   /** Of `written`, those whose own row may stay in their place: it is of the very same entry. */
   mayStay: string[];
+  /** Entries refused as before, whose folder's files are dropped already. */
+  dropped: string[];
   /** Entries there was no room to download, in the list's whole: `full` says so of each. */
   noRoom: string[];
   /** What stopped it, when GitHub or a share of it did. */
@@ -307,6 +310,7 @@ export async function syncEntries<Files, Summary>(
     left: [],
     leftStay: [],
     mayStay: [],
+    dropped: [],
     noRoom: [],
     stop: null,
   };
@@ -454,6 +458,7 @@ export async function syncEntries<Files, Summary>(
     const state = states.get(homeKey(folder));
     if (isRefusedAsBefore({ entry, folder })) {
       result.unchanged.push(name);
+      result.dropped.push(name);
       continue;
     }
     if (!state || state.state === 'dropped') {
@@ -489,7 +494,10 @@ export async function syncEntries<Files, Summary>(
       const { digest, bytes } = state;
       result.written.set(name, { state: 'ready', folder, digest, bytes, summary });
       if (row?.state === 'ready') result.mayStay.push(name);
-    } else result.written.set(name, { state: 'refused', problem: read.problem, folder });
+    } else {
+      const { bytes } = state;
+      result.written.set(name, { state: 'refused', problem: read.problem, folder, bytes });
+    }
   }
   result.stop = worstStop([...askStopped.values(), ...readStopped.values()]);
   return result;

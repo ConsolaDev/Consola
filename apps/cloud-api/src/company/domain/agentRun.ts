@@ -236,6 +236,8 @@ const NOT_CARRIED_LOG: Readonly<Record<PluginNotCarried, string>> = {
   'too-large': 'too large for one run',
   'name-taken': "its name is an earlier plugin's",
   paths: 'its paths cannot be carried',
+  missing: 'its files are not stored',
+  'not-approved': 'its files are not the ones approved',
 };
 
 /**

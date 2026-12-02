@@ -50,6 +50,7 @@ CREATE TABLE "plugin_install" (
 	"commit" text NOT NULL,
 	"path" text NOT NULL,
 	"digest" text NOT NULL,
+	"bytes" integer NOT NULL,
 	"entry" text NOT NULL,
 	"plugin" text NOT NULL,
 	"installed_by" text NOT NULL,

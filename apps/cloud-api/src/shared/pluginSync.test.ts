@@ -122,7 +122,10 @@ describe('syncEntries', () => {
             summary: 'review-kit from files of review-kit',
           },
         ],
-        ['broken', { state: 'refused', problem: 'It is no plugin.', folder: folder('broken') }],
+        [
+          'broken',
+          { state: 'refused', problem: 'It is no plugin.', folder: folder('broken'), bytes: 100 },
+        ],
       ]),
     );
     expect(read.left).toEqual([]);

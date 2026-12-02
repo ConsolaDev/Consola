@@ -94,6 +94,8 @@ export type SyncedListing = {
   kept: readonly string[];
   /** Of `written`, those whose own row stays in their place when there is no room for them. */
   mayStay: readonly string[];
+  /** Entries refused as before, whose folder's files are dropped already. */
+  dropped: readonly string[];
   /** Entries there was no room to download. */
   noRoom: readonly string[];
   /** The most its folders, and for a private one its workspace's, may hold. */

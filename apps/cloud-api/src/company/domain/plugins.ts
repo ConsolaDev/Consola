@@ -31,7 +31,12 @@ export type ContentKey = { repository: string; commit: string; path: string };
 export type OwnContentKey = { commit: string; path: string };
 
 /** A ready entry: where it led, what its folder held there, and what was read of it. */
-export type ReadyEntry = ContentKey & { home: FolderHome; digest: string; summary: Plugin };
+export type ReadyEntry = ContentKey & {
+  home: FolderHome;
+  digest: string;
+  bytes: number;
+  summary: Plugin;
+};
 
 /** Where an entry of a marketplace led at its last sync, and what was found there. */
 export type EntryState =
@@ -98,8 +103,9 @@ export type PluginInstall = {
   repository: string;
   commit: string;
   path: string;
-  /** What its folder held, as the reader digests one. */
+  /** What its folder held, as the reader digests one, and the bytes of its texts. */
   digest: string;
+  bytes: number;
   /**
    * The marketplace's entry as it was approved, the author's own fields included: internal, never
    * answered or logged. What it carries into a run is read with it, whatever a later sync finds.

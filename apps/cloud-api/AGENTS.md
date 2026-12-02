@@ -2332,18 +2332,18 @@ what the syncs stored, and ask GitHub nothing.
     advisory lock of that workspace.
 
   The limits and shares are kept in memory, per process.
-- **How much may be stored** (`shared/pluginRoom.ts`, `withoutRoom`, which both
-  stores' saves ask). One marketplace's folders hold at most 512 MiB of text,
-  and one workspace's private marketplaces 2 GiB (`SYNC_LIMITS.stored`,
-  `workspaceStored`). What is counted is what is really stored, each text once
-  by its digest, in the save's own transaction, under the workspace's lock for
-  a private one: its ready entries' folders, the folders an install alone is
-  of, and a refused plugin's files until they go. A public install of a commit
-  its list left is bounded by its workspace's own installs, since one
-  workspace must not fill a marketplace others use. A sync downloads no more
-  than fits. A plugin there is no room for is `refused` in words, or its
-  stored version stays when it has one, and the marketplace names it in
-  `problems`. What is installed is not touched.
+- **How much may be stored** (`shared/pluginRoom.ts`). One rule, `keptOf`, says
+  which folders are kept and how many bytes they are: a folder an install or a
+  ready entry names is kept, one only a refused entry names is dropped (and
+  counts until it is), and each counts once, however many name it. A sync's
+  downloads, its save (`withoutRoom`) and every cleanup ask it, so none can
+  disagree. A public marketplace may make the catalog keep 512 MiB of text
+  (`SYNC_LIMITS.stored`), and so may a private one. A workspace's private
+  marketplaces and all its installs may make Consola keep 2 GiB, wherever it
+  is stored (`workspaceStored`), counted under the workspace's lock. A plugin
+  there is no room for is `refused` in words, or its stored version stays when
+  it has one, and the marketplace names it in `problems`. What is installed is
+  not touched.
 - **A refused plugin costs almost nothing.** Its files are dropped (a private
   one's as the sync saves, the catalog's after the two hours' grace, and never
   while an install or a ready entry is of them). Its digest and words stay

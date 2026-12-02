@@ -1,76 +1,120 @@
 /*
- * How much plugin marketplaces may hold (CON-268), for the two parts that keep them: the public
- * plugin catalog (`catalog`) and `company`, for a workspace's private ones. A sync's save counts what
- * is really stored, each text once by its digest, in its own transaction, and asks here what fits.
- * Plain TypeScript, no I/O.
+ * How much plugin marketplaces may make Consola keep (CON-268), for the two parts that keep them: the
+ * public plugin catalog (`catalog`) and `company`, for a workspace's private ones. One rule says
+ * which folders are kept (`keptOf`), and a sync's downloads, its save and every cleanup ask it, so no
+ * two can disagree. Plain TypeScript, no I/O.
+ *
+ * What counts against a public marketplace is every folder its list makes the catalog keep. What
+ * counts against a workspace is every folder its private marketplaces and its installs make Consola
+ * keep, wherever it is stored. Each folder counts once, however many name it.
  */
+
+/** A stored folder, by a key of its own, and the bytes of its texts. */
+export type Held = { key: string; bytes: number };
+
+/** Who names a folder: an install or a ready entry, which keep it, or a refused entry, which does not. */
+export type Naming = Held & { keeps: boolean };
+
+/** Which folders are kept. */
+export type Kept = {
+  /** The folders an install or a ready entry names: they stay. */
+  kept: ReadonlyMap<string, number>;
+  /** The folders only refused entries name: their files are to be dropped, and count until then. */
+  pending: ReadonlyMap<string, number>;
+  /** Of both together. */
+  bytes: number;
+};
+
+/** The one rule: what these entries and installs make Consola keep, each folder once. */
+export function keptOf(namings: Iterable<Naming>): Kept {
+  const kept = new Map<string, number>();
+  const pending = new Map<string, number>();
+  for (const { key, bytes, keeps } of namings) {
+    if (keeps) {
+      kept.set(key, Math.max(bytes, kept.get(key) ?? 0));
+      pending.delete(key);
+    } else if (!kept.has(key) && bytes > 0) {
+      pending.set(key, Math.max(bytes, pending.get(key) ?? 0));
+    }
+  }
+  let bytes = 0;
+  for (const each of kept.values()) bytes += each;
+  for (const each of pending.values()) bytes += each;
+  return { kept, pending, bytes };
+}
 
 /** Why a plugin was left out: its marketplace is full, or its workspace is. */
 export type NoRoom = 'marketplace' | 'workspace';
 
-/** What is stored, and may be, in bytes of text. */
-export type Room = {
-  /** What one marketplace may hold. */
-  most: number;
-  /** What its workspace's other private marketplaces hold, and all of them may: a private one's. */
-  workspace?: { others: number; most: number };
-};
+/** One limit: what it may hold, and what counts against it whatever becomes of the plugins read. */
+export type Room = { reason: NoRoom; most: number; staying: readonly Naming[] };
+
+/** A plugin a sync read, and what its stored row keeps, when that row may stay in its place. */
+export type ReadPlugin = { name: string; folder: Held; old: Held | null };
+
+const keeps = (held: Held): Naming => ({ ...held, keeps: true });
 
 /**
- * How many of the plugins a sync read fit, in their order: `base` is what stays stored whatever is
- * kept of them, and each of `added` what its plugin stores beyond that and the ones before it. Past
- * the first that does not fit, none does, and `reason` says what was full.
+ * Which of the plugins a sync read have no room, by name: the one way both stores' saves ask. Each
+ * takes the place of what its stored row keeps, or leaves it there when that makes a limit's whole
+ * grow past what it may hold. So nothing grows past a limit, and nothing stored stops working for it.
  */
-export function howManyFit(
-  room: Room,
-  base: number,
-  added: readonly number[],
-): { fit: number; reason: NoRoom } {
-  let total = base;
-  const reasonAt = (bytes: number): NoRoom | null => {
-    if (bytes > room.most) return 'marketplace';
-    const { workspace } = room;
-    return workspace && workspace.others + bytes > workspace.most ? 'workspace' : null;
-  };
-  for (const [index, bytes] of added.entries()) {
-    total += bytes;
-    const reason = bytes === 0 ? null : reasonAt(total);
-    if (reason !== null) return { fit: index, reason };
+export function withoutRoom(
+  rooms: readonly Room[],
+  read: readonly ReadPlugin[],
+): Map<string, NoRoom> {
+  const none = new Map<string, NoRoom>();
+  // All of them in place of their stored versions, as nearly always.
+  const all = read.map(({ folder }) => keeps(folder));
+  if (rooms.every(({ most, staying }) => keptOf([...staying, ...all]).bytes <= most)) return none;
+
+  const tallies = rooms.map((room) => ({ ...room, tally: tallyOf(room.staying) }));
+  for (const { tally } of tallies) for (const { old } of read) if (old) tally.add(old);
+  for (const { name, folder, old } of read) {
+    const before = tallies.map(({ tally }) => tally.bytes());
+    for (const { tally } of tallies) {
+      if (old) tally.remove(old);
+      tally.add(folder);
+    }
+    const full = tallies.find(
+      ({ tally, most }, index) => tally.bytes() > most && tally.bytes() > (before[index] ?? 0),
+    );
+    if (!full) continue;
+    none.set(name, full.reason);
+    for (const { tally } of tallies) {
+      tally.remove(folder);
+      if (old) tally.add(old);
+    }
   }
-  return { fit: added.length, reason: 'marketplace' };
+  return none;
 }
 
-/** A plugin a sync read, in the order it read them. `old` is whether its stored row may stay. */
-export type ReadPlugin<Folder> = { name: string; folder: Folder; old: Folder | null };
-
-/**
- * Which of the plugins a sync read have no room, by name: the one way both stores' saves ask. All
- * of them are tried first in place of their stored versions. When that is too much, each stored
- * version that may stay is counted too, and the plugins past what fits keep it, or are left out.
- * `bytesOf` is the store's own count, of what it really holds for these folders together: the
- * first's bytes, and what each of the next adds.
- */
-export async function withoutRoom<Folder>(given: {
-  room: Room;
-  /** What stays stored whatever becomes of `read`: other entries', and what installs are of. */
-  staying: readonly Folder[];
-  read: readonly ReadPlugin<Folder>[];
-  bytesOf(
-    base: readonly Folder[],
-    added: readonly Folder[],
-  ): Promise<{ base: number; added: number[] }>;
-}): Promise<Map<string, NoRoom>> {
-  const { room, staying, read, bytesOf } = given;
-  const folders = read.map(({ folder }) => folder);
-  const none = new Map<string, NoRoom>();
-  if (read.length === 0) return none;
-  const all = await bytesOf(staying, folders);
-  if (howManyFit(room, all.base, all.added).fit === read.length) return none;
-  const olds = read.flatMap(({ old }) => (old === null ? [] : [old]));
-  const some = await bytesOf([...staying, ...olds], folders);
-  const { fit, reason } = howManyFit(room, some.base, some.added);
-  for (const { name } of read.slice(fit)) none.set(name, reason);
-  return none;
+/** The same rule counted as plugins are added and taken away, so each is asked of in one step. */
+function tallyOf(staying: readonly Naming[]) {
+  const { kept, pending } = keptOf(staying);
+  const times = new Map<string, { bytes: number; by: number }>();
+  for (const [key, bytes] of [...kept, ...pending]) times.set(key, { bytes, by: 1 });
+  let total = 0;
+  for (const { bytes } of times.values()) total += bytes;
+  return {
+    add({ key, bytes }: Held) {
+      const held = times.get(key);
+      if (held) held.by += 1;
+      else {
+        times.set(key, { bytes, by: 1 });
+        total += bytes;
+      }
+    },
+    remove({ key }: Held) {
+      const held = times.get(key);
+      if (!held) return;
+      held.by -= 1;
+      if (held.by > 0) return;
+      times.delete(key);
+      total -= held.bytes;
+    },
+    bytes: () => total,
+  };
 }
 
 /** Bytes as a person reads them, whole: `512 MB`, `2 GB`. */

@@ -1648,6 +1648,7 @@ describe('how many a workspace may have', () => {
       commit: commitNamed('full'),
       path: '',
       digest: '',
+      bytes: 0,
       entry: '{}',
       plugin: JSON.stringify({
         ...{ name: 'full', description: '', keywords: [], dependencies: [], skills: [] },
@@ -2258,6 +2259,7 @@ describe('a private marketplace’s syncs', () => {
       unchanged: [],
       kept: [],
       mayStay: [],
+      dropped: [],
       noRoom: [],
       most: SYNC_LIMITS,
       now: at(now),

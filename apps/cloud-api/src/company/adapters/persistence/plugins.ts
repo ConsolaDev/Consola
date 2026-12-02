@@ -13,16 +13,15 @@ import {
   eq,
   inArray,
   isNull,
-  lt,
   lte,
-  ne,
   notExists,
   notInArray,
   or,
   sql,
 } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { leftOutWords, noRoomWords, withoutRoom } from '../../../shared/pluginRoom.js';
+import { keptOf, leftOutWords, noRoomWords, withoutRoom } from '../../../shared/pluginRoom.js';
+import type { Naming } from '../../../shared/pluginRoom.js';
 import { folderKey } from '../../../shared/pluginSync.js';
 import type {
   FolderHome,
@@ -186,6 +185,7 @@ const installOf = (row: InstallRow): PluginInstall => ({
   commit: row.commit,
   path: row.path,
   digest: row.digest,
+  bytes: row.bytes,
   entry: parsed<MarketplaceEntry>(row.entry, 'entry'),
   plugin: parsed<Plugin>(row.plugin, 'plugin'),
   installedBy: row.installedBy,
@@ -203,6 +203,7 @@ const installRow = (install: PluginInstall): typeof pluginInstalls.$inferInsert 
   commit: install.commit,
   path: install.path,
   digest: install.digest,
+  bytes: install.bytes,
   entry: JSON.stringify(install.entry),
   plugin: JSON.stringify(install.plugin),
   installedBy: install.installedBy,
@@ -230,7 +231,7 @@ function entryRow(key: PrivateKey, name: string, row: WrittenRow<Plugin>, checke
     commit: row.folder?.commit ?? null,
     path: row.folder?.path ?? null,
     digest: row.state === 'ready' ? row.digest : null,
-    bytes: row.state === 'ready' ? row.bytes : null,
+    bytes: row.bytes ?? 0,
     problem: row.state === 'refused' ? row.problem : null,
     summary: row.state === 'ready' ? JSON.stringify(row.summary) : null,
     checkedAt,
@@ -362,75 +363,108 @@ async function holdApproved(
   if (!own.every((each) => stored.get(ownKey(each)) === each.digest)) throw new Changed();
 }
 
-/** An entry that a private folder is of: one that is ready, or any. */
-const entriesOf = (db: Pick<Database, 'select'>, only?: 'ready') =>
-  db
-    .select({ one: sql`1` })
+/** What each entry and install of a workspace names, by the marketplace it is of. */
+type WorkspaceNaming = Naming & { marketplaceId: string; name: string | null };
+
+/** A folder's key in a workspace: a marketplace's own, or the catalog's, whoever names that. */
+const namedKey = (marketplaceId: string, folder: { home: FolderHome } & ContentKey): string =>
+  folder.home === 'private'
+    ? `own ${marketplaceId} ${ownKey(folder)}`
+    : `public ${folderKey(folder)}`;
+
+/**
+ * Everything a workspace's private marketplaces' entries and all its installs name, for the rule
+ * (`keptOf`): a ready entry and an install keep their folder, a refused entry does not.
+ */
+async function namingsOf(
+  db: Pick<Database, 'select'>,
+  workspaceId: string,
+): Promise<WorkspaceNaming[]> {
+  const entries = await db
+    .select(entryColumns)
     .from(pluginEntries)
-    .where(
-      and(
-        eq(pluginEntries.workspaceId, pluginContents.workspaceId),
-        eq(pluginEntries.marketplaceId, pluginContents.marketplaceId),
-        eq(pluginEntries.home, 'private'),
-        only ? eq(pluginEntries.state, only) : undefined,
-        eq(pluginEntries.commit, pluginContents.commit),
-        eq(pluginEntries.path, pluginContents.path),
-      ),
-    );
-
-const installsOfFolder = (db: Pick<Database, 'select'>) =>
-  db
-    .select({ one: sql`1` })
+    .where(eq(pluginEntries.workspaceId, workspaceId));
+  const installs = await db
+    .select({
+      marketplaceId: pluginInstalls.marketplaceId,
+      home: pluginInstalls.home,
+      repository: pluginInstalls.repository,
+      commit: pluginInstalls.commit,
+      path: pluginInstalls.path,
+      bytes: pluginInstalls.bytes,
+    })
     .from(pluginInstalls)
-    .where(
-      and(
-        eq(pluginInstalls.workspaceId, pluginContents.workspaceId),
-        eq(pluginInstalls.marketplaceId, pluginContents.marketplaceId),
-        eq(pluginInstalls.home, 'private'),
-        eq(pluginInstalls.commit, pluginContents.commit),
-        eq(pluginInstalls.path, pluginContents.path),
-      ),
-    );
+    .where(eq(pluginInstalls.workspaceId, workspaceId));
+  return [
+    ...entries.flatMap((row): WorkspaceNaming[] => {
+      const { marketplaceId, name, repository, commit, path } = row;
+      if (repository === null || commit === null || path === null) return [];
+      const key = namedKey(marketplaceId, { home: homeOf(row.home), repository, commit, path });
+      return [{ marketplaceId, name, key, bytes: row.bytes ?? 0, keeps: row.state === 'ready' }];
+    }),
+    ...installs.map(({ marketplaceId, home, bytes, ...content }): WorkspaceNaming => {
+      const key = namedKey(marketplaceId, { home: homeOf(home), ...content });
+      return { marketplaceId, name: null, key, bytes, keeps: true };
+    }),
+  ];
+}
 
-/** Private folders whose files nothing uses: no ready entry and no install is of them. */
-const isUnused = (db: Pick<Database, 'select'>) =>
-  and(notExists(entriesOf(db, 'ready')), notExists(installsOfFolder(db)));
-
-/** Private folders nothing names at all, a refusal included. */
-const isUnnamed = (db: Pick<Database, 'select'>) =>
-  and(notExists(entriesOf(db)), notExists(installsOfFolder(db)));
-
-/** Drops an install's private files, its marketplace held, unless an entry or an install uses them. */
+/** After an install of it went or moved: what nothing keeps now goes at once, its marketplace held. */
 async function dropFilesOf(
   tx: Transaction,
   install: { workspaceId: string; marketplaceId: string; home: string } & OwnContentKey,
 ): Promise<void> {
   if (install.home !== 'private') return;
-  await tx.delete(pluginContents).where(and(theContent(install, install), isUnused(tx)));
+  const namings = await namingsOf(tx, install.workspaceId);
+  const its = `own ${install.marketplaceId} ${ownKey(install)}`;
+  if (namings.some((each) => each.key === its && each.keeps)) return;
+  await tx.delete(pluginContents).where(theContent(install, install));
   await dropTextsOf(tx, install);
 }
 
 /**
- * Drops the files of folders no plugin could be made of, the marketplace held, unless an entry that
- * is ready or an install is of them. Their digest stays, so they are not downloaded again.
+ * Holds a marketplace's own folders to the rule, the marketplace held: those an install or a ready
+ * entry names stay; those only a refused entry names lose their files, their digest staying, so they
+ * are not downloaded again; those nothing names go, once no sync found them since `before`. How many
+ * went or were emptied.
  */
-async function dropRefused(
-  tx: Transaction,
-  key: PrivateKey,
-  folders: readonly OwnContentKey[],
-): Promise<void> {
-  const dropped: OwnContentKey[] = [];
-  await inBatches(folders, KEYS_PER_LOOKUP, async (batch) => {
-    const rows = await tx
+async function dropByRule(tx: Transaction, key: PrivateKey, before: string): Promise<number> {
+  const namings = (await namingsOf(tx, key.workspaceId)).filter(
+    (each) => each.marketplaceId === key.marketplaceId,
+  );
+  const { kept } = keptOf(namings);
+  const named = new Set(namings.map((each) => each.key));
+  const rows = await tx
+    .select({
+      commit: pluginContents.commit,
+      path: pluginContents.path,
+      state: pluginContents.state,
+      foundAt: pluginContents.foundAt,
+    })
+    .from(pluginContents)
+    .where(
+      and(
+        eq(pluginContents.workspaceId, key.workspaceId),
+        eq(pluginContents.marketplaceId, key.marketplaceId),
+      ),
+    );
+  const isOld = (foundAt: Date) => foundAt < new Date(before);
+  const empty: OwnContentKey[] = [];
+  const drop: OwnContentKey[] = [];
+  for (const { state, foundAt, ...content } of rows) {
+    const its = `own ${key.marketplaceId} ${ownKey(content)}`;
+    if (kept.has(its)) continue;
+    if (!named.has(its)) {
+      if (isOld(foundAt)) drop.push(content);
+    } else if (state === 'read') empty.push(content);
+  }
+  if (empty.length + drop.length === 0) return 0;
+  await inBatches(empty, KEYS_PER_LOOKUP, async (batch) => {
+    await tx
       .update(pluginContents)
       .set({ state: 'dropped', bytes: 0 })
-      .where(and(anyContentOf(key, batch), eq(pluginContents.state, 'read'), isUnused(tx)))
-      .returning({ commit: pluginContents.commit, path: pluginContents.path });
-    dropped.push(...rows);
-  });
-  if (dropped.length === 0) return;
-  await inBatches(dropped, KEYS_PER_LOOKUP, (batch) =>
-    tx
+      .where(anyContentOf(key, batch));
+    await tx
       .delete(pluginContentFiles)
       .where(
         and(
@@ -442,9 +476,28 @@ async function dropRefused(
             ),
           ),
         ),
-      ),
+      );
+    await tx
+      .update(pluginEntries)
+      .set({ bytes: 0 })
+      .where(
+        and(
+          itsEntries(key),
+          eq(pluginEntries.state, 'refused'),
+          eq(pluginEntries.home, 'private'),
+          or(
+            ...batch.map(({ commit, path }) =>
+              and(eq(pluginEntries.commit, commit), eq(pluginEntries.path, path)),
+            ),
+          ),
+        ),
+      );
+  });
+  await inBatches(drop, DROP_BATCH, (batch) =>
+    tx.delete(pluginContents).where(anyContentOf(key, batch)),
   );
   await dropTextsOf(tx, key);
+  return empty.length + drop.length;
 }
 
 /** Drops a marketplace's texts that no folder of its holds any more, the marketplace held. */
@@ -469,81 +522,6 @@ async function dropTextsOf(tx: Transaction, key: PrivateKey): Promise<void> {
       ),
     );
 }
-
-/** A stored folder of a marketplace, its own or the catalog's, as its room is counted. */
-type HeldFolder = {
-  home: FolderHome;
-  repository: string;
-  commit: string;
-  path: string;
-  bytes: number;
-};
-
-/** The bytes of texts the workspace's private marketplaces hold, but this one's. */
-async function bytesOfOthers(db: Pick<Database, 'select'>, key: PrivateKey): Promise<number> {
-  const [held] = await db
-    .select({ bytes: sql<string>`coalesce(sum(${pluginTexts.bytes}), 0)` })
-    .from(pluginTexts)
-    .where(
-      and(
-        eq(pluginTexts.workspaceId, key.workspaceId),
-        ne(pluginTexts.marketplaceId, key.marketplaceId),
-      ),
-    );
-  return Number(held?.bytes ?? 0);
-}
-
-/**
- * What these folders of a marketplace hold together, each text once by its digest: the bytes of
- * `base`, and what each of `added` holds beyond it and the ones before. The catalog's folders, whose
- * texts are not here, count whole, each once.
- */
-async function bytesOfFolders(
-  tx: Transaction,
-  key: PrivateKey,
-  base: readonly HeldFolder[],
-  added: readonly HeldFolder[],
-): Promise<{ base: number; added: number[] }> {
-  const bytes = { base: 0, added: added.map(() => 0) };
-  const add = (order: number, more: number) => {
-    if (order === 0) bytes.base += more;
-    else bytes.added[order - 1] = (bytes.added[order - 1] ?? 0) + more;
-  };
-  const all = [
-    ...base.map((folder) => ({ folder, order: 0 })),
-    ...added.map((folder, index) => ({ folder, order: index + 1 })),
-  ];
-  const seen = new Set<string>();
-  for (const { folder, order } of all) {
-    if (folder.home !== 'public' || seen.has(folderKey(folder))) continue;
-    seen.add(folderKey(folder));
-    add(order, folder.bytes);
-  }
-  const own = all.filter(({ folder }) => folder.home === 'private');
-  if (own.length === 0) return bytes;
-  const wanted = sql.join(
-    own.map(({ folder, order }) => sql`(${folder.commit}, ${folder.path}, ${order}::int)`),
-    sql`, `,
-  );
-  const counted = await tx.execute(sql`
-    select held.first_order as first_order, sum(held.bytes) as bytes from (
-      select file.sha256, min(wanted.sort_order) as first_order, max(body.bytes) as bytes
-      from (values ${wanted}) as wanted(commit, path, sort_order)
-      join ${pluginContentFiles} as file
-        on file.workspace_id = ${key.workspaceId} and file.marketplace_id = ${key.marketplaceId}
-        and file.commit = wanted.commit and file.path = wanted.path
-      join ${pluginTexts} as body
-        on body.workspace_id = file.workspace_id and body.marketplace_id = file.marketplace_id
-        and body.sha256 = file.sha256
-      group by file.sha256
-    ) as held group by held.first_order`);
-  for (const row of rowsOf(counted)) add(Number(row.first_order), Number(row.bytes));
-  return bytes;
-}
-
-/** A raw query's rows, as either driver answers them. */
-const rowsOf = (answer: unknown): Array<Record<string, unknown>> =>
-  (answer as { rows: Array<Record<string, unknown>> }).rows;
 
 async function addInstall(tx: Transaction, install: PluginInstall): Promise<boolean> {
   const inserted = await tx
@@ -778,7 +756,8 @@ export function createPluginStore(db: Database): PluginStore {
         const entry = entryOf(row);
         if (entry.state !== 'ready' || row.summary === null) continue;
         const { state: _state, ...at } = entry;
-        found.set(row.name, { ...at, summary: parsed<Plugin>(row.summary, 'plugin') });
+        const bytes = row.bytes ?? 0;
+        found.set(row.name, { ...at, bytes, summary: parsed<Plugin>(row.summary, 'plugin') });
       }
       return found;
     },
@@ -919,50 +898,53 @@ export function createPluginStore(db: Database): PluginStore {
             .where(theMarketplace(key));
 
           // What has no room is left out, or its row stays as it was.
-          const held = new Map<string, HeldFolder>();
-          const before = await tx.select(entryColumns).from(pluginEntries).where(itsEntries(key));
-          for (const row of before) {
-            const entry = entryOf(row);
-            if (entry.state !== 'ready') continue;
-            const { home, repository, commit, path } = entry;
-            held.set(row.name, { home, repository, commit, path, bytes: row.bytes ?? 0 });
-          }
-          const pinned = await tx
-            .selectDistinct({ commit: pluginInstalls.commit, path: pluginInstalls.path })
-            .from(pluginInstalls)
-            .where(
-              and(
-                eq(pluginInstalls.workspaceId, key.workspaceId),
-                eq(pluginInstalls.marketplaceId, key.marketplaceId),
-                eq(pluginInstalls.home, 'private'),
-              ),
-            );
+          const namings = await namingsOf(tx, key.workspaceId);
+          const isMine = (each: WorkspaceNaming) => each.marketplaceId === key.marketplaceId;
+          const held = new Map(
+            namings.flatMap((each) =>
+              isMine(each) && each.name !== null && each.keeps ? [[each.name, each] as const] : [],
+            ),
+          );
+          const staysNamed = new Set([...synced.unchanged, ...synced.kept]);
+          const gone = new Set(synced.dropped);
+          const refused = [...synced.written].flatMap(([name, row]): WorkspaceNaming[] => {
+            // A private one's files go as this is saved: only the catalog's count until they do.
+            if (row.state !== 'refused' || row.folder?.home !== 'public') return [];
+            const { marketplaceId } = key;
+            const at = namedKey(marketplaceId, row.folder);
+            return [{ marketplaceId, name, key: at, bytes: row.bytes ?? 0, keeps: false }];
+          });
+          const staying = [
+            ...refused,
+            ...namings.flatMap((each): WorkspaceNaming[] => {
+              if (!isMine(each) || each.name === null) return [each];
+              if (!staysNamed.has(each.name)) return [];
+              return gone.has(each.name) ? [{ ...each, bytes: 0 }] : [each];
+            }),
+          ];
           const mayStay = new Set(synced.mayStay);
           const oldOf = (name: string) => (mayStay.has(name) ? (held.get(name) ?? null) : null);
-          const none = await withoutRoom<HeldFolder>({
-            room: {
-              most: synced.most.stored,
-              workspace: {
-                others: await bytesOfOthers(tx, key),
-                most: synced.most.workspaceStored,
+          const none = withoutRoom(
+            [
+              {
+                reason: 'marketplace',
+                most: synced.most.stored,
+                staying: staying.filter(isMine),
               },
-            },
-            staying: [
-              ...[...synced.unchanged, ...synced.kept].flatMap((name) => held.get(name) ?? []),
-              ...pinned.map((each) => ({
-                ...each,
-                home: 'private' as const,
-                repository: list.repository,
-                bytes: 0,
-              })),
+              { reason: 'workspace', most: synced.most.workspaceStored, staying },
             ],
-            read: [...synced.written].flatMap(([name, row]) =>
+            [...synced.written].flatMap(([name, row]) =>
               row.state === 'ready'
-                ? [{ name, folder: { ...row.folder, bytes: row.bytes }, old: oldOf(name) }]
+                ? [
+                    {
+                      name,
+                      folder: { key: namedKey(key.marketplaceId, row.folder), bytes: row.bytes },
+                      old: oldOf(name),
+                    },
+                  ]
                 : [],
             ),
-            bytesOf: (base, added) => bytesOfFolders(tx, key, base, added),
-          });
+          );
           const staysFull = [...none.keys()].filter((name) => oldOf(name) !== null);
           const leftOut = leftOutWords([...synced.noRoom, ...none.keys()]);
           if (leftOut !== null) {
@@ -982,6 +964,12 @@ export function createPluginStore(db: Database): PluginStore {
                 stay.length > 0 ? notInArray(pluginEntries.name, stay) : undefined,
               ),
             );
+          if (synced.dropped.length > 0) {
+            await tx
+              .update(pluginEntries)
+              .set({ bytes: 0 })
+              .where(and(itsEntries(key), inArray(pluginEntries.name, [...synced.dropped])));
+          }
           if (reached.length > 0) {
             await tx
               .update(pluginEntries)
@@ -1011,13 +999,7 @@ export function createPluginStore(db: Database): PluginStore {
             )
             .map(([name, row]) => entryRow(key, name, row, now));
           await inBatches(rows, ROWS_PER_INSERT, (batch) => tx.insert(pluginEntries).values(batch));
-          await dropRefused(
-            tx,
-            key,
-            written.flatMap(([, row]) =>
-              row.state === 'refused' && row.folder?.home === 'private' ? [row.folder] : [],
-            ),
-          );
+          await dropByRule(tx, key, startedAt);
           return 'saved' as const;
         }),
       );
@@ -1035,7 +1017,12 @@ export function createPluginStore(db: Database): PluginStore {
         .where(itsSync(key, startedAt));
     },
 
-    bytesOfOthers: (key) => bytesOfOthers(db, key),
+    async bytesOfOthers(key) {
+      const namings = await namingsOf(db, key.workspaceId);
+      return keptOf(
+        namings.filter((each) => each.marketplaceId !== key.marketplaceId || each.name === null),
+      ).bytes;
+    },
 
     async contentsKnown(key, folders, now) {
       const known = new Map<string, FolderState>();
@@ -1132,7 +1119,6 @@ export function createPluginStore(db: Database): PluginStore {
     },
 
     async dropUnused(before, only) {
-      const isOld = lt(pluginContents.foundAt, new Date(before));
       const marketplaces = only
         ? [only]
         : await db
@@ -1140,32 +1126,14 @@ export function createPluginStore(db: Database): PluginStore {
               workspaceId: pluginContents.workspaceId,
               marketplaceId: pluginContents.marketplaceId,
             })
-            .from(pluginContents)
-            .where(and(isOld, isUnnamed(db)));
+            .from(pluginContents);
       let dropped = 0;
       for (const key of marketplaces) {
-        const isIts = and(
-          eq(pluginContents.workspaceId, key.workspaceId),
-          eq(pluginContents.marketplaceId, key.marketplaceId),
-        );
-        for (;;) {
-          // Asked with the marketplace held: an install or a sync may use one by now.
-          const gone = await db.transaction(async (tx) => {
-            if (!(await hold(tx, key))) return 0;
-            const batch = await tx
-              .select({ commit: pluginContents.commit, path: pluginContents.path })
-              .from(pluginContents)
-              .where(and(isIts, isOld, isUnnamed(tx)))
-              .limit(DROP_BATCH);
-            if (batch.length > 0) {
-              await tx.delete(pluginContents).where(anyContentOf(key, batch));
-              await dropTextsOf(tx, key);
-            }
-            return batch.length;
-          });
-          dropped += gone;
-          if (gone < DROP_BATCH) break;
-        }
+        // Asked with the workspace and the marketplace held: an install or a sync may use one now.
+        dropped += await db.transaction(async (tx) => {
+          await holdWorkspace(tx, key.workspaceId);
+          return (await hold(tx, key)) ? dropByRule(tx, key, before) : 0;
+        });
       }
       return dropped;
     },
@@ -1248,7 +1216,8 @@ export function createPluginCatalogUse(db: Database) {
           path: pluginEntries.path,
         })
         .from(pluginEntries)
-        .where(eq(pluginEntries.home, 'public'));
+        // A refused entry keeps no files.
+        .where(and(eq(pluginEntries.home, 'public'), eq(pluginEntries.state, 'ready')));
       return [
         ...installs,
         ...entries.flatMap(({ repository, commit, path }) =>
