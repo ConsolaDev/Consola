@@ -1,5 +1,6 @@
 import type { AgentServer, TeamAgent } from '@consola/factory-spec';
 import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
+import type { OAuthSettings } from './mcpSignIn.js';
 
 /** The `provider` an MCP connection's sealed key and rows carry. */
 export const MCP_PROVIDER = 'mcp';
@@ -18,8 +19,25 @@ export type McpTool = {
   readOnly: boolean;
 };
 
-/** How a connection reaches its server. `header` is lowercase. */
-export type McpSettings = { url: string; header: string; scheme: 'bearer' | 'raw' };
+/**
+ * How a connection proves who it is to its server: an API key an admin pasted (`api_key`), or the
+ * tokens of an admin's own sign-in at the service (`oauth`, CON-270), which act as that person.
+ */
+export const MCP_AUTH_KINDS = ['api_key', 'oauth'] as const;
+export type McpAuthKind = (typeof MCP_AUTH_KINDS)[number];
+
+/**
+ * How a connection reaches its server. `header` is lowercase. A signed-in connection sends its
+ * access token as `Authorization: Bearer`, and keeps its sign-in in `oauth` once it has one (null
+ * before its first sign-in finishes, and after its address changed).
+ */
+export type McpSettings = {
+  url: string;
+  header: string;
+  scheme: 'bearer' | 'raw';
+  auth: McpAuthKind;
+  oauth: OAuthSettings | null;
+};
 
 export type McpDraft = {
   name: string;
@@ -27,6 +45,8 @@ export type McpDraft = {
   url: string;
   header?: string;
   scheme?: 'bearer' | 'raw';
+  /** `api_key` unless said: a connection that signs in takes no key. */
+  auth?: McpAuthKind;
   apiKey: string;
 };
 
@@ -120,6 +140,9 @@ const KEY_CHARACTER_WORDS =
   'A key holds letters, digits, symbols and spaces only: remove the character you pasted with it.';
 
 const NAME_WORDS = 'Use lowercase letters, digits and dashes, starting with a letter, e.g. slack.';
+const SIGNS_IN_KEY_WORDS = 'A connection that signs in takes no API key: leave it out.';
+const SIGNS_IN_HEADER_WORDS =
+  'A connection that signs in sends its token as `Authorization: Bearer`: leave the header out.';
 const CONSOLA_WORDS = "`consola` is Consola's own tools; name this server something else.";
 
 function urlProblem(url: string, loopback: boolean): string | null {
@@ -177,6 +200,17 @@ export function mcpDraftProblems(draft: McpDraft, policy: { loopback: boolean })
   }
   const url = urlProblem(draft.url, policy.loopback);
   if (url !== null) problems.push({ field: 'url', message: url });
+  if (draft.auth === 'oauth') {
+    // Its token goes as `Authorization: Bearer`, so it takes no key and no other header.
+    if (
+      (draft.header !== undefined && draft.header.toLowerCase() !== 'authorization') ||
+      (draft.scheme !== undefined && draft.scheme !== 'bearer')
+    ) {
+      problems.push({ field: 'header', message: SIGNS_IN_HEADER_WORDS });
+    }
+    if (draft.apiKey !== '') problems.push({ field: 'apiKey', message: SIGNS_IN_KEY_WORDS });
+    return problems;
+  }
   if (draft.header !== undefined) {
     const header = headerProblem(draft.header);
     if (header !== null) problems.push({ field: 'header', message: header });
@@ -195,11 +229,23 @@ export function mcpDraftProblems(draft: McpDraft, policy: { loopback: boolean })
   return problems;
 }
 
+/** A draft's settings: a signed-in connection's sign-in is added once it finishes. */
 export function settingsOf(draft: McpDraft): McpSettings {
+  if (draft.auth === 'oauth') {
+    return {
+      url: draft.url,
+      header: 'authorization',
+      scheme: 'bearer',
+      auth: 'oauth',
+      oauth: null,
+    };
+  }
   return {
     url: draft.url,
     header: (draft.header ?? 'authorization').toLowerCase(),
     scheme: draft.scheme ?? 'bearer',
+    auth: 'api_key',
+    oauth: null,
   };
 }
 
@@ -207,13 +253,32 @@ export function credentialHeaders(settings: McpSettings, apiKey: string): Record
   return { [settings.header]: settings.scheme === 'bearer' ? `Bearer ${apiKey}` : apiKey };
 }
 
-/** What a sealed key is bound to, so it opens only for its own workspace, connection and purpose. */
+/**
+ * What a connection keeps sealed: an API key (`api_token`), or a sign-in's access and refresh
+ * tokens and, for a client the issuer registered, that client's secret.
+ */
+export type SecretPurpose = 'api_token' | 'access_token' | 'refresh_token' | 'client_secret';
+
+/** What a sealed secret is bound to, so it opens only for its own workspace, connection and purpose. */
 export function sealBinding(
   workspaceId: string,
   connectionId: string,
-  purpose: 'api_token',
+  purpose: SecretPurpose,
 ): string {
   return `${workspaceId}|${connectionId}|${purpose}`;
+}
+
+/**
+ * What a pending sign-in's sealed secrets are bound to: its PKCE verifier and a registered
+ * client's secret open only for that sign-in of that connection, never as a connection's own.
+ */
+export function signInBinding(
+  workspaceId: string,
+  connectionId: string,
+  signInId: string,
+  what: 'verifier' | 'client_secret',
+): string {
+  return `${workspaceId}|${connectionId}|sign_in:${signInId}:${what}`;
 }
 
 /**

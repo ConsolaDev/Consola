@@ -1,6 +1,7 @@
 // The connection tables in the company part (CON-226): what a workspace or a factory connects to
 // (an MCP server today), the secret it holds sealed, the factories granted it, the tools it lists,
-// the calls an agent made through it, and each run's token for the relay (CON-227). Each carries
+// the calls an agent made through it, each run's token for the relay (CON-227), and a sign-in begun
+// and not finished (CON-270). Each carries
 // its workspace's id. A person is their id and no more, with no foreign key. A secret is sealed
 // text (`BoundSealer`), never the secret itself, and a token is its hash.
 
@@ -137,6 +138,39 @@ export const connectionTools = pgTable(
       columns: [table.workspaceId, table.connectionId],
       foreignColumns: [connections.workspaceId, connections.connectionId],
     }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * A sign-in to a connection's server begun and not finished (CON-270): taken once, by its
+ * callback, or forgotten once it expires. It names the person, the Better Auth session it began
+ * in (`auth_session_id`, an id alone, with no foreign key: the rule's), the connection's address
+ * then, the sign-in the connection takes on (`settings`, JSON text, no secret), and PKCE's verifier
+ * and a registered client's secret, each sealed for this sign-in alone. It goes with its connection.
+ */
+export const connectionSignIns = pgTable(
+  'connection_sign_in',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    signInId: text('sign_in_id').notNull(),
+    connectionId: text('connection_id').notNull(),
+    personId: text('person_id').notNull(),
+    authSessionId: text('auth_session_id').notNull(),
+    url: text('url').notNull(),
+    settings: text('settings').notNull(),
+    verifier: text('verifier').$type<Sealed>().notNull(),
+    clientSecret: text('client_secret').$type<Sealed>(),
+    createdAt: at('created_at').notNull(),
+    expiresAt: at('expires_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ name: 'connection_sign_in_pk', columns: [table.workspaceId, table.signInId] }),
+    foreignKey({
+      name: 'connection_sign_in_connection_fk',
+      columns: [table.workspaceId, table.connectionId],
+      foreignColumns: [connections.workspaceId, connections.connectionId],
+    }).onDelete('cascade'),
+    index('connection_sign_in_expires_idx').on(table.expiresAt),
   ],
 );
 

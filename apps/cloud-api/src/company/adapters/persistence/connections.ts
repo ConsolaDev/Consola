@@ -1,6 +1,14 @@
-import { and, eq, isNull, lt, or } from 'drizzle-orm';
-import type { ConnectionStore, LiveHashNote } from '../../application/connectionPorts.js';
+import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import type {
+  ConnectionStore,
+  LiveHashNote,
+  SignInSecrets,
+  StoredSecret,
+  TokensToSave,
+} from '../../application/connectionPorts.js';
 import { MCP_PROVIDER } from '../../domain/mcpConnections.js';
+import { readOAuthSettings } from '../../domain/mcpSignIn.js';
+import type { PendingSignIn } from '../../domain/mcpSignIn.js';
 import type {
   Grant,
   McpSettings,
@@ -11,6 +19,7 @@ import type {
 import {
   connectionGrants,
   connectionSecrets,
+  connectionSignIns,
   connectionTools,
   connections,
   mcpCalls,
@@ -18,9 +27,14 @@ import {
 import type { Database } from './database.js';
 import { UNIQUE_VIOLATION, failedWith } from './sqlState.js';
 
-/** The one secret an MCP connection holds. */
+/**
+ * What acts: every secret an MCP connection holds is the bot's (the integrations design's role),
+ * an API key, or a sign-in's tokens and client secret.
+ */
 const SECRET_ROLE = 'bot';
 const SECRET_PURPOSE = 'api_token';
+/** A sign-in's secrets: whose they are is the access token's `granted_by`. */
+const SIGN_IN_PURPOSES = ['access_token', 'refresh_token', 'client_secret'] as const;
 
 type ConnectionRow = typeof connections.$inferSelect;
 type GrantRow = typeof connectionGrants.$inferSelect;
@@ -37,14 +51,26 @@ function readSettings(text: string): McpSettings {
     value = null;
   }
   const record = isRecord(value) ? value : {};
+  // A row from before sign-ins (CON-270) names no `auth`: it holds an API key.
+  if (record.auth === 'oauth') {
+    return {
+      url: typeof record.url === 'string' ? record.url : '',
+      header: 'authorization',
+      scheme: 'bearer',
+      auth: 'oauth',
+      oauth: readOAuthSettings(record.oauth),
+    };
+  }
   return {
     url: typeof record.url === 'string' ? record.url : '',
     header: typeof record.header === 'string' ? record.header : 'authorization',
     scheme: record.scheme === 'raw' ? 'raw' : 'bearer',
+    auth: 'api_key',
+    oauth: null,
   };
 }
 
-/** Whether the settings text parses whole, as settings. */
+/** Whether the settings text parses whole, as settings: a sign-in kept that does not is not. */
 function settingsParse(text: string): boolean {
   try {
     const value: unknown = JSON.parse(text);
@@ -52,7 +78,9 @@ function settingsParse(text: string): boolean {
       isRecord(value) &&
       typeof value.url === 'string' &&
       typeof value.header === 'string' &&
-      (value.scheme === 'bearer' || value.scheme === 'raw')
+      (value.scheme === 'bearer' || value.scheme === 'raw') &&
+      (value.auth === undefined || value.auth === 'api_key' || value.auth === 'oauth') &&
+      (value.oauth === undefined || value.oauth === null || readOAuthSettings(value.oauth) !== null)
     );
   } catch {
     return false;
@@ -137,6 +165,83 @@ const grantRow = (workspaceId: string, grant: Grant): typeof connectionGrants.$i
 const here = (workspaceId: string, connectionId: string) =>
   and(eq(connections.workspaceId, workspaceId), eq(connections.connectionId, connectionId));
 
+type SecretRow = typeof connectionSecrets.$inferSelect;
+
+const signInRowsOf = (workspaceId: string, connectionId: string) =>
+  and(
+    eq(connectionSecrets.workspaceId, workspaceId),
+    eq(connectionSecrets.connectionId, connectionId),
+    eq(connectionSecrets.role, SECRET_ROLE),
+    inArray(connectionSecrets.purpose, [...SIGN_IN_PURPOSES]),
+  );
+
+/** A connection's sign-in secrets, from its rows. */
+function signInSecretsOf(rows: readonly SecretRow[]): SignInSecrets {
+  const of = (purpose: (typeof SIGN_IN_PURPOSES)[number]) =>
+    rows.find((row) => row.purpose === purpose);
+  const access = of('access_token');
+  const refresh = of('refresh_token');
+  const client = of('client_secret');
+  return {
+    access: access
+      ? {
+          sealed: access.sealed,
+          keyId: access.keyId,
+          expiresAt: access.expiresAt?.toISOString() ?? null,
+          grantedBy: access.grantedBy,
+        }
+      : null,
+    refresh: refresh ? { sealed: refresh.sealed, keyId: refresh.keyId } : null,
+    clientSecret: client ? { sealed: client.sealed, keyId: client.keyId } : null,
+  };
+}
+
+/** A row of a sign-in's secret. */
+const secretRow = (
+  workspaceId: string,
+  connectionId: string,
+  purpose: (typeof SIGN_IN_PURPOSES)[number],
+  secret: StoredSecret,
+  grantedBy: string,
+  expiresAt: string | null = null,
+): typeof connectionSecrets.$inferInsert => ({
+  workspaceId,
+  connectionId,
+  role: SECRET_ROLE,
+  purpose,
+  sealed: secret.sealed,
+  keyId: secret.keyId,
+  expiresAt: expiresAt === null ? null : new Date(expiresAt),
+  grantedBy,
+});
+
+type SignInRow = typeof connectionSignIns.$inferSelect;
+
+/** A pending sign-in from its row, or null when its settings do not parse. */
+function pendingOf(row: SignInRow): PendingSignIn | null {
+  let settings: unknown;
+  try {
+    settings = JSON.parse(row.settings);
+  } catch {
+    return null;
+  }
+  const read = readOAuthSettings(settings);
+  if (read === null) return null;
+  return {
+    workspaceId: row.workspaceId,
+    signInId: row.signInId,
+    connectionId: row.connectionId,
+    personId: row.personId,
+    sessionId: row.authSessionId,
+    url: row.url,
+    settings: read,
+    verifier: row.verifier,
+    clientSecret: row.clientSecret,
+    createdAt: row.createdAt.toISOString(),
+    expiresAt: row.expiresAt.toISOString(),
+  };
+}
+
 /**
  * Notes a live tool list on a connection's tools row, as one conditional update: only when
  * `seenAt` is later than both the list's own `read_at` (a Check since reads the server afresh) and
@@ -203,15 +308,17 @@ export function createConnectionStore(db: Database): ConnectionStore {
             connectedBy: connection.connectedBy,
             connectedAt: new Date(connection.connectedAt),
           });
-          await tx.insert(connectionSecrets).values({
-            workspaceId,
-            connectionId: connection.connectionId,
-            role: SECRET_ROLE,
-            purpose: SECRET_PURPOSE,
-            sealed: secret.sealed,
-            keyId: secret.keyId,
-            grantedBy: connection.connectedBy,
-          });
+          if (secret !== null) {
+            await tx.insert(connectionSecrets).values({
+              workspaceId,
+              connectionId: connection.connectionId,
+              role: SECRET_ROLE,
+              purpose: SECRET_PURPOSE,
+              sealed: secret.sealed,
+              keyId: secret.keyId,
+              grantedBy: connection.connectedBy,
+            });
+          }
           if (grants.length > 0) {
             await tx.insert(connectionGrants).values(grants.map((g) => grantRow(workspaceId, g)));
           }
@@ -396,6 +503,149 @@ export function createConnectionStore(db: Database): ConnectionStore {
         .where(here(workspaceId, connectionId))
         .returning({ id: connections.connectionId });
       return removed.length > 0 ? 'removed' : 'not_found';
+    },
+
+    async signInSecrets(workspaceId, connectionId) {
+      const rows = await db
+        .select()
+        .from(connectionSecrets)
+        .where(signInRowsOf(workspaceId, connectionId));
+      return signInSecretsOf(rows);
+    },
+
+    async saveSignIn(workspaceId, connectionId, { settings, tokens, clientSecret }) {
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ id: connections.connectionId })
+          .from(connections)
+          .where(here(workspaceId, connectionId))
+          .for('update');
+        if (!row) return 'not_found';
+        await tx
+          .update(connections)
+          .set({ settings: JSON.stringify(settings), health: 'unchecked' })
+          .where(here(workspaceId, connectionId));
+        await tx.delete(connectionSecrets).where(signInRowsOf(workspaceId, connectionId));
+        const { grantedBy } = tokens;
+        const rows = [
+          secretRow(
+            workspaceId,
+            connectionId,
+            'access_token',
+            tokens.access,
+            grantedBy,
+            tokens.accessExpiresAt,
+          ),
+        ];
+        if (tokens.refresh !== null) {
+          rows.push(
+            secretRow(workspaceId, connectionId, 'refresh_token', tokens.refresh, grantedBy),
+          );
+        }
+        if (clientSecret !== null) {
+          rows.push(secretRow(workspaceId, connectionId, 'client_secret', clientSecret, grantedBy));
+        }
+        await tx.insert(connectionSecrets).values(rows);
+        return 'saved';
+      });
+    },
+
+    async refreshing(workspaceId, connectionId, work) {
+      return db.transaction(async (tx) => {
+        // The connection's row first, then its secrets', each `for update`: every refresh of it
+        // takes them in this order, so one waits for another and never meets it halfway.
+        const [row] = await tx
+          .select({ id: connections.connectionId })
+          .from(connections)
+          .where(here(workspaceId, connectionId))
+          .for('update');
+        if (!row) return 'not_found' as const;
+        const rows = await tx
+          .select()
+          .from(connectionSecrets)
+          .where(signInRowsOf(workspaceId, connectionId))
+          .for('update');
+        const { save, result } = await work(signInSecretsOf(rows));
+        if (save !== null) {
+          await tx
+            .delete(connectionSecrets)
+            .where(
+              and(
+                signInRowsOf(workspaceId, connectionId),
+                inArray(
+                  connectionSecrets.purpose,
+                  save.refresh === null ? ['access_token'] : ['access_token', 'refresh_token'],
+                ),
+              ),
+            );
+          const written = [
+            secretRow(
+              workspaceId,
+              connectionId,
+              'access_token',
+              save.access,
+              save.grantedBy,
+              save.accessExpiresAt,
+            ),
+          ];
+          if (save.refresh !== null) {
+            written.push(
+              secretRow(workspaceId, connectionId, 'refresh_token', save.refresh, save.grantedBy),
+            );
+          }
+          await tx.insert(connectionSecrets).values(written);
+        }
+        return result;
+      });
+    },
+
+    async forgetSignIn(workspaceId, connectionId, settings) {
+      await db.transaction(async (tx) => {
+        await tx.delete(connectionSecrets).where(signInRowsOf(workspaceId, connectionId));
+        await tx
+          .update(connections)
+          .set({ settings: JSON.stringify(settings) })
+          .where(here(workspaceId, connectionId));
+      });
+    },
+
+    async insertSignIn(pending, now) {
+      await db.transaction(async (tx) => {
+        await tx
+          .delete(connectionSignIns)
+          .where(
+            and(
+              eq(connectionSignIns.workspaceId, pending.workspaceId),
+              lt(connectionSignIns.expiresAt, new Date(now)),
+            ),
+          );
+        await tx.insert(connectionSignIns).values({
+          workspaceId: pending.workspaceId,
+          signInId: pending.signInId,
+          connectionId: pending.connectionId,
+          personId: pending.personId,
+          authSessionId: pending.sessionId,
+          url: pending.url,
+          settings: JSON.stringify(pending.settings),
+          verifier: pending.verifier,
+          clientSecret: pending.clientSecret,
+          createdAt: new Date(pending.createdAt),
+          expiresAt: new Date(pending.expiresAt),
+        });
+      });
+    },
+
+    async takeSignIn(workspaceId, signInId) {
+      const [row] = await db
+        .delete(connectionSignIns)
+        .where(
+          and(
+            eq(connectionSignIns.workspaceId, workspaceId),
+            eq(connectionSignIns.signInId, signInId),
+          ),
+        )
+        .returning();
+      return row ? pendingOf(row) : null;
     },
   };
 }

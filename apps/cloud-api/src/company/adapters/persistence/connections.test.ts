@@ -5,9 +5,11 @@ import type { Factory } from '../../domain/factory.js';
 import type { Grant, McpTool, StoredConnection } from '../../domain/mcpConnections.js';
 import type { Sealed } from '../../domain/slack.js';
 import { createConnectionStore } from './connections.js';
+import type { OAuthSettings, PendingSignIn } from '../../domain/mcpSignIn.js';
 import {
   connectionGrants,
   connectionSecrets,
+  connectionSignIns,
   connectionTools,
   connections,
   mcpCalls,
@@ -52,7 +54,13 @@ const connection = (
   factoryId,
   name,
   displayName: `The ${name}`,
-  settings: { url: 'https://mcp.sprocket.example/mcp', header: 'authorization', scheme: 'bearer' },
+  settings: {
+    url: 'https://mcp.sprocket.example/mcp',
+    header: 'authorization',
+    scheme: 'bearer',
+    auth: 'api_key',
+    oauth: null,
+  },
   health: 'unchecked',
   connectedBy: 'person-dana',
   connectedAt: '2026-11-29T10:00:00.000Z',
@@ -212,6 +220,8 @@ describe('the connection store', () => {
       url: 'https://other.sprocket.example/mcp',
       header: 'x-api-key',
       scheme: 'raw' as const,
+      auth: 'api_key' as const,
+      oauth: null,
     };
     expect(
       await store.updateMcp(W, 'c1', { displayName: 'Renamed', settings, secret: secret('two') }),
@@ -320,7 +330,13 @@ describe('the connection store', () => {
     await store.insertMcp({ connection: connection('c1', 'slack'), secret: secret(), grants: [] });
     await db.update(connections).set({ settings: 'garbled', health: 'ok' });
     const expected = {
-      settings: { url: '', header: 'authorization', scheme: 'bearer' },
+      settings: {
+        url: '',
+        header: 'authorization',
+        scheme: 'bearer',
+        auth: 'api_key',
+        oauth: null,
+      },
       health: 'needs_reconnect',
     };
     expect(await store.listMcp(W)).toEqual([expect.objectContaining(expected)]);
@@ -363,5 +379,196 @@ describe('the connection store', () => {
     expect(await store.remove('other', 'c1')).toBe('not_found');
     expect(await store.listMcp('other')).toEqual([]);
     expect(await db.select().from(connections)).toHaveLength(1);
+  });
+});
+
+const SIGN_IN: OAuthSettings = {
+  issuer: 'https://auth.sprocket.example',
+  authorizationEndpoint: 'https://auth.sprocket.example/authorize',
+  tokenEndpoint: 'https://auth.sprocket.example/token',
+  revocationEndpoint: null,
+  resource: 'https://mcp.sprocket.example/mcp',
+  scope: 'tickets:read',
+  issPromised: true,
+  client: { kind: 'registered', clientId: 'client-1', authMethod: 'none' },
+};
+
+const signedIn = (id: string): StoredConnection => ({
+  ...connection(id, `tracker-${id}`),
+  settings: {
+    url: 'https://mcp.sprocket.example/mcp',
+    header: 'authorization',
+    scheme: 'bearer',
+    auth: 'oauth',
+    oauth: null,
+  },
+});
+
+const tokens = (n: number, refresh = true) => ({
+  access: secret(`access-${n}`),
+  accessExpiresAt: '2026-12-02T10:00:00.000Z',
+  refresh: refresh ? secret(`refresh-${n}`) : null,
+  grantedBy: 'person-dana',
+});
+
+describe('a connection that signs in', () => {
+  it('is added with no key, and keeps its sign-in in its settings once it finishes', async () => {
+    await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
+    expect(await store.secretOf(W, 'c1')).toBeNull();
+    expect(await store.signInSecrets(W, 'c1')).toEqual({
+      access: null,
+      refresh: null,
+      clientSecret: null,
+    });
+    const settings = { ...signedIn('c1').settings, oauth: SIGN_IN };
+    expect(
+      await store.saveSignIn(W, 'c1', {
+        settings,
+        tokens: tokens(1),
+        clientSecret: secret('client'),
+      }),
+    ).toBe('saved');
+    expect((await store.findMcp(W, 'c1'))?.settings).toEqual(settings);
+    expect(await store.signInSecrets(W, 'c1')).toEqual({
+      access: {
+        ...secret('access-1'),
+        expiresAt: '2026-12-02T10:00:00.000Z',
+        grantedBy: 'person-dana',
+      },
+      refresh: secret('refresh-1'),
+      clientSecret: secret('client'),
+    });
+    // A second sign-in replaces every secret of the first, and keeps no refresh token it was not given.
+    await store.saveSignIn(W, 'c1', { settings, tokens: tokens(2, false), clientSecret: null });
+    expect(await store.signInSecrets(W, 'c1')).toMatchObject({
+      access: secret('access-2'),
+      refresh: null,
+      clientSecret: null,
+    });
+    expect(
+      await store.saveSignIn(W, 'nope', { settings, tokens: tokens(1), clientSecret: null }),
+    ).toBe('not_found');
+  });
+
+  it('reads a row from before sign-ins as an API key’s, and a sign-in that does not parse as needing reconnecting', async () => {
+    await store.insertMcp({ connection: connection('c1', 'old'), secret: secret(), grants: [] });
+    await db
+      .update(connections)
+      .set({
+        settings: JSON.stringify({
+          url: 'https://mcp.sprocket.example/mcp',
+          header: 'authorization',
+          scheme: 'bearer',
+        }),
+      });
+    expect(await store.findMcp(W, 'c1')).toMatchObject({
+      health: 'unchecked',
+      settings: { auth: 'api_key', oauth: null },
+    });
+    await db.update(connections).set({
+      settings: JSON.stringify({ ...signedIn('c1').settings, oauth: { issuer: 7 } }),
+    });
+    expect(await store.findMcp(W, 'c1')).toMatchObject({
+      health: 'needs_reconnect',
+      settings: { auth: 'oauth', oauth: null },
+    });
+  });
+
+  it('refreshes one at a time, each seeing what the one before saved', async () => {
+    await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
+    await store.saveSignIn(W, 'c1', {
+      settings: { ...signedIn('c1').settings, oauth: SIGN_IN },
+      tokens: tokens(1),
+      clientSecret: null,
+    });
+    let n = 1;
+    const seen: string[] = [];
+    const refreshes = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        store.refreshing(W, 'c1', async (held) => {
+          seen.push(held.access?.sealed ?? 'none');
+          if (held.access?.sealed !== sealed('access-1')) return { save: null, result: 'fresh' };
+          n += 1;
+          return { save: tokens(n, false), result: 'refreshed' };
+        }),
+      ),
+    );
+    expect(refreshes.filter((each) => each === 'refreshed')).toHaveLength(1);
+    expect(seen).toEqual([
+      'sealed:access-1',
+      'sealed:access-2',
+      'sealed:access-2',
+      'sealed:access-2',
+      'sealed:access-2',
+    ]);
+    // A refresh that gave no new refresh token keeps the one held.
+    expect(await store.signInSecrets(W, 'c1')).toMatchObject({
+      access: secret('access-2'),
+      refresh: secret('refresh-1'),
+    });
+    expect(await store.refreshing(W, 'nope', async () => ({ save: null, result: 1 }))).toBe(
+      'not_found',
+    );
+  });
+
+  it('forgets its sign-in, and its API key stays apart', async () => {
+    await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
+    const settings = { ...signedIn('c1').settings, oauth: SIGN_IN };
+    await store.saveSignIn(W, 'c1', {
+      settings,
+      tokens: tokens(1),
+      clientSecret: secret('client'),
+    });
+    await store.forgetSignIn(W, 'c1', {
+      ...settings,
+      url: 'https://elsewhere.example/mcp',
+      oauth: null,
+    });
+    expect(await store.signInSecrets(W, 'c1')).toEqual({
+      access: null,
+      refresh: null,
+      clientSecret: null,
+    });
+    expect((await store.findMcp(W, 'c1'))?.settings).toMatchObject({
+      url: 'https://elsewhere.example/mcp',
+      oauth: null,
+    });
+  });
+});
+
+describe('a sign-in begun', () => {
+  const pending = (id: string, expiresAt = '2026-12-02T10:10:00.000Z'): PendingSignIn => ({
+    workspaceId: W,
+    signInId: id,
+    connectionId: 'c1',
+    personId: 'person-dana',
+    sessionId: 'session-dana',
+    url: 'https://mcp.sprocket.example/mcp',
+    settings: SIGN_IN,
+    verifier: sealed('verifier'),
+    clientSecret: null,
+    createdAt: '2026-12-02T10:00:00.000Z',
+    expiresAt,
+  });
+
+  it('is taken once, and goes with its connection', async () => {
+    await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
+    await store.insertSignIn(pending('s1'), '2026-12-02T10:00:00.000Z');
+    expect(await store.takeSignIn('workspace-other', 's1')).toBeNull();
+    expect(await store.takeSignIn(W, 's1')).toEqual(pending('s1'));
+    expect(await store.takeSignIn(W, 's1')).toBeNull();
+    await store.insertSignIn(pending('s2'), '2026-12-02T10:00:00.000Z');
+    await store.remove(W, 'c1');
+    expect(await db.select().from(connectionSignIns)).toEqual([]);
+  });
+
+  it('forgets those of the workspace that expired as another begins', async () => {
+    await store.insertMcp({ connection: signedIn('c1'), secret: null, grants: [] });
+    await store.insertSignIn(
+      pending('old', '2026-12-02T09:59:00.000Z'),
+      '2026-12-02T09:50:00.000Z',
+    );
+    await store.insertSignIn(pending('new'), '2026-12-02T10:00:00.000Z');
+    expect((await db.select().from(connectionSignIns)).map((row) => row.signInId)).toEqual(['new']);
   });
 });

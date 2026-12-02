@@ -1,0 +1,301 @@
+/**
+ * Signing in to an MCP server (CON-270, "Cloud · Plan: MCP connections by signing in (step 6)"):
+ * an owner or admin connects a server with their own account at its service, by OAuth, as MCP's
+ * authorization spec (revision 2026-07-28) says, with RFC 9728, 8414, 7591, 8707 and 9207 and the
+ * Client ID Metadata Document draft. The relay reads and checks the server's metadata and makes
+ * every request; the app keeps the state, PKCE's verifier and the tokens, sealed, and never
+ * connects to the server or its authorization server itself.
+ *
+ * Plain rules, no I/O.
+ */
+
+import type { Sealed } from './slack.js';
+
+/** How a client says who it is at a token endpoint. */
+export const CLIENT_AUTH_METHODS = ['none', 'client_secret_basic', 'client_secret_post'] as const;
+export type ClientAuthMethod = (typeof CLIENT_AUTH_METHODS)[number];
+
+export const isClientAuthMethod = (value: unknown): value is ClientAuthMethod =>
+  CLIENT_AUTH_METHODS.some((method) => method === value);
+
+/**
+ * How a sign-in's client came to be, in the order one is chosen (`chooseClient`): Consola's
+ * Client ID Metadata Document, a client registered by hand for the issuer (`MCP_OAUTH_CLIENTS`),
+ * or one the issuer registered for this sign-in.
+ */
+export type SignInClientKind = 'metadata_document' | 'configured' | 'registered';
+export type SignInClient = {
+  kind: SignInClientKind;
+  clientId: string;
+  authMethod: ClientAuthMethod;
+};
+
+/** Why a server cannot be signed in to: the relay's reasons, and the app's own `no_client`. */
+export const NO_SIGN_IN_REASONS = [
+  'no_sign_in',
+  'resource_mismatch',
+  'issuer_mismatch',
+  'no_pkce',
+  'unsupported',
+  'unsafe_address',
+  'unreachable',
+  'no_client',
+] as const;
+export type NoSignInReason = (typeof NO_SIGN_IN_REASONS)[number];
+
+/** What a server's sign-in is, as the relay read and checked it (its `discover`). */
+export type SignInOffer = {
+  /** The resource a token is for (RFC 8707), as the server names it: the address, or a parent. */
+  resource: string;
+  issuer: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  registrationEndpoint: string | null;
+  revocationEndpoint: string | null;
+  /** The scopes to ask for, space-separated, or null to ask for none by name. */
+  scope: string | null;
+  clientIdMetadataDocument: boolean;
+  issPromised: boolean;
+  authMethods: ClientAuthMethod[];
+};
+
+/**
+ * A connection's sign-in as it keeps it in its settings: no secret, only where its tokens come
+ * from and are for. Its tokens and, for a registered client, its secret are `connection_secret`
+ * rows, sealed for the connection (`sealBinding`).
+ */
+export type OAuthSettings = {
+  issuer: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  revocationEndpoint: string | null;
+  resource: string;
+  scope: string | null;
+  issPromised: boolean;
+  client: SignInClient;
+};
+
+/**
+ * A client registered by hand at one issuer (`MCP_OAUTH_CLIENTS`): bound to that issuer, so its
+ * secret goes to that issuer's token endpoint and no other's.
+ */
+export type ConfiguredClient = {
+  issuer: string;
+  clientId: string;
+  clientSecret: string | null;
+  authMethod: ClientAuthMethod;
+};
+
+/** The client a sign-in uses, or how it gets one, or null when it can have none. */
+export type ClientChoice =
+  | { kind: 'metadata_document'; clientId: string }
+  | { kind: 'configured'; client: ConfiguredClient }
+  | { kind: 'register'; registrationEndpoint: string; authMethod: ClientAuthMethod }
+  | null;
+
+/**
+ * The client a sign-in uses, in the plan's order (it puts the metadata document before a client
+ * registered by hand, where MCP's spec says the hand-registered one first): Consola's Client ID
+ * Metadata Document, where the issuer takes one and this deployment can serve one (an https
+ * `PUBLIC_URL` an issuer can reach: `metadataDocument`); then a client registered by hand for
+ * this very issuer, compared as text (never another issuer's: its secret is that issuer's);
+ * then registering one, as a public client where the issuer takes one, else with a secret.
+ */
+export function chooseClient(
+  offer: SignInOffer,
+  options: { metadataDocument: string | null; configured: readonly ConfiguredClient[] },
+): ClientChoice {
+  if (offer.clientIdMetadataDocument && options.metadataDocument !== null) {
+    return { kind: 'metadata_document', clientId: options.metadataDocument };
+  }
+  const configured = options.configured.find((client) => client.issuer === offer.issuer);
+  if (configured !== undefined) return { kind: 'configured', client: configured };
+  if (offer.registrationEndpoint === null) return null;
+  const authMethod = (['none', 'client_secret_basic', 'client_secret_post'] as const).find(
+    (method) => offer.authMethods.includes(method),
+  );
+  return authMethod === undefined
+    ? null
+    : { kind: 'register', registrationEndpoint: offer.registrationEndpoint, authMethod };
+}
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+/**
+ * Whether `value` is an address a person may be sent to, or the app's own callback be: https at a
+ * host name, with no user, password or fragment; `http` only on loopback, and only with
+ * `loopback` (`RELAY_ALLOW_LOOPBACK`, in development). Never an IP address but loopback's.
+ */
+export function isSafeAddress(value: string, policy: { loopback: boolean }): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.username !== '' || url.password !== '' || value.includes('#')) return false;
+  const loopback = LOOPBACK_HOSTS.has(url.hostname);
+  if (loopback) return policy.loopback && (url.protocol === 'https:' || url.protocol === 'http:');
+  if (url.protocol !== 'https:') return false;
+  return !(url.hostname.startsWith('[') || IPV4.test(url.hostname));
+}
+
+/** What an authorization request carries (RFC 6749 §4.1.1, 7636, 8707). */
+export type AuthorizationRequest = {
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  codeChallenge: string;
+  resource: string;
+  scope: string | null;
+};
+
+/**
+ * The sign-in page's address with the request's parameters, or null when the page is not one a
+ * person may be sent to (`isSafeAddress`). The page's own query stays, but every parameter of the
+ * request is the app's: a page that names its own `redirect_uri` or `state` has them replaced.
+ */
+export function authorizationAddress(
+  endpoint: string,
+  request: AuthorizationRequest,
+  policy: { loopback: boolean },
+): string | null {
+  if (!isSafeAddress(endpoint, policy)) return null;
+  const url = new URL(endpoint);
+  const set = (name: string, value: string) => url.searchParams.set(name, value);
+  set('response_type', 'code');
+  set('client_id', request.clientId);
+  set('redirect_uri', request.redirectUri);
+  set('state', request.state);
+  set('code_challenge', request.codeChallenge);
+  set('code_challenge_method', 'S256');
+  set('resource', request.resource);
+  if (request.scope === null) url.searchParams.delete('scope');
+  else set('scope', request.scope);
+  return url.href;
+}
+
+/**
+ * Whether an authorization response's `iss` (RFC 9207) says the issuer the sign-in was started
+ * with, as MCP's table says: a present `iss` is compared as text, with no normalisation; an absent
+ * one passes only from an issuer that does not promise it. (An issuer that does not promise it
+ * also has its sign-in page on its own origin, which the relay checks: the plan's stricter rule.)
+ */
+export function issuerAnswered(
+  recorded: string,
+  promised: boolean,
+  iss: string | undefined,
+): boolean {
+  return iss === undefined ? !promised : iss === recorded;
+}
+
+/** How long a sign-in may take, from its start to its callback. */
+export const SIGN_IN_LIFETIME_SECONDS = 600;
+
+/**
+ * What a sign-in's state names, signed, so the callback acts for no one else: the session it
+ * began in, its workspace, its person, the connection and the pending sign-in, until when.
+ */
+export type SignInState = {
+  workspaceId: string;
+  connectionId: string;
+  personId: string;
+  sessionId: string;
+  signInId: string;
+  expiresAt: number;
+};
+
+/** A sign-in begun and not finished: kept until its callback takes it, once, or it expires. */
+export type PendingSignIn = {
+  workspaceId: string;
+  signInId: string;
+  connectionId: string;
+  personId: string;
+  sessionId: string;
+  /** The connection's address when the sign-in began: one that changed since finishes nothing. */
+  url: string;
+  /** The sign-in the connection takes on once it finishes. */
+  settings: OAuthSettings;
+  /** PKCE's verifier, sealed for this sign-in (`signInBinding`). */
+  verifier: Sealed;
+  /** A registered client's secret, sealed for this sign-in, or null. */
+  clientSecret: Sealed | null;
+  createdAt: string;
+  expiresAt: string;
+};
+
+/** How a sign-in's callback ended, as the page is told (`?mcp=<result>`). */
+export const MCP_SIGN_IN_RESULTS = [
+  'connected',
+  /** The person said no at the service. */
+  'denied',
+  /** The service refused the code, or answered no tokens. */
+  'refused',
+  /** No state, one the app did not sign, another session's or person's, or one used already. */
+  'bad_state',
+  'expired',
+  'signed_out',
+  /** The person is no longer an owner or admin of the workspace. */
+  'not_allowed',
+  /** `iss` did not name the issuer the sign-in began with (mix-up). */
+  'issuer_mismatch',
+  /** The connection is gone, signs in no more, or moved to another address since. */
+  'connection_changed',
+  /** The relay did not answer, or the service said to try later. */
+  'unavailable',
+  /** No relay, no `CONNECTION_SECRETS_KEY`: nothing can be signed in to here. */
+  'not_configured',
+] as const;
+export type McpSignInResult = (typeof MCP_SIGN_IN_RESULTS)[number];
+
+/**
+ * How long before its end an access token is refreshed, in seconds: past the relay's minute of
+ * keeping an answer (`RELAY_ANSWER_SECONDS`), so the relay never holds one that ends meanwhile.
+ */
+export const REFRESH_BEFORE_SECONDS = 120;
+
+/** Whether an access token ending at `expiresAt` (ISO 8601, or null: unknown) may still be used. */
+export function tokenFresh(expiresAt: string | null, nowSeconds: number): boolean {
+  if (expiresAt === null) return true;
+  const ends = Date.parse(expiresAt) / 1000;
+  return Number.isFinite(ends) && ends - nowSeconds > REFRESH_BEFORE_SECONDS;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const textOrNull = (value: unknown): value is string | null =>
+  value === null || typeof value === 'string';
+
+/** A connection's or a pending sign-in's stored sign-in, read strictly; null for anything else. */
+export function readOAuthSettings(value: unknown): OAuthSettings | null {
+  if (!isRecord(value) || !isRecord(value.client)) return null;
+  const { client } = value;
+  if (
+    typeof value.issuer !== 'string' ||
+    typeof value.authorizationEndpoint !== 'string' ||
+    typeof value.tokenEndpoint !== 'string' ||
+    !textOrNull(value.revocationEndpoint) ||
+    typeof value.resource !== 'string' ||
+    !textOrNull(value.scope) ||
+    typeof value.issPromised !== 'boolean' ||
+    (client.kind !== 'metadata_document' &&
+      client.kind !== 'configured' &&
+      client.kind !== 'registered') ||
+    typeof client.clientId !== 'string' ||
+    !isClientAuthMethod(client.authMethod)
+  ) {
+    return null;
+  }
+  return {
+    issuer: value.issuer,
+    authorizationEndpoint: value.authorizationEndpoint,
+    tokenEndpoint: value.tokenEndpoint,
+    revocationEndpoint: value.revocationEndpoint,
+    resource: value.resource,
+    scope: value.scope,
+    issPromised: value.issPromised,
+    client: { kind: client.kind, clientId: client.clientId, authMethod: client.authMethod },
+  };
+}
