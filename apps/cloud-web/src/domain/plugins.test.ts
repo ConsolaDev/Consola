@@ -9,6 +9,7 @@ import {
   entryState,
   matchesSearch,
   mayPreview,
+  givesTheSame,
   movesBetween,
   NAME_SHOWN_MAX,
   notUsedYet,
@@ -28,12 +29,15 @@ import {
   suggestionsLeft,
   textOf,
   textPath,
+  skillsNotGiven,
   updateOffers,
 } from './plugins';
 import type {
+  CarriedChanges,
   HookPart,
   MarketplaceEntry,
   McpPart,
+  PluginCarried,
   PluginPartsHeld,
   PluginSummary,
   PreviewedPlugin,
@@ -251,7 +255,14 @@ describe('what a plugin brings', () => {
 });
 
 describe('a preview', () => {
-  const plugin = (name: string, commit: string): PreviewedPlugin => ({
+  const carried = (digest: string): PluginCarried => ({
+    digest,
+    refused: null,
+    characters: 0,
+    skills: [],
+    shared: [],
+  });
+  const plugin = (name: string, commit: string, digest = `d-${name}`): PreviewedPlugin => ({
     name,
     title: name,
     description: '',
@@ -261,8 +272,10 @@ describe('a preview', () => {
     path: `plugins/${name}`,
     visibility: 'public',
     commit,
+    uncheckedCommit: null,
     dependencies: [],
     counts: { skills: 0, mcpServers: 0, agents: 0, commands: 0, hooks: 0 },
+    carried: carried(digest),
     ...held(),
     unused: [],
     problems: [],
@@ -272,14 +285,17 @@ describe('a preview', () => {
     plugins: [plugin('review-kit', 'a'), plugin('base', 'b')],
   };
 
-  it('is approved exactly: each plugin at the commit it showed', () => {
+  it('is approved exactly: each plugin at the commit it showed, giving what it showed', () => {
     expect(approvalOf(seen)).toEqual({
       marketplaceCommit: COMMIT,
-      commits: { 'review-kit': 'a', base: 'b' },
+      plugins: {
+        'review-kit': { commit: 'a', digest: 'd-review-kit' },
+        base: { commit: 'b', digest: 'd-base' },
+      },
     });
     // A plugin may be called anything a marketplace writes.
-    const odd = approvalOf({ marketplaceCommit: COMMIT, plugins: [plugin('__proto__', 'x')] });
-    expect(Object.entries(odd.commits)).toEqual([['__proto__', 'x']]);
+    const odd = approvalOf({ marketplaceCommit: COMMIT, plugins: [plugin('__proto__', 'x', 'y')] });
+    expect(Object.entries(odd.plugins)).toEqual([['__proto__', { commit: 'x', digest: 'y' }]]);
   });
 
   it('says what moved since, came or went', () => {
@@ -291,7 +307,14 @@ describe('a preview', () => {
     expect(moves.moved.map((p) => p.name)).toEqual(['review-kit']);
     expect(moves.came.map((p) => p.name)).toEqual(['more']);
     expect(moves.went.map((p) => p.name)).toEqual(['base']);
-    expect(movesBetween(seen, seen)).toEqual({ moved: [], came: [], went: [] });
+    expect(movesBetween(seen, seen)).toEqual({ moved: [], given: [], came: [], went: [] });
+    // The same commit may give agents something else, since the marketplace writes part of it.
+    const given = movesBetween(seen, {
+      ...seen,
+      plugins: [plugin('review-kit', 'a', 'other'), plugin('base', 'b')],
+    });
+    expect(given.moved).toEqual([]);
+    expect(given.given.map((p) => p.name)).toEqual(['review-kit']);
   });
 
   it('offers an install to a manager while it is not installed', () => {
@@ -301,11 +324,52 @@ describe('a preview', () => {
   });
 
   it('of an update offers it while it would change something', () => {
-    expect(updateOffers({ from: 'a', to: 'b', plugins: [] })).toBe(true);
-    expect(updateOffers({ from: 'a', to: 'a', plugins: [plugin('x', 'a')] })).toBe(false);
+    const same: CarriedChanges = {
+      beforeUnknown: null,
+      facts: [],
+      skills: [],
+      files: { added: [], removed: [], changed: [] },
+    };
+    const changes = { added: [], removed: [], changed: [], carried: same };
+    const at = { from: 'a', to: 'a', plugins: [plugin('x', 'a')], changes };
+    expect(updateOffers({ ...at, to: 'b' })).toBe(true);
+    expect(updateOffers(at)).toBe(false);
+    // Agents are not given what is installed: the same again, to approve it.
+    expect(updateOffers(at, true)).toBe(true);
+    expect(updateOffers({ ...at, plugins: [plugin('x', 'a'), plugin('y', 'b')] })).toBe(true);
     expect(
-      updateOffers({ from: 'a', to: 'a', plugins: [plugin('x', 'a'), plugin('y', 'b')] }),
+      updateOffers({ ...at, changes: { ...changes, added: [{ kind: 'hook', name: 'Stop' }] } }),
     ).toBe(true);
+    const file = { path: 'a.md', sha256: 's', characters: 1, text: 'a' };
+    const written = { name: 'a', description: '', personOnly: false };
+    const others: CarriedChanges[] = [
+      { ...same, beforeUnknown: 'Its files are not stored.' },
+      { ...same, facts: [{ what: 'title', from: 'a', to: 'b' }] },
+      { ...same, skills: [{ path: 'skills/a', from: null, to: written }] },
+      { ...same, files: { ...same.files, added: ['a.md'] } },
+      { ...same, files: { ...same.files, removed: [file] } },
+      { ...same, files: { ...same.files, changed: [{ path: 'a.md', was: file }] } },
+    ];
+    expect(givesTheSame(same)).toBe(true);
+    for (const other of others) {
+      expect(givesTheSame(other)).toBe(false);
+      expect(updateOffers({ ...at, changes: { ...changes, carried: other } })).toBe(true);
+    }
+  });
+
+  it('tells the skills agents get from those they do not', () => {
+    const offered = {
+      name: 'kit:review',
+      description: '',
+      path: 'skills/review/SKILL.md',
+      binaries: 0,
+      withheld: 0,
+      files: [],
+    };
+    const skills = [skill('review'), skill('release', true)];
+    const given = { ...carried('d'), skills: [offered] };
+    expect(skillsNotGiven({ skills, carried: given }).map(({ name }) => name)).toEqual(['release']);
+    expect(skillsNotGiven({ skills, carried: carried('d') })).toEqual(skills);
   });
 
   it('of a private marketplace is its managers’ alone', () => {

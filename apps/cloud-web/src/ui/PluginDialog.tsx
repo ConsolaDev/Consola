@@ -1,14 +1,10 @@
 import { LoaderCircle, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { mcpDialogClosed, openMcpDialog } from '../domain/mcpConnections';
 import {
   ALREADY_INSTALLED,
   alsoInstalled,
-  BRINGS_TITLE,
   CANCEL,
-  CHANGE_WORDS,
-  changedPart,
   CLOSE,
   CLOUD_SERVERS_LATER,
   countsWords,
@@ -19,8 +15,7 @@ import {
   installTitle,
   LOADING_PLUGIN,
   missingWords,
-  movesWords,
-  NO_CHANGES,
+  NOT_GIVEN_TITLE,
   NOT_INSTALLED_TITLE,
   NOT_RUN_TITLE,
   NOTHING_TO_UPDATE,
@@ -30,8 +25,8 @@ import {
   previewFacts,
   previewMovedWords,
   problemsWords,
-  trustUpdateWords,
   trustWords,
+  uncheckedWords,
   UNTIL_LIMIT_RESETS,
   unusedWords,
   UPDATE,
@@ -44,7 +39,9 @@ import {
   describe,
   movesBetween,
   oneLine,
+  PLUGIN_PARTS,
   previewOffers,
+  skillsNotGiven,
   updateOffers,
 } from '../domain/plugins';
 import type {
@@ -59,14 +56,20 @@ import { hashOfPlugin } from '../domain/pluginsRoute';
 import { pluginsService } from '../services/plugins';
 import { ConnectionsLoading, TryAgain } from './ConnectionParts';
 import './NewFactoryDialog.css';
-import { Words } from './McpConnections';
+import { Changes, Given } from './PluginGiven';
 import { FailureWords, PartSections, Problems, SourceLink, useLimited } from './PluginParts';
 import { useReading } from './useReading';
 
 /** What the dialog is for: a marketplace's plugin to look at and install, or one to update. */
 export type PluginDialogMode =
   | { kind: 'install'; marketplaceId: string; name: string; title: string }
-  | { kind: 'update'; installId: string; title: string };
+  | {
+      kind: 'update';
+      installId: string;
+      title: string;
+      /** Agents are not given it as it is installed, so an update that changes nothing is offered. */
+      again: boolean;
+    };
 
 /** The key the dialog is mounted under, so each open starts afresh. */
 export function pluginDialogKey(mode: PluginDialogMode): string {
@@ -84,24 +87,26 @@ type Answer = ({ kind: 'loaded' } & { shown: Shown }) | PluginFailure;
 type Done = { notice: string; installId: string | null; missing: MissingPlugin[] };
 
 /** Why nothing is offered, or null when Install or Update is. */
-function nothingOffered(shown: Shown): string | null {
-  if (shown.kind === 'update') return updateOffers(shown.preview) ? null : NOTHING_TO_UPDATE;
+function nothingOffered(shown: Shown, again: boolean): string | null {
+  if (shown.kind === 'update') return updateOffers(shown.preview, again) ? null : NOTHING_TO_UPDATE;
   return shown.preview.installId === null ? null : ALREADY_INSTALLED;
 }
 
-function offers(shown: Shown): boolean {
+function offers(shown: Shown, again: boolean): boolean {
   if (!shown.preview.canManage) return false;
   return shown.kind === 'update'
-    ? updateOffers(shown.preview)
+    ? updateOffers(shown.preview, again)
     : previewOffers(shown.preview) === 'install';
 }
 
 /**
  * Everything a plugin, or an update of one, would bring, before anything is changed: the plugin and
- * each plugin it needs as a block of its own, with its repository, the commit it would stay at, what
- * it holds, whose texts can all be read here, and what of it does nothing in Consola yet. Install and
- * Update send back exactly that list of commits. When it is not what would be installed any more,
- * the dialog reads it again and says what moved, and nothing was changed.
+ * each plugin it needs as a block of its own, with its repository, the commit it would stay at, every
+ * file agents would get of it, all readable here, what else it holds, and what of that does nothing
+ * in Consola yet. An update lists first what it changes of what agents get. Install and Update send
+ * back exactly that: each plugin's commit, and the digest of what agents get of it. When it is not
+ * what would be installed any more, the dialog reads it again and says what moved, and nothing was
+ * changed.
  *
  * A member sees the same and no Install. It is a native modal dialog, drawn as New factory's.
  */
@@ -162,6 +167,7 @@ export function PluginDialog({
   const readLimited = useLimited(answer !== null && answer.kind !== 'loaded' ? answer : null);
   const approveLimited = useLimited(failure);
   const updating = mode.kind === 'update';
+  const again = mode.kind === 'update' && mode.again;
   const title = updating ? updateTitle(mode.title) : installTitle(mode.title);
 
   async function approve(seen: Shown) {
@@ -207,7 +213,7 @@ export function PluginDialog({
   return (
     <dialog
       ref={dialog}
-      className="factory-dialog plugins-dialog"
+      className={updating ? 'factory-dialog plugins-dialog wide' : 'factory-dialog plugins-dialog'}
       aria-labelledby={`${id}-title`}
       onCancel={(event) => {
         event.preventDefault();
@@ -248,7 +254,7 @@ export function PluginDialog({
               <span>{moved}</span>
             </p>
           )}
-          <Previewed shown={shown} />
+          <Previewed shown={shown} again={again} />
         </div>
       ) : answer === null || answer.kind === 'loaded' ? (
         <div className="plugins-dialog-body connections">
@@ -299,9 +305,9 @@ export function PluginDialog({
                   if (!pending) onClose();
                 }}
               >
-                {shown !== null && offers(shown) ? CANCEL : CLOSE}
+                {shown !== null && offers(shown, again) ? CANCEL : CLOSE}
               </button>
-              {shown !== null && offers(shown) && (
+              {shown !== null && offers(shown, again) && (
                 <button
                   type="button"
                   className={approveLimited ? 'button primary plugins-held' : 'button primary'}
@@ -324,56 +330,32 @@ export function PluginDialog({
 }
 
 /** The plugins a preview brings, the plugin asked for first, and what to know before going on. */
-function Previewed({ shown }: { shown: Shown }) {
-  const { plugins, missing } = shown.preview;
+function Previewed({ shown, again }: { shown: Shown; again: boolean }) {
+  const { plugins, missing, marketplaceRepository } = shown.preview;
   const [first, ...others] = plugins;
-  const nothing = nothingOffered(shown);
+  const nothing = nothingOffered(shown, again);
   if (first === undefined) return null;
+  const updating = shown.kind === 'update';
+  const unchecked = uncheckedWords(first.uncheckedCommit);
   return (
     <>
       {nothing !== null && <p className="plugins-said">{nothing}</p>}
       <p className="plugins-trust">
-        {shown.kind === 'update' ? trustUpdateWords(plugins) : trustWords(plugins)} {PINNED}
+        {trustWords(marketplaceRepository, updating)} {unchecked !== null && `${unchecked} `}
+        {PINNED}
       </p>
       {shown.kind === 'update' && <Changes preview={shown.preview} />}
-      <PluginBlock plugin={first} main />
+      <PluginBlock plugin={first} main folded={updating} />
       {others.length > 0 && (
         <section className="plugins-others">
           <h3 className="plugins-subhead">{alsoInstalled(others.length)}</h3>
           {others.map((plugin) => (
-            <PluginBlock key={plugin.name} plugin={plugin} />
+            <PluginBlock key={`${plugin.name} ${plugin.carried.digest}`} plugin={plugin} />
           ))}
         </section>
       )}
       <NotInstalled missing={missing} />
     </>
-  );
-}
-
-/** What an update adds, removes and changes in the plugin. */
-function Changes({ preview }: { preview: PluginUpdatePreview }) {
-  const { changes } = preview;
-  const kinds = (['added', 'removed', 'changed'] as const).filter(
-    (kind) => changes[kind].length > 0,
-  );
-  return (
-    <section className="plugins-changes">
-      <h3 className="plugins-subhead">{movesWords(preview.from, preview.to)}</h3>
-      {kinds.length === 0 && <p className="plugins-quiet">{NO_CHANGES}</p>}
-      {kinds.map((kind) => (
-        <div key={kind} className="plugins-change" data-kind={kind}>
-          <span className="plugins-change-kind">{CHANGE_WORDS[kind]}</span>
-          <ul>
-            {changes[kind].map((part, at) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: two hooks may read alike; the list is read once.
-              <li key={at}>
-                <Words text={changedPart(part)} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </section>
   );
 }
 
@@ -393,31 +375,41 @@ function NotInstalled({ missing }: { missing: readonly MissingPlugin[] }) {
 }
 
 /**
- * One plugin of a preview: its name, where its files are and the commit they would stay at, what
- * it brings, and what of that does nothing yet. The plugin asked for shows its parts at once; one
- * it needs folds them.
+ * One plugin of a preview: its name, where its files are and the commit they would stay at, every
+ * file agents would get of it, then what else it holds and what of that does nothing yet.
  */
-function PluginBlock({ plugin, main = false }: { plugin: PreviewedPlugin; main?: boolean }) {
+function PluginBlock({
+  plugin,
+  main = false,
+  folded = false,
+}: {
+  plugin: PreviewedPlugin;
+  main?: boolean;
+  /** Its files start folded: what changed of them is listed above. */
+  folded?: boolean;
+}) {
   const facts = previewFacts(plugin);
   const description = describe(plugin.description);
   const notRun = notRunWords(plugin);
-  const parts: ReactNode = (
-    <PartSections
-      held={plugin}
-      level={3}
-      startIn="source"
-      notes={{ mcpServers: <p className="connections-group-purpose">{CLOUD_SERVERS_LATER}</p> }}
-    />
-  );
+  const rest = { ...plugin, skills: skillsNotGiven(plugin) };
+  const restHolds = PLUGIN_PARTS.some((part) => rest[part].length > 0);
   return (
     <article className="plugins-block" data-main={main || undefined}>
       <div className="plugins-block-head">
         {!main && <h4 className="plugins-block-title">{oneLine(plugin.title)}</h4>}
         {description !== '' && <p className="plugins-block-about">{description}</p>}
         {facts !== '' && <p className="plugins-facts">{facts}</p>}
-        <SourceLink plugin={plugin} />
+        {/* The trust line says it of the plugin asked for. */}
+        <SourceLink plugin={main ? { ...plugin, uncheckedCommit: null } : plugin} />
         <p className="plugins-counts">{countsWords(plugin.counts)}</p>
       </div>
+      <Problems title={problemsWords(plugin.problems.length)} problems={plugin.problems} />
+      <Given
+        key={plugin.carried.digest}
+        carried={plugin.carried}
+        level={main ? 3 : 4}
+        folded={folded || !main}
+      />
       {notRun.length > 0 && (
         <div className="plugins-not-run">
           <span className="plugins-not-run-title">{NOT_RUN_TITLE}</span>
@@ -429,13 +421,20 @@ function PluginBlock({ plugin, main = false }: { plugin: PreviewedPlugin; main?:
         </div>
       )}
       {plugin.unused.length > 0 && <p className="plugins-quiet">{unusedWords(plugin.unused)}</p>}
-      <Problems title={problemsWords(plugin.problems.length)} problems={plugin.problems} />
-      {main ? (
-        parts
-      ) : (
+      {restHolds && (
         <details className="plugins-fold">
-          <summary>{BRINGS_TITLE}</summary>
-          {parts}
+          <summary>{NOT_GIVEN_TITLE}</summary>
+          <div className="plugins-rest">
+            <PartSections
+              held={rest}
+              level={3}
+              startIn="source"
+              withheld
+              notes={{
+                mcpServers: <p className="connections-group-purpose">{CLOUD_SERVERS_LATER}</p>,
+              }}
+            />
+          </div>
         </details>
       )}
     </article>

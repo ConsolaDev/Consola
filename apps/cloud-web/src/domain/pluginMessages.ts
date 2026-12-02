@@ -1,8 +1,13 @@
+import { changedLines, givenFiles, onlyLineEndsDiffer } from './pluginGiven';
+import type { FileChanges } from './pluginGiven';
 import { whenConnected } from './connections';
 import type { McpStart } from './mcpConnections';
 import { placeholdersIn, withDefaults } from './placeholders';
 import { bringsNothing, describe, notUsedYet, oneLine, PLUGIN_PARTS, shortCommit } from './plugins';
 import type {
+  CarriedChanges,
+  CarriedFile,
+  CarriedSkill,
   GitHubStanding,
   HookRow,
   MarketplaceEntry,
@@ -10,6 +15,7 @@ import type {
   McpRow,
   MissingPlugin,
   NamedPlugin,
+  PluginCarried,
   PluginCounts,
   PluginDependency,
   PluginFailure,
@@ -272,9 +278,6 @@ export function neededByWords(plugins: readonly NamedPlugin[]): string {
 
 /** The heading over them. */
 export const NOT_RUN_TITLE = 'What won’t work yet';
-
-/** What a plugin another one needs folds its parts under. */
-export const BRINGS_TITLE = 'What it brings';
 export const NEEDS_TITLE = 'Needs';
 export const BRINGS_NOTHING = 'This plugin brings nothing Consola uses.';
 
@@ -462,18 +465,20 @@ export function updateTitle(name: string): string {
   return `Update ${oneLine(name)}`;
 }
 
-/** Whose instructions these are, said before anyone installs them. */
-export function trustWords(plugins: ReadonlyArray<Pick<PreviewedPlugin, 'repository'>>): string {
-  const repositories = [...new Set(plugins.map((plugin) => oneLine(plugin.repository)))];
-  return `Its instructions come from ${listed(repositories)}, and your agents will follow them. Install it only if you trust who writes there.`;
+/**
+ * Whose instructions these are, said before anyone approves them: the marketplace's, since whoever
+ * writes it chooses each plugin's commit. `updating` when the plugin is installed already.
+ */
+export function trustWords(marketplaceRepository: string, updating: boolean): string {
+  const marketplace = oneLine(marketplaceRepository);
+  return updating
+    ? `The marketplace ${marketplace} lists this update, and your agents will follow its instructions. Update only if you trust who writes that marketplace.`
+    : `The marketplace ${marketplace} lists this plugin, and your agents will follow its instructions. Install it only if you trust who writes that marketplace.`;
 }
 
-/** The same, of an update. */
-export function trustUpdateWords(
-  plugins: ReadonlyArray<Pick<PreviewedPlugin, 'repository'>>,
-): string {
-  const repositories = [...new Set(plugins.map((plugin) => oneLine(plugin.repository)))];
-  return `Its new instructions come from ${listed(repositories)}, and your agents will follow them.`;
+/** The API's words for a plugin whose files are in another repository, or null for one whose are not. */
+export function uncheckedWords(uncheckedCommit: string | null): string | null {
+  return uncheckedCommit === null ? null : describe(uncheckedCommit);
 }
 
 /** What is pinned. */
@@ -509,6 +514,10 @@ export function previewMovedWords(moves: PreviewMoves): string {
       `${names(moves.moved)} ${moves.moved.length === 1 ? 'is at a new commit' : 'are at new commits'}`,
     );
   }
+  const otherwise = moves.given.filter((plugin) => !moves.moved.includes(plugin));
+  if (otherwise.length > 0) {
+    said.push(`${names(otherwise)} would give agents something else than you saw`);
+  }
   if (moves.came.length > 0) said.push(`${names(moves.came)} would be installed too`);
   if (moves.went.length > 0) said.push(`${names(moves.went)} would no longer be installed`);
   const what = said.length === 0 ? 'the marketplace was read again' : said.join('; ');
@@ -534,8 +543,175 @@ export function changedPart(part: PluginPartName): string {
   return `${KIND_WORDS[part.kind]} \`${oneLine(part.name, 160).replaceAll('`', "'")}\``;
 }
 
-export const NO_CHANGES =
-  'It adds, removes and changes no skill, server, subagent, command or hook.';
+/** Said only when the API lists nothing that would change for agents, in just what it lists. */
+export const NO_CHANGES = 'No file, skill or description agents get changes.';
+
+/** The heading over the kinds of parts an update adds, removes and changes. */
+export const PARTS_CHANGE_TITLE = 'Parts of the plugin';
+
+// What agents get.
+
+export const GIVEN_TITLE = 'What agents get';
+export const SHARED_TITLE = 'Shared files';
+export const SHARED_HINT = 'Every skill may read these.';
+
+const COUNT = new Intl.NumberFormat('en');
+
+/** "1 character", "12,400 characters". */
+export function textWords(characters: number): string {
+  return `${COUNT.format(characters)} ${characters === 1 ? 'character' : 'characters'}`;
+}
+
+/** "3 files · 12,400 characters". */
+export function filesWords(files: number, characters: number): string {
+  return `${plural(files, 'file')} · ${textWords(characters)}`;
+}
+
+/** How much agents get, in a sentence; or why they get none of it. */
+export function givenWords(
+  carried: Pick<PluginCarried, 'skills' | 'shared' | 'characters' | 'refused'>,
+): string {
+  if (carried.refused !== null) return describe(carried.refused);
+  const files = givenFiles(carried).length;
+  if (files === 0) return 'Agents get nothing from this plugin: it has no skill for them.';
+  return `Agents get ${plural(files, 'file')}, ${textWords(carried.characters)} of text in all. Every one of them is listed here.`;
+}
+
+/** What of a skill's folder agents do not get, though the skill is there. */
+export function skillNotes(skill: Pick<CarriedSkill, 'binaries' | 'withheld'>): string[] {
+  const notes: string[] = [];
+  if (skill.binaries > 0) {
+    notes.push(
+      skill.binaries === 1
+        ? '1 file in its folder is not text, so agents don’t get it.'
+        : `${skill.binaries} files in its folder are not text, so agents don’t get them.`,
+    );
+  }
+  if (skill.withheld > 0) {
+    notes.push(
+      skill.withheld === 1
+        ? 'It names 1 file for servers or hooks, which agents don’t get.'
+        : `It names ${skill.withheld} files for servers or hooks, which agents don’t get.`,
+    );
+  }
+  return notes;
+}
+
+/** The heading over what else a plugin holds. */
+export const NOT_GIVEN_TITLE = 'What agents don’t get';
+
+/** A skill agents would be offered, of a plugin they are given nothing of. */
+export const NOT_GIVEN = 'Not given to agents';
+export const NOT_GIVEN_HINT = 'Agents are given nothing of this plugin';
+
+/** Over an installed plugin agents are given nothing of, though they should be. */
+export const NOT_GIVEN_NOW = 'Agents are not given this plugin';
+export const REVIEW_AGAIN = 'Review it again';
+
+export function showAllWords(characters: number): string {
+  return `Show all (${textWords(characters)})`;
+}
+
+/** Under a text cut short. */
+export function shownWords(shown: number, characters: number): string {
+  return `The first ${COUNT.format(shown)} of ${textWords(characters)}.`;
+}
+
+// What an update changes of it.
+
+export const BEFORE = 'Before';
+export const AFTER = 'After';
+
+/** The headings over an update's files. */
+export const FILES_CHANGE_WORDS: Record<keyof FileChanges<CarriedFile>, (count: number) => string> =
+  {
+    changed: (count) => `${plural(count, 'file')} changed`,
+    added: (count) => `${plural(count, 'file')} added`,
+    removed: (count) => `${plural(count, 'file')} removed`,
+  };
+
+const FACT_WORDS: Record<CarriedChanges['facts'][number]['what'], string> = {
+  title: 'Name',
+  description: 'Description',
+  version: 'Version',
+  repository: 'Repository',
+  folder: 'Folder',
+  marketplace: 'Marketplace',
+};
+
+/** One thing before and after, each on one line; `null` when there was, or would be, none. */
+export type BeforeAfter = { label: string; before: string | null; after: string | null };
+
+/** How long a text of a change may be: whole, as the API keeps it. */
+const CHANGE_SHOWN_MAX = 2000;
+
+const orNone = (text: string): string | null => {
+  const line = oneLine(text, CHANGE_SHOWN_MAX);
+  return line === '' ? null : line;
+};
+
+/** What names, describes or places the plugin, before and after. */
+export function factChanges(facts: CarriedChanges['facts']): BeforeAfter[] {
+  return facts.map(({ what, from, to }) => ({
+    label: FACT_WORDS[what],
+    before: orNone(from),
+    after: orNone(to),
+  }));
+}
+
+/** Who may use a skill. */
+function skillFor(personOnly: boolean): string {
+  return personOnly ? 'Only a person can run it' : 'Offered to agents';
+}
+
+/** A skill that comes, goes or is written otherwise: its name, what happens, and what changes. */
+export type SkillChange = { name: string; what: string; changes: BeforeAfter[] };
+
+export function skillChange({ from, to }: CarriedChanges['skills'][number]): SkillChange | null {
+  if (from === null || to === null) {
+    const skill = to ?? from;
+    if (skill === null) return null;
+    const text = orNone(skill.description);
+    const said = { before: to === null ? text : null, after: to === null ? null : text };
+    return {
+      name: oneLine(skill.name),
+      what:
+        to === null
+          ? 'Removed'
+          : `Added. ${to.personOnly ? 'Only a person can run it.' : 'Agents are offered it.'}`,
+      changes: text === null ? [] : [{ label: 'Description', ...said }],
+    };
+  }
+  const changes: BeforeAfter[] = [];
+  if (from.name !== to.name) {
+    changes.push({ label: 'Name', before: orNone(from.name), after: orNone(to.name) });
+  }
+  if (from.description !== to.description) {
+    changes.push({
+      label: 'Description',
+      before: orNone(from.description),
+      after: orNone(to.description),
+    });
+  }
+  if (from.personOnly !== to.personOnly) {
+    changes.push({
+      label: 'For',
+      before: skillFor(from.personOnly),
+      after: skillFor(to.personOnly),
+    });
+  }
+  return { name: oneLine(to.name), what: 'Changed', changes };
+}
+
+/** Where a changed file differs, so the person need not look for it. */
+export function changedLinesWords(before: string, after: string): string {
+  if (onlyLineEndsDiffer(before, after)) return 'Only how its lines end changed.';
+  const span = changedLines(before, after).after;
+  if (span.to < span.from) return 'Only lines were removed. The old text marks them.';
+  return span.from === span.to
+    ? `Line ${span.from} differs. The rest is the same.`
+    : `Lines ${span.from} to ${span.to} hold every change. The rest is the same.`;
+}
 
 /** Said once it is installed. */
 export function installedNotice(answer: PluginInstalled): string {

@@ -28,6 +28,14 @@
   white-space: nowrap;
 }
 
+/* Which of two texts it is, before its path. */
+.code-reader-side {
+  margin-right: 8px;
+  color: var(--gray-12);
+  font-family: var(--font-sans);
+  font-weight: var(--font-weight-medium);
+}
+
 .code-reader-text .cm-editor {
   height: auto;
   max-height: min(460px, 60vh);
@@ -44,4 +52,20 @@
 .code-reader-text .cm-content:focus-visible {
   outline: 2px solid var(--accent-8);
   outline-offset: -2px;
+}
+
+/* A line an update changes: an edge and a tint, the old text's red and the new one's green. */
+.code-reader-text .code-reader-changed {
+  background: var(--amber-a3);
+  box-shadow: inset 2px 0 0 var(--amber-8);
+}
+
+.plugins-compare-before .code-reader-changed {
+  background: var(--red-a3);
+  box-shadow: inset 2px 0 0 var(--red-8);
+}
+
+.plugins-compare-after .code-reader-changed {
+  background: var(--green-a3);
+  box-shadow: inset 2px 0 0 var(--green-8);
 }

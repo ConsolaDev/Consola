@@ -3,91 +3,88 @@ import {
   changedLines,
   charactersOf,
   CHANGES_OPEN,
-  groupGiven,
-  isSkillFile,
+  fileChanges,
+  givenFiles,
+  givenGroups,
   onlyLineEndsDiffer,
   openAtFirst,
-  pathInGroup,
   shownAtFirst,
-  skillFolder,
   spanEnd,
   TEXT_SHOWN_MAX,
 } from './pluginGiven';
 
 const file = (path: string, characters = 10) => ({ path, characters });
-const skill = (name: string, path = `skills/${name}/SKILL.md`) => ({ name, path });
 
-describe('groupGiven', () => {
-  it('puts each file with its skill, its SKILL.md first, then the shared ones', () => {
-    const groups = groupGiven(
-      [skill('review'), skill('changelog')],
-      [
-        file('README.md', 5),
-        file('scripts/run.sh', 7),
-        file('skills/changelog/SKILL.md'),
-        file('skills/review/SKILL.md', 100),
-        file('skills/review/CHECKS.md', 50),
-        file('skills/reviewer.md'),
-      ],
-    );
-    expect(groups.map((group) => [group.skill?.name, group.files.map(({ path }) => path)])).toEqual(
-      [
-        ['review', ['skills/review/SKILL.md', 'skills/review/CHECKS.md']],
-        ['changelog', ['skills/changelog/SKILL.md']],
-        [undefined, ['README.md', 'scripts/run.sh', 'skills/reviewer.md']],
-      ],
-    );
-    expect(groups.map(({ characters }) => characters)).toEqual([150, 10, 22]);
+describe('givenGroups', () => {
+  const given = {
+    skills: [
+      {
+        name: 'kit:review',
+        path: 'skills/review/SKILL.md',
+        files: [file('skills/review/CHECKS.md', 50), file('skills/review/SKILL.md', 100)],
+      },
+      {
+        name: 'kit:changelog',
+        path: 'skills/changelog/SKILL.md',
+        files: [file('skills/changelog/SKILL.md')],
+      },
+    ],
+    shared: [file('scripts/run.sh', 7), file('README.md', 5)],
+  };
+
+  it('lists each skill’s files, its SKILL.md first, then the shared ones', () => {
+    expect(
+      givenGroups(given).map((group) => [
+        group.skill?.name ?? null,
+        group.files.map(({ path }) => path),
+        group.characters,
+      ]),
+    ).toEqual([
+      ['kit:review', ['skills/review/SKILL.md', 'skills/review/CHECKS.md'], 150],
+      ['kit:changelog', ['skills/changelog/SKILL.md'], 10],
+      [null, ['README.md', 'scripts/run.sh'], 12],
+    ]);
   });
 
-  it('puts a file with the skill whose folder holds it most closely', () => {
-    const groups = groupGiven(
-      [skill('root', 'SKILL.md'), skill('inner', 'skills/inner/SKILL.md')],
-      [file('SKILL.md'), file('skills/inner/SKILL.md'), file('skills/inner/a.md'), file('b.md')],
-    );
-    expect(groups.map((group) => [group.skill?.name, group.files.map(({ path }) => path)])).toEqual(
-      [
-        ['root', ['SKILL.md', 'b.md']],
-        ['inner', ['skills/inner/SKILL.md', 'skills/inner/a.md']],
-      ],
-    );
+  it('leaves no file out', () => {
+    const listed = givenGroups(given).flatMap((group) => group.files);
+    expect(new Set(listed)).toEqual(new Set(givenFiles(given)));
+    expect(listed).toHaveLength(5);
+    expect(charactersOf(listed)).toBe(172);
   });
 
-  it('lists every file once, whatever the skills say', () => {
-    const files = ['a.md', 'skills/x/SKILL.md', 'skills/x/b.md', 'skills/x/y/SKILL.md'].map(
-      (path) => file(path),
-    );
-    for (const skills of [
-      [],
-      [skill('x'), skill('again', 'skills/x/SKILL.md')],
-      [skill('gone', 'skills/gone/SKILL.md')],
-      [skill('x'), skill('y', 'skills/x/y/SKILL.md')],
-    ]) {
-      const listed = groupGiven(skills, files).flatMap((group) => group.files);
-      expect(listed.map(({ path }) => path).sort()).toEqual(files.map(({ path }) => path).sort());
-    }
-  });
-
-  it('adds up the text', () => {
-    expect(charactersOf([file('a', 1), file('b', 2)])).toBe(3);
-    expect(charactersOf([])).toBe(0);
+  it('has no group for shared files when there are none', () => {
+    expect(givenGroups({ skills: [], shared: [] })).toEqual([]);
   });
 });
 
-describe('a file’s path', () => {
-  it('is said from its skill’s folder', () => {
-    expect(skillFolder('skills/review/SKILL.md')).toBe('skills/review');
-    expect(skillFolder('SKILL.md')).toBe('');
-    expect(pathInGroup('skills/review/a/b.md', skill('review'))).toBe('a/b.md');
-    expect(pathInGroup('a/b.md', skill('root', 'SKILL.md'))).toBe('a/b.md');
-    expect(pathInGroup('scripts/run.sh', null)).toBe('scripts/run.sh');
-    expect(pathInGroup('elsewhere.md', skill('review'))).toBe('elsewhere.md');
+describe('fileChanges', () => {
+  const given = { skills: [], shared: [file('a.md', 2), file('b.md', 3)] };
+
+  it('pairs each changed file with what it was, and finds the added ones', () => {
+    expect(
+      fileChanges(
+        {
+          added: ['a.md'],
+          removed: [file('gone.md')],
+          changed: [{ path: 'b.md', was: file('b.md', 1) }],
+        },
+        given,
+      ),
+    ).toEqual({
+      changed: [{ path: 'b.md', before: file('b.md', 1), after: file('b.md', 3) }],
+      added: [file('a.md', 2)],
+      removed: [file('gone.md')],
+    });
   });
 
-  it('says whether it is a skill’s own file', () => {
-    expect(isSkillFile('skills/review/SKILL.md')).toBe(true);
-    expect(isSkillFile('SKILL.md')).toBe(true);
-    expect(isSkillFile('MY-SKILL.md')).toBe(false);
+  it('is nothing to go by when a file it names is not among what agents get', () => {
+    const none = { added: [], removed: [], changed: [] };
+    expect(fileChanges({ ...none, added: ['x.md'] }, given)).toBe(null);
+    expect(fileChanges({ ...none, changed: [{ path: 'x.md', was: file('x.md') }] }, given)).toBe(
+      null,
+    );
+    expect(fileChanges(none, given)).toEqual({ changed: [], added: [], removed: [] });
   });
 });
 

@@ -7,76 +7,25 @@
 /** A file agents get, as far as laying it out needs. */
 type Placed = { path: string; characters: number };
 
-/** A skill agents are offered, by the path of its `SKILL.md`. */
-type Offered = { name: string; path: string };
+/** A skill agents are offered, by the path of its `SKILL.md`, with its folder's files. */
+type Offered<File extends Placed> = { name: string; path: string; files: readonly File[] };
 
-/** Files that belong together: a skill's, or the shared ones (`skill` null). */
-export type GivenGroup<Skill extends Offered, File extends Placed> = {
+/** What agents get, as the API groups it: each skill's files, and the ones every skill may read. */
+type Given<File extends Placed, Skill extends Offered<File>> = {
+  skills: readonly Skill[];
+  shared: readonly File[];
+};
+
+/** Files listed together: a skill's, or the shared ones (`skill` null). */
+export type GivenGroup<File extends Placed, Skill extends Offered<File>> = {
   skill: Skill | null;
   files: File[];
   characters: number;
 };
 
-const SKILL_FILE = 'SKILL.md';
-
-/** The folder a skill's `SKILL.md` is in: `''` for one at the plugin's root. */
-export function skillFolder(skillFile: string): string {
-  const end = skillFile.lastIndexOf('/');
-  return end === -1 ? '' : skillFile.slice(0, end);
-}
-
-function isIn(path: string, folder: string): boolean {
-  return folder === '' || path.startsWith(`${folder}/`);
-}
-
-/** The order a skill's files are listed in: its `SKILL.md` first, then by path. */
-function skillFileFirst(skillFile: string) {
-  return (a: Placed, b: Placed): number => {
-    if (a.path === skillFile || b.path === skillFile) return a.path === skillFile ? -1 : 1;
-    return byPath(a, b);
-  };
-}
-
-function byPath(a: Placed, b: Placed): number {
-  if (a.path === b.path) return 0;
-  return a.path < b.path ? -1 : 1;
-}
-
-/**
- * Every file, each in one group: the skill whose folder holds it most closely, in the order the
- * skills came, then the files in no skill's folder. Two skills of one `SKILL.md` keep one group, the
- * first's, so no file is listed twice.
- */
-export function groupGiven<Skill extends Offered, File extends Placed>(
-  skills: readonly Skill[],
-  files: readonly File[],
-): Array<GivenGroup<Skill, File>> {
-  const bySkill = new Map<string, { skill: Skill; files: File[] }>();
-  for (const skill of skills) {
-    const folder = skillFolder(skill.path);
-    if (!bySkill.has(folder)) bySkill.set(folder, { skill, files: [] });
-  }
-  const shared: File[] = [];
-  for (const file of files) {
-    let closest: string | null = null;
-    for (const folder of bySkill.keys()) {
-      if (!isIn(file.path, folder)) continue;
-      if (closest === null || folder.length > closest.length) closest = folder;
-    }
-    const held = closest === null ? undefined : bySkill.get(closest);
-    (held?.files ?? shared).push(file);
-  }
-  const groups: Array<GivenGroup<Skill, File>> = [...bySkill.values()]
-    .filter((group) => group.files.length > 0)
-    .map(({ skill, files: its }) => ({
-      skill,
-      files: its.sort(skillFileFirst(skill.path)),
-      characters: charactersOf(its),
-    }));
-  if (shared.length > 0) {
-    groups.push({ skill: null, files: shared.sort(byPath), characters: charactersOf(shared) });
-  }
-  return groups;
+/** Every file agents get, each once. */
+export function givenFiles<File extends Placed>(given: Given<File, Offered<File>>): File[] {
+  return [...given.skills.flatMap((skill) => skill.files), ...given.shared];
 }
 
 /** How much text files hold together. */
@@ -84,15 +33,66 @@ export function charactersOf(files: readonly Placed[]): number {
   return files.reduce((total, file) => total + file.characters, 0);
 }
 
-/** A file's path as its group says it: under a skill's folder, from there. */
-export function pathInGroup(path: string, skill: Offered | null): string {
-  const folder = skill === null ? '' : skillFolder(skill.path);
-  return folder !== '' && isIn(path, folder) ? path.slice(folder.length + 1) : path;
+function byPath(a: Placed, b: Placed): number {
+  if (a.path === b.path) return 0;
+  return a.path < b.path ? -1 : 1;
 }
 
-/** Whether a file is the one a skill is written in. */
-export function isSkillFile(path: string): boolean {
-  return path === SKILL_FILE || path.endsWith(`/${SKILL_FILE}`);
+/** The skills in the API's order, each with its `SKILL.md` first, then the shared files, if any. */
+export function givenGroups<File extends Placed, Skill extends Offered<File>>(
+  given: Given<File, Skill>,
+): Array<GivenGroup<File, Skill>> {
+  const groups: Array<GivenGroup<File, Skill>> = given.skills.map((skill) => ({
+    skill,
+    files: [
+      ...skill.files.filter((file) => file.path === skill.path),
+      ...skill.files.filter((file) => file.path !== skill.path).sort(byPath),
+    ],
+    characters: charactersOf(skill.files),
+  }));
+  if (given.shared.length > 0) {
+    groups.push({
+      skill: null,
+      files: [...given.shared].sort(byPath),
+      characters: charactersOf(given.shared),
+    });
+  }
+  return groups;
+}
+
+/** What an update does to the files agents get, with the text before and after of each. */
+export type FileChanges<File extends Placed> = {
+  changed: Array<{ path: string; before: File; after: File }>;
+  added: File[];
+  removed: File[];
+};
+
+/**
+ * An update's files, from the lists the API gives and the files agents would get. Null when a list
+ * names a file that is not among those: then the answer is not one to approve by.
+ */
+export function fileChanges<File extends Placed>(
+  files: {
+    added: readonly string[];
+    removed: readonly File[];
+    changed: ReadonlyArray<{ path: string; was: File }>;
+  },
+  given: Given<File, Offered<File>>,
+): FileChanges<File> | null {
+  const now = new Map(givenFiles(given).map((file) => [file.path, file]));
+  const added: File[] = [];
+  for (const path of files.added) {
+    const file = now.get(path);
+    if (file === undefined) return null;
+    added.push(file);
+  }
+  const changed: FileChanges<File>['changed'] = [];
+  for (const { path, was } of files.changed) {
+    const after = now.get(path);
+    if (after === undefined) return null;
+    changed.push({ path, before: was, after });
+  }
+  return { changed, added, removed: [...files.removed] };
 }
 
 /** A preview with more files than this starts with its groups folded. */

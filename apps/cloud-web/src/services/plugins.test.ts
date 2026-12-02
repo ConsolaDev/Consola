@@ -3,6 +3,7 @@ import type {
   MarketplaceDetail,
   MarketplaceView,
   PluginApproval,
+  PluginCarried,
   PluginDetail,
   PluginInstalled,
   PluginPreview,
@@ -105,6 +106,28 @@ const parts = {
   hooks: [hook],
   unused: ['themes'],
 };
+const file = (path: string, text: string) => ({
+  path,
+  sha256: 'a'.repeat(64),
+  characters: text.length,
+  text,
+});
+const carried: PluginCarried = {
+  digest: 'd'.repeat(64),
+  refused: null,
+  characters: 16,
+  skills: [
+    {
+      name: 'review-kit:review',
+      description: 'How to review.',
+      path: 'skills/review/SKILL.md',
+      binaries: 1,
+      withheld: 0,
+      files: [file('skills/review/SKILL.md', '# Review')],
+    },
+  ],
+  shared: [file('README.md', 'Read me.')],
+};
 const previewed: PreviewedPlugin = {
   name: 'review-kit',
   title: 'Review kit',
@@ -115,14 +138,17 @@ const previewed: PreviewedPlugin = {
   path: 'plugins/review-kit',
   visibility: 'private',
   commit: COMMIT,
+  uncheckedCommit: null,
   dependencies: [{ name: 'base', status: 'available', installId: null }],
   counts,
+  carried,
   ...parts,
   problems: [],
 };
 const whole = {
   marketplaceId: 'm-1',
   marketplace: 'Sprocket',
+  marketplaceRepository: REPOSITORY,
   marketplaceCommit: COMMIT,
   canManage: true,
   name: 'review-kit',
@@ -136,9 +162,34 @@ const updatePreview: PluginUpdatePreview = {
   installId: 'i-1',
   from: COMMIT,
   to: COMMIT,
-  changes: { added: [{ kind: 'skill', name: 'new' }], removed: [], changed: [] },
+  changes: {
+    added: [{ kind: 'skill', name: 'new' }],
+    removed: [],
+    changed: [],
+    carried: {
+      beforeUnknown: null,
+      facts: [{ what: 'version', from: '1.0.0', to: '1.1.0' }],
+      skills: [
+        {
+          path: 'skills/review',
+          from: null,
+          to: { name: 'review', description: '', personOnly: false },
+        },
+      ],
+      files: {
+        added: ['README.md'],
+        removed: [file('OLD.md', 'Old.')],
+        changed: [
+          { path: 'skills/review/SKILL.md', was: file('skills/review/SKILL.md', '# Before') },
+        ],
+      },
+    },
+  },
 };
-const approval: PluginApproval = { marketplaceCommit: COMMIT, commits: { 'review-kit': COMMIT } };
+const approval: PluginApproval = {
+  marketplaceCommit: COMMIT,
+  plugins: { 'review-kit': { commit: COMMIT, digest: carried.digest } },
+};
 const updated: PluginUpdated = { updated: [summary], added: [], missing: [] };
 const plugin: PluginDetail = {
   ...summary,
@@ -146,6 +197,9 @@ const plugin: PluginDetail = {
   keywords: [],
   marketplace: 'Sprocket',
   path: 'plugins/review-kit',
+  marketplaceRepository: REPOSITORY,
+  uncheckedCommit: null,
+  notGiven: null,
   dependencies: [],
   neededBy: [],
   ...parts,
@@ -436,16 +490,54 @@ describe('what the page is handed', () => {
       { ...preview, plugins: [] },
       { ...preview, plugins: [{ ...previewed, commit: null }] },
       { ...preview, missing: undefined },
+      { ...preview, marketplaceRepository: undefined },
+      { ...preview, plugins: [{ ...previewed, uncheckedCommit: undefined }] },
+      ...[
+        undefined,
+        { ...carried, digest: '' },
+        { ...carried, refused: undefined },
+        { ...carried, shared: undefined },
+        { ...carried, shared: [{ ...file('a.md', 'a'), text: undefined }] },
+        { ...carried, skills: [{ ...carried.skills[0], files: undefined }] },
+        { ...carried, skills: [{ ...carried.skills[0], withheld: '1' }] },
+      ].map((other) => ({ ...preview, plugins: [{ ...previewed, carried: other }] })),
     ]) {
       expect(
         await harness({ status: 200, body }).service.preview(SPROCKET, 'm-1', 'review-kit'),
       ).toEqual({ kind: 'unavailable' });
     }
+    const { changes } = updatePreview;
+    for (const other of [
+      { ...changes, added: [{ kind: 'theme', name: 'x' }] },
+      { ...changes, carried: undefined },
+      ...[
+        { beforeUnknown: undefined },
+        { facts: [{ what: 'colour', from: 'a', to: 'b' }] },
+        { skills: [{ path: 'skills/review', from: null, to: null }] },
+        { skills: [{ path: 'skills/review', from: null, to: { name: 'review' } }] },
+        { files: { added: [], removed: [] } },
+        // A file listed as changed whose new text did not come: nothing to approve by.
+        { files: { ...changes.carried.files, added: ['gone.md'] } },
+        {
+          files: {
+            ...changes.carried.files,
+            changed: [{ path: 'gone.md', was: file('gone.md', 'a') }],
+          },
+        },
+      ].map((part) => ({ ...changes, carried: { ...changes.carried, ...part } })),
+    ]) {
+      expect(
+        await harness({
+          status: 200,
+          body: { ...updatePreview, changes: other },
+        }).service.previewUpdate(SPROCKET, 'i-1'),
+      ).toEqual({ kind: 'unavailable' });
+    }
     expect(
       await harness({
         status: 200,
-        body: { ...updatePreview, changes: { added: [{ kind: 'theme', name: 'x' }] } },
-      }).service.previewUpdate(SPROCKET, 'i-1'),
+        body: { ...plugin, notGiven: undefined },
+      }).service.loadPlugin(SPROCKET, 'i-1'),
     ).toEqual({ kind: 'unavailable' });
     expect(
       await harness({
