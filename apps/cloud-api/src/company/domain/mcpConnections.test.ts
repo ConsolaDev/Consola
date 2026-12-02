@@ -46,6 +46,7 @@ const stored = (
   displayName: name,
   settings: settingsOf({ ...draft, name }),
   health: 'ok',
+  reconnectReason: null,
   connectedBy: 'u1',
   connectedAt: '2026-11-29T00:00:00Z',
 });
@@ -61,7 +62,14 @@ const avail = (
   access: 'read' | 'write',
   tools: ToolList | null,
   ownedByFactory = true,
-): AvailableConnection => ({ connectionId: `c-${name}`, name, ownedByFactory, access, tools });
+): AvailableConnection => ({
+  connectionId: `c-${name}`,
+  name,
+  ownedByFactory,
+  access,
+  tools,
+  needsReconnect: false,
+});
 
 describe('mcpDraftProblems', () => {
   it('accepts a good draft', () => {
@@ -170,6 +178,8 @@ describe('settingsOf and credentialHeaders', () => {
       url: draft.url,
       header: 'authorization',
       scheme: 'bearer',
+      auth: 'api_key',
+      oauth: null,
     });
     expect(credentialHeaders(settingsOf(draft), 'k')).toEqual({ authorization: 'Bearer k' });
   });
@@ -200,6 +210,7 @@ describe('availableToFactory', () => {
         ownedByFactory: false,
         access: 'read',
         tools: lists.get('c1'),
+        needsReconnect: false,
       },
     ]);
     expect(availableToFactory('f2', conns, grants, lists)).toEqual([]);
@@ -209,8 +220,24 @@ describe('availableToFactory', () => {
     const conns = [stored('c2', 'slack', 'f1')];
     const got = availableToFactory('f1', conns, [grant('c2', 'f1', 'write')], lists);
     expect(got).toEqual([
-      { connectionId: 'c2', name: 'slack', ownedByFactory: true, access: 'write', tools: null },
+      {
+        connectionId: 'c2',
+        name: 'slack',
+        ownedByFactory: true,
+        access: 'write',
+        tools: null,
+        needsReconnect: false,
+      },
     ]);
+  });
+
+  it('says which need reconnecting, whatever else their health is not', () => {
+    const grants = [grant('c1', 'f1', 'read')];
+    const needing = (health: StoredConnection['health']) =>
+      availableToFactory('f1', [{ ...stored('c1', 'linear', null), health }], grants, lists)[0]
+        ?.needsReconnect;
+    expect(needing('needs_reconnect')).toBe(true);
+    expect(needing('unreachable')).toBe(false);
   });
 
   it('never offers a connection another factory owns, even with a stray grant', () => {
@@ -310,6 +337,22 @@ describe('resolveAgentServers', () => {
         code: 'not_connected',
         message:
           "`linear` is not connected for this factory: connect it, or grant the workspace's, in Customize › MCPs.",
+      },
+    ]);
+  });
+
+  it('gives an agent nothing of a connection that needs reconnecting, its own included', () => {
+    const own = { ...avail('linear', 'write', linear), needsReconnect: true };
+    const shared = { ...avail('linear', 'write', linear, false), connectionId: 'shared' };
+    const out = resolveAgentServers([{ name: 'linear', tools: ['get_issue'] }], [own, shared]);
+    // Never the workspace's in its place: the factory's own is the one it names.
+    expect(out.resolved).toEqual([]);
+    expect(out.problems).toEqual([
+      {
+        server: 'linear',
+        code: 'needs_reconnect',
+        message:
+          '`linear` needs reconnecting: an owner or admin reconnects it in Customize › MCPs.',
       },
     ]);
   });

@@ -184,25 +184,19 @@ describe('the relay’s answers', () => {
 });
 
 describe('a sign-in’s state and PKCE', () => {
-  const state = {
-    workspaceId: 'sprocket',
-    connectionId: 'conn-1',
-    personId: 'person-eli',
-    sessionId: 'session-eli',
-    signInId: 'sign-in-1',
-    expiresAt: 1_796_000_600,
-  };
+  const state = { signInId: 'sign-in-1', expiresAt: 1_796_000_600 };
 
   it('reads back only a state it signed, whole and unchanged', () => {
     const signer = createSignInStateSigner('sprocket-auth-secret-that-is-long-enough-to-derive');
     const token = signer.sign(state);
+    // The id, the expiry and their MAC, and nothing else.
+    expect(token).toMatch(/^sign-in-1\.1796000600\.[A-Za-z0-9_-]{43}$/);
     expect(signer.read(token)).toEqual(state);
-    const [body = '', mac = ''] = token.split('.');
-    const changed = Buffer.from(JSON.stringify({ ...state, personId: 'person-fay' })).toString(
-      'base64url',
-    );
-    expect(signer.read(`${changed}.${mac}`)).toBeNull();
-    expect(signer.read(`${body}.`)).toBeNull();
+    const [id = '', expiresAt = '', mac = ''] = token.split('.');
+    expect(signer.read(`sign-in-2.${expiresAt}.${mac}`)).toBeNull();
+    expect(signer.read(`${id}.1796000601.${mac}`)).toBeNull();
+    expect(signer.read(`${id}.${expiresAt}.`)).toBeNull();
+    expect(signer.read(`${id}.${mac}`)).toBeNull();
     expect(signer.read(`${token}.x`)).toBeNull();
     expect(signer.read('x'.repeat(2000))).toBeNull();
     // Another secret's signer reads none of it.

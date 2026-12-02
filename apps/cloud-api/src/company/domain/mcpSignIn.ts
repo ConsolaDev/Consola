@@ -237,17 +237,11 @@ export function clientMetadataDocument(publicUrl: string): {
 export const SIGN_IN_LIFETIME_SECONDS = 600;
 
 /**
- * What a sign-in's state names, signed, so the callback acts for no one else: the session it
- * began in, its workspace, its person, the connection and the pending sign-in, until when.
+ * What a sign-in's state carries to the service and back, signed: which pending sign-in it is, and
+ * until when. Nothing else: the session it began in, the person, the workspace and the connection
+ * are read from the pending sign-in's own row, so a service learns none of them.
  */
-export type SignInState = {
-  workspaceId: string;
-  connectionId: string;
-  personId: string;
-  sessionId: string;
-  signInId: string;
-  expiresAt: number;
-};
+export type SignInState = { signInId: string; expiresAt: number };
 
 /** A sign-in begun and not finished: kept until its callback takes it, once, or it expires. */
 export type PendingSignIn = {
@@ -287,16 +281,49 @@ export const MCP_SIGN_IN_RESULTS = [
   'connection_changed',
   /** The relay did not answer, or the service said to try later. */
   'unavailable',
+  /** The service said yes, and the app could not keep it: its own database failed. */
+  'not_saved',
   /** No relay, no `CONNECTION_SECRETS_KEY`: nothing can be signed in to here. */
   'not_configured',
 ] as const;
 export type McpSignInResult = (typeof MCP_SIGN_IN_RESULTS)[number];
 
 /**
+ * How many sign-ins one person may begin in `STARTS_WINDOW_SECONDS`: each has the relay ask a
+ * server and its service, and may register a client there.
+ */
+export const STARTS_PER_PERSON = 10;
+export const STARTS_WINDOW_SECONDS = 600;
+
+/**
  * How long before its end an access token is refreshed, in seconds: past the relay's minute of
  * keeping an answer (`RELAY_ANSWER_SECONDS`), so the relay never holds one that ends meanwhile.
  */
 export const REFRESH_BEFORE_SECONDS = 120;
+
+/**
+ * How long one refresh may hold a connection's lease, in seconds: past the longest its ask may
+ * take (the app waits 25 s for the relay) and its saving after, so only a refresh whose process
+ * died leaves one to be taken over.
+ */
+export const REFRESH_LEASE_SECONDS = 60;
+
+/** How often a refresh looks again at a lease another process holds, in milliseconds. */
+export const REFRESH_LOOK_MS = 500;
+
+/** How long a refresh that failed to reach the service is remembered, so a queue does not repeat it. */
+export const REFRESH_FAILED_SECONDS = 5;
+
+/**
+ * How long an ask waits for a refresh, in milliseconds. The relay gives up on a resolve after 5 s,
+ * so a run's ask stops before it, and gets the token the refresh saves at its next ask; a person's
+ * Check waits as long as the relay may take to ask the service.
+ */
+export const RUN_WAITS_MS = 4000;
+export const CHECK_WAITS_MS = 25_000;
+
+/** How long to wait before each try at saving a refresh, in milliseconds: the first at once. */
+export const REFRESH_SAVES_MS = [0, 500, 2000, 5000] as const;
 
 /** Whether an access token ending at `expiresAt` (ISO 8601, or null: unknown) may still be used. */
 export function tokenFresh(expiresAt: string | null, nowSeconds: number): boolean {

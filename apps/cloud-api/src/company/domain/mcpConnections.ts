@@ -9,7 +9,16 @@ export const MCP_PROVIDER = 'mcp';
 export const MCP_IN_CLOUD_RUNS = false;
 
 export type ConnectionAccess = 'read' | 'write';
+/**
+ * How a connection was last found. `needs_reconnect` stops its use: no run gets its credential
+ * until someone signs in to it again, or enters its key again (or a person's Check finds the one
+ * it has works after all).
+ */
 export type ConnectionHealth = 'unchecked' | 'ok' | 'unreachable' | 'refused' | 'needs_reconnect';
+
+/** Why a connection needs reconnecting, when the page says more than that: who it acted as left. */
+export const RECONNECT_REASONS = ['person_left'] as const;
+export type ReconnectReason = (typeof RECONNECT_REASONS)[number];
 
 export type McpTool = {
   name: string;
@@ -71,6 +80,8 @@ export type StoredConnection = {
   displayName: string;
   settings: McpSettings;
   health: ConnectionHealth;
+  /** Why it is `needs_reconnect`, or null: nothing more to say, or it is not. */
+  reconnectReason: ReconnectReason | null;
   connectedBy: string;
   connectedAt: string;
 };
@@ -89,6 +100,8 @@ export type AvailableConnection = {
   ownedByFactory: boolean;
   access: ConnectionAccess;
   tools: ToolList | null;
+  /** It needs reconnecting (`needs_reconnect`), so no run may use it until it is. */
+  needsReconnect: boolean;
 };
 
 /**
@@ -100,6 +113,7 @@ export type ResolvedServer = { name: string; connectionId: string; tools: string
 
 export type ServerProblemCode =
   | 'not_connected'
+  | 'needs_reconnect'
   | 'tools_unread'
   | 'unknown_tool'
   | 'write_needs_grant'
@@ -308,6 +322,7 @@ export function availableToFactory(
       ownedByFactory: connection.factoryId === factoryId,
       access: grant.access,
       tools: lists.get(connection.connectionId) ?? null,
+      needsReconnect: connection.health === 'needs_reconnect',
     });
   }
   return out;
@@ -335,6 +350,16 @@ export function resolveAgentServers(
           name,
           'not_connected',
           `\`${name}\` is not connected for this factory: connect it, or grant the workspace's, in Customize › MCPs.`,
+        ),
+      );
+      continue;
+    }
+    if (connection.needsReconnect) {
+      problems.push(
+        problem(
+          name,
+          'needs_reconnect',
+          `\`${name}\` needs reconnecting: an owner or admin reconnects it in Customize › MCPs.`,
         ),
       );
       continue;
