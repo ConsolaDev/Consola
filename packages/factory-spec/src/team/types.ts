@@ -163,6 +163,70 @@ export type SlackRequest = {
   thread?: SlackThread;
 };
 
+/** One skill of an installed plugin, as a run's catalogue lists it (`pluginSkillFiles`). */
+export type PluginSkillEntry = {
+  /** `<plugin>:<skill>`: a plugin's skills are always named with their plugin's name. */
+  name: string;
+  /** Its description, on one line. Text the plugin's author wrote. */
+  description: string;
+  /** Its `SKILL.md`, factory-relative: `plugins/review-kit/skills/checklist/SKILL.md`. */
+  path: string;
+  /** How many files of its folder are not text, which a run does not carry. */
+  binaries: number;
+};
+
+/**
+ * What a run carries of one installed plugin (`pluginSkillFiles`): the skills an agent may use, and
+ * the text files they may read, by factory-relative path under `plugins/<plugin>/`.
+ */
+export type TeamSkillsFromPlugin = {
+  /** The plugin's name, as its manifest gives it: the folder its files are in. */
+  plugin: string;
+  skills: PluginSkillEntry[];
+  files: TeamFile[];
+};
+
+/** An installed plugin's skills, offered to a run's plan: which install it is, and where it came from. */
+export type InstalledPluginSkills = TeamSkillsFromPlugin & {
+  /** The install's id, by which the plan's answer names it (`PluginsCarried`). */
+  id: string;
+  /** The GitHub repository its files came from, `owner/name`, which the catalogue names. */
+  repository: string;
+};
+
+/** What one run may carry, as the protocol that hands it to a runner caps it. */
+export type AgentRunCaps = {
+  /** The most files. */
+  files: number;
+  /** The most characters the files hold together. */
+  characters: number;
+  /** The longest path a file may have, in characters. */
+  pathCharacters: number;
+  /** The longest first message, and the longest standing preamble of an agent, in characters. */
+  promptCharacters: number;
+  /** The most the whole plan may weigh as JSON, in bytes of UTF-8. */
+  bytes: number;
+};
+
+/** The skills of the plugins installed for the run's workspace, and the caps they must fit in. */
+export type InstalledSkills = {
+  plugins: readonly InstalledPluginSkills[];
+  caps: AgentRunCaps;
+};
+
+/**
+ * Why a run does not carry an installed plugin's skills: they do not fit beside what it carries
+ * already (`too-large`), a plugin before it in name order has its name where case is ignored
+ * (`name-taken`), or one of its files cannot be carried under its path (`paths`).
+ */
+export type PluginNotCarried = 'too-large' | 'name-taken' | 'paths';
+
+/** Which installed plugins a plan carries the skills of, by install id, and which not and why. */
+export type PluginsCarried = {
+  carried: string[];
+  leftOut: Array<{ id: string; plugin: string; reason: PluginNotCarried }>;
+};
+
 export type AgentRunPlan = {
   /** Who takes the first turn. */
   agent: string;
@@ -171,8 +235,16 @@ export type AgentRunPlan = {
   model?: string;
   /** Who it may dispatch, each with its composed standing preamble. */
   agents: Array<{ name: string; description: string; instructions: string; model?: string }>;
-  /** Every skill file and every `agents/<name>/agent.md`, by factory-relative path. */
+  /**
+   * Every skill file and every `agents/<name>/agent.md`, by factory-relative path, then the
+   * carried plugins' files, under `plugins/<plugin>/`; sorted by path.
+   */
   files: TeamFile[];
+  /**
+   * Which installed plugins it carries the skills of, when it was offered some. Not part of the
+   * run: a caller takes it out before it hands the plan on.
+   */
+  plugins?: PluginsCarried;
 };
 
 /** Where a run's sandbox holds things, and the run's id. */

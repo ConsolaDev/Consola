@@ -6,6 +6,7 @@ export {
   PLUGIN_FILES_MAX,
   PLUGIN_MANIFEST_PATH,
 } from './limits';
+export { PLUGIN_SKILL_DESCRIPTION_MAX, PLUGINS_FOLDER, pluginSkillFiles } from './delivery';
 export { marketplaceOfOne, readMarketplace } from './marketplace';
 export { readPlugin } from './plugin';
 export type {

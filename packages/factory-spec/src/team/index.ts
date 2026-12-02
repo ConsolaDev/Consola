@@ -3,11 +3,17 @@ export { hasAgentTeam, parseAgentTeam } from './parse';
 export { planAgentRun, planSlackRequest, SLACK_NO_REPLY, SLACK_PLAIN_REPLY_RULE } from './plan';
 export { matchPullRequestAutomations, pullRequestEventOf } from './pullRequest';
 export type {
+  AgentRunCaps,
   AgentRunPlaces,
   AgentRunPlan,
   AgentTeam,
   AgentType,
+  InstalledPluginSkills,
+  InstalledSkills,
   ListFilter,
+  PluginNotCarried,
+  PluginsCarried,
+  PluginSkillEntry,
   PullRequestEvent,
   SlackRequest,
   SlackThread,
@@ -17,6 +23,7 @@ export type {
   TeamFile,
   TeamIssue,
   TeamSkill,
+  TeamSkillsFromPlugin,
   TeamTrigger,
   TeamTriggerFilter,
 } from './types';

@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest';
+import { PLUGIN_SKILL_DESCRIPTION_MAX, pluginSkillFiles } from './delivery';
+import { PLUGIN_MANIFEST_PATH } from './limits';
+import { filesOf, pluginOf, reviewKit } from './testing';
+import type { PluginFiles } from './types';
+
+const ROOT = '/workspace/factory';
+const skill = (frontmatter = 'description: Checks a pull request.', body = 'Check it.') =>
+  `---\n${frontmatter}\n---\n${body}`;
+const delivered = (files: PluginFiles, root = ROOT) =>
+  pluginSkillFiles(pluginOf(files), files, root);
+const pathsOf = (files: PluginFiles, root = ROOT) =>
+  delivered(files, root).files.map((file) => file.path);
+const contentOf = (files: PluginFiles, path: string) =>
+  delivered(files).files.find((file) => file.path === path)?.content;
+
+describe('pluginSkillFiles', () => {
+  it("carries a plugin's skills under plugins/<plugin>/, and its shared text files", () => {
+    const files = reviewKit({
+      'skills/checklist/SKILL.md': skill(),
+      'skills/checklist/refs/rules.md': 'Rules.',
+      'scripts/lint.sh': 'echo lint',
+      'README.md': '# Review kit',
+    });
+    expect(delivered(files)).toEqual({
+      plugin: 'review-kit',
+      skills: [
+        {
+          name: 'review-kit:checklist',
+          description: 'Checks a pull request.',
+          path: 'plugins/review-kit/skills/checklist/SKILL.md',
+          binaries: 0,
+        },
+      ],
+      files: [
+        { path: 'plugins/review-kit/README.md', content: '# Review kit' },
+        { path: 'plugins/review-kit/scripts/lint.sh', content: 'echo lint' },
+        { path: 'plugins/review-kit/skills/checklist/SKILL.md', content: skill() },
+        { path: 'plugins/review-kit/skills/checklist/refs/rules.md', content: 'Rules.' },
+      ],
+    });
+  });
+
+  it('leaves out its other parts: manifests, hooks, commands, subagents and server files', () => {
+    const files = reviewKit(
+      {
+        'skills/checklist/SKILL.md': skill(),
+        'hooks/hooks.json': '{"hooks":{}}',
+        'Hooks/check.sh': 'echo hook',
+        'commands/review.md': skill('description: Reviews.'),
+        'agents/reviewer.md': skill('description: A reviewer.'),
+        'extra/triage.md': skill('description: Triages.'),
+        '.mcp.json': '{"mcpServers":{}}',
+        '.lsp.json': '{}',
+        'config/servers.json': '{"tracker":{"url":"https://tracker.sprocket.dev/mcp"}}',
+        'config/more-hooks.json': '{"hooks":{}}',
+        'notes.md': 'Notes.',
+      },
+      {
+        commands: ['./commands/review.md', './extra/triage.md'],
+        mcpServers: '${CLAUDE_PLUGIN_ROOT}/config/servers.json',
+        hooks: './config/more-hooks.json',
+      },
+    );
+    expect(pathsOf(files)).toEqual([
+      'plugins/review-kit/notes.md',
+      'plugins/review-kit/skills/checklist/SKILL.md',
+    ]);
+  });
+
+  it('gives no skill only a person may run, and carries none of its files', () => {
+    const files = reviewKit({
+      'skills/checklist/SKILL.md': skill(),
+      'skills/release/SKILL.md': skill('description: Releases.\ndisable-model-invocation: true'),
+      'skills/release/steps.md': 'Steps.',
+    });
+    const { skills } = delivered(files);
+    expect(skills.map((each) => each.name)).toEqual(['review-kit:checklist']);
+    expect(pathsOf(files)).toEqual(['plugins/review-kit/skills/checklist/SKILL.md']);
+  });
+
+  it('carries nothing of a plugin with no skill an agent may use', () => {
+    const none = { plugin: 'review-kit', skills: [], files: [] };
+    expect(
+      delivered(
+        reviewKit({
+          'skills/release/SKILL.md': skill(
+            'description: Releases.\ndisable-model-invocation: true',
+          ),
+          'README.md': 'Read me.',
+        }),
+      ),
+    ).toEqual(none);
+    expect(delivered(reviewKit({ 'commands/review.md': 'Review.', 'README.md': 'Hi.' }))).toEqual(
+      none,
+    );
+  });
+
+  it('fills in where the plugin and the skill are, and leaves every other placeholder', () => {
+    const files = reviewKit({
+      'skills/checklist/SKILL.md': skill(
+        undefined,
+        [
+          'Run ${CLAUDE_PLUGIN_ROOT}/scripts/lint.sh, twice: ${CLAUDE_PLUGIN_ROOT}/scripts/lint.sh.',
+          'Read ${CLAUDE_SKILL_DIR}/refs/rules.md.',
+          'Leave ${CLAUDE_PROJECT_DIR}, $CLAUDE_PLUGIN_ROOT, ${HOME} and ${CLAUDE_PLUGIN_DATA}.',
+        ].join('\n'),
+      ),
+      'scripts/lint.sh': 'cd ${CLAUDE_PLUGIN_ROOT} && cat ${CLAUDE_SKILL_DIR}/x',
+    });
+    expect(contentOf(files, 'plugins/review-kit/skills/checklist/SKILL.md')).toBe(
+      skill(
+        undefined,
+        [
+          'Run /workspace/factory/plugins/review-kit/scripts/lint.sh, twice: /workspace/factory/plugins/review-kit/scripts/lint.sh.',
+          'Read /workspace/factory/plugins/review-kit/skills/checklist/refs/rules.md.',
+          'Leave ${CLAUDE_PROJECT_DIR}, $CLAUDE_PLUGIN_ROOT, ${HOME} and ${CLAUDE_PLUGIN_DATA}.',
+        ].join('\n'),
+      ),
+    );
+    // A file of no skill has no skill's folder to fill in.
+    expect(contentOf(files, 'plugins/review-kit/scripts/lint.sh')).toBe(
+      'cd /workspace/factory/plugins/review-kit && cat ${CLAUDE_SKILL_DIR}/x',
+    );
+  });
+
+  it('reads no pattern in what it fills in, and takes a root with or without its slash', () => {
+    const files = reviewKit({
+      "skills/a$&b$'/SKILL.md": skill(undefined, 'At ${CLAUDE_SKILL_DIR}.'),
+    });
+    expect(contentOf(files, "plugins/review-kit/skills/a$&b$'/SKILL.md")).toBe(
+      skill(undefined, "At /workspace/factory/plugins/review-kit/skills/a$&b$'."),
+    );
+    const slashed = pluginSkillFiles(pluginOf(files), files, '/workspace/factory//');
+    expect(slashed.files[0]?.content).toContain(
+      "/workspace/factory/plugins/review-kit/skills/a$&b$'.",
+    );
+  });
+
+  it('fills in the folder of the skill a file is closest to', () => {
+    const files = reviewKit(
+      {
+        'skills/outer/SKILL.md': skill('description: Outer.', 'Here: ${CLAUDE_SKILL_DIR}'),
+        'skills/outer/inner/SKILL.md': skill('description: Inner.', 'Here: ${CLAUDE_SKILL_DIR}'),
+      },
+      { skills: ['./skills/outer', './skills/outer/inner'] },
+    );
+    expect(contentOf(files, 'plugins/review-kit/skills/outer/SKILL.md')).toContain(
+      'Here: /workspace/factory/plugins/review-kit/skills/outer',
+    );
+    expect(contentOf(files, 'plugins/review-kit/skills/outer/inner/SKILL.md')).toContain(
+      'Here: /workspace/factory/plugins/review-kit/skills/outer/inner',
+    );
+  });
+
+  it('carries a plugin that is itself one skill, without its manifest', () => {
+    const files = filesOf({
+      [PLUGIN_MANIFEST_PATH]: JSON.stringify({ name: 'review-kit' }),
+      'SKILL.md': skill(undefined, 'Read ${CLAUDE_SKILL_DIR}/rules.md.'),
+      'rules.md': 'Rules.',
+    });
+    expect(delivered(files)).toEqual({
+      plugin: 'review-kit',
+      skills: [
+        {
+          name: 'review-kit:review-kit',
+          description: 'Checks a pull request.',
+          path: 'plugins/review-kit/SKILL.md',
+          binaries: 0,
+        },
+      ],
+      files: [
+        {
+          path: 'plugins/review-kit/SKILL.md',
+          content: skill(undefined, 'Read /workspace/factory/plugins/review-kit/rules.md.'),
+        },
+        { path: 'plugins/review-kit/rules.md', content: 'Rules.' },
+      ],
+    });
+  });
+
+  it('carries no file that is not text, and says how many its skill had', () => {
+    const files = reviewKit({
+      'skills/checklist/SKILL.md': skill(),
+      'skills/checklist/diagram.png': null,
+      'skills/checklist/refs/table.pdf': null,
+      'skills/summary/SKILL.md': skill('description: Sums up.'),
+      'assets/logo.png': null,
+    });
+    const { skills } = delivered(files);
+    expect(skills.map((each) => [each.name, each.binaries])).toEqual([
+      ['review-kit:checklist', 2],
+      ['review-kit:summary', 0],
+    ]);
+    expect(pathsOf(files)).toEqual([
+      'plugins/review-kit/skills/checklist/SKILL.md',
+      'plugins/review-kit/skills/summary/SKILL.md',
+    ]);
+  });
+
+  it('keeps a description on one line, cut, with nothing that hides or reorders text', () => {
+    const long = `${'Checks '.repeat(80)}twice.`;
+    const files = reviewKit({
+      'skills/checklist/SKILL.md': skill(`description: "${long}"`),
+      'skills/bidi/SKILL.md': skill('description: "Safe‮ txt.exe - hidden: line"'),
+    });
+    const [bidi, checklist] = delivered(files).skills;
+    expect(checklist?.description.length).toBe(PLUGIN_SKILL_DESCRIPTION_MAX);
+    expect(checklist?.description.endsWith('…')).toBe(true);
+    expect(bidi?.description).toBe('Safe txt.exe - hidden: line');
+  });
+
+  it("keeps the reader's paths: none outside the plugin, each once whatever its case", () => {
+    const files = reviewKit({
+      'skills/checklist/SKILL.md': skill(),
+      'skills/checklist/Rules.md': 'First.',
+      'skills/checklist/rules.md': 'Second.',
+      '../escape.md': 'Out.',
+      'skills/checklist/../../up.md': 'Up.',
+    });
+    expect(pathsOf(files)).toEqual([
+      'plugins/review-kit/skills/checklist/Rules.md',
+      'plugins/review-kit/skills/checklist/SKILL.md',
+    ]);
+  });
+});
