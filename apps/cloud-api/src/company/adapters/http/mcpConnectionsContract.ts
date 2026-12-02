@@ -5,6 +5,7 @@ import {
   MCP_SIGN_IN_CALLBACK_PATH,
   MCP_SIGN_IN_RESULTS,
   NO_SIGN_IN_REASONS,
+  REGISTRATION_REFUSALS,
   STARTS_PER_PERSON,
 } from '../../domain/mcpSignIn.js';
 import { callerFailures, changeFailures } from './caller.js';
@@ -466,7 +467,7 @@ const McpSignInOptions = z
       offered: z.literal(false),
       reason: z.enum(NO_SIGN_IN_REASONS).openapi({
         description:
-          'Why not: it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), no PKCE (`no_pkce`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), it did not answer (`unreachable`), or no client Consola can be (`no_client`).',
+          'Why not: it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), no PKCE (`no_pkce`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), it did not answer (`unreachable`), no client Consola can be (`no_client`), or it takes only apps at a public https address, which this deployment has none of (`needs_public_address`).',
       }),
     }),
   ])
@@ -552,12 +553,15 @@ export const postMcpSignIn = createRoute({
     403: managersOnly,
     404: connectionNotFound,
     409: conflict(
-      'The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`).',
+      'The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address).',
       failure('address_changed'),
       failure('sign_in_moved'),
       failure('not_oauth'),
       z.strictObject({ error: z.literal('no_sign_in'), reason: z.enum(NO_SIGN_IN_REASONS) }),
-      failure('registration_refused'),
+      z.strictObject({
+        error: z.literal('registration_refused'),
+        reason: z.enum(REGISTRATION_REFUSALS),
+      }),
     ),
     415: unsupportedMediaType,
     429: json(
@@ -573,11 +577,12 @@ export const getMcpSignInCallback = createRoute({
   path: MCP_SIGN_IN_CALLBACK_PATH,
   summary: 'Where a service sends a person back after signing in',
   description:
-    'The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page with how it ended in `?mcp=`: one of ' +
+    'The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page, at the connection it was for once the sign-in was found to be this person’s and session’s own, with how it ended in `?mcp=`: one of ' +
     `${MCP_SIGN_IN_RESULTS.map((result) => `\`${result}\``).join(', ')}.`,
   responses: {
     302: {
-      description: 'To `<PUBLIC_URL>/?mcp=<result>#/mcps`, and nowhere else.',
+      description:
+        'To `<PUBLIC_URL>/?mcp=<result>#/mcps`, or `#/mcps/<connectionId>`, and nowhere else.',
       headers: z.object({ location: z.string() }),
     },
   },

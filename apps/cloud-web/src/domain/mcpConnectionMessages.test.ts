@@ -24,15 +24,20 @@ import {
   isConnected,
   MCP_HEALTH_LABELS,
   MCP_HEALTHS,
+  mayTryAgain,
   mcpsFoundWords,
   needOf,
   noMcpMatches,
+  noSignInWords,
   otherSiteWarning,
+  removeQuestion,
   shadowedWords,
+  signInActionLabel,
   signInFact,
   signInResultTitle,
   signInResultWords,
   signInStartWords,
+  signInUnknownWords,
   signInWithLabel,
   toolsReadWords,
   trustServerWords,
@@ -329,6 +334,63 @@ describe('signing in (CON-270)', () => {
     }
   });
 
+  it('never speaks of a key to someone who signed in', () => {
+    const signedIn = { auth: 'oauth' as const, actsAs: 'p-1', reconnectReason: null };
+    for (const health of MCP_HEALTHS) {
+      for (const place of ['servers', 'servers-no-relay', 'member', 'factory'] as const) {
+        const words = connectionHealthWords({ ...signedIn, health }, place);
+        expect(words).not.toMatch(/\bkey\b/);
+        expect(words.length).toBeGreaterThan(10);
+      }
+    }
+    expect(removeQuestion({ ...connection, auth: 'oauth' })).toContain('forgets its sign-in');
+    expect(removeQuestion(connection)).toContain('forgets its key');
+  });
+
+  it('says a sign-in worked without claiming its tools were read, and what was if they were not', () => {
+    expect(signInResultWords('connected')).toBe('The connection acts as you.');
+    const facts = { auth: 'oauth' as const, actsAs: 'p-1', reconnectReason: null };
+    expect(signInResultWords('connected', { ...facts, health: 'ok' })).toBe(
+      'The connection acts as you, and its tools were read.',
+    );
+    expect(signInResultWords('connected', { ...facts, health: 'refused' })).toBe(
+      `The connection acts as you, but its tools could not be read. ${connectionHealthWords({ ...facts, health: 'refused' }, 'servers')}`,
+    );
+    expect(signInResultWords('denied', { ...facts, health: 'ok' })).toBe(
+      signInResultWords('denied'),
+    );
+  });
+
+  it('offers Try again where a new sign-in could end otherwise', () => {
+    for (const result of ['denied', 'refused', 'expired', 'bad_state', 'unavailable'] as const) {
+      expect(mayTryAgain(result)).toBe(true);
+    }
+    for (const result of ['connected', 'not_allowed', 'not_configured', 'signed_out'] as const) {
+      expect(mayTryAgain(result)).toBe(false);
+    }
+  });
+
+  it('says why this Consola’s address is what keeps it from signing in, and what to do instead', () => {
+    expect(noSignInWords('needs_public_address')).toMatch(/public https address.*API key/);
+    expect(signInStartWords({ kind: 'registration-refused', reason: 'redirect' })).toMatch(
+      /send people back to this Consola.*public https address.*add it again with an API key/,
+    );
+    expect(signInStartWords({ kind: 'registration-refused', reason: 'other' })).toMatch(
+      /add it again with an API key/,
+    );
+  });
+
+  it('says why the server could not be asked how to sign in, for every way that fails', () => {
+    const words = (
+      ['relay-unavailable', 'relay-not-configured', 'not-configured', 'unavailable'] as const
+    ).map((kind) => signInUnknownWords({ kind }));
+    expect(new Set(words).size).toBe(4);
+    for (const each of words) expect(each).toMatch(/API key/);
+    expect(signInUnknownWords({ kind: 'invalid', message: 'Use an `https` address.' })).toBe(
+      'Use an `https` address.',
+    );
+  });
+
   it('says a signed-in connection’s health for its sign-in, and a key’s as before', () => {
     const oauth = {
       auth: 'oauth' as const,
@@ -341,6 +403,8 @@ describe('signing in (CON-270)', () => {
     const lapsed = { ...oauth, actsAs: 'p-1', health: 'needs_reconnect' as const };
     expect(connectionHealthWords(lapsed, 'member')).toMatch(/owner or admin signs it in again/);
     expect(connectionHealthLabel(lapsed)).toBe('Sign in again');
+    expect(signInActionLabel(null)).toBe('Sign in');
+    expect(signInActionLabel('p-1')).toBe('Sign in again');
     const keyed = { ...lapsed, auth: 'api_key' as const, actsAs: null };
     expect(connectionHealthWords(keyed, 'servers')).toBe(healthWords('needs_reconnect', 'servers'));
   });

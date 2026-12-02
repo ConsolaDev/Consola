@@ -245,6 +245,39 @@ const MarketplaceDetail = z
   })
   .openapi('MarketplaceDetail', { description: 'A marketplace, and the plugins it lists.' });
 
+const { homepage: _homepage, ...availableShape } = MarketplaceEntryView.shape;
+
+const AvailablePlugin = z
+  .strictObject({
+    marketplaceId: z.string(),
+    ...availableShape,
+    counts: z.union([PluginCounts, z.null()]).openapi({
+      description:
+        'What it brings, as its files were last stored: null unless `ready`, and for a member ' +
+        'where the marketplace is private.',
+    }),
+    serverHosts: z.array(z.string()).openapi({
+      description:
+        'The hosts of its remote MCP servers, in lowercase, each once: only of an https address ' +
+        'whose host has nothing left to fill in. Empty where `counts` is null.',
+    }),
+  })
+  .openapi('AvailablePlugin', {
+    description: 'A plugin a marketplace the workspace added lists, installed or not.',
+  });
+
+const AvailablePlugins = z
+  .strictObject({
+    plugins: z.array(AvailablePlugin).openapi({
+      description:
+        'In the order the marketplaces were added, then each marketplace’s own. Their titles, ' +
+        'repositories and syncs are `GET /api/plugins`’s.',
+    }),
+  })
+  .openapi('AvailablePlugins', {
+    description: 'Every plugin of every marketplace the workspace added, as their syncs stored it.',
+  });
+
 const skillShape = {
   name: z.string(),
   description: z.string(),
@@ -767,6 +800,21 @@ export const getPlugins = createRoute({
     'Any member may read it. Nothing is asked of GitHub.',
   request: {},
   responses: { ...callerFailures, 200: json(PluginsView, 'The plugins and marketplaces.') },
+});
+
+// Registered before `/api/plugins/{installId}`, which would take it for an install's id.
+export const getAvailablePlugins = createRoute({
+  method: 'get',
+  path: '/api/plugins/available',
+  summary: 'Every plugin the workspace could install',
+  description:
+    'Every plugin the workspace’s marketplaces list, installed or not, with what is inside each ' +
+    'one a sync has stored. Any member may read it; inside a private marketplace’s plugins, only ' +
+    'an owner or admin sees. Nothing is asked of GitHub.',
+  responses: {
+    200: json(AvailablePlugins, 'The plugins.'),
+    ...callerFailures,
+  },
 });
 
 export const postPluginMarketplace = createRoute({

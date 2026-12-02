@@ -5124,9 +5124,10 @@
                   "unsupported",
                   "unsafe_address",
                   "unreachable",
-                  "no_client"
+                  "no_client",
+                  "needs_public_address"
                 ],
-                "description": "Why not: it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), no PKCE (`no_pkce`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), it did not answer (`unreachable`), or no client Consola can be (`no_client`)."
+                "description": "Why not: it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), no PKCE (`no_pkce`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), it did not answer (`unreachable`), no client Consola can be (`no_client`), or it takes only apps at a public https address, which this deployment has none of (`needs_public_address`)."
               }
             },
             "required": [
@@ -5824,6 +5825,206 @@
         ],
         "additionalProperties": false
       },
+      "AvailablePlugins": {
+        "type": "object",
+        "properties": {
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailablePlugin"
+            },
+            "description": "In the order the marketplaces were added, then each marketplace’s own. Their titles, repositories and syncs are `GET /api/plugins`’s."
+          }
+        },
+        "required": [
+          "plugins"
+        ],
+        "additionalProperties": false,
+        "description": "Every plugin of every marketplace the workspace added, as their syncs stored it."
+      },
+      "AvailablePlugin": {
+        "type": "object",
+        "properties": {
+          "marketplaceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "author": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PluginSource"
+          },
+          "installId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The install, when the workspace has it installed from this marketplace."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "refused",
+              "pending"
+            ],
+            "description": "`ready`: a sync stored its files, which a preview reads. `refused`: it cannot be installed (`problem` says why). `pending`: no sync has stored it yet."
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A commit’s full id, 40 hex digits."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The commit its stored files are of, or null when none are stored."
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot be installed, in words, or null."
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PluginCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it brings, as its files were last stored: null unless `ready`, and for a member where the marketplace is private."
+          },
+          "serverHosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The hosts of its remote MCP servers, in lowercase, each once: only of an https address whose host has nothing left to fill in. Empty where `counts` is null."
+          }
+        },
+        "required": [
+          "marketplaceId",
+          "name",
+          "title",
+          "description",
+          "keywords",
+          "source",
+          "installId",
+          "state",
+          "commit",
+          "problem",
+          "counts",
+          "serverHosts"
+        ],
+        "additionalProperties": false,
+        "description": "A plugin a marketplace the workspace added lists, installed or not."
+      },
+      "PluginSource": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "path"
+                ]
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "github"
+                ]
+              },
+              "repository": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "sha": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "repository"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "unsupported"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Where a plugin’s files are: a folder of the marketplace’s own repository, another GitHub repository, or somewhere Consola does not read from, and why."
+      },
       "InvalidMarketplace": {
         "type": "object",
         "properties": {
@@ -6100,77 +6301,6 @@
         ],
         "additionalProperties": false,
         "description": "A plugin a marketplace lists."
-      },
-      "PluginSource": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "path"
-                ]
-              },
-              "path": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "path"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "github"
-                ]
-              },
-              "repository": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              },
-              "ref": {
-                "type": "string"
-              },
-              "sha": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "repository"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "unsupported"
-                ]
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "message"
-            ],
-            "additionalProperties": false
-          }
-        ],
-        "description": "Where a plugin’s files are: a folder of the marketplace’s own repository, another GitHub repository, or somewhere Consola does not read from, and why."
       },
       "MarketplaceInUse": {
         "type": "object",
@@ -21454,7 +21584,7 @@
             }
           },
           "409": {
-            "description": "The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21523,7 +21653,8 @@
                             "unsupported",
                             "unsafe_address",
                             "unreachable",
-                            "no_client"
+                            "no_client",
+                            "needs_public_address"
                           ]
                         }
                       },
@@ -21541,10 +21672,18 @@
                           "enum": [
                             "registration_refused"
                           ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "redirect",
+                            "other"
+                          ]
                         }
                       },
                       "required": [
-                        "error"
+                        "error",
+                        "reason"
                       ],
                       "additionalProperties": false
                     },
@@ -21689,10 +21828,10 @@
     "/api/mcp-connections/oauth/callback": {
       "get": {
         "summary": "Where a service sends a person back after signing in",
-        "description": "The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page with how it ended in `?mcp=`: one of `connected`, `denied`, `refused`, `bad_state`, `expired`, `signed_out`, `not_allowed`, `issuer_mismatch`, `connection_changed`, `unavailable`, `not_saved`, `not_configured`.",
+        "description": "The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page, at the connection it was for once the sign-in was found to be this person’s and session’s own, with how it ended in `?mcp=`: one of `connected`, `denied`, `refused`, `bad_state`, `expired`, `signed_out`, `not_allowed`, `issuer_mismatch`, `connection_changed`, `unavailable`, `not_saved`, `not_configured`.",
         "responses": {
           "302": {
-            "description": "To `<PUBLIC_URL>/?mcp=<result>#/mcps`, and nowhere else.",
+            "description": "To `<PUBLIC_URL>/?mcp=<result>#/mcps`, or `#/mcps/<connectionId>`, and nowhere else.",
             "headers": {
               "location": {
                 "schema": {
@@ -21756,6 +21895,131 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PluginsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_a_member"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/available": {
+      "get": {
+        "summary": "Every plugin the workspace could install",
+        "description": "Every plugin the workspace’s marketplaces list, installed or not, with what is inside each one a sync has stored. Any member may read it; inside a private marketplace’s plugins, only an owner or admin sees. Nothing is asked of GitHub.",
+        "responses": {
+          "200": {
+            "description": "The plugins.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailablePlugins"
                 }
               }
             }

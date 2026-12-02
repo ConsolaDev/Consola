@@ -19,6 +19,7 @@ import {
   grantedTo,
   HOW_ONCE_CONNECTED,
   howAgentsUse,
+  mayTryAgain,
   MCP_ASK_HINT,
   messagesForMcpAnswer,
   needOf,
@@ -49,6 +50,7 @@ import {
   trustServerWords,
   WHO_TITLE,
 } from '../domain/mcpConnectionMessages';
+import { mayCheck } from '../domain/mcpConnections';
 import type { McpConnection, McpSignInResult, SignInTo } from '../domain/mcpConnections';
 import { addressOfService, brandOfMcp, hostOfMcp, isConnectable } from '../domain/mcpList';
 import type { AddedMcp, AvailableMcp } from '../domain/mcpList';
@@ -69,7 +71,6 @@ import { hashOfPlugin } from '../domain/pluginsRoute';
 import { copyText } from '../services/clipboard';
 import { mcpConnectionsService } from '../services/mcpConnections';
 import { goToSignIn } from '../services/mcpSignInAddress';
-import { rememberSignIn, takeRememberedSignIn } from '../services/mcpSignInMemory';
 import { BrandTile } from './BrandTile';
 import { DetailDrawer, DrawerSection } from './DetailDrawer';
 import type { Fact } from './FactsList';
@@ -335,7 +336,7 @@ export function ConnectionDrawer({
   relayConfigured,
   askToSignIn: startsAsking,
   onAskedToSignIn,
-  signedIn,
+  signedIn: ended,
   onDismissSignedIn,
   nameOf,
   personOf,
@@ -353,7 +354,7 @@ export function ConnectionDrawer({
   /** It opens on its sign-in's question, which its row's button asked for. */
   askToSignIn: boolean;
   onAskedToSignIn: () => void;
-  /** How the sign-in this tab left for ended, said at the top once; null when there is none. */
+  /** How the sign-in the person was sent back from ended, said at the top; null for none. */
   signedIn: McpSignInResult | 'unknown' | null;
   onDismissSignedIn: () => void;
   nameOf: (factoryId: string) => string;
@@ -380,6 +381,8 @@ export function ConnectionDrawer({
   const asked = useRef(0);
   const signsIn = connection.auth === 'oauth';
   const need = needOf(connection);
+  // An address that says a sign-in worked is not believed over a connection nobody signed in to.
+  const signedIn = ended === 'connected' && need === 'sign-in' ? null : ended;
   const [checked, setChecked] = useState<string | null>(null);
   // Why something pressed came to nothing: a check says it by the tools, anything else at the top.
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -465,9 +468,7 @@ export function ConnectionDrawer({
       shown,
     );
     if (answer.kind === 'started') {
-      rememberSignIn(connection.connectionId);
       if (goToSignIn(answer.url)) return;
-      takeRememberedSignIn();
       setFailure({ title: SIGN_IN_FAILED, words: signInStartWords({ kind: 'unsafe-address' }) });
     } else {
       setFailure({ title: SIGN_IN_FAILED, words: signInStartWords(answer) });
@@ -663,8 +664,8 @@ export function ConnectionDrawer({
           title={signInResultTitle(signedIn)}
           role={signedIn === 'connected' ? 'status' : 'alert'}
         >
-          <p>{signInResultWords(signedIn)}</p>
-          {signedIn !== 'connected' && canManage && signsIn && (
+          <p>{signInResultWords(signedIn, connection)}</p>
+          {mayTryAgain(signedIn) && canManage && signsIn && (
             <div className="mcps-ask-actions">
               <button
                 type="button"
@@ -704,7 +705,7 @@ export function ConnectionDrawer({
                   ? TOOLS_AFTER_SIGN_IN
                   : TOOLS_NOT_READ
                 : toolsReadAt(agoWords(tools.checkedAt, new Date(now)))}
-              {canManage && (
+              {canManage && mayCheck(connection) && (
                 <>
                   {' '}
                   <button
@@ -740,7 +741,7 @@ export function ConnectionDrawer({
             ) : (
               <NoTools>{NO_TOOLS}</NoTools>
             ))}
-          {noRelay && (
+          {noRelay && mayCheck(connection) && (
             <p id={`${id}-no-relay`} className="mcps-note">
               {NO_RELAY_FOR_CHECK}
             </p>

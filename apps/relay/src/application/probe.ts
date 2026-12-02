@@ -20,7 +20,12 @@ export type ProbeTool = {
   readOnly: boolean;
 };
 
-export type ProbeFailure = 'unreachable' | 'refused' | 'not_mcp' | 'too_large';
+/**
+ * `unauthorized`: the server answered 401, so the credential is none (any more): a connection that
+ * signs in is signed in to again. `refused`: it said no another way (a 403, an MCP error), which a
+ * new sign-in need not change.
+ */
+export type ProbeFailure = 'unreachable' | 'unauthorized' | 'refused' | 'not_mcp' | 'too_large';
 
 export type ProbeAnswer =
   | { kind: 'tools'; tools: ProbeTool[]; toolsHash: string }
@@ -55,7 +60,8 @@ function probeTool(tool: ToolDefinition): ProbeTool {
  */
 function failed(error: unknown, signal: AbortSignal): ProbeAnswer {
   if (error instanceof UpstreamFailed) {
-    return { kind: ANSWERED_AS[error.kind], message: error.message };
+    const kind = error.status === 401 ? 'unauthorized' : ANSWERED_AS[error.kind];
+    return { kind, message: error.message };
   }
   if (signal.aborted) return { kind: 'unreachable', message: UPSTREAM_WORDS.timeout };
   throw error;

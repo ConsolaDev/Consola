@@ -30,7 +30,11 @@ export type SignInClient = {
   authMethod: ClientAuthMethod;
 };
 
-/** Why a server cannot be signed in to: the relay's reasons, and the app's own `no_client`. */
+/**
+ * Why a server cannot be signed in to: the relay's reasons, and the app's own (`OWN_REASONS`):
+ * `no_client`, no client Consola can be, and `needs_public_address`, a service that takes only apps
+ * it can look up at a public https address, which this deployment's `PUBLIC_URL` is not.
+ */
 export const NO_SIGN_IN_REASONS = [
   'no_sign_in',
   'resource_mismatch',
@@ -40,8 +44,18 @@ export const NO_SIGN_IN_REASONS = [
   'unsafe_address',
   'unreachable',
   'no_client',
+  'needs_public_address',
 ] as const;
 export type NoSignInReason = (typeof NO_SIGN_IN_REASONS)[number];
+
+/** The reasons that are the app's own, which the relay never answers. */
+export type OwnNoSignInReason = 'no_client' | 'needs_public_address';
+export const isOwnReason = (reason: NoSignInReason): reason is OwnNoSignInReason =>
+  reason === 'no_client' || reason === 'needs_public_address';
+
+/** What a service's refusal to register Consola is about: where it would send people back, or not. */
+export const REGISTRATION_REFUSALS = ['redirect', 'other'] as const;
+export type RegistrationRefusal = (typeof REGISTRATION_REFUSALS)[number];
 
 /** What a server's sign-in is, as the relay read and checked it (its `discover`). */
 export type SignInOffer = {
@@ -117,6 +131,16 @@ export function chooseClient(
   return authMethod === undefined
     ? null
     : { kind: 'register', registrationEndpoint: offer.registrationEndpoint, authMethod };
+}
+
+/** Why a sign-in can have no client (`chooseClient` answered null). */
+export function noClientReason(
+  offer: SignInOffer,
+  options: { metadataDocument: string | null },
+): OwnNoSignInReason {
+  return offer.clientIdMetadataDocument && options.metadataDocument === null
+    ? 'needs_public_address'
+    : 'no_client';
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);

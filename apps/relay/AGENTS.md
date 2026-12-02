@@ -258,8 +258,9 @@ each with `readOnly` (`annotations.readOnlyHint === true`) and every value of
 the credential's headers `[redacted]` in every string (`redactedEverywhere`,
 as the run door masks a list, so a server that echoes its key never has it
 kept beside the sealed one or shown), and `toolsHash`, of the list unmasked;
-or `unreachable` (a timeout included), `refused` (a 401 or 403, or an MCP
-error of the server's), `not_mcp` or `too_large`, with the relay's words.
+or `unreachable` (a timeout included), `unauthorized` (a 401: the credential is
+taken no more), `refused` (a 403, or an MCP error of the server's), `not_mcp` or
+`too_large`, with the relay's words.
 It ends the server's session before it answers. Its `signal` is required:
 the API waits for an answer only 15 s (`RELAY_PROBE_TIMEOUT_MS`), while
 connecting and listing each take up to `LIMITS.connectMs`, so the internal
@@ -527,7 +528,9 @@ ids, scopes and tokens named, and nothing of it logs.
 - **`exchange` and `refresh`**: the code with PKCE's verifier, the redirect
   URI and the resource; a refresh token for the same resource. The client
   says who it is as its method says (RFC 6749 §2.3.1: Basic with both parts
-  form-encoded, or in the form, or its id alone). The answer is a Bearer
+  form-encoded, or in the form, or its id alone); the form names it
+  (`client_id`) whichever it is, since servers on MCP's Python SDK refuse a
+  client in Basic whose form does not. The answer is a Bearer
   access token a header can carry, its lifetime and a refresh token
   (`readTokens`), or `refused` (a status in the 400s, or an answer that is
   none) or `unavailable` (no answer, a 408, 425, 429 or 5xx). Asked once:
@@ -536,8 +539,14 @@ ids, scopes and tokens named, and nothing of it logs.
 - **The guard, a sign-in's size and time.** Every request goes through the
   relay's one guard (`adapters/net/oauthHttp.ts`: https, public addresses, no
   redirect), held to `LIMITS.oauthBytes` (64 KiB) of answer and
-  `LIMITS.oauthRequestMs` (8 s) each, and the internal door bounds a whole ask
-  by `LIMITS.oauthMs` (20 s), within the API's wait (25 s). A redirect, a
+  `LIMITS.oauthRequestMs` (8 s) for a discovery's read, `LIMITS.oauthOnceMs`
+  (18 s) for a request asked only once, and the internal door bounds a whole ask
+  by `LIMITS.oauthMs` (20 s), within the API's wait (25 s). A discovery's
+  reads (`repeatable`: the handshake with no credential, and each metadata
+  document) are asked a second time, once, beside a first that has not
+  answered in `LIMITS.oauthAskAgainMs` (2.5 s) or reached nothing, and
+  whichever answers is taken; a registration, a code, a refresh and a
+  revocation are asked once, always. A redirect, a
   private address, `http` and an answer past its size are refused before or as
   they are read, and said only as a reason.
 - **Bodies read exactly** (`readDiscoverInput` and the others in

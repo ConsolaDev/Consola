@@ -45,7 +45,6 @@ import {
 } from '../domain/pluginMessages';
 import { currentHash, onHashChange, openHash, replaceHash } from '../services/address';
 import { takeMcpSignInResult } from '../services/mcpSignInAddress';
-import { takeRememberedSignIn } from '../services/mcpSignInMemory';
 import { CustomizeHeader, SearchBox } from './CustomizeHeader';
 import { ItemGrid, ItemGroup, ItemsLoading, NothingFound } from './ItemRow';
 import { McpConnectionDialog } from './McpConnectionDialog';
@@ -101,15 +100,14 @@ export function McpsPage({ workspace }: SectionProps) {
   const [signInFor, setSignInFor] = useState<string | null>(null);
   // How a sign-in the API sent the person back from ended, said once (`?mcp=`, cleared as read).
   const [signedIn, setSignedIn] = useState<McpSignInResult | 'unknown' | null>(null);
-  // The connection it was for, when this tab remembers leaving for it: its drawer says it.
+  // The connection it was for, which the API's address names: its drawer says it.
   const [signedInTo, setSignedInTo] = useState<string | null>(null);
   useEffect(() => {
     const result = takeMcpSignInResult();
     if (result === null) return;
-    const connectionId = takeRememberedSignIn();
     setSignedIn(result);
-    setSignedInTo(connectionId);
-    if (connectionId !== null) replaceHash(hashOfMcps({ kind: 'connection', connectionId }));
+    const at = mcpsRouteOfHash(currentHash());
+    setSignedInTo(at?.kind === 'connection' ? at.connectionId : null);
   }, []);
   const addedHeading = useRef<HTMLHeadingElement>(null);
   const availableHeading = useRef<HTMLHeadingElement>(null);
@@ -169,7 +167,11 @@ export function McpsPage({ workspace }: SectionProps) {
   }, [over]);
 
   const open = (mode: McpDialogMode) => setDialog({ mode, over: shown });
-  const close = () => openHash(MCPS_HASH_LIST);
+  const close = () => {
+    // A sign-in's end is said once: in its drawer, until it closes.
+    if (signedInTo !== null) setSignedIn(null);
+    openHash(MCPS_HASH_LIST);
+  };
 
   return (
     <div className="mcps-page">

@@ -365,7 +365,7 @@ const fromRefusal = (refusal: Refused): UpstreamFailed => {
 /** What an HTTP status the server answered with says. */
 function fromStatus(status: number): UpstreamFailed {
   if (status === 401 || status === 403) {
-    return new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(status));
+    return new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(status), null, status);
   }
   // The SDK's code for an answer that is neither JSON nor an event stream.
   if (status === -1) return new UpstreamFailed('not_mcp', UPSTREAM_WORDS.notMcpContent);

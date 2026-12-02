@@ -1901,9 +1901,9 @@ answer holds a key, and the page never keeps one.
   one (`mcpAt`). A connection's says its health in words when it is not ok, its
   tools as chips (`ToolChips`: read-only, then those that can change things)
   with when they were read, who it is granted to, what sharing it means, and
-  its facts; for owners and admins Check, Edit, its sign-in and Remove, the last
-  two asking first, in place, where Escape answers and goes no further. Check is
-  off, saying why, on a server with no relay (`relayConfigured`). A server that
+  its facts; for owners and admins Check (never where nobody signed in yet,
+  `mayCheck`), Edit, its sign-in and Remove, the last two asking first, in
+  place, where Escape answers and goes no further. Check is off, saying why, on a server with no relay (`relayConfigured`). A server that
   is not added says what to weigh first (`trustServerWords`, by its host). Under
   a dialog the drawer stays what it was, so what was just connected becomes its
   connection's drawer only once the dialog closes, never over it. The page reads
@@ -1934,15 +1934,17 @@ answer holds a key, and the page never keeps one.
   MCP server"). The Add dialog asks the API, once typing settles on a whole
   address (`asksForSignIn`), whether the server offers a sign-in Consola can
   use (`signInOptions`: the relay asks it), and says how that stands on one line
-  under the address, whose room it keeps (`SignInStatus`). No key is asked for
-  until the server answered, unless the person chose a key or a plugin names its
-  header. Where it offers a sign-in, "Sign in with Notion" is the dialog's main
-  button (`signInWithLabel`: the vendor whose host the server's is, else that
+  under the address, whose room it keeps (`SignInStatus`, `offerOf`). No key is
+  asked for until the server answered, unless the person chose a key. Where it
+  offers a sign-in, "Sign in with Notion" is the dialog's main button
+  (`signInWithLabel`: the vendor whose host the server's is, else that
   host), chosen for the person until they choose, and "Use an API key instead"
   a quiet link beside it; where it does not, the key's form, with why
-  (`noSignInWords`); where it could not be asked, the key's form and "try
-  again". An answer
-  counts only for the address it was asked for (`offerFor`). Choosing a
+  (`noSignInWords`); where it could not be asked, the key's form, with why
+  (`signInUnknownWords`). Try again asks the same address again where that could
+  end otherwise (`mayAskAgain`). An answer counts only for the address it was
+  asked for (`offerFor`), and one that offers no sign-in puts the form back on
+  the key, whatever was chosen for another address. Choosing a
   sign-in drops a key typed and its header (`withAuth`), so none is sent.
   Before the person leaves, the dialog says whose account which server will
   use, by host and never by the name shown (`accountUseWords`: "You sign in at
@@ -1961,12 +1963,15 @@ answer holds a key, and the page never keeps one.
   in place, with the same sentence and warning; its health says what
   its sign-in needs (`connectionHealthWords`), and why when the person it acted
   as left (`reconnectReason`). The API sends the person back
-  to `/?mcp=<result>#/mcps`, which the page reads once and clears
-  (`takeMcpSignInResult`) and says in words (`signInResultWords`), a result
-  this build does not know as `unknown`, never shown raw. That address does not
-  name the connection, so the tab remembers which one it left to sign in
-  (`services/mcpSignInMemory.ts`, `sessionStorage`) and says the result at the
-  top of its drawer, with Try again; without it, the page says it. `MCP_SIGN_IN_RESULTS`
+  to `/?mcp=<result>#/mcps/<connectionId>`, or `#/mcps` where it may not name
+  the connection. The page reads the result (`takeMcpSignInResult`, which clears
+  it a moment later, so StrictMode's second run of the effect reads it too) and
+  says it in words (`signInResultWords`), a result this build does not know as
+  `unknown`, never shown raw: at the top of the connection's drawer until it
+  closes, with Try again where another sign-in could end otherwise
+  (`mayTryAgain`), or on the page when the address names no connection. A
+  result that says it worked is not shown over a connection nobody signed in
+  to. `MCP_SIGN_IN_RESULTS`
   is a copy of the API's list (the callback answers no body, so the contract
   has no type of it): keep the two in step. No token reaches the page.
 - **Well-known services** (`domain/mcpCatalogue.ts`, `MCP_CATALOGUE`, a short
@@ -1997,8 +2002,8 @@ answer holds a key, and the page never keeps one.
   dialog's own `Authorization: Bearer` otherwise; never a key). One that can't
   be connected says why (a program, SSE, no address, not `https`). The dialog offers the
   server's sign-in as for any address, asked only while the address keeps the
-  plugin's rules; a plugin that names its key's header opens on the key
-  (`startsWithKey`), and choosing the key again puts that header back
+  plugin's rules, and signing in is the main way there too, whether or not the
+  plugin names a key; choosing the key puts the plugin's header back
   (`withAuth`).
   The dialog holds the address to the plugin's (`pluginAddressProblem`): a
   part inside the host takes one label, the whole host a host name, the

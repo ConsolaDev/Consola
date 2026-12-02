@@ -18,10 +18,12 @@ import {
   mcpReadAsked,
   fillInWords,
   newMcpDraft,
+  mayAskAgain,
+  mayCheck,
   offerFor,
+  offerOf,
   openMcpDialog,
   readMcpSignInResult,
-  startsWithKey,
   suggestMcpName,
   withAccess,
   withAuth,
@@ -660,19 +662,25 @@ describe('a connection that signs in (CON-270)', () => {
     expect(withAuth(typed, 'api_key', start).header).toBe('x-other');
   });
 
-  it('opens on the key when a plugin says the server takes one', () => {
-    const draft = {
-      displayName: 'Tracker',
-      name: 'tracker',
-      url: 'https://mcp.sprocket.example/mcp',
-      header: '',
-      scheme: 'bearer' as const,
-    };
-    const start = { id: 'i-1', draft, template: null, keyHint: null, notes: [] };
-    expect(startsWithKey(undefined)).toBe(false);
-    expect(startsWithKey(start)).toBe(false);
-    expect(startsWithKey({ ...start, keyHint: 'The plugin calls this key `KEY`.' })).toBe(true);
-    expect(startsWithKey({ ...start, draft: { ...draft, header: 'x-key' } })).toBe(true);
+  it('may be checked once someone signed in to it, and always with a key', () => {
+    expect(mayCheck({ auth: 'oauth', actsAs: null })).toBe(false);
+    expect(mayCheck({ auth: 'oauth', actsAs: 'p-1' })).toBe(true);
+    expect(mayCheck({ auth: 'api_key', actsAs: null })).toBe(true);
+  });
+
+  it('reads an answer to how a server is signed in to, for the address it was asked of', () => {
+    const url = 'https://mcp.sprocket.example/mcp';
+    expect(
+      offerOf(url, { kind: 'offered', signInHost: 'auth.sprocket.example', sameSite: true }),
+    ).toEqual({ kind: 'offered', url, signInHost: 'auth.sprocket.example', sameSite: true });
+    const slow = offerOf(url, { kind: 'not-offered', reason: 'unreachable' });
+    expect(slow).toEqual({ kind: 'not-offered', url, reason: 'unreachable' });
+    const down = offerOf(url, { kind: 'relay-unavailable' });
+    expect(down).toEqual({ kind: 'unknown', url, why: { kind: 'relay-unavailable' } });
+    // Asked again, it may answer otherwise; a server that takes keys alone will not.
+    expect([slow, down].map(mayAskAgain)).toEqual([true, true]);
+    expect(mayAskAgain(offerOf(url, { kind: 'not-offered', reason: 'no_sign_in' }))).toBe(false);
+    expect(mayAskAgain({ kind: 'unasked' })).toBe(false);
   });
 
   it('asks about a sign-in only for a whole address, and keeps an answer for its own address alone', () => {

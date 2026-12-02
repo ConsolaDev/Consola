@@ -163,6 +163,7 @@ describe('the relay’s answers', () => {
       reason: 'no_pkce',
     });
     expect(readDiscoverAnswer({ kind: 'none', reason: 'no_client' })).toBeNull();
+    expect(readDiscoverAnswer({ kind: 'none', reason: 'needs_public_address' })).toBeNull();
     expect(readRegisterAnswer({ kind: 'refused', code: 'invalid_redirect_uri' })).toEqual({
       kind: 'refused',
       code: 'invalid_redirect_uri',

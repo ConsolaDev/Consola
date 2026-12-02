@@ -4,8 +4,12 @@ import type {
   RelaySignIn,
   TokensAnswer,
 } from '../../application/connectionPorts.js';
-import { NO_SIGN_IN_REASONS, isClientAuthMethod } from '../../domain/mcpSignIn.js';
-import type { ClientAuthMethod, NoSignInReason } from '../../domain/mcpSignIn.js';
+import { NO_SIGN_IN_REASONS, isClientAuthMethod, isOwnReason } from '../../domain/mcpSignIn.js';
+import type {
+  ClientAuthMethod,
+  NoSignInReason,
+  OwnNoSignInReason,
+} from '../../domain/mcpSignIn.js';
 import { boundedText } from './relayProbe.js';
 
 /** Where the relay's internal door makes a sign-in's requests (`apps/relay`, "Signing in"). */
@@ -51,8 +55,8 @@ const text = (value: unknown, pattern: RegExp): value is string =>
 const textOrNull = (value: unknown, pattern: RegExp): value is string | null =>
   value === null || text(value, pattern);
 
-const isNoSignInReason = (value: unknown): value is Exclude<NoSignInReason, 'no_client'> =>
-  value !== 'no_client' && NO_SIGN_IN_REASONS.some((reason) => reason === value);
+const isNoSignInReason = (value: unknown): value is Exclude<NoSignInReason, OwnNoSignInReason> =>
+  NO_SIGN_IN_REASONS.some((reason) => reason === value && !isOwnReason(reason));
 
 /** What `/discover` answered, read strictly; null for anything else. */
 export function readDiscoverAnswer(value: unknown): DiscoverAnswer | null {

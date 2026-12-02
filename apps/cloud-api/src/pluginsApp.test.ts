@@ -159,6 +159,7 @@ async function answerOf(method: string, path: string, response: Response) {
 }
 
 const PLUGINS = '/api/plugins';
+const AVAILABLE = '/api/plugins/available';
 const PLUGIN = '/api/plugins/{installId}';
 const UPDATE = '/api/plugins/{installId}/update';
 const MARKETPLACES = '/api/plugin-marketplaces';
@@ -517,6 +518,77 @@ describe('a member', () => {
     expect(await ask('DELETE', PLUGIN, { installId }, member)).toEqual(refused);
     expect(await ask('DELETE', MARKETPLACE, { marketplaceId }, member)).toEqual(refused);
     expect(gitHub.asked).toHaveLength(asked);
+  });
+});
+
+describe('every plugin the workspace could install', () => {
+  it('is a path of its own, which no install’s id is taken from', async () => {
+    const market = gitHub.repository(REPOSITORY, standardFiles());
+    // With no marketplace too: an install of that id would be 404.
+    expect(await ask('GET', AVAILABLE, {}, member)).toEqual({ status: 200, body: { plugins: [] } });
+
+    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
+    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, owner);
+    const at = { marketplaceId, name: 'diff-tools' };
+    const installed = await ask('POST', INSTALL, at, owner, approvalOf(preview.body));
+    const installId: string = installed.body.installed[0].installId;
+    const asked = gitHub.asked.length;
+
+    const available = await ask('GET', AVAILABLE, {}, member);
+    const ready = {
+      marketplaceId,
+      state: 'ready',
+      commit: market.branches.main,
+      problem: null,
+      counts: { skills: 1, mcpServers: 0, agents: 0, commands: 0, hooks: 0 },
+      serverHosts: [],
+    };
+    expect(available).toMatchObject({
+      status: 200,
+      body: {
+        plugins: [
+          { ...ready, name: 'review-kit', title: 'Review kit', installId: null },
+          { ...ready, name: 'diff-tools', installId },
+        ],
+      },
+    });
+    expect(gitHub.asked).toHaveLength(asked);
+    const text = JSON.stringify(available.body);
+    expect(text).not.toContain(MANIFEST_MARK);
+    expect(text).not.toContain(SKILL_MARK);
+
+    // One install's own page is still where it was, and another word is no install.
+    expect((await ask('GET', PLUGIN, { installId }, member)).status).toBe(200);
+    expect((await ask('GET', PLUGIN, { installId: 'nowhere' }, member)).status).toBe(404);
+  });
+
+  it('is refused to a page that shows another workspace, or none, and to nobody signed in', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    await addMarketplace();
+    const stranger = await harness.member('owner');
+    expect(await ask('GET', AVAILABLE, {}, stranger)).toEqual({
+      status: 200,
+      body: { plugins: [] },
+    });
+
+    // Its page shows the other workspace, which its session does not have open.
+    const asked = async (change: (headers: Headers) => void) => {
+      const headers = new Headers(member.headers);
+      change(headers);
+      const response = await harness.app.request(AVAILABLE, { headers });
+      return { status: response.status, body: (await response.json()) as unknown };
+    };
+    expect(
+      await asked((headers) => headers.set('x-consola-workspace', stranger.workspaceId)),
+    ).toEqual({ status: 409, body: { error: 'workspace_switched' } });
+    expect(await asked((headers) => headers.delete('x-consola-workspace'))).toEqual({
+      status: 400,
+      body: { error: 'invalid_request' },
+    });
+    expect(await asked((headers) => headers.delete('cookie'))).toEqual({
+      status: 401,
+      body: { error: 'signed_out' },
+    });
   });
 });
 

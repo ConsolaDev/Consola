@@ -9,6 +9,7 @@ import type {
 import type {
   ClientAuthMethod,
   NoSignInReason,
+  OwnNoSignInReason,
   PendingSignIn,
   SignInOffer,
   SignInState,
@@ -289,7 +290,11 @@ export type RelayTokenStore = {
  */
 export type ProbeAnswer =
   | { kind: 'tools'; tools: McpTool[]; toolsHash: string }
-  | { kind: 'unreachable' | 'refused' | 'not_mcp' | 'too_large'; message: string }
+  /** `unauthorized`: the server answered 401, so it takes this key or token no more. */
+  | {
+      kind: 'unreachable' | 'unauthorized' | 'refused' | 'not_mcp' | 'too_large';
+      message: string;
+    }
   | { kind: 'relay_unavailable' };
 
 /**
@@ -307,7 +312,7 @@ export type RelayDown = { kind: 'relay_unavailable' };
 /** What the relay found of a server's sign-in (`/internal/oauth/discover`). */
 export type DiscoverAnswer =
   | ({ kind: 'sign_in' } & SignInOffer)
-  | { kind: 'none'; reason: Exclude<NoSignInReason, 'no_client'> }
+  | { kind: 'none'; reason: Exclude<NoSignInReason, OwnNoSignInReason> }
   | RelayDown;
 
 /** A client as it says who it is at a token or revocation endpoint. */

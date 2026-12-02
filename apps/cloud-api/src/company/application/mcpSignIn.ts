@@ -11,12 +11,15 @@ import {
   chooseClient,
   issuerAnswered,
   metadataDocumentAddress,
+  noClientReason,
 } from '../domain/mcpSignIn.js';
 import type {
   ConfiguredClient,
   McpSignInResult,
   NoSignInReason,
   OAuthSettings,
+  PendingSignIn,
+  RegistrationRefusal,
   SignInClient,
 } from '../domain/mcpSignIn.js';
 import type {
@@ -53,7 +56,8 @@ import type { Clock, MembershipReader } from './ports.js';
  *
  * Every request of it goes out through the relay's guard: the app never connects to a server or
  * its authorization server. No token, code, verifier or client secret is in an answer or a report
- * line, and the callback's answer is only ever the app's own page, with a result from a fixed list.
+ * line, and the callback's answer is only ever the app's own page, with a result from a fixed list
+ * and, once the sign-in is this person's and session's own, its connection's id.
  */
 
 export type McpSignInPorts = {
@@ -109,8 +113,8 @@ export type SignInStart =
   | { kind: 'sign-in-moved' }
   /** The person began `STARTS_PER_PERSON` sign-ins already in the last `STARTS_WINDOW_SECONDS`. */
   | { kind: 'too-many' }
-  /** The issuer refused to register Consola as a client. */
-  | { kind: 'registration-refused' }
+  /** The issuer refused to register Consola as a client, or to send people back to this address. */
+  | { kind: 'registration-refused'; reason: RegistrationRefusal }
   | typeof NOT_ALLOWED
   | typeof NOT_FOUND
   | typeof NOT_CONFIGURED
@@ -130,6 +134,23 @@ export type SignInResponse = {
 
 /** Who the callback's session says is asking, or null for no session. */
 export type SignInAsking = { personId: string; sessionId: string } | null;
+
+/**
+ * How a callback ended, and the connection it was for, so the page shows it there: named only once
+ * the sign-in was found to be this person's and session's own, and while the connection is there.
+ */
+export type SignInEnd = { result: McpSignInResult; connectionId: string | null };
+
+/** A callback that failed past the sign-in being taken: for which connection, and why (`cause`). */
+export class SignInNotKept extends Error {
+  constructor(
+    readonly connectionId: string,
+    cause: unknown,
+  ) {
+    super('A sign-in could not be kept.', { cause });
+    this.name = 'SignInNotKept';
+  }
+}
 
 /** A code as an authorization response may carry it: visible ASCII, of a sane length. */
 const CODE = /^[\x21-\x7e]{1,4096}$/;
@@ -173,6 +194,157 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       (client) => client.issuer === oauth.issuer && client.clientId === oauth.client.clientId,
     );
 
+  /** A refusal at the service, for a report: ids and the OAuth error's code, as the relay names it. */
+  const refusedLine = (connectionId: string, workspaceId: string, at: string, code: string) =>
+    `A sign-in to MCP connection ${connectionId} (workspace ${workspaceId}) was refused by its service as ${at} (${code}).`;
+
+  /** How a callback ended, and the connection it was for, when that may be said. */
+  const ended = (result: McpSignInResult, connectionId: string | null = null): SignInEnd => ({
+    result,
+    connectionId,
+  });
+
+  /** The callback of a sign-in just taken: from here it is this person's and session's own. */
+  async function finishTaken(
+    { relay, sealer }: { relay: RelaySignIn; sealer: BoundSealer },
+    pending: PendingSignIn,
+    response: SignInResponse,
+    now: number,
+  ): Promise<SignInEnd> {
+    const { workspaceId, connectionId, personId } = pending;
+    const end = (result: McpSignInResult) => ended(result, connectionId);
+    if (Date.parse(pending.expiresAt) / 1000 < now) return end('expired');
+    const oauth = pending.settings;
+    // MCP's table (RFC 9207): before anything of the response is used, its error included.
+    if (!issuerAnswered(oauth.issuer, oauth.issPromised, response.iss)) {
+      return end('issuer_mismatch');
+    }
+    if (response.error !== undefined) {
+      return end(response.error === 'access_denied' ? 'denied' : 'refused');
+    }
+    const mayManage = async () => {
+      const role = await ports.membership.roleOf(personId, workspaceId);
+      return role !== null && mayManageConnections(role);
+    };
+    if (!(await mayManage())) return end('not_allowed');
+    const connection = await store.findMcp(workspaceId, connectionId);
+    if (connection === null) return ended('connection_changed');
+    if (connection.settings.auth !== 'oauth' || connection.settings.url !== pending.url) {
+      return end('connection_changed');
+    }
+    if (response.code === undefined || !CODE.test(response.code)) return end('refused');
+
+    const verifier = sealer.open(
+      pending.verifier,
+      signInBinding(workspaceId, connectionId, pending.signInId, 'verifier'),
+    );
+    if (verifier === null) return end('unavailable');
+    let client: ClientIdentity;
+    let registeredSecret: string | null = null;
+    if (oauth.client.kind === 'configured') {
+      const held = configuredClient(oauth);
+      if (held === undefined) return end('not_configured');
+      client = {
+        clientId: held.clientId,
+        clientSecret: held.clientSecret,
+        authMethod: held.authMethod,
+      };
+    } else {
+      registeredSecret =
+        pending.clientSecret === null
+          ? null
+          : sealer.open(
+              pending.clientSecret,
+              signInBinding(workspaceId, connectionId, pending.signInId, 'client_secret'),
+            );
+      if (pending.clientSecret !== null && registeredSecret === null) return end('unavailable');
+      client = {
+        clientId: oauth.client.clientId,
+        clientSecret: registeredSecret,
+        authMethod: oauth.client.authMethod,
+      };
+    }
+
+    const answer = await relay.exchange({
+      ...client,
+      tokenEndpoint: oauth.tokenEndpoint,
+      code: response.code,
+      codeVerifier: verifier,
+      redirectUri,
+      resource: oauth.resource,
+    });
+    if (answer.kind === 'refused') {
+      ports.report(refusedLine(connectionId, workspaceId, 'its code was exchanged', answer.code));
+      return end('refused');
+    }
+    if (answer.kind !== 'tokens') return end('unavailable');
+    const { accessToken, refreshToken } = answer;
+    /** Gives up what the service just gave: the app keeps none of it. */
+    const unkept = () =>
+      ports.later(() =>
+        ports.credentials.revokeTokens(oauth, client, [
+          ...(refreshToken === null
+            ? []
+            : [{ token: refreshToken, tokenKind: 'refresh_token' as const }]),
+          { token: accessToken, tokenKind: 'access_token' },
+        ]),
+      );
+    const seal = (
+      secret: string,
+      purpose: 'access_token' | 'refresh_token' | 'client_secret',
+    ): StoredSecret => ({
+      sealed: sealer.seal(secret, sealBinding(workspaceId, connectionId, purpose)),
+      keyId: sealer.keyId,
+    });
+    let saved: Awaited<ReturnType<ConnectionStore['saveSignIn']>>;
+    try {
+      // Asked again: the service took its time, and someone out by now connects nothing.
+      if (!(await mayManage())) {
+        unkept();
+        return end('not_allowed');
+      }
+      saved = await store.saveSignIn(workspaceId, connectionId, {
+        settings: { ...connection.settings, oauth },
+        tokens: {
+          access: seal(accessToken, 'access_token'),
+          accessExpiresAt: endsAt(now, answer.expiresIn),
+          refresh: refreshToken === null ? null : seal(refreshToken, 'refresh_token'),
+          grantedBy: personId,
+        },
+        clientSecret: registeredSecret === null ? null : seal(registeredSecret, 'client_secret'),
+      });
+    } catch (error) {
+      unkept();
+      throw error;
+    }
+    if (saved.kind === 'not_found') {
+      unkept();
+      return end('connection_changed');
+    }
+    const { replaced } = saved;
+    if (replaced !== null) {
+      const kept = refreshToken === null ? [accessToken] : [accessToken, refreshToken];
+      ports.later(() => ports.credentials.revoke(replaced, kept));
+    }
+    // Someone taken out of the workspace as their tokens were saved: whichever came first, they
+    // are gone (`forgetSignInsOf` locks the connection as the save does).
+    if ((await ports.membership.roleOf(personId, workspaceId)) === null) {
+      const forgotten = await store.forgetPerson(workspaceId, personId);
+      ports.later(async () => {
+        for (const signIn of forgotten) await ports.credentials.revoke(signIn);
+      });
+      return end('not_allowed');
+    }
+    try {
+      await ports.afterSignIn({ workspaceId, connectionId });
+    } catch {
+      ports.report(
+        `Reading the tools of MCP connection ${connectionId} (workspace ${workspaceId}) after its sign-in failed.`,
+      );
+    }
+    return end('connected');
+  }
+
   return {
     /**
      * Whether the server at `url` offers a sign-in Consola can use, at which host its page is, and
@@ -189,7 +361,8 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       if (found.kind === 'relay_unavailable') return RELAY_UNAVAILABLE;
       if (found.kind === 'none') return { kind: 'options', offered: false, reason: found.reason };
       if (chooseClient(found, { metadataDocument, configured: ports.configured }) === null) {
-        return { kind: 'options', offered: false, reason: 'no_client' };
+        const reason = noClientReason(found, { metadataDocument });
+        return { kind: 'options', offered: false, reason };
       }
       const signIn = new URL(found.authorizationEndpoint);
       return {
@@ -225,7 +398,9 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       if (offer.kind === 'relay_unavailable') return RELAY_UNAVAILABLE;
       if (offer.kind === 'none') return { kind: 'no-sign-in', reason: offer.reason };
       const choice = chooseClient(offer, { metadataDocument, configured: ports.configured });
-      if (choice === null) return { kind: 'no-sign-in', reason: 'no_client' };
+      if (choice === null) {
+        return { kind: 'no-sign-in', reason: noClientReason(offer, { metadataDocument }) };
+      }
       if (new URL(offer.authorizationEndpoint).host !== shown.signInHost) {
         return { kind: 'sign-in-moved' };
       }
@@ -250,7 +425,15 @@ export function createMcpSignIn(ports: McpSignInPorts) {
           authMethod: choice.authMethod,
           scope: offer.scope,
         });
-        if (registered.kind === 'refused') return { kind: 'registration-refused' };
+        if (registered.kind === 'refused') {
+          ports.report(
+            refusedLine(connectionId, workspaceId, 'Consola registered there', registered.code),
+          );
+          return {
+            kind: 'registration-refused',
+            reason: registered.code === 'invalid_redirect_uri' ? 'redirect' : 'other',
+          };
+        }
         if (registered.kind !== 'registered') return RELAY_UNAVAILABLE;
         client = {
           kind: 'registered',
@@ -316,151 +499,28 @@ export function createMcpSignIn(ports: McpSignInPorts) {
     /**
      * The callback: finishes the sign-in the response's state names, checked in this order, each
      * before anything trusts the response (see the file's note). It answers how it ended, from a
-     * fixed list, and nothing else: the route sends the browser to the app's own page with it.
+     * fixed list, with the connection it was for, and nothing else: the route sends the browser to
+     * the app's own page with both. A failure past the sign-in being taken is a `SignInNotKept`.
      */
-    async finish(asking: SignInAsking, response: SignInResponse): Promise<McpSignInResult> {
+    async finish(asking: SignInAsking, response: SignInResponse): Promise<SignInEnd> {
       const ready = configured();
-      if (ready.kind !== 'ready') return 'not_configured';
-      const { relay, sealer } = ready;
+      if (ready.kind !== 'ready') return ended('not_configured');
       const state = response.state === undefined ? null : ports.states.read(response.state);
-      if (state === null) return 'bad_state';
+      if (state === null) return ended('bad_state');
       const now = ports.clock.nowSeconds();
-      if (state.expiresAt < now) return 'expired';
-      if (asking === null) return 'signed_out';
+      const late = state.expiresAt < now;
+      if (asking === null) return ended(late ? 'expired' : 'signed_out');
       // Taken once, and only by the person and session that began it: a response replayed, or its
       // code sent again, finds nothing, and a link someone else made finishes nothing here and
-      // leaves their pending sign-in as it was.
+      // leaves their pending sign-in as it was. One too late is taken too, to say where it was for.
       const pending = await store.takeSignIn(state.signInId, asking);
-      if (pending === null) return 'bad_state';
-      const { workspaceId, connectionId, personId } = pending;
-      if (Date.parse(pending.expiresAt) / 1000 < now) return 'expired';
-      const oauth = pending.settings;
-      // MCP's table (RFC 9207): before anything of the response is used, its error included.
-      if (!issuerAnswered(oauth.issuer, oauth.issPromised, response.iss)) return 'issuer_mismatch';
-      if (response.error !== undefined) {
-        return response.error === 'access_denied' ? 'denied' : 'refused';
-      }
-      const mayManage = async () => {
-        const role = await ports.membership.roleOf(personId, workspaceId);
-        return role !== null && mayManageConnections(role);
-      };
-      if (!(await mayManage())) return 'not_allowed';
-      const connection = await store.findMcp(workspaceId, connectionId);
-      if (
-        connection === null ||
-        connection.settings.auth !== 'oauth' ||
-        connection.settings.url !== pending.url
-      ) {
-        return 'connection_changed';
-      }
-      if (response.code === undefined || !CODE.test(response.code)) return 'refused';
-
-      const verifier = sealer.open(
-        pending.verifier,
-        signInBinding(workspaceId, connectionId, pending.signInId, 'verifier'),
-      );
-      if (verifier === null) return 'unavailable';
-      let client: ClientIdentity;
-      let registeredSecret: string | null = null;
-      if (oauth.client.kind === 'configured') {
-        const held = configuredClient(oauth);
-        if (held === undefined) return 'not_configured';
-        client = {
-          clientId: held.clientId,
-          clientSecret: held.clientSecret,
-          authMethod: held.authMethod,
-        };
-      } else {
-        registeredSecret =
-          pending.clientSecret === null
-            ? null
-            : sealer.open(
-                pending.clientSecret,
-                signInBinding(workspaceId, connectionId, pending.signInId, 'client_secret'),
-              );
-        if (pending.clientSecret !== null && registeredSecret === null) return 'unavailable';
-        client = {
-          clientId: oauth.client.clientId,
-          clientSecret: registeredSecret,
-          authMethod: oauth.client.authMethod,
-        };
-      }
-
-      const answer = await relay.exchange({
-        ...client,
-        tokenEndpoint: oauth.tokenEndpoint,
-        code: response.code,
-        codeVerifier: verifier,
-        redirectUri,
-        resource: oauth.resource,
-      });
-      if (answer.kind === 'refused') return 'refused';
-      if (answer.kind !== 'tokens') return 'unavailable';
-      const { accessToken, refreshToken } = answer;
-      /** Gives up what the service just gave: the app keeps none of it. */
-      const unkept = () =>
-        ports.later(() =>
-          ports.credentials.revokeTokens(oauth, client, [
-            ...(refreshToken === null
-              ? []
-              : [{ token: refreshToken, tokenKind: 'refresh_token' as const }]),
-            { token: accessToken, tokenKind: 'access_token' },
-          ]),
-        );
-      const seal = (
-        secret: string,
-        purpose: 'access_token' | 'refresh_token' | 'client_secret',
-      ): StoredSecret => ({
-        sealed: sealer.seal(secret, sealBinding(workspaceId, connectionId, purpose)),
-        keyId: sealer.keyId,
-      });
-      let saved: Awaited<ReturnType<ConnectionStore['saveSignIn']>>;
+      if (late) return ended('expired', pending?.connectionId ?? null);
+      if (pending === null) return ended('bad_state');
       try {
-        // Asked again: the service took its time, and someone out by now connects nothing.
-        if (!(await mayManage())) {
-          unkept();
-          return 'not_allowed';
-        }
-        saved = await store.saveSignIn(workspaceId, connectionId, {
-          settings: { ...connection.settings, oauth },
-          tokens: {
-            access: seal(accessToken, 'access_token'),
-            accessExpiresAt: endsAt(now, answer.expiresIn),
-            refresh: refreshToken === null ? null : seal(refreshToken, 'refresh_token'),
-            grantedBy: personId,
-          },
-          clientSecret: registeredSecret === null ? null : seal(registeredSecret, 'client_secret'),
-        });
+        return await finishTaken(ready, pending, response, now);
       } catch (error) {
-        unkept();
-        throw error;
+        throw new SignInNotKept(pending.connectionId, error);
       }
-      if (saved.kind === 'not_found') {
-        unkept();
-        return 'connection_changed';
-      }
-      const { replaced } = saved;
-      if (replaced !== null) {
-        const kept = refreshToken === null ? [accessToken] : [accessToken, refreshToken];
-        ports.later(() => ports.credentials.revoke(replaced, kept));
-      }
-      // Someone taken out of the workspace as their tokens were saved: whichever came first, they
-      // are gone (`forgetSignInsOf` locks the connection as the save does).
-      if ((await ports.membership.roleOf(personId, workspaceId)) === null) {
-        const forgotten = await store.forgetPerson(workspaceId, personId);
-        ports.later(async () => {
-          for (const signIn of forgotten) await ports.credentials.revoke(signIn);
-        });
-        return 'not_allowed';
-      }
-      try {
-        await ports.afterSignIn({ workspaceId, connectionId });
-      } catch {
-        ports.report(
-          `Reading the tools of MCP connection ${connectionId} (workspace ${workspaceId}) after its sign-in failed.`,
-        );
-      }
-      return 'connected';
     },
   };
 }

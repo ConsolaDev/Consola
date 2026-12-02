@@ -6,6 +6,7 @@ import type { WhoIsAsking } from './caller.js';
 import {
   deletePlugin,
   deletePluginMarketplace,
+  getAvailablePlugins,
   getPlugin,
   getPluginMarketplace,
   getPluginPreview,
@@ -20,6 +21,8 @@ import {
 /** Every route `registerPluginRoutes` registers, in the order it registers them. */
 export const PLUGIN_ROUTES = [
   getPlugins,
+  // Before `getPlugin`, whose path takes any one word after `/api/plugins/`.
+  getAvailablePlugins,
   postPluginMarketplace,
   getPluginMarketplace,
   postPluginMarketplaceRefresh,
@@ -63,6 +66,11 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
   app.openapi({ ...getPlugins, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
     return c.json(await plugins.list(c.var.caller), 200);
+  });
+
+  app.openapi({ ...getAvailablePlugins, middleware: [caller] as const }, async (c) => {
+    c.header('cache-control', 'no-store');
+    return c.json(await plugins.available(c.var.caller), 200);
   });
 
   app.openapi({ ...postPluginMarketplace, middleware: [caller] as const }, async (c) => {

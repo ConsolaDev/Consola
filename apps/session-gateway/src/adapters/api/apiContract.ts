@@ -7816,7 +7816,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7835,10 +7835,12 @@ export interface paths {
                             /** @enum {string} */
                             error: "no_sign_in";
                             /** @enum {string} */
-                            reason: "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "no_pkce" | "unsupported" | "unsafe_address" | "unreachable" | "no_client";
+                            reason: "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "no_pkce" | "unsupported" | "unsafe_address" | "unreachable" | "no_client" | "needs_public_address";
                         } | {
                             /** @enum {string} */
                             error: "registration_refused";
+                            /** @enum {string} */
+                            reason: "redirect" | "other";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -7907,7 +7909,7 @@ export interface paths {
         };
         /**
          * Where a service sends a person back after signing in
-         * @description The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page with how it ended in `?mcp=`: one of `connected`, `denied`, `refused`, `bad_state`, `expired`, `signed_out`, `not_allowed`, `issuer_mismatch`, `connection_changed`, `unavailable`, `not_saved`, `not_configured`.
+         * @description The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page, at the connection it was for once the sign-in was found to be this person’s and session’s own, with how it ended in `?mcp=`: one of `connected`, `denied`, `refused`, `bad_state`, `expired`, `signed_out`, `not_allowed`, `issuer_mismatch`, `connection_changed`, `unavailable`, `not_saved`, `not_configured`.
          */
         get: {
             parameters: {
@@ -7918,7 +7920,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description To `<PUBLIC_URL>/?mcp=<result>#/mcps`, and nowhere else. */
+                /** @description To `<PUBLIC_URL>/?mcp=<result>#/mcps`, or `#/mcps/<connectionId>`, and nowhere else. */
                 302: {
                     headers: {
                         location: string;
@@ -8014,6 +8016,96 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["PluginsView"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/available": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every plugin the workspace could install
+         * @description Every plugin the workspace’s marketplaces list, installed or not, with what is inside each one a sync has stored. Any member may read it; inside a private marketplace’s plugins, only an owner or admin sees. Nothing is asked of GitHub.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The plugins. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AvailablePlugins"];
                     };
                 };
                 /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
@@ -11326,10 +11418,10 @@ export interface components {
             /** @enum {boolean} */
             offered: false;
             /**
-             * @description Why not: it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), no PKCE (`no_pkce`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), it did not answer (`unreachable`), or no client Consola can be (`no_client`).
+             * @description Why not: it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), no PKCE (`no_pkce`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), it did not answer (`unreachable`), no client Consola can be (`no_client`), or it takes only apps at a public https address, which this deployment has none of (`needs_public_address`).
              * @enum {string}
              */
-            reason: "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "no_pkce" | "unsupported" | "unsafe_address" | "unreachable" | "no_client";
+            reason: "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "no_pkce" | "unsupported" | "unsafe_address" | "unreachable" | "no_client" | "needs_public_address";
         };
         /** @description The server’s address. */
         McpSignInOptionsAsk: {
@@ -11536,6 +11628,55 @@ export interface components {
             /** @description What it would run, for a person to read. Consola runs no plugin hook. */
             command?: string;
         };
+        /** @description Every plugin of every marketplace the workspace added, as their syncs stored it. */
+        AvailablePlugins: {
+            /** @description In the order the marketplaces were added, then each marketplace’s own. Their titles, repositories and syncs are `GET /api/plugins`’s. */
+            plugins: components["schemas"]["AvailablePlugin"][];
+        };
+        /** @description A plugin a marketplace the workspace added lists, installed or not. */
+        AvailablePlugin: {
+            marketplaceId: string;
+            name: string;
+            title: string;
+            description: string;
+            version?: string;
+            category?: string;
+            keywords: string[];
+            author?: string;
+            source: components["schemas"]["PluginSource"];
+            /** @description The install, when the workspace has it installed from this marketplace. */
+            installId: string | null;
+            /**
+             * @description `ready`: a sync stored its files, which a preview reads. `refused`: it cannot be installed (`problem` says why). `pending`: no sync has stored it yet.
+             * @enum {string}
+             */
+            state: "ready" | "refused" | "pending";
+            /** @description The commit its stored files are of, or null when none are stored. */
+            commit: string | null;
+            /** @description Why it cannot be installed, in words, or null. */
+            problem: string | null;
+            /** @description What it brings, as its files were last stored: null unless `ready`, and for a member where the marketplace is private. */
+            counts: components["schemas"]["PluginCounts"] | null;
+            /** @description The hosts of its remote MCP servers, in lowercase, each once: only of an https address whose host has nothing left to fill in. Empty where `counts` is null. */
+            serverHosts: string[];
+        };
+        /** @description Where a plugin’s files are: a folder of the marketplace’s own repository, another GitHub repository, or somewhere Consola does not read from, and why. */
+        PluginSource: {
+            /** @enum {string} */
+            kind: "path";
+            path: string;
+        } | {
+            /** @enum {string} */
+            kind: "github";
+            repository: string;
+            path?: string;
+            ref?: string;
+            sha?: string;
+        } | {
+            /** @enum {string} */
+            kind: "unsupported";
+            message: string;
+        };
         InvalidMarketplace: {
             /** @enum {string} */
             error: "invalid_marketplace";
@@ -11611,23 +11752,6 @@ export interface components {
             commit: string | null;
             /** @description Why it cannot be installed, in words, or null. */
             problem: string | null;
-        };
-        /** @description Where a plugin’s files are: a folder of the marketplace’s own repository, another GitHub repository, or somewhere Consola does not read from, and why. */
-        PluginSource: {
-            /** @enum {string} */
-            kind: "path";
-            path: string;
-        } | {
-            /** @enum {string} */
-            kind: "github";
-            repository: string;
-            path?: string;
-            ref?: string;
-            sha?: string;
-        } | {
-            /** @enum {string} */
-            kind: "unsupported";
-            message: string;
         };
         MarketplaceInUse: {
             /** @enum {string} */

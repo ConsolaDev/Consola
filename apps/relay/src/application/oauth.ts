@@ -121,6 +121,7 @@ const documentAt = (url: string): OAuthRequest => ({
   method: 'GET',
   headers: { accept: 'application/json' },
   readBody: true,
+  repeatable: true,
 });
 
 /**
@@ -150,6 +151,7 @@ export async function discover(
       },
       body: HANDSHAKE,
       readBody: false,
+      repeatable: true,
     },
     signal,
   );
@@ -273,13 +275,19 @@ export async function register(
 const formEncoded = (text: string): string =>
   new URLSearchParams([['', text]]).toString().slice('='.length);
 
-/** A form with the client's identity added, as its method says (RFC 6749 §2.3.1). */
+/**
+ * A form with the client's identity added, as its method says (RFC 6749 §2.3.1). The form always
+ * names the client, in Basic too: servers on MCP's Python SDK (FastMCP's among them) look the client
+ * up by the form's `client_id` and answer "Missing client_id" without it, then hold it to be Basic's.
+ * Naming oneself is no second way to authenticate: the secret goes one way alone.
+ */
 function formRequest(
   url: URL,
   client: ClientIdentity,
   fields: Record<string, string>,
 ): OAuthRequest {
   const form = new URLSearchParams(fields);
+  form.set('client_id', client.clientId);
   const headers: Record<string, string> = {
     'content-type': 'application/x-www-form-urlencoded',
     accept: 'application/json',
@@ -287,11 +295,8 @@ function formRequest(
   if (client.authMethod === 'client_secret_basic' && client.clientSecret !== null) {
     const pair = `${formEncoded(client.clientId)}:${formEncoded(client.clientSecret)}`;
     headers.authorization = `Basic ${btoa(pair)}`;
-  } else {
-    form.set('client_id', client.clientId);
-    if (client.authMethod === 'client_secret_post' && client.clientSecret !== null) {
-      form.set('client_secret', client.clientSecret);
-    }
+  } else if (client.authMethod === 'client_secret_post' && client.clientSecret !== null) {
+    form.set('client_secret', client.clientSecret);
   }
   return { url: url.href, method: 'POST', headers, body: form.toString(), readBody: true };
 }

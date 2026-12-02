@@ -90,8 +90,15 @@ export const LIMITS = {
    * token), in bytes: each is a few hundred bytes, so a larger one is no answer.
    */
   oauthBytes: 64 * 1024,
-  /** How long one request of a sign-in may take. */
+  /** How long one read of a sign-in's discovery may take. */
   oauthRequestMs: 8000,
+  /**
+   * How long a sign-in's request that is asked only once may take (a registration, a code, a
+   * refresh, a revocation): the one request of its ask, within `oauthMs`.
+   */
+  oauthOnceMs: 18_000,
+  /** How long a discovery's read waits before it is asked a second time, beside the first. */
+  oauthAskAgainMs: 2500,
   /**
    * How long one ask of the internal door's sign-in routes may take, every request of it
    * together (a discovery asks up to a dozen addresses): within the API's wait (25 s).

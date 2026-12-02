@@ -240,11 +240,19 @@ export function redactedEverywhere<T>(value: T, headerValues: readonly string[])
 export class UpstreamFailed extends Error {
   readonly kind: UpstreamFailure;
   readonly serverSaid: string | null;
+  /** The HTTP status a `refused` one answered with (401 or 403); null for any other failure. */
+  readonly status: number | null;
 
-  constructor(kind: UpstreamFailure, words: string, serverSaid: string | null = null) {
+  constructor(
+    kind: UpstreamFailure,
+    words: string,
+    serverSaid: string | null = null,
+    status: number | null = null,
+  ) {
     super(words);
     this.name = 'UpstreamFailed';
     this.kind = kind;
     this.serverSaid = serverSaid;
+    this.status = status;
   }
 }

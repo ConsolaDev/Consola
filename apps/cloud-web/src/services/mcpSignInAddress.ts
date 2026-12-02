@@ -2,19 +2,25 @@ import { isSignInAddress, readMcpSignInResult } from '../domain/mcpConnections';
 import type { McpSignInResult } from '../domain/mcpConnections';
 
 /**
- * How the last sign-in to an MCP server ended (`?mcp=`), read once: the API's callback sends the
- * person back to `/?mcp=<result>#/mcps`. It removes `mcp` from the address and keeps the rest, the
- * MCPs page's hash included, so a reload does not say it again. A result this build does not know
- * is `unknown`, never shown raw.
+ * How the last sign-in to an MCP server ended (`?mcp=`): the API's callback sends the person back to
+ * `/?mcp=<result>#/mcps/<connectionId>`, or `#/mcps` when it may not name the connection. `mcp` leaves
+ * the address, and the rest stays, so a reload does not say it again. It leaves a moment later:
+ * StrictMode, in development, runs an effect twice, and the second run must read what the first did,
+ * or the result is lost and the page says nothing. A result this build does not know is `unknown`,
+ * never shown raw.
  */
 export function takeMcpSignInResult(): McpSignInResult | 'unknown' | null {
-  const url = new URL(window.location.href);
-  const { searchParams } = url;
-  if (!searchParams.has('mcp')) return null;
-  const result = readMcpSignInResult(searchParams.get('mcp'));
-  searchParams.delete('mcp');
-  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  const result = readMcpSignInResult(new URL(window.location.href).searchParams.get('mcp'));
+  if (result !== null) setTimeout(clearResult, 0);
   return result;
+}
+
+/** Takes `mcp` out of the address as it is by now: the page may have moved since. */
+function clearResult(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('mcp')) return;
+  url.searchParams.delete('mcp');
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
 /**

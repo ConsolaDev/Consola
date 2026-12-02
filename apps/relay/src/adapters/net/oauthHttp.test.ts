@@ -43,7 +43,13 @@ const lookup: Lookup = async (host) => {
   throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
 };
 
-const http = (options: { allowLoopback: boolean; maxBytes?: number; timeoutMs?: number }) =>
+const http = (options: {
+  allowLoopback: boolean;
+  maxBytes?: number;
+  timeoutMs?: number;
+  onceTimeoutMs?: number;
+  askAgainMs?: number;
+}) =>
   oauthHttp(
     guardedFetch({
       lookup,
@@ -51,7 +57,12 @@ const http = (options: { allowLoopback: boolean; maxBytes?: number; timeoutMs?: 
       maxBytes: 4 * 1024 * 1024,
       timeoutMs: 60_000,
     }),
-    { maxBytes: options.maxBytes ?? 64 * 1024, timeoutMs: options.timeoutMs ?? 5000 },
+    {
+      maxBytes: options.maxBytes ?? 64 * 1024,
+      timeoutMs: options.timeoutMs ?? 5000,
+      onceTimeoutMs: options.onceTimeoutMs ?? options.timeoutMs ?? 5000,
+      askAgainMs: options.askAgainMs ?? 60_000,
+    },
   );
 const signal = new AbortController().signal;
 const get = (url: string) =>
@@ -72,6 +83,59 @@ describe('a sign-in’s requests', () => {
       wwwAuthenticate: 'Bearer x=1',
       json: { issuer: 'https://auth.sprocket.example' },
     });
+  });
+
+  // A service some of whose answers take 7 to 20 s, others a tenth of one (seen on 2026-12-02).
+  it('ask again, once, for what may be asked again when the first is slow, and take whichever answers', async () => {
+    const held: Array<() => void> = [];
+    const origin = await stub((_request, response) => {
+      if (held.push(() => response.end('{"n":1}')) > 1) response.end('{"n":2}');
+    });
+    const send = http({ allowLoopback: true, askAgainMs: 50 });
+    const answer = await send({ ...get(`${origin}/meta`), repeatable: true }, signal);
+    expect(answer).toMatchObject({ kind: 'answered', json: { n: 2 } });
+    expect(held).toHaveLength(2);
+  });
+
+  it('ask again at once for what may be asked again when the first reached nothing', async () => {
+    let asked = 0;
+    const origin = await stub((request, response) => {
+      asked += 1;
+      if (asked === 1) request.socket.destroy();
+      else response.end('{"n":2}');
+    });
+    const answer = await http({ allowLoopback: true })(
+      { ...get(`${origin}/meta`), repeatable: true },
+      signal,
+    );
+    expect(answer).toMatchObject({ kind: 'answered', json: { n: 2 } });
+    expect(asked).toBe(2);
+  });
+
+  it('wait longer for what may be asked only once: a code not exchanged in time is lost', async () => {
+    const origin = await stub((_request, response) => {
+      setTimeout(() => response.end('{}'), 150);
+    });
+    const send = http({ allowLoopback: true, timeoutMs: 50, onceTimeoutMs: 5000 });
+    expect(await send(get(`${origin}/token`), signal)).toMatchObject({ kind: 'answered' });
+    expect(await send({ ...get(`${origin}/meta`), repeatable: true }, signal)).toEqual({
+      kind: 'unreachable',
+      refused: null,
+    });
+  });
+
+  it('are asked once when they may not be asked again, or when the guard refused them', async () => {
+    let asked = 0;
+    const origin = await stub((_request, response) => {
+      asked += 1;
+      setTimeout(() => response.end('{}'), 150);
+    });
+    const send = http({ allowLoopback: true, askAgainMs: 20 });
+    expect(await send(get(`${origin}/token`), signal)).toMatchObject({ kind: 'answered' });
+    expect(asked).toBe(1);
+    expect(
+      await send({ ...get('https://tracker.sprocket.example/meta'), repeatable: true }, signal),
+    ).toEqual({ kind: 'unreachable', refused: 'private_address' });
   });
 
   it('never connect to a private address, the metadata address or a name with one among others (SSRF)', async () => {

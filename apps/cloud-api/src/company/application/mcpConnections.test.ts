@@ -234,8 +234,11 @@ describe('add', () => {
     expect(unreachable).toMatchObject({ health: 'unreachable', tools: null });
     expect(await store.toolLists(W)).toEqual(new Map());
 
-    relay.answers({ kind: 'refused', message: 'The server said 401.' });
+    relay.answers({ kind: 'refused', message: 'The server said 403.' });
     expect(await added(mcp, { ...linear, name: 'sentry' })).toMatchObject({ health: 'refused' });
+    // A key the server does not take is no sign-in to begin again.
+    relay.answers({ kind: 'unauthorized', message: 'The server said 401.' });
+    expect(await added(mcp, { ...linear, name: 'github' })).toMatchObject({ health: 'refused' });
     relay.answers({ kind: 'not_mcp', message: 'The server answered HTML.' });
     expect(await added(mcp, { ...linear, name: 'notion' })).toMatchObject({ health: 'refused' });
     relay.answers({ kind: 'too_large', message: 'The server listed too many tools.' });

@@ -313,7 +313,16 @@ describe('signing in (CON-270)', () => {
       [409, { error: 'address_changed' }, { kind: 'address-changed' }],
       [409, { error: 'sign_in_moved' }, { kind: 'sign-in-moved' }],
       [409, { error: 'not_oauth' }, { kind: 'not-oauth' }],
-      [409, { error: 'registration_refused' }, { kind: 'registration-refused' }],
+      [
+        409,
+        { error: 'registration_refused', reason: 'redirect' },
+        { kind: 'registration-refused', reason: 'redirect' },
+      ],
+      [
+        409,
+        { error: 'no_sign_in', reason: 'needs_public_address' },
+        { kind: 'no-sign-in', reason: 'needs_public_address' },
+      ],
       [
         409,
         { error: 'no_sign_in', reason: 'unreachable' },

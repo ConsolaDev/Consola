@@ -1,4 +1,4 @@
-import type { OAuthAnswer, OAuthHttp } from '../../application/ports.js';
+import type { OAuthAnswer, OAuthHttp, OAuthRequest } from '../../application/ports.js';
 import { Refused } from '../../domain/refused.js';
 
 /**
@@ -9,12 +9,52 @@ import { Refused } from '../../domain/refused.js';
  * byte. A body past its size, or one that is no JSON, reads as none; a request the guard
  * refused says why (`refused`), any other failure says nothing. Nothing here logs, and no error a
  * server's answer made leaves it.
+ *
+ * A request that may be asked again (`repeatable`: a discovery's reads, never a token's or a
+ * registration's) is asked a second time, once, when the first has not answered in `askAgainMs` or
+ * reached nothing, and whichever answers first is taken: some services answer one ask in six or so
+ * after 7 to 20 s and the rest in a tenth of one. One the guard refused is not asked again. A
+ * request asked only once gets longer, `onceTimeoutMs`: a code or a refresh token whose answer came
+ * too late is spent all the same.
  */
 export function oauthHttp(
   guarded: typeof fetch,
-  options: { maxBytes: number; timeoutMs: number },
+  options: { maxBytes: number; timeoutMs: number; onceTimeoutMs: number; askAgainMs: number },
 ): OAuthHttp {
+  const { maxBytes } = options;
+  const ask = askOnce(guarded, { maxBytes, timeoutMs: options.timeoutMs });
+  const askOnly = askOnce(guarded, { maxBytes, timeoutMs: options.onceTimeoutMs });
   return async (request, signal) => {
+    if (request.repeatable !== true) return askOnly(request, signal);
+    // Ends the ask that was not taken.
+    const taken = new AbortController();
+    const either = AbortSignal.any([signal, taken.signal]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const first = ask(request, either);
+      const slow = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), options.askAgainMs);
+      });
+      const early = await Promise.race([first, slow]);
+      if (early !== null) {
+        const final = early.kind === 'answered' || early.refused !== null || signal.aborted;
+        return final ? early : await ask(request, either);
+      }
+      const second = ask(request, either);
+      const winner = await Promise.race([first, second]);
+      if (winner.kind === 'answered') return winner;
+      const [one, other] = await Promise.all([first, second]);
+      return one.kind === 'answered' ? one : other;
+    } finally {
+      clearTimeout(timer);
+      taken.abort();
+    }
+  };
+}
+
+/** One ask of a request, held to a sign-in's size and time. */
+function askOnce(guarded: typeof fetch, options: { maxBytes: number; timeoutMs: number }) {
+  return async (request: OAuthRequest, signal: AbortSignal): Promise<OAuthAnswer> => {
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
     let response: Response;
     try {

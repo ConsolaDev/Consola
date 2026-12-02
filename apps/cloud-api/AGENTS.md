@@ -2339,7 +2339,10 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   which host (`signInHost`), and whether that host and the server's are one
   site (`sameSite`: one registrable domain by the Public Suffix List, its
   private part too); or why not (`NO_SIGN_IN_REASONS`, with the app's own
-  `no_client`).
+  `no_client`, and `needs_public_address` for a service that takes only a
+  metadata document it can fetch, where `PUBLIC_URL` is no public https
+  address). A registration the service refused says whether the redirect is
+  why (`registration_refused`, `redirect`).
 - **The start** (`POST /api/mcp-connections/{connectionId}/sign-in` `{ url,
   signInHost }`, owners and admins, behind the origin check). The body is what
   the person was shown: the connection's address and the sign-in page's host.
@@ -2385,7 +2388,12 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   server's tools are read. It always redirects to
   `<PUBLIC_URL>/?mcp=<result>#/mcps` (`MCPS_PAGE`), a result from
   `MCP_SIGN_IN_RESULTS`, and nowhere else: nothing of the request goes into the
-  address. A failure of the database is `not_saved`, never a bare 500.
+  address. Once the sign-in was taken as this person's and session's own, its
+  connection's id follows (`#/mcps/<connectionId>`, from the sign-in's own row:
+  one too late is taken too, to say it), so they land on what they added. A
+  failure of the database is `not_saved`, never a bare 500 (`SignInNotKept`
+  past the taking, which keeps the id). A registration or a code the service
+  refused is reported, by ids and the OAuth error's code.
 - **What is kept**: `connection_secret` rows of the connection, role `bot`,
   purposes `access_token` (with `expires_at`, and `granted_by` the person it
   acts as), `refresh_token` and, for a client the issuer registered,
@@ -2422,7 +2430,9 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   (`needsReconnect`), and a later save that succeeds takes that back. A token
   is for the address it was signed in at: a caller that read another gets
   `unavailable`. A token whose end the service never said is used until a call
-  fails.
+  fails. A Check whose token the server answers 401 to (the relay's
+  `unauthorized`) sets `needs_reconnect` too, while the token is still the one
+  sent, so the page asks to sign in again; a key's is `refused`.
 - **One lock order.** Every change of a sign-in locks the connection's row
   first, `FOR NO KEY UPDATE` (so a call or a tool list that points at it can
   still be added), then its secrets. It waits at most 5 s for a lock, and a
@@ -2474,6 +2484,14 @@ what the syncs stored, and ask GitHub nothing.
     installed plugins (`updateAvailable` included), everything they brought,
     by kind (`components`), `canManage`, and `gitHub` (`connected`,
     `not_connected` or `not_configured`);
+  - `GET /api/plugins/available`: every plugin of every marketplace the
+    workspace added, in order, as each marketplace's own page lists it, with
+    `counts` and `serverHosts` (the https hosts of its remote MCP servers, only
+    where the host has nothing left to fill in: `serverHostsOf`). Both come from
+    what a sync read of it (`summary`), `INSIDES_PER_READ` (50) plugins a query,
+    with no file read; a member sees neither of a private marketplace's. It is
+    registered before `GET /api/plugins/{installId}`, which would take it for an
+    install's id;
   - `POST /api/plugin-marketplaces` `{ repository, ref? }`: 201, or 400
     `invalid_marketplace` with its problems, 403 `not_allowed`, 404
     `repository_not_found`, 409 `marketplace_exists`, 503

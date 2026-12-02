@@ -18,8 +18,8 @@ import {
   otherSiteWarning,
   signInOffered,
   signInWithLabel,
-  SIGN_IN_UNKNOWN,
   signInStartWords,
+  signInUnknownWords,
   KEY_ADD_HINT,
   KEY_EDIT_HINT,
   MCP_DIALOG_INTRO,
@@ -32,7 +32,6 @@ import {
   OWN_ACCESS_HINT,
   OWNER_HINT,
   toolsReadWords,
-  TRY_AGAIN_INLINE,
   URL_HINT,
   USE_API_KEY,
   USE_SIGN_IN,
@@ -43,17 +42,18 @@ import {
   accessOf,
   asksForSignIn,
   offerFor,
+  offerOf,
   changesOf,
   draftOf,
   editChanges,
   fillInWords,
   grantsChanged,
   headerChoiceOf,
+  mayAskAgain,
   mcpDialogClosed,
   mcpFormProblems,
   newMcpDraft,
   openMcpDialog,
-  startsWithKey,
   suggestMcpName,
   withAccess,
   withAuth,
@@ -71,10 +71,14 @@ import type {
   SignInOffer,
 } from '../domain/mcpConnections';
 import { addressOfService, brandOfMcp, hostOfMcp } from '../domain/mcpList';
-import { pluginAddressNote, pluginAddressProblem, SIGN_IN_OR_KEY } from '../domain/pluginMessages';
+import {
+  pluginAddressNote,
+  pluginAddressProblem,
+  SIGN_IN_OR_KEY,
+  TRY_AGAIN,
+} from '../domain/pluginMessages';
 import { mcpConnectionsService } from '../services/mcpConnections';
 import { goToSignIn } from '../services/mcpSignInAddress';
-import { rememberSignIn, takeRememberedSignIn } from '../services/mcpSignInMemory';
 import { BrandTile } from './BrandTile';
 import { Words } from './McpConnections';
 import { ToolChips } from './McpTools';
@@ -126,8 +130,8 @@ function startedFrom(draft: McpDraft, service: McpCatalogueEntry | undefined): M
  * sign-in page, which the API refuses unless it is the one said. A short list of well-known
  * services (`MCP_CATALOGUE`, the page's own, not the API's public plugin catalog) fills the form,
  * but for a plugin's server: its address is the plugin's. There the server's sign-in is offered the
- * same way, only for an address that keeps the plugin's rules, and a plugin that names its key's
- * header opens on the key. An edit sends only what changed (`changesOf`), so the API probes the
+ * same way, only for an address that keeps the plugin's rules, and chosen first too, whether or not
+ * the plugin names a key. An edit sends only what changed (`changesOf`), so the API probes the
  * server again only when its address, header or key did, then sets the grants when they changed. Once saved,
  * the dialog shows the tools the relay read, which are read-only and which change things, or the
  * health that says why it could not read them. `onSaved` reads the page's list again.
@@ -180,7 +184,7 @@ export function McpConnectionDialog({
   // Whether the address offers a sign-in, as the API answered for the address typed.
   const [asked, setAsked] = useState<SignInOffer>({ kind: 'unasked' });
   // Whether the person chose how it connects; until then a sign-in offered is chosen for them.
-  const [authChosen, setAuthChosen] = useState(editing || startsWithKey(start));
+  const [authChosen, setAuthChosen] = useState(editing);
   // Counts the person's Try again, which asks the same address once more.
   const [askAgain, setAskAgain] = useState(0);
   const [region, setRegion] = useState<Record<string, string>>({});
@@ -217,9 +221,10 @@ export function McpConnectionDialog({
   const offer = offerFor(asked, draft.url);
   const chooseOffered = useEffectEvent((answer: SignInOffer) => {
     setAsked(answer);
-    if (!authChosen) {
-      setDraft((last) => withAuth(last, answer.kind === 'offered' ? 'oauth' : 'api_key', start));
-    }
+    // A server with no sign-in, or that could not be asked, leaves the key as the one way, whatever
+    // was chosen for another address.
+    if (answer.kind !== 'offered') setDraft((last) => withAuth(last, 'api_key', start));
+    else if (!authChosen) setDraft((last) => withAuth(last, 'oauth'));
   });
   const workspaceId = workspace.id;
   const template = start?.template ?? null;
@@ -233,13 +238,7 @@ export function McpConnectionDialog({
       setAsked({ kind: 'asking', url });
       void mcpConnectionsService.signInOptions({ id: workspaceId }, url).then((answer) => {
         if (!current) return;
-        chooseOffered(
-          answer.kind === 'offered'
-            ? { kind: 'offered', url, signInHost: answer.signInHost, sameSite: answer.sameSite }
-            : answer.kind === 'not-offered'
-              ? { kind: 'not-offered', url, reason: answer.reason }
-              : { kind: 'unknown', url },
-        );
+        chooseOffered(offerOf(url, answer));
       });
     }, 600);
     return () => {
@@ -296,9 +295,7 @@ export function McpConnectionDialog({
         answer.connection.connectionId,
         to,
       );
-      rememberSignIn(answer.connection.connectionId);
       if (started.kind === 'started' && goToSignIn(started.url)) return;
-      takeRememberedSignIn();
       setPending(false);
       setSignInError(
         signInStartWords(started.kind === 'started' ? { kind: 'unsafe-address' } : started),
@@ -839,7 +836,7 @@ export function McpConnectionDialog({
 
 /**
  * How the server is signed in to, on one line whose room it keeps: not asked, being asked, offered,
- * not offered and why, or that it could not be asked, with Try again.
+ * not offered or not asked, each with why, and Try again where asking again could end otherwise.
  */
 function SignInStatus({ offer, onAskAgain }: { offer: SignInOffer; onAskAgain: () => void }) {
   return (
@@ -856,15 +853,21 @@ function SignInStatus({ offer, onAskAgain }: { offer: SignInOffer; onAskAgain: (
           <Check className="mcps-drawn" size={14} aria-hidden="true" />
           {signInOffered(offer.signInHost)}
         </>
-      ) : offer.kind === 'not-offered' ? (
-        noSignInWords(offer.reason)
       ) : (
         <span>
-          {SIGN_IN_UNKNOWN}{' '}
-          <button type="button" className="mcp-link" onClick={onAskAgain}>
-            {TRY_AGAIN_INLINE}
-          </button>
-          .
+          {offer.kind === 'not-offered' ? (
+            noSignInWords(offer.reason)
+          ) : (
+            <Words text={signInUnknownWords(offer.why)} />
+          )}
+          {mayAskAgain(offer) && (
+            <>
+              {' '}
+              <button type="button" className="mcp-link" onClick={onAskAgain}>
+                {TRY_AGAIN}
+              </button>
+            </>
+          )}
         </span>
       )}
     </div>
