@@ -257,18 +257,24 @@ one typing its first message or approving its commands.
   A runner's `hello` still offers its repositories: a start that names one
   names one the runner offers.
 - **Its MCP servers** (`AgentRun.relay`, optional: only when an agent of the
-  run names a server). `{ url, token, servers: [{ name, agents }] }`: the
+  run names a server). `{ url, agents: [{ agent, token, servers }] }`: the
   relay's origin (`https:`, or `http:` on loopback, read as a `hostUrl` is),
-  the run's token, and each server by the name its agents' files give it, with
-  the agents that use it. An agent reaches one at `<url>/mcp/<name>` with
+  and, for each agent that names a server, its own token and its servers by the
+  names its file gives them. An agent reaches one at `<url>/mcp/<name>` with
   `Authorization: Bearer <token>`.
-  - The token is exactly 64 base64url letters, as the cell makes one. It is a
-    secret: no reason of `readAgentRun` holds it, or the name of a field
-    `relay` should not have, and whoever holds an `AgentRun` logs none of it.
-  - A server's name is the files' (`[a-z][a-z0-9-]{0,63}`), never one of
-    Consola's own (`isOwnServerName`, below). Each is named once, at least
-    one, at most `AGENT_RUN_RELAY_SERVERS_MAX` (340: the 20 a file may name,
-    for the 17 agents a run may have).
+  - **One token per agent.** A token reaches its own agent's servers and tools
+    and no other's, so two agents that name one server differently each see
+    their own list. The reader refuses one token given to two agents.
+  - A token is exactly 64 base64url letters, as the cell makes one. It is a
+    secret: no reason of `readAgentRun` holds one, or the name of a field
+    `relay` should not have, and whoever holds an `AgentRun` logs none of them.
+  - `agents` is at least one, each once, at most `AGENT_RUN_RELAY_AGENTS_MAX`
+    (17: the run's first agent and the 16 it may dispatch), each the run's first
+    `agent` or one of `agents`.
+  - `servers` is at least one, each once, at most `AGENT_RUN_RELAY_SERVERS_MAX`
+    (20, as many as an agent's file may name). A server's name is the files'
+    (`[a-z][a-z0-9-]{0,63}`), never one of Consola's own (`isOwnServerName`,
+    below).
   - **Consola's own server names** (`src/ownServers.ts`) are one list, which
     every side reads: `consola`, `t3-code` (`CONSOLA_MCP_SERVER`, the name
     every harness gives Consola's own server in its CLI, t3's), `t3code` (the
@@ -281,8 +287,6 @@ one typing its first message or approving its commands.
     re-export, so the two cannot drift. A server of such a name would take
     the place of Consola's own in an agent's CLI, or have its tools shown as
     Consola's.
-  - `agents` is at least one, each once, and each the run's first `agent` or one
-    of `agents`: an agent the run does not have is refused.
   - **Deploying it.** The reader goes first, as ever: the session template (the
     host reads the file), then the runner, then the cell. An older runner or
     host refuses a run that has `relay`, so the run fails with a reason; it
