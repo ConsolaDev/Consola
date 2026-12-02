@@ -203,6 +203,8 @@ export function McpConnectionDialog({
   const [folded, setFolded] = useState(
     (start !== undefined || service !== undefined) && fillInWords(draft.url) === null,
   );
+  // Whether the person picked a service here: its line takes the keyboard from the logo that went.
+  const [picked, setPicked] = useState(false);
   // The field the keyboard goes to once the form is enabled again after a refusal.
   const [focusRequest, setFocusRequest] = useState<{ field: Field } | null>(null);
   const displayNameInput = useRef<HTMLInputElement>(null);
@@ -415,11 +417,11 @@ export function McpConnectionDialog({
       ? `Edit ${mode.connection.displayName}`
       : start !== undefined
         ? `Connect ${start.draft.displayName}`
-        : service === undefined
-          ? 'Add an MCP'
-          : `Connect ${service.name}`;
+        : folded
+          ? `Connect ${draft.displayName}`
+          : 'Add an MCP';
   // The service the form was started from, while it still carries its name.
-  const picked = MCP_CATALOGUE.find((entry) => entry.name === draft.displayName);
+  const chosen = MCP_CATALOGUE.find((entry) => entry.name === draft.displayName);
   // Whose server it is, as the address typed says; a logo only where its host is the vendor's.
   const brand = brandOfMcp(draft.url);
   const host = hostOfMcp(draft.url);
@@ -525,21 +527,22 @@ export function McpConnectionDialog({
                 disabled={pending}
                 aria-describedby={`${id}-catalogue-hint`}
               >
-                <legend className={service === undefined ? 'label' : 'sr-only'}>
-                  {service === undefined ? 'Start from' : service.name}
+                <legend className={folded ? 'sr-only' : 'label'}>
+                  {folded ? (chosen?.name ?? 'Service') : 'Start from'}
                 </legend>
-                {service === undefined && (
+                {!folded && (
                   <div className="mcp-services">
                     {MCP_CATALOGUE.map((entry) => (
                       <button
                         key={entry.id}
                         type="button"
                         className="mcp-service"
-                        aria-pressed={picked?.id === entry.id}
+                        aria-pressed={chosen?.id === entry.id}
                         onClick={() => {
                           setNameTyped(false);
                           setAuthChosen(false);
                           setFolded(true);
+                          setPicked(true);
                           change(draftFromCatalogue(draft, entry, region[entry.id]));
                         }}
                       >
@@ -554,11 +557,11 @@ export function McpConnectionDialog({
                   </div>
                 )}
                 <p id={`${id}-catalogue-hint`} className="hint" role="status">
-                  {picked === undefined
+                  {chosen === undefined
                     ? 'Or type a server’s address below.'
-                    : `${picked.what}. ${picked.line}`}
+                    : `${chosen.what}. ${chosen.line}`}
                 </p>
-                {picked?.regions !== undefined && (
+                {chosen?.regions !== undefined && (
                   <div className="field">
                     <label className="label" htmlFor={`${id}-region`}>
                       Region
@@ -566,14 +569,14 @@ export function McpConnectionDialog({
                     <select
                       id={`${id}-region`}
                       className="input select"
-                      value={region[picked.id] ?? picked.regions[0] ?? ''}
+                      value={region[chosen.id] ?? chosen.regions[0] ?? ''}
                       onChange={(event) => {
-                        const chosen = event.target.value;
-                        setRegion((last) => ({ ...last, [picked.id]: chosen }));
-                        change({ ...draft, url: draftFromCatalogue(draft, picked, chosen).url });
+                        const value = event.target.value;
+                        setRegion((last) => ({ ...last, [chosen.id]: value }));
+                        change({ ...draft, url: draftFromCatalogue(draft, chosen, value).url });
                       }}
                     >
-                      {picked.regions.map((each) => (
+                      {chosen.regions.map((each) => (
                         <option key={each} value={each}>
                           {each}
                         </option>
@@ -588,6 +591,7 @@ export function McpConnectionDialog({
                 draft={draft}
                 owner={ownerWords(draft.owner, ownerName(draft.owner))}
                 disabled={pending}
+                takesKeyboard={picked}
                 onChange={() => {
                   setFolded(false);
                   setFocusRequest({ field: 'displayName' });
@@ -884,16 +888,23 @@ function Known({
   draft,
   owner,
   disabled,
+  takesKeyboard,
   onChange,
   children,
 }: {
   draft: McpDraft;
   owner: string;
   disabled: boolean;
+  /** What the person pressed to get here is gone: the keyboard goes to Change. */
+  takesKeyboard: boolean;
   onChange: () => void;
   /** How the server is signed in to. */
   children: ReactNode;
 }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (takesKeyboard) button.current?.focus();
+  }, [takesKeyboard]);
   return (
     <div className="mcp-known">
       <div className="mcp-known-text">
@@ -905,6 +916,7 @@ function Known({
         {children}
       </div>
       <button
+        ref={button}
         type="button"
         className="mcp-link"
         aria-label={CHANGE_KNOWN_LABEL}
