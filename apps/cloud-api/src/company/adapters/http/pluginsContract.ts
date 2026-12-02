@@ -1,4 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
+import { GIVEN_STATES, PLUGIN_FACTS } from '../../domain/plugins.js';
 import { callerFailures, changeFailures } from './caller.js';
 
 /**
@@ -379,6 +380,19 @@ const PluginDependencyView = z
   })
   .openapi('PluginDependencyView', { description: 'A plugin this one needs.' });
 
+const uncheckedCommit = () =>
+  z.union([z.string(), z.null()]).openapi({
+    description:
+      'What to say where its files are from another repository than its marketplace’s: Consola ' +
+      'has not checked the commit. Null where they are the marketplace’s own.',
+  });
+
+const marketplaceRepository = () =>
+  z.string().openapi({
+    description:
+      'The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted.',
+  });
+
 const PluginDetail = z
   .strictObject({
     ...PluginSummary.shape,
@@ -386,6 +400,19 @@ const PluginDetail = z
     canManage: z.boolean(),
     marketplace: z.string().openapi({ description: 'The marketplace’s title.' }),
     path: z.string().openapi({ description: 'Its folder in the repository, empty for the root.' }),
+    marketplaceRepository: marketplaceRepository(),
+    uncheckedCommit: uncheckedCommit(),
+    given: z.enum(GIVEN_STATES).openapi({
+      description:
+        'Whether agent runs are given it. `nothing`: it has no skill for agents. `refused`: it has, ' +
+        'and none of it can be given, as an admin approved it. `not_approved`, `missing`: what is ' +
+        'stored is not what was approved, or is not there, until an admin approves it again.',
+    }),
+    notGiven: z.union([z.string(), z.null()]).openapi({
+      description:
+        'Why agent runs are given none of it, in words, or null (`given`, `nothing`). An update ' +
+        'approves it again, at the same commit too.',
+    }),
     dependencies: z.array(PluginDependencyView),
     neededBy: z
       .array(z.strictObject({ installId: z.string(), title: z.string() }))
@@ -394,6 +421,57 @@ const PluginDetail = z
     problemList: z.array(PluginProblem),
   })
   .openapi('PluginDetail', { description: 'An installed plugin, and everything it brought.' });
+
+const CarriedFileView = z
+  .strictObject({
+    path: z.string().openapi({ description: 'Its path in the plugin.' }),
+    sha256: z.string().openapi({ description: 'Of its text as UTF-8, 64 hex digits.' }),
+    characters: z.number().int(),
+    text: z.string().openapi({
+      description: 'As a run gets it, its placeholders filled in. Untrusted.',
+    }),
+  })
+  .openapi('PluginCarriedFile', { description: 'A file agent runs are given of a plugin.' });
+
+const PluginCarriedView = z
+  .strictObject({
+    digest: z.string().openapi({
+      description:
+        'Of everything a run is given of the plugin, 64 hex digits. Sent back in `plugins`.',
+    }),
+    refused: z.union([z.string(), z.null()]).openapi({
+      description:
+        'Why agents are given none of it, in words, when it has skills for them: none of its files ' +
+        'is listed then.',
+    }),
+    characters: z.number().int().openapi({ description: 'What its files hold together.' }),
+    skills: z
+      .array(
+        z
+          .strictObject({
+            name: z.string().openapi({ description: '`<plugin>:<skill>`, as agents see it.' }),
+            description: z.string(),
+            path: z.string().openapi({ description: 'Its SKILL.md, in the plugin.' }),
+            binaries: z.number().int().openapi({
+              description: 'How many files of its folder are not text, and are not given.',
+            }),
+            withheld: z.number().int().openapi({
+              description:
+                'How many files of servers or hooks its SKILL.md names, which are not given.',
+            }),
+            files: z.array(CarriedFileView),
+          })
+          .openapi('PluginCarriedSkill'),
+      )
+      .openapi({ description: 'The skills offered to agents, each with its folder’s files.' }),
+    shared: z.array(CarriedFileView).openapi({
+      description: 'The files of no skill’s folder, which every skill may read.',
+    }),
+  })
+  .openapi('PluginCarried', {
+    description:
+      'Everything agent runs are given of a plugin, and nothing else: what an approval covers.',
+  });
 
 const PreviewedPlugin = z
   .strictObject({
@@ -409,10 +487,12 @@ const PreviewedPlugin = z
     path: z.string().openapi({ description: 'Its folder in the repository, empty for the root.' }),
     visibility: z.enum(VISIBILITIES),
     commit: commit().openapi({
-      description: 'The commit read, 40 hex digits. Sent back under its name in `commits`.',
+      description: 'The commit read, 40 hex digits. Sent back under its name in `plugins`.',
     }),
+    uncheckedCommit: uncheckedCommit(),
     dependencies: z.array(PluginDependencyView),
     counts: PluginCounts,
+    carried: PluginCarriedView,
     ...PluginParts.shape,
     problems: z.array(PluginProblem),
   })
@@ -433,6 +513,7 @@ const MissingPlugin = z
 const previewShape = {
   marketplaceId: z.string(),
   marketplace: z.string().openapi({ description: 'The marketplace’s title.' }),
+  marketplaceRepository: marketplaceRepository(),
   marketplaceCommit: commit().openapi({
     description:
       'The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve.',
@@ -468,6 +549,69 @@ const PartName = z
   })
   .openapi('PluginPartName');
 
+const SkillWritten = z
+  .strictObject({
+    name: z.string(),
+    description: z.string(),
+    personOnly: z.boolean().openapi({ description: 'Only a person may run it.' }),
+    given: z
+      .union([
+        z.strictObject({
+          name: z.string(),
+          description: z.string(),
+          binaries: z.number().int().openapi({
+            description: 'How many files of its folder are not text, and are not given.',
+          }),
+          withheld: z.number().int().openapi({
+            description: 'How many files of servers or hooks it names, which are not given.',
+          }),
+        }),
+        z.null(),
+      ])
+      .openapi({ description: 'What agents are told of it, or null when they are not given it.' }),
+  })
+  .openapi('PluginSkillWritten');
+
+const CarriedChangesView = z
+  .strictObject({
+    unchanged: z.boolean().openapi({
+      description:
+        'What was approved is what is stored, and agents would be given the very same. While it is ' +
+        'false, at least one of `facts`, `skills` and `files` says what is not.',
+    }),
+    beforeUnknown: z.union([z.string(), z.null()]).openapi({
+      description:
+        'Why what agents are given now cannot be compared, in words: what was approved is not what ' +
+        'is stored. Every fact, skill and file reads as new then.',
+    }),
+    facts: z
+      .array(z.strictObject({ what: z.enum(PLUGIN_FACTS), from: z.string(), to: z.string() }))
+      .openapi({ description: 'What names, describes or places the plugin, changed.' }),
+    skills: z
+      .array(
+        z.strictObject({
+          path: z.string().openapi({ description: 'Its folder in the plugin.' }),
+          from: z.union([SkillWritten, z.null()]),
+          to: z.union([SkillWritten, z.null()]),
+        }),
+      )
+      .openapi({
+        description:
+          'The skills that come (`from` null), go (`to` null), or are named, described or offered ' +
+          'otherwise.',
+      }),
+    files: z.strictObject({
+      added: z.array(z.string()).openapi({
+        description: 'Paths of the first plugin’s `carried`, which holds their texts.',
+      }),
+      removed: z.array(CarriedFileView),
+      changed: z
+        .array(z.strictObject({ path: z.string(), was: CarriedFileView }))
+        .openapi({ description: 'Each as it was. `carried` holds it as it would be.' }),
+    }),
+  })
+  .openapi('PluginCarriedChanges', { description: 'What agent runs would be given otherwise.' });
+
 const PluginUpdatePreview = z
   .strictObject({
     ...previewShape,
@@ -479,6 +623,7 @@ const PluginUpdatePreview = z
         added: z.array(PartName),
         removed: z.array(PartName),
         changed: z.array(PartName),
+        carried: CarriedChangesView,
       })
       .openapi({ description: 'What the plugin itself would gain, lose and have written again.' }),
     plugins: z.array(PreviewedPlugin).openapi({
@@ -524,11 +669,16 @@ const PluginApproval = z
     marketplaceCommit: z.string().max(SHA_MAX).openapi({
       description: 'The preview’s `marketplaceCommit`.',
     }),
-    commits: z.record(z.string().max(NAME_MAX), z.string().max(SHA_MAX)).openapi({
-      description:
-        'Each plugin of the preview’s `plugins`, by name, with its commit: exactly those, each ' +
-        'installed at exactly that commit.',
-    }),
+    plugins: z
+      .record(
+        z.string().max(NAME_MAX),
+        z.object({ commit: z.string().max(SHA_MAX), digest: z.string().max(SHA_MAX) }),
+      )
+      .openapi({
+        description:
+          'Each plugin of the preview’s `plugins`, by name, with its `commit` and its `carried.digest`: ' +
+          'exactly those, each installed at exactly that commit, giving agents exactly that.',
+      }),
   })
   .openapi('PluginApproval', {
     description: 'Exactly what the person saw in a preview, and approves.',
@@ -564,7 +714,8 @@ const invalidPlugin = json(
 const pluginMoved = failure('plugin_moved');
 const PLUGIN_MOVED =
   'What would be installed is not exactly what was approved: the marketplace synced since, or a ' +
-  'plugin is missing, extra or at another commit (`plugin_moved`). Nothing changed; a new preview ' +
+  'plugin is missing, extra, at another commit or would give agents something else ' +
+  '(`plugin_moved`). Nothing changed; a new preview ' +
   'shows it as it is now.';
 
 /** A read's own 403: what a private marketplace holds is previewed only by who manages it. */

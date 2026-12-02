@@ -137,6 +137,10 @@ type RateStop = Exclude<ReadStop, { kind: 'unavailable' }>;
 export type AnyoneReader = {
   /** A repository is asked for a ref once, whatever asks again. A private one is not there. */
   resolve(repository: string, ref: string | null): Promise<Resolved | Stopped>;
+  /** Whether anyone can see a repository now, unless an answer here already said. */
+  isPublic(
+    repository: string,
+  ): Promise<Awaited<ReturnType<PublicRepositoryReader['isPublic']>> | Stopped>;
   /** With each answer recorded as read with no credential, and of what. */
   readFolders(
     repository: string,
@@ -187,6 +191,13 @@ export function readsAsAnyone(
       const asking = resolved(repository, ref);
       asked.set(key, asking);
       return asking;
+    },
+    async isPublic(repository) {
+      const stop = take({ calls: 1, downloads: 0 });
+      if (stop) return stop;
+      const found = await reader.isPublic(repository);
+      if (found.kind === 'rate-limited') quota.limited('calls', found.resetsAt);
+      return found;
     },
     async readFolders(repository, commit, folders) {
       const stop = take({ calls: 0, downloads: 1 });

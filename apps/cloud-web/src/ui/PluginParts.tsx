@@ -20,6 +20,8 @@ import {
   KEEP,
   messageForPluginFailure,
   needsWords,
+  NOT_GIVEN,
+  NOT_GIVEN_HINT,
   nothingMatches,
   OPENS_GITHUB,
   PART_WORDS,
@@ -32,6 +34,8 @@ import {
   searchLabel,
   serverReach,
   serverWords,
+  showAllWords,
+  shownWords,
   sourceWords,
   syncedCommitWords,
   syncWords,
@@ -40,8 +44,11 @@ import {
   TEXT_LOADING,
   TRY_AGAIN,
   TRYING_AGAIN,
+  uncheckedWords,
 } from '../domain/pluginMessages';
 import type { MarkdownView } from '../domain/markdownView';
+import { shownAtFirst, spanEnd } from '../domain/pluginGiven';
+import type { LineSpan } from '../domain/pluginGiven';
 import type { SyncFacts } from '../domain/pluginMessages';
 import {
   commitUrl,
@@ -220,19 +227,24 @@ export function SyncLine({
 
 /**
  * Where a plugin's files are, as a link to its folder at its commit on GitHub: the commit it is
- * pinned to, which an install or an update approves.
+ * pinned to, which an install or an update approves. Under it, for files from another repository
+ * than the marketplace's, that the commit is the marketplace's choice (`uncheckedCommit`).
  */
 export function SourceLink({
   plugin,
 }: {
-  plugin: { repository: string; path: string; commit: string };
+  plugin: { repository: string; path: string; commit: string; uncheckedCommit: string | null };
 }) {
+  const unchecked = uncheckedWords(plugin.uncheckedCommit);
   return (
-    <p className="plugins-source">
-      <GitHubLink href={sourceUrl(plugin.repository, plugin.commit, plugin.path)}>
-        {sourceWords(plugin)}
-      </GitHubLink>
-    </p>
+    <>
+      <p className="plugins-source">
+        <GitHubLink href={sourceUrl(plugin.repository, plugin.commit, plugin.path)}>
+          {sourceWords(plugin)}
+        </GitHubLink>
+      </p>
+      {unchecked !== null && <p className="plugins-unchecked">{unchecked}</p>}
+    </>
   );
 }
 
@@ -430,20 +442,40 @@ const CodeReader = lazy(() =>
 /**
  * A file's text, in the read-only view, which marks every character a person cannot see; one that
  * holds tag characters or bidirectional controls, which can make it read other than it does, says
- * so over it. A preview's opens in Source (`startIn`).
+ * so over it, whether or not the part drawn does. A long text is drawn from its start until the
+ * person asks for all of it, and never cut before the lines that changed. A preview's opens in
+ * Source (`startIn`).
  */
 export function FileText({
   path,
   text,
   startIn,
+  side,
+  changed,
 }: {
   path: string;
   text: string;
   startIn?: MarkdownView;
+  /** Which of two texts it is, "Before" or "After". */
+  side?: string;
+  /** The lines that differ from the other text. */
+  changed?: LineSpan;
 }) {
-  if (text.trim() === '') return <p className="plugins-quiet">{TEXT_EMPTY}</p>;
+  const box = useRef<HTMLDivElement>(null);
+  const [all, setAll] = useState(false);
+  // All of it drawn, Show all is gone: the keyboard goes to the text.
+  useEffect(() => {
+    if (all) box.current?.querySelector<HTMLElement>('.cm-content')?.focus();
+  }, [all]);
+  if (/^[ \t\r\n]*$/.test(text)) {
+    return (
+      <p className="plugins-quiet">{side === undefined ? TEXT_EMPTY : `${side}: ${TEXT_EMPTY}`}</p>
+    );
+  }
+  const start = shownAtFirst(text, changed === undefined ? 0 : spanEnd(text, changed));
+  const shown = all ? text : start;
   return (
-    <div className="plugins-text">
+    <div ref={box} className="plugins-text">
       {holdsDeceiving(text) && (
         <p className="plugins-unseen">
           <TriangleAlert size={14} aria-hidden="true" />
@@ -451,8 +483,16 @@ export function FileText({
         </p>
       )}
       <Suspense fallback={<TextLoading />}>
-        <CodeReader path={path} text={text} startIn={startIn} />
+        <CodeReader path={path} text={shown} startIn={startIn} side={side} changed={changed} />
       </Suspense>
+      {shown.length < text.length && (
+        <p className="plugins-cut">
+          <span>{shownWords(shown.length, text.length)}</span>
+          <button type="button" className="settings-button" onClick={() => setAll(true)}>
+            {showAllWords(text.length)}
+          </button>
+        </p>
+      )}
     </div>
   );
 }
@@ -537,13 +577,25 @@ export function RowText({
   );
 }
 
-/** Whether a skill is given to agents, or only a person can run it. */
-export function SkillMark({ personOnly }: { personOnly: boolean }) {
+/**
+ * Whether a skill is given to agents, or only a person can run it; `withheld`, agents are given
+ * nothing of its plugin, whatever the skill says.
+ */
+export function SkillMark({
+  personOnly,
+  withheld = false,
+}: {
+  personOnly: boolean;
+  withheld?: boolean;
+}) {
   const [said, hint] = personOnly
     ? [PERSON_ONLY, PERSON_ONLY_HINT]
-    : [GIVEN_TO_AGENTS, GIVEN_TO_AGENTS_HINT];
+    : withheld
+      ? [NOT_GIVEN, NOT_GIVEN_HINT]
+      : [GIVEN_TO_AGENTS, GIVEN_TO_AGENTS_HINT];
+  const given = !personOnly && !withheld;
   return (
-    <span className={personOnly ? 'settings-chip' : 'settings-chip plugins-given'} title={hint}>
+    <span className={given ? 'settings-chip plugins-given' : 'settings-chip'} title={hint}>
       {said}
       <span className="connections-sr">. {hint}</span>
     </span>
@@ -618,6 +670,7 @@ export function PartSections({
   level,
   notes,
   startIn,
+  withheld,
 }: {
   held: PluginPartsHeld;
   /** The sections' heading level: 2 on a page, 3 in a dialog, which has its own title. */
@@ -626,6 +679,8 @@ export function PartSections({
   notes?: Partial<Record<PluginPart, ReactNode>>;
   /** The view a text opens in, for a preview: Source. */
   startIn?: MarkdownView;
+  /** Agents are given nothing of the plugin, so none of its skills says they are. */
+  withheld?: boolean;
 }) {
   const id = useId();
   const Heading = level === 2 ? 'h2' : 'h3';
@@ -638,7 +693,7 @@ export function PartSections({
         {notes?.[part]}
       </div>
       <ul className="connections-list">
-        <PartRows held={held} part={part} startIn={startIn} />
+        <PartRows held={held} part={part} startIn={startIn} withheld={withheld} />
       </ul>
     </section>
   ));
@@ -648,16 +703,18 @@ function PartRows({
   held,
   part,
   startIn,
+  withheld,
 }: {
   held: PluginPartsHeld;
   part: PluginPart;
   startIn?: MarkdownView;
+  withheld?: boolean;
 }) {
   switch (part) {
     case 'skills':
     case 'agents':
     case 'commands':
-      return <TextRows held={held} part={part} startIn={startIn} />;
+      return <TextRows held={held} part={part} startIn={startIn} withheld={withheld} />;
     case 'mcpServers':
       return held.mcpServers.map((server, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: two servers may share a name; the list is read once.
@@ -679,10 +736,12 @@ function TextRows({
   held,
   part,
   startIn,
+  withheld,
 }: {
   held: PluginPartsHeld;
   part: TextPart;
   startIn?: MarkdownView;
+  withheld?: boolean;
 }) {
   const rows: ReadonlyArray<{
     name: string;
@@ -698,7 +757,7 @@ function TextRows({
       key={at}
       name={row.name}
       description={row.description}
-      marks={<PartMark part={part} row={row} />}
+      marks={<PartMark part={part} row={row} withheld={withheld} />}
     >
       {() => <FileText path={textPath(part, row)} text={row.text} startIn={startIn} />}
     </TextRow>
@@ -709,11 +768,15 @@ function TextRows({
 export function PartMark({
   part,
   row,
+  withheld,
 }: {
   part: TextPart;
   row: { personOnly?: boolean; model?: string };
+  withheld?: boolean;
 }) {
-  if (part === 'skills') return <SkillMark personOnly={row.personOnly === true} />;
+  if (part === 'skills') {
+    return <SkillMark personOnly={row.personOnly === true} withheld={withheld} />;
+  }
   if (row.model === undefined) return null;
   return <span className="plugins-model">{oneLine(row.model, 40)}</span>;
 }

@@ -1,9 +1,14 @@
+import { fileChanges } from '../domain/pluginGiven';
 import type {
+  CarriedChanges,
+  CarriedFile,
+  CarriedSkill,
   MarketplaceDetail,
   MarketplaceView,
   MissingPlugin,
   NamedPlugin,
   PluginApproval,
+  PluginCarried,
   PluginDetail,
   PluginFailure,
   PluginInstalled,
@@ -193,8 +198,31 @@ function isPlugins(value: unknown): value is PluginsView {
   );
 }
 
+const isCarriedFile = (value: unknown): value is CarriedFile =>
+  isObject(value) &&
+  hasTexts(value, 'path', 'sha256', 'text') &&
+  Number.isInteger(value.characters);
+
+const isCarriedSkill = (value: unknown): value is CarriedSkill =>
+  isObject(value) &&
+  hasTexts(value, 'name', 'description', 'path') &&
+  Number.isInteger(value.binaries) &&
+  Number.isInteger(value.withheld) &&
+  listOf(value.files, isCarriedFile);
+
+const isCarried = (value: unknown): value is PluginCarried =>
+  isObject(value) &&
+  isText(value.digest) &&
+  value.digest !== '' &&
+  isTextOrNull(value.refused) &&
+  Number.isInteger(value.characters) &&
+  listOf(value.skills, isCarriedSkill) &&
+  listOf(value.shared, isCarriedFile);
+
 const isPreviewed = (value: unknown): value is PreviewedPlugin =>
   isObject(value) &&
+  isCarried(value.carried) &&
+  isTextOrNull(value.uncheckedCommit) &&
   hasTexts(value, 'name', 'title', 'description', 'repository', 'path', 'commit', 'visibility') &&
   isTextOrNull(value.neededBy) &&
   [value.version, value.author, value.homepage, value.license].every(isTextOrNone) &&
@@ -208,7 +236,8 @@ const isMissing = (value: unknown): value is MissingPlugin =>
 
 /** What every preview holds: what was read, and the plugins it would bring, the plugin first. */
 const isWhole = (value: Row): boolean =>
-  hasTexts(value, 'marketplaceId', 'marketplace', 'marketplaceCommit', 'name', 'title') &&
+  hasTexts(value, 'marketplaceId', 'marketplace', 'marketplaceRepository', 'name', 'title') &&
+  isText(value.marketplaceCommit) &&
   typeof value.canManage === 'boolean' &&
   listOf(value.missing, isMissing) &&
   listOf(value.plugins, isPreviewed) &&
@@ -225,11 +254,66 @@ const KINDS: ReadonlySet<unknown> = new Set(['skill', 'mcpServer', 'agent', 'com
 const isPartName = (value: unknown): value is PluginPartName =>
   isObject(value) && KINDS.has(value.kind) && isText(value.name);
 
-const isChanges = (value: unknown): boolean =>
+const FACTS: ReadonlySet<unknown> = new Set([
+  'name',
+  'title',
+  'description',
+  'version',
+  'repository',
+  'folder',
+  'marketplace',
+]);
+
+const isFactChange = (value: unknown): value is Row =>
+  isObject(value) && FACTS.has(value.what) && hasTexts(value, 'from', 'to');
+
+const isGivenOf = (value: unknown): boolean =>
+  value === null ||
+  (isObject(value) &&
+    hasTexts(value, 'name', 'description') &&
+    Number.isInteger(value.binaries) &&
+    Number.isInteger(value.withheld));
+
+const isSkillWritten = (value: unknown): boolean =>
+  isObject(value) &&
+  hasTexts(value, 'name', 'description') &&
+  typeof value.personOnly === 'boolean' &&
+  isGivenOf(value.given);
+
+const isSkillChange = (value: unknown): value is Row =>
+  isObject(value) &&
+  isText(value.path) &&
+  (value.from !== null || value.to !== null) &&
+  [value.from, value.to].every((skill) => skill === null || isSkillWritten(skill));
+
+const isFileChange = (value: unknown): value is Row =>
+  isObject(value) && isText(value.path) && isCarriedFile(value.was);
+
+const isCarriedChanges = (value: unknown): value is CarriedChanges =>
+  isObject(value) &&
+  typeof value.unchanged === 'boolean' &&
+  isTextOrNull(value.beforeUnknown) &&
+  listOf(value.facts, isFactChange) &&
+  listOf(value.skills, isSkillChange) &&
+  isObject(value.files) &&
+  listOf(value.files.added, isText) &&
+  listOf(value.files.removed, isCarriedFile) &&
+  listOf(value.files.changed, isFileChange);
+
+const isChanges = (value: unknown): value is PluginUpdatePreview['changes'] =>
   isObject(value) &&
   listOf(value.added, isPartName) &&
   listOf(value.removed, isPartName) &&
-  listOf(value.changed, isPartName);
+  listOf(value.changed, isPartName) &&
+  isCarriedChanges(value.carried);
+
+/** Whether every file an update lists is there to be read: one that is not is no preview. */
+function changesAreShown(preview: PluginUpdatePreview): boolean {
+  const [plugin] = preview.plugins;
+  return (
+    plugin !== undefined && fileChanges(preview.changes.carried.files, plugin.carried) !== null
+  );
+}
 
 const isUpdatePreview = (value: unknown): value is PluginUpdatePreview =>
   isObject(value) &&
@@ -237,10 +321,15 @@ const isUpdatePreview = (value: unknown): value is PluginUpdatePreview =>
   hasTexts(value, 'installId', 'from', 'to') &&
   isChanges(value.changes);
 
+/** An update's preview whose every changed file can be read. */
+const updatePreviewOf = (value: unknown): PluginUpdatePreview | null =>
+  isUpdatePreview(value) && changesAreShown(value) ? value : null;
+
 const isDetail = (value: unknown): value is PluginDetail =>
   isObject(value) &&
   typeof value.canManage === 'boolean' &&
-  hasTexts(value, 'marketplace', 'path') &&
+  hasTexts(value, 'marketplace', 'path', 'marketplaceRepository') &&
+  [value.uncheckedCommit, value.notGiven].every(isTextOrNull) &&
   [value.author, value.homepage, value.license].every(isTextOrNone) &&
   listOf(value.dependencies, isDependency) &&
   listOf(value.neededBy, isNamedPlugin) &&
@@ -477,7 +566,10 @@ export function createPluginsService(options: ApiOptions = {}): PluginsService {
         workspace,
         200,
         (api) => api.GET('/api/plugins/{installId}/update', { params: { path: { installId } } }),
-        (data) => (isUpdatePreview(data) ? { kind: 'loaded', preview: data } : null),
+        (data) => {
+          const preview = updatePreviewOf(data);
+          return preview === null ? null : { kind: 'loaded', preview };
+        },
       ),
 
     update: (workspace, installId, approval) =>

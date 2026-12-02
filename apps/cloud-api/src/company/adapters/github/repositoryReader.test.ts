@@ -149,6 +149,25 @@ describe('resolve', () => {
   });
 });
 
+describe('isPublic', () => {
+  it.each([
+    ['anyone can see it', about(), { kind: 'public', id: 7 }],
+    ['GitHub says it is private', about({ private: true }), { kind: 'not-found' }],
+    ['there is none', new Response(null, { status: 404 }), { kind: 'not-found' }],
+    ['GitHub does not answer', new Response(null, { status: 502 }), { kind: 'unavailable' }],
+  ])('takes one call and no credential: %s', async (_what, response, answer) => {
+    const { reader, asked } = readerOver({ [API]: response });
+    expect(await reader.isPublic(REPOSITORY)).toEqual(answer);
+    expect(asked.map((call) => call.headers.authorization)).toEqual([undefined]);
+  });
+
+  it('asks nothing of what is no repository’s name', async () => {
+    const { reader, asked } = readerOver({});
+    expect(await reader.isPublic('sprocket/../tools')).toEqual({ kind: 'not-found' });
+    expect(asked).toEqual([]);
+  });
+});
+
 describe('GitHub’s rate limit', () => {
   const limited = (status: number, headers: Record<string, string>) =>
     new Response('{"message":"API rate limit exceeded"}', { status, headers });

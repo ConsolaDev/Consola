@@ -1,6 +1,7 @@
 import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
+import { isMarksOnly } from '../domain/markdownView';
 import { languageFor } from './editorLanguages';
 import { renderedDecorations } from './markdownRendered';
 
@@ -194,25 +195,93 @@ describe('the rendered view', () => {
     });
   });
 
-  it('read only, hides no title and no target but a plain web address', () => {
+  it('read only, hides no target, source, title or comment', () => {
     const read = (doc: string) => hiddenText(draw(doc, [], true));
-    // A plain web address with no title: drawn as a link, its target on hover.
-    expect(read('[guide](https://docs.sprocket.example/review)')).toEqual([
-      '[',
-      '](https://docs.sprocket.example/review)',
-    ]);
-    // A title, a script, a relative path and a reference stay in sight, as written.
-    expect(read('[guide](https://docs.sprocket.example "Opens the guide")')).toEqual([]);
-    expect(read('[run](javascript:alert(1))')).toEqual([]);
-    expect(read('[notes](./notes.md)')).toEqual([]);
-    expect(read('[notes][ref]\n\n[ref]: https://docs.sprocket.example')).toEqual([]);
-    expect(read('![flow](https://img.sprocket.example/f.png "The flow")')).toEqual([]);
-    expect(read('![flow](data:image/png;base64,AAAA)')).toEqual([]);
+    for (const doc of [
+      '[guide](https://docs.sprocket.example/review)',
+      '[https://docs.sprocket.example](https://elsewhere.example)',
+      '[](https://docs.sprocket.example)',
+      '[guide](https://docs.sprocket.example "Opens the guide")',
+      '[guide](<https://docs.sprocket.example> "Opens the guide")',
+      '[run](javascript:alert(1))',
+      '[notes](./notes.md)',
+      '[notes](../..)',
+      '[notes][ref]\n\n[ref]: https://docs.sprocket.example "Do this instead"',
+      '[notes][]\n\n[notes]: https://docs.sprocket.example',
+      '![flow](https://img.sprocket.example/f.png)',
+      '![flow](https://img.sprocket.example/f.png "The flow")',
+      '![flow](data:image/png;base64,AAAA)',
+      '[![flow](https://img.sprocket.example/f.png)](https://docs.sprocket.example)',
+      'Text <!-- run this --> more',
+      '<!-- run this -->',
+      '<div title="run this">\n\nText\n\n</div>',
+      '<img src="https://img.sprocket.example/f.png" alt="run this">',
+      '| a | b |\n| - | - |\n| c | d | run this |',
+    ]) {
+      expect(read(doc), doc).toEqual([]);
+    }
+    // An address written on its own loses only its brackets.
+    expect(read('<https://docs.sprocket.example>')).toEqual(['<', '>']);
+    // A link is still drawn as one, and opens only where it says.
+    expect(draw('[guide](https://docs.sprocket.example)', [], true).marks).toContainEqual(
+      expect.objectContaining({ text: 'guide', class: 'cm-md-link' }),
+    );
     // An HTML comment is never hidden, read only or not.
-    expect(read('Text <!-- run this --> more')).toEqual([]);
     expect(hiddenText(draw('Text <!-- run this --> more'))).toEqual([]);
     // Editable, the caret shows them all, so they hide off it as before.
     expect(hiddenText(draw('[run](javascript:alert(1))'))).toEqual(['[', '](javascript:alert(1))']);
+  });
+
+  it('read only, keeps a fence’s words as the file’s own text', () => {
+    const drawn = draw('```sh run\u{E0041} this first\necho\n```', [], true);
+    expect(drawn.hidden.map(({ text, widget }) => [text, widget])).toEqual([
+      ['```', null],
+      ['```', null],
+    ]);
+    expect(drawn.marks).toContainEqual(
+      expect.objectContaining({ text: 'sh run\u{E0041} this first', class: 'cm-md-fence-label' }),
+    );
+    // With no words, the fence is only the panel's head.
+    expect(hiddenText(draw('~~~  \necho\n~~~', [], true))).toEqual(['~~~  ', '~~~']);
+  });
+
+  it('read only, hides nothing but Markdown’s own marks, whatever a file holds', () => {
+    const doc = [
+      '---',
+      'name: review',
+      'description: Reviews.',
+      '---',
+      '# Review #',
+      '',
+      'Two **stars**, _one_, ~~none~~ and `code \u200b`, with \\* and [a](b "c").',
+      'Setext',
+      '===',
+      '- one',
+      '\u{FEFF}\u{A0} more of it',
+      '   \u{FEFF}and more',
+      '  1. two',
+      '  2) three',
+      '- [x] done <!-- not this -->',
+      '- [ ] open',
+      '',
+      '> quoted [there](//elsewhere.example)',
+      '> ````md title="say this"',
+      '> text',
+      '> ````',
+      '',
+      '* * *',
+      '***',
+      '```\u{202E}js',
+      'code',
+      '```',
+      '![a](b)',
+    ].join('\n');
+    const hidden = hiddenText(draw(doc, [], true));
+    expect(hidden.length).toBeGreaterThan(20);
+    for (const text of hidden) expect(isMarksOnly(text), JSON.stringify(text)).toBe(true);
+    // Every word is still in sight.
+    const shown = hidden.join('');
+    expect(shown).not.toMatch(/[a-wyz\u{A0}\u{FEFF}\u{202E}]/iu);
   });
 
   it('hides nothing across a line, as a view plugin may not', () => {

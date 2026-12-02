@@ -91,12 +91,12 @@ describe('every start of an agent run', () => {
       'application/agentRuns.ts',
       'application/orchestratorStart.ts',
     ]);
-    // Each plan is made once, with those skills: its type takes no plan without them.
+    // Each plan is called in one place, with skills: its type takes no plan without them.
     const plans = ['agentRunStart', 'slackRequestStart', 'webRequestStart'].map((plan) =>
       CALLS.filter((call) => call.callee === plan).map(({ file, args }) => [file, args.at(-1)]),
     );
     expect(plans).toEqual([
-      [['application/agentRuns.ts', 'installed.skills']],
+      [['application/agentRuns.ts', 'skills']],
       [['application/slackRequests.ts', 'installed.skills']],
       [['application/webSessions.ts', 'installed.skills']],
     ]);

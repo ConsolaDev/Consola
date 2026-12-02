@@ -297,12 +297,12 @@ Each part is built in rings, and imports point inward only.
   (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, the
   `RelaySignIn`, the `SignInStateSigner`, `SignInRandom`, `RelayTokens`
   and the `RelayTokenStore`). Agent plugins' are `createPlugins` and
-  `installedPluginFiles` (`plugins.ts`), with what they answer in
+  `installedPlugins` (`plugins.ts`), with what they answer in
   `pluginViews.ts`, a private marketplace's syncs in `pluginSync.ts`
   (`createPluginSyncs`), how its repository is read with the workspace's
   credential in `pluginRepositories.ts`, and their ports in `pluginPorts.ts`
   (the `RepositoryReader`, the `PluginStore`, the `PublicPluginCatalog` and
-  `InstalledPluginFiles`). The catalog's own use cases are `createCatalog`
+  `InstalledPlugins`). The catalog's own use cases are `createCatalog`
   (`catalog/application/catalog.ts`). A use case is a plain function that takes its
   ports first.
 - `company/adapters/` implements the ports with a library, one folder each:
@@ -1690,15 +1690,18 @@ in `company/domain/agentRun.ts`, the use cases in
   runs"). Nothing outside the run's own servers and tools is reached.
 - **The installed plugins' skills** (CON-268). Every agent run carries the
   skills of the plugins installed for its workspace (below, "Plugins").
-  `startAgentRunsFor` reads them once per event, when its first automation
-  matches (`readInstalledSkills`, through `installedPluginFiles`): the files
-  stored at the commit it was installed at, so a run uses what an admin
-  approved and nothing is fetched. A read that fails starts nothing: each run the event fires is
+  `startAgentRunsFor` reads them once per event, only when a run's runner can
+  take it (`readInstalledSkills`, through `installedPlugins`), one plugin at a
+  time: the files stored at the commit it was installed at, so nothing is
+  fetched. A plugin that gives agents nothing is not read, nor is one past
+  `OFFERED_CHARACTERS_MAX`. Each is held to what an admin approved: the one
+  object of it (`forRunOf`, factory-spec's `pluginForRun`) is made again, and
+  its digest must be the install's (`offerOf`). One whose files are missing, or
+  whose object is another, is refused alone, in the catalogue and the log. A
+  database that cannot be read starts nothing: each run the event fires is
   recorded `failed` with `agent_run_invalid` and `PLUGINS_UNREAD_WORDS` as its
-  `error`, and nothing is sent, so a run never starts with fewer skills than
-  its workspace installed because of an error. `installedSkillsOf` hands each
-  plugin to factory-spec's `pluginSkillFiles` under the name it is installed
-  under (its marketplace entry's, never its manifest's own): the skills an
+  `error`, and nothing is sent. The object holds, under the name the plugin is
+  installed under (its marketplace entry's, never its manifest's own): the skills an
   agent may use (not person-only), named `<name>:<skill>`, and its text files
   under `plugins/<name>/`, with `${CLAUDE_PLUGIN_ROOT}` and
   `${CLAUDE_SKILL_DIR}` filled in with their places in the sandbox (braced,
@@ -1708,8 +1711,8 @@ in `company/domain/agentRun.ts`, the use cases in
   file of servers or hooks, whoever names it: a `.mcp.json`, `mcp.json`,
   `.lsp.json` or `hooks.json` in any folder, a `.mcpb` or `.dxt` bundle, what
   the manifest or the marketplace's entry names under `mcpServers`,
-  `lspServers` or `hooks` (an install keeps the entry it was approved with,
-  and `installedPluginFiles` hands it over), and a JSON file holding one of those keys. The catalogue says how many files of a
+  `lspServers` or `hooks` (an install keeps the entry it was approved with),
+  and a JSON file holding one of those keys. The catalogue says how many files of a
   skill were not text, and how many server or hook files its `SKILL.md`
   names. The plan carries the factory's own files first, always whole,
   then whole plugins in name order while `AGENT_RUN_CAPS` hold (the protocol's
@@ -1720,8 +1723,9 @@ in `company/domain/agentRun.ts`, the use cases in
   left out whole: named in the catalogue with why, and in one log line, by
   install id and entry name (`pluginsLeftOutLine`). The catalogue comes after
   the factory's own, in the prompt and every dispatched agent's instructions,
-  fenced, each skill on one line under its plugin and repository, and says the
-  skills are their authors' instructions that an admin approved, not the
+  fenced, each skill on one line under its plugin and the marketplace that lists
+  it (then the repository of its files, when that is another, whose commit
+  Consola has not checked is on one of its branches), and says the skills are their authors' instructions that an admin approved, not the
   factory's or Consola's. Nothing a plugin wrote is logged. A run with more
   than 128 files needs runners that read 512 (`packages/runner-protocol`,
   "Readers deploy first").
@@ -2481,18 +2485,18 @@ what the syncs stored, and ask GitHub nothing.
   - `DELETE …`: 204, or 409 `marketplace_in_use`, naming the installs;
   - `GET …/plugins/{name}`: what installing it would bring, or 409
     `plugin_not_synced`;
-  - `POST …/plugins/{name}/install` `{ marketplaceCommit, commits }`: 201
+  - `POST …/plugins/{name}/install` `{ marketplaceCommit, plugins }`: 201
     `{ installed, missing }`, or 409 `plugin_moved`, `already_installed` or
     `plugin_not_synced`, 422 `invalid_plugin`;
   - `GET /api/plugins/{installId}`: what it brought, with its texts;
   - `GET /api/plugins/{installId}/update`: what updating it would do (`from`,
     `to`, `changes`, `plugins`);
-  - `POST /api/plugins/{installId}/update` `{ marketplaceCommit, commits }`:
+  - `POST /api/plugins/{installId}/update` `{ marketplaceCommit, plugins }`:
     200 `{ updated, added, missing }`;
   - `DELETE /api/plugins/{installId}`: 204, or 409 `plugin_needed`, naming the
     installs that need it.
 
-  `{name}` and the keys of `commits` are always an entry's name, the one its
+  `{name}` and the keys of `plugins` are always an entry's name, the one its
   marketplace lists the plugin under. A plugin's own manifest may name it
   otherwise; a page shows its display name (`title`).
 - **Where things are stored.** Public content once, for every workspace, in
@@ -2506,9 +2510,10 @@ what the syncs stored, and ask GitHub nothing.
     repository by its id on GitHub), `plugin_install` (the commit, the folder,
     the folder's digest, the marketplace's entry as it was approved and what
     was read with it), and, for a private marketplace alone, `plugin_listing`,
-    `plugin_entry`, `plugin_content` and `plugin_content_file`. A private
-    marketplace's rows hang off its `plugin_marketplace` row, so they go with
-    it.
+    `plugin_entry`, `plugin_content`, `plugin_content_file` and `plugin_text`
+    (each text once per marketplace, by its SHA-256, whichever of its commits
+    hold it). A private marketplace's rows hang off its `plugin_marketplace`
+    row, so they go with it.
   - Company names a catalog row by its keys (a repository's id and ref, or a
     repository, a commit and a folder), with no foreign key.
   - What was read is JSON as text, since `json` and `jsonb` refuse `\u0000`.
@@ -2517,8 +2522,19 @@ what the syncs stored, and ask GitHub nothing.
   is of (`publicReads.ts`). The store checks that record at run time and takes
   nothing else, so a read with a token cannot be stored there, whatever its
   type says. A public repository that turns private stops syncing and says so;
-  what was stored stays. A private marketplace's own paths never enter it: a
-  folder it names that a public repository does not hold is not kept.
+  what was stored stays. A private marketplace's own paths never enter it: of
+  the folders it names, only those that hold files of a public repository are
+  kept.
+- **Only what is public now is offered.** Each stored folder keeps the id on
+  GitHub of the repository it was read from, asked in the same sync. A sync
+  asks once of each repository whose folders it reuses, unless it was found
+  public within 20 hours (`PUBLIC_ASKED_AGAIN_SECONDS`), on the asker's part of
+  the calls. One that nobody can see, or whose name leads to another id, is
+  refused. One that there was no asking of is left for the next sync, the one
+  asked longest ago first; GitHub not answering for a few ends the asking. A
+  folder whose repository was not found public for two days
+  (`PUBLIC_HOLDS_SECONDS`) is pending, and no workspace can install it. What is
+  installed stays as it is.
 - **When a sync runs.** As an owner or admin adds a marketplace or presses
   Refresh (at most once in ten minutes per marketplace, a public one's
   whichever workspace asks); about once a day; and, for a private one, on a
@@ -2533,7 +2549,9 @@ what the syncs stored, and ask GitHub nothing.
   or a limit of GitHub's stops, is left for the next sync: the marketplace says
   how many and names a few. The next one takes the longest unread first. An
   entry is read whole or left as it was, and one whose words changed but was
-  not read yet is `pending`.
+  not read yet is `pending`. Asking GitHub ends at 60% of the time, so downloads
+  always get some. An entry that pins a commit its repository lacks is refused
+  alone: a private repository is lost only when it cannot be found itself.
 - **Nothing half-written is served.** A sync saves its list and entries in one
   transaction, and a page reads them at one moment. A preview or install reads
   where an entry led and what was read of it in one statement, and only while
@@ -2554,19 +2572,44 @@ what the syncs stored, and ask GitHub nothing.
     together 40, and the daily round 44. A workspace's private marketplaces
     use its part for the public plugins they name.
   - A workspace adds at most `MARKETPLACES_MAX` (30) and installs at most
-    `PLUGINS_INSTALLED_MAX` (200), counted as they are written, under an
-    advisory lock of that workspace.
+    `INSTALLED_MAX` (200 plugins, 16 MiB of files for agents and 8 MiB of what
+    was read of them), counted as they are written, under an advisory lock of
+    that workspace. Every write takes that lock first, then the marketplace's
+    row. No list reads a plugin whole (`facts` holds what it shows).
 
   The limits and shares are kept in memory, per process.
+- **How much may be stored** (`shared/pluginRoom.ts`). One rule, `keptOf`, says
+  which folders are kept and how many bytes they are: a folder an install or a
+  ready entry names is kept, one only a refused entry names is dropped (and
+  counts until it is), and each counts once, however many name it. A sync's
+  downloads, its save (`withoutRoom`) and every cleanup ask it, so none can
+  disagree. A public marketplace may make the catalog keep 512 MiB of text
+  (`SYNC_LIMITS.stored`), and so may a private one. A workspace's private
+  marketplaces and all its installs may make Consola keep 2 GiB, wherever it
+  is stored (`workspaceStored`), counted under the workspace's lock. A plugin
+  there is no room for is `refused` in words, or its stored version stays when
+  it has one, and the marketplace names it in `problems`. What is installed is
+  not touched.
+- **A refused plugin costs almost nothing.** Its files are dropped (a private
+  one's as the sync saves, the catalog's after the two hours' grace, and never
+  while an install or a ready entry is of them). Its digest and words stay
+  (`dropped`), so the same entry does not download it again at that commit.
 - **What is dropped, and when.** A private marketplace's listing and files go
   in the statement that removes it; a private plugin's files with its last
   install or its update, unless an entry or another install is of them. The
   rest is cleaned in batches, at the end of a sync and every ten minutes,
   across workspaces and with no sync needed: private files unused since the
   last sync that found them, and catalog rows no listing and no workspace has
-  used for two hours (`UNUSED_GRACE_SECONDS`). A workspace that loses a
-  repository (GitHub disconnected, say) keeps what is installed until it
-  removes it, and stops syncing.
+  used for two hours (`UNUSED_GRACE_SECONDS`).
+- **A private repository that can no longer be read** (`isAccessLost`). Its last
+  sync found so (`access_lost`), or the workspace no longer holds the
+  installation that read it (`installation_id`): both are stored, so nothing is
+  asked of GitHub. What is installed keeps working until someone removes it.
+  Every preview, install and update from it is refused in words
+  (`ACCESS_LOST`, 422 `invalid_plugin`), its entries read `refused`, and it
+  offers no update. The next sync that reads it ends this. A signed webhook
+  that says the workspace's installation changed syncs its private marketplaces
+  at once (`accessChanged`). A GitHub that does not answer says nothing of it.
 - **Who may.** Owners and admins add, refresh and remove marketplaces, and
   install, update and remove plugins (`mayManageConnections`); a member is
   refused (403 `not_allowed`) before anything is read. Every member reads the
@@ -2605,17 +2648,38 @@ what the syncs stored, and ask GitHub nothing.
   need in turn, at most `DEPENDENCIES_INSTALLED_MAX` (20), each with its
   repository, folder, commit and what it brings; and `missing`, every plugin it
   needs that would not come with it, with why in words. An install takes
-  `{ marketplaceCommit, commits: { <entry name>: <40 hex> } }`: exactly those
-  names, each at exactly that commit, from the marketplace's list at
-  `marketplaceCommit`. A name missing, one more, another commit, a plugin it
-  needs installed since, or one that could not be had then and can now, is 409
+  `{ marketplaceCommit, plugins: { <entry name>: { commit, digest } } }`:
+  exactly those names, each at exactly that commit and giving agents exactly
+  what that digest is of, from the marketplace's list at `marketplaceCommit`. A
+  name missing, one more, another commit or digest, a plugin it needs installed
+  or removed since, or one that could not be had then and can now, is 409
   `plugin_moved`, and nothing is written. The store writes the plugin and those
   it needs in one transaction, or nothing; for a private marketplace it holds
   the marketplace's row and checks the list's commit and each folder's digest
   there. An update is the same, from its own preview.
+- **One object says what agents get** (`forRunOf`, factory-spec's
+  `pluginForRun`). A preview shows it (`carried`: every file with its text,
+  under its skill or shared), an approval names its digest (`forRunDigest`), an
+  update is compared by it (`carriedChanges`), and a run's start makes it again
+  and holds it to the install's digest. Nothing else of a plugin reaches an
+  agent. Each list of an update covers what the digest does, so `unchanged:
+  false` is never beside empty lists. When what is stored does not give the
+  approved digest (a missing file, a changed row, an older version of what a
+  digest is of), the update compares with nothing and says so
+  (`beforeUnknown`), the install's page says it (`given`, `notGiven`), runs get
+  none of it, and an update at the same commit approves it again. A change of
+  `AGENT_RUN_FACTORY_DIR`, or of what `pluginForRun` carries, ends every
+  approval. One review shows at most `REVIEW_BYTES_MAX` (8 MiB): a needed
+  plugin past it is `missing`, so nobody approves what they were not shown.
 - **Pinned.** An install names stored files by commit and digest, and they
   change only when an owner or admin updates it. An update is offered when the
-  last sync found the plugin's folder holding other files (`updateOf`).
+  last sync found the plugin's folder holding other files, or its entry saying
+  something else (`updateOf`).
+- **Who is trusted is the marketplace.** Whoever writes its list chooses each
+  plugin's commit, and GitHub serves a fork's commit under the repository's
+  name. So the pages and the prompt name the marketplace, and for a plugin of
+  another repository say Consola has not checked the commit
+  (`uncheckedCommit`).
 - **Every text is untrusted.** A marketplace's and a plugin's texts were
   written in someone else's repository: shown as text, never run and never in
   a log line. An entry's own fields as its author wrote them
@@ -2625,12 +2689,11 @@ what the syncs stored, and ask GitHub nothing.
   values hold files' texts. A plugin's MCP server is `connectable` only
   over HTTP at an https address. Consola runs no plugin's hook, command or
   server.
-- **What agent runs read.** `installedPluginFiles`: each installed plugin with
-  its entry's name and the entry it was approved with, its repository, commit
-  and folder, what factory-spec read of it and its stored files, so a later
-  sync changes nothing a run carries. It reads no marketplace and asks GitHub
-  nothing, and throws when an install's files are not stored, so a run never
-  starts with fewer skills than were installed (above, "Agent runs").
+- **What agent runs read.** `installedPlugins`: each installed plugin with its
+  entry's name, the digest approved and how much it gives agents, and a `read`
+  of the entry it was approved with, what factory-spec read of it and its
+  stored files. A later sync changes nothing a run carries. It reads no
+  marketplace and asks GitHub nothing (above, "Agent runs").
 - **Tests.** `shared/pluginSync.test.ts` and `shared/lanes.test.ts` hold the
   sync's reading and its queue; `catalog/application/catalog.test.ts` the
   catalog on its real store; `domain/plugins.test.ts` the rules;
@@ -2639,7 +2702,10 @@ what the syncs stored, and ask GitHub nothing.
   that knows which token covers which repository and a fake catalog;
   `adapters/github/repositoryReader.test.ts` and `tar.test.ts` the reader; and
   `src/pluginsApp.test.ts` the routes, with the real catalog. No test reaches
-  GitHub.
+  GitHub. `src/pluginsPostgres.test.ts` holds what only several connections
+  show (no deadlock, no cap passed by two at once), and is skipped unless
+  `CLOUD_API_TEST_POSTGRES_URL` names a Postgres database whose name ends with
+  `_test`.
 
 ## The runner's socket
 

@@ -127,7 +127,7 @@ function build(connected: Offer | null = offer) {
     runs: stores.runs,
     serversForRun: async () => ({ resolved: serversResolved, problems: serverProblems }),
     relay: null,
-    installedPluginFiles: async () => {
+    installedPlugins: async () => {
       if (pluginsUnread) throw new Error('the database went away');
       return [];
     },

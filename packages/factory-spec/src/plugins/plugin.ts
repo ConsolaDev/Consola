@@ -7,7 +7,7 @@ import type { Declaration } from './components';
 import { folderOfFiles, tooLarge } from './folder';
 import type { Folder } from './folder';
 import { hooksOf } from './hooks';
-import { MARKETPLACE_PATH, PLUGIN_MANIFEST_PATH } from './limits';
+import { ENTRY_MAX, MARKETPLACE_PATH, PLUGIN_MANIFEST_PATH, PLUGIN_SUMMARY_MAX } from './limits';
 import { mcpServersOf } from './mcp';
 import { authorOf, dependenciesOf, homepageOf, keywordsOf } from './meta';
 import {
@@ -92,6 +92,9 @@ export function readPlugin(files: PluginFiles, entry?: MarketplaceEntry): Plugin
     return { ok: false, problems: problems.list() };
   };
 
+  if (entry !== undefined && JSON.stringify(entry).length > ENTRY_MAX) {
+    return refuse('', `The marketplace's entry for it is over ${ENTRY_MAX / 1024} KB.`);
+  }
   const large = tooLarge(files);
   if (large !== undefined) return refuse('', large);
   const folder = folderOfFiles(files, problems);
@@ -173,5 +176,11 @@ export function readPlugin(files: PluginFiles, entry?: MarketplaceEntry): Plugin
       hooks.modules,
     ),
   };
-  return { ok: true, plugin: { ...plugin, problems: problems.list() } };
+  const read = { ...plugin, problems: problems.list() };
+  if (JSON.stringify(read).length > PLUGIN_SUMMARY_MAX) {
+    // Alone: whatever else was found, this is why.
+    const message = `It describes more parts than Consola keeps of one plugin (${PLUGIN_SUMMARY_MAX / 1024} KB).`;
+    return { ok: false, problems: [{ path: '', message }] };
+  }
+  return { ok: true, plugin: read };
 }

@@ -1,9 +1,10 @@
-import { planAgentRun, planWebRequest, pluginSkillFiles } from '@consola/factory-spec';
+import { forRunDigest, planAgentRun, planWebRequest } from '@consola/factory-spec';
 import type {
   AgentRunCaps,
   AgentRunPlaces,
   AgentRunPlan,
   AgentTeam,
+  InstalledPluginSkills,
   InstalledSkills,
   MarketplaceEntry,
   Plugin,
@@ -28,6 +29,7 @@ import {
 import type { AgentRun, AgentRunCheckout, Harness } from '@consola/runner-protocol';
 import type { CellFailureCode, CloudSession, SessionOrigin, WebOrigin } from './cloudSession.js';
 import { CONTROLS, cutTo, firstLineOf, oneLineOf } from './oneLine.js';
+import { forRunOf } from './plugins.js';
 import { isoOfSeconds, REQUEST_TEXT_MAX_BYTES, stepRecordOf, WEB_TRIGGER_DETAIL } from './run.js';
 import type { RunItem, RunStatus, RunWrite, StepStatus, WaitingOn } from './run.js';
 
@@ -134,7 +136,7 @@ export const AGENT_RUN_CAPS: AgentRunCaps = {
   bytes: AGENT_RUN_MAX_BYTES - CHECKOUT_ROOM_BYTES - RELAY_ROOM_BYTES,
 };
 
-/** A plugin installed for the run's workspace, with the files kept of it when it was installed. */
+/** A plugin installed for the run's workspace, as it was approved, before any of it is read. */
 export type PluginOfRun = {
   installId: string;
   /**
@@ -142,8 +144,17 @@ export type PluginOfRun = {
    * skills' names (`<name>:<skill>`), never its manifest's own.
    */
   name: string;
-  /** The GitHub repository its files came from, `owner/name`. */
+  /** The GitHub repository its files came from, and its marketplace's when it was approved. */
   repository: string;
+  marketplaceRepository: string;
+  /** Of everything a run is given of it, as an admin approved it. */
+  forRunDigest: string;
+  /** How many characters that is. A plugin of none gives agents nothing, and is never read. */
+  carried: number;
+};
+
+/** The rest of it, with the files kept of it when it was installed. */
+export type ReadOfRun = {
   plugin: Plugin;
   files: PluginFiles;
   /**
@@ -153,18 +164,40 @@ export type PluginOfRun = {
   entry: MarketplaceEntry;
 };
 
+/** An installed plugin, offered to a run's plan, or refused it and why. */
+export type PluginOffer =
+  | { kind: 'offered'; skills: InstalledPluginSkills }
+  | { kind: 'refused'; plugin: NonNullable<InstalledSkills['refused']>[number] };
+
+export const refusedOffer = (plugin: PluginOfRun, reason: PluginNotCarried): PluginOffer => {
+  const { installId: id, name, repository, marketplaceRepository: marketplace } = plugin;
+  return { kind: 'refused', plugin: { id, plugin: name, repository, marketplace, reason } };
+};
+
 /**
- * The skills of the plugins installed for a workspace, as a run's plan takes them: each plugin's
- * skills an agent may use and the files they need, from the files kept at install (so a run uses
- * the commit an admin approved, and nothing is fetched), within `AGENT_RUN_CAPS`.
+ * What a run is offered of one installed plugin: the one object an admin approved (`forRunOf`), made
+ * again from the files kept at install, or nothing. One whose files are missing, or whose object is
+ * not the one approved, is refused: the run says so, and carries the others.
  */
-export function installedSkillsOf(plugins: readonly PluginOfRun[]): InstalledSkills {
+export function offerOf(plugin: PluginOfRun, read: ReadOfRun | null): PluginOffer {
+  if (read === null) return refusedOffer(plugin, 'missing');
+  const object = forRunOf({ ...plugin, ...read });
+  if (forRunDigest(object) !== plugin.forRunDigest) return refusedOffer(plugin, 'not-approved');
+  const { refused: _words, ...skills } = object;
+  return { kind: 'offered', skills: { ...skills, id: plugin.installId } };
+}
+
+/**
+ * The most characters of plugins' files a run's start keeps at once: twice what one run carries, so
+ * that one the plan leaves out leaves room for one after it.
+ */
+export const OFFERED_CHARACTERS_MAX = 2 * AGENT_RUN_CAPS.characters;
+
+/** The skills of the plugins installed for a workspace, as a run's plan takes them. */
+export function installedSkillsOf(offers: readonly PluginOffer[]): InstalledSkills {
   return {
-    plugins: plugins.map((each) => ({
-      ...pluginSkillFiles(each.plugin, each.files, AGENT_RUN_FACTORY_DIR, each.name, each.entry),
-      id: each.installId,
-      repository: each.repository,
-    })),
+    plugins: offers.flatMap((each) => (each.kind === 'offered' ? [each.skills] : [])),
+    refused: offers.flatMap((each) => (each.kind === 'refused' ? [each.plugin] : [])),
     caps: AGENT_RUN_CAPS,
   };
 }
@@ -245,6 +278,8 @@ const NOT_CARRIED_LOG: Readonly<Record<PluginNotCarried, string>> = {
   'too-large': 'too large for one run',
   'name-taken': "its name is an earlier plugin's",
   paths: 'its paths cannot be carried',
+  missing: 'its files are not stored',
+  'not-approved': 'its files are not the ones approved',
 };
 
 /**

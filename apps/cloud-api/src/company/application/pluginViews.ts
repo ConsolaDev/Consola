@@ -1,7 +1,9 @@
 // What the plugins' use cases answer (CON-268), as the routes send it. Every text of a plugin or a
 // marketplace in one is untrusted: it was written in someone else's repository.
 
+import type { PluginCarried } from '@consola/factory-spec';
 import type { Caller } from '../domain/caller.js';
+import type { CarriedChanges, GivenState } from '../domain/plugins.js';
 
 /** Something that could not be read, where (a path inside the repository or plugin), and why. */
 export type Problem = { path: string; message: string };
@@ -135,6 +137,12 @@ export type PluginDetail = PluginSummary &
     canManage: boolean;
     marketplace: string;
     path: string;
+    marketplaceRepository: string;
+    uncheckedCommit: string | null;
+    /** Whether agents are given it. */
+    given: GivenState;
+    /** Why agents are given none of it, in words, or null. */
+    notGiven: string | null;
     dependencies: DependencyView[];
     neededBy: NamedInstall[];
     problemList: Problem[];
@@ -153,8 +161,12 @@ export type PreviewedPlugin = About &
     path: string;
     visibility: 'public' | 'private';
     commit: string;
+    /** In words, when its files are from another repository than its marketplace's. */
+    uncheckedCommit: string | null;
     dependencies: DependencyView[];
     counts: PluginCounts;
+    /** Exactly what agents would be given of it, whose digest an approval names. */
+    carried: PluginCarried;
     problems: Problem[];
   };
 
@@ -164,6 +176,8 @@ export type MissingPlugin = { name: string; neededBy: string; message: string };
 type Previewed = {
   marketplaceId: string;
   marketplace: string;
+  /** The repository whose list of plugins is trusted. */
+  marketplaceRepository: string;
   /** The marketplace's commit its entries are of: an approval names it too. */
   marketplaceCommit: string;
   canManage: boolean;
@@ -189,14 +203,14 @@ export type PluginUpdatePreview = Previewed & {
   installId: string;
   from: string;
   to: string;
-  changes: { added: PartName[]; removed: PartName[]; changed: PartName[] };
+  changes: { added: PartName[]; removed: PartName[]; changed: PartName[]; carried: CarriedChanges };
 };
 
 /** Exactly what a person saw in a preview, and approves. */
 export type PluginApproval = {
   marketplaceCommit: string;
-  /** Each plugin the preview named, with its commit. */
-  commits: Record<string, string>;
+  /** Each plugin the preview named, with its commit and the digest of its `carried`. */
+  plugins: Record<string, { commit: string; digest: string }>;
 };
 
 type NotAllowed = { kind: 'not-allowed' };

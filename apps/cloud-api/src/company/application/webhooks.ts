@@ -21,6 +21,9 @@ const PUSH_EVENT = 'push';
 /** Hears a push to a repository a workspace holds, once it is recorded; never awaited. */
 export type Pushed = (workspaceId: string, push: PushFacts) => void;
 
+/** Hears that GitHub changed an installation a workspace holds, once it is recorded; never awaited. */
+export type AccessChanged = (workspaceId: string) => void;
+
 /** One webhook delivery, as GitHub sent it: the body's bytes and the headers that matter. */
 export type WebhookDelivery = {
   /** The body exactly as it arrived: the signature is over these bytes. */
@@ -106,7 +109,12 @@ function whatFailed(error: unknown): string {
  * does not answer is `unavailable`, never thrown.
  */
 export async function recordGitHubEvent(
-  ports: { events: GitHubEventStore; agentRuns?: AgentRunPorts; pushed?: Pushed },
+  ports: {
+    events: GitHubEventStore;
+    agentRuns?: AgentRunPorts;
+    pushed?: Pushed;
+    accessChanged?: AccessChanged;
+  },
   event: GitHubEvent,
 ): Promise<{ kind: 'recorded'; now: boolean } | { kind: 'unavailable'; reason: string }> {
   let recorded: Awaited<ReturnType<GitHubEventStore['record']>>;
@@ -120,6 +128,8 @@ export async function recordGitHubEvent(
   // sync, after the answer. Nothing more is recorded than the event.
   const push = now && event.event === PUSH_EVENT ? pushOf(event.payload) : null;
   if (push && ports.pushed) ports.pushed(event.workspaceId, push);
+  // What the workspace's installation covers changed: so may what its marketplaces can read.
+  if (now && changesInstallation(event.event)) ports.accessChanged?.(event.workspaceId);
   if (now && ports.agentRuns) {
     try {
       await startAgentRunsFor(ports.agentRuns, event);
@@ -161,6 +171,8 @@ export async function receiveGitHubWebhook(
     agentRuns?: AgentRunPorts;
     /** Hears a push, once recorded; left out, a push syncs nothing. */
     pushed?: Pushed;
+    /** Hears that an installation changed, once recorded; left out, nothing is checked then. */
+    accessChanged?: AccessChanged;
     /** What forgets an installation that changed; null or left out when the app is not configured. */
     github?: Pick<GitHubApp, 'forgetInstallation'> | null;
   },
@@ -191,7 +203,12 @@ export async function receiveGitHubWebhook(
 
   const holding: Holding = { installationId, workspaceId };
   const recorded = await recordGitHubEvent(
-    { events: ports.events, agentRuns: ports.agentRuns, pushed: ports.pushed },
+    {
+      events: ports.events,
+      agentRuns: ports.agentRuns,
+      pushed: ports.pushed,
+      accessChanged: ports.accessChanged,
+    },
     { ...delivery, workspaceId, installationId, payload: body.payload },
   );
   if (recorded.kind === 'unavailable') {

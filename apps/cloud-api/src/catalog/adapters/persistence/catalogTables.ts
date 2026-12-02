@@ -68,6 +68,7 @@ export const publicPluginEntries = pgTable(
     commit: text('commit'),
     path: text('path'),
     digest: text('digest'),
+    bytes: integer('bytes'),
     problem: text('problem'),
     summary: text('summary'),
     checkedAt: at('checked_at').notNull(),
@@ -86,7 +87,8 @@ export const publicPluginEntries = pgTable(
 );
 
 /**
- * A public plugin's folder at a commit: by its repository's name in lowercase, the commit and the
+ * A public plugin's folder at a commit, and the id on GitHub of the repository it was read from: by
+ * its repository's name in lowercase, the commit and the
  * folder (`` for the root), what it held (`digest`), or why it was refused (`problem`).
  */
 export const publicPlugins = pgTable(
@@ -96,9 +98,11 @@ export const publicPlugins = pgTable(
     commit: text('commit').notNull(),
     path: text('path').notNull(),
     repository: text('repository').notNull(),
+    repositoryId: bigint('repository_id', { mode: 'number' }),
     state: text('state').notNull(),
     problem: text('problem'),
     digest: text('digest'),
+    bytes: integer('bytes').notNull(),
     readAt: at('read_at').notNull(),
     unusedSince: at('unused_since'),
   },
@@ -109,6 +113,19 @@ export const publicPlugins = pgTable(
     }),
   ],
 );
+
+/**
+ * Repositories folders are stored of, by the name they were read under, in lowercase: the id on
+ * GitHub that name last led to, when that was found public (null: nobody could see it), and when it
+ * was last asked. What is stored of another id under the name is offered to no workspace that does
+ * not have it.
+ */
+export const publicPluginRepositories = pgTable('public_plugin_repository', {
+  repositoryKey: text('repository_key').primaryKey(),
+  repositoryId: bigint('repository_id', { mode: 'number' }),
+  publicAt: at('public_at'),
+  askedAt: at('asked_at').notNull(),
+});
 
 /** A file's text, once, by the SHA-256 of its bytes, whichever public plugins hold it. */
 export const publicPluginFiles = pgTable('public_plugin_file', {

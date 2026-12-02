@@ -1,4 +1,4 @@
-import { Puzzle, RotateCw } from 'lucide-react';
+import { Puzzle, RotateCw, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { MCPS_SECTION_ID } from '../domain/mcpConnections';
@@ -11,6 +11,7 @@ import {
   messageForPluginFailure,
   neededByWords,
   NEEDS_TITLE,
+  notGivenWords,
   NOT_RUN_TITLE,
   notRunWords,
   OPENS_TAB,
@@ -23,6 +24,7 @@ import {
   SEE_IN_MCPS,
   unusedWords,
   UPDATE_AVAILABLE,
+  REVIEW_AND_UPDATE,
   updateToWords,
   WEBSITE,
 } from '../domain/pluginMessages';
@@ -113,10 +115,17 @@ export function PluginPage({
         onRemoved={onRemoved}
       />
       {state.stale && <StaleNote onRetry={() => reload(true)} />}
+      {plugin.notGiven !== null && (
+        <p className="plugins-moved">
+          <TriangleAlert size={14} aria-hidden="true" />
+          <span>{notGivenWords(plugin.notGiven)}</span>
+        </p>
+      )}
       <About plugin={plugin} />
       <PartSections
         held={plugin}
         level={2}
+        withheld={plugin.notGiven !== null}
         notes={{
           mcpServers: (
             <p className="connections-group-purpose">
@@ -225,17 +234,24 @@ function PluginHead({
       </div>
       {plugin.canManage && (
         <div className="plugins-detail-actions">
-          {plugin.updateAvailable !== null && (
+          {(plugin.updateAvailable !== null || plugin.notGiven !== null) && (
             <button
               type="button"
               className="settings-button accent"
-              title={UPDATE_AVAILABLE}
+              title={plugin.updateAvailable === null ? undefined : UPDATE_AVAILABLE}
               onClick={() =>
-                setDialog({ kind: 'update', installId: plugin.installId, title: plugin.title })
+                setDialog({
+                  kind: 'update',
+                  installId: plugin.installId,
+                  title: plugin.title,
+                  notGiven: plugin.notGiven,
+                })
               }
             >
               <RotateCw size={14} aria-hidden="true" />
-              {updateToWords(plugin.updateAvailable)}
+              {plugin.updateAvailable === null
+                ? REVIEW_AND_UPDATE
+                : updateToWords(plugin.updateAvailable)}
             </button>
           )}
           {!ask.asking && (

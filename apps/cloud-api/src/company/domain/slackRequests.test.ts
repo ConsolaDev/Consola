@@ -1,12 +1,8 @@
-import {
-  CODE_REVIEW_TEAM_FILES,
-  parseAgentTeam,
-  readPlugin,
-  SLACK_NO_REPLY,
-} from '@consola/factory-spec';
+import { CODE_REVIEW_TEAM_FILES, parseAgentTeam, SLACK_NO_REPLY } from '@consola/factory-spec';
 import { readFollowUp } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
-import { installedSkillsOf } from './agentRun.js';
+import { installedSkillsOf, offerOf } from './agentRun.js';
+import { pluginHeld } from './agentRun.test-helpers.js';
 import type { CloudSession } from './cloudSession.js';
 import { followUpBody } from './followUp.js';
 import type { SlackMessage } from './slackEvents.js';
@@ -82,38 +78,13 @@ describe('slackRequestStart', () => {
   });
 
   it('carries the skills of the plugins installed for the workspace, and says which', () => {
-    const files = {
-      texts: [
-        { path: '.claude-plugin/plugin.json', content: '{"name":"review-kit"}' },
-        { path: 'skills/check/SKILL.md', content: '---\ndescription: Checks.\n---\nCheck.\n' },
-      ],
-      binaries: [],
-    };
-    const read = readPlugin(files);
-    if (!read.ok) throw new Error('the plugin does not read');
-    const start = slackRequestStart(
-      team,
-      request,
-      'run-1',
-      installedSkillsOf([
-        {
-          installId: 'install-1',
-          name: 'review-kit',
-          repository: 'sprocket/claude-code-marketplace',
-          plugin: read.plugin,
-          entry: {
-            name: 'review-kit',
-            description: '',
-            keywords: [],
-            source: { kind: 'path', path: 'plugins/review-kit' },
-            manifest: {},
-          },
-          files,
-        },
-      ]),
-    );
+    const { plugin, read } = pluginHeld('review-kit', {
+      'skills/check/SKILL.md': '---\ndescription: Checks.\n---\nCheck.\n',
+    });
+    const installed = installedSkillsOf([offerOf(plugin, read)]);
+    const start = slackRequestStart(team, request, 'run-1', installed);
     if (!start.ok) throw new Error(start.reason);
-    expect(start.plugins).toEqual({ carried: ['install-1'], leftOut: [] });
+    expect(start.plugins).toEqual({ carried: ['install-review-kit'], leftOut: [] });
     expect(start.value).not.toHaveProperty('plugins');
     expect(start.value.prompt).toContain('- review-kit:check — Checks.');
   });

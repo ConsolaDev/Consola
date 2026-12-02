@@ -67,6 +67,7 @@ const CATALOG_TABLES: Record<string, string> = {
   public_plugin: 'catalog: a public plugin’s folder, of a repository at a commit',
   public_plugin_file: 'catalog: a public file’s text, once, by its bytes’ digest',
   public_plugin_file_path: 'catalog: which files a public plugin’s folder holds',
+  public_plugin_repository: 'catalog: which repositories anyone can see, and when that was found',
 };
 
 /**

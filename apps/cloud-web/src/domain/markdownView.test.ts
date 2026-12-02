@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isMarksOnly,
   isMarkdownPath,
   linkTarget,
   listContinuation,
@@ -128,5 +129,48 @@ describe('where a link may lead', () => {
     expect(linkTarget('#procedure')).toBeNull();
     expect(linkTarget('mailto:someone@example.com')).toBeNull();
     expect(linkTarget('https://example.com/a b')).toBeNull();
+  });
+});
+
+describe('isMarksOnly', () => {
+  it('is only marks and plain space', () => {
+    for (const text of [
+      '',
+      '# ',
+      '**',
+      '~~',
+      '```',
+      '~~~  ',
+      '> ',
+      '- ',
+      '  10. ',
+      '2)',
+      '[x]',
+      '[ ]',
+      '---',
+      '* * *',
+      '\\',
+    ]) {
+      expect(isMarksOnly(text), JSON.stringify(text)).toBe(true);
+    }
+  });
+
+  it('is nothing that says something, seen or not', () => {
+    for (const text of [
+      '```js',
+      '](https://docs.sprocket.example)',
+      '![',
+      'x',
+      '1',
+      '[y]',
+      '<!--',
+      '\u{FEFF}',
+      '\u{A0}',
+      '--\u{200B}-',
+      '**\n**',
+      '12345678901. ',
+    ]) {
+      expect(isMarksOnly(text), JSON.stringify(text)).toBe(false);
+    }
   });
 });

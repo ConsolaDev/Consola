@@ -83,7 +83,7 @@ export type OrchestratorRefusal =
 export async function prepareOrchestratorStart(
   ports: Pick<
     AgentRunPorts,
-    'factories' | 'serversForRun' | 'runners' | 'installedPluginFiles' | 'report'
+    'factories' | 'serversForRun' | 'runners' | 'installedPlugins' | 'report'
   >,
   workspaceId: string,
   factory: Factory,

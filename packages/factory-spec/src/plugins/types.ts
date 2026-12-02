@@ -1,3 +1,5 @@
+import type { PluginSkillEntry, TeamSkillsFromPlugin } from '../team/types';
+
 /*
  * Agent plugins, in Claude Code's format: a marketplace lists plugins
  * (`.claude-plugin/marketplace.json`), and a plugin is a folder of skills, commands, subagents, MCP
@@ -50,7 +52,10 @@ export type PluginSkill = {
   path: string;
   /** Only a person may run it (`disable-model-invocation: true`): never offered to an agent. */
   personOnly: boolean;
-  /** The folder's files, paths inside the plugin, sorted, `SKILL.md` included. */
+  /**
+   * The folder's files, paths inside the plugin, sorted, `SKILL.md` included, without those of
+   * another skill inside it.
+   */
   files: string[];
 };
 
@@ -89,6 +94,42 @@ export type PluginHook = {
 export type PluginFiles = {
   texts: ReadonlyArray<{ path: string; content: string }>;
   binaries: readonly string[];
+};
+
+/** What a run gets of a plugin: the one object its plan reads of it (`pluginForRun`). */
+export type PluginForRun = TeamSkillsFromPlugin & {
+  /** The GitHub repository its files came from, `owner/name`, which the catalogue names. */
+  repository: string;
+  /** The repository of the marketplace that lists it, whose list an admin trusted. */
+  marketplace: string;
+  /** Why agents get none of it, when it has skills for them, in words. */
+  refused: string | null;
+};
+
+/** A file an agent run carries of a plugin. */
+export type CarriedFile = {
+  /** Its path in the plugin. */
+  path: string;
+  /** Of its text, as UTF-8, in lowercase hex. */
+  sha256: string;
+  characters: number;
+  /** As a run gets it, its placeholders filled in. */
+  text: string;
+};
+
+/** A skill offered to agents, its `SKILL.md`'s path in the plugin, with the files of its folder. */
+export type CarriedSkill = PluginSkillEntry & { files: CarriedFile[] };
+
+/** What a run gets of a plugin, as a person is shown it before they approve it (`forRunShown`). */
+export type PluginCarried = {
+  /** Of everything a run gets of it (`forRunDigest`): what an admin approves. */
+  digest: string;
+  skills: CarriedSkill[];
+  /** The files of no skill's folder, which every skill may read. Sorted by path, as each skill's. */
+  shared: CarriedFile[];
+  characters: number;
+  /** Why agents get none of it, when it has skills for them, in words. */
+  refused: string | null;
 };
 
 export type Plugin = {

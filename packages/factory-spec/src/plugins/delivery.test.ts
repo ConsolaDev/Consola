@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { PLUGIN_SKILL_DESCRIPTION_MAX, pluginSkillFiles } from './delivery';
-import { PLUGIN_MANIFEST_PATH } from './limits';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  forRunDigest,
+  forRunShown,
+  PLUGIN_SKILL_DESCRIPTION_MAX,
+  pluginForRun,
+  pluginSkillFiles,
+} from './delivery';
+import { CARRIED_CHARACTERS_MAX, PLUGIN_MANIFEST_PATH, SERVER_FILES_NAMED_MAX } from './limits';
+import { readPlugin } from './plugin';
 import { entryOf, filesOf, pluginOf, reviewKit } from './testing';
 import type { PluginFiles } from './types';
 
@@ -360,5 +367,267 @@ describe('pluginSkillFiles', () => {
       'plugins/review-kit/skills/checklist/Rules.md',
       'plugins/review-kit/skills/checklist/SKILL.md',
     ]);
+  });
+});
+
+describe('what placeholders are filled in with counts too', () => {
+  const LONG_ROOT = `/${'deep/'.repeat(200)}factory`;
+  const hostile = (token: string, times: number) =>
+    reviewKit({ 'skills/checklist/SKILL.md': skill(undefined, `${token} `.repeat(times)) });
+  const given = (files: PluginFiles, root: string) =>
+    pluginForRun(pluginOf(files), files, {
+      root,
+      name: 'review-kit',
+      repository: 'sprocket/kits',
+      marketplace: 'sprocket/market',
+    });
+
+  it.each([
+    ['braced', '${CLAUDE_PLUGIN_ROOT}'],
+    ['bare', '$CLAUDE_PLUGIN_ROOT'],
+    ["a skill's, braced", '${CLAUDE_SKILL_DIR}'],
+    ["a skill's, bare", '$CLAUDE_SKILL_DIR'],
+  ])('refuses a few hundred KB of them that become far more, %s', (_what, token) => {
+    const files = hostile(token, 15_000);
+    expect(files.texts.reduce((total, file) => total + file.content.length, 0)).toBeLessThan(
+      CARRIED_CHARACTERS_MAX / 2,
+    );
+    const object = given(files, LONG_ROOT);
+    expect(object).toMatchObject({ files: [], skills: [] });
+    expect(object.refused).toContain('hold more than the 1 MB one run carries');
+  });
+
+  it('never builds the longer text: refusing it takes a fraction of the memory it would be', () => {
+    const files = hostile('$CLAUDE_PLUGIN_ROOT', 15_000);
+    const plugin = pluginOf(files);
+    const joins = vi.spyOn(Array.prototype, 'join');
+    pluginForRun(plugin, files, {
+      ...{ root: LONG_ROOT, name: 'review-kit' },
+      ...{ repository: 'sprocket/kits', marketplace: 'sprocket/market' },
+    });
+    const longest = Math.max(
+      0,
+      ...joins.mock.results.map(({ value }) => (typeof value === 'string' ? value.length : 0)),
+    );
+    joins.mockRestore();
+    // 15 000 paths of 1 100 characters are 16 million.
+    expect(longest).toBeLessThan(CARRIED_CHARACTERS_MAX);
+  });
+
+  it('counts every file together, and carries exactly as much as one run may', () => {
+    const value = `${LONG_ROOT}/plugins/review-kit`.length;
+    const skillFile = skill(undefined, 'Read the notes.');
+    const times = Math.floor((CARRIED_CHARACTERS_MAX - skillFile.length) / value);
+    const left = CARRIED_CHARACTERS_MAX - skillFile.length - times * value;
+    const notes = `${'${CLAUDE_PLUGIN_ROOT}'.repeat(times)}${'x'.repeat(left)}`;
+    const of = (text: string) =>
+      given(reviewKit({ 'skills/checklist/SKILL.md': skillFile, 'notes.md': text }), LONG_ROOT);
+    const whole = of(notes);
+    expect(whole.refused).toBeNull();
+    expect(whole.files.reduce((total, file) => total + file.content.length, 0)).toBe(
+      CARRIED_CHARACTERS_MAX,
+    );
+    expect(of(`${notes}x`)).toMatchObject({ files: [], skills: [] });
+  });
+});
+
+describe('pluginForRun', () => {
+  const place = {
+    root: ROOT,
+    name: 'review-kit',
+    repository: 'sprocket/kits',
+    marketplace: 'sprocket/market',
+  };
+  const given = (files: PluginFiles, entry = entryOf()) =>
+    pluginForRun(pluginOf(files, entry), files, place, entry);
+  const digestOf = (files: PluginFiles, entry = entryOf()) => forRunDigest(given(files, entry));
+  const base = {
+    'skills/checklist/SKILL.md': skill(undefined, 'Run ${CLAUDE_SKILL_DIR}/../../scripts/run.sh.'),
+    'scripts/run.sh': 'echo one',
+  };
+
+  it('is the very object a run is planned with, and a person is shown exactly its files', () => {
+    const files = reviewKit({
+      ...base,
+      'hooks/hooks.json': '{}',
+      'agents/reviewer.md': skill(),
+      '.mcp.json': '{"mcpServers":{}}',
+      'skills/mine/SKILL.md': skill('description: Mine.\ndisable-model-invocation: true'),
+      'skills/checklist/logo.png': null,
+    });
+    const object = given(files);
+    const { refused, repository, marketplace, ...carried } = object;
+    expect(carried).toEqual(delivered(files));
+    expect([refused, repository, marketplace]).toEqual([null, 'sprocket/kits', 'sprocket/market']);
+    const shown = forRunShown(object);
+    expect(shown.skills.map((each) => [each.name, each.path])).toEqual([
+      ['review-kit:checklist', 'skills/checklist/SKILL.md'],
+    ]);
+    expect(shown.skills[0]?.files.map((file) => file.path)).toEqual(['skills/checklist/SKILL.md']);
+    expect(shown.shared.map((file) => file.path)).toEqual(['scripts/run.sh']);
+    const every = [...shown.shared, ...shown.skills.flatMap((each) => each.files)];
+    expect(every.map((file) => [`plugins/review-kit/${file.path}`, file.text])).toEqual(
+      object.files.map((file) => [file.path, file.content]),
+    );
+    expect(every.map((file) => file.text).join('\n')).not.toContain('${CLAUDE_SKILL_DIR}');
+    expect(shown.characters).toBe(every.reduce((total, file) => total + file.characters, 0));
+    expect(shown.digest).toBe(forRunDigest(object));
+  });
+
+  it('shows a file under the skill whose folder holds it most closely', () => {
+    const files = filesOf({
+      'SKILL.md': skill('description: The whole.'),
+      'notes.md': 'Notes.',
+      'skills/inner/SKILL.md': skill('description: The inner.'),
+      'skills/inner/deep/rules.md': 'Rules.',
+    });
+    const shown = forRunShown(given(files, entryOf({ manifest: { skills: ['./', './skills'] } })));
+    expect(shown.shared).toEqual([]);
+    expect(shown.skills.map((each) => [each.path, each.files.map((file) => file.path)])).toEqual([
+      ['skills/inner/SKILL.md', ['skills/inner/SKILL.md', 'skills/inner/deep/rules.md']],
+      ['SKILL.md', ['SKILL.md', 'notes.md']],
+    ]);
+  });
+
+  it('has another digest once anything an agent gets of it changes', () => {
+    const digest = digestOf(reviewKit(base));
+    expect(digestOf(reviewKit(base))).toBe(digest);
+    const { 'scripts/run.sh': _script, ...without } = base;
+    const checklist = 'skills/checklist/SKILL.md';
+    const others: Array<[string, PluginFiles]> = [
+      ['a script', reviewKit({ ...base, 'scripts/run.sh': 'echo two' })],
+      ['a file added', reviewKit({ ...base, 'scripts/more.sh': '' })],
+      ['a file removed', reviewKit(without)],
+      ['a file renamed', reviewKit({ ...without, 'scripts/ran.sh': 'echo one' })],
+      ['a description', reviewKit({ ...base, [checklist]: skill('description: Another.') })],
+      [
+        'a skill only a person may run now',
+        reviewKit({
+          ...base,
+          'skills/second/SKILL.md': skill('description: Second.\ndisable-model-invocation: true'),
+          [checklist]: skill('name: renamed\ndescription: Checks a pull request.'),
+        }),
+      ],
+      [
+        'how many of its files are not text',
+        reviewKit({ ...base, 'skills/checklist/a.png': null }),
+      ],
+    ];
+    for (const [what, files] of others) expect([what, digestOf(files)]).not.toEqual([what, digest]);
+    // One no run gets is none of it.
+    expect(digestOf(reviewKit({ ...base, 'hooks/check.sh': 'echo' }))).toBe(digest);
+  });
+
+  it('has another digest for a change of the manifest alone', () => {
+    const more = { ...base, 'extra/deep/SKILL.md': skill('description: Deep.') };
+    const before = digestOf(reviewKit(more));
+    expect(digestOf(reviewKit(more, { skills: ['./extra'] }))).not.toBe(before);
+    const named = { lspServers: './scripts/run.sh' };
+    expect(digestOf(reviewKit(more, named))).not.toBe(before);
+    expect(digestOf(reviewKit(more, { commands: ['./extra/deep/SKILL.md'] }))).not.toBe(before);
+  });
+
+  it('has another digest for a skill turned person-only, and for a change of the entry alone', () => {
+    const two = { ...base, 'skills/second/SKILL.md': skill('description: Second.') };
+    const before = digestOf(reviewKit(two));
+    const turned = 'description: Second.\ndisable-model-invocation: true';
+    expect(digestOf(reviewKit({ ...two, 'skills/second/SKILL.md': skill(turned) }))).not.toBe(
+      before,
+    );
+    const entry = entryOf({ manifest: { hooks: './scripts/run.sh' } });
+    expect(digestOf(reviewKit(two), entry)).not.toBe(before);
+  });
+
+  it('has another digest for another place, name, repository or marketplace', () => {
+    const files = reviewKit(base);
+    const of = (changed: Partial<typeof place>) =>
+      forRunDigest(pluginForRun(pluginOf(files), files, { ...place, ...changed }));
+    const digests = [
+      of({}),
+      of({ root: '/elsewhere' }),
+      of({ name: 'other-kit' }),
+      of({ repository: 'sprocket/other' }),
+      of({ marketplace: 'sprocket/other' }),
+    ];
+    expect(new Set(digests).size).toBe(5);
+  });
+
+  it('has no two objects of one digest, whatever their paths and texts hold', () => {
+    const object = given(reviewKit(base));
+    const file = (path: string, content: string) => ({ path, content });
+    const one = { ...object, files: [file('a\n0 b', ''), file('c', '')] };
+    const two = { ...object, files: [file('a', ''), file('0 b\nc', '')] };
+    expect(forRunDigest(one)).not.toBe(forRunDigest(two));
+    expect(forRunDigest({ ...object, plugin: 'a","b' })).not.toBe(
+      forRunDigest({ ...object, plugin: 'a', repository: `b","${object.repository}` }),
+    );
+  });
+
+  it('is none, in words, past what one run carries, whole files or none', () => {
+    const half = 'x'.repeat(CARRIED_CHARACTERS_MAX / 2);
+    const object = given(reviewKit({ ...base, 'a.md': half, 'b.md': half }));
+    expect(object).toMatchObject({ files: [], skills: [] });
+    expect(object.refused).toContain('hold more than the 1 MB one run carries');
+  });
+
+  it('is none, and nothing to say, for a plugin with no skill an agent may use', () => {
+    expect(given(reviewKit({ 'commands/go.md': skill() }))).toMatchObject({
+      files: [],
+      refused: null,
+    });
+  });
+
+  describe('when which files are for servers or hooks cannot be told, is none, in words:', () => {
+    const UNKNOWN = 'Consola cannot tell which of its files are for servers or hooks';
+    const many = <Item>(item: Item, count = SERVER_FILES_NAMED_MAX + 1) =>
+      Array.from({ length: count }, () => item);
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['things that are no paths before a real one', { hooks: [...many(7), './scripts/run.sh'] }],
+      ['objects before a real one', { mcpServers: [...many({}), './scripts/run.sh'] }],
+      ['a list too long of paths', { lspServers: many('./a') }],
+      ['one far too long', { lspServers: many('./a', 300_000) }],
+      ['a number among them', { hooks: ['./scripts/other.sh', 7] }],
+      ['a list in a list', { hooks: [['./scripts/run.sh']] }],
+      ['a value that is a number', { mcpServers: 7 }],
+      ['a yes', { hooks: true }],
+      ['nothing in a list', { hooks: [null, './x.json'] }],
+      ['a path that climbs out and may come back', { hooks: './../review-kit/scripts/run.sh' }],
+      ['a path of the whole plugin', { hooks: './' }],
+      ['fields under experimental that are none', { experimental: ['hooks'] }],
+      ['a list too long under experimental', { experimental: { lspServers: many(0) } }],
+    ];
+    it.each(cases)('%s, in the manifest', (_what, fields) => {
+      const files = reviewKit(base, fields);
+      const read = readPlugin(files);
+      // Some are refused whole already; whichever it is, no file is carried.
+      if (!read.ok) return;
+      const started = performance.now();
+      const object = pluginForRun(read.plugin, files, place);
+      expect(performance.now() - started).toBeLessThan(1500);
+      expect(object).toMatchObject({ files: [], skills: [] });
+      expect(object.refused).toContain(UNKNOWN);
+    });
+
+    it.each(cases)('%s, in the entry', (_what, fields) => {
+      const entry = entryOf({ manifest: fields });
+      const files = reviewKit(base);
+      const object = pluginForRun(pluginOf(files), files, place, entry);
+      expect(object).toMatchObject({ files: [], skills: [] });
+      expect(object.refused).toContain(UNKNOWN);
+    });
+
+    it('a manifest that is not text, or does not read', () => {
+      const plugin = pluginOf(reviewKit(base));
+      for (const manifest of [null, '{']) {
+        const files = filesOf({ ...base, [PLUGIN_MANIFEST_PATH]: manifest });
+        expect(pluginForRun(plugin, files, place).refused).toContain(UNKNOWN);
+      }
+    });
+  });
+
+  it('takes servers written in place and an address as naming no file', () => {
+    const inPlace = { mcpServers: [{ tracker: {} }, 'https://sprocket.example/a.mcpb'], hooks: {} };
+    const files = reviewKit(base, inPlace);
+    expect(given(files).files).toHaveLength(2);
   });
 });

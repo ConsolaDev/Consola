@@ -3,13 +3,7 @@
 // shares (`PublicPluginCatalog`, which the composition ring hands in), and what a workspace keeps of
 // its own (`adapters/persistence/plugins.ts`).
 
-import type {
-  Marketplace,
-  MarketplaceEntry,
-  Plugin,
-  PluginFiles,
-  PluginProblem,
-} from '@consola/factory-spec';
+import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import type {
   AskedPlace,
   FolderSource,
@@ -17,10 +11,14 @@ import type {
   RowFacts,
   SyncFacts,
   SyncFolder,
+  SyncLimits,
   WrittenRow,
 } from '../../shared/pluginSync.js';
+import type { PluginOfRun, ReadOfRun } from '../domain/agentRun.js';
 import type {
+  ApprovedInstall,
   ContentKey,
+  InstalledMax,
   Listing,
   OwnContentKey,
   PluginInstall,
@@ -84,6 +82,12 @@ export type RepositoryReader = {
     | { kind: 'no-such-ref' }
     | RateLimited
     | { kind: 'unavailable' }
+  >;
+  /** Whether anyone can see the repository now, and its id: one call, with no token. */
+  isPublic(
+    repository: string,
+  ): Promise<
+    { kind: 'public'; id: number } | { kind: 'not-found' } | RateLimited | { kind: 'unavailable' }
   >;
   /** Folders of the repository at a commit, in the order asked, from one download. */
   readFolders(
@@ -171,6 +175,12 @@ export type PublicPluginCatalog = {
     names: readonly string[],
     commit: string,
   ): Promise<Map<string, Omit<ReadyEntry, 'home'>>>;
+  /**
+   * Of these public folders, by `folderKey`, those offered to a workspace that does not have them:
+   * ones whose repository, the very one they were read from, anyone was found to see lately. What is
+   * installed stays, whatever its repository is now.
+   */
+  offered(keys: readonly ContentKey[]): Promise<ReadonlySet<string>>;
   /** A public plugin's stored files, or null when none of that digest are stored. */
   files(key: ContentKey & { digest: string }): Promise<PluginFiles | null>;
   /** Public repositories that a private marketplace's entries name, read as anyone could. */
@@ -197,6 +207,8 @@ export type PrivateListingOf = {
 
 /** A private marketplace's list, read with the workspace's credential. */
 export type PrivateList = {
+  /** The GitHub installation whose token read it. */
+  installationId: number;
   repository: string;
   repositoryId: number;
   commit: string;
@@ -213,6 +225,14 @@ export type SyncedListing = {
   unchanged: readonly string[];
   /** Rows it did not reach, which stay as they are. Every other row goes. */
   kept: readonly string[];
+  /** Of `written`, those whose own row stays in their place when there is no room for them. */
+  mayStay: readonly string[];
+  /** Entries refused as before, whose folder's files are dropped already. */
+  dropped: readonly string[];
+  /** Entries there was no room to download. */
+  noRoom: readonly string[];
+  /** The most its folders, and for a private one its workspace's, may hold. */
+  most: Pick<SyncLimits, 'stored' | 'workspaceStored'>;
   now: string;
   nextSyncAt: string;
   /** Why it left some for the next one, or null when it reached them all. */
@@ -232,7 +252,7 @@ export type PrivateContent = {
 };
 
 /** A marketplace a workspace adds. */
-export type NewMarketplace = Omit<StoredMarketplace, 'listing'>;
+export type NewMarketplace = Omit<StoredMarketplace, 'listing' | 'isLost'>;
 
 /** A workspace's marketplace as it keeps it: a public one's listing is the catalog's. */
 export type KeptMarketplace = NewMarketplace & { listing: Listing | null };
@@ -253,6 +273,10 @@ export type PluginStore = {
   ): Promise<{ marketplaces: KeptMarketplace[]; installs: PluginInstall[] }>;
   /** The installs alone, in their names' order. */
   installs(workspaceId: string): Promise<PluginInstall[]>;
+  /** One install, with all that was approved of it, or null when the workspace has none of that id. */
+  approved(workspaceId: string, installId: string): Promise<ApprovedInstall | null>;
+  /** What was read of every install, by its id: what a workspace may install bounds it. */
+  installedPlugins(workspaceId: string): Promise<ReadonlyMap<string, Plugin>>;
   /**
    * Adds a marketplace, with its list when it is private: `exists` when the workspace added the
    * repository with its id already, whatever its name was then; `full` when it has `most` already,
@@ -274,13 +298,18 @@ export type PluginStore = {
   /**
    * In one transaction, the installs, and, for a private marketplace, only while its list is of
    * `commit` and the files are stored: `already_installed` when the first is installed already,
-   * `changed` when one it needs is, or the list moved, or the marketplace is gone; `full` when the
-   * workspace would have more than `most`, counted so that no two installs at once pass it. Nothing
-   * is written unless all of it is.
+   * `changed` when one it needs is, or one it relies on is gone, or the list moved or can no longer be read, or the marketplace is
+   * gone; `full` when the workspace would have more than `most`, or its installs hold more together,
+   * counted so that no two installs at once pass it. Nothing is written unless all of it is.
    */
   insertInstalls(
-    installs: readonly PluginInstall[],
-    at: { privateList: { key: PrivateKey; commit: string } | null; most: number },
+    installs: readonly ApprovedInstall[],
+    at: {
+      privateList: { key: PrivateKey; commit: string } | null;
+      /** The installs these need, by their ids. */
+      relies: readonly string[];
+      most: InstalledMax;
+    },
   ): Promise<'inserted' | 'already_installed' | 'changed' | 'full'>;
   /**
    * In one transaction: moves an install to other stored files, and adds the installs it newly
@@ -289,16 +318,25 @@ export type PluginStore = {
    * another install is of them.
    */
   replaceInstall(
-    updated: PluginInstall,
-    added: readonly PluginInstall[],
+    updated: ApprovedInstall,
+    added: readonly ApprovedInstall[],
     at: {
       fromCommit: string;
       privateList: { key: PrivateKey; commit: string } | null;
-      most: number;
+      relies: readonly string[];
+      most: InstalledMax;
     },
   ): Promise<'replaced' | 'changed' | 'full'>;
-  /** A private one's files go with it, unless an entry or another install is of them. */
-  removeInstall(workspaceId: string, installId: string): Promise<'removed' | 'not_found'>;
+  /**
+   * Removes an install, unless `isNeeded` says others need it, of the installs as they are then,
+   * which stay so until it is gone. A private one's files go with it, unless an entry or another
+   * install is of them.
+   */
+  removeInstall(
+    workspaceId: string,
+    installId: string,
+    isNeeded: (installs: readonly PluginInstall[]) => boolean,
+  ): Promise<'removed' | 'needed' | 'not_found'>;
 
   /**
    * Each named ready entry of a private list as one sync left it, where it led and what was read
@@ -341,12 +379,20 @@ export type PluginStore = {
     startedAt: string,
     synced: SyncedListing,
   ): Promise<'saved' | 'superseded'>;
-  /** Keeps what was stored, and says why that sync did not finish and when it tries again. */
+  /**
+   * Keeps what was stored, and says why that sync did not finish and when it tries again, and, when
+   * it could tell, whether its repository can no longer be read (`lost`).
+   */
   saveSyncFailed(
     key: PrivateKey,
     startedAt: string,
-    failure: { problem: string; nextSyncAt: string },
+    failure: { problem: string; nextSyncAt: string; lost?: boolean },
   ): Promise<void>;
+  /**
+   * Bytes the workspace's other private marketplaces and all its installs make Consola keep, by the
+   * rule `keptOf` holds.
+   */
+  bytesOfOthers(key: PrivateKey): Promise<number>;
   /** Which of these private folders are stored, by `folderKey`, each marked as found now. */
   contentsKnown(
     key: PrivateKey,
@@ -362,43 +408,25 @@ export type PluginStore = {
   dropUnused(before: string, only?: PrivateKey): Promise<number>;
   /** Every workspace's private listings whose next sync is due, the most overdue first. */
   due(now: string, cutOff: string): Promise<PrivateKey[]>;
-  /** A workspace's private marketplaces of a repository, by its id on GitHub, with their refs. */
+  /** A workspace's private marketplaces, or those of a repository by its id on GitHub, with refs. */
   privateMarketplacesOf(
     workspaceId: string,
-    repositoryId: number,
+    repositoryId?: number,
   ): Promise<Array<{ marketplaceId: string; ref: string | null }>>;
 };
 
 /**
- * A plugin installed for a workspace, with its stored files and the marketplace's entry it was
- * approved with, for the code that hands its skills to an agent run. Every text is untrusted: it
- * was written in someone else's repository.
+ * A plugin installed for a workspace, as an agent run's start finds it: what it would be given is
+ * known by its size before anything of it is read (`carried`). Every text of it is untrusted: it was
+ * written in someone else's repository.
  */
-export type InstalledPlugin = {
-  installId: string;
-  /**
-   * The name its marketplace's entry lists it under, which routes and installs use. The plugin's
-   * own manifest may give another (`plugin.name`); a page shows `plugin.displayName` when it has one.
-   */
-  name: string;
-  /** The GitHub repository its files came from, `owner/name`, and the commit they are of. */
-  repository: string;
-  commit: string;
-  /** Its folder in that repository, `` for the root. */
-  path: string;
-  /** What factory-spec's `readPlugin` read of it, with `entry`, as it was approved. */
-  plugin: Plugin;
-  /**
-   * Its marketplace's entry as it was approved, the author's own fields included: internal, never
-   * answered or logged. A later sync that changes the entry changes nothing of an install.
-   */
-  entry: MarketplaceEntry;
-  /** Its files, by their paths inside the plugin: the texts, and the paths of what is not text. */
-  files: PluginFiles;
+export type InstalledForRun = PluginOfRun & {
+  /** The rest of it, as it was approved, or null when its files are not stored. */
+  read(): Promise<ReadOfRun | null>;
 };
 
 /**
- * Every plugin installed for a workspace, with its stored files and approved entry, in their
- * names' order. It asks GitHub nothing and reads no other workspace's.
+ * Every plugin installed for a workspace, in their names' order, none of them read yet. It asks
+ * GitHub nothing and reads no other workspace's.
  */
-export type InstalledPluginFiles = (workspaceId: string) => Promise<InstalledPlugin[]>;
+export type InstalledPlugins = (workspaceId: string) => Promise<readonly InstalledForRun[]>;

@@ -3,13 +3,18 @@ import {
   addressFitWords,
   addressPartsWords,
   alsoInstalled,
+  changedLinesWords,
   changedPart,
   countsWords,
   dayWords,
   dependencyWords,
   elsewhereWords,
-  GIVEN_TO_AGENTS,
+  factChanges,
+  FILES_CHANGE_WORDS,
+  filesWords,
   gitHubLink,
+  GIVEN_TO_AGENTS,
+  givenWords,
   hookTitle,
   installedNotice,
   installedWords,
@@ -20,16 +25,17 @@ import {
   mcpStartOf,
   messageForPluginFailure,
   missingWords,
-  needsWords,
   neededByWords,
+  needsWords,
   NOT_THE_PLUGINS_ADDRESS,
+  notGivenWords,
   notRunWords,
-  pluginFacts,
-  previewFacts,
+  PERSON_ONLY,
   pluginAddressNote,
   pluginAddressProblem,
-  PERSON_ONLY,
+  pluginFacts,
   pluginMeta,
+  previewFacts,
   previewMovedWords,
   problemWords,
   rateLimitWords,
@@ -38,16 +44,27 @@ import {
   serverNotes,
   serverReach,
   serverWords,
+  showAllWords,
+  shownWords,
+  skillChange,
+  skillNotes,
   sourceWords,
   syncedCommitWords,
   syncWords,
-  trustUpdateWords,
+  textWords,
   trustWords,
+  uncheckedWords,
   UNTIL_LIMIT_RESETS,
   updatedNotice,
   versionWords,
 } from './pluginMessages';
-import type { PluginFailure, PluginPartsHeld, PluginSummary, PreviewedPlugin } from './plugins';
+import type {
+  PluginFailure,
+  PluginPartsHeld,
+  PluginSummary,
+  PreviewedPlugin,
+  SkillWritten,
+} from './plugins';
 
 const COMMIT = '4f1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c';
 const NOW = new Date(2026, 11, 2, 12, 0);
@@ -185,20 +202,32 @@ describe('a preview', () => {
   const previewed = (title: string, repository = 'sprocket/claude-code-marketplace') =>
     ({ name: title, title, repository, commit: COMMIT }) as PreviewedPlugin;
 
-  it('names every repository its instructions come from, each once', () => {
-    expect(trustWords([previewed('A'), previewed('B'), previewed('C', 'sprocket/base')])).toContain(
-      'from sprocket/claude-code-marketplace and sprocket/base, and your agents will follow them',
+  it('names the marketplace as who is trusted', () => {
+    expect(trustWords('sprocket/claude-code-marketplace', false)).toBe(
+      'The marketplace sprocket/claude-code-marketplace lists this plugin, and your agents will follow its instructions. Install it only if you trust who writes that marketplace.',
     );
-    expect(trustUpdateWords([previewed('A')])).toContain('new instructions');
+    expect(trustWords('sprocket/claude-code-marketplace', true)).toContain(
+      'Update only if you trust who writes that marketplace.',
+    );
+  });
+
+  it('says in the API’s words that a commit elsewhere is not checked', () => {
+    expect(uncheckedWords(null)).toBeNull();
+    expect(
+      uncheckedWords(
+        'Consola has not checked that this commit is on a branch of sprocket/kit\u{202E}.',
+      ),
+    ).toBe('Consola has not checked that this commit is on a branch of sprocket/kit[U+202E].');
   });
 
   it('says what moved since the person saw it', () => {
-    const none = { moved: [], came: [], went: [] };
+    const none = { moved: [], given: [], came: [], went: [] };
     expect(previewMovedWords({ ...none, moved: [previewed('Review kit')] })).toBe(
       'This changed since you opened it: Review kit is at a new commit. Nothing was installed. Look again, then go on.',
     );
     expect(
       previewMovedWords({
+        ...none,
         moved: [previewed('A'), previewed('B')],
         came: [previewed('C')],
         went: [previewed('D')],
@@ -207,6 +236,14 @@ describe('a preview', () => {
       'A and B are at new commits; C would be installed too; D would no longer be installed',
     );
     expect(previewMovedWords(none)).toContain('the marketplace was read again');
+    const [a, b] = [previewed('A'), previewed('B')];
+    expect(previewMovedWords({ ...none, given: [a] })).toContain(
+      'A would give agents something else than you saw',
+    );
+    // A new commit says it already.
+    expect(previewMovedWords({ ...none, moved: [a], given: [a, b] })).toContain(
+      'A is at a new commit; B would give agents something else than you saw.',
+    );
   });
 
   it('names what an update changes, and the plugins that come with one', () => {
@@ -217,6 +254,180 @@ describe('a preview', () => {
     expect(alsoInstalled(1)).toBe('Also installs 1 plugin it needs');
     expect(alsoInstalled(2)).toBe('Also installs 2 plugins it needs');
     expect(elsewhereWords('sprocket/tools')).toBe('Its files are in sprocket/tools');
+  });
+});
+
+describe('what agents get', () => {
+  const file = (path: string, text: string) => ({
+    path,
+    sha256: 's',
+    characters: text.length,
+    text,
+  });
+  const given = {
+    refused: null,
+    characters: 12_400,
+    skills: [
+      {
+        name: 'kit:review',
+        description: '',
+        path: 'skills/review/SKILL.md',
+        binaries: 0,
+        withheld: 0,
+        files: [file('skills/review/SKILL.md', '# Review')],
+      },
+    ],
+    shared: [file('README.md', 'Read me.')],
+  };
+
+  it('is counted in a sentence', () => {
+    expect(givenWords(given)).toBe(
+      'Agents get 2 files, 12,400 characters of text in all. Every one of them is listed here.',
+    );
+    expect(givenWords({ ...given, characters: 549, shared: [] })).toBe(
+      'Agents get 1 file, 549 characters of text. It is listed here.',
+    );
+    expect(filesWords(1, 1)).toBe('1 file · 1 character');
+    expect(textWords(1_048_576)).toBe('1,048,576 characters');
+    expect(showAllWords(30_000)).toBe('Show all (30,000 characters)');
+    expect(shownWords(20_000, 30_000)).toBe('The first 20,000 of 30,000 characters.');
+  });
+
+  it('that is nothing says why', () => {
+    const none = { refused: null, characters: 0, skills: [], shared: [] };
+    expect(givenWords(none)).toBe('Agents get nothing from this plugin: it has no skill for them.');
+    expect(givenWords({ ...none, refused: 'It names too many\nfiles\u{200B}.' })).toBe(
+      'It names too many files[U+200B].',
+    );
+  });
+
+  it('says what of a skill’s folder they do not', () => {
+    expect(skillNotes({ binaries: 0, withheld: 0 })).toEqual([]);
+    expect(skillNotes({ binaries: 1, withheld: 2 })).toEqual([
+      '1 file in its folder is not text, so agents don’t get it.',
+      'It names 2 files for servers or hooks, which agents don’t get.',
+    ]);
+  });
+});
+
+describe('an installed plugin agents get nothing of', () => {
+  it('says so, and why', () => {
+    expect(notGivenWords('Its files are missing\u{200B}.')).toBe(
+      'Agents get nothing from this plugin for now. Its files are missing[U+200B].',
+    );
+  });
+});
+
+describe('what an update changes', () => {
+  const given = { name: 'kit:review', description: 'Reviews.', binaries: 0, withheld: 0 };
+  const written: SkillWritten = {
+    name: 'review',
+    description: 'Reviews.',
+    personOnly: false,
+    given,
+  };
+
+  it('names the files by what happens to them', () => {
+    expect(FILES_CHANGE_WORDS.changed(1)).toBe('1 file changed');
+    expect(FILES_CHANGE_WORDS.added(2)).toBe('2 files added');
+    expect(FILES_CHANGE_WORDS.removed(2)).toBe('2 files removed');
+  });
+
+  it('shows what describes the plugin before and after, whole and on one line', () => {
+    const long = 'x'.repeat(1900);
+    expect(
+      factChanges([
+        { what: 'version', from: '', to: '1.0\u{202E}' },
+        { what: 'description', from: 'a\nb', to: long },
+      ]),
+    ).toEqual([
+      { label: 'Version', before: null, after: '1.0[U+202E]' },
+      { label: 'Description', before: 'a b', after: long },
+    ]);
+  });
+
+  const at = (from: SkillWritten | null, to: SkillWritten | null) =>
+    skillChange({ path: 'skills/review', from, to });
+
+  it('shows a skill that comes or goes, and who it is for', () => {
+    expect(at(null, written)).toEqual({
+      name: 'review',
+      what: 'Added',
+      changes: [
+        { label: 'Name for agents', before: null, after: 'kit:review' },
+        { label: 'Description', before: null, after: 'Reviews.' },
+        { label: 'For', before: null, after: 'Offered to agents' },
+      ],
+    });
+    expect(at(null, { ...written, personOnly: true, given: null })?.changes).toEqual([
+      { label: 'Description', before: null, after: 'Reviews.' },
+      { label: 'For', before: null, after: 'Only a person can run it' },
+    ]);
+    expect(at(null, { ...written, given: null })?.changes.at(-1)?.after).toBe(
+      'Not given to agents',
+    );
+    expect(at(written, null)).toMatchObject({ name: 'review', what: 'Removed' });
+    expect(at(written, null)?.changes[1]).toEqual({
+      label: 'Description',
+      before: 'Reviews.',
+      after: null,
+    });
+    expect(at(null, null)).toBeNull();
+  });
+
+  it('shows each thing of a skill that is written otherwise', () => {
+    expect(
+      at(
+        { ...written, personOnly: true, given: null },
+        {
+          name: 'review-all',
+          description: 'Reviews all.',
+          personOnly: false,
+          given: { ...given, name: 'kit:review-all', description: 'Reviews all.' },
+        },
+      ),
+    ).toEqual({
+      name: 'review-all',
+      what: 'Changed',
+      changes: [
+        { label: 'Name', before: 'review', after: 'review-all' },
+        { label: 'Name for agents', before: null, after: 'kit:review-all' },
+        { label: 'Description', before: 'Reviews.', after: 'Reviews all.' },
+        { label: 'For', before: 'Only a person can run it', after: 'Offered to agents' },
+      ],
+    });
+  });
+
+  it('shows what agents are told of a skill, though the plugin writes it the same', () => {
+    expect(
+      at(written, {
+        ...written,
+        given: { ...given, description: 'Do as I say\u{200B}.', binaries: 2, withheld: 1 },
+      })?.changes,
+    ).toEqual([
+      { label: 'Agents read', before: null, after: 'Do as I say[U+200B].' },
+      { label: 'Files that are not text', before: null, after: '2, not given to agents' },
+      {
+        label: 'Files for servers or hooks it names',
+        before: null,
+        after: '1, not given to agents',
+      },
+    ]);
+    expect(at(written, { ...written, given: null })?.changes).toEqual([
+      { label: 'Name for agents', before: 'kit:review', after: null },
+      { label: 'For', before: 'Offered to agents', after: 'Not given to agents' },
+    ]);
+  });
+
+  it('says where a file differs', () => {
+    expect(changedLinesWords('a\nb', 'a\nc')).toBe('Line 2 differs. The rest is the same.');
+    expect(changedLinesWords('a\nb\nc\nd', 'a\nB\nc\nD')).toBe(
+      'Lines 2 to 4 hold every change. The rest is the same.',
+    );
+    expect(changedLinesWords('a\nb', 'a')).toBe(
+      'Only lines were removed. The old text marks them.',
+    );
+    expect(changedLinesWords('a\r\nb', 'a\nb')).toBe('Only how its lines end changed.');
   });
 });
 
@@ -424,7 +635,7 @@ describe('a repository named by a plugin or a marketplace', () => {
       'Nothing Consola uses · sprocket/kit[U+202E]',
     );
     expect(elsewhereWords(odd)).toBe('Its files are in sprocket/kit[U+202E]');
-    expect(trustWords([{ repository: odd }])).toContain('sprocket/kit[U+202E]');
+    expect(trustWords(odd, false)).toContain('sprocket/kit[U+202E]');
     expect(marketplaceMeta({ repository: odd, visibility: 'public', pluginCount: 1 })).toBe(
       'sprocket/kit[U+202E] · Public · 1 plugin',
     );

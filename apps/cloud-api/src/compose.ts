@@ -71,7 +71,7 @@ import type { ForgottenSignIn } from './company/application/connectionPorts.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
 import { createMcpCredentials } from './company/application/mcpCredentials.js';
 import { createMcpSignIn } from './company/application/mcpSignIn.js';
-import { createPlugins, installedPluginFiles } from './company/application/plugins.js';
+import { createPlugins, installedPlugins } from './company/application/plugins.js';
 import { createInstallationLimits } from './company/application/pluginRepositories.js';
 import { createPluginSyncs } from './company/application/pluginSync.js';
 import { createLanes } from './shared/lanes.js';
@@ -429,6 +429,7 @@ export async function composeApi(
     // The catalog's reader takes no credential, so none ever reaches it.
     reader: {
       resolve: (repository, ref) => repositoryReader.resolve(repository, { ref: ref ?? undefined }),
+      isPublic: (repository) => repositoryReader.isPublic(repository),
       readFolders: (repository, sha, folders) =>
         repositoryReader.readFolders(repository, sha, folders),
     },
@@ -457,7 +458,7 @@ export async function composeApi(
   // Every agent run, whatever started it, carries the installed plugins' skills, from their stored
   // files.
   const pluginsForRuns = (workspaceId: string) =>
-    installedPluginFiles({ store: pluginStore, catalog }, workspaceId);
+    installedPlugins({ store: pluginStore, catalog }, workspaceId);
 
   // Saved app documents, which the gateway serves on an origin of their own (42.45, CON-213):
   // with its app origin configured and a pass key to sign their grants with, else none.
@@ -494,7 +495,7 @@ export async function composeApi(
       factories: company.factories,
       runs: company.runs,
       ...runServers,
-      installedPluginFiles: pluginsForRuns,
+      installedPlugins: pluginsForRuns,
       teams: company.teams,
       report,
     },
@@ -521,12 +522,16 @@ export async function composeApi(
         factories: company.factories,
         runs: company.runs,
         ...runServers,
-        installedPluginFiles: pluginsForRuns,
+        installedPlugins: pluginsForRuns,
         report,
       },
       // A push to a repository a workspace holds syncs its private marketplaces of it.
       pushed: (workspaceId, push) => {
         later(() => pluginSyncs.pushed(workspaceId, push));
+      },
+      // An installation that changed may have lost, or won back, a private marketplace's repository.
+      accessChanged: (workspaceId) => {
+        later(() => pluginSyncs.accessChanged(workspaceId));
       },
     },
   });
@@ -574,7 +579,7 @@ export async function composeApi(
                 factories: company.factories,
                 runs: company.runs,
                 ...runServers,
-                installedPluginFiles: pluginsForRuns,
+                installedPlugins: pluginsForRuns,
                 teams: company.teams,
                 membership,
                 apps: slackStores.apps,

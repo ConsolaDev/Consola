@@ -10,6 +10,8 @@ import {
   bigint,
   boolean,
   foreignKey,
+  index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -51,7 +53,8 @@ export const pluginMarketplaces = pgTable(
  * list's commit, when, factory-spec's `Marketplace` and its problems as JSON, and how its syncs
  * stand: `sync_started_at` names the sync that runs, `sync_round_at` is when the round of syncs that
  * goes on began, once one left some of its entries for the next, and `sync_wanted` says a push came
- * that none has read.
+ * that none has read. `installation_id` is the GitHub installation whose token last read it, and
+ * `access_lost` says the last sync that could tell found it can no longer be read.
  */
 export const pluginListings = pgTable(
   'plugin_listing',
@@ -70,6 +73,8 @@ export const pluginListings = pgTable(
     syncStartedAt: at('sync_started_at'),
     syncRoundAt: at('sync_round_at'),
     syncWanted: boolean('sync_wanted').notNull().default(false),
+    installationId: bigint('installation_id', { mode: 'number' }).notNull(),
+    accessLost: boolean('access_lost').notNull().default(false),
   },
   (table) => [
     primaryKey({ name: 'plugin_listing_pk', columns: [table.workspaceId, table.marketplaceId] }),
@@ -85,7 +90,7 @@ export const pluginListings = pgTable(
  * Each entry of a private listing a sync has reached, and when (`checked_at`): where it led (a
  * repository, its name in lowercase, a commit and a folder), what that folder held (`digest`) and
  * what was read of it with the entry (`summary`, factory-spec's `Plugin` as JSON), or why it cannot
- * be installed (`problem`). Its files are the workspace's own, or, for an entry in another, public
+ * be installed (`problem`), and the `bytes` of its folder's texts. Its files are the workspace's own, or, for an entry in another, public
  * repository, the catalog's (`home`).
  */
 export const pluginEntries = pgTable(
@@ -101,6 +106,7 @@ export const pluginEntries = pgTable(
     commit: text('commit'),
     path: text('path'),
     digest: text('digest'),
+    bytes: integer('bytes'),
     problem: text('problem'),
     summary: text('summary'),
     checkedAt: at('checked_at').notNull(),
@@ -121,7 +127,8 @@ export const pluginEntries = pgTable(
 /**
  * A private plugin's folder at a commit of its marketplace's repository, read with the workspace's
  * credential: what it held (`digest`), or why it was not kept (`problem`), and when a sync last
- * found it (`found_at`). It is its marketplace's, and goes with it.
+ * found it (`found_at`). One whose files no plugin could be made of is `dropped`: they are gone, and
+ * its digest stays, so it is not downloaded again. It is its marketplace's, and goes with it.
  */
 export const pluginContents = pgTable(
   'plugin_content',
@@ -133,6 +140,7 @@ export const pluginContents = pgTable(
     state: text('state').notNull(),
     problem: text('problem'),
     digest: text('digest'),
+    bytes: integer('bytes').notNull(),
     foundAt: at('found_at').notNull(),
   },
   (table) => [
@@ -148,7 +156,30 @@ export const pluginContents = pgTable(
   ],
 );
 
-/** A private plugin's file, by its path in its folder: `content` null for one not text. */
+/** A private file's text, once per marketplace, by the SHA-256 of its bytes, whatever holds it. */
+export const pluginTexts = pgTable(
+  'plugin_text',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    marketplaceId: text('marketplace_id').notNull(),
+    sha256: text('sha256').notNull(),
+    content: text('content').notNull(),
+    bytes: integer('bytes').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'plugin_text_pk',
+      columns: [table.workspaceId, table.marketplaceId, table.sha256],
+    }),
+    foreignKey({
+      name: 'plugin_text_marketplace_fk',
+      columns: [table.workspaceId, table.marketplaceId],
+      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.marketplaceId],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** A private plugin's file, by its path in its folder: `sha256` null for one not text. */
 export const pluginContentFiles = pgTable(
   'plugin_content_file',
   {
@@ -157,7 +188,7 @@ export const pluginContentFiles = pgTable(
     commit: text('commit').notNull(),
     path: text('path').notNull(),
     filePath: text('file_path').notNull(),
-    content: text('content'),
+    sha256: text('sha256'),
   },
   (table) => [
     primaryKey({
@@ -174,14 +205,23 @@ export const pluginContentFiles = pgTable(
         pluginContents.path,
       ],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'plugin_content_file_text_fk',
+      columns: [table.workspaceId, table.marketplaceId, table.sha256],
+      foreignColumns: [pluginTexts.workspaceId, pluginTexts.marketplaceId, pluginTexts.sha256],
+    }),
+    index('plugin_content_file_text').on(table.workspaceId, table.marketplaceId, table.sha256),
   ],
 );
 
 /**
  * A plugin installed for the workspace, by the name its marketplace lists it under, once per
  * marketplace: the stored files it is pinned to (`home`, the repository, its name in lowercase,
- * the commit and the folder, and their digest), the marketplace's entry it was approved with and
- * what was read of it then, both JSON and internal. Its marketplace stays while it is installed.
+ * the commit and the folder, and their digest), the repository of its marketplace as it was then,
+ * the digest of everything a run is given of it as it was approved and how many characters that is,
+ * its entry's digest, what a list shows of it (`facts`, JSON), and what only one install's page and a
+ * run read: the marketplace's entry it was approved with and what was read of it then, both JSON and
+ * internal. Its marketplace stays while it is installed.
  */
 export const pluginInstalls = pgTable(
   'plugin_install',
@@ -196,6 +236,12 @@ export const pluginInstalls = pgTable(
     commit: text('commit').notNull(),
     path: text('path').notNull(),
     digest: text('digest').notNull(),
+    bytes: integer('bytes').notNull(),
+    marketplaceRepository: text('marketplace_repository').notNull(),
+    forRunDigest: text('for_run_digest').notNull(),
+    carried: integer('carried').notNull(),
+    entryDigest: text('entry_digest').notNull(),
+    facts: text('facts').notNull(),
     entry: text('entry').notNull(),
     plugin: text('plugin').notNull(),
     installedBy: text('installed_by').notNull(),

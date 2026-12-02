@@ -5,8 +5,9 @@ import type { SyncFacts } from '../../shared/pluginSync.js';
 /*
  * The public plugin catalog (CON-268): what public GitHub repositories hold of agent plugins, read
  * without any credential, kept once for every workspace. It is platform data, a level above
- * workspaces, as accounts are: it belongs to no workspace, and can always be read again from
- * GitHub. A workspace keeps, in its own tables, which public marketplaces it added and which
+ * workspaces, as accounts are: it belongs to no workspace. Not all of it can be read again: a
+ * repository may turn private, be deleted or be pushed over, and an install then rests on what is
+ * stored here alone. A workspace keeps, in its own tables, which public marketplaces it added and which
  * plugins it installed, by this catalog's keys alone (a repository's id, a commit, a folder).
  * Every text in it is untrusted: someone else wrote it.
  */
@@ -21,7 +22,7 @@ export type ContentKey = { repository: string; commit: string; path: string };
 export type PinnedContent = ContentKey & { digest: string };
 
 /** A ready entry: where it led, what its folder held there, and what was read of it. */
-export type ReadyEntry = PinnedContent & { summary: Plugin };
+export type ReadyEntry = PinnedContent & { bytes: number; summary: Plugin };
 
 /** A listing's key as one text. */
 export const catalogKeyText = (key: CatalogKey): string => `${key.repositoryId} ${key.ref ?? ''}`;
@@ -60,6 +61,14 @@ export function maySyncForPerson(sync: SyncFacts, now: number): boolean {
 export const NOT_PUBLIC =
   'Its repository cannot be read by anyone now: it is gone, or private. It keeps what it stored, ' +
   'and syncs no more until it can be read again.';
+
+/**
+ * A stored folder is offered to a workspace that does not have it only while its repository was
+ * found public this long ago at most; a sync asks again of any not found so for a while. What is
+ * installed stays as it is, whatever its repository is now.
+ */
+export const PUBLIC_HOLDS_SECONDS = 48 * 60 * 60;
+export const PUBLIC_ASKED_AGAIN_SECONDS = 20 * 60 * 60;
 
 /**
  * How many reads with no credential an hour each asker may make. GitHub allows 60 calls of its API

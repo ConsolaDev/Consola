@@ -7,6 +7,7 @@
  */
 
 import type { AgentServer } from '../agents';
+import type { PluginForRun } from '../plugins/types';
 
 /** One file of a factory, by its path relative to the factory's folder. */
 export type TeamFile = { readonly path: string; readonly content: string };
@@ -195,11 +196,9 @@ export type TeamSkillsFromPlugin = {
 };
 
 /** An installed plugin's skills, offered to a run's plan: which install it is, and where it came from. */
-export type InstalledPluginSkills = TeamSkillsFromPlugin & {
+export type InstalledPluginSkills = Omit<PluginForRun, 'refused'> & {
   /** The install's id, by which the plan's answer names it (`PluginsCarried`). */
   id: string;
-  /** The GitHub repository its files came from, `owner/name`, which the catalogue names. */
-  repository: string;
 };
 
 /** What one run may carry, as the protocol that hands it to a runner caps it. */
@@ -219,15 +218,22 @@ export type AgentRunCaps = {
 /** The skills of the plugins installed for the run's workspace, and the caps they must fit in. */
 export type InstalledSkills = {
   plugins: readonly InstalledPluginSkills[];
+  /** The installed plugins the caller could not offer, which the catalogue names with why. */
+  refused?: ReadonlyArray<
+    Pick<InstalledPluginSkills, 'id' | 'plugin' | 'repository' | 'marketplace'> & {
+      reason: PluginNotCarried;
+    }
+  >;
   caps: AgentRunCaps;
 };
 
 /**
  * Why a run does not carry an installed plugin's skills: they do not fit beside what it carries
  * already (`too-large`), a plugin before it in name order has its name where case is ignored
- * (`name-taken`), or one of its files cannot be carried under its path (`paths`).
+ * (`name-taken`), one of its files cannot be carried under its path (`paths`), its files are not
+ * stored (`missing`), or they are not the ones an admin approved (`not-approved`).
  */
-export type PluginNotCarried = 'too-large' | 'name-taken' | 'paths';
+export type PluginNotCarried = 'too-large' | 'name-taken' | 'paths' | 'missing' | 'not-approved';
 
 /** Which installed plugins a plan carries the skills of, by install id, and which not and why. */
 export type PluginsCarried = {

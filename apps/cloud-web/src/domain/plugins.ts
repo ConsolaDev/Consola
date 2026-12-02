@@ -6,6 +6,7 @@ import {
   SUBAGENTS_SECTION_ID,
 } from './pluginsRoute';
 import type { Refusal } from './refusal';
+import type { UpdateStanding } from './pluginUpdate';
 import { oneLineOf } from './unseen';
 
 /**
@@ -34,6 +35,13 @@ export type PreviewedPlugin = Schemas['PreviewedPlugin'];
 export type MissingPlugin = Schemas['MissingPlugin'];
 export type PluginUpdated = Schemas['PluginUpdated'];
 export type PluginPartName = Schemas['PluginPartName'];
+/** Everything agents would get of a plugin, and nothing else: what an approval covers. */
+export type PluginCarried = Schemas['PluginCarried'];
+export type CarriedSkill = Schemas['PluginCarriedSkill'];
+export type CarriedFile = Schemas['PluginCarriedFile'];
+/** What an update changes of what agents get. */
+export type CarriedChanges = Schemas['PluginCarriedChanges'];
+export type SkillWritten = Schemas['PluginSkillWritten'];
 /** Exactly what the person saw in a preview, and approves. */
 export type PluginApproval = Schemas['PluginApproval'];
 export type PluginDetail = Schemas['PluginDetail'];
@@ -364,11 +372,19 @@ export function textPath(part: TextPart, row: { path: string }): string {
 /** What a preview shows that an approval sends back: the marketplace's commit, and each plugin's. */
 export type Previewed = Pick<PluginPreview, 'marketplaceCommit' | 'plugins'>;
 
-/** The approval of exactly what a preview showed: each plugin at exactly its commit. */
+/**
+ * The approval of exactly what a preview showed: each plugin at exactly its commit, giving agents
+ * exactly what its digest is of.
+ */
 export function approvalOf(preview: Previewed): PluginApproval {
   return {
     marketplaceCommit: preview.marketplaceCommit,
-    commits: Object.fromEntries(preview.plugins.map(({ name, commit }) => [name, commit])),
+    plugins: Object.fromEntries(
+      preview.plugins.map(({ name, commit, carried }) => [
+        name,
+        { commit, digest: carried.digest },
+      ]),
+    ),
   };
 }
 
@@ -376,6 +392,8 @@ export function approvalOf(preview: Previewed): PluginApproval {
 export type PreviewMoves = {
   /** Plugins at another commit now. */
   moved: PreviewedPlugin[];
+  /** Plugins that would give agents something else now. */
+  given: PreviewedPlugin[];
   /** Plugins that would come now and did not before. */
   came: PreviewedPlugin[];
   /** Plugins that would have come and no longer would. */
@@ -385,11 +403,14 @@ export type PreviewMoves = {
 export function movesBetween(before: Previewed, after: Previewed): PreviewMoves {
   const was = new Map(before.plugins.map((plugin) => [plugin.name, plugin]));
   const now = new Set(after.plugins.map((plugin) => plugin.name));
-  return {
-    moved: after.plugins.filter((plugin) => {
+  const differ = (by: (plugin: PreviewedPlugin) => string) =>
+    after.plugins.filter((plugin) => {
       const held = was.get(plugin.name);
-      return held !== undefined && held.commit !== plugin.commit;
-    }),
+      return held !== undefined && by(held) !== by(plugin);
+    });
+  return {
+    moved: differ((plugin) => plugin.commit),
+    given: differ((plugin) => plugin.carried.digest),
     came: after.plugins.filter((plugin) => !was.has(plugin.name)),
     went: before.plugins.filter((plugin) => !now.has(plugin.name)),
   };
@@ -402,11 +423,27 @@ export function previewOffers(
   return preview.installId === null && preview.canManage ? 'install' : 'nothing';
 }
 
-/** Whether an update would change anything: the commit it is at is the one it would move to. */
+/**
+ * Whether there is an update to approve: another commit, a plugin it now needs, a part that changes,
+ * or anything but the very same for agents that they are given now (`standing`).
+ */
 export function updateOffers(
-  preview: Pick<PluginUpdatePreview, 'from' | 'to' | 'plugins'>,
+  preview: Pick<PluginUpdatePreview, 'from' | 'to' | 'plugins' | 'changes'>,
+  standing: UpdateStanding,
 ): boolean {
-  return preview.from !== preview.to || preview.plugins.length > 1;
+  const { added, removed, changed } = preview.changes;
+  return (
+    standing.kind !== 'same' ||
+    preview.from !== preview.to ||
+    preview.plugins.length > 1 ||
+    added.length + removed.length + changed.length > 0
+  );
+}
+
+/** The skills of a plugin that agents are not given, so its own text is where they are read. */
+export function skillsNotGiven(plugin: Pick<PreviewedPlugin, 'skills' | 'carried'>): SkillPart[] {
+  const given = new Set(plugin.carried.skills.map((skill) => skill.path));
+  return plugin.skills.filter((skill) => !given.has(textPath('skills', skill)));
 }
 
 /** Whether a person may ask what a plugin would bring: a private repository is its managers' to read. */

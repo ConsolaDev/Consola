@@ -133,7 +133,21 @@ export function skillsOf(
     const skill = skillAt(folder, place, options.pluginName, problems);
     if (skill !== undefined) skills.push(skill);
   }
-  return firstOfEachName(skills, 'skill', problems);
+  return withOwnFiles(firstOfEachName(skills, 'skill', problems));
+}
+
+/** Each file in the skill whose folder holds it most closely, and in no other: so each is there once. */
+function withOwnFiles(skills: readonly PluginSkill[]): PluginSkill[] {
+  const folders = new Set(skills.map((skill) => skill.path));
+  const closest = (file: string): string => {
+    let path = folderOf(file);
+    while (!folders.has(path) && path !== '') path = folderOf(path);
+    return path;
+  };
+  return skills.map((skill) => ({
+    ...skill,
+    files: skill.files.filter((file) => closest(file) === skill.path),
+  }));
 }
 
 const isMarkdown = (path: string): boolean =>

@@ -1,9 +1,22 @@
-import type { MarketplaceEntry, Plugin, PluginMcpServer } from '@consola/factory-spec';
+import { entryDigest, forRunDigest, readPlugin } from '@consola/factory-spec';
+import type {
+  MarketplaceEntry,
+  Plugin,
+  PluginForRun,
+  PluginMcpServer,
+} from '@consola/factory-spec';
 import { describe, expect, it } from 'vitest';
 import {
+  ACCESS_LOST,
+  BEFORE_UNKNOWN,
+  carriedChanges,
   changesBetween,
   connectable,
   dependencyState,
+  entryStateOf,
+  forRunOf,
+  installFactsOf,
+  isAccessLost,
   mayReadMarketplace,
   neededBy,
   NOT_SYNCED_YET,
@@ -15,7 +28,14 @@ import {
   updateOf,
   webAddress,
 } from './plugins.js';
-import type { EntryState, Listing, PluginInstall, StoredMarketplace } from './plugins.js';
+import type {
+  CarriedChanges,
+  EntryState,
+  GivenPlugin,
+  Listing,
+  PluginInstall,
+  StoredMarketplace,
+} from './plugins.js';
 import type { SyncFacts } from '../../shared/pluginSync.js';
 
 const SHA = 'a'.repeat(40);
@@ -96,6 +116,7 @@ const marketplace = (over: Partial<StoredMarketplace> = {}): StoredMarketplace =
   addedBy: 'ana',
   addedAt: '2026-12-02T09:00:00.000Z',
   listing: listing(),
+  isLost: false,
   ...over,
 });
 
@@ -109,8 +130,12 @@ const install = (over: Partial<PluginInstall> = {}): PluginInstall => ({
   commit: SHA,
   path: 'plugins/review-kit',
   digest: 'digest-1',
-  entry: entry('review-kit', { kind: 'path', path: 'plugins/review-kit' }),
-  plugin: plugin(),
+  bytes: 100,
+  marketplaceRepository: 'sprocket/claude-code-marketplace',
+  forRunDigest: '0'.repeat(64),
+  carried: 0,
+  entryDigest: entryDigest(entry('review-kit', { kind: 'path', path: 'plugins/review-kit' })),
+  facts: installFactsOf(plugin()),
   installedBy: 'ana',
   installedAt: '2026-12-02T09:00:00.000Z',
   ...over,
@@ -173,6 +198,32 @@ describe('an update', () => {
   });
 });
 
+describe('a private marketplace the workspace can no longer read', () => {
+  const lost = marketplace({ private: true, isLost: true });
+
+  it('is one its last sync could not read, or whose installation is no longer held', () => {
+    expect(isAccessLost({ installationId: 41, lost: false }, [41, 42])).toBe(false);
+    expect(isAccessLost({ installationId: 41, lost: true }, [41])).toBe(true);
+    expect(isAccessLost({ installationId: 41, lost: false }, [42])).toBe(true);
+    expect(isAccessLost({ installationId: 41, lost: false }, [])).toBe(true);
+  });
+
+  it('has every plugin refused in words, and offers no update', () => {
+    expect(entryStateOf(lost, 'review-kit')).toEqual({
+      state: 'refused',
+      problem: ACCESS_LOST,
+      commit: SHA,
+    });
+    expect(entryStateOf(lost, 'unread')).toBeUndefined();
+    const moved = { ...lost, listing: listing({ 'review-kit': readyAt('x', OTHER, 'digest-2') }) };
+    expect(updateOf(install(), moved)).toBeNull();
+    expect(updateOf(install(), { ...moved, isLost: false })).toBe(OTHER);
+    expect(
+      dependencyState({ name: 'diff-tools' }, lost, { marketplaces: [lost], installs: [] }),
+    ).toEqual({ status: 'missing', message: ACCESS_LOST });
+  });
+});
+
 describe('a sync, as it is shown', () => {
   const now = Date.parse('2026-12-02T10:00:00.000Z') / 1000;
   const started = (startedAt: string | null): SyncFacts => ({
@@ -225,7 +276,9 @@ describe('what a plugin needs', () => {
 
   it('names the installs that need one, itself aside', () => {
     const diff = install({ installId: 'i2', name: 'diff-tools' });
-    const review = install({ plugin: plugin({ dependencies: [{ name: 'diff-tools' }] }) });
+    const review = install({
+      facts: installFactsOf(plugin({ dependencies: [{ name: 'diff-tools' }] })),
+    });
     expect(neededBy(diff, all([review, diff])).map((each) => each.installId)).toEqual(['i1']);
     expect(neededBy(review, all([review, diff]))).toEqual([]);
   });
@@ -291,6 +344,120 @@ describe('a plugin’s parts', () => {
       removed: [{ kind: 'command', name: 'old' }],
       changed: [{ kind: 'skill', name: 'review' }],
     });
+  });
+});
+
+describe('what an update changes of everything a run gets', () => {
+  const files = {
+    texts: [
+      { path: 'skills/one/SKILL.md', content: '---\ndescription: One.\n---\nOne.' },
+      { path: 'skills/one/rules.md', content: 'Rules.' },
+      { path: 'skills/two/SKILL.md', content: '---\ndescription: Two.\n---\nTwo.' },
+      { path: 'notes.md', content: 'Notes.' },
+    ],
+    binaries: ['skills/one/logo.png'],
+  };
+  const about = {
+    ...{
+      name: 'review-kit',
+      repository: 'sprocket/kits',
+      marketplaceRepository: 'sprocket/market',
+    },
+    ...{ path: 'plugins/review-kit', entry: entry('review-kit', { kind: 'path', path: '' }) },
+  };
+  const found = readPlugin(files, about.entry);
+  if (!found.ok) throw new Error('the plugin does not read');
+  const given = forRunOf({ ...about, plugin: found.plugin, files });
+  const before: GivenPlugin = { ...about, plugin: found.plugin, given };
+
+  /** Every way one field of the object can be another, each alone. */
+  function others(): Array<[string, PluginForRun]> {
+    const changed: Array<[string, PluginForRun]> = [
+      ['its name', { ...given, plugin: 'other-kit' }],
+      ['its repository', { ...given, repository: 'sprocket/other' }],
+      ['its marketplace', { ...given, marketplace: 'sprocket/other' }],
+      ['one skill less', { ...given, skills: given.skills.slice(1) }],
+      ['one file less', { ...given, files: given.files.slice(1) }],
+      [
+        'one skill more',
+        {
+          ...given,
+          skills: [
+            ...given.skills,
+            {
+              ...{ name: 'review-kit:new', description: '', binaries: 0, withheld: 0 },
+              path: 'plugins/review-kit/skills/new/SKILL.md',
+            },
+          ],
+        },
+      ],
+      [
+        'one file more',
+        { ...given, files: [...given.files, { path: 'plugins/review-kit/new.md', content: '' }] },
+      ],
+    ];
+    for (const [at, skill] of given.skills.entries()) {
+      for (const key of Object.keys(skill) as Array<keyof typeof skill>) {
+        const was = skill[key];
+        const other =
+          typeof was === 'number'
+            ? was + 1
+            : key === 'path'
+              ? was.replace('/SKILL.md', '-moved/SKILL.md')
+              : `${was} changed`;
+        const skills = given.skills.map((each, index) =>
+          index === at ? { ...skill, [key]: other } : each,
+        );
+        changed.push([`the ${key} of ${skill.name}`, { ...given, skills }]);
+      }
+    }
+    for (const [at, file] of given.files.entries()) {
+      for (const key of ['path', 'content'] as const) {
+        const list = given.files.map((each, index) =>
+          index === at ? { ...file, [key]: `${file[key]}x` } : each,
+        );
+        changed.push([`the ${key} of ${file.path}`, { ...given, files: list }]);
+      }
+    }
+    return changed;
+  }
+
+  const listed = ({ facts, skills, files: its }: CarriedChanges) =>
+    facts.length + skills.length + its.added.length + its.removed.length + its.changed.length;
+
+  it('is nothing while the object is the same', () => {
+    const changes = carriedChanges(before, { ...before, given: structuredClone(given) });
+    expect([changes.unchanged, changes.beforeUnknown, listed(changes)]).toEqual([true, null, 0]);
+  });
+
+  it.each(others())('is said, and shown in a list, when it is %s alone', (_what, other) => {
+    expect(forRunDigest(other)).not.toBe(forRunDigest(given));
+    for (const [was, is] of [
+      [given, other],
+      [other, given],
+    ] as const) {
+      const changes = carriedChanges({ ...before, given: was }, { ...before, given: is });
+      expect(changes.unchanged).toBe(false);
+      expect(listed(changes)).toBeGreaterThan(0);
+    }
+  });
+
+  it('is the same whatever order its skills and files come in', () => {
+    const turned = {
+      ...given,
+      skills: [...given.skills].reverse(),
+      files: [...given.files].reverse(),
+    };
+    const changes = carriedChanges(before, { ...before, given: turned });
+    expect([changes.unchanged, listed(changes)]).toEqual([true, 0]);
+  });
+
+  it('is all of it, and never the same, with nothing approved to compare with', () => {
+    const changes = carriedChanges(null, before);
+    expect(changes).toMatchObject({ unchanged: false, beforeUnknown: BEFORE_UNKNOWN });
+    expect(changes.files.added).toHaveLength(given.files.length);
+    const nothing = { ...before, given: { ...given, skills: [], files: [] } };
+    expect(listed(carriedChanges(null, nothing))).toBeGreaterThan(0);
   });
 });
 

@@ -622,6 +622,17 @@
   margin-top: 2px;
 }
 
+/* A long text, drawn from its start: how much there is, and all of it on request. */
+.plugins-cut {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  color: var(--gray-a10);
+  font-size: var(--font-size-sm);
+}
+
 .plugins-text-failed {
   display: flex;
   flex-direction: column;
@@ -636,6 +647,11 @@
   padding-bottom: 20px;
 }
 
+/* An update shows the old text beside the new one. */
+.plugins-dialog.wide {
+  width: min(1040px, calc(100vw - 32px));
+}
+
 /* Open, its head and foot stay and what is between them scrolls. */
 .plugins-dialog[open] {
   display: flex;
@@ -644,6 +660,8 @@
 }
 
 .plugins-dialog-body {
+  /* What is placed in it (words for a screen reader alone) scrolls with it, not with the dialog. */
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -699,6 +717,226 @@
 .plugins-moved svg {
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+/* ---- What agents get: a skill's files under what agents read of it, or the shared ones ---- */
+
+.plugins-unchecked {
+  margin: 0;
+  color: var(--amber-11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.plugins-group {
+  border: 1px solid var(--gray-a5);
+  border-radius: 10px;
+  background: var(--gray-a1);
+}
+
+.plugins-group > summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 9px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.plugins-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.plugins-group > summary:hover {
+  background: var(--gray-a2);
+}
+
+.plugins-group > summary:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: -2px;
+}
+
+.plugins-group[open] > summary > .plugins-row-chevron {
+  transform: rotate(90deg);
+}
+
+.plugins-group[open] > summary {
+  border-bottom: 1px solid var(--gray-a4);
+  border-radius: 9px 9px 0 0;
+}
+
+.plugins-group-title {
+  color: var(--gray-12);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.plugins-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plugins-files > .plugins-row + .plugins-row {
+  border-top: 1px solid var(--gray-a3);
+}
+
+.plugins-group .plugins-files .plugins-file {
+  padding-left: 28px;
+}
+
+.plugins-group .plugins-files .plugins-row-body {
+  padding-left: 28px;
+}
+
+/* A text not near enough to the screen to be drawn yet. */
+.plugins-later {
+  height: 240px;
+}
+
+/* A file's whole path: one cut short could hide where it ends. */
+.plugins-file {
+  align-items: baseline;
+  padding-block: 7px;
+}
+
+.plugins-file .plugins-row-chevron {
+  align-self: flex-start;
+}
+
+.plugins-file-path {
+  flex: 1;
+  min-width: 0;
+  color: var(--gray-12);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* What else a plugin holds, under its fold. */
+.plugins-rest {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---- What an update changes ---- */
+
+.plugins-changes {
+  gap: 14px;
+}
+
+.plugins-facts-changed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.plugins-facts-changed > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 2px 8px;
+}
+
+.plugins-facts-changed dt {
+  grid-row: span 2;
+  color: var(--gray-a10);
+}
+
+.plugins-facts-changed dd {
+  display: flex;
+  grid-column: 2;
+  gap: 8px;
+  margin: 0;
+  color: var(--gray-12);
+  overflow-wrap: anywhere;
+}
+
+.plugins-side {
+  flex: 0 0 44px;
+  color: var(--green-11);
+}
+
+.plugins-facts-changed dd[data-side="before"] {
+  color: var(--gray-a11);
+}
+
+.plugins-facts-changed dd[data-side="before"] .plugins-side {
+  color: var(--red-11);
+}
+
+.plugins-skill-change {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plugins-skill-change-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  margin: 0;
+  color: var(--gray-a11);
+}
+
+.plugins-change-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plugins-change-files > .plugins-change-kind {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.plugins-change-files > .plugins-files {
+  overflow: hidden;
+  border: 1px solid var(--gray-a5);
+  border-radius: 10px;
+  background: var(--gray-a1);
+}
+
+.plugins-changes .plugins-change-files > .plugins-files {
+  padding-left: 0;
+  gap: 0;
+}
+
+.plugins-change-files[data-kind="added"] > .plugins-change-kind {
+  color: var(--green-11);
+}
+
+.plugins-change-files[data-kind="removed"] > .plugins-change-kind {
+  color: var(--red-11);
+}
+
+.plugins-change-files[data-kind="changed"] > .plugins-change-kind {
+  color: var(--amber-11);
+}
+
+.plugins-change-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* The old text beside the new one, above it where there is no room for both. */
+.plugins-compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.plugins-compare > .plugins-quiet {
+  grid-column: 1 / -1;
 }
 
 .plugins-change {
@@ -830,6 +1068,27 @@
   .plugins-change {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
+  }
+
+  .plugins-facts-changed > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plugins-facts-changed dt,
+  .plugins-facts-changed dd {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .plugins-row-body,
+  .plugins-group .plugins-files .plugins-row-body {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 900px) {
+  .plugins-compare {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

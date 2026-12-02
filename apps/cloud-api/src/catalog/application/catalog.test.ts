@@ -39,7 +39,9 @@ afterAll(() => database.close());
 
 beforeEach(async () => {
   await database.db.execute(
-    sql.raw('truncate public_plugin_listing, public_plugin, public_plugin_file cascade'),
+    sql.raw(
+      'truncate public_plugin_listing, public_plugin, public_plugin_file, public_plugin_repository cascade',
+    ),
   );
   gitHub = fakePublicGitHub();
   store = createCatalogStore(database.db);
@@ -401,6 +403,95 @@ describe('a sync', () => {
   });
 });
 
+describe('how much one marketplace may hold', () => {
+  it('leaves out what is past it, in words, and keeps the version stored of what was there', async () => {
+    const big = (name: string, size: number) =>
+      pluginFiles(`plugins/${name}`, name, 'x'.repeat(size));
+    const list = marketplaceFile([{ name: 'one' }, { name: 'two' }, { name: 'three' }]);
+    const { push, repository } = gitHub.repository(REPOSITORY, {
+      ...list,
+      ...big('one', 1500),
+      ...big('two', 1500),
+      ...big('three', 1500),
+    });
+    const first = repository.main;
+    const catalog = catalogOf({ stored: 9000 });
+    const { key, synced } = await open(catalog);
+    expect(synced).toEqual({ kind: 'synced', cut: false });
+    const listing = await listingOf(key);
+    expect(await statesOf(key)).toEqual({ one: 'ready', two: 'ready', three: 'refused' });
+    expect(listing.entries.three).toMatchObject({
+      problem: expect.stringContaining('holds more than the 9000 bytes Consola keeps of one'),
+    });
+    expect(listing.problems.at(-1)?.message).toContain('three');
+
+    const second = push({ ...list, ...big('one', 1500), ...big('two', 4000), ...big('three', 10) });
+    now += 600;
+    await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
+    const { entries } = await listingOf(key);
+    expect(entries.one).toMatchObject({ state: 'ready', commit: second });
+    expect(entries.two).toMatchObject({ state: 'ready', commit: first });
+  });
+});
+
+describe('a refused plugin', () => {
+  const broken = (name: string, size: number) => ({
+    [`plugins/${name}/.claude-plugin/plugin.json`]: '{',
+    [`plugins/${name}/skills/${name}/SKILL.md`]: `${name} ${'x'.repeat(size)}`,
+  });
+
+  it('counts until its files go, keeps its record, and is not downloaded again', async () => {
+    const names = ['bad-1', 'bad-2'];
+    const list = marketplaceFile([...names, 'one'].map((name) => ({ name })));
+    const files = {
+      ...list,
+      ...Object.assign({}, ...names.map((name) => broken(name, 2000))),
+      ...pluginFiles('plugins/one', 'one', 'y'.repeat(1000)),
+    };
+    gitHub.repository(REPOSITORY, files);
+    const catalog = catalogOf({ stored: 5000 });
+    const { key } = await open(catalog);
+    expect(await statesOf(key)).toEqual({ 'bad-1': 'refused', 'bad-2': 'refused', one: 'refused' });
+    const kept = await filesKept();
+    expect(kept).toBeGreaterThan(2);
+    for (let round = 0; round < 2; round++) {
+      now += UNUSED_GRACE_SECONDS;
+      await catalog.cleanUp();
+    }
+    const rows = await database.db.select().from(publicPlugins);
+    expect(rows.filter((row) => row.path.includes('bad')).map((row) => row.state)).toEqual([
+      'dropped',
+      'dropped',
+    ]);
+    gitHub.askedSince();
+    await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
+    // With its files gone there is room, and the refused ones are asked for no more.
+    expect(await statesOf(key)).toEqual({ 'bad-1': 'refused', 'bad-2': 'refused', one: 'ready' });
+    const reads = gitHub.askedSince().filter((each) => each.startsWith('read'));
+    expect(reads.join()).not.toContain('bad');
+  });
+
+  it('keeps its files while an install is of them', async () => {
+    const pinned = gitHub.repository('sprocket/outside', pluginFiles('kit', 'kit'));
+    const sha = pinned.repository.main;
+    const source = { source: 'git-subdir', url: 'sprocket/outside', path: 'kit', sha };
+    const { push } = gitHub.repository(REPOSITORY, marketplaceFile([{ name: 'kit', source }]));
+    const catalog = catalogOf();
+    const { key } = await open(catalog);
+    const entry = (await listingOf(key)).entries.kit;
+    if (entry?.state !== 'ready') throw new Error('It is not ready.');
+    installed = [{ repository: entry.repository, commit: entry.commit, path: entry.path }];
+    // Now an entry of other words, which no plugin can be made with.
+    push(marketplaceFile([{ name: 'kit', source, strict: false, skills: ['./nowhere'] }]));
+    for (let round = 0; round < 3; round++) {
+      now += UNUSED_GRACE_SECONDS;
+      await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
+      await catalog.cleanUp();
+    }
+    expect((await store.files(entry))?.texts).toHaveLength(2);
+  });
+});
+
 describe('GitHub’s limit for reads with no credential', () => {
   it('is said with when it resets, and nothing is asked until then', async () => {
     gitHub.repository(REPOSITORY, tools(['notes']));
@@ -516,7 +607,8 @@ describe('what the catalog keeps', () => {
     // As a caller that lies to the compiler would.
     read: read as ReadAsAnyone<FoldersAnswer>,
     readAt: new Date(now * 1000).toISOString(),
-    keepEmpty: true,
+    repositoryId: 7,
+    arePathsPublic: true,
   });
 
   it('is only what its own reads with no credential found, whatever a type says', async () => {
@@ -653,7 +745,261 @@ describe('what the catalog keeps', () => {
   });
 });
 
+describe('a repository that nobody can see any more', () => {
+  const HOUR = 60 * 60;
+  const OUTSIDE = 'sprocket/outside';
+  /** Marketplaces that pin a plugin of another repository at a commit, so no ref is ever asked. */
+  const pinning = (sha: string, names = ['kit', 'kit-again']) =>
+    marketplaceFile(
+      names.map((name) => ({
+        name,
+        source: { source: 'git-subdir', url: OUTSIDE, path: 'kit', sha },
+      })),
+    );
+  const seen = () => gitHub.askedSince().filter((each) => each.startsWith('see '));
+
+  const pinned = async () => {
+    const outside = gitHub.repository(OUTSIDE, pluginFiles('kit', 'outside'));
+    gitHub.repository(REPOSITORY, pinning(outside.repository.main));
+    const catalog = catalogOf();
+    const { key } = await open(catalog);
+    const listing = { ...key, repository: REPOSITORY };
+    const shown = async () => (await catalog.listings([key]))[0]?.entries ?? {};
+    const ready = async () => {
+      const { commit } = await listingOf(key);
+      return [...(await catalog.ready(key, ['kit', 'kit-again'], commit)).keys()];
+    };
+    return { outside, catalog, key, listing, shown, ready };
+  };
+
+  it('is asked of once a sync, however many entries name it, and not again within a day', async () => {
+    const { catalog, listing, ready } = await pinned();
+    expect(await ready()).toEqual(['kit', 'kit-again']);
+    // As it was read, once: whose files these are.
+    expect(seen()).toEqual([`see ${OUTSIDE}`]);
+    now += HOUR;
+    await catalog.refresh(listing, SPROCKET);
+    expect(seen()).toEqual([]);
+    now += 20 * HOUR;
+    await catalog.refresh(listing, SPROCKET);
+    expect(seen()).toEqual([`see ${OUTSIDE}`]);
+    expect(await ready()).toEqual(['kit', 'kit-again']);
+  });
+
+  it('is refused at the next sync, and what is installed of it is untouched', async () => {
+    const { outside, catalog, key, listing, ready } = await pinned();
+    const entry = (await listingOf(key)).entries.kit;
+    if (entry?.state !== 'ready') throw new Error('not ready');
+    const { state: _state, ...content } = entry;
+    installed.push(content);
+    outside.repository.private = true;
+    now += 21 * HOUR;
+    await catalog.refresh(listing, SPROCKET);
+    expect((await listingOf(key)).entries).toMatchObject({
+      kit: { state: 'refused', problem: PRIVATE_ELSEWHERE },
+      'kit-again': { state: 'refused', problem: PRIVATE_ELSEWHERE },
+    });
+    expect(await ready()).toEqual([]);
+    now += 10 * UNUSED_GRACE_SECONDS;
+    await catalog.cleanUp();
+    await catalog.cleanUp();
+    expect((await catalog.files(content))?.texts).toHaveLength(2);
+  });
+
+  it('is not offered to another marketplace that names the same commit', async () => {
+    const { outside, catalog } = await pinned();
+    outside.repository.private = true;
+    now += 21 * HOUR;
+    gitHub.repository('umbrella/market', pinning(outside.repository.main));
+    const theirs = await open(catalog, 'umbrella/market', UMBRELLA);
+    expect(await statesOf(theirs.key)).toEqual({ kit: 'refused', 'kit-again': 'refused' });
+  });
+
+  it('is offered no more once there was no asking of it for two days', async () => {
+    const { catalog, key, listing, shown, ready } = await pinned();
+    const entry = (await listingOf(key)).entries.kit;
+    const ask = gitHub.reader.isPublic;
+    gitHub.reader.isPublic = async () => ({ kind: 'unavailable' });
+    now += 47 * HOUR;
+    // Those there was no asking of are left for the next sync, as they were.
+    expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'synced', cut: true });
+    expect(Object.keys(await shown())).toEqual(['kit', 'kit-again']);
+    now += 2 * HOUR;
+    expect([await shown(), await ready()]).toEqual([{}, []]);
+    if (entry?.state !== 'ready') throw new Error('not ready');
+    expect(await catalog.files(entry)).not.toBeNull();
+
+    gitHub.reader.isPublic = ask;
+    await catalog.refresh(listing, SPROCKET);
+    expect(await ready()).toEqual(['kit', 'kit-again']);
+  });
+
+  it('re-created under its name is another one: what is stored of the old one is offered no more', async () => {
+    const { outside, catalog, key, listing, ready } = await pinned();
+    const entry = (await listingOf(key)).entries.kit;
+    if (entry?.state !== 'ready') throw new Error('not ready');
+    outside.remove();
+    const again = gitHub.repository(OUTSIDE, pluginFiles('kit', 'outside', 'Another.'));
+    expect(again.repository.id).not.toBe(outside.repository.id);
+    now += 21 * HOUR;
+    await catalog.refresh(listing, SPROCKET);
+    expect(await ready()).toEqual([]);
+    expect((await listingOf(key)).entries.kit).toMatchObject({ state: 'refused' });
+    expect(await catalog.offered([entry])).toEqual(new Set());
+    // Nor as another list names the old commit, or once its plain name is found public again.
+    gitHub.repository('umbrella/market', pinning(outside.repository.main));
+    const theirs = await open(catalog, 'umbrella/market', UMBRELLA);
+    expect(await statesOf(theirs.key)).toEqual({ kit: 'refused', 'kit-again': 'refused' });
+    expect((await catalog.files(entry))?.texts).toHaveLength(2);
+  });
+
+  it('renamed is the same one, and stays offered', async () => {
+    const { outside, catalog, listing, ready } = await pinned();
+    outside.repository.formerNames.push(OUTSIDE);
+    outside.repository.name = 'sprocket/renamed';
+    now += 21 * HOUR;
+    await catalog.refresh(listing, SPROCKET);
+    expect(await ready()).toEqual(['kit', 'kit-again']);
+  });
+
+  it('is not offered while nobody knows which repository it was of', async () => {
+    const { catalog, key, listing, ready } = await pinned();
+    const entry = (await listingOf(key)).entries.kit;
+    if (entry?.state !== 'ready') throw new Error('not ready');
+    await database.db.execute(sql.raw('update public_plugin set repository_id = null'));
+    expect(await ready()).toEqual([]);
+    now += 21 * HOUR;
+    await catalog.refresh(listing, SPROCKET);
+    expect(await ready()).toEqual([]);
+    expect(await catalog.files(entry)).not.toBeNull();
+  });
+
+  describe('that GitHub does not answer for', () => {
+    const many = async (count: number) => {
+      const names = Array.from({ length: count }, (_, index) => `k${index}`);
+      const commits = names.map(
+        (name) => gitHub.repository(`sprocket/${name}`, pluginFiles('', name)).repository.main,
+      );
+      gitHub.repository(
+        REPOSITORY,
+        marketplaceFile(
+          names.map((name, index) => ({
+            name,
+            source: { source: 'github', repo: `sprocket/${name}`, sha: commits[index] },
+          })),
+        ),
+      );
+      const catalog = catalogOf();
+      const { key } = await open(catalog);
+      now += 21 * HOUR;
+      seen();
+      const refresh = () => catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
+      const silent = new Set<string>();
+      const ask = gitHub.reader.isPublic;
+      gitHub.reader.isPublic = async (repository) => {
+        const answer = await ask(repository);
+        return silent.has(repository) ? { kind: 'unavailable' } : answer;
+      };
+      return { refresh, silent, named: (name: string) => `see sprocket/${name}` };
+    };
+
+    it('does not stop the others, and goes behind them the next time', async () => {
+      const { refresh, silent, named } = await many(5);
+      silent.add('sprocket/k0');
+      expect(await refresh()).toEqual({ kind: 'synced', cut: true });
+      expect(seen()).toEqual(['k0', 'k1', 'k2', 'k3', 'k4'].map(named));
+      now += HOUR;
+      expect(await refresh()).toEqual({ kind: 'synced', cut: true });
+      // Only it is still to be asked of.
+      expect(seen()).toEqual([named('k0')]);
+    });
+
+    it('ends the asking after a few, and those not reached come first the next time', async () => {
+      const { refresh, silent, named } = await many(6);
+      for (const name of ['k0', 'k1', 'k2']) silent.add(`sprocket/${name}`);
+      await refresh();
+      expect(seen()).toEqual(['k0', 'k1', 'k2'].map(named));
+      now += HOUR;
+      await refresh();
+      expect(seen()).toEqual(['k3', 'k4', 'k5', 'k0', 'k1', 'k2'].map(named));
+    });
+  });
+
+  it('is asked of within what the asker may read, the longest unasked first', async () => {
+    const names = Array.from({ length: PUBLIC_READS.asker.calls + 5 }, (_, index) => `k${index}`);
+    const commits = names.map(
+      (name) => gitHub.repository(`sprocket/${name}`, pluginFiles('', name)).repository.main,
+    );
+    gitHub.repository(
+      REPOSITORY,
+      marketplaceFile(
+        names.map((name, index) => ({
+          name,
+          source: { source: 'github', repo: `sprocket/${name}`, sha: commits[index] },
+        })),
+      ),
+    );
+    const catalog = catalogOf();
+    const { key } = await open(catalog);
+    const listing = { ...key, repository: REPOSITORY };
+    now += 21 * HOUR;
+    seen();
+    expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'synced', cut: true });
+    const first = seen();
+    // The list's own two calls come first.
+    expect(first).toHaveLength(PUBLIC_READS.asker.calls - 2);
+    now += HOUR;
+    expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'synced', cut: false });
+    const second = seen();
+    expect(new Set([...first, ...second]).size).toBe(names.length);
+    expect(second).toHaveLength(names.length - first.length);
+  });
+
+  it('is not offered to a private marketplace that names it either', async () => {
+    const { outside, catalog } = await pinned();
+    const folder = {
+      ...{ home: 'public' as const, repository: OUTSIDE, path: 'kit' },
+      commit: outside.repository.main,
+    };
+    expect(await catalog.offered([folder])).toEqual(new Set([folderKey(folder)]));
+    outside.repository.private = true;
+    now += 21 * HOUR;
+    const reads = catalog.publicReads(UMBRELLA);
+    const known = await reads.source.known([folder], now + 60);
+    expect(known.states.get(folderKey(folder))).toEqual({
+      state: 'refused',
+      problem: PRIVATE_ELSEWHERE,
+    });
+    expect(await catalog.offered([folder])).toEqual(new Set());
+  });
+
+  it('leaves no word of itself: a name nobody can see is kept nowhere', async () => {
+    const catalog = catalogOf();
+    await catalog.publicReads(UMBRELLA).place('umbrella/a-secret-project', null, 'plans');
+    const rows = await database.db.execute(sql.raw('select * from public_plugin_repository'));
+    expect(JSON.stringify(rows)).not.toContain('a-secret-project');
+  });
+});
+
 describe('public folders that a private marketplace names', () => {
+  it('leave no path of its own in a repository past what Consola reads', async () => {
+    gitHub.repository('sprocket/outside', pluginFiles('kit', 'outside'));
+    const read = gitHub.reader.readFolders;
+    gitHub.reader.readFolders = async () => ({ kind: 'too-large', message: 'It is too large.' });
+    const reads = catalogOf().publicReads(UMBRELLA);
+    const folder = {
+      ...{ home: 'public' as const, repository: 'sprocket/outside' },
+      ...{ commit: 'c'.repeat(40), path: 'a-secret-project' },
+    };
+    const answer = await reads.source.read([folder]);
+    expect(answer.kind === 'stored' && answer.states.get(folderKey(folder))).toEqual({
+      state: 'refused',
+      problem: 'It is too large.',
+    });
+    expect(await database.db.select().from(publicPlugins)).toEqual([]);
+    gitHub.reader.readFolders = read;
+  });
+
   it('are read on the asker’s part, and kept with no word of that marketplace’s own', async () => {
     const { repository } = gitHub.repository('sprocket/outside', pluginFiles('kit', 'outside'));
     const reads = catalogOf().publicReads(UMBRELLA);

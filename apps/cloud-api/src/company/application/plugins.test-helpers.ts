@@ -101,6 +101,13 @@ export function fakeGitHub() {
         },
       };
     },
+    async isPublic(repository) {
+      if (state.down) return { kind: 'unavailable' };
+      const found = repositories.find(
+        (each) => each.name.toLowerCase() === repository.toLowerCase(),
+      );
+      return found && !found.private ? { kind: 'public', id: found.id } : { kind: 'not-found' };
+    },
     async readFolders(repository, sha, folders, token) {
       const credential = token === undefined ? null : (tokens.get(token) ?? -1);
       asked.push({ what: 'read', repository, credential, sha });
@@ -237,7 +244,8 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
     const [folder] = read.folders;
     if (!folder?.ok) return { state: 'refused', problem: folder?.message ?? '' };
     contents.set(folderKey({ repository, commit, path }), folder);
-    return { state: 'read', digest: folder.digest };
+    const bytes = folder.files.texts.reduce((total, file) => total + file.content.length, 0);
+    return { state: 'read', digest: folder.digest, bytes };
   }
 
   async function place(repository: string, ref: string | null, path: string): Promise<AskedPlace> {
@@ -296,7 +304,11 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
         else {
           const pinned = { ...key, digest: state.digest };
           entries[name] = { state: 'ready', ...pinned };
-          ready.set(name, { ...pinned, summary: parsed.plugin satisfies Plugin });
+          ready.set(name, {
+            ...pinned,
+            bytes: state.state === 'read' ? state.bytes : 0,
+            summary: parsed.plugin satisfies Plugin,
+          });
         }
       }
     }
@@ -334,13 +346,17 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
   };
 
   const source: FolderSource<PluginFiles> = {
-    known: async () => new Map<string, FolderState>(),
+    known: async () => ({
+      states: new Map<string, FolderState>(),
+      unasked: new Set<string>(),
+      stop: null,
+    }),
     async read(folders) {
       const states = new Map<string, FolderState>();
       for (const { repository, commit, path } of folders) {
         states.set(folderKey({ repository, commit, path }), await keep(repository, commit, path));
       }
-      return { kind: 'stored', states, bytes: 0 };
+      return { kind: 'stored', states };
     },
     files: async (folder) => contents.get(folderKey(folder))?.files ?? null,
   };
@@ -373,6 +389,8 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
       const found = contents.get(folderKey(key));
       return found?.digest === key.digest ? found.files : null;
     },
+    // The real one's own rule, which its tests hold: here, all of them.
+    offered: async (keys) => new Set(keys.map(folderKey)),
     publicReads: () => ({ place, source }),
   };
   return catalog;

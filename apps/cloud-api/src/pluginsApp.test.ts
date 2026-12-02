@@ -240,10 +240,12 @@ const tenMinutesLater = () =>
 /** The preview's approval, whole: the marketplace's commit and every plugin's. */
 const approvalOf = (preview: {
   marketplaceCommit: string;
-  plugins: Array<{ name: string; commit: string }>;
+  plugins: Array<{ name: string; commit: string; carried: { digest: string } }>;
 }) => ({
   marketplaceCommit: preview.marketplaceCommit,
-  commits: Object.fromEntries(preview.plugins.map((each) => [each.name, each.commit])),
+  plugins: Object.fromEntries(
+    preview.plugins.map(({ name, commit, carried }) => [name, { commit, digest: carried.digest }]),
+  ),
 });
 
 describe('a marketplace, and installing from it', () => {
@@ -297,7 +299,7 @@ describe('a marketplace, and installing from it', () => {
     expect(preview.body.plugins[0].skills[0].text).toContain(SKILL_MARK);
 
     const approval = approvalOf(preview.body);
-    const moved = { ...approval, commits: { 'review-kit': approval.commits['review-kit'] } };
+    const moved = { ...approval, plugins: { 'review-kit': approval.plugins['review-kit'] } };
     expect(
       await ask('POST', INSTALL, { marketplaceId, name: 'review-kit' }, owner, moved),
     ).toMatchObject({ status: 409, body: { error: 'plugin_moved' } });
@@ -425,7 +427,7 @@ describe('a marketplace, and installing from it', () => {
     gitHub.repository(REPOSITORY, standardFiles());
     const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
     expect(
-      await ask('POST', INSTALL, { marketplaceId, name: 'review-kit' }, owner, { commits: 'all' }),
+      await ask('POST', INSTALL, { marketplaceId, name: 'review-kit' }, owner, { plugins: 'all' }),
     ).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
     expect(await ask('GET', PREVIEW, { marketplaceId, name: 'nowhere' }, owner)).toEqual({
       status: 404,
