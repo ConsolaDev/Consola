@@ -18,6 +18,7 @@ import {
 } from '@consola/conversation-client/work-log/item-detail';
 import { getQuestionAnswerText } from '@consola/conversation-client/work-log/user-input';
 import { Button } from '@radix-ui/themes';
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 
 import { CodeTokens } from '../code/CodeTokens.tsx';
@@ -29,8 +30,8 @@ import { Markdown } from '../markdown/Markdown.tsx';
 import { stepImages } from '../timeline/entries.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
 import { CommandOutput, ReadingLine } from './CommandOutput.tsx';
-import { diffLines, MAX_DIFF_LINES, replacementLines } from './diff.ts';
-import type { DiffLine } from './diff.ts';
+import { cutDiff, diffLines, replacementLines } from './diff.ts';
+import type { CutDiff, DiffLine } from './diff.ts';
 import { cutEdges } from './cutEdges.ts';
 import { StepImages } from './Images.tsx';
 import { editCounts } from './present.ts';
@@ -122,12 +123,22 @@ function ToolBody({ step }: { readonly step: StepOf<'dynamic_tool'> }) {
   );
 }
 
+/** What was left out, in words, or null for nothing. */
+function cutWords({ missing, shortened }: CutDiff): string | null {
+  const words = [
+    missing === 0 ? null : `${count(missing, 'more line', 'more lines')} not shown`,
+    shortened === 0 ? null : `${count(shortened, 'long line', 'long lines')} cut short`,
+  ].filter((each) => each !== null);
+  return words.length === 0 ? null : `… ${words.join(', ')}`;
+}
+
 function DiffText({ lines }: { readonly lines: readonly DiffLine[] }) {
-  const drawn = lines.slice(0, MAX_DIFF_LINES);
+  const cut = useMemo(() => cutDiff(lines), [lines]);
+  const words = cutWords(cut);
   return (
     <pre className="cui-log-diff" ref={cutEdges}>
       <code>
-        {drawn.map(({ kind, text }, index) => (
+        {cut.lines.map(({ kind, text }, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a change's lines never reorder; each is its place
           <span className="cui-log-diff-line" data-kind={kind} key={index}>
             {text}
@@ -135,11 +146,7 @@ function DiffText({ lines }: { readonly lines: readonly DiffLine[] }) {
           </span>
         ))}
       </code>
-      {lines.length > drawn.length ? (
-        <span className="cui-cut">
-          {`… ${count(lines.length - drawn.length, 'more line', 'more lines')} not shown`}
-        </span>
-      ) : null}
+      {words === null ? null : <span className="cui-cut">{words}</span>}
     </pre>
   );
 }
@@ -174,7 +181,7 @@ function EditBody({ step }: { readonly step: StepOf<'file_change'> }) {
   const { item: whole, reading } = useItemDetail(step);
   const { onOpenFileChange, workspaceRoot } = useConversationView();
   const item = whole.type === 'file_change' ? whole : step.item;
-  const lines = editLines(item);
+  const lines = useMemo(() => editLines(item), [item]);
   const paths =
     item.changes !== undefined && item.changes.length > 0
       ? item.changes.map(({ path, oldPath }) => ({ path, oldPath }))

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { diffLines, replacementLines } from './diff.ts';
+import {
+  cutDiff,
+  diffLines,
+  MAX_DIFF_CHARS,
+  MAX_DIFF_LINES,
+  MAX_LINE_CHARS,
+  replacementLines,
+} from './diff.ts';
 
 const read = (lines: ReadonlyArray<{ kind: string; text: string }>) =>
   lines.map(({ kind, text }) => `${kind}: ${text}`);
@@ -57,5 +64,33 @@ describe('replacementLines', () => {
     expect(read(replacementLines('', 'a\nb'))).toEqual(['add: a', 'add: b']);
     expect(read(replacementLines('a', ''))).toEqual(['remove: a']);
     expect(read(replacementLines('a\na', 'a'))).toEqual(['context: a', 'remove: a']);
+  });
+});
+
+describe('cutDiff', () => {
+  const add = (text: string) => ({ kind: 'add', text }) as const;
+
+  it('draws a change whole where it fits', () => {
+    const lines = [add('one'), add('two')];
+    expect(cutDiff(lines)).toEqual({ lines, missing: 0, shortened: 0 });
+  });
+
+  it('draws no more than so many lines', () => {
+    const { lines, missing, shortened } = cutDiff(
+      Array.from({ length: MAX_DIFF_LINES + 7 }, () => add('x')),
+    );
+    expect([lines.length, missing, shortened]).toEqual([MAX_DIFF_LINES, 7, 0]);
+  });
+
+  it('draws no more than so many characters, of a line and of all of them', () => {
+    const one = cutDiff([add('x'.repeat(5_000_000)), add('y')]);
+    expect(one.lines.map(({ text }) => text.length)).toEqual([MAX_LINE_CHARS, 1]);
+    expect([one.missing, one.shortened]).toEqual([0, 1]);
+    const all = cutDiff(Array.from({ length: 3000 }, () => add('x'.repeat(MAX_LINE_CHARS))));
+    expect(all.lines).toHaveLength(MAX_DIFF_CHARS / MAX_LINE_CHARS);
+    expect(all.missing).toBe(3000 - all.lines.length);
+    // A character is never cut in two.
+    const emoji = cutDiff([add(`${'x'.repeat(MAX_LINE_CHARS - 1)}😀`)]);
+    expect(emoji.lines[0]?.text).toBe('x'.repeat(MAX_LINE_CHARS - 1));
   });
 });

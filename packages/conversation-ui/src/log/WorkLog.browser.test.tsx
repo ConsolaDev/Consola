@@ -766,6 +766,18 @@ describe('what an opened row reads', () => {
     expect(container.textContent).not.toContain('Open in Changes');
   });
 
+  it('is as much of a huge change as a page can draw, and says what is left out', async () => {
+    const item = edit('change', `${WORKSPACE_ROOT}/dist/app.js`);
+    const diffStr = `@@ -1,2 +1,2 @@\n-${'x'.repeat(3_000_000)}\n+${'y'.repeat(3_000_000)}\n`;
+    const { source } = sourceOf({ change: { ...item, diffStr } });
+    const { container } = await draw(rowsOf(item), { itemSource: source });
+    await press(container, 'Edited dist/app.js');
+    await expect
+      .poll(() => container.querySelector('.cui-log-diff')?.textContent)
+      .toContain('… 2 long lines cut short');
+    expect(container.querySelector('.cui-log-diff')?.textContent?.length).toBeLessThan(10_000);
+  });
+
   it('is a tool’s input and result', async () => {
     const call = tool('call', 'sprocket.lookup_ticket', { ticket: 'CAT-42', full: true });
     const { source } = sourceOf({
