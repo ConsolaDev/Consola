@@ -18,6 +18,7 @@ import {
   needWhy,
   oldCredentialWords,
   otherTokenSiteWarning,
+  saveAnywayWords,
   serverNameOf,
   signInOffWords,
   signInResultTitle,
@@ -133,6 +134,24 @@ describe('what a change keeps and lets go of', () => {
     );
     expect(oldCredentialWords({ ...key, ...account }, 'service_account', person)).toBe(
       'Once this works, Consola forgets its old client ID and secret.',
+    );
+  });
+
+  it('says beside Save it anyway that what it used goes now, whether or not the new one works', () => {
+    expect(saveAnywayWords(oauth, 'api_key', person)).toBe(
+      'Consola forgets Dana Sprocket’s sign-in now, and agents can’t use this until the key works.',
+    );
+    expect(saveAnywayWords(oauth, 'client_credentials', () => undefined)).toBe(
+      'Consola forgets the sign-in it has now, and agents can’t use this until the service account works.',
+    );
+    expect(saveAnywayWords(key, 'api_key', person)).toBe(
+      'Consola forgets its old key now, and agents can’t use this until the key works.',
+    );
+    expect(saveAnywayWords({ ...key, ...account }, 'api_key', person)).toBe(
+      'Consola forgets its old client ID and secret now, and agents can’t use this until the key works.',
+    );
+    expect(saveAnywayWords({ ...oauth, actsAs: null }, 'api_key', person)).toBe(
+      'Agents can’t use this until the key works.',
     );
   });
 });

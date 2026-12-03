@@ -679,6 +679,18 @@ export function maySaveAnyway(answer: { kind: string }, method: ServiceMethod): 
   return noRelay && method === 'api_key';
 }
 export const SAVE_ANYWAY = 'Save it anyway';
+/** Beside it: what it uses goes at once, though what is saved was not found to work. */
+export function saveAnywayWords(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'serviceAccount'>,
+  method: ServiceMethod,
+  personOf: (personId: string) => string | null | undefined,
+): string {
+  const works = method === 'api_key' ? 'the key works' : 'the service account works';
+  const old = oldWords(connection, personOf);
+  return old === null
+    ? `Agents can’t use this until ${works}.`
+    : `Consola forgets ${old} now, and agents can’t use this until ${works}.`;
+}
 /** Over why a change of who it acts as came to nothing. */
 export const NOTHING_CHANGED = 'Nothing changed';
 
@@ -909,21 +921,26 @@ export function accessKeptWords(
   return `All ${names.length} factories keep their access.`;
 }
 
+/** What a connection uses now, as a sentence that forgets it says; null where it uses nothing. */
+function oldWords(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'serviceAccount'>,
+  personOf: (personId: string) => string | null | undefined,
+): string | null {
+  if (actsAsNoOne(connection)) return null;
+  const { auth, actsAs } = connection;
+  if (auth !== 'oauth') return `its old ${HELD_WORDS[auth]}`;
+  const name = actsAs === null ? null : personOf(actsAs);
+  return typeof name === 'string' ? `${oneLine(name, 60)}’s sign-in` : 'the sign-in it has';
+}
+
 /** What happens to what it used before, when it acts as `to` instead; null where it used nothing. */
 export function oldCredentialWords(
   connection: Pick<McpConnection, 'auth' | 'actsAs' | 'serviceAccount'>,
   to: ActAs,
   personOf: (personId: string) => string | null | undefined,
 ): string | null {
-  if (actsAsNoOne(connection)) return null;
-  const { auth, actsAs } = connection;
-  const name = actsAs === null ? null : personOf(actsAs);
-  const old =
-    auth === 'oauth'
-      ? typeof name === 'string'
-        ? `${oneLine(name, 60)}’s sign-in`
-        : 'the sign-in it has'
-      : `its old ${HELD_WORDS[auth]}`;
+  const old = oldWords(connection, personOf);
+  if (old === null) return null;
   return to === 'person'
     ? `Once your sign-in works, Consola forgets ${old}.`
     : `Once this works, Consola forgets ${old}.`;

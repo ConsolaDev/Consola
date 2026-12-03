@@ -1,5 +1,5 @@
 import { Check, LoaderCircle } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ActAs, SecretProblems, ServiceMethod } from '../domain/mcpActAs';
 import {
@@ -18,6 +18,7 @@ import {
   needWhy,
   oldCredentialWords,
   SAVE_ANYWAY,
+  saveAnywayWords,
   SAVED_ANYWAY,
   SERVICE_ACCOUNT_STAYS,
   SIGN_IN,
@@ -270,6 +271,7 @@ function ChangeActsAs({
   // the one the person was shown, and the API refuses another address, or another's change.
   const [opened] = useState(connection);
   const { url, connectionId, credentialVersion } = opened;
+  const id = useId();
   const stillOpen = useStillOpen();
   const [header, setHeader] = useState<KeyHeader>(() => {
     const { header: name, scheme } = draftOf(opened);
@@ -529,10 +531,12 @@ function ChangeActsAs({
                 type="button"
                 className="mcp-link"
                 disabled={pending !== null || !acts.maySend}
+                aria-describedby={`${id}-anyway`}
                 onClick={() => void save(true)}
               >
                 {pending === 'anyway' ? 'Saving…' : SAVE_ANYWAY}
-              </button>
+              </button>{' '}
+              <span id={`${id}-anyway`}>{saveAnywayWords(opened, method, personOf)}</span>
             </p>
           )}
         </NoticeCard>
