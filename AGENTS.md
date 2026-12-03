@@ -1068,9 +1068,10 @@ socket is running any binary as the person, so:
   Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
   `img-src`, which adds only `blob:` for the composer's previews of the
   person's own files and a step's images, read from the host); attachments are
-  on (the host stores uploads); an MCP app is drawn in its tool's place, from the document main serves (below).
-  Mounting it takes the keyboard into the composer, as a terminal's pane
-  does; `keyboardToConversation` finds it there too.
+  on (the host stores uploads); an MCP app is drawn in its tool's place, from
+  the document main serves (below). Mounting it takes the keyboard into the
+  composer, as a terminal's pane does; `keyboardToConversation` finds it there
+  too.
 - **An agent's steps are a work log** (`conversation-ui`'s "The work log"),
   which the pane and the Side chats tab fill the same way:
   - What an opened row shows is read over the conversation's own port
