@@ -149,8 +149,19 @@ const threadFacts = (projection: OrchestrationV2ThreadProjection) => ({
 
 const byOrdinal = (a: OrchestrationV2Run, b: OrchestrationV2Run) => a.ordinal - b.ordinal;
 
+/**
+ * How the orchestrator's latest turn stands. A queued message that was removed, or sent into the
+ * turn under way, leaves a newer run, cancelled before it started: it says nothing of the turn.
+ */
+export const lastRunStatus = (
+  runs: OrchestrationV2ThreadProjection['runs'],
+): OrchestratorFacts['lastRunStatus'] => {
+  const ran = runs.filter((run) => run.status !== 'queued').toSorted(byOrdinal);
+  const turn = ran.findLast((run) => run.status !== 'cancelled' || run.startedAt !== null);
+  return (turn ?? ran.at(-1))?.status ?? null;
+};
+
 const orchestratorFacts = (projection: OrchestrationV2ThreadProjection): OrchestratorFacts => {
-  const ran = projection.runs.filter((run) => run.status !== 'queued').toSorted(byOrdinal);
   let lastMessage: OrchestratorFacts['lastMessage'] = null;
   for (const message of projection.messages) {
     if (message.role === 'assistant' && !message.streaming && message.text.trim() !== '') {
@@ -159,7 +170,7 @@ const orchestratorFacts = (projection: OrchestrationV2ThreadProjection): Orchest
   }
   return {
     ...threadFacts(projection),
-    lastRunStatus: ran.at(-1)?.status ?? null,
+    lastRunStatus: lastRunStatus(projection.runs),
     lastMessage,
   };
 };

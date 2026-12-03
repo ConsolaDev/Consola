@@ -44,6 +44,7 @@ import {
   waitForSnapshot,
   withState,
 } from '../testing/replay.ts';
+import { lastRunStatus } from '../session/runtime/agentRun.ts';
 import * as ThreadRuntime from './threadRuntime.ts';
 
 /**
@@ -523,6 +524,78 @@ describe('ThreadRuntime', () => {
     REPLAY_TIMEOUT_MS,
   );
 
+  // Send now: the recording holds the second message offered into the running turn, so the replay
+  // itself checks that the provider got it there, once.
+  it(
+    'message_steering: a queued message is sent into the running turn, and drawn once',
+    () =>
+      withReplay('message_steering', 'full-access', ({ handle, spec, prompt }) =>
+        Effect.gen(function* () {
+          const threadId = ThreadId.make(spec.sessionId);
+          const messageId = `message:${spec.sessionId}:queued-1`;
+          yield* handle.dispatch(prompt).pipe(Effect.forkScoped);
+          const running = yield* waitForSnapshot(handle, (current) =>
+            current.providerTurns.some((turn) => turn.status === 'running'),
+          );
+          const targetRunId = running.runs[0]?.id;
+          if (targetRunId === undefined) return yield* Effect.die(new Error('no run'));
+          yield* handle.dispatch({
+            type: 'message.dispatch',
+            createdBy: 'user',
+            creationSource: 'web',
+            commandId: CommandId.make(`command:${spec.sessionId}:queued-1`),
+            threadId,
+            messageId: MessageId.make(messageId),
+            text: 'Actually, respond with exactly: steering fixture observed',
+            attachments: [],
+            dispatchMode: { type: 'queue_after_active' },
+          });
+          const queued = yield* waitForSnapshot(
+            handle,
+            (current) => runOf(current, messageId)?.status === 'queued',
+          );
+          const queuedRunId = runOf(queued, messageId)?.id;
+          if (queuedRunId === undefined) return yield* Effect.die(new Error('not queued'));
+
+          const elsewhere = yield* handle
+            .dispatch({
+              type: 'queued-message.promote-to-steer',
+              commandId: CommandId.make(`command:${spec.sessionId}:send-now-elsewhere`),
+              threadId,
+              queuedRunId,
+              targetRunId: queuedRunId,
+            })
+            .pipe(Effect.flip);
+          expect(elsewhere).toBeInstanceOf(ThreadRuntime.NotTheTurnUnderWay);
+
+          yield* handle.dispatch({
+            type: 'queued-message.promote-to-steer',
+            commandId: CommandId.make(`command:${spec.sessionId}:send-now-1`),
+            threadId,
+            queuedRunId,
+            targetRunId,
+          });
+          const done = yield* waitForSnapshot(
+            handle,
+            (current) => current.runs.find((run) => run.id === targetRunId)?.status === 'completed',
+          );
+          expect(done.runs.find((run) => run.id === queuedRunId)?.status).toBe('cancelled');
+          // An agent run reads its result by the turn, not by the queued run the send cancelled.
+          expect(lastRunStatus(done.runs)).toBe('completed');
+          expect(done.providerTurns).toHaveLength(1);
+          const drawn = done.visibleTurnItems.filter(
+            ({ item }) => item.type === 'user_message' && item.messageId === messageId,
+          );
+          expect(drawn).toHaveLength(1);
+          expect(drawn[0]?.item).toMatchObject({
+            runId: targetRunId,
+            inputIntent: 'promoted_queued_to_steer',
+          });
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
   // An agent run queues each dispatched agent's report, and a person's follow-up, into the
   // orchestrator's thread under the host's own ids (`session/runtime/agentRun.ts`), and marks a
   // report delivered as it queues it: a client that removed one, or ran it out of its order, would
@@ -591,6 +664,16 @@ describe('ThreadRuntime', () => {
               expect(refused).toBeInstanceOf(ThreadRuntime.QueuedRunRefused);
               expect(refused).toMatchObject({ commandType: type });
             }
+            const notSent = yield* Effect.flip(
+              handle.dispatch({
+                type: 'queued-message.promote-to-steer',
+                commandId: CommandId.make(`command:${spec.sessionId}:send-now`),
+                threadId,
+                queuedRunId: runId,
+                targetRunId: turnId,
+              }),
+            );
+            expect(notSent).toBeInstanceOf(ThreadRuntime.QueuedRunRefused);
             expect(runOf(handle.snapshot(), reportId)?.status).toBe('queued');
           }),
         { asProgram: true },

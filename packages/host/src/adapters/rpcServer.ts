@@ -769,6 +769,7 @@ const layerHandlers = (
                 error._tag === 'ThreadNotServed' ||
                 error._tag === 'SideChatRefused' ||
                 error._tag === 'QueuedRunRefused' ||
+                error._tag === 'NotTheTurnUnderWay' ||
                 error._tag === 'RuntimeModeChangeRefused' ||
                 error._tag === 'InstanceRefused' ||
                 error._tag === 'SessionClosed' ||

@@ -478,7 +478,8 @@ type ThreadServerView = {
   `queued-run.start` (letting the queue a stop held go, or one run of it) and
   `queued-run.cancel` (removing a queued message), which
   `threadRuntime.test.ts` runs on a queue the `turn_interrupt` replay's stop
-  held. Editing a queued message and steering with one are not. The machine
+  held, and `queued-message.promote-to-steer` (sending one into the turn under
+  way, its `message_steering` replay). Editing a queued message is not. The machine
   host adds the person's change of the thread's access mode
   (`MACHINE_HOST_COMMANDS`: `thread.runtime-mode.set`, "The host never moves a
   thread's access mode" below), which is refused with
@@ -487,10 +488,12 @@ type ThreadServerView = {
   fresh snapshot): t3's orchestrator ends such a session for the change, which
   would end the turn with it. A command
   that takes an id the host keeps for its own (`claimsHostId`, "Agent runs") is
-  refused with `HostIdRefused`; a `queued-run.cancel` or `queued-run.start`
-  whose run carries a message that is not a person's (`decideQueuedRun`: the
+  refused with `HostIdRefused`; a `queued-run.cancel`, `queued-run.start` or
+  `queued-message.promote-to-steer` whose run carries a message that is not a person's (`decideQueuedRun`: the
   host's own, a subagent's report, a provider's notification; read from a
-  fresh snapshot) with `QueuedRunRefused`; one whose `modelSelection` (a
+  fresh snapshot) with `QueuedRunRefused`; a
+  `queued-message.promote-to-steer` whose `targetRunId` is not the thread's
+  active run with `NotTheTurnUnderWay`; one whose `modelSelection` (a
   message's, or `thread.model-selection.set`'s) or `providerInstanceId` names a
   provider instance other than the thread's own, the one it opened on
   (`otherInstanceNamed`), with
@@ -1668,13 +1671,16 @@ and nobody approves.
   did.
 - **The host's queued messages are its own.** A report or a follow-up waits in the orchestrator's
   queue behind a running turn (`queue_after_active`), and the evaluator marks a report delivered
-  as it queues it. So a client's `queued-run.cancel` or `queued-run.start` is refused, with
+  as it queues it. So a client's `queued-run.cancel`, `queued-run.start` or
+  `queued-message.promote-to-steer` is refused, with
   `QueuedRunRefused`, when its run carries a message under the prefix, a subagent's report or a
   provider's notification (`decideQueuedRun`, checked in `ThreadHandle.dispatch` against a fresh
   snapshot): removed, the orchestrator would never read it; started, it would run out of its
   order. Letting the whole queue go (`queue.resume`) is not checked: it only releases a stop's
   hold, which the host's queued messages want too. `@consola/conversation-ui`'s composer offers
-  no Remove on such a message (its `composerFacts`' `own`).
+  no Remove or Send now on such a message (its `composerFacts`' `own`). A person's own queued
+  message removed, or sent into the turn, leaves a newer run cancelled before it started, which
+  says nothing of the run's result (`lastRunStatus`).
 - **What a browser reads**: the dispatched agents' threads, read-only (`subscribeThread`;
   `readableThread`). Commands still reach only the session's thread.
 
