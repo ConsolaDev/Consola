@@ -5,6 +5,7 @@ import type { Brand } from '../domain/brands';
 import type { McpConnection } from '../domain/mcpConnections';
 import { hashOfMcps } from '../domain/mcpsRoute';
 import {
+  alsoHasWords,
   BRINGS_NOTHING,
   countsWords,
   dependencyWords,
@@ -24,6 +25,7 @@ import {
   NOT_GIVEN_NOW,
   NOT_RUN_TITLE,
   notRunWords,
+  onlyHasWords,
   OPENS_TAB,
   PREVIEW_MANAGERS_ONLY,
   problemsWords,
@@ -35,7 +37,6 @@ import {
   serverLinkWords,
   sourceWords,
   uncheckedWords,
-  unusedWords,
   UPDATE,
   UPDATE_AVAILABLE,
   updateToWords,
@@ -57,9 +58,9 @@ import type {
   McpPart,
   PluginDetail,
   PluginFailure,
-  PluginPartsHeld,
   PluginPreview,
   PluginsView,
+  PreviewedPlugin,
 } from '../domain/plugins';
 import {
   brandOfInstalled,
@@ -387,10 +388,9 @@ function InstalledBody({
             connections={connections}
           />
         )}
-        isNothing={bringsNothing(plugin.counts)}
       />
       <Needs plugin={plugin} />
-      <NotUsed held={plugin} unused={plugin.unused} />
+      <NotUsed held={plugin} />
       <Problems title={problemsWords(plugin.problemList.length)} problems={plugin.problemList} />
       <Details
         facts={[
@@ -543,13 +543,8 @@ function ListedDrawer({
           </div>
         ) : (
           <>
-            <Held
-              held={first}
-              plain
-              servers={HOW_AGENTS_USE_SERVERS}
-              isNothing={bringsNothing(first.counts)}
-            />
-            <NotUsed held={first} unused={first.unused} />
+            <Held held={first} plain servers={HOW_AGENTS_USE_SERVERS} />
+            <NotUsed held={first} />
             <Problems title={problemsWords(first.problems.length)} problems={first.problems} />
           </>
         ))}
@@ -570,16 +565,18 @@ function ListedDrawer({
 
 // What both drawers show.
 
-/** Everything a plugin brings, in a section for each kind. */
+/** A plugin as either drawer holds it. */
+type HeldPlugin = Pick<PreviewedPlugin, 'skills' | 'mcpServers' | 'counts' | 'unused'>;
+
+/** The skills and MCP servers a plugin brings, or, in one sentence, what one that has neither is. */
 function Held({
   held,
   withheld,
   plain,
   servers,
   beside,
-  isNothing,
 }: {
-  held: PluginPartsHeld;
+  held: HeldPlugin;
   withheld?: boolean;
   /** It is not installed, so no skill of it says whether agents are given it. */
   plain?: boolean;
@@ -587,9 +584,10 @@ function Held({
   servers: ReactNode;
   /** What stands beside a server's name. */
   beside?: (server: McpPart) => ReactNode;
-  isNothing: boolean;
 }) {
-  if (isNothing) return <p className="plugins-quiet">{BRINGS_NOTHING}</p>;
+  if (bringsNothing(held.counts)) {
+    return <p className="plugins-quiet">{onlyHasWords(held) ?? BRINGS_NOTHING}</p>;
+  }
   return (
     <PartSections
       held={held}
@@ -603,20 +601,20 @@ function Held({
   );
 }
 
-/** What of it does nothing in Consola yet. */
-function NotUsed({ held, unused }: { held: PluginPartsHeld; unused: readonly string[] }) {
+/** What of it does nothing in Consola yet, then, in one line, what else it has. */
+function NotUsed({ held }: { held: HeldPlugin }) {
   const notRun = notRunWords(held);
-  if (notRun.length === 0 && unused.length === 0) return null;
+  const also = alsoHasWords(held);
+  const rest = also !== null && <p className="plugins-quiet">{also}</p>;
+  if (notRun.length === 0) return rest;
   return (
     <DrawerSection title={NOT_RUN_TITLE}>
-      {notRun.length > 0 && (
-        <ul className="plugins-list">
-          {notRun.map((words) => (
-            <li key={words}>{words}</li>
-          ))}
-        </ul>
-      )}
-      {unused.length > 0 && <p className="plugins-quiet">{unusedWords(unused)}</p>}
+      <ul className="plugins-list">
+        {notRun.map((words) => (
+          <li key={words}>{words}</li>
+        ))}
+      </ul>
+      {rest}
     </DrawerSection>
   );
 }

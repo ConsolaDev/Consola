@@ -5,8 +5,9 @@ import { oneLineOf } from './unseen';
 
 /**
  * Agent plugins as the web app sees them (CON-268): the marketplaces an owner or admin added, the
- * plugins installed from them for the whole workspace, and what those plugins bring: skills and MCP
- * servers, each in a page of its own under Customize, subagents, commands and hooks. The API is the
+ * plugins installed from them for the whole workspace, and what those plugins bring agents: skills
+ * and MCP servers, each in a page of its own under Customize. Agents never get a plugin's subagents,
+ * commands and hooks, so the pages only say how many there are (`OTHER_PARTS`). The API is the
  * authority on every rule here. Every name and text of a plugin is someone else's: it is shown as
  * text, on one line where it names something (`oneLine`), and never run.
  */
@@ -30,7 +31,10 @@ export type PluginUpdatePreview = Schemas['PluginUpdatePreview'];
 export type PreviewedPlugin = Schemas['PreviewedPlugin'];
 export type MissingPlugin = Schemas['MissingPlugin'];
 export type PluginUpdated = Schemas['PluginUpdated'];
+/** A part an update adds, removes or changes. */
 export type PluginPartName = Schemas['PluginPartName'];
+/** One of a kind Consola uses. */
+export type UsedPartName = PluginPartName & { kind: 'skill' | 'mcpServer' };
 /** Everything agents would get of a plugin, and nothing else: what an approval covers. */
 export type PluginCarried = Schemas['PluginCarried'];
 export type CarriedSkill = Schemas['PluginCarriedSkill'];
@@ -44,15 +48,9 @@ export type PluginDetail = Schemas['PluginDetail'];
 export type PluginInstalled = Schemas['PluginInstalled'];
 export type PluginDependency = Schemas['PluginDependencyView'];
 export type SkillRow = Schemas['PluginSkillRow'];
-export type AgentRow = Schemas['PluginAgentRow'];
-export type CommandRow = Schemas['PluginCommandRow'];
 export type McpRow = Schemas['PluginMcpRow'];
-export type HookRow = Schemas['PluginHookRow'];
 export type SkillPart = Schemas['PluginSkillPart'];
-export type AgentPart = Schemas['PluginAgentPart'];
-export type CommandPart = Schemas['PluginCommandPart'];
 export type McpPart = Schemas['PluginMcpPart'];
-export type HookPart = Schemas['PluginHookPart'];
 
 /** Whether a private repository can be read: the workspace's GitHub connection. */
 export type GitHubStanding = PluginsView['gitHub'];
@@ -91,21 +89,25 @@ export type PluginFailure =
 
 // What a plugin brings.
 
-/** The kinds of thing a plugin brings, in the order every page lists them. */
-export const PLUGIN_PARTS = ['skills', 'mcpServers', 'agents', 'commands', 'hooks'] as const;
+/** The kinds of thing a plugin brings that Consola uses, in the order every page lists them. */
+export const PLUGIN_PARTS = ['skills', 'mcpServers'] as const;
 
 export type PluginPart = (typeof PLUGIN_PARTS)[number];
 
-/** The parts whose rows open on a text: a skill's `SKILL.md`, an agent's or a command's file. */
-export type TextPart = 'skills' | 'agents' | 'commands';
+/** Its other kinds, which agents never get: only how many there are is said. */
+export const OTHER_PARTS = ['agents', 'commands', 'hooks'] as const;
+
+export type OtherPart = (typeof OTHER_PARTS)[number];
 
 /** What a plugin brings, as an installed one and a preview both answer it. */
-export type PluginPartsHeld = Pick<
-  PreviewedPlugin,
-  'skills' | 'mcpServers' | 'agents' | 'commands' | 'hooks'
->;
+export type PluginPartsHeld = Pick<PreviewedPlugin, PluginPart>;
 
-/** Whether it brings nothing Consola reads at all. */
+/** Whether a part an update changes is of a kind Consola uses. */
+export function isUsedPart(part: PluginPartName): part is UsedPartName {
+  return part.kind === 'skill' || part.kind === 'mcpServer';
+}
+
+/** Whether it brings nothing Consola uses: no skill and no MCP server. */
 export function bringsNothing(counts: PluginCounts): boolean {
   return PLUGIN_PARTS.every((part) => counts[part] === 0);
 }
@@ -116,18 +118,12 @@ export type NotUsedYet = {
   personOnly: number;
   /** MCP servers that run as a command, which the cloud cannot start. */
   stdio: number;
-  agents: number;
-  commands: number;
-  hooks: number;
 };
 
 export function notUsedYet(held: PluginPartsHeld): NotUsedYet {
   return {
     personOnly: held.skills.filter((skill) => skill.personOnly).length,
     stdio: held.mcpServers.filter((server) => server.transport === 'stdio').length,
-    agents: held.agents.length,
-    commands: held.commands.length,
-    hooks: held.hooks.length,
   };
 }
 
@@ -326,24 +322,21 @@ export function rowKey(row: { installId: string; path: string; name: string }): 
 }
 
 /**
- * The text of a row, from its plugin as read: the skill, subagent or command at the same place.
- * Null when the plugin no longer has it (it was updated since the list was read).
+ * The text of a skill's row, from its plugin as read: the skill at the same place. Null when the
+ * plugin no longer has it (it was updated since the list was read).
  */
 export function textOf(
-  detail: Pick<PluginDetail, 'skills' | 'agents' | 'commands'>,
-  part: TextPart,
+  detail: Pick<PluginDetail, 'skills'>,
   row: { path: string; name: string },
 ): { path: string; text: string } | null {
-  const held: ReadonlyArray<{ path: string; name: string; text: string }> = detail[part];
-  const found = held.find((item) => item.path === row.path && item.name === row.name);
+  const found = detail.skills.find((item) => item.path === row.path && item.name === row.name);
   if (found === undefined) return null;
-  return { path: textPath(part, found), text: found.text };
+  return { path: textPath(found), text: found.text };
 }
 
-/** The file a row's text is in: a skill's is its folder's `SKILL.md`. */
-export function textPath(part: TextPart, row: { path: string }): string {
-  if (part !== 'skills') return row.path;
-  return row.path === '' ? 'SKILL.md' : `${row.path}/SKILL.md`;
+/** The file a skill's text is in: its folder's `SKILL.md`. */
+export function textPath({ path }: { path: string }): string {
+  return path === '' ? 'SKILL.md' : `${path}/SKILL.md`;
 }
 
 // Approving what a preview showed.
@@ -423,7 +416,7 @@ export function updateOffers(
 /** The skills of a plugin that agents are not given, so its own text is where they are read. */
 export function skillsNotGiven(plugin: Pick<PreviewedPlugin, 'skills' | 'carried'>): SkillPart[] {
   const given = new Set(plugin.carried.skills.map((skill) => skill.path));
-  return plugin.skills.filter((skill) => !given.has(textPath('skills', skill)));
+  return plugin.skills.filter((skill) => !given.has(textPath(skill)));
 }
 
 /** Whether a person may ask what a plugin would bring: a private repository is its managers' to read. */

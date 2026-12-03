@@ -4,6 +4,7 @@ import {
   HOW_AGENTS_USE_SERVERS,
   addressFitWords,
   addressPartsWords,
+  alsoHasWords,
   alsoInstalled,
   changedLinesWords,
   changedPart,
@@ -18,7 +19,6 @@ import {
   GIVEN_TO_AGENTS,
   givenWords,
   heldWords,
-  hookTitle,
   installedGivenWords,
   installedNotice,
   installedWords,
@@ -33,6 +33,8 @@ import {
   needsWords,
   NOT_THE_PLUGINS_ADDRESS,
   notRunWords,
+  onlyHasWords,
+  otherChangesWords,
   PERSON_ONLY,
   pluginAddressNote,
   pluginAddressProblem,
@@ -95,8 +97,13 @@ const summary = (title: string): PluginSummary => ({
 describe('counts and lists', () => {
   it('say how many of each, and nothing of what there is none of', () => {
     expect(countsWords({ ...NONE, skills: 3, mcpServers: 1 })).toBe('3 skills · 1 MCP server');
-    expect(countsWords({ ...NONE, hooks: 1, commands: 2 })).toBe('2 commands · 1 hook');
     expect(countsWords(NONE)).toBe('Nothing Consola uses');
+  });
+
+  it('leave out the parts agents never get', () => {
+    const others = { agents: 1, commands: 2, hooks: 1 };
+    expect(countsWords({ ...NONE, ...others, skills: 1 })).toBe('1 skill');
+    expect(countsWords({ ...NONE, ...others })).toBe('Nothing Consola uses');
   });
 
   it('join names as a sentence does', () => {
@@ -161,19 +168,38 @@ describe('a plugin', () => {
           connectable: false,
         },
       ],
-      agents: [],
-      commands: [{ name: 'c', description: '', path: 'commands/c.md', text: '' }],
-      hooks: [{ event: 'Stop', type: 'command' }],
     };
     expect(notRunWords(held)).toEqual([
-      '1 hook: Consola never runs a plugin’s hooks.',
-      '1 command: shown, and not run yet.',
       '1 MCP server that runs as a program: the cloud can’t start it yet.',
       '1 skill only a person may run: agents don’t get it.',
     ]);
-    expect(
-      notRunWords({ skills: [], mcpServers: [], agents: [], commands: [], hooks: [] }),
-    ).toEqual([]);
+    expect(notRunWords({ skills: [], mcpServers: [] })).toEqual([]);
+  });
+
+  it('says in one line what else it has, which Consola doesn’t use', () => {
+    const counts = { skills: 1, mcpServers: 0, agents: 2, commands: 3, hooks: 1 };
+    expect(alsoHasWords({ counts, unused: [] })).toBe(
+      'Also has 2 subagents, 3 commands and 1 hook, which Consola doesn’t use.',
+    );
+    const server = { ...NONE, mcpServers: 1, hooks: 1 };
+    expect(alsoHasWords({ counts: server, unused: ['themes', 'b\nin'] })).toBe(
+      'Also has 1 hook, themes and b in, which Consola doesn’t use.',
+    );
+    expect(alsoHasWords({ counts: { ...NONE, skills: 1 }, unused: [] })).toBeNull();
+  });
+
+  it('says in one sentence what it is when that is all it has', () => {
+    const counts = { ...NONE, commands: 3, hooks: 1 };
+    expect(onlyHasWords({ counts, unused: [] })).toBe(
+      'Agents get nothing from this plugin: it has only 3 commands and 1 hook, which Consola doesn’t use.',
+    );
+    expect(onlyHasWords({ counts: NONE, unused: ['themes'] })).toBe(
+      'Agents get nothing from this plugin: it has only themes, which Consola doesn’t use.',
+    );
+    // Never both, and neither of a plugin that has nothing else.
+    expect(alsoHasWords({ counts, unused: [] })).toBeNull();
+    expect(onlyHasWords({ counts: { ...counts, skills: 1 }, unused: [] })).toBeNull();
+    expect(onlyHasWords({ counts: NONE, unused: [] })).toBeNull();
   });
 
   it('says where each plugin it needs stands', () => {
@@ -270,7 +296,7 @@ describe('a preview', () => {
 
   it('names what an update changes, and the plugins that come with one', () => {
     expect(changedPart({ kind: 'mcpServer', name: 'tracker' })).toBe('MCP server `tracker`');
-    expect(changedPart({ kind: 'agent', name: 'a\nb' })).toBe('subagent `a b`');
+    expect(changedPart({ kind: 'skill', name: 'a\nb' })).toBe('skill `a b`');
     // A backquote in a name cannot end its code early.
     expect(changedPart({ kind: 'skill', name: 'a`b' })).toBe("skill `a'b`");
     expect(alsoInstalled(1)).toBe('Also installs 1 plugin it needs');
@@ -279,7 +305,25 @@ describe('a preview', () => {
   });
 });
 
+describe('an update’s other parts', () => {
+  it('are said to change, kind by kind, and that Consola doesn’t use them', () => {
+    const none = { added: [], removed: [], changed: [] };
+    const hook = { kind: 'hook' as const, name: 'Stop · say' };
+    const command = { kind: 'command' as const, name: 'ship' };
+    const agent = { kind: 'agent' as const, name: 'reader' };
+    expect(otherChangesWords(none)).toBeNull();
+    expect(otherChangesWords({ ...none, changed: [{ kind: 'skill', name: 'review' }] })).toBeNull();
+    expect(otherChangesWords({ added: [hook], removed: [hook], changed: [command] })).toBe(
+      'The plugin’s commands and hooks change. Consola doesn’t use them.',
+    );
+    expect(otherChangesWords({ ...none, removed: [agent] })).toBe(
+      'The plugin’s subagents change. Consola doesn’t use them.',
+    );
+  });
+});
+
 describe('what agents get', () => {
+  const NO_OTHERS = { counts: { ...NONE, skills: 1 }, unused: [] };
   const server = (over: Record<string, unknown> = {}) =>
     ({
       name: 'miro',
@@ -315,11 +359,11 @@ describe('what agents get', () => {
   };
 
   it('is counted in a sentence', () => {
-    expect(givenWords({ carried: given, mcpServers: [] })).toBe(
+    expect(givenWords({ ...NO_OTHERS, carried: given, mcpServers: [] })).toBe(
       'Agents get 2 files, 12,400 characters of text in all. Every one of them is listed here.',
     );
     const one = { ...given, characters: 549, shared: [] };
-    expect(givenWords({ carried: one, mcpServers: [] })).toBe(
+    expect(givenWords({ ...NO_OTHERS, carried: one, mcpServers: [] })).toBe(
       'Agents get 1 file, 549 characters of text. It is listed here.',
     );
     expect(filesWords(1, 1)).toBe('1 file · 1 character');
@@ -332,22 +376,32 @@ describe('what agents get', () => {
     const none = { refused: null, characters: 0, skills: [], shared: [] };
     const program = { name: 'local', transport: 'stdio', command: 'run', connectable: false };
     for (const mcpServers of [[], [server(program)]]) {
-      expect(givenWords({ carried: none, mcpServers })).toBe(
+      expect(givenWords({ ...NO_OTHERS, carried: none, mcpServers })).toBe(
         'Agents get nothing from this plugin: it has no skills for them, and no MCP server they can use.',
       );
     }
+    const others = { counts: { ...NONE, commands: 2 }, unused: [] };
+    expect(givenWords({ ...others, carried: none, mcpServers: [] })).toBe(
+      'Agents get nothing from this plugin: it has only 2 commands, which Consola doesn’t use.',
+    );
     const refused = { ...none, refused: 'It names too many\nfiles\u{200B}.' };
-    expect(givenWords({ carried: refused, mcpServers: [] })).toBe(
+    expect(givenWords({ ...NO_OTHERS, carried: refused, mcpServers: [] })).toBe(
       'It names too many files[U+200B].',
     );
   });
 
   it('that is MCP servers alone says so, and never that they get nothing', () => {
     const none = { refused: null, characters: 0, skills: [], shared: [] };
-    expect(givenWords({ carried: none, mcpServers: [server()] })).toBe(
+    expect(givenWords({ ...NO_OTHERS, carried: none, mcpServers: [server()] })).toBe(
       'This plugin has no skills for agents. It names 1 MCP server, which agents can use once it is connected.',
     );
-    expect(givenWords({ carried: none, mcpServers: [server(), server({ name: 'other' })] })).toBe(
+    expect(
+      givenWords({
+        ...NO_OTHERS,
+        carried: none,
+        mcpServers: [server(), server({ name: 'other' })],
+      }),
+    ).toBe(
       'This plugin has no skills for agents. It names 2 MCP servers, which agents can use once they are connected.',
     );
   });
@@ -803,15 +857,6 @@ describe('a repository named by a plugin or a marketplace', () => {
     expect(marketplaceMeta({ repository: odd, visibility: 'public', pluginCount: 1 })).toBe(
       'sprocket/kit[U+202E] · Public · 1 plugin',
     );
-  });
-});
-
-describe('a hook', () => {
-  it('is named by its event and what it matches', () => {
-    expect(hookTitle({ event: 'PostToolUse', matcher: 'Edit|Write' })).toBe(
-      'PostToolUse on Edit|Write',
-    );
-    expect(hookTitle({ event: 'Stop', matcher: '' })).toBe('Stop');
   });
 });
 

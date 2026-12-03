@@ -104,7 +104,7 @@ function SkillRows({ workspaceId, rows }: { workspaceId: string; rows: readonly 
         </div>
       );
     }
-    const file = textOf(held.plugin, 'skills', row);
+    const file = textOf(held.plugin, row);
     if (file === null) return <p className="plugins-quiet">{TEXT_GONE}</p>;
     return <FileText path={file.path} text={file.text} />;
   }

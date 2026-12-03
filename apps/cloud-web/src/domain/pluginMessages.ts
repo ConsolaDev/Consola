@@ -4,17 +4,25 @@ import type { FileChanges } from './pluginGiven';
 import { whenConnected } from './connections';
 import type { McpStart } from './mcpConnections';
 import { placeholdersIn, withDefaults } from './placeholders';
-import { bringsNothing, describe, notUsedYet, oneLine, PLUGIN_PARTS, shortCommit } from './plugins';
+import {
+  bringsNothing,
+  describe,
+  notUsedYet,
+  oneLine,
+  OTHER_PARTS,
+  PLUGIN_PARTS,
+  shortCommit,
+} from './plugins';
 import type {
   CarriedChanges,
   CarriedFile,
   CarriedSkill,
   GitHubStanding,
-  HookRow,
   MarketplaceView,
   McpRow,
   MissingPlugin,
   NamedPlugin,
+  OtherPart,
   PluginCarried,
   PluginCounts,
   PluginDependency,
@@ -26,9 +34,11 @@ import type {
   PluginProblem,
   PluginSummary,
   PluginUpdated,
+  PluginUpdatePreview,
   PreviewedPlugin,
   PreviewMoves,
   SkillWritten,
+  UsedPartName,
 } from './plugins';
 import { NO_SKILLS } from './pluginUpdate';
 import type { InstalledGiven } from './pluginUpdate';
@@ -69,13 +79,10 @@ export function pluginsIntro(workspaceName: string): string {
   return `Skills and MCP servers for ${workspaceName}’s agents.`;
 }
 
-/** Each kind of part: its heading, and one of it in a sentence. */
+/** Each kind of part Consola uses: its heading, and one of it in a sentence. */
 export const PART_WORDS: Record<PluginPart, { title: string; one: string; many: string }> = {
   skills: { title: 'Skills', one: 'skill', many: 'skills' },
   mcpServers: { title: 'MCP servers', one: 'MCP server', many: 'MCP servers' },
-  agents: { title: 'Subagents', one: 'subagent', many: 'subagents' },
-  commands: { title: 'Commands', one: 'command', many: 'commands' },
-  hooks: { title: 'Hooks', one: 'hook', many: 'hooks' },
 };
 
 /** What the Skills page says under its title, and when no plugin brings any. */
@@ -155,7 +162,7 @@ export function updateToWords(commit: string): string {
 export const NO_PLUGINS_MANAGE = 'Nothing is installed yet. Pick one below.';
 export const NO_PLUGINS_ASK = 'Nothing is installed yet. Ask an owner or admin to install one.';
 
-/** "3 skills · 1 MCP server", or that it brings nothing. */
+/** "3 skills · 1 MCP server", or that it brings nothing Consola uses. */
 export function countsWords(counts: PluginCounts): string {
   if (bringsNothing(counts)) return 'Nothing Consola uses';
   return PLUGIN_PARTS.filter((part) => counts[part] > 0)
@@ -293,21 +300,12 @@ export const NOT_GIVEN_NOW = 'Agents get none of its skills';
 export const BRINGS_NOTHING = 'This plugin brings nothing Consola uses.';
 
 /**
- * What a plugin brings that Consola does nothing with yet, a sentence each, so nobody installs one
- * for a part that will not work.
+ * The skills and MCP servers of a plugin that do nothing in Consola yet, a sentence each, so nobody
+ * installs one for a part that will not work.
  */
 export function notRunWords(held: PluginPartsHeld): string[] {
   const not = notUsedYet(held);
   const words: string[] = [];
-  if (not.hooks > 0) {
-    words.push(`${plural(not.hooks, 'hook')}: Consola never runs a plugin’s hooks.`);
-  }
-  if (not.agents > 0) {
-    words.push(`${plural(not.agents, 'subagent')}: shown, and not run yet.`);
-  }
-  if (not.commands > 0) {
-    words.push(`${plural(not.commands, 'command')}: shown, and not run yet.`);
-  }
   if (not.stdio > 0) {
     words.push(
       `${plural(not.stdio, 'MCP server')} that ${not.stdio === 1 ? 'runs' : 'run'} as a program: the cloud can’t start ${not.stdio === 1 ? 'it' : 'them'} yet.`,
@@ -321,9 +319,36 @@ export function notRunWords(held: PluginPartsHeld): string[] {
   return words;
 }
 
-/** The parts of a plugin Consola has no use for, in its words. */
-export function unusedWords(unused: readonly string[]): string {
-  return `It also holds ${listed(unused.map((name) => oneLine(name, 60)))}, which Consola doesn’t use.`;
+// What Consola has no use for.
+
+const OTHER_WORDS: Record<OtherPart, string> = {
+  agents: 'subagent',
+  commands: 'command',
+  hooks: 'hook',
+};
+
+type WithOthers = Pick<PreviewedPlugin, 'counts' | 'unused'>;
+
+/** "3 commands, 1 hook and themes": all a plugin has that Consola doesn't use; empty for none. */
+function othersOf({ counts, unused }: WithOthers): string {
+  const counted = OTHER_PARTS.filter((part) => counts[part] > 0).map((part) =>
+    plural(counts[part], OTHER_WORDS[part]),
+  );
+  return listed([...counted, ...unused.map((name) => oneLine(name, 60))]);
+}
+
+/** The one line that says what else a plugin has; null for none, or when it has nothing else. */
+export function alsoHasWords(plugin: WithOthers): string | null {
+  const others = othersOf(plugin);
+  if (others === '' || bringsNothing(plugin.counts)) return null;
+  return `Also has ${others}, which Consola doesn’t use.`;
+}
+
+/** What a plugin is that has nothing Consola uses, in one sentence; null for any other. */
+export function onlyHasWords(plugin: WithOthers): string | null {
+  const others = othersOf(plugin);
+  if (others === '' || !bringsNothing(plugin.counts)) return null;
+  return `Agents get nothing from this plugin: it has only ${others}, which Consola doesn’t use.`;
 }
 
 /** Beside a skill agents are given, and one they are not. */
@@ -677,17 +702,32 @@ export const NOTHING_TO_UPDATE = 'Nothing to update: this is the commit that is 
 /** What an update does to the plugin, kind by kind; none when only files inside it changed. */
 export const CHANGE_WORDS = { added: 'Adds', removed: 'Removes', changed: 'Changes' } as const;
 
-const KIND_WORDS: Record<PluginPartName['kind'], string> = {
+const KIND_WORDS: Record<UsedPartName['kind'], string> = {
   skill: 'skill',
   mcpServer: 'MCP server',
-  agent: 'subagent',
-  command: 'command',
-  hook: 'hook',
 };
 
 /** "skill `review`": its kind, then its name as files say it. */
-export function changedPart(part: PluginPartName): string {
+export function changedPart(part: UsedPartName): string {
   return `${KIND_WORDS[part.kind]} \`${oneLine(part.name, 160).replaceAll('`', "'")}\``;
+}
+
+const OTHER_KINDS: ReadonlyArray<[kind: PluginPartName['kind'], many: string]> = [
+  ['agent', 'subagents'],
+  ['command', 'commands'],
+  ['hook', 'hooks'],
+];
+
+/** "The plugin’s commands and hooks change. Consola doesn’t use them."; null when none of them do. */
+export function otherChangesWords({
+  added,
+  removed,
+  changed,
+}: Omit<PluginUpdatePreview['changes'], 'carried'>): string | null {
+  const parts = [...added, ...removed, ...changed];
+  const kinds = OTHER_KINDS.filter(([kind]) => parts.some((part) => part.kind === kind));
+  if (kinds.length === 0) return null;
+  return `The plugin’s ${listed(kinds.map(([, many]) => many))} change. Consola doesn’t use them.`;
 }
 
 /** Said only of an update that stands as `same` (`updateStanding`). */
@@ -724,21 +764,24 @@ export const GIVES_NOTHING =
   'Agents get nothing from this plugin: it has no skills for them, and no MCP server they can use.';
 
 /** Of a plugin with no file for agents: the MCP servers it names for them, or that it gives nothing. */
-function onlyServersWords(servers: number): string {
-  if (servers === 0) return GIVES_NOTHING;
+function noFilesWords(plugin: WithOthers & Pick<PreviewedPlugin, 'mcpServers'>): string {
+  const servers = connectableServers(plugin).length;
+  if (servers === 0) return onlyHasWords(plugin) ?? GIVES_NOTHING;
   const named = plural(servers, PART_WORDS.mcpServers.one, PART_WORDS.mcpServers.many);
   return `${NO_SKILLS} It names ${named}, which agents can use once ${servers === 1 ? 'it is' : 'they are'} connected.`;
 }
 
 /** How much agents get, in a sentence; or why they get none of it, with what they may use instead. */
-export function givenWords(plugin: {
-  carried: Pick<PluginCarried, 'skills' | 'shared' | 'characters' | 'refused'>;
-  mcpServers: PreviewedPlugin['mcpServers'];
-}): string {
+export function givenWords(
+  plugin: WithOthers & {
+    carried: Pick<PluginCarried, 'skills' | 'shared' | 'characters' | 'refused'>;
+    mcpServers: PreviewedPlugin['mcpServers'];
+  },
+): string {
   const { carried } = plugin;
   if (carried.refused !== null) return describe(carried.refused);
   const files = givenFiles(carried).length;
-  if (files === 0) return onlyServersWords(connectableServers(plugin).length);
+  if (files === 0) return noFilesWords(plugin);
   const text = `${textWords(carried.characters)} of text`;
   return files === 1
     ? `Agents get 1 file, ${text}. It is listed here.`
@@ -1127,21 +1170,6 @@ export function serverReach(server: {
   if (server.url !== undefined) return oneLine(server.url, 300);
   if (server.command === undefined) return null;
   return oneLine([server.command, ...server.args].join(' '), 300);
-}
-
-// Hooks.
-
-/** "PostToolUse on Edit". */
-export function hookTitle(hook: Pick<HookRow, 'event' | 'matcher'>): string {
-  const event = oneLine(hook.event, 80);
-  return hook.matcher === undefined || hook.matcher.trim() === ''
-    ? event
-    : `${event} on ${oneLine(hook.matcher, 120)}`;
-}
-
-/** What a hook is, when it runs no command the page can show. */
-export function hookTypeWords(type: string): string {
-  return `A hook of type ${oneLine(type, 40)}`;
 }
 
 // A row's text.

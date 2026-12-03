@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { mcpDialogClosed, openMcpDialog } from '../domain/mcpConnections';
 import {
   ALREADY_INSTALLED,
+  alsoHasWords,
   alsoInstalled,
   CANCEL,
   CLOSE,
@@ -30,7 +31,6 @@ import {
   trustWords,
   uncheckedWords,
   UNTIL_LIMIT_RESETS,
-  unusedWords,
   UPDATE,
   updatedNotice,
   updateTitle,
@@ -119,8 +119,8 @@ function gives(shown: Shown): boolean {
 /**
  * Everything a plugin, or an update of one, would bring, before anything is changed: the plugin and
  * each plugin it needs as a block of its own, with its repository, the commit it would stay at, every
- * file agents would get of it, all readable here, what else it holds, and what of that does nothing
- * in Consola yet. An update lists first what it changes of what agents get. Install and Update send
+ * file agents would get of it, all readable here, the skills and MCP servers agents don't get, and in
+ * one line what else it has that Consola doesn't use. An update lists first what it changes of what agents get. Install and Update send
  * back exactly that: each plugin's commit, and the digest of what agents get of it. When it is not
  * what would be installed any more, the dialog reads it again and says what moved, and nothing was
  * changed.
@@ -441,8 +441,8 @@ function BlockFacts({ plugin }: { plugin: PreviewedPlugin }) {
 
 /**
  * One plugin of a preview: its name, where its files are and the commit they would stay at, every
- * file agents would get of it, the MCP servers it names for them, then what else it holds and what of
- * that does nothing yet.
+ * file agents would get of it, the MCP servers it names for them, what does nothing yet, in one line
+ * what else it has that Consola doesn't use, then the skills and MCP servers agents don't get.
  */
 function PluginBlock({
   plugin,
@@ -456,13 +456,13 @@ function PluginBlock({
   const notRun = notRunWords(plugin);
   // A server that can be connected is for agents, so it is never among what they don't get.
   const servers = connectableServers(plugin);
-  const named = { skills: [], mcpServers: servers, agents: [], commands: [], hooks: [] };
+  const named = { skills: [], mcpServers: servers };
   const rest = {
-    ...plugin,
     skills: skillsNotGiven(plugin),
     mcpServers: plugin.mcpServers.filter((server) => !servers.includes(server)),
   };
   const restHolds = PLUGIN_PARTS.some((part) => rest[part].length > 0);
+  const also = alsoHasWords(plugin);
   return (
     <article className="plugins-block" data-main={main || undefined}>
       {/* The plugin asked for says its facts over the notice. */}
@@ -499,7 +499,7 @@ function PluginBlock({
           </ul>
         </div>
       )}
-      {plugin.unused.length > 0 && <p className="plugins-quiet">{unusedWords(plugin.unused)}</p>}
+      {also !== null && <p className="plugins-quiet">{also}</p>}
       {restHolds && (
         <details className="plugins-fold">
           <summary>{NOT_GIVEN_TITLE}</summary>

@@ -32,7 +32,6 @@ import {
 } from './plugins';
 import type {
   CarriedChanges,
-  HookPart,
   MarketplaceEntry,
   McpPart,
   PluginCarried,
@@ -62,19 +61,9 @@ const server = (over: Partial<McpPart> = {}): McpPart => ({
   connectable: true,
   ...over,
 });
-const hook = (over: Partial<HookPart> = {}): HookPart => ({
-  event: 'PostToolUse',
-  matcher: 'Edit',
-  type: 'command',
-  command: 'pnpm format',
-  ...over,
-});
 const held = (over: Partial<PluginPartsHeld> = {}): PluginPartsHeld => ({
   skills: [],
   mcpServers: [],
-  agents: [],
-  commands: [],
-  hooks: [],
   ...over,
 });
 const entry = (over: Partial<MarketplaceEntry> = {}): MarketplaceEntry => ({
@@ -238,19 +227,13 @@ describe('what a plugin brings', () => {
     const parts = held({
       skills: [skill('review'), skill('release', true)],
       mcpServers: [server(), server({ name: 'local', transport: 'stdio', connectable: false })],
-      hooks: [hook()],
-      agents: [{ name: 'reader', description: '', path: 'agents/reader.md', text: '' }],
     });
-    expect(notUsedYet(parts)).toEqual({
-      personOnly: 1,
-      stdio: 1,
-      agents: 1,
-      commands: 0,
-      hooks: 1,
-    });
+    expect(notUsedYet(parts)).toEqual({ personOnly: 1, stdio: 1 });
     const none = { skills: 0, mcpServers: 0, agents: 0, commands: 0, hooks: 0 };
     expect(bringsNothing(none)).toBe(true);
-    expect(bringsNothing({ ...none, hooks: 1 })).toBe(false);
+    expect(bringsNothing({ ...none, agents: 1, commands: 1, hooks: 1 })).toBe(true);
+    expect(bringsNothing({ ...none, skills: 1 })).toBe(false);
+    expect(bringsNothing({ ...none, mcpServers: 1 })).toBe(false);
   });
 });
 
@@ -277,6 +260,9 @@ describe('a preview', () => {
     counts: { skills: 0, mcpServers: 0, agents: 0, commands: 0, hooks: 0 },
     carried: carried(digest),
     ...held(),
+    agents: [],
+    commands: [],
+    hooks: [],
     unused: [],
     problems: [],
   });
@@ -448,18 +434,12 @@ describe('a row’s text', () => {
   it('is the file the plugin holds at the row’s place', () => {
     const detail = {
       skills: [skill('review')],
-      agents: [{ name: 'reader', description: '', path: 'agents/reader.md', text: 'Read.' }],
-      commands: [],
     };
-    expect(textOf(detail, 'skills', { path: 'skills/review', name: 'review' })).toEqual({
+    expect(textOf(detail, { path: 'skills/review', name: 'review' })).toEqual({
       path: 'skills/review/SKILL.md',
       text: '# review',
     });
-    expect(textOf(detail, 'agents', { path: 'agents/reader.md', name: 'reader' })).toEqual({
-      path: 'agents/reader.md',
-      text: 'Read.',
-    });
-    expect(textOf(detail, 'commands', { path: 'commands/x.md', name: 'x' })).toBeNull();
-    expect(textPath('skills', { path: '' })).toBe('SKILL.md');
+    expect(textOf(detail, { path: 'skills/other', name: 'review' })).toBeNull();
+    expect(textPath({ path: '' })).toBe('SKILL.md');
   });
 });

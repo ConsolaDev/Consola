@@ -1,10 +1,10 @@
-/* Customize's plugin pages (CON-268): Plugins, a marketplace's page, a plugin's drawer, Skills,
-   and the dialog that shows what an install or an update would
-   bring. Their rows, headers, drawer, facts and notices are the shared pieces' (`ItemRow.css`,
-   `CustomizeHeader.css`, `DetailDrawer.css`, `FactsList.css`, `NoticeCard.css`), and the dialog is
-   New factory's (`NewFactoryDialog.css`); this sheet holds only what those lack, every class
-   `plugins-`. Dense and quiet: rows with no boxes, 12px text under 14px names, one accent (links,
-   an update), and amber only for what a person has to see to. */
+/* Customize's plugin pages (CON-268): Plugins, a marketplace's page, a plugin's drawer, Skills, and
+   the dialog that shows what an install or an update would bring. Their rows, headers, drawer,
+   facts and notices are the shared pieces' (`ItemRow.css`, `CustomizeHeader.css`,
+   `DetailDrawer.css`, `FactsList.css`, `NoticeCard.css`), and the dialog is New factory's
+   (`NewFactoryDialog.css`); this sheet holds only what those lack, every class `plugins-`. Dense
+   and quiet: rows with no boxes, 12px text under 14px names, one accent (links, an update), and
+   amber only for what a person has to see to. */
 
 /* ---- Plugins: its filters, its marketplaces, and the page before there is any ---- */
 
@@ -283,6 +283,7 @@
   color: var(--text-2);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
+  text-wrap: pretty;
 }
 
 .plugins-optional {
@@ -536,18 +537,6 @@
   white-space: nowrap;
 }
 
-/* What a hook would run, written out, never run. */
-.plugins-row-command {
-  margin-top: 4px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--gray-a3);
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
-}
-
 /* A row's text, open: under its name, past the chevron. */
 .plugins-row-body {
   padding: 4px 10px 14px 30px;
@@ -557,7 +546,7 @@
   display: none;
 }
 
-/* A row with nothing to open: a server, a hook. */
+/* A row with nothing to open: a server. */
 .plugins-row.flat {
   display: flex;
   align-items: flex-start;
@@ -565,7 +554,7 @@
   padding: 8px 10px;
 }
 
-/* Small words beside a name: a subagent's model, an entry's version. */
+/* Small words beside a name: what a plugin brings, how long a file is. */
 .plugins-model {
   color: var(--text-2);
   font-size: var(--font-size-xs);
@@ -620,7 +609,7 @@
   outline-offset: 2px;
 }
 
-/* ---- The text of a skill, a subagent or a command ---- */
+/* ---- The text of a skill, or of any file of a plugin ---- */
 
 .plugins-text {
   display: flex;
