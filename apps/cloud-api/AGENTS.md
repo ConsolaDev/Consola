@@ -2723,7 +2723,9 @@ installs, updates and runs read what was stored.
     repositories count for the person who asked for that sync, and never for
     another. A call that was not made is given back: a name nobody has costs one
     call, not two. A lookup that leads to no list is counted too: at most 5 an
-    hour a workspace, and a person. A GitHub token later changes the reader
+    hour a person and 15 a workspace. Past that the answer is still 503
+    `github_rate_limited` with its time, in words of its own ("Too many links
+    that lead nowhere."), which do not name GitHub. A GitHub token later changes the reader
     `compose.ts` hands the catalog, for API calls only, and these numbers;
     downloads stay without one, so "anyone can read it" is still proved.
   - A workspace has at most `LINKS_MAX` (30) links, those with something

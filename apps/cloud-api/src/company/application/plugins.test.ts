@@ -3463,6 +3463,13 @@ describe('a link', () => {
       kind: 'github-limited',
       resetsAt: '2026-12-02T12:00:00.000Z',
     });
+    // Too many that led to nothing are the person's own, and no word of GitHub.
+    const resetsAt = '2026-12-02T10:00:00.000Z';
+    catalog.lookUp = async () => ({ kind: 'too-many-failed', resetsAt });
+    expect(await plugins.lookUpLink(owner, REPOSITORY)).toEqual({
+      ...{ kind: 'github-limited', resetsAt },
+      message: 'Too many links that lead nowhere.',
+    });
   });
 
   it('to a private repository’s folder connects nothing, and says why', async () => {

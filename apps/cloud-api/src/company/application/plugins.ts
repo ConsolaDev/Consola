@@ -935,6 +935,9 @@ const keptListNamed = (repository: string): KeptList | null =>
 const GITHUB_LIMITED =
   'Consola can read only so much from GitHub an hour, and that is used up for now.';
 
+/** The words name no time: a page says it (`resetsAt`), in its reader's own zone. */
+const TOO_MANY_FAILED = 'Too many links that lead nowhere.';
+
 type UnreadableAnswer = Extract<
   LinkAnswer,
   { kind: 'repository-not-found' | 'repository-unavailable' | 'github-limited' }
@@ -1098,6 +1101,9 @@ export function createPlugins(ports: PluginPorts): Plugins {
     const found = await catalog.lookUp(asked.repository, asked.ref, asked.path, askerOf(caller));
     if (found.kind === 'invalid') {
       return { kind: 'invalid-source', problems: found.problems };
+    }
+    if (found.kind === 'too-many-failed') {
+      return { kind: 'github-limited', message: TOO_MANY_FAILED, resetsAt: found.resetsAt };
     }
     if (found.kind !== 'found') return unreadableAnswer(found);
     await waitedFor(found.synced);

@@ -128,8 +128,14 @@ export function createPublicQuota(clock: Clock) {
     }
     return [
       { spent: askers, most: PUBLIC_READS.askers },
-      { spent: ofKey(byWorkspace, workspace), most: PUBLIC_READS.asker },
-      { spent: ofKey(byPerson, person), most: PUBLIC_READS.asker },
+      {
+        spent: ofKey(byWorkspace, workspace),
+        most: { ...PUBLIC_READS.asker, failed: PUBLIC_READS.failed.workspace },
+      },
+      {
+        spent: ofKey(byPerson, person),
+        most: { ...PUBLIC_READS.asker, failed: PUBLIC_READS.failed.person },
+      },
     ];
   }
 

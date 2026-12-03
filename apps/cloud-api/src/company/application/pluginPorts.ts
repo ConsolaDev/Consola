@@ -205,7 +205,13 @@ export type PublicPluginCatalog = {
     ref: string | null,
     path: string,
     asker: PublicAsker,
-  ): Promise<LinkFound | { kind: 'invalid'; problems: PluginProblem[] } | Unreadable>;
+  ): Promise<
+    | LinkFound
+    | { kind: 'invalid'; problems: PluginProblem[] }
+    /** Too many of the asker's lookups led to no list: no more is asked until then. */
+    | { kind: 'too-many-failed'; resetsAt: string | null }
+    | Unreadable
+  >;
   /**
    * Reads one plugin of a list that someone opened, unless what is stored is right still, on what
    * the asker may have read.

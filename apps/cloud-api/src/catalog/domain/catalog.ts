@@ -103,13 +103,15 @@ export const PUBLIC_ASKED_AGAIN_SECONDS = 20 * 60 * 60;
  * own daily turn). The three add up to the 60, so none keeps another from its part. A download is not
  * one of GitHub's calls, and is
  * counted apart, and so are lookups that led to no list (`failed`): names nobody has cost everyone's
- * share little. A token for the calls alone would change these numbers and the reader the ring hands
+ * share little, and one person's leave their workspace's others theirs. A token for the calls alone would change these numbers and the reader the ring hands
  * in, and nothing else.
  */
 export const PUBLIC_READS = {
   seconds: 60 * 60,
   /** One workspace, and one person, each. */
-  asker: { calls: 20, downloads: 40, failed: 5 },
+  asker: { calls: 20, downloads: 40 },
+  /** Lookups that led to no list: a person's, so that one takes few of a workspace's, and all of its. */
+  failed: { person: 5, workspace: 15 },
   askers: { calls: 44, downloads: 600 },
   /** The daily round: for each kept list, and for each link of one round, the two calls of a list. */
   round: { calls: 12, downloads: 240 },

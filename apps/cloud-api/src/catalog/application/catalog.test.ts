@@ -746,19 +746,24 @@ describe('GitHub’s limit for reads with no credential', () => {
         Array.from({ length: 10 }, (_, index) => lookUp(`nobody/none-${index}`, workspace, 'ada')),
       );
     }
-    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.asker.failed);
-    expect(await lookUp('nobody/none', 'w', 'ada')).toEqual({
-      kind: 'rate-limited',
-      resetsAt: new Date((now + 3600) * 1000).toISOString(),
-    });
-    // A workspace's people together have no more.
-    for (const person of ['grace', 'alan']) {
-      for (let index = 0; index < 4; index++) await lookUp('nobody/none', 'shared', person);
+    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.failed.person);
+    // It is the person's own, and no limit of GitHub's.
+    const resetsAt = new Date((now + 3600) * 1000).toISOString();
+    expect(await lookUp('nobody/none', 'w', 'ada')).toEqual({ kind: 'too-many-failed', resetsAt });
+    gitHub.repository('sprocket/tools', tools(['notes']));
+    expect(await lookUp('sprocket/tools', 'x', 'grace')).toMatchObject({ kind: 'found' });
+    gitHub.askedSince();
+    // A workspace's people together have more than one has, and not without end.
+    for (const person of ['barbara', 'alan', 'katherine', 'dorothy']) {
+      for (let index = 0; index < 9; index++) await lookUp('nobody/none', 'shared', person);
     }
-    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.asker.failed);
+    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.failed.workspace);
+    expect(await lookUp('nobody/none', 'shared', 'mary')).toMatchObject({
+      kind: 'too-many-failed',
+    });
 
     // Of a person's calls, each that found nothing took one: the rest are lookups that found some.
-    const failed = PUBLIC_READS.asker.failed - 1;
+    const failed = PUBLIC_READS.failed.person - 1;
     for (let index = 0; index < failed; index++) await lookUp('nobody/none', 'own', 'edsger');
     let found = 0;
     for (let index = 0; index < 20; index++) {
@@ -1349,7 +1354,7 @@ describe('a list Consola keeps', () => {
   it('counts no failed lookup for a list it has not read yet', async () => {
     gitHub.repository(LIST.repository, tools(['notes']), LIST.repositoryId);
     const catalog = catalogOf();
-    for (let index = 0; index < PUBLIC_READS.asker.failed + 2; index++) {
+    for (let index = 0; index < PUBLIC_READS.failed.person + 2; index++) {
       expect(
         await catalog.lookUp(LIST.repository, 'main', 'plugins/notes', SPROCKET),
       ).toMatchObject({ kind: 'invalid' });

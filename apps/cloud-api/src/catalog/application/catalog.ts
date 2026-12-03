@@ -114,7 +114,11 @@ export type LookUpAnswer =
       synced: Promise<unknown>;
     })
   | { kind: 'invalid'; problems: PluginProblem[] }
+  | TooManyFailed
   | Unreadable;
+
+/** Too many of the asker's lookups led to no list: no more is asked until then. No limit of GitHub's. */
+type TooManyFailed = { kind: 'too-many-failed'; resetsAt: string | null };
 
 /** How one opened plugin's reading stands. */
 export type Reading =
@@ -678,7 +682,11 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     onlyId: number | null = null,
   ): Promise<LookUpAnswer> {
     const taken = quota.take(asker, { failed: 1 });
-    if (taken.stop) return unreadable(taken.stop);
+    if (taken.stop) {
+      const { stop } = taken;
+      const resetsAt = stop.kind === 'spent' ? isoOf(stop.until) : stop.resetsAt;
+      return { kind: 'too-many-failed', resetsAt };
+    }
     const answer = await foundBy(asked, asker, onlyId);
     if (answer.kind !== 'not-found' && answer.kind !== 'invalid') taken.giveBack({ failed: 1 });
     if (answer.kind !== 'being-read') return answer;
@@ -957,7 +965,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         key.repositoryId,
       );
       if (found.kind === 'found') return { kind: 'synced', cut: false };
-      return found.kind === 'invalid' ? found : { kind: 'failed', failure: found };
+      if (found.kind === 'invalid') return found;
+      if (found.kind !== 'too-many-failed') return { kind: 'failed', failure: found };
+      return { kind: 'failed', failure: { kind: 'rate-limited', resetsAt: found.resetsAt } };
     },
 
     /** As much of each as is asked for, as pages show it: each ready entry with whether it is offered. */
