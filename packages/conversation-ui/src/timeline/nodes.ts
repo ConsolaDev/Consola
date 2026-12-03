@@ -32,8 +32,12 @@ export interface WorkStep {
   readonly answer?: RequestAnswer | undefined;
 }
 
-/** How a request ended: the person allowed it, refused it, or nobody answers it any more. */
-export type RequestAnswer = 'Approved' | 'Declined' | 'Closed';
+/**
+ * How a request ended. Approved and Declined are the person's own recorded decision, never read
+ * from how the item ended: some harnesses end a refused request as completed too. Answered is an
+ * answer with no decision kept beside it, and Closed is none at all.
+ */
+export type RequestAnswer = 'Approved' | 'Declined' | 'Answered' | 'Closed';
 
 export type TimelineNodeKind =
   /** A message someone sent. */
@@ -79,13 +83,19 @@ type Request = OrchestrationV2RuntimeRequest;
 type Requests = ReadonlyMap<string, Request>;
 const NO_REQUESTS: Requests = new Map();
 
-/** How `item` ended, when it is a request: the item itself tells a refusal from no answer by none. */
+const ALLOWS: ReadonlySet<string> = new Set(['accept', 'acceptForSession', 'acceptAlways']);
+const REFUSES: ReadonlySet<string> = new Set(['decline', 'cancel']);
+
+/** How `item` ended, when it is a request: by the decision kept of it, else by its own status. */
 function answerOf(item: OrchestrationV2TurnItem, requests: Requests): RequestAnswer | undefined {
   if (item.type !== 'approval_request' && item.type !== 'user_input_request') return undefined;
-  if (item.type === 'user_input_request') return 'Closed';
-  if (item.status === 'completed') return 'Approved';
   const decision = requests.get(item.requestId)?.decision;
-  return decision === 'decline' || decision === 'cancel' ? 'Declined' : 'Closed';
+  if (item.type === 'approval_request' && decision !== undefined) {
+    if (REFUSES.has(decision)) return 'Declined';
+    // A decision this build does not know may allow or refuse: it is only an answer.
+    return ALLOWS.has(decision) ? 'Approved' : 'Answered';
+  }
+  return item.status === 'completed' ? 'Answered' : 'Closed';
 }
 
 function factsOf(row: TimelineRow, requests: Requests = NO_REQUESTS): ItemFacts {

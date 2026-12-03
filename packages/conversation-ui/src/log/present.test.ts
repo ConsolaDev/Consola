@@ -31,15 +31,40 @@ const says = (items: readonly OrchestrationV2TurnItem[], decisions?: Record<stri
   stepsOf(items, decisions).map((step) => stepLabel(step, undefined));
 
 describe('an approval that was answered', () => {
-  it('says first what the person answered, never that the command ran', () => {
-    expect(says([approval('a', 'completed')], { a: 'accept' })).toEqual([
-      'Approved: git push origin fix/flaky-search',
+  it('says first what the person decided, never that the command ran', () => {
+    for (const decision of ['accept', 'acceptForSession', 'acceptAlways'] as const) {
+      expect(says([approval('a', 'completed')], { a: decision }), decision).toEqual([
+        'Approved: git push origin fix/flaky-search',
+      ]);
+    }
+    for (const decision of ['decline', 'cancel'] as const) {
+      expect(says([approval('a', 'cancelled')], { a: decision }), decision).toEqual([
+        'Declined: git push origin fix/flaky-search',
+      ]);
+    }
+  });
+
+  it('is declined by its decision, however its harness ended the item', () => {
+    for (const status of ['completed', 'failed', 'interrupted'] as const) {
+      expect(says([approval('a', status)], { a: 'decline' }), status).toEqual([
+        'Declined: git push origin fix/flaky-search',
+      ]);
+    }
+  });
+
+  it('is never approved without a decision that allows it', () => {
+    expect(says([approval('a', 'completed')])).toEqual([
+      'Answered: git push origin fix/flaky-search',
     ]);
-    expect(says([approval('a', 'cancelled')], { a: 'decline' })).toEqual([
-      'Declined: git push origin fix/flaky-search',
+    expect(says([approval('a', 'completed')], { a: undefined })).toEqual([
+      'Answered: git push origin fix/flaky-search',
     ]);
-    expect(says([approval('a', 'cancelled')], { a: 'cancel' })).toEqual([
-      'Declined: git push origin fix/flaky-search',
+    const newer = 'acceptWithEdits' as unknown as Decision;
+    expect(says([approval('a', 'completed')], { a: newer })).toEqual([
+      'Answered: git push origin fix/flaky-search',
+    ]);
+    expect(says([approval('a', 'cancelled')], { a: newer })).toEqual([
+      'Answered: git push origin fix/flaky-search',
     ]);
   });
 
