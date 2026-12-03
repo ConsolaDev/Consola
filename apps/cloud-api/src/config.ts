@@ -287,7 +287,7 @@ function isBindHost(value: string): boolean {
 
 /** `host` (`API_HOST`) as an address writes it: IPv6 in brackets, its zone's `%` escaped. */
 export const hostInUrl = (host: string): string =>
-  host.includes(':') ? `[${host.replace('%', '%25')}]` : host;
+  host.includes(':') ? `[${host.replaceAll('%', '%25')}]` : host;
 
 /** An address, or a range of them (`10.0.4.0/28`), as Better Auth reads a trusted proxy. */
 const ADDRESS_OR_RANGE = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]);

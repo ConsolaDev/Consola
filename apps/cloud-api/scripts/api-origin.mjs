@@ -10,5 +10,5 @@ export function apiOrigin(env) {
   const port = env.PORT || '3100';
   if (host === '0.0.0.0') return `http://127.0.0.1:${port}`;
   if (host === '::') return `http://[::1]:${port}`;
-  return `http://${host.includes(':') ? `[${host.replace('%', '%25')}]` : host}:${port}`;
+  return `http://${host.includes(':') ? `[${host.replaceAll('%', '%25')}]` : host}:${port}`;
 }
