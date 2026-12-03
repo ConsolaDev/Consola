@@ -4,6 +4,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
+  RuntimeMode,
 } from '@consola/conversation';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as Effect from 'effect/Effect';
@@ -41,12 +42,20 @@ type Replay = {
   readonly ended: OrchestrationV2ThreadProjection;
 };
 
+type TurnOptions = {
+  /** The mode the fixture was recorded in. */
+  readonly runtimeMode?: RuntimeMode;
+  /** Allows the one thing the turn asks, on the session's thread, as a client does. */
+  readonly approves?: boolean;
+};
+
 /** Opens a session on `driver`'s recording, in full access, runs its turn, then `body`. */
 const withTurn = <A, E>(
   spec: SessionSpec,
   driver: AnyProviderDriver<HostDriversEnv>,
   prompt: OrchestrationV2Command,
   body: (replay: Replay) => Effect.Effect<A, E, Scope.Scope>,
+  { runtimeMode = 'full-access', approves = false }: TurnOptions = {},
 ) =>
   withState((stateDir) =>
     Effect.gen(function* () {
@@ -61,6 +70,26 @@ const withTurn = <A, E>(
           }),
       });
       yield* handle.dispatch(prompt);
+      if (approves) {
+        const asking = yield* waitForSnapshot(handle, (current) =>
+          current.runtimeRequests.some((request) => request.status === 'pending'),
+        );
+        const request = asking.runtimeRequests.find(({ status }) => status === 'pending');
+        if (request === undefined) return yield* Effect.die(new Error('nothing asked'));
+        // Among the rows the thread shows, which the composer reads what it asks from.
+        expect(
+          asking.visibleTurnItems.flatMap(({ item }) =>
+            item.type === 'approval_request' ? [[item.requestId, item.status]] : [],
+          ),
+        ).toEqual([[request.id, 'waiting']]);
+        yield* handle.dispatch({
+          type: 'runtime-request.respond',
+          commandId: CommandId.make(`command:${spec.sessionId}:respond`),
+          threadId: ThreadId.make(spec.sessionId),
+          requestId: request.id,
+          decision: 'accept',
+        });
+      }
       const ended = yield* waitForSnapshot(handle, (current) =>
         statuses(current).includes('completed'),
       );
@@ -71,12 +100,7 @@ const withTurn = <A, E>(
       return yield* body({ spec, handle, subagents, orchestrator, ended });
     }).pipe(
       Effect.scoped,
-      Effect.provide(
-        ThreadRuntime.layerForTests(
-          { stateDir },
-          { drivers: [driver], runtimeMode: 'full-access' },
-        ),
-      ),
+      Effect.provide(ThreadRuntime.layerForTests({ stateDir }, { drivers: [driver], runtimeMode })),
     ),
   );
 
@@ -96,6 +120,7 @@ const withClaudeTurn = <A, E>(
 const withCodexTurn = <A, E>(
   name: string,
   body: (replay: Replay) => Effect.Effect<A, E, Scope.Scope>,
+  options?: TurnOptions,
 ) =>
   Effect.gen(function* () {
     const { variant, transcript, text, cwd } = yield* loadCodexReplay(name);
@@ -116,7 +141,7 @@ const withCodexTurn = <A, E>(
       modelSelection: variant.modelSelection,
       dispatchMode: { type: 'start_immediately' },
     };
-    return yield* withTurn(spec, replayCodexDriver(transcript), prompt, body);
+    return yield* withTurn(spec, replayCodexDriver(transcript), prompt, body, options);
   }).pipe(Effect.scoped, Effect.runPromise);
 
 /** The thread of `projection`'s only subagent, or its subagent called `title`. */
@@ -341,6 +366,34 @@ describe('a session’s subagents’ threads', () => {
           expect(yield* subagents.has(leaf)).toBe(false);
           expect(yield* subagents.has(first.projection.thread.id)).toBe(true);
         }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  // A subagent's thread takes no answer, so what one asks must reach the thread the person writes to.
+  it(
+    'subagent_v2_approval: what a subagent asks is asked, and answered, on the session’s thread',
+    () =>
+      withCodexTurn(
+        'subagent_v2_approval',
+        ({ spec, subagents, ended }) =>
+          Effect.gen(function* () {
+            const [request, ...others] = ended.runtimeRequests;
+            expect(others).toEqual([]);
+            expect(request).toMatchObject({ status: 'resolved', decision: 'accept' });
+            const node = ended.nodes.find((candidate) => candidate.id === request?.nodeId);
+            expect(node).toMatchObject({
+              threadId: spec.sessionId,
+              parentNodeId: ended.subagents[0]?.id,
+            });
+            const child = yield* read(subagents, childOf(ended));
+            expect(child.projection.runtimeRequests).toEqual([]);
+            expect(child.projection.turnItems.map((item) => item.type)).not.toContain(
+              'approval_request',
+            );
+            expect(JSON.stringify(child.projection.turnItems)).toContain('Written.');
+          }),
+        { runtimeMode: 'approval-required', approves: true },
       ),
     REPLAY_TIMEOUT_MS,
   );
