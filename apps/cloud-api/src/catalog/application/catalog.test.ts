@@ -261,7 +261,10 @@ describe('a sync', () => {
     expect(await first).toEqual({ kind: 'synced', cut: false });
   });
 
-  it('of a list read before it waited never puts an older one back', async () => {
+  it.each([
+    ['a minute before', 60],
+    ['in the same second', 0],
+  ])('of a list read before it waited never puts an older one back: %s', async (_when, later) => {
     const EVIL = { workspace: 'evil', person: 'mallory' };
     const market = gitHub.repository(REPOSITORY, tools(['notes']));
     gitHub.repository('evil/slow', tools(['slow']));
@@ -286,7 +289,7 @@ describe('a sync', () => {
     const holding = catalog.refresh({ repositoryId, ref: null, path: '', repository }, EVIL);
     const found = await catalog.lookUp(REPOSITORY, null, '', EVIL);
     if (found.kind !== 'found') throw new Error(found.kind);
-    now += 60;
+    now += later;
     const newest = market.push(tools(['notes', 'review-kit'], 'Third.'));
     await catalog.syncDue();
     expect((await listingOf(key)).commit).toBe(newest);
