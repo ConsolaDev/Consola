@@ -205,6 +205,29 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
       }
     });
 
+    it('never loses a source that is installed from as it is cleaned up', async () => {
+      const { workspaceId, stores, store, install, at, held } = await workspace();
+      for (const round of upTo(ROUNDS)) {
+        const source = {
+          ...{ workspaceId, sourceId: randomUUID(), repository: 'sprocket/linked' },
+          ...{ repositoryId: 1000 + round, ref: null, path: '', private: false },
+          ...{ addedBy: 'ana', addedAt: iso(NOW) },
+        };
+        await store.insertSource(source, null, 30);
+        const one = { ...install(`linked-${round}`), sourceId: source.sourceId };
+        const [inserted] = await Promise.all([
+          stores[1]?.insertInstalls([one], at({ installs: 1000 })),
+          stores[2]?.dropUnusedSources(iso(NOW + 1)),
+          stores[3]?.dropUnusedSources(iso(NOW + 1)),
+        ]);
+        // Whichever came first: the install has its source, or there is neither.
+        const { sources } = await store.everything(workspaceId);
+        const isThere = sources.some((each) => each.sourceId === source.sourceId);
+        const isInstalled = (await held()).some((each) => each.installId === one.installId);
+        expect([inserted, isInstalled]).toEqual(isThere ? ['inserted', true] : ['changed', false]);
+      }
+    });
+
     it('installs, updates and removes at once, and nothing waits in a circle', async () => {
       const { workspaceId, stores, store, install, at } = await workspace();
       for (const round of upTo(ROUNDS)) {
