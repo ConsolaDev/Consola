@@ -1,7 +1,7 @@
 import { readMarketplaceFolder, readPlugin } from '@consola/factory-spec';
 import type { MarketplaceEntry, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import { createLanes } from '../../shared/lanes.js';
-import { KEPT_LISTS, keptListOf } from '../../shared/pluginLists.js';
+import { KEPT_LIST_UNREAD, KEPT_LISTS, keptListOf } from '../../shared/pluginLists.js';
 import {
   cutWords,
   DAILY_SYNC_SECONDS,
@@ -637,14 +637,15 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     if (taken.stop) return unreadable(taken.stop);
     const answer = await foundBy(asked, asker, onlyId);
     if (answer.kind !== 'not-found' && answer.kind !== 'invalid') taken.giveBack({ failed: 1 });
-    return answer;
+    if (answer.kind !== 'being-read') return answer;
+    return { kind: 'invalid', problems: [{ path: 'link', message: KEPT_LIST_UNREAD }] };
   }
 
   async function foundBy(
     asked: { repository: string; ref: string | null; path: string },
     asker: Asker,
     onlyId: number | null,
-  ): Promise<LookUpAnswer> {
+  ): Promise<LookUpAnswer | { kind: 'being-read' }> {
     const { path } = asked;
     const anyone = readerFor(asker);
     const found = await anyone.resolve(asked.repository, asked.ref);
@@ -662,9 +663,14 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     // A kept list, or the one plugin of it whose own folder the link names, as it is stored.
     const list: CatalogKey = { repositoryId: id, ref, path: '' };
     if (keptListOf(list)) {
-      const plugins = (await store.listing(list))?.marketplace.plugins ?? [];
-      const own = plugins.find(({ source }) => source.kind === 'path' && source.path === path);
-      if (path === '' || own) return answer(list, own?.name ?? null, Promise.resolve());
+      if (path === '') return answer(list, null, Promise.resolve());
+      const stored = await store.listing(list);
+      // Which of its plugins a folder is, if any, is known once it was read.
+      if (!stored || stored.commit === '') return { kind: 'being-read' };
+      const own = stored.marketplace.plugins.find(
+        ({ source }) => source.kind === 'path' && source.path === path,
+      );
+      if (own) return answer(list, own.name, Promise.resolve());
     }
 
     const key: CatalogKey = { repositoryId: id, ref, path };

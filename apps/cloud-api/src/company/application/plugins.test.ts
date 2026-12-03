@@ -13,7 +13,7 @@ import {
 } from '../adapters/persistence/pluginTables.js';
 import { createInstallationStore } from '../adapters/persistence/installationStore.js';
 import { createLanes } from '../../shared/lanes.js';
-import { KEPT_LISTS } from '../../shared/pluginLists.js';
+import { KEPT_LIST_UNREAD, KEPT_LISTS } from '../../shared/pluginLists.js';
 import { NO_SUCH_COMMIT } from '../../shared/pluginPlace.js';
 import { SYNC_LIMITS, UNUSED_GRACE_SECONDS } from '../../shared/pluginSync.js';
 import {
@@ -3161,6 +3161,26 @@ describe('a list Consola keeps', () => {
     if (one.kind === 'found') expect(one.detail.plugins).toHaveLength(1);
     expect(gitHub.askedSince()).toEqual([]);
     expect((await store.everything(owner.workspaceId)).sources).toEqual([]);
+  });
+
+  it('is said to be being read, to a link to a folder of it, until it was read', async () => {
+    gitHub.repository(LIST.repository, standardFiles(), { id: listKey.repositoryId });
+    const link = `${LIST.repository}/plugins/notes`;
+    expect(await plugins.lookUpLink(owner, link)).toEqual({
+      kind: 'invalid-source',
+      problems: [{ path: 'link', message: KEPT_LIST_UNREAD }],
+    });
+    expect(gitHub.askedSince()).toEqual([]);
+    expect((await store.everything(owner.workspaceId)).sources).toEqual([]);
+    expect(await plugins.lookUpLink(owner, LIST.repository)).toMatchObject({
+      kind: 'found',
+      detail: { source: { sourceId: LIST.sourceId, syncedAt: null } },
+    });
+    await catalog.refresh({ ...listKey, repository: LIST.repository }, ROUND);
+    expect(await plugins.lookUpLink(owner, link)).toMatchObject({
+      kind: 'found',
+      detail: { source: { sourceId: LIST.sourceId }, plugins: [{ name: 'notes' }] },
+    });
   });
 
   it('is never removed, and syncs when an owner or admin asks', async () => {

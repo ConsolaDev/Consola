@@ -2547,7 +2547,9 @@ installs, updates and runs read what was stored.
   refused; anything else is read as anyone could, where a ref that is the
   default branch is none, and a kept list, or the one plugin of its folder, is
   answered as it is stored; and a 404 tries the private way once. A folder is a
-  list of the one plugin of its `.claude-plugin/plugin.json`.
+  list of the one plugin of its `.claude-plugin/plugin.json`. A link to a folder
+  of a kept list that was never read yet is refused (`KEPT_LIST_UNREAD`, 400
+  `invalid_source`): which of its plugins that is, is known once it was read.
 - **A source is matched by its id, or by its repository's id on GitHub
   (with the ref and the folder), never by a name**, which changes hands
   (`insertSource` answers the id of the one it found).

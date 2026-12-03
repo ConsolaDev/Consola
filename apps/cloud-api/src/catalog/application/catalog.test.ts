@@ -11,7 +11,7 @@ import {
 } from '../adapters/persistence/catalogTables.js';
 import type { Database } from '../adapters/persistence/database.js';
 import { openCatalogDatabase } from '../adapters/persistence/database.test-helpers.js';
-import { KEPT_LISTS } from '../../shared/pluginLists.js';
+import { KEPT_LIST_UNREAD, KEPT_LISTS } from '../../shared/pluginLists.js';
 import { PRIVATE_ELSEWHERE } from '../../shared/pluginPlace.js';
 import { LINKS_PER_ROUND, PUBLIC_READS } from '../domain/catalog.js';
 import type { CatalogKey, ContentKey } from '../domain/catalog.js';
@@ -1263,6 +1263,32 @@ describe('a list Consola keeps', () => {
     now += HOUR;
     expect(await catalog.syncDue()).toBe(1);
     expect((await listingOf(key)).commit).not.toBe('');
+  });
+
+  it('is said to be being read, to a link to a folder of it, until it was read', async () => {
+    gitHub.repository(LIST.repository, tools(['notes']), LIST.repositoryId);
+    const catalog = catalogOf();
+    const folder = () => catalog.lookUp(LIST.repository, 'main', 'plugins/notes', SPROCKET);
+    const unread = { kind: 'invalid', problems: [{ path: 'link', message: KEPT_LIST_UNREAD }] };
+    // Before there is a row of it, and while that row is empty.
+    expect(await folder()).toEqual(unread);
+    await store.ensureListings(KEPT_LISTS, new Date(now * 1000).toISOString());
+    expect(await folder()).toEqual(unread);
+    expect(await database.db.select().from(publicPluginListings)).toHaveLength(KEPT_LISTS.length);
+    await catalog.syncDue();
+    expect(await folder()).toMatchObject({ kind: 'found', ...key, name: 'notes' });
+    // The list itself is answered as it is.
+    expect(await catalog.lookUp(LIST.repository, 'main', '', SPROCKET)).toMatchObject(key);
+  });
+
+  it('counts no failed lookup for a list it has not read yet', async () => {
+    gitHub.repository(LIST.repository, tools(['notes']), LIST.repositoryId);
+    const catalog = catalogOf();
+    for (let index = 0; index < PUBLIC_READS.asker.failed + 2; index++) {
+      expect(
+        await catalog.lookUp(LIST.repository, 'main', 'plugins/notes', SPROCKET),
+      ).toMatchObject({ kind: 'invalid' });
+    }
   });
 
   it('leaves unread, never refused, what one missed download was of', async () => {

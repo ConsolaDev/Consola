@@ -32,6 +32,10 @@ export const KEPT_LISTS: readonly KeptList[] = [
   },
 ];
 
+/** What a link to a folder of a kept list answers until that list was read: which plugin it is comes then. */
+export const KEPT_LIST_UNREAD =
+  'Consola is reading this list for the first time. Try again in a minute.';
+
 /** The kept list a repository, a ref (null: the default branch) and a folder are, or null. */
 export const keptListOf = (key: {
   repositoryId: number;

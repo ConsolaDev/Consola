@@ -9,7 +9,7 @@ import type {
 } from '@consola/factory-spec';
 import type { Caller } from '../domain/caller.js';
 import { mayManageConnections } from '../domain/connections.js';
-import { KEPT_LISTS, keptListOf } from '../../shared/pluginLists.js';
+import { KEPT_LIST_UNREAD, KEPT_LISTS, keptListOf } from '../../shared/pluginLists.js';
 import type { KeptList } from '../../shared/pluginLists.js';
 import { sameRepository } from '../../shared/pluginPlace.js';
 import { folderKey, isoOf, NEVER_SYNCED, UNUSED_GRACE_SECONDS } from '../../shared/pluginSync.js';
@@ -1179,6 +1179,9 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const list = asked.ref === null ? keptListNamed(asked.repository) : null;
       if (list) {
         const { all, source } = await sourceNow(caller, list.sourceId);
+        if (asked.path !== '' && source?.listing.commit === '') {
+          return invalidLink(KEPT_LIST_UNREAD);
+        }
         const own = source?.listing.marketplace.plugins.find(
           (each) => each.source.kind === 'path' && each.source.path === asked.path,
         );
