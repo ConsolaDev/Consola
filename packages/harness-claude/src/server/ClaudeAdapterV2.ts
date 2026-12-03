@@ -4593,6 +4593,26 @@ function claudeCommandOutputText(output: ClaudeNativeToolOutput): string {
   return claudeNativeToolOutputText(output);
 }
 
+// The first line of a failed Bash result. A command that was stopped has the line too, with
+// Claude's note of it under it: that is the signal it was stopped with, not how it ended.
+const CLAUDE_EXIT_CODE_LINE = /^Exit code ([1-9]\d{0,2})(?:\r?\n(?<rest>[\s\S]*))?$/;
+const CLAUDE_INTERRUPTED_NOTE = /^\[Request interrupted by user/m;
+
+/** The exit code of a failed command, where Claude says one in its own form. */
+function claudeFailedCommandExitCode(
+  toolResult: ClaudeToolResultContentBlock,
+): number | undefined {
+  if (toolResult.type !== 'tool_result' || toolResult.is_error !== true) return undefined;
+  const { content } = toolResult;
+  const first = Array.isArray(content) ? content[0] : undefined;
+  const text =
+    typeof content === 'string' ? content : first?.type === 'text' ? first.text : undefined;
+  const match = text === undefined ? null : CLAUDE_EXIT_CODE_LINE.exec(text);
+  if (match === null || CLAUDE_INTERRUPTED_NOTE.test(match.groups?.rest ?? '')) return undefined;
+  const code = Number(match[1]);
+  return code <= 255 ? code : undefined;
+}
+
 // Claude Code wraps a foreground Agent result in notes for the parent model, not the report: the
 // tools it used, a hand-back frame that indents each report line by two spaces, and a trailer.
 const CLAUDE_TOOLS_USED_NOTE =
@@ -7983,6 +8003,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           readonly updatedAt: DateTime.Utc;
           readonly presentation: ClaudeToolPresentation | undefined;
           readonly toolNonExecutionKind?: string;
+          readonly exitCode?: number | undefined;
         }) => {
           const completedAt = input.status === 'running' ? null : input.updatedAt;
           const nodeId = idAllocator.derive.nodeFromProviderItem({
@@ -8108,6 +8129,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                   type: 'command_execution',
                   input: commandInputFromClaudeTool(input.toolName, input.toolInput),
                   ...(outputText.length === 0 ? {} : { output: outputText }),
+                  ...(input.exitCode === undefined ? {} : { exitCode: input.exitCode }),
                 }
               : itemType === 'file_change'
                 ? {
@@ -9775,6 +9797,11 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               ordinal: toolCall.ordinal,
               output: input.output,
               status,
+              // A call that never ran, or was stopped, has no exit code of its own.
+              exitCode:
+                status === 'failed' && toolNonExecutionKind === undefined
+                  ? claudeFailedCommandExitCode(input.toolResult)
+                  : undefined,
               ...(toolNonExecutionKind === undefined ? {} : { toolNonExecutionKind }),
               startedAt: toolCall.startedAt,
               updatedAt: input.completedAt,
