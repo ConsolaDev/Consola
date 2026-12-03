@@ -14,9 +14,12 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 
+import { CodeBlock } from '../code/CodeBlock.tsx';
 import { FileChip, fileChipOf, withSkillChips } from '../composer/chips.tsx';
 import type { MarkdownChips } from '../composer/chips.tsx';
 import { useConversationView } from '../context.ts';
+import { CopyAction } from '../copy/IconAction.tsx';
+import { fenceOf } from './fence.ts';
 import { allowedSrcset, imageHost, imageSourceAllowed, webAddress } from './imagePolicy.ts';
 import { linkHostHint } from './linkHost.ts';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
@@ -180,17 +183,61 @@ function MarkdownSource({
   return <source media={media} srcSet={drawnSrcSet} type={type} />;
 }
 
-function MarkdownTable({ node: _node, children }: ComponentProps<'table'> & ExtraProps) {
+/** The item's whole text, for what is read from it as it was written: a fence, a table. */
+const MarkdownTextContext = createContext('');
+
+/** A table scrolls in a box of its own; its copy button copies it as it was written. */
+function MarkdownTable({ node, children }: ComponentProps<'table'> & ExtraProps) {
+  const text = useContext(MarkdownTextContext);
+  const start = node?.position?.start.offset;
+  const end = node?.position?.end.offset;
   return (
-    <div className="cui-table-scroll">
-      <table>{children}</table>
+    <div className="cui-code-table">
+      <div className="cui-table-scroll">
+        <table>{children}</table>
+      </div>
+      {start === undefined || end === undefined ? null : (
+        <div className="cui-code-table-actions">
+          <CopyAction label="Copy table" text={text.slice(start, end)} />
+        </div>
+      )}
     </div>
+  );
+}
+
+/**
+ * A `<pre>` that holds one `<code>` alone (a fence, indented code, or HTML written so) is a code
+ * block; any other is drawn as it is.
+ */
+function MarkdownPre({ node, children }: ComponentProps<'pre'> & ExtraProps) {
+  const text = useContext(MarkdownTextContext);
+  const [only, ...others] = node?.children ?? [];
+  if (only?.type !== 'element' || only.tagName !== 'code' || others.length > 0) {
+    return <pre>{children}</pre>;
+  }
+  const fence = fenceOf(node, text);
+  const named = only.properties.className;
+  const language = Array.isArray(named)
+    ? named.find((each) => typeof each === 'string' && each.startsWith('language-'))
+    : undefined;
+  const code = textOf(only);
+  return (
+    <CodeBlock
+      // The last line ending is the fence's own, not the code's.
+      code={code.endsWith('\n') ? code.slice(0, -1) : code}
+      language={
+        fence.language ??
+        (typeof language === 'string' ? language.slice('language-'.length) : undefined)
+      }
+      title={fence.title}
+    />
   );
 }
 
 const COMPONENTS: Components = {
   a: MarkdownLink,
   img: MarkdownImage,
+  pre: MarkdownPre,
   source: MarkdownSource,
   table: MarkdownTable,
 };
@@ -253,16 +300,18 @@ function MarkdownView({ text, className, chips }: MarkdownProps): ReactNode {
   );
   return (
     <MarkdownChipsContext.Provider value={chips?.skills ?? NO_CHIP_SKILLS}>
-      <div className={className === undefined ? 'cui-markdown' : `cui-markdown ${className}`}>
-        <ReactMarkdown
-          components={components}
-          rehypePlugins={rehypePlugins}
-          remarkPlugins={REMARK_PLUGINS}
-          remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
-        >
-          {text}
-        </ReactMarkdown>
-      </div>
+      <MarkdownTextContext.Provider value={text}>
+        <div className={className === undefined ? 'cui-markdown' : `cui-markdown ${className}`}>
+          <ReactMarkdown
+            components={components}
+            rehypePlugins={rehypePlugins}
+            remarkPlugins={REMARK_PLUGINS}
+            remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
+          >
+            {text}
+          </ReactMarkdown>
+        </div>
+      </MarkdownTextContext.Provider>
     </MarkdownChipsContext.Provider>
   );
 }

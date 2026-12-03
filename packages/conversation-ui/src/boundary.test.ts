@@ -21,11 +21,12 @@ import { describe, expect, it } from 'vite-plus/test';
  *   `shared/…`), and each harness's client side (`client`, `settings`), never a `server` or
  *   `testing` entry, nor anything of `@consola/harness-testing`;
  * - the view libraries in `VIEW_LIBRARIES` (React, Radix Themes, the Markdown pipeline, the
- *   virtualizer).
+ *   virtualizer, the highlighter).
  *
  * So nothing of `orchestration`, the host or the runner, no `node:` builtin and no SDK. A file
  * names no global that reaches the network, storage or another page (`MACHINE_GLOBALS`), never
- * sets HTML from a string (`HTML_SINKS`), and a link that opens apart from the page says
+ * sets HTML from a string (`HTML_SINKS`), but the clipboard, which one file writes to
+ * (`CLIPBOARD_FILE`) and none reads, and a link that opens apart from the page says
  * `rel="noopener noreferrer"`.
  * What each entry point reaches keeps the rule and holds no test code (`*.test.*`, `testing/`).
  * Tests and `testing/` may reach the machine and the package's `devDependencies`.
@@ -49,6 +50,10 @@ const VIEW_LIBRARIES = new Set([
   'rehype-raw',
   'rehype-sanitize',
   '@tanstack/react-virtual',
+  // Colours code: a tokenizer, its regex engine over the page's own RegExp, and the grammars.
+  '@shikijs/primitive',
+  '@shikijs/engine-javascript',
+  '@shikijs/langs',
   // Types only: the Markdown tree's shapes.
   'hast',
 ]);
@@ -114,6 +119,9 @@ const HTML_SINKS = new Set([
   'srcdoc',
   'createContextualFragment',
 ]);
+
+/** The one file that reaches the clipboard, to write what a person pressed a button to copy. */
+const CLIPBOARD_FILE = 'copy/useCopy.ts';
 
 const isTest = (file: string) => /\.test\.tsx?$/.test(file) || file.split('/').includes('testing');
 
@@ -337,9 +345,21 @@ describe("conversation-ui's boundary", () => {
 
   it('names no global that reaches the network, storage or another page', () => {
     const problems = sourceFiles.flatMap((file) =>
-      read(file).globals.map((name) => `${file} names ${name}`),
+      read(file)
+        .globals.filter((name) => !(file === CLIPBOARD_FILE && name === 'navigator'))
+        .map((name) => `${file} names ${name}`),
     );
     expect(problems).toEqual([]);
+  });
+
+  it('writes to the clipboard from one file, and reads it nowhere', () => {
+    const text = readFileSync(join(SRC, CLIPBOARD_FILE), 'utf8');
+    const uses = text.match(/\bnavigator\b[\w.?]*/g) ?? [];
+    expect(uses).toEqual(['navigator.clipboard.writeText']);
+    const readers = sourceFiles.filter((file) =>
+      /\.(readText|read)\(\)|ClipboardItem|execCommand/.test(readFileSync(join(SRC, file), 'utf8')),
+    );
+    expect(readers).toEqual([]);
   });
 
   // An MCP app's frame is the one place the view reaches another page: its window, to hear the
