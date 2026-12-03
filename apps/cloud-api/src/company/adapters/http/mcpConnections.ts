@@ -39,6 +39,8 @@ export type McpConnectionRouteDeps = {
 const NOT_ALLOWED = { error: 'not_allowed' } as const;
 const CONNECTION_NOT_FOUND = { error: 'connection_not_found' } as const;
 const FACTORY_NOT_FOUND = { error: 'factory_not_found' } as const;
+const otherSite = ({ serverHost, tokenHost }: { serverHost: string; tokenHost: string }) =>
+  ({ error: 'other_site', serverHost, tokenHost }) as const;
 const NOT_CONFIGURED = { error: 'connections_not_configured' } as const;
 
 /**
@@ -74,6 +76,8 @@ export function registerMcpConnectionRoutes(app: OpenAPIHono, deps: McpConnectio
         return c.json({ error: 'no_client_credentials', reason: answer.reason } as const, 409);
       case 'token-host-moved':
         return c.json({ error: 'token_host_moved' } as const, 409);
+      case 'other-site':
+        return c.json(otherSite(answer), 409);
       case 'relay-not-configured':
         return c.json({ error: 'relay_not_configured' } as const, 503);
       case 'relay-unavailable':
@@ -95,6 +99,8 @@ export function registerMcpConnectionRoutes(app: OpenAPIHono, deps: McpConnectio
         return c.json(answer.connection, 200);
       case 'invalid':
         return c.json({ error: 'invalid_connection', problems: answer.problems } as const, 400);
+      case 'connection-changed':
+        return c.json({ error: 'connection_changed' } as const, 409);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
       case 'not-found':
@@ -126,6 +132,8 @@ export function registerMcpConnectionRoutes(app: OpenAPIHono, deps: McpConnectio
         return c.json({ error: 'no_client_credentials', reason: answer.reason } as const, 409);
       case 'token-host-moved':
         return c.json({ error: 'token_host_moved' } as const, 409);
+      case 'other-site':
+        return c.json(otherSite(answer), 409);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
       case 'not-found':

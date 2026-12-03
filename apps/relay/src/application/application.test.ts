@@ -48,6 +48,7 @@ const reach = (untilMs: number, overrides: Partial<RunReach> = {}): RunReach => 
   url: 'https://mcp.sprocket.example/mcp',
   headers: { authorization: 'Bearer sk-sprocket-0123456789' },
   tools: ['list_issues', 'get_issue'],
+  auth: 'api_key',
   untilMs,
   ...overrides,
 });
@@ -759,6 +760,12 @@ const resolvedFor = (clock: FakeClock, overrides: Partial<RunReach> = {}): Resol
 
 const never = new AbortController().signal;
 
+/** Once everything under way that waits for no timer has gone as far as it can. */
+const settled = (): Promise<void> =>
+  new Promise((done) => {
+    setTimeout(done, 5);
+  });
+
 /** Has every call to `server` wait until released: one release a call, in the order they came. */
 function heldCalls(server: FakeServer): Array<() => void> {
   const release: Array<() => void> = [];
@@ -769,7 +776,8 @@ function heldCalls(server: FakeServer): Array<() => void> {
   return release;
 }
 
-describe('a credential its server answers 401 to', () => {
+describe('a service account’s token its server answers 401 to', () => {
+  const ACCOUNT = { auth: 'client_credentials' } as const;
   const OLD = { authorization: `Bearer ${KEY}` };
   const FRESH = { authorization: 'Bearer at-sprocket-2' };
   const hashOf = (headers: Record<string, string>) => sha256(JSON.stringify(headers));
@@ -779,7 +787,7 @@ describe('a credential its server answers 401 to', () => {
     let headers: Record<string, string> = OLD;
     const run = door((refused) => {
       if (refused !== undefined) headers = FRESH;
-      return resolvedFor(clock, { headers });
+      return resolvedFor(clock, { ...ACCOUNT, headers });
     }, clock);
     run.server.takes = [FRESH.authorization];
     const session = await run.open();
@@ -800,6 +808,7 @@ describe('a credential its server answers 401 to', () => {
     const run = door(
       (refused) =>
         resolvedFor(clock, {
+          ...ACCOUNT,
           headers: refused === undefined ? OLD : refused === hashOf(OLD) ? FRESH : NEWEST,
         }),
       clock,
@@ -816,7 +825,7 @@ describe('a credential its server answers 401 to', () => {
       (refused) =>
         refused === hashOf(FRESH)
           ? { kind: 'unknown' }
-          : resolvedFor(clock, { headers: refused === undefined ? OLD : FRESH }),
+          : resolvedFor(clock, { ...ACCOUNT, headers: refused === undefined ? OLD : FRESH }),
       clock,
     );
     run.server.takes = [];
@@ -831,7 +840,7 @@ describe('a credential its server answers 401 to', () => {
     // An API that always has another is asked no more than three times.
     let made = 0;
     const endless = door(
-      () => resolvedFor(clock, { headers: { authorization: `Bearer at-${++made}` } }),
+      () => resolvedFor(clock, { ...ACCOUNT, headers: { authorization: `Bearer at-${++made}` } }),
       clock,
     );
     endless.server.takes = [];
@@ -839,9 +848,9 @@ describe('a credential its server answers 401 to', () => {
     expect(endless.server.refused).toHaveLength(3);
   });
 
-  it('is tried once when the API has no other, as a key is', async () => {
+  it('is tried once when the API has no other', async () => {
     const clock = fakeClock();
-    const run = door(() => resolvedFor(clock, { headers: OLD }), clock);
+    const run = door(() => resolvedFor(clock, { ...ACCOUNT, headers: OLD }), clock);
     run.server.takes = [];
     expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
       new Refusal('upstream_failed', UPSTREAM_WORDS.keyRefused(401)),
@@ -852,7 +861,7 @@ describe('a credential its server answers 401 to', () => {
 
   it('in an open session ends it, so the agent’s next one opens with what the API has', async () => {
     const clock = fakeClock();
-    const run = door(() => resolvedFor(clock), clock);
+    const run = door(() => resolvedFor(clock, ACCOUNT), clock);
     const session = await run.open();
     await session.listTools();
     run.server.answer = async () => {
@@ -869,6 +878,106 @@ describe('a credential its server answers 401 to', () => {
     expect(await other.callTool('get_issue', {}, never)).toBeInstanceOf(Refusal);
     expect(other.ended).toBe(false);
   });
+
+  it('in an open session takes no new request, and closes once the calls open in it end', async () => {
+    const clock = fakeClock();
+    let reached = resolvedFor(clock, ACCOUNT);
+    const run = door(() => reached, clock);
+    const session = await run.open();
+    await session.listTools();
+    let finish: () => void = () => {};
+    run.server.answer = (name) =>
+      name === 'get_issue'
+        ? Promise.reject(new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(401), null, 401))
+        : new Promise((done) => {
+            finish = () => done({ content: [{ type: 'text', text: 'saved' }] });
+          });
+    const writing = session.callTool('list_issues', {}, never);
+    await settled();
+    expect(await session.callTool('get_issue', {}, never)).toBeInstanceOf(Refusal);
+    expect(session.ended).toBe(true);
+    expect(run.ended).toEqual(['ended']);
+    expect(run.server.closed).toBe(0);
+    for (const refused of [
+      await session.callTool('list_issues', {}, never),
+      await session.listTools(),
+    ]) {
+      expect(refused).toEqual(new Refusal('session_ended', RUN_WORDS.sessionEnded(SERVER)));
+    }
+    expect(run.server.calls).toHaveLength(2);
+    // The API renewed the token meanwhile, as the agent's next session opened: nothing is cut off.
+    reached = resolvedFor(clock, { ...ACCOUNT, headers: FRESH });
+    await clock.advance(61_000);
+    await session.recheck();
+    expect(run.server.closed).toBe(0);
+    finish();
+    expect(await writing).toEqual({ content: [{ type: 'text', text: 'saved' }] });
+    expect(run.reports.at(-1)).toMatchObject({ tool: 'list_issues', outcome: 'ok' });
+    await settled();
+    expect(run.server.closed).toBe(1);
+    expect(run.ended).toEqual(['ended']);
+  });
+
+  it('leaves a session that is closing to end at once with its run, or with its opener', async () => {
+    const clock = fakeClock();
+    let reached: ResolveAnswer = resolvedFor(clock, ACCOUNT);
+    const run = door(() => reached, clock);
+    const draining = async () => {
+      const session = await run.open();
+      await session.listTools();
+      run.server.answer = () => new Promise(() => {});
+      void session.callTool('list_issues', {}, never);
+      await settled();
+      run.server.answer = async () => {
+        throw new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(401), null, 401);
+      };
+      await session.callTool('get_issue', {}, never);
+      expect(session.ended).toBe(true);
+      return session;
+    };
+    const closed = await draining();
+    expect(run.server.closed).toBe(0);
+    await closed.close();
+    expect(run.server.closed).toBe(1);
+    const over = await draining();
+    reached = { kind: 'ended', run: null };
+    await clock.advance(61_000);
+    await over.recheck();
+    expect(run.server.closed).toBe(2);
+  });
+});
+
+describe('a key, or a person’s token, its server answers 401 to', () => {
+  const refuses = () => new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(401), null, 401);
+
+  it.each(['api_key', 'oauth', null] as const)(
+    'fails that call alone, and is never said to the API (%s)',
+    async (auth) => {
+      const clock = fakeClock();
+      const run = door(() => resolvedFor(clock, { auth }), clock);
+      const session = await run.open();
+      run.server.answer = async () => {
+        throw refuses();
+      };
+      expect(await session.callTool('get_issue', {}, never)).toEqual(
+        new Refusal('upstream_failed', UPSTREAM_WORDS.keyRefused(401)),
+      );
+      expect(session.ended).toBe(false);
+      run.server.answer = async () => ({ content: [] });
+      expect(await session.callTool('get_issue', {}, never)).toEqual({ content: [] });
+      expect(run.ended).toEqual([]);
+
+      run.server.takes = [];
+      const asked = run.api.asked.length;
+      for (let opened = 0; opened < 5; opened += 1) {
+        expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
+          new Refusal('upstream_failed', UPSTREAM_WORDS.keyRefused(401)),
+        );
+      }
+      // What is kept answers each open: a refused key costs the API nothing.
+      expect(run.api.asked).toHaveLength(asked);
+    },
+  );
 });
 
 describe('the run door', () => {
@@ -1650,6 +1759,29 @@ describe('the run door', () => {
       new Refusal('connection_changed', RUN_WORDS.connectionChanged(SERVER)),
     );
     expect(other.ended).toBe(true);
+  });
+
+  it('lets the calls open in a session whose connection changed end, and takes no other', async () => {
+    const clock = fakeClock();
+    let next = resolvedFor(clock);
+    const run = door(() => next, clock);
+    const session = await run.open();
+    await session.listTools();
+    const release = heldCalls(run.server);
+    const writing = session.callTool('list_issues', {}, never);
+    await settled();
+    // A token renewed, or a key replaced, as a call is under way.
+    next = resolvedFor(clock, { headers: { authorization: 'Bearer sk-sprocket-rotated-99' } });
+    await clock.advance(LIMITS.resolveCacheMs);
+    expect(await session.callTool('get_issue', {}, never)).toEqual(
+      new Refusal('connection_changed', RUN_WORDS.connectionChanged(SERVER)),
+    );
+    expect(run.ended).toEqual(['ended']);
+    expect(run.server.closed).toBe(0);
+    release[0]?.();
+    expect(await writing).toEqual({ content: [{ type: 'text', text: 'list_issues' }] });
+    await settled();
+    expect(run.server.closed).toBe(1);
   });
 
   it('passes on what the server says of its tools, while the session is open', async () => {

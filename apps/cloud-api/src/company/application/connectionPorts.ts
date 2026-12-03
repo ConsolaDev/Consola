@@ -301,16 +301,16 @@ export type ConnectionStore = {
     reason: ReconnectReason | null,
   ): Promise<'set' | 'changed'>;
   /**
-   * Moves a connection that signs in, or acts as a service account, to `settings` (another address),
-   * in one transaction: its sign-in or its credentials, and its tools, go, and its health is
-   * `unchecked`. Answers what went, if anything; `changed` when its `credentialVersion` is no longer
-   * `version`.
+   * Moves a connection to `settings` (another address, or with nothing to act with), in one
+   * transaction: its secrets and its tools go, and its health is `health`, `unchecked` unless said.
+   * Answers what went, if anything; `changed` when its `credentialVersion` is no longer `version`.
    */
   forgetSignIn(
     workspaceId: string,
     connectionId: string,
     version: number,
     settings: McpSettings,
+    health?: 'unchecked' | 'needs_reconnect',
   ): Promise<{ kind: 'forgotten'; signIn: ForgottenSignIn | null } | { kind: 'changed' }>;
   /**
    * Forgets every sign-in of a person who left the workspace (`leaveWorkspace` does the same in

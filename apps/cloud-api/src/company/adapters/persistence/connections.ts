@@ -953,7 +953,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
       });
     },
 
-    async forgetSignIn(workspaceId, connectionId, version, settings) {
+    async forgetSignIn(workspaceId, connectionId, version, settings, health = 'unchecked') {
       return locking(async (tx) => {
         const row = await lockedConnection(tx, workspaceId, connectionId);
         if (row === null || row.credentialVersion !== version) return { kind: 'changed' };
@@ -962,7 +962,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
           .update(connections)
           .set({
             settings: JSON.stringify(settings),
-            health: 'unchecked',
+            health,
             reconnectReason: null,
             ...COUNTED,
           })

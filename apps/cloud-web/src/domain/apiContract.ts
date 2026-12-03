@@ -6950,7 +6950,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace, or the owning factory, has a connection of the name (`name_taken`). Or, for `client_credentials`, the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Nothing was saved. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The workspace, or the owning factory, has a connection of the name (`name_taken`). Or, for `client_credentials`, the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or it is another site’s than the server’s and that was not accepted (`other_site`, with both hosts): ask the person, and send it again with `acceptsOtherSite`. Nothing was saved. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6962,6 +6962,13 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "token_host_moved";
+                        } | {
+                            /** @enum {string} */
+                            error: "other_site";
+                            /** @description The server’s host, which gets the token. */
+                            serverHost: string;
+                            /** @description The host the client secret goes to. */
+                            tokenHost: string;
                         } | {
                             /** @enum {string} */
                             error: "no_client_credentials";
@@ -7121,7 +7128,7 @@ export interface paths {
         head?: never;
         /**
          * Change an MCP connection
-         * @description Changes the name shown, the address, the header, the scheme or the key. An edit that names the address, header, scheme or a new key is checked again. Only an owner or admin may.
+         * @description Changes the name shown, the address, the header, the scheme or the key. An edit that names the address, header, scheme or a new key is checked again. Another address for a connection with a key needs the key again, or is refused (a problem on `apiKey`) before anything is saved or asked. Only an owner or admin may.
          */
         patch: {
             parameters: {
@@ -7201,13 +7208,16 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Someone changed its credentials or its address as this was saved, and nothing was changed: read it again (`connection_changed`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
+                            /** @enum {string} */
+                            error: "connection_changed";
+                        } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -7334,7 +7344,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or it is another site’s than the server’s and that was not accepted (`other_site`, with both hosts): ask the person, and send it again with `acceptsOtherSite`. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7354,6 +7364,13 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "token_host_moved";
+                        } | {
+                            /** @enum {string} */
+                            error: "other_site";
+                            /** @description The server’s host, which gets the token. */
+                            serverHost: string;
+                            /** @description The host the client secret goes to. */
+                            tokenHost: string;
                         } | {
                             /** @enum {string} */
                             error: "no_client_credentials";
@@ -11601,6 +11618,11 @@ export interface components {
             /** @description For `client_credentials`: the host the client secret goes to, as `sign-in-options` answered it and the person was shown it. */
             tokenHost?: string;
             /**
+             * @description The person was shown that the host the client secret goes to and the server are two sites (`sameSite: false`), so the server may get a token for someone else’s service, and said yes. It means nothing where they are one site, and `saveAnyway` does not say it.
+             * @enum {boolean}
+             */
+            acceptsOtherSite?: true;
+            /**
              * @default {
              *       "kind": "workspace"
              *     }
@@ -11627,7 +11649,7 @@ export interface components {
             header?: string;
             /** @enum {string} */
             scheme?: "bearer" | "raw";
-            /** @description A new key. Left out or empty, the key it has is kept. */
+            /** @description A new key. Left out or empty, the key it has is kept, unless `url` is another address: a key is kept for the address it was given for, so another needs one. */
             apiKey?: string;
         };
         /** @description What a connection acts with from now on. `saveAnyway` saves credentials the check could not use, as adding a connection does. */
@@ -11661,6 +11683,11 @@ export interface components {
             clientId: string;
             clientSecret: string;
             scope?: string;
+            /**
+             * @description The person was shown that the host the client secret goes to and the server are two sites (`sameSite: false`), so the server may get a token for someone else’s service, and said yes. It means nothing where they are one site, and `saveAnyway` does not say it.
+             * @enum {boolean}
+             */
+            acceptsOtherSite?: true;
             saveAnyway?: boolean;
         };
         /** @description The factories that may use the connection, as a whole. A factory’s own connection keeps its one grant, for its factory. */
@@ -11774,7 +11801,7 @@ export interface components {
             offered: true;
             /** @description The host the client secret goes to, from the server’s own metadata. Adding and changing credentials send it back. */
             tokenHost: string;
-            /** @description Whether that host and the server’s are one site, as for a sign-in. */
+            /** @description Whether that host and the server’s are one site, as for a sign-in. Where they are not, saving needs `acceptsOtherSite`. */
             sameSite: boolean;
         } | {
             /** @enum {boolean} */
@@ -12467,6 +12494,11 @@ export interface components {
             };
             /** @description The tools the run may call on this server: those it was given as it started (from the connection's checked tool list, the agents' files and the grant), narrowed by the grant as it is now, so a grant lowered to read keeps only the read-only ones. Never empty. The relay lists and admits these alone. */
             tools: string[];
+            /**
+             * @description How the connection proves who it is. Only for a service account (`client_credentials`) does the relay say which credential a server refused, and open a new session with the one it is answered: for a key or a person’s sign-in a 401 is that one request’s error alone.
+             * @enum {string}
+             */
+            auth: "api_key" | "oauth" | "client_credentials";
             /** @description How long the relay may keep this answer, at most 60 seconds from now; then it asks again. */
             until: string;
         };

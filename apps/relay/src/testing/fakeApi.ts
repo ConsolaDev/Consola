@@ -21,6 +21,8 @@ export type FakeReach = {
   url: string;
   headers: Record<string, string>;
   tools: string[];
+  /** Left out as an API from before it answers. */
+  auth?: 'api_key' | 'oauth' | 'client_credentials';
 };
 
 /** A run, as the API holds its token: its servers, and whether it ended. */

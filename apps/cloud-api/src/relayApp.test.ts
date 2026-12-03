@@ -256,6 +256,7 @@ describe("the relay's resolve", () => {
       url: SERVER_URL,
       headers: { authorization: `Bearer ${API_KEY}` },
       tools: ['list_issues', 'save_comment'],
+      auth: 'api_key',
       until: expect.any(String),
     });
     const until = Date.parse(body.until);

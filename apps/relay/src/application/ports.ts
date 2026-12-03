@@ -120,6 +120,8 @@ export type RunReach = {
   headers: Record<string, string>;
   /** The tools the run may call, worked out by the API: the relay applies no hint itself. */
   tools: string[];
+  /** How the connection proves who it is; null from an API that does not say. */
+  auth: 'api_key' | 'oauth' | 'client_credentials' | null;
   /** The answer's `until`, in milliseconds since the epoch. */
   untilMs: number;
 };

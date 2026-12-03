@@ -2434,16 +2434,17 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
      may be spent, so the new one is kept. A save that fails is tried four
      times. Tokens whose sign-in was forgotten meanwhile are revoked.
 
-  Callers in one process share one refresh per connection, and one that could
-  not reach the service is not asked again for `REFRESH_FAILED_SECONDS` (5 s).
+  Callers in one process share one refresh per connection and
+  `credential_version`, and one that could not reach the service is not asked again for `REFRESH_FAILED_SECONDS` (5 s).
   Another process looks again every half second until the lease goes or ends.
   A run's caller waits `RUN_WAITS_MS` (4 s: the relay gives up on a resolve at
   5 s) and is told `unavailable`; a Check waits 25 s. The refresh goes on, and
   the next ask uses what it saved. A refresh the service refuses sets
   `needs_reconnect`, only while the token is still the one it began from
   (`needsReconnect`), and a later save that succeeds takes that back. A token
-  is for the address it was signed in at: a caller that read another gets
-  `unavailable`. A token whose end the service never said is used until a call
+  is of one `credential_version`, so of one person or account at one address:
+  a caller that read another version gets `unavailable`, never a token of what
+  the connection acted with before, or since. A token whose end the service never said is used until a call
   fails. A Check whose token the server answers 401 to (the relay's
   `unauthorized`) renews it once, the same way (`secretFor`'s `refused`: the
   sealed token that was sent, read with it), and asks the server once more. Only
@@ -2501,6 +2502,11 @@ and `mcpCredentials.ts`.
 - **The person is shown its host first**, and sends it back with the secret.
   Saving reads the metadata again: another host is 409 `token_host_moved`, and
   nothing is sent.
+- **Two sites need a yes.** A look-alike server can name a real service's token
+  host, and would be sent the account's token for it. So where the server and
+  the token host are not one site, adding and switching are 409 `other_site`,
+  with both hosts, until the person accepts it (`acceptsOtherSite: true`).
+  Nothing is sent before, and `saveAnyway` is no yes.
 - **Then it never moves.** The address is kept in the settings
   (`serviceAccount`) and every later ask uses that one, whatever the metadata
   says. A revocation address on another host is not kept: it would get the
@@ -2511,14 +2517,17 @@ and `mcpCredentials.ts`.
 - **A token is got the way a refresh is**: under the same lease
   (`claimRefresh`), asked for once, saved before use, and only over the secret
   and token it began from. A new one is got within `REFRESH_BEFORE_SECONDS` of
-  the last one's end. A token address that does not answer changes nothing. One
-  that refuses sets `needs_reconnect` with `credentials_refused`.
+  the last one's end. A token address that does not answer changes nothing, and
+  neither does one that answers with no error OAuth names (a 403 or 404 page,
+  HTML): it is asked again. Only an error OAuth names, or a 401, sets
+  `needs_reconnect` with `credentials_refused`.
 - **A 401 gets one new token.** If that is refused too, the connection is
   `credentials_refused`. This holds for a Check and for a run: the relay names
   the refused credential by its hash in its next resolve (`refused`), and
   `secretAfterRefusal` decides. A process remembers the tokens it got this way
   for `REFUSED_AGAIN_SECONDS`. A run's 401 never renews a sign-in and never
-  judges a key: a person's Check does.
+  judges a key: a person's Check does. So the relay says one only where the
+  resolve's `auth` is `client_credentials`.
 - **A resolve is kept no longer than its token lives** (`until`).
 - **Another address forgets the credentials**, as it does a sign-in.
 
@@ -2535,16 +2544,26 @@ owners and admins may, behind the origin check.
   (409 `address_changed`).
 - **A sign-in replaces what is held only when it finishes.** Until then the old
   one works.
+- **The role is read again.** A check takes its time, so `member` is read just
+  before a change of credentials, or a new connection, is saved, and once more
+  after. Someone removed or demoted by then is refused, and what they saved is
+  not kept: a new connection is removed, and one whose credentials they replaced
+  holds nothing and is `needs_reconnect`, unless someone changed it in turn.
 - **Two changes never mix.** `credential_version` (migration 0018, on
   `connection` and `connection_sign_in`) counts each change of what a connection
   acts with, and of its address. Every write is made only over the version it
   began from. So a sign-in begun before a switch ends `connection_changed`, a
-  switch that lost is 409 `connection_changed`, an edit begins again, and what a
-  late check found is dropped.
+  switch or an edit that lost is 409 `connection_changed`, and what a late check
+  found is dropped. An edit never begins again over what another saved: their
+  key would go to the address this edit names.
+- **A key is kept for the address it was given for.** An edit to another
+  address with no key is refused (a problem on `apiKey`) before anything is
+  saved or asked. So the stored key is never sent to a new address.
 - **What goes is deleted in the same transaction**, and its tokens are revoked
   after the answer, as far as the service answers.
 - **A run under way goes on with the new credentials**, within the relay's
-  minute, or at once when the server refuses the old ones.
+  minute, or at once when the server refuses a service account's old token. A
+  call open then ends as it would have.
 - **Who did it** is each secret's `granted_by`, and one report line by ids.
 - **Tests.** `application/mcpServiceAccount.test.ts` holds both sections on the
   real stores; `mcpSignInApp.test.ts` the route.

@@ -76,6 +76,8 @@ let probe: (header: string) => ProbeAnswer;
 let meanwhile: () => Promise<void>;
 let asked: Array<{ route: string; input: Record<string, unknown> }>;
 let probed: Array<Record<string, string>>;
+/** Each address a probe reached, with the credential it carried there. */
+let probedAt: Array<[string, string]>;
 
 const later = (task: () => Promise<void>) => void after.push(task());
 const eli = () => callerAs('person-eli', 'admin', W);
@@ -150,13 +152,16 @@ const mcp = () =>
     sealer,
     credentials: credentials(),
     probe: {
-      async probe({ headers }) {
+      async probe({ url, headers }) {
         probed.push(headers);
+        probedAt.push([url, Object.values(headers)[0] ?? '']);
         await meanwhile();
         return probe(Object.values(headers)[0] ?? '');
       },
     },
     relay,
+    membership,
+    sameSite,
     ...createDrizzleStores(db),
     clock,
     ids: { newId: () => `conn-${++made}` },
@@ -250,6 +255,7 @@ beforeEach(async () => {
   issued = 0;
   asked = [];
   probed = [];
+  probedAt = [];
   offer = OFFERED;
   token = () => given(++issued);
   probe = () => LISTED;
@@ -305,6 +311,27 @@ describe('a connection that acts as a service account', () => {
     expect(await mcp().add(eli(), serviceInput)).toEqual({ kind: 'token-host-moved' });
     expect(await store.listMcp(W)).toEqual([]);
     expect(tokensAsked()).toEqual([]);
+  });
+
+  it('of another site’s token host is added only once that is accepted, and nothing is sent before', async () => {
+    const url = 'https://mcp.trakcer.example/mcp';
+    const lookalike = { ...serviceInput, url };
+    const other = { kind: 'other-site', serverHost: 'mcp.trakcer.example', tokenHost: HOST };
+    expect(await mcp().add(eli(), lookalike)).toEqual(other);
+    expect(await store.listMcp(W)).toEqual([]);
+    expect(tokensAsked()).toEqual([]);
+    // Accepting it is for the host shown alone.
+    expect(
+      await mcp().add(eli(), {
+        ...lookalike,
+        acceptsOtherSite: true,
+        tokenHost: 'auth.trakcer.example',
+      }),
+    ).toEqual({ kind: 'token-host-moved' });
+    expect(await mcp().add(eli(), { ...lookalike, acceptsOtherSite: true })).toMatchObject({
+      kind: 'added',
+      connection: { url, serviceAccount: { tokenHost: HOST }, health: 'ok' },
+    });
   });
 
   it('is refused in words without its id or secret, or with a key', async () => {
@@ -372,6 +399,17 @@ describe('a connection that acts as a service account', () => {
       kind: 'checked',
       connection: { health: 'ok', reconnectReason: null },
     });
+  });
+
+  it('is as it was when its token address answers with no error OAuth names', async () => {
+    const id = await added(serviceInput);
+    now += 3600;
+    // What the relay says of a 403 page, a 404 or HTML with a 200.
+    token = () => ({ kind: 'refused', code: 'other' });
+    expect(await carried(id)).toMatchObject({ kind: 'unavailable' });
+    expect(await found(id)).toMatchObject({ health: 'ok', reconnectReason: null });
+    token = () => given(++issued);
+    expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'at-2' });
   });
 
   it('is as it was while its token address does not answer', async () => {
@@ -475,7 +513,7 @@ describe('a run whose server answers 401 to a service account’s token', () => 
     const id = await added(serviceInput);
     const cases = runs(id);
     expect(await cases.resolve('h', 'tracker')).toMatchObject({
-      answer: { headers: { authorization: 'Bearer at-1' } },
+      answer: { auth: 'client_credentials', headers: { authorization: 'Bearer at-1' } },
     });
     expect(await cases.resolve('h', 'tracker', refused('at-1'))).toMatchObject({
       answer: { headers: { authorization: 'Bearer at-2' } },
@@ -589,6 +627,7 @@ describe('changing who a connection acts as', () => {
         'credentials_refused',
       ],
       [() => (token = () => ({ kind: 'unavailable' })), service, 'token_unreachable'],
+      [() => (token = () => ({ kind: 'refused', code: 'other' })), service, 'token_unreachable'],
     ];
     for (const [set, input, reason] of refused) {
       set();
@@ -621,6 +660,110 @@ describe('changing who a connection acts as', () => {
     });
   });
 
+  const OUT: Array<[string, () => void]> = [
+    ['removed', () => membership.remove(W, 'person-eli')],
+    ['demoted', () => membership.put(W, 'person-eli', 'member')],
+  ];
+
+  it('to a service account of another site’s token host is made only once that is accepted', async () => {
+    const id = await added({
+      ...base,
+      ...workspace,
+      url: 'https://mcp.trakcer.example/mcp',
+      apiKey: 'sk-sprocket-0',
+    });
+    const input = { ...service, url: 'https://mcp.trakcer.example/mcp' };
+    const other = { kind: 'other-site', serverHost: 'mcp.trakcer.example', tokenHost: HOST };
+    expect(await mcp().replaceCredentials(dana(), id, input)).toEqual(other);
+    expect(await mcp().replaceCredentials(dana(), id, { ...input, saveAnyway: true })).toEqual(
+      other,
+    );
+    expect(tokensAsked()).toEqual([]);
+    expect(await carried(id)).toMatchObject({ secret: 'sk-sprocket-0' });
+    expect(
+      await mcp().replaceCredentials(dana(), id, { ...input, acceptsOtherSite: true }),
+    ).toMatchObject({ kind: 'replaced' });
+    expect(tokensAsked()).toHaveLength(1);
+  });
+
+  it.each(OUT)('is not made by someone %s while it was checked', async (_, out) => {
+    const id = await KINDS.api_key();
+    const before = JSON.stringify([await found(id), await secrets(id)]);
+    meanwhile = async () => out();
+    for (const input of [key, service]) {
+      expect(await mcp().replaceCredentials(eli(), id, input)).toEqual({ kind: 'not-allowed' });
+    }
+    expect(JSON.stringify([await found(id), await secrets(id)])).toBe(before);
+  });
+
+  it.each(OUT)('is not kept by someone %s as it was saved', async (_, out) => {
+    for (const [from, input] of [
+      ['oauth', key],
+      ['api_key', { ...service, saveAnyway: true }],
+    ] as const) {
+      membership.put(W, 'person-eli', 'admin');
+      const id = await KINDS[from]();
+      const { replaceCredential } = store;
+      store.replaceCredential = async (...change) => {
+        const saved = await replaceCredential(...change);
+        out();
+        return saved;
+      };
+      expect(await mcp().replaceCredentials(eli(), id, input)).toEqual({ kind: 'not-allowed' });
+      store.replaceCredential = replaceCredential;
+      expect(await secrets(id)).toEqual({
+        key: null,
+        access: null,
+        refresh: null,
+        clientSecret: null,
+      });
+      expect(await viewed(id)).toMatchObject({
+        health: 'needs_reconnect',
+        serviceAccount: null,
+        tools: null,
+      });
+      expect(await carried(id)).toMatchObject({ kind: 'needs_reconnect' });
+      await Promise.all(after);
+      expect(revoked()).toEqual(['rt-person', 'at-person']);
+      expect(await mcp().remove(dana(), id)).toEqual({ kind: 'removed' });
+    }
+  });
+
+  it.each(OUT)('is not undone once someone %s was replaced in turn', async (_, out) => {
+    const id = await KINDS.api_key();
+    const { replaceCredential } = store;
+    store.replaceCredential = async (...change) => {
+      const saved = await replaceCredential(...change);
+      store.replaceCredential = replaceCredential;
+      out();
+      await mcp().replaceCredentials(dana(), id, { ...key, apiKey: 'sk-dana' });
+      return saved;
+    };
+    expect(await mcp().replaceCredentials(eli(), id, key)).toEqual({ kind: 'not-allowed' });
+    expect(await carried(id)).toMatchObject({ secret: 'sk-dana' });
+    expect((await found(id)).health).toBe('ok');
+  });
+
+  it.each(OUT)('adds nothing for someone %s as it was saved, or just before', async (_, out) => {
+    for (const input of [serviceInput, { ...base, ...workspace, apiKey: 'sk-1' }]) {
+      membership.put(W, 'person-eli', 'admin');
+      probed = [];
+      const { insertMcp } = store;
+      store.insertMcp = async (row) => {
+        const saved = await insertMcp(row);
+        out();
+        return saved;
+      };
+      expect(await mcp().add(eli(), input)).toEqual({ kind: 'not-allowed' });
+      store.insertMcp = insertMcp;
+      expect(await store.listMcp(W)).toEqual([]);
+      expect(await mcp().add(eli(), input)).toEqual({ kind: 'not-allowed' });
+      expect(await store.listMcp(W)).toEqual([]);
+      // Nothing was sent to the server with it.
+      expect(probed).toEqual([]);
+    }
+  });
+
   it('leaves what another change made while it was checked', async () => {
     const id = await KINDS.api_key();
     meanwhile = async () => {
@@ -631,6 +774,71 @@ describe('changing who a connection acts as', () => {
       kind: 'connection-changed',
     });
     expect(await carried(id)).toMatchObject({ secret: 'sk-eli' });
+  });
+
+  const ELSEWHERE = 'https://mcp.cobalt.example/mcp';
+
+  it.each<[Kind, Partial<{ apiKey: string; header: string }>]>([
+    ['oauth', {}],
+    ['client_credentials', {}],
+    ['api_key', { apiKey: 'sk-eli' }],
+    ['api_key', { apiKey: 'sk-eli', header: 'x-api-key' }],
+  ])('of %s is never sent to an address another’s edit was naming (%o)', async (from, more) => {
+    const id = await KINDS[from]();
+    await Promise.all(after);
+    probedAt = [];
+    // Dana's switch lands between Eli's edit being read and written.
+    const { forgetSignIn, updateMcp } = store;
+    let switched = false;
+    const first = async () => {
+      if (switched) return;
+      switched = true;
+      const done = await mcp().replaceCredentials(dana(), id, { ...key, apiKey: 'sk-dana' });
+      expect(done).toMatchObject({ kind: 'replaced' });
+    };
+    store.forgetSignIn = async (...change) => {
+      await first();
+      return forgetSignIn(...change);
+    };
+    store.updateMcp = async (...change) => {
+      await first();
+      return updateMcp(...change);
+    };
+    expect(await mcp().edit(eli(), id, { url: ELSEWHERE, displayName: 'Cobalt', ...more })).toEqual(
+      { kind: 'connection-changed' },
+    );
+    expect(probedAt).toEqual([[SERVER, 'Bearer sk-dana']]);
+    expect(await viewed(id)).toMatchObject({
+      url: SERVER,
+      auth: 'api_key',
+      displayName: 'Tracker',
+      health: 'ok',
+    });
+    expect(await carried(id)).toMatchObject({ secret: 'sk-dana' });
+  });
+
+  it('is not sent anywhere but the connection’s address, even when asked to save it anyway', async () => {
+    const id = await KINDS.api_key();
+    probedAt = [];
+    for (const input of [key, service]) {
+      expect(
+        await mcp().replaceCredentials(dana(), id, { ...input, url: ELSEWHERE, saveAnyway: true }),
+      ).toEqual({ kind: 'address-changed' });
+    }
+    expect(await mcp().edit(dana(), id, { url: ELSEWHERE })).toMatchObject({ kind: 'invalid' });
+    // The address moves under a switch that is being checked: what is saved anyway is not saved.
+    meanwhile = async () => {
+      meanwhile = async () => {};
+      await mcp().edit(eli(), id, { url: ELSEWHERE, apiKey: 'sk-cobalt' });
+    };
+    expect(await mcp().replaceCredentials(dana(), id, { ...key, saveAnyway: true })).toEqual({
+      kind: 'connection-changed',
+    });
+    expect(probedAt).toEqual([
+      [SERVER, 'Bearer sk-sprocket-1'],
+      [ELSEWHERE, 'Bearer sk-cobalt'],
+    ]);
+    expect(await carried(id)).toMatchObject({ secret: 'sk-cobalt' });
   });
 
   it('is never undone by a sign-in that began before it', async () => {
@@ -674,6 +882,60 @@ describe('changing who a connection acts as', () => {
     const kept = await secrets(id);
     expect(kept?.clientSecret?.sealed).not.toBe(was?.clientSecret?.sealed);
     expect((await found(id)).settings.serviceAccount?.clientId).toBe('sprocket-other');
+  });
+
+  it('gives a run that began after it nothing of the sign-in it replaced', async () => {
+    const id = await KINDS.oauth();
+    now += 3600;
+    const { refresh } = relay;
+    const { releaseRefresh } = store;
+    let letGo: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let saved: () => void = () => {};
+    const renewed = new Promise<void>((resolve) => {
+      saved = resolve;
+    });
+    relay.refresh = async () => ({
+      kind: 'tokens',
+      accessToken: 'at-person-2',
+      refreshToken: 'rt-person-2',
+      expiresIn: 3600,
+    });
+    // The refresh saved its token, and its callers are not answered yet.
+    store.releaseRefresh = async (...lease) => {
+      saved();
+      await held;
+      return releaseRefresh(...lease);
+    };
+    try {
+      const cases = credentials();
+      const before = await found(id);
+      const first = cases.secretFor(before);
+      await renewed;
+      token = () => ({ kind: 'unavailable' });
+      const switched = await mcp().replaceCredentials(dana(), id, { ...service, saveAnyway: true });
+      expect(switched).toMatchObject({ kind: 'replaced' });
+      const next = cases.secretFor(await found(id));
+      // Long enough for it to join the refresh under way, were it to.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      letGo();
+      expect(await next).toMatchObject({ kind: 'unavailable' });
+      expect(await first).toMatchObject({ secret: 'at-person-2' });
+      // One that read the connection before the switch, and asks after it, gets nothing either.
+      expect(await cases.secretFor(before)).toMatchObject({ kind: 'unavailable' });
+    } finally {
+      relay.refresh = refresh;
+    }
+  });
+
+  it('answers no token of a later sign-in of the same kind to one that asked before it', async () => {
+    const id = await KINDS.oauth();
+    const before = await found(id);
+    expect(await (await begun(id, dana()))()).toBe('connected');
+    expect(await credentials().secretFor(before)).toMatchObject({ kind: 'unavailable' });
+    expect(await carried(id)).toMatchObject({ secret: 'at-person' });
   });
 
   it('keeps who made it with the secrets, and says it by ids alone', async () => {

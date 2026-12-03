@@ -109,8 +109,9 @@ export type RevokeInput = ClientIdentity & {
 
 /**
  * `refused`: the endpoint said no (a status in the 400s, an error OAuth names, or an answer that
- * is none), with the error's code alone. `unavailable`: it did not answer, or said to try later,
- * so nothing is known.
+ * is none), with the error's code alone: `other` when it names none OAuth does, which may be a page
+ * in the way that knows nothing of the credentials. `unavailable`: it did not answer, or said to
+ * try later, so nothing is known.
  */
 type Failed = { kind: 'refused'; code: OAuthError } | { kind: 'unavailable' };
 export type RegisterAnswer = ({ kind: 'registered' } & RegisteredClient) | Failed;
@@ -442,7 +443,14 @@ async function tokensFrom(
   const endpoint = addressOf(tokenEndpoint, ports.rules);
   if (endpoint === null) return UNAVAILABLE;
   const answer = await ports.http(formRequest(endpoint, client, fields), signal);
-  if (answer.kind !== 'answered' || !isSuccess(answer.status)) return failureOf(answer);
+  if (answer.kind !== 'answered' || !isSuccess(answer.status)) {
+    const failure = failureOf(answer);
+    // A token endpoint's 401 is OAuth's `invalid_client` (RFC 6749 §5.2), whether it says so or not.
+    const unnamed = failure.kind === 'refused' && failure.code === 'other';
+    return unnamed && answer.kind === 'answered' && answer.status === 401
+      ? { kind: 'refused', code: 'invalid_client' }
+      : failure;
+  }
   const tokens = readTokens(answer.json);
   return tokens === null
     ? { kind: 'refused', code: errorOf(answer.json) }

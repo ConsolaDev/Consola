@@ -204,6 +204,8 @@ function connections(
       }),
     },
     relay: relay.port,
+    membership,
+    sameSite,
     ...createDrizzleStores(db),
     clock: { nowSeconds: () => now },
     ids: { newId: () => `conn-${++made}` },
@@ -1135,7 +1137,11 @@ describe('a signed-in connection’s calls', () => {
         return store.claimRefresh(...args);
       },
     };
-    expect((await credentialsWith([], { store: again }).secretFor(before)).kind).toBe('secret');
+    // What came back is the new sign-in's, so it is saved, and the caller that read the old gets none.
+    expect((await credentialsWith([], { store: again }).secretFor(before)).kind).toBe(
+      'unavailable',
+    );
+    expect((await credentialsWith().secretFor(await found(connectionId))).kind).toBe('secret');
     expect(refreshesAsked().map((each) => each.input)).toMatchObject([
       { tokenEndpoint: `${elsewhere}/token`, clientId: 'client-elsewhere', clientSecret: null },
     ]);

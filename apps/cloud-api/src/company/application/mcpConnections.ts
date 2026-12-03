@@ -45,11 +45,12 @@ import type {
   ProbeAnswer,
   RelayProbe,
   RelaySignIn,
+  SameSite,
   StoredSecret,
 } from './connectionPorts.js';
 import { seenFactory } from './factories.js';
 import type { McpCredentials } from './mcpCredentials.js';
-import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
+import type { Clock, FactoryStore, Ids, MembershipReader, TeamStore } from './ports.js';
 
 /*
  * A workspace's MCP connections (CON-226): remote MCP servers an owner or admin connects by
@@ -81,7 +82,9 @@ import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
  * its id, its name in files, its owner, its grants and the plugin it comes from stay. A key or a
  * service account's credentials are checked with the server before they replace what is held, and
  * every write is made only over the connection as it was read (`credentialVersion`), so two changes
- * at once, or a check that began before one, never mix.
+ * at once, or a check that began before one, never mix. The checks take their time, so the person's
+ * role is read again just before such a change, or a connection added, is saved, and once more
+ * after: one by someone removed or demoted meanwhile is not kept.
  */
 
 /** What MCP connections need. */
@@ -93,6 +96,10 @@ export type McpConnectionPorts = {
   probe: RelayProbe | null;
   /** Reads where a server's client id and secret are exchanged; null when no relay is configured. */
   relay: Pick<RelaySignIn, 'options'> | null;
+  /** Who is in which workspace, as `member` holds it now: a role is read again as a change is saved. */
+  membership: MembershipReader;
+  /** Whether two hosts are one site. */
+  sameSite: SameSite;
   teams: TeamStore;
   /** The factories, and their versions' files, whose agent teams name servers. */
   factories: FactoryStore;
@@ -195,6 +202,8 @@ export type McpConnectionInput = McpDraft & {
   grants: GrantChoice[];
   /** For a service account: the host its secret goes to, as the person was shown it. */
   tokenHost?: string | undefined;
+  /** The person accepted that that host is another site's than the server's. */
+  acceptsOtherSite?: true | undefined;
 };
 
 const NOT_ALLOWED = { kind: 'not-allowed' } as const;
@@ -207,6 +216,11 @@ export type NoServiceAccount =
   | { kind: 'no-client-credentials'; reason: NoClientCredentialsReason }
   /** The server's token address is on another host than the one the person was shown. */
   | { kind: 'token-host-moved' }
+  /**
+   * The token host is another site's than the server's, and the person did not accept that: a server
+   * that names a real service's token host is given its token.
+   */
+  | { kind: 'other-site'; serverHost: string; tokenHost: string }
   | { kind: 'relay-not-configured' }
   | { kind: 'relay-unavailable' };
 
@@ -227,6 +241,8 @@ export type McpCredentialsInput =
       clientId: string;
       clientSecret: string;
       scope?: string | undefined;
+      /** As for a connection added (`McpConnectionInput`). `saveAnyway` is not it. */
+      acceptsOtherSite?: true | undefined;
       saveAnyway?: boolean | undefined;
     };
 
@@ -259,6 +275,8 @@ export type McpAdding =
 export type McpEditing =
   | { kind: 'edited'; connection: McpConnectionView }
   | { kind: 'invalid'; problems: DraftProblem[] }
+  /** Someone changed its credentials or address as this was saved: nothing was changed. */
+  | { kind: 'connection-changed' }
   | typeof NOT_ALLOWED
   | typeof NOT_FOUND
   | typeof NOT_CONFIGURED;
@@ -304,6 +322,15 @@ const HEALTH_OF: Record<
   not_mcp: 'refused',
   too_large: 'refused',
 };
+
+/** An address changed with no key given for it. */
+const KEY_FOR_ITS_ADDRESS: DraftProblem = {
+  field: 'apiKey',
+  message: 'Enter the key again: the key is kept for the address it was given for.',
+};
+
+/** How many times a Check begins: again when the connection was given other credentials under it. */
+const CHECKS = 2;
 
 /** What a server told the relay. */
 type Told = Exclude<ProbeAnswer, { kind: 'relay_unavailable' }>;
@@ -384,6 +411,12 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   const about = (workspaceId: string, connectionId: string) =>
     `MCP connection ${connectionId} (workspace ${workspaceId})`;
 
+  /** Whether the caller is still an owner or admin, as `member` holds it now. */
+  async function mayStillManage({ personId, workspaceId }: Caller): Promise<boolean> {
+    const role = await ports.membership.roleOf(personId, workspaceId);
+    return role !== null && mayManageConnections(role);
+  }
+
   /** The ids of the factories the caller sees: all of them for owners and admins. */
   async function seenIds(caller: Caller): Promise<Set<string>> {
     const { workspaceId } = caller;
@@ -444,11 +477,13 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   /**
    * Where the server at `url` has a client id and secret exchanged, as the relay reads it now; or
    * why nowhere, or not at the host the person was shown (`tokenHost`): a server's metadata never
-   * sends a secret somewhere they were not told of.
+   * sends a secret somewhere they were not told of. Nor to another site than the server's, unless
+   * they accepted that: a look-alike server may name a real service's token host, and the account's
+   * token for that service is then sent to the server.
    */
   async function offerOf(
     url: string,
-    tokenHost: string,
+    { tokenHost, acceptsOtherSite }: { tokenHost: string; acceptsOtherSite: boolean },
   ): Promise<{ kind: 'offer'; offer: ClientCredentialsOffer } | NoServiceAccount> {
     if (ports.relay === null) return { kind: 'relay-not-configured' };
     const ways = await ports.relay.options(url);
@@ -457,9 +492,12 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     if (found.kind === 'none') return { kind: 'no-client-credentials', reason: found.reason };
     const { issuer, tokenEndpoint, revocationEndpoint, resource, authMethod } = found;
     const offer = { issuer, tokenEndpoint, revocationEndpoint, resource, authMethod };
-    return tokenHostOf(offer) === tokenHost
+    if (tokenHostOf(offer) !== tokenHost) return { kind: 'token-host-moved' };
+    const server = new URL(url);
+    const oneSite = ports.sameSite(new URL(tokenEndpoint).hostname, server.hostname);
+    return oneSite || acceptsOtherSite
       ? { kind: 'offer', offer }
-      : { kind: 'token-host-moved' };
+      : { kind: 'other-site', serverHost: server.host, tokenHost };
   }
 
   /**
@@ -640,11 +678,28 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   };
 
   /**
+   * Lets go of credentials just saved, at `version`, by someone who may no longer manage: the
+   * connection then holds nothing, and needs reconnecting. Nothing is let go of once someone
+   * changed them in turn.
+   */
+  async function notKept(
+    { workspaceId, connectionId }: StoredConnection,
+    version: number,
+    settings: McpSettings,
+  ): Promise<void> {
+    const gone = { ...settings, serviceAccount: null };
+    await store.forgetSignIn(workspaceId, connectionId, version, gone, 'needs_reconnect');
+    ports.report(
+      `${about(workspaceId, connectionId)} needs reconnecting: who replaced what it acts with may no longer.`,
+    );
+  }
+
+  /**
    * Changes a connection that signs in, or acts as a service account: its name shown, or its
    * address, which forgets its sign-in or its credentials (its tokens and client secret go, revoked
    * as far as the service answers, and its tools), so it acts nowhere until someone signs in, or
    * enters credentials, again. It takes no key and no other header. Null when what it acts with
-   * changed meanwhile, for the edit to begin again.
+   * changed meanwhile: nothing was changed.
    */
   async function editWithToken(
     caller: Caller,
@@ -667,12 +722,6 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       ({ field }) => !['name', 'clientId', 'clientSecret', 'scope'].includes(field),
     );
     if (problems.length > 0) return { kind: 'invalid', problems };
-    if (change.displayName !== undefined) {
-      const updated = await store.updateMcp(workspaceId, connectionId, {
-        displayName: draft.displayName.trim(),
-      });
-      if (updated === 'not_found') return NOT_FOUND;
-    }
     if (draft.url !== stored.settings.url) {
       const { credentialVersion } = stored;
       const forgotten = await store.forgetSignIn(
@@ -684,13 +733,21 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       if (forgotten.kind === 'changed') return null;
       revokeLater(forgotten.signIn);
     }
+    if (change.displayName !== undefined) {
+      const updated = await store.updateMcp(workspaceId, connectionId, {
+        displayName: draft.displayName.trim(),
+      });
+      if (updated === 'not_found') return NOT_FOUND;
+    }
     const connection = await viewFor(caller, connectionId);
     return connection === null ? NOT_FOUND : { kind: 'edited', connection };
   }
 
   /**
-   * Changes a connection that holds a key (`edit`). Null when what it acts with changed meanwhile,
-   * for the edit to begin again.
+   * Changes a connection that holds a key (`edit`). A key is kept for the address it was given for:
+   * one that comes with another address replaces it, and with none the edit is refused before
+   * anything is saved or asked, so the stored key is never sent to a new address. Null when what it
+   * acts with changed meanwhile: nothing was changed.
    */
   async function editKeyed(
     caller: Caller,
@@ -713,6 +770,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     const problems = mcpDraftProblems(draft, policy).filter(
       (problem) => problem.field !== 'name' && (newKey !== null || problem.field !== 'apiKey'),
     );
+    if (newKey === null && draft.url !== stored.settings.url) problems.push(KEY_FOR_ITS_ADDRESS);
     if (problems.length > 0) return { kind: 'invalid', problems };
 
     const reaches =
@@ -810,7 +868,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * answer, it stays `unchecked`. A connection that signs in (`auth: 'oauth'`) is kept with no
      * key, `unchecked`, until a sign-in to it finishes (`mcpSignIn.ts`), which reads its tools. A
      * service account's (`auth: 'client_credentials'`) is kept only where the server takes one, at
-     * the token host the person was shown; then its token is asked for and its tools read, its
+     * the token host the person was shown, and accepted where it is another site's; then its token is asked for and its tools read, its
      * health saying why when they cannot be, as a key's does.
      */
     async add(caller: Caller, input: McpConnectionInput): Promise<McpAdding> {
@@ -841,7 +899,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       let secret: CredentialToSave | null = null;
       if (settings.auth === 'client_credentials') {
         const { clientId = '', clientSecret = '', scope = '' } = draft;
-        const found = await offerOf(draft.url, input.tokenHost ?? '');
+        const found = await offerOf(draft.url, {
+          tokenHost: input.tokenHost ?? '',
+          acceptsOtherSite: input.acceptsOtherSite === true,
+        });
         if (found.kind !== 'offer') return found;
         settings = serviceAccountSettings(draft.url, {
           ...found.offer,
@@ -871,12 +932,18 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         connectedBy: personId,
         connectedAt: at,
       };
+      // The server may have taken its time: asked again, just before it is kept and just after.
+      if (!(await mayStillManage(caller))) return NOT_ALLOWED;
       const inserted = await store.insertMcp({
         connection: added,
         secret,
         grants: grants.map((g) => ({ connectionId, ...g, grantedBy: personId, grantedAt: at })),
       });
       if (inserted === 'name_taken') return { kind: 'name-taken' };
+      if (!(await mayStillManage(caller))) {
+        await store.remove(workspaceId, connectionId);
+        return NOT_ALLOWED;
+      }
       if (probe !== null && settings.auth === 'api_key') {
         await probeAndSave(probe, added, draft.apiKey);
       }
@@ -890,11 +957,13 @@ export function createMcpConnections(ports: McpConnectionPorts) {
 
     /**
      * Changes a connection's name shown, address, header, scheme or key; its `name` and owner stay.
-     * No key, or an empty one, keeps the sealed key. An edit that names the address, header,
+     * No key, or an empty one, keeps the sealed key, but for another address, which needs a key given
+     * for it. An edit that names the address, header,
      * scheme or a new key is checked again: by the relay with the key it now has, or `unchecked`
      * with no relay; a key that no longer opens leaves it `needs_reconnect`. The tools read from
      * an address it no longer has go, unless the relay read the new one's. An edit of the name
-     * shown alone checks nothing.
+     * shown alone checks nothing. One that meets another's change of what the connection acts with,
+     * or of its address, changes nothing (`connection-changed`).
      */
     async edit(
       caller: Caller,
@@ -904,17 +973,18 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
       const { sealer } = ports;
       if (sealer === null) return NOT_CONFIGURED;
-      // An edit that met another change of what the connection acts with begins again, over it.
-      for (;;) {
-        const stored = await store.findMcp(caller.workspaceId, connectionId);
-        if (stored === null) return NOT_FOUND;
-        const { auth } = stored.settings;
-        const edited =
-          auth === 'api_key'
-            ? await editKeyed(caller, sealer, stored, change)
-            : await editWithToken(caller, stored, auth, change);
-        if (edited !== null) return edited;
-      }
+      const stored = await store.findMcp(caller.workspaceId, connectionId);
+      if (stored === null) return NOT_FOUND;
+      const { auth } = stored.settings;
+      const edited =
+        auth === 'api_key'
+          ? await editKeyed(caller, sealer, stored, change)
+          : await editWithToken(caller, stored, auth, change);
+      if (edited !== null) return edited;
+      // Never begun again over what someone else just saved: their key is for their address, and
+      // the person edited another.
+      const now = await store.findMcp(caller.workspaceId, connectionId);
+      return now === null ? NOT_FOUND : { kind: 'connection-changed' };
     },
 
     /**
@@ -923,7 +993,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * unless the person asked to save them all the same (`saveAnyway`), as adding a connection
      * does. The connection's id, name, owner, grants and plugin stay. What went is forgotten, and
      * its tokens revoked as far as the service answers. Who replaced it is kept with the secrets
-     * (`granted_by`) and said in a report line, by ids.
+     * (`granted_by`) and said in a report line, by ids. Someone who may no longer manage by the time
+     * it is saved changes nothing, and what they saved as they lost that is let go of.
      */
     async replaceCredentials(
       caller: Caller,
@@ -955,7 +1026,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
 
       let settings = settingsOf(draft);
       if (input.auth === 'client_credentials') {
-        const found = await offerOf(input.url, input.tokenHost);
+        const found = await offerOf(input.url, {
+          tokenHost: input.tokenHost,
+          acceptsOtherSite: input.acceptsOtherSite === true,
+        });
         if (found.kind !== 'offer') return found;
         const { clientId, scope = '' } = input;
         settings = serviceAccountSettings(input.url, {
@@ -988,6 +1062,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
                       expiresAt: token.expiresAt,
                     },
             };
+      // Asked again, just before it is saved and just after: the check took its time.
+      if (!(await mayStillManage(caller))) return NOT_ALLOWED;
       const saved = await store.replaceCredential(workspaceId, connectionId, {
         version: stored.credentialVersion,
         settings,
@@ -1001,6 +1077,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         `${about(workspaceId, connectionId)}: ${personId} replaced what it acts with (${stored.settings.auth} by ${settings.auth}).`,
       );
       revokeLater(saved.replaced, token === null ? [] : [token.token]);
+      if (!(await mayStillManage(caller))) {
+        await notKept(stored, stored.credentialVersion + 1, settings);
+        return NOT_ALLOWED;
+      }
       const connection = await viewFor(caller, connectionId);
       return connection === null ? NOT_FOUND : { kind: 'replaced', connection };
     },
@@ -1053,12 +1133,17 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       if (probe === null) return { kind: 'relay-not-configured' };
       if (sealer === null) return NOT_CONFIGURED;
       const { workspaceId } = caller;
-      const stored = await store.findMcp(workspaceId, connectionId);
-      if (stored === null) return NOT_FOUND;
-
-      const checked = await checkNow(probe, stored);
-      if (checked === 'relay-unavailable' || checked === 'unavailable') {
-        return { kind: 'relay-unavailable' };
+      for (let tried = 1; tried <= CHECKS; tried += 1) {
+        const stored = await store.findMcp(workspaceId, connectionId);
+        if (stored === null) return NOT_FOUND;
+        const checked = await checkNow(probe, stored);
+        if (checked === 'relay-unavailable') return { kind: 'relay-unavailable' };
+        if (checked !== 'unavailable') break;
+        const now = await store.findMcp(workspaceId, connectionId);
+        if (now?.credentialVersion === stored.credentialVersion) {
+          return { kind: 'relay-unavailable' };
+        }
+        // Given other credentials, or another address, as it was checked: checked as it is now.
       }
       const connection = await viewFor(caller, connectionId);
       return connection === null ? NOT_FOUND : { kind: 'checked', connection };

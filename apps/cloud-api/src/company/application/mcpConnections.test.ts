@@ -98,6 +98,8 @@ function connectionsWith(overrides: Partial<McpConnectionPorts> = {}) {
     later: (task) => void task(),
     probe: null,
     relay: null,
+    membership,
+    sameSite: () => true,
     teams,
     factories,
     clock: { nowSeconds: () => NOW },
@@ -534,7 +536,49 @@ describe('edit', () => {
     expect(JSON.stringify(answer)).not.toContain('lin_api_rotated');
   });
 
-  it('checks an edit that moves the address with the key it keeps, and drops the old server’s tools', async () => {
+  it('keeps a key for the address it was given for: another address needs the key again', async () => {
+    await sprocket();
+    const relay = fakeProbe();
+    const mcp = connectionsWith({ probe: relay.probe });
+    const { connectionId } = await added(mcp, linear);
+    const asIs = async () =>
+      JSON.stringify([
+        await store.findMcp(W, connectionId),
+        await store.secretOf(W, connectionId),
+        [...(await store.toolLists(W))],
+      ]);
+    const before = await asIs();
+    const moved = 'https://mcp.other.example/mcp';
+    for (const change of [
+      { url: moved },
+      { url: moved, apiKey: '' },
+      { url: moved, header: 'x-api-key', scheme: 'raw' as const, displayName: 'Moved' },
+      // Not the same text, so not the address the key was given for.
+      { url: `${URL}/` },
+    ]) {
+      expect(await mcp.edit(eli(), connectionId, change)).toEqual({
+        kind: 'invalid',
+        problems: [
+          {
+            field: 'apiKey',
+            message: 'Enter the key again: the key is kept for the address it was given for.',
+          },
+        ],
+      });
+      expect(await asIs()).toBe(before);
+    }
+    // Only the adding ever asked the server, at its own address.
+    expect(relay.asked.map((each) => each.url)).toEqual([URL]);
+    expect(await mcp.edit(eli(), connectionId, { url: moved, apiKey: 'lin_2' })).toMatchObject({
+      kind: 'edited',
+      connection: { url: moved, health: 'ok' },
+    });
+    expect(relay.asked.slice(1)).toEqual([
+      { url: moved, headers: { authorization: 'Bearer lin_2' } },
+    ]);
+  });
+
+  it('checks an edit that moves the address with the key that came, and drops the old server’s tools', async () => {
     await sprocket();
     const relay = fakeProbe();
     const mcp = connectionsWith({ probe: relay.probe });
@@ -543,7 +587,12 @@ describe('edit', () => {
     relay.answers({ kind: 'unreachable', message: 'No answer.' });
     const moved = 'https://mcp.other.example/mcp';
     expect(
-      await mcp.edit(eli(), connectionId, { url: moved, header: 'X-Api-Key', scheme: 'raw' }),
+      await mcp.edit(eli(), connectionId, {
+        url: moved,
+        header: 'X-Api-Key',
+        scheme: 'raw',
+        apiKey: API_KEY,
+      }),
     ).toMatchObject({
       kind: 'edited',
       connection: {
@@ -578,7 +627,10 @@ describe('edit', () => {
     const { connectionId } = await added(connectionsWith({ probe: relay.probe }), linear);
     const mcp = connectionsWith();
     expect(
-      await mcp.edit(eli(), connectionId, { url: 'https://mcp.other.example/mcp' }),
+      await mcp.edit(eli(), connectionId, {
+        url: 'https://mcp.other.example/mcp',
+        apiKey: API_KEY,
+      }),
     ).toMatchObject({ kind: 'edited', connection: { health: 'unchecked', tools: null } });
   });
 
@@ -593,11 +645,16 @@ describe('edit', () => {
       kind: 'invalid',
       problems: [{ field: 'url' }],
     });
+    // No address it was given for is known, so none is taken to be the one.
+    expect(await mcp.edit(eli(), connectionId, { url: URL })).toMatchObject({
+      kind: 'invalid',
+      problems: [{ field: 'apiKey' }],
+    });
     expect(await mcp.check(eli(), connectionId)).toMatchObject({
       connection: { health: 'needs_reconnect' },
     });
     expect(relay.asked).toHaveLength(1);
-    expect(await mcp.edit(eli(), connectionId, { url: URL })).toMatchObject({
+    expect(await mcp.edit(eli(), connectionId, { url: URL, apiKey: API_KEY })).toMatchObject({
       kind: 'edited',
       connection: { url: URL, health: 'ok' },
     });

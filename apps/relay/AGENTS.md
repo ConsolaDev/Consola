@@ -395,14 +395,24 @@ session, a 401 marking the server failed):
   notice is best-effort anyway (the server can send it only on a request's
   answer). A server's own requests (sampling, elicitation, roots) are the
   upstream's to refuse: its client declares no capabilities.
-- **A credential refused as a session opens** (a 401) is said to the API. The
+- **A service account's token refused as a session opens** (a 401) is said to
+  the API, which says whose the credential is (the resolve's `auth`). The
   next resolve names it by the hash of its headers, never the credential, and
   asks the API whatever is kept. The session then opens with what the API
   answers, if it is another. At most `CREDENTIALS_TRIED` (3) are tried: the one
   kept, the one the API has by now, and the one it gets once that is refused. A
-  401 in an open session ends it, so the CLI's next session opens that way. A
+  401 in an open session closes it (below), so the CLI's next session opens that
+  way. A key's or a person's token is renewed by no run: a 401 is that one
+  request's error, the session goes on, and nothing is said to the API. A
   server that takes a bad token as it connects and refuses it only later waits
   for the token's end or a person's Check.
+- **A session that closes cuts off nothing.** A service account's token refused
+  in it, or a connection whose address or credential changed, has it take no new
+  request (its next is a 404, and the CLI opens another) and end its server's
+  session once the calls open in it have ended, each within `LIMITS.callMs`: a
+  write cut off is one nobody knows the end of. Access taken away (a 404 or a
+  410, the sweep's recheck included) ends it at once, as does the relay
+  stopping.
 - **Sessions end**, since the CLI never sends `DELETE`: one with no request
   open (its standing GET aside) for `LIMITS.idleSessionMs` is ended by the
   sweep (`compose.ts`, every 30 s), which also has the door ask the API again
@@ -554,8 +564,10 @@ ids, scopes and tokens named, and nothing of it logs.
   client in Basic whose form does not. The answer is a Bearer
   access token a header can carry, its lifetime and a refresh token
   (`readTokens`), or `refused` (a status in the 400s, or an answer that is
-  none) or `unavailable` (no answer, a 408, 425, 429 or 5xx). Asked once:
-  never repeated, since a refresh token may rotate.
+  none) or `unavailable` (no answer, a 408, 425, 429 or 5xx). A 401 that names
+  no error is `invalid_client`, as RFC 6749 says a 401 is; any other answer
+  that names none is `other`, which says nothing of the credentials. Asked
+  once: never repeated, since a refresh token may rotate.
 - **`revoke`**: RFC 7009, `revoked` on a 2xx, `not_revoked` otherwise.
 - **The guard, a sign-in's size and time.** Every request goes through the
   relay's one guard (`adapters/net/oauthHttp.ts`: https, public addresses, no

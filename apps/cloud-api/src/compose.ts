@@ -363,6 +363,8 @@ export async function composeApi(
     sealer: boundSealer,
     credentials: mcpCredentials,
     relay: relaySignIn,
+    membership,
+    sameSite,
     probe: relay
       ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, report })
       : null,

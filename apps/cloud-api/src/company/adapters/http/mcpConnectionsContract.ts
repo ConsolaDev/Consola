@@ -93,6 +93,18 @@ const noClientCredentials = z.strictObject({
   reason: z.enum(NO_CLIENT_CREDENTIALS_REASONS),
 });
 
+const otherSite = z.strictObject({
+  error: z.literal('other_site'),
+  serverHost: z.string().openapi({ description: 'The server’s host, which gets the token.' }),
+  tokenHost: z.string().openapi({ description: 'The host the client secret goes to.' }),
+});
+
+/** Only ever `true`, and only where the two hosts are two sites. */
+const acceptsOtherSite = z.literal(true).optional().openapi({
+  description:
+    'The person was shown that the host the client secret goes to and the server are two sites (`sameSite: false`), so the server may get a token for someone else’s service, and said yes. It means nothing where they are one site, and `saveAnyway` does not say it.',
+});
+
 const time = () => z.string().openapi({ format: 'date-time' });
 
 const ConnectionId = z.string().openapi({ param: { name: 'connectionId', in: 'path' } });
@@ -335,6 +347,7 @@ const McpConnectionDraft = z
       description:
         'For `client_credentials`: the host the client secret goes to, as `sign-in-options` answered it and the person was shown it.',
     }),
+    acceptsOtherSite,
     owner: z
       .union([
         z.strictObject({ kind: z.literal('workspace') }),
@@ -360,7 +373,8 @@ const McpConnectionChange = z
     header: z.string().max(HEADER_MAX).optional(),
     scheme: z.enum(MCP_SCHEMES).optional(),
     apiKey: z.string().max(KEY_MAX).optional().openapi({
-      description: 'A new key. Left out or empty, the key it has is kept.',
+      description:
+        'A new key. Left out or empty, the key it has is kept, unless `url` is another address: a key is kept for the address it was given for, so another needs one.',
     }),
   })
   .openapi('McpConnectionChange', {
@@ -410,9 +424,10 @@ export const postMcpConnection = createRoute({
     403: managersOnly,
     404: factoryNotFound,
     409: conflict(
-      'The workspace, or the owning factory, has a connection of the name (`name_taken`). Or, for `client_credentials`, the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Nothing was saved.',
+      'The workspace, or the owning factory, has a connection of the name (`name_taken`). Or, for `client_credentials`, the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or it is another site’s than the server’s and that was not accepted (`other_site`, with both hosts): ask the person, and send it again with `acceptsOtherSite`. Nothing was saved.',
       failure('name_taken'),
       failure('token_host_moved'),
+      otherSite,
       noClientCredentials,
     ),
     415: unsupportedMediaType,
@@ -428,7 +443,9 @@ export const patchMcpConnection = createRoute({
   summary: 'Change an MCP connection',
   description:
     'Changes the name shown, the address, the header, the scheme or the key. An edit that names ' +
-    'the address, header, scheme or a new key is checked again. Only an owner or admin may.',
+    'the address, header, scheme or a new key is checked again. Another address for a connection ' +
+    'with a key needs the key again, or is refused (a problem on `apiKey`) before anything is ' +
+    'saved or asked. Only an owner or admin may.',
   request: { params: connectionParams, ...body(McpConnectionChange) },
   responses: {
     ...changeFailures,
@@ -436,6 +453,10 @@ export const patchMcpConnection = createRoute({
     400: invalidConnection,
     403: managersOnly,
     404: connectionNotFound,
+    409: conflict(
+      'Someone changed its credentials or its address as this was saved, and nothing was changed: read it again (`connection_changed`).',
+      failure('connection_changed'),
+    ),
     415: unsupportedMediaType,
     503: notConfigured,
   },
@@ -469,6 +490,7 @@ const McpServiceAccountCredentials = z
     clientId: z.string().max(CLIENT_ID_MAX),
     clientSecret: z.string().max(KEY_MAX),
     scope: z.string().max(SCOPE_MAX).optional(),
+    acceptsOtherSite,
     saveAnyway: z.boolean().optional(),
   })
   .openapi('McpServiceAccountCredentials', {
@@ -496,11 +518,12 @@ export const putMcpConnectionCredentials = createRoute({
     403: managersOnly,
     404: connectionNotFound,
     409: conflict(
-      'Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person.',
+      'Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or it is another site’s than the server’s and that was not accepted (`other_site`, with both hosts): ask the person, and send it again with `acceptsOtherSite`.',
       z.strictObject({ error: z.literal('check_failed'), reason: z.enum(CHECK_FAILURES) }),
       failure('address_changed'),
       failure('connection_changed'),
       failure('token_host_moved'),
+      otherSite,
       noClientCredentials,
     ),
     415: unsupportedMediaType,
@@ -594,7 +617,8 @@ const McpClientCredentialsOption = z
           'The host the client secret goes to, from the server’s own metadata. Adding and changing credentials send it back.',
       }),
       sameSite: z.boolean().openapi({
-        description: 'Whether that host and the server’s are one site, as for a sign-in.',
+        description:
+          'Whether that host and the server’s are one site, as for a sign-in. Where they are not, saving needs `acceptsOtherSite`.',
       }),
     }),
     z.strictObject({

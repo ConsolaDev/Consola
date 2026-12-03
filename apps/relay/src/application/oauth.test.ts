@@ -615,6 +615,18 @@ describe('a service account’s token', () => {
     });
   });
 
+  it('is refused as an invalid client by a 401 that names no error, and by no other bare answer', async () => {
+    const answered = async (status: number) => {
+      const { ports } = fakePorts({ [`POST ${TOKEN_URL}`]: json(status, undefined) });
+      return clientCredentials(ports, input, signal);
+    };
+    expect(await answered(401)).toEqual({ kind: 'refused', code: 'invalid_client' });
+    // A page in the way (a 403, a 404, HTML with a 200) says nothing of the credentials.
+    for (const status of [200, 403, 404]) {
+      expect(await answered(status)).toEqual({ kind: 'refused', code: 'other' });
+    }
+  });
+
   it('is refused by an error’s code alone, or not known when the address did not answer', async () => {
     const answered = async (answer: OAuthAnswer) =>
       clientCredentials(fakePorts({ [`POST ${TOKEN_URL}`]: answer }).ports, input, signal);
