@@ -2284,20 +2284,25 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   The relay reads them when a connection is saved and on Check, with a relay
   configured (below, "The relay"). With no relay, a check is 503
   `relay_not_configured` and a connection stays `unchecked`.
-- **A connection proves who it is with an API key, or a person's sign-in**
-  (`settings.auth`: `api_key`, or `oauth`, below). A row from before sign-ins
-  names no `auth` and reads as an API key's. What its calls carry is
+- **A connection proves who it is in one of three ways** (`settings.auth`): an
+  API key (`api_key`), a person's sign-in (`oauth`) or a service account's
+  client id and secret (`client_credentials`), both below. A row from before
+  sign-ins names no `auth` and reads as an API key's. What its calls carry is
   `McpCredentials.secretFor`'s, which the Check and the relay's resolve both
-  ask: the key, opened, or the access token, refreshed first when it is close
-  to its end.
+  ask: the key, opened, or the access token, renewed first when it is close to
+  its end. Its view says who it acts as: the person (`actsAs`) or the service
+  account (`serviceAccount`: client id, token host and scopes). A key acts as
+  whoever it belongs to, and Consola does not know who that is.
 - **`needs_reconnect` stops its use.** `secretFor` gives nothing, a run's
   resolve answers 404 as for a connection that is gone (the relay says so in
   words), and an agent that names it has a problem (`needs_reconnect`) before
   its run starts; a factory's own one is never replaced by the workspace's of
   the same name. Only a new key, a new sign-in, or a person's own Check or edit
   that finds it works (`recheck`) ends it. `reconnect_reason` says why when the
-  page says more than that: `person_left`, which only a new sign-in or another
-  address clears (`setHealth` leaves it alone).
+  page says more than that. `person_left` is cleared only by a new sign-in,
+  other credentials or another address (`setHealth` leaves it alone).
+  `credentials_refused` is a service account's (below), and anything that finds
+  it works clears it.
 - **A run starts only when every server resolves.** `serversForRun` gives each
   agent's servers as they resolve and each agent's problems; a run starts only
   when there is none (`problems.size === 0`; an agent that names no server is
@@ -2338,8 +2343,11 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   keeps the connection `unchecked`, with no secret, its header
   `authorization` and scheme `bearer`. `POST /api/mcp-connections/sign-in-options`
   `{ url }` (an owner's or admin's: it has the relay connect to an address
-  they type) says whether the server offers a sign-in Consola can use, at
-  which host (`signInHost`), and whether that host and the server's are one
+  they type) answers for each way in. `clientCredentials` says whether the
+  server takes a client id and secret (below). `apiKey` says what is known of
+  its keys (`domain/mcpWellKnown.ts`, by exact address, with the vendor's page
+  and the day it was read); a key can always be tried. The rest says whether the
+  server offers a sign-in Consola can use, at which host (`signInHost`), and whether that host and the server's are one
   site (`sameSite`: one registrable domain by the Public Suffix List, its
   private part too); or why not (`NO_SIGN_IN_REASONS`, with the app's own
   `no_client`, and `needs_public_address` for a service that takes only a
@@ -2373,7 +2381,9 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   unless the page is https at a host name (`isSafeAddress`; loopback only
   with `RELAY_ALLOW_LOOPBACK`). Signing in again (Reconnect) replaces the
   sign-in once the new one finishes, as whoever does it. A person has one
-  pending sign-in per connection: beginning again replaces it.
+  pending sign-in per connection: beginning again replaces it. A
+  connection with a key or a service account is signed in to the same way
+  ("Changing who a connection acts as").
 - **The callback** (`GET /api/mcp-connections/oauth/callback`, `finish`)
   checks, in this order, each before anything trusts the response: the state
   is one the app signed and in time; the pending sign-in it names is this
@@ -2382,11 +2392,12 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   replayed response, or its code, finds nothing); `iss` names the
   issuer the sign-in began with, compared as text, as MCP's table says, before
   the code or an `error` is used; the person is still an owner or admin
-  (`member`, read live); the connection still signs in at the address it had.
+  (`member`, read live); the connection still has the
+  address and the credentials it had (`credentialVersion`).
   Then the relay exchanges the code (with the verifier, the redirect URI and
   the resource), the person's role is read again, and the tokens are sealed and
-  saved in one transaction, only while the connection still signs in at that
-  address (`saveSignIn`). `member` is read once more after the save: someone
+  saved in one transaction, only while both still hold
+  (`saveSignIn`). `member` is read once more after the save: someone
   who left as it was saved has it forgotten (`forgetPerson`). Then the
   server's tools are read. It always redirects to
   `<PUBLIC_URL>/?mcp=<result>#/mcps` (`MCPS_PAGE`), a result from
@@ -2440,7 +2451,7 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   `needs_reconnect`, while the token is still the one sent, so the page asks to
   sign in again. A refresh that gets no answer changes nothing, and a key's 401
   is `refused`.
-- **One lock order.** Every change of a sign-in locks the connection's row
+- **One lock order.** Every change of what a connection acts with locks the connection's row
   first, `FOR NO KEY UPDATE` (so a call or a tool list that points at it can
   still be added), then its secrets. It waits at most 5 s for a lock, and a
   deadlock or a serialisation failure is tried three times (`locking`).
@@ -2449,15 +2460,18 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   really deleted, read as it was deleted: a connection removed, its address
   changed (its sign-in, tools and tokens go, and it acts nowhere until someone
   signs in again), or a sign-in that Reconnect replaced, but for a token the
-  service gave again. Tokens a callback cannot keep are revoked too. A
-  connection that signs in takes no key or other header in an edit.
+  service gave again. Tokens a callback cannot keep are revoked too. An
+  edit of a connection that signs in, or acts as a service account, takes no key
+  and no other header.
 - **A person who leaves takes their sign-ins with them.** `leaveWorkspace`
   (`forgetSignInsOf`) locks every MCP connection of the workspace, by id, then
   deletes the secrets of each that acted as them, sets it `needs_reconnect`
   with `person_left`, and deletes the sign-ins they began there, in the
   leaving's own transaction. The tokens are revoked once it stands, from
   memory: a process that dies in between leaves them unrevoked. Someone only
-  demoted keeps theirs.
+  demoted keeps theirs. A key or a service account's credentials they entered
+  act as no person, so they stay: only an `oauth` connection is asked whose its
+  token is.
 - **No secret in an answer or a line.** No route answers a token, a code, a
   verifier or a client secret; a report line names ids, a route, a status or
   an OAuth error's code from RFC 6749's list.
@@ -2470,6 +2484,70 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   the relay's answers read strictly, the state's signer and PKCE;
   `application/mcpRefresh.postgres.test.ts` the locks, leases and pool on a
   real Postgres, only when `CLOUD_API_TEST_POSTGRES_URL` names one.
+
+### Service accounts
+
+A connection may act as a service account ("Cloud · Spec: Service accounts for
+MCP connections",
+https://linear.app/consola/document/cloud-spec-service-accounts-for-mcp-connections-3bfb4fb1000d).
+Its client id and secret are swapped for a token that lasts a short time
+(OAuth's client credentials, RFC 6749 §4.4). No person signs in. The rules are
+in `company/domain/mcpServiceAccount.ts`, the use cases in `mcpConnections.ts`
+and `mcpCredentials.ts`.
+
+- **The token address comes from the server's own metadata**, which the relay
+  reads and checks (`options`). Nobody types it, and no list of them is kept
+  here.
+- **The person is shown its host first**, and sends it back with the secret.
+  Saving reads the metadata again: another host is 409 `token_host_moved`, and
+  nothing is sent.
+- **Then it never moves.** The address is kept in the settings
+  (`serviceAccount`) and every later ask uses that one, whatever the metadata
+  says. A revocation address on another host is not kept: it would get the
+  secret too.
+- **What is kept**: two `connection_secret` rows, `client_secret` and the last
+  `access_token` with its end, each sealed for its row. `granted_by` is who
+  entered them. There is no refresh token.
+- **A token is got the way a refresh is**: under the same lease
+  (`claimRefresh`), asked for once, saved before use, and only over the secret
+  and token it began from. A new one is got within `REFRESH_BEFORE_SECONDS` of
+  the last one's end. A token address that does not answer changes nothing. One
+  that refuses sets `needs_reconnect` with `credentials_refused`.
+- **A 401 gets one new token.** If that is refused too, the connection is
+  `credentials_refused`. This holds for a Check and for a run: the relay names
+  the refused credential by its hash in its next resolve (`refused`), and
+  `secretAfterRefusal` decides. A process remembers the tokens it got this way
+  for `REFUSED_AGAIN_SECONDS`. A run's 401 never renews a sign-in and never
+  judges a key: a person's Check does.
+- **A resolve is kept no longer than its token lives** (`until`).
+- **Another address forgets the credentials**, as it does a sign-in.
+
+### Changing who a connection acts as
+
+`PUT /api/mcp-connections/{connectionId}/credentials` gives a connection a key
+or a service account, whatever it held. A sign-in gives it a person. Either way
+its id, its name in files, its owner, its grants and its plugin stay. Only
+owners and admins may, behind the origin check.
+
+- **It is checked first** (`tryCredentials`). A failed check changes nothing and
+  says why (409 `check_failed`, `CHECK_FAILURES`). `saveAnyway` saves it all the
+  same, as adding a connection does. The address the person saw comes back too
+  (409 `address_changed`).
+- **A sign-in replaces what is held only when it finishes.** Until then the old
+  one works.
+- **Two changes never mix.** `credential_version` (migration 0018, on
+  `connection` and `connection_sign_in`) counts each change of what a connection
+  acts with, and of its address. Every write is made only over the version it
+  began from. So a sign-in begun before a switch ends `connection_changed`, a
+  switch that lost is 409 `connection_changed`, an edit begins again, and what a
+  late check found is dropped.
+- **What goes is deleted in the same transaction**, and its tokens are revoked
+  after the answer, as far as the service answers.
+- **A run under way goes on with the new credentials**, within the relay's
+  minute, or at once when the server refuses the old ones.
+- **Who did it** is each secret's `granted_by`, and one report line by ids.
+- **Tests.** `application/mcpServiceAccount.test.ts` holds both sections on the
+  real stores; `mcpSignInApp.test.ts` the route.
 
 ## Plugins
 
@@ -3443,8 +3521,9 @@ call out for MCP is the relay's internal door.
     it reads `needs_reconnect` from then on; with no `CONNECTION_SECRETS_KEY`, or
     a refresh not answered in time, 503 and nothing changes). `headers` are
     `credentialHeaders(settings, secret)`; `until` is now plus
-    `RELAY_ANSWER_SECONDS` (60), never past the token's 12 hours, the longest the
-    relay keeps the answer. Another agent's tools on the same server are never in
+    `RELAY_ANSWER_SECONDS` (60), never past the run token's 12 hours or the
+    access token's end, the longest the relay keeps the answer. `refused` in the
+    body names a credential the server answered 401 to ("Service accounts"). Another agent's tools on the same server are never in
     it. No other health is asked: it is the last check's word. A database that does
     not answer is 503.
   - `POST /api/relay/calls` `{ calls }` (`recordCalls`): at most
@@ -3469,7 +3548,7 @@ call out for MCP is the relay's internal door.
     names the error's class and SQLSTATE, nothing else), and the relay reports
     them again.
 - **Sign-in.** The internal door also makes every request of an MCP
-  sign-in (above, "Signing in to an MCP server"): `relaySignIn.ts` asks it,
+  sign-in and of a service account's token (above): `relaySignIn.ts` asks it,
   with the same secret, waiting at most `RELAY_SIGN_IN_TIMEOUT_MS` (25 s),
   past the relay's own bound on one ask (20 s).
 - **Tests.** `src/relayApp.test.ts` drives both routes through `composeApi`,

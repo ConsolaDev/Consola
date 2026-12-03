@@ -340,6 +340,41 @@ describe('the migration chain and the schema', () => {
 });
 
 describe('the migrations of MCP servers in runs, sign-ins and plugins', () => {
+  it('take a database at 0017: a key, a sign-in and one begun stay as they were, at version 0', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0017_link_checked');
+    try {
+      const at = "'2026-12-01T09:00:00.000Z'";
+      const signIn =
+        '{"url":"https://mcp.sprocket.example/mcp","header":"authorization","scheme":"bearer","auth":"oauth","oauth":null}';
+      for (const statement of [
+        `insert into connection (workspace_id, connection_id, provider, name, display_name, settings, health, connected_by, connected_at)
+           values ('ws-1', 'c-1', 'mcp', 'tracker', 'Tracker', '{"url":"https://mcp.sprocket.example/mcp","header":"x-key","scheme":"raw"}', 'ok', 'dana', ${at}),
+                  ('ws-1', 'c-2', 'mcp', 'notes', 'Notes', '${signIn}', 'ok', 'dana', ${at})`,
+        `insert into connection_secret (workspace_id, connection_id, role, purpose, sealed, key_id, granted_by)
+           values ('ws-1', 'c-1', 'bot', 'api_token', 'v2.key', 'key-1', 'dana'),
+                  ('ws-1', 'c-2', 'bot', 'access_token', 'v2.access', 'key-1', 'dana'),
+                  ('ws-1', 'c-2', 'bot', 'refresh_token', 'v2.refresh', 'key-1', 'dana')`,
+        `insert into connection_sign_in (workspace_id, sign_in_id, connection_id, person_id, auth_session_id, url, settings, verifier, created_at, expires_at)
+           values ('ws-1', 's-1', 'c-2', 'dana', 'session-1', 'https://mcp.sprocket.example/mcp', '{}', 'v2.verifier', ${at}, ${at})`,
+      ]) {
+        await client.exec(statement);
+      }
+      const rows = async (table: string) =>
+        (await client.query(`select * from ${table} order by 1, 2, 3, 4`)).rows;
+      const tables = ['connection', 'connection_secret', 'connection_sign_in'];
+      const before = await Promise.all(tables.map(rows));
+      await migrateTheRest();
+      const [connections, secrets, signIns] = await Promise.all(tables.map(rows));
+      const atZero = (list: unknown[] | undefined) =>
+        (list ?? []).map((row) => Object.assign({}, row, { credential_version: 0 }));
+      expect(connections).toEqual(atZero(before[0]));
+      expect(secrets).toEqual(before[1]);
+      expect(signIns).toEqual(atZero(before[2]));
+    } finally {
+      await client.close();
+    }
+  });
+
   it('take a database at 0011 with its rows: each run token goes, and the rest stays as it was', async () => {
     const { client, migrateTheRest } = await migratedAsFarAs('0011_slack_thread_turns');
     const journal = JSON.parse(

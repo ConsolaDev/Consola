@@ -11,7 +11,6 @@ import type {
   CallResult,
   Progress,
   ReadResult,
-  RefusedCredential,
   ReportAnswer,
   ResolveAnswer,
   ResolvePort,
@@ -54,10 +53,8 @@ const reach = (untilMs: number, overrides: Partial<RunReach> = {}): RunReach => 
 });
 
 /** An API whose answer to every resolve is `answer`, counting what it is asked. */
-function fakeApi(
-  answer: (token: string, server: string, refused?: RefusedCredential) => ResolveAnswer,
-) {
-  const asked: Array<{ token: string; server: string; refused?: RefusedCredential }> = [];
+function fakeApi(answer: (token: string, server: string, refused?: string) => ResolveAnswer) {
+  const asked: Array<{ token: string; server: string; refused?: string }> = [];
   const reported: CallReport[][] = [];
   let reportAnswer: ReportAnswer = 'recorded';
   const api: ResolvePort & {
@@ -733,10 +730,7 @@ const forRunOf = (token: string, answer: ResolveAnswer): ResolveAnswer =>
     : answer;
 
 /** A run door over a cache over an API that answers `next()`, and a fake server. */
-function door(
-  next: (refused?: RefusedCredential) => ResolveAnswer,
-  clock: FakeClock = fakeClock(),
-) {
+function door(next: (refused?: string) => ResolveAnswer, clock: FakeClock = fakeClock()) {
   const api = fakeApi((token, _server, refused) => forRunOf(token, next(refused)));
   const server = fakeServer();
   const reports: CallReport[] = [];
@@ -791,9 +785,7 @@ describe('a credential its server answers 401 to', () => {
     const session = await run.open();
     expect(run.server.refused).toEqual([OLD.authorization]);
     expect(run.server.opened.map((each) => each.target.headers)).toEqual([FRESH]);
-    expect(run.api.asked.flatMap((each) => each.refused ?? [])).toEqual([
-      { credential: hashOf(OLD), again: false },
-    ]);
+    expect(run.api.asked.flatMap((each) => each.refused ?? [])).toEqual([hashOf(OLD)]);
     // What it opened with is what it goes on with, and the new one is masked as the old was.
     run.server.answer = async () => ({ content: [{ type: 'text', text: 'at-sprocket-2' }] });
     expect(await session.callTool('get_issue', {}, never)).toEqual({
@@ -802,11 +794,27 @@ describe('a credential its server answers 401 to', () => {
     expect(run.ended).toEqual([]);
   });
 
-  it('refused again is said once more, and the session does not open', async () => {
+  it('that is older than the API’s, which is refused too, is replaced by the one the API gets', async () => {
+    const clock = fakeClock();
+    const NEWEST = { authorization: 'Bearer at-sprocket-3' };
+    const run = door(
+      (refused) =>
+        resolvedFor(clock, {
+          headers: refused === undefined ? OLD : refused === hashOf(OLD) ? FRESH : NEWEST,
+        }),
+      clock,
+    );
+    run.server.takes = [NEWEST.authorization];
+    await run.open();
+    expect(run.server.refused).toEqual([OLD.authorization, FRESH.authorization]);
+    expect(run.server.opened.map((each) => each.target.headers)).toEqual([NEWEST]);
+  });
+
+  it('refused each time is said each time, until the API has no other: the session does not open', async () => {
     const clock = fakeClock();
     const run = door(
       (refused) =>
-        refused?.again === true
+        refused === hashOf(FRESH)
           ? { kind: 'unknown' }
           : resolvedFor(clock, { headers: refused === undefined ? OLD : FRESH }),
       clock,
@@ -817,9 +825,18 @@ describe('a credential its server answers 401 to', () => {
     );
     expect(run.server.refused).toEqual([OLD.authorization, FRESH.authorization]);
     expect(run.api.asked.flatMap((each) => each.refused ?? [])).toEqual([
-      { credential: hashOf(OLD), again: false },
-      { credential: hashOf(FRESH), again: true },
+      hashOf(OLD),
+      hashOf(FRESH),
     ]);
+    // An API that always has another is asked no more than three times.
+    let made = 0;
+    const endless = door(
+      () => resolvedFor(clock, { headers: { authorization: `Bearer at-${++made}` } }),
+      clock,
+    );
+    endless.server.takes = [];
+    await endless.runDoor.open(TOKEN, SERVER, endless.events);
+    expect(endless.server.refused).toHaveLength(3);
   });
 
   it('is tried once when the API has no other, as a key is', async () => {

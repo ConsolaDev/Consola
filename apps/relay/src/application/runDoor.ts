@@ -51,10 +51,11 @@ import type {
  *   `LIMITS.sessionsPerRun` of a run's requests wait: past them, one is refused at once. **A request
  *   that has its slot asks the API again** before it reaches the server: its run may have ended, or
  *   its grant gone, while it waited.
- * - **A credential its server answers 401 to as a session opens** is said to the API, which renews
- *   a token once; the session then opens with what the API answers, if it is another. One refused
- *   again is said once more, so the API knows the connection needs a person. A 401 in an open
- *   session ends it, so the agent's next one opens that way.
+ * - **A credential its server answers 401 to as a session opens** is said to the API, by its hash,
+ *   and the session opens with what the API answers, if it is another. What was kept may be older
+ *   than what the API holds, which may be refused too, and so may the one the API then gets: so it
+ *   is said up to `CREDENTIALS_TRIED` times, and the last tells the API the connection needs a
+ *   person. A 401 in an open session ends it, so the agent's next one opens that way.
  * - **The credential never reaches the agent.** In everything passed on (definitions, results,
  *   progress, a server's own words), every value of the credential's headers, whole or as its
  *   token, is `[redacted]`.
@@ -167,6 +168,12 @@ const wordsOf = (failure: UpstreamFailed): string =>
   failure.serverSaid === null
     ? failure.message
     : RUN_WORDS.serverSaid(failure.message, failure.serverSaid);
+
+/**
+ * How many credentials a session tries to open with, each refused one said to the API: the one kept,
+ * the one the API holds by now, and the one it gets once that is refused.
+ */
+const CREDENTIALS_TRIED = 3;
 
 /** Whether a server answered 401: it does not take the credential. */
 const isUnauthorized = (error: unknown): boolean =>
@@ -364,24 +371,25 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
               return upstream;
             };
             /** What the token reaches once the API knows this credential was refused. */
-            const told = async (used: RunReach, again: boolean): Promise<RunReach | null> => {
-              const credential = hash(canonicalJson(used.headers));
-              const answer = await resolve.resolve(token, server, { credential, again });
+            const told = async (used: RunReach): Promise<RunReach | null> => {
+              const answer = await resolve.resolve(
+                token,
+                server,
+                hash(canonicalJson(used.headers)),
+              );
               return answer.kind !== 'resolved' || sameTarget(answer.answer, used)
                 ? null
                 : answer.answer;
             };
-            try {
-              return await connect(reach);
-            } catch (error) {
-              if (!isUnauthorized(error)) throw error;
-              const other = await told(reach, false);
-              if (other === null) throw error;
+            let used = reach;
+            for (let tried = 1; ; tried += 1) {
               try {
-                return await connect(other);
-              } catch (second) {
-                if (isUnauthorized(second)) await told(other, true);
-                throw second;
+                return await connect(used);
+              } catch (error) {
+                if (!isUnauthorized(error)) throw error;
+                const other = await told(used);
+                if (other === null || tried >= CREDENTIALS_TRIED) throw error;
+                used = other;
               }
             }
           },

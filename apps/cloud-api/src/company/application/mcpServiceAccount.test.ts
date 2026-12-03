@@ -432,10 +432,7 @@ describe('a connection that acts as a service account', () => {
 
 describe('a run whose server answers 401 to a service account’s token', () => {
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');
-  const refused = (secret: string, again = false) => ({
-    credential: hash(JSON.stringify({ authorization: `Bearer ${secret}` })),
-    again,
-  });
+  const refused = (secret: string) => hash(JSON.stringify({ authorization: `Bearer ${secret}` }));
 
   function runs(connectionId: string) {
     const run: RelayRun = {
@@ -446,7 +443,6 @@ describe('a run whose server answers 401 to a service account’s token', () => 
       servers: [{ name: 'tracker', connectionId, tools: ['list_tickets'], bare: false }],
       createdAt: new Date(now * 1000).toISOString(),
     };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fields `resolve` reads
     const session = { workspaceId: W, status: 'running' } as CloudSession;
     return createRelayRuns({
       store: {
@@ -489,7 +485,7 @@ describe('a run whose server answers 401 to a service account’s token', () => 
       answer: { headers: { authorization: 'Bearer at-2' } },
     });
     expect(tokensAsked()).toHaveLength(2);
-    expect(await cases.resolve('h', 'tracker', refused('at-2', true))).toEqual({ kind: 'unknown' });
+    expect(await cases.resolve('h', 'tracker', refused('at-2'))).toEqual({ kind: 'unknown' });
     expect(await found(id)).toMatchObject({
       health: 'needs_reconnect',
       reconnectReason: 'credentials_refused',
@@ -508,7 +504,7 @@ describe('a run whose server answers 401 to a service account’s token', () => 
 
   it('changes nothing of a key, which a run does not judge', async () => {
     const id = await added({ ...base, ...workspace, apiKey: 'sk-sprocket-1' });
-    expect(await runs(id).resolve('h', 'tracker', refused('sk-sprocket-1', true))).toMatchObject({
+    expect(await runs(id).resolve('h', 'tracker', refused('sk-sprocket-1'))).toMatchObject({
       kind: 'resolved',
     });
     expect((await found(id)).health).toBe('ok');
