@@ -13,7 +13,7 @@ import type {
 } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
-import type { Session } from '../../../shared/workspace';
+import type { TabFacts } from '../../sidePanel/tabKinds';
 import { showConversation } from '../../services/conversationRegistry';
 import { preferencesBridge } from '../../services/preferencesBridge';
 import { conversationKey, sessionConversationFor } from '../../services/sessionConversation';
@@ -23,10 +23,13 @@ import type {
   SessionConversationView,
 } from '../../services/sessionConversation';
 import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
+import { useSessionFolder } from './sessionFolder';
+import type { SessionFolder } from './sessionFolder';
 import { useComposerUsageLimit } from './usageLimit';
 
 /** What the pane says above the conversation when the host refused its thread. */
@@ -64,13 +67,15 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * `/side` and `/btw` (CON-262) start a side chat of the thread through the conversation
  * (`startSideChat`), in the thread's access mode and on the next message's model, and bring the
  * side panel's Side chats tab forward on it; the keyboard stays in this composer.
+ *
+ * The timeline's rows are read over the conversation once they are opened (`view.itemSource`),
+ * shorten their paths against the session's own checkout, and open an edited file in the side
+ * panel's Changes tab (`useSessionFolder`). Which steps are drawn is the person's setting
+ * (`settingsStore.toolCallVisibility`), applied as it changes.
  */
-export default function ConversationPane({
-  session,
-}: {
-  session: Pick<Session, 'id' | 'claudeSessionId'>;
-}) {
-  const { id, claudeSessionId } = session;
+export default function ConversationPane({ facts }: { facts: TabFacts }) {
+  const { id, claudeSessionId } = facts.session;
+  const folder = useSessionFolder(facts);
   const key = conversationKey({ id, claudeSessionId });
   const conversation = useMemo(
     () => sessionConversationFor({ id, claudeSessionId }),
@@ -80,20 +85,23 @@ export default function ConversationPane({
     if (conversation.view().access.kind === 'refused') conversation.retry();
     return showConversation(key);
   }, [key, conversation]);
-  return <ConversationView key={key} sessionId={id} conversation={conversation} />;
+  return <ConversationView key={key} sessionId={id} conversation={conversation} folder={folder} />;
 }
 
 function ConversationView({
   sessionId,
   conversation,
+  folder,
 }: {
   sessionId: string;
   conversation: SessionConversation;
+  folder: SessionFolder;
 }) {
   const view = useSyncExternalStore(conversation.subscribe, conversation.view);
   const [draft, changeDraft] = useComposerDraft(sessionId);
   // The harness stopped on its usage limit, as main learned it from the harness's CLI.
   const usageLimit = useComposerUsageLimit(sessionId);
+  const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
   // The composer's `/`, `$` and `@` menus, over the host (CON-262).
   const providerDriver = view.provider?.driver;
@@ -196,6 +204,9 @@ function ConversationView({
           appHost={appHost}
           skills={view.composerCatalog.skills}
           hideUsageLimitNotice={state?.phase === 'live' && usageLimit !== null}
+          itemSource={view.itemSource}
+          toolCallVisibility={toolCallVisibility}
+          {...folder}
         />
       </div>
       {state && (

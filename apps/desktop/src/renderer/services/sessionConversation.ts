@@ -43,6 +43,8 @@ import type {
   ComposerCatalogKeeper,
 } from '@consola/conversation-client/state/composer-catalog';
 import type { ComposerPathEntry } from '@consola/conversation-client/composer-menu';
+import { makeItemSource } from '@consola/conversation-client/state/item-source';
+import type { ItemSource, ItemSourceApp } from '@consola/conversation-client/state/item-source';
 import { mcpAppCommand } from '@consola/conversation-client/state/mcp-apps';
 import type {
   McpAppCommand,
@@ -115,10 +117,18 @@ import type { HeldConversation } from './conversationRegistry';
  *   shows is followed over the same port too (`sideChat`), for as long as the conversation is
  *   held. Which one the side panel shows is kept here (`selectedSideChat`), so it outlives the
  *   tab's view.
+ * - **What a row shows once opened is read over the conversation too** (`itemSource`,
+ *   `conversation-client`'s `makeItemSource`): a command's output, an edit's change, an image, by
+ *   the row's own thread and item, so a side chat's rows read through it as well. It follows a
+ *   command's output as it runs only once the host's config says it streams one. Letting the
+ *   conversation go ends every read and follow, and refuses the next.
  */
 
 /** How the client names the host in its sentences ("This conversation did not respond…"). */
 export const CONVERSATION_HOST_LABEL = 'This conversation';
+
+/** What refuses anything asked of a conversation the window let go. */
+export const CLOSED_WORDS = 'The conversation was closed.';
 
 /** What the window may say of the connection to the conversation. */
 export type ConversationAccess =
@@ -151,6 +161,12 @@ export interface SessionConversationView {
   readonly threadModel: ModelSelection | null;
   /** The thread's access mode, once it is loaded; the host offers no way to change it. */
   readonly runtimeMode: RuntimeMode | null;
+  /**
+   * Reads what an opened row shows, of the session's thread and its side chats: one of two
+   * sources for the conversation's whole life, with a command's output as it runs once the host's
+   * config says it streams one, and without it before.
+   */
+  readonly itemSource: ItemSource;
   /** What the composer's `/` and `$` menus list for the session's folder. */
   readonly composerCatalog: ComposerCatalog;
   /** The host starts a fresh context in the same thread (`/clear`): its config says so. */
@@ -446,6 +462,22 @@ export function openSessionConversation(
   ports: ConversationPorts = conversationBridge,
 ): SessionConversation {
   const sessionId = session.id;
+  let closed = false;
+  let opened: (conversation: Conversation) => void = () => {};
+  let refused: (reason: Error) => void = () => {};
+  const conversation = new Promise<Conversation>((resolve, reject) => {
+    opened = resolve;
+    refused = reject;
+  });
+  // What waits for the conversation to open fails once it is let go; nothing may wait for it.
+  conversation.catch(() => {});
+  const itemSourceApp: ItemSourceApp = {
+    conversation,
+    run: (effect, options) =>
+      closed ? Promise.reject(new Error(CLOSED_WORDS)) : runtime.runPromise(effect, options),
+  };
+  const itemSource = makeItemSource(itemSourceApp, { commandOutput: false });
+  const streamingItemSource = makeItemSource(itemSourceApp, { commandOutput: true });
   let last: LastAnswer = { kind: 'none' };
   let supervisorState: SupervisorConnectionState | null = null;
   let answering = { busy: false, words: null as string | null };
@@ -455,6 +487,7 @@ export function openSessionConversation(
     provider: null,
     threadModel: null,
     runtimeMode: null,
+    itemSource,
     composerCatalog: EMPTY_COMPOSER_CATALOG,
     freshContext: false,
     sideChatsOffered: null,
@@ -465,7 +498,6 @@ export function openSessionConversation(
   const sideChatStarter = makeSideChatStarter();
   const sideChatFollows = new Map<string, SideChatFollow>();
   let catalog: ComposerCatalogKeeper | null = null;
-  let closed = false;
   const listeners = new Set<() => void>();
   const show = (next: Partial<SessionConversationView>) => {
     if (closed) return;
@@ -503,11 +535,6 @@ export function openSessionConversation(
     ),
   );
 
-  let opened: (conversation: Conversation) => void = () => {};
-  const conversation = new Promise<Conversation>((resolve) => {
-    opened = resolve;
-  });
-
   runtime.runFork(
     Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
@@ -534,6 +561,9 @@ export function openSessionConversation(
               if (freshContext !== view.freshContext) show({ freshContext });
               const sideChatsOffered = capabilities?.sideChats === true;
               if (sideChatsOffered !== view.sideChatsOffered) show({ sideChatsOffered });
+              const source =
+                capabilities?.commandOutputStreaming === true ? streamingItemSource : itemSource;
+              if (source !== view.itemSource) show({ itemSource: source });
             }
             const next = providersIn(event);
             if (next === undefined) return;
@@ -590,13 +620,13 @@ export function openSessionConversation(
       };
     },
     runCommand(command) {
-      if (closed) return Promise.reject(new Error('The conversation was closed.'));
+      if (closed) return Promise.reject(new Error(CLOSED_WORDS));
       return conversation.then((open) =>
         runtime.runPromise(open.command(composerCommand(command))),
       );
     },
     runAppCommand(command) {
-      if (closed) return Promise.reject(new Error('The conversation was closed.'));
+      if (closed) return Promise.reject(new Error(CLOSED_WORDS));
       return conversation.then((open) => runtime.runPromise(open.command(mcpAppCommand(command))));
     },
     modelSelection: (picked) =>
@@ -640,18 +670,19 @@ export function openSessionConversation(
         .then((answer) => answer.entries);
     },
     async startSideChat({ message, runtimeMode, modelSelection }) {
-      if (closed) return { started: false, reason: 'The conversation was closed.' };
-      const open = await conversation;
+      if (closed) return { started: false, reason: CLOSED_WORDS };
       // A conversation that has ended starts none, and says so in its words.
-      const started: SideChatStart = await runtime
-        .runPromise(
-          open.command(
-            sideChatStarter.start({
-              sourceThreadId: ThreadId.make(session.claudeSessionId),
-              runtimeMode,
-              modelSelection,
-              message,
-            }),
+      const started: SideChatStart = await conversation
+        .then((open) =>
+          runtime.runPromise(
+            open.command(
+              sideChatStarter.start({
+                sourceThreadId: ThreadId.make(session.claudeSessionId),
+                runtimeMode,
+                modelSelection,
+                message,
+              }),
+            ),
           ),
         )
         .catch((error: unknown) => ({
@@ -704,12 +735,15 @@ export function openSessionConversation(
     },
     followAgain() {
       if (closed) return;
-      void conversation.then((open) => (closed ? undefined : runtime.runPromise(open.followAgain)));
+      void conversation
+        .then((open) => (closed ? undefined : runtime.runPromise(open.followAgain)))
+        .catch(() => {});
     },
     close() {
       if (closed) return;
       closed = true;
       listeners.clear();
+      refused(new Error(CLOSED_WORDS));
       void runtime.dispose();
     },
   };
