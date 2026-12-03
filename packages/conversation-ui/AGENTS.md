@@ -853,6 +853,7 @@ Consola's look (Linear, "Agent UI · Spec: Subagents in the conversation, as t3 
       agent={subagentTimingOf(projection)} // how it stands; null: not started
       driver={driver} providerName={name} modelLabel={model} effortLabel={effort}
       onOpenParent={goBack}
+      onAnswer={waits ? goToTheConversation : undefined} // optional: see below
       takeFocus={thePersonOpenedIt}
     />
   )}
@@ -879,6 +880,9 @@ Consola's look (Linear, "Agent UI · Spec: Subagents in the conversation, as t3 
 - **`SubagentView`** takes the place of the conversation and its composer: a line at the top that
   goes back, the task as one folded line, the thread's own timeline, and a bar where the composer
   would be, with nothing to write in. It opens no connection. Nested subagents open from it.
+- **The conversation may wait on the person meanwhile**, for an approval or an answer that nothing
+  here can give. An app that sets `onAnswer` then draws a strip over the bar that says so, in a
+  status region too, and goes there (`SubagentBar`). It takes no keyboard.
 - **A subagent its harness runs has no runs.** `withSubagentTurns` (`runless.ts`) gives each of its
   turns one, so the entries read it like any thread: "Working for", "Thinking", and a fold with the
   answer left standing once its root turn ends. Nothing but the timeline reads those runs. Claude
@@ -891,7 +895,8 @@ Consola's look (Linear, "Agent UI · Spec: Subagents in the conversation, as t3 
   subagent's row (or its closed group's) is lit for a moment, scrolled into sight if it is not, and
   takes the keyboard; with no row left (its turn folded meanwhile), the list takes it. Then
   `onReturned` is called, once, and the app clears the prop: a timeline mounted again with it would
-  come back again.
+  come back again. The list follows its end again only two frames later, once the rows around it are
+  measured: what came meanwhile is still guessed at until then, and the end would look in sight.
 - **Focus.** `takeFocus` puts the keyboard on the way back, once, as the view mounts. An app sets it
   only when the person opened the subagent, and not on the way back up from a nested one.
 - **Everything in it is untrusted**: titles, progress, answers and model names are text with no

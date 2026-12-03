@@ -1192,6 +1192,21 @@ socket is running any binary as the person, so:
   runs it in the real app on the real host over a replay: `/side` offered,
   the side chat started with its message in the Side chats tab, the
   conversation unchanged and the keyboard still in its composer.
+- **Subagents.** A subagent's row opens its own thread in the conversation's
+  place (`OpenSubagent.tsx`, conversation-ui's `SubagentView`), on a host whose
+  config says `subagentThreads`; on any other, rows open in place. The thread
+  is followed over the conversation's own port, and nothing is ever written to
+  it. Which ones are open is the held conversation's
+  (`services/conversationSubagents.ts`), so a tab switch keeps them open, and
+  letting the conversation go ends every follow. It follows what is open and
+  the last `SUBAGENTS_KEPT_FOLLOWED` left. The header and the info panel read
+  it through the registry (`useHeldSubagents`), which never opens a
+  conversation. The composer is away meanwhile: its draft is held, and text
+  pasted for it brings the conversation back. Going back puts the keyboard on
+  the subagent's row. While the conversation waits for an approval or an
+  answer, a strip in the subagent's view says so and goes there. A side chat's
+  subagents open in place. `subagents.spec.ts` runs it in the real app on the
+  real host over a replay; the website's demo holds recorded ones.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
@@ -1573,8 +1588,12 @@ Between the conversation and the side panel sits the info panel
 runs, its branch and its pull request, said at a glance. Like the side
 panel it is view state, kept in the renderer.
 
-- **It is a glance.** Three sections in a fixed order (`INFO_SECTION_IDS`),
-  where a later section joins. A row with more behind it opens a tab
+- **It is a glance.** Four sections in a fixed order (`INFO_SECTION_IDS`),
+  where a later section joins: Environment, Branch, Pull request, Subagents.
+  Subagents is there only while the session's conversation has any: a row
+  each, which opens it in the conversation's place, or, inside one, its parent
+  first, which goes back. It reads what the window holds
+  (`useHeldSubagents`), and asks the host nothing. A row with more behind it opens a tab
   (`openKind`, or `reveal` for a place inside the tab's view, such as the
   pane's merge card, which the view acts on once per `revealRequest.seq`);
   the Folder row copies its path, and its card, on hover or focus, explains
