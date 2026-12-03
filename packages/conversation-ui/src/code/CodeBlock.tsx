@@ -5,10 +5,11 @@
  */
 import { useMemo, useState } from 'react';
 
+import { holdsHiddenCharacters } from '@consola/harness-core/shared/hiddenCharacters';
+
 import { CopyAction, IconAction } from '../copy/IconAction.tsx';
 import { LogIcon } from '../log/icons.tsx';
 import { CodeTokens } from './CodeTokens.tsx';
-import { holdsHiddenCharacters } from './hidden.ts';
 import { languageOfPath } from './languages.ts';
 
 export interface CodeBlockProps {

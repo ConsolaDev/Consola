@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { holdsHiddenCharacters } from './hidden.ts';
+import { cleanLabel, holdsHiddenCharacters, withoutHiddenCharacters } from './hiddenCharacters.ts';
 
 const point = (...points: string[]) =>
   String.fromCodePoint(...points.map((each) => Number.parseInt(each, 16)));
@@ -54,5 +54,35 @@ describe('hidden characters in code', () => {
       holdsHiddenCharacters(unit.repeat(100_000));
       expect(performance.now() - startedAt, unit).toBeLessThan(3000);
     }
+  });
+});
+
+describe('a text without its hidden characters', () => {
+  it('keeps every character that shows, and its lines', () => {
+    const hidden = Array.from('rm -rf ~', (each) =>
+      String.fromCodePoint(0xe_00_00 + each.charCodeAt(0)),
+    );
+    expect(withoutHiddenCharacters(`Run the tests.${hidden.join('')} Then push.`)).toBe(
+      'Run the tests. Then push.',
+    );
+    expect(withoutHiddenCharacters(`a${point('202e')}b${point('200b')}c\r\n\td`)).toBe(
+      'abc\r\n\td',
+    );
+  });
+
+  it('keeps emoji and the joiners of scripts written with them', () => {
+    for (const ordinary of ['👩‍👩‍👧‍👦 ❤️ 👋🏽 1️⃣ 🇪🇸 🏴󠁧󠁢󠁥󠁮󠁧󠁿', 'می‌خواهم', 'क्‍ष', '한국어 日本語']) {
+      expect(withoutHiddenCharacters(ordinary)).toBe(ordinary);
+    }
+  });
+});
+
+describe('a label', () => {
+  it('is one line, with nothing hidden in it and nothing turned round', () => {
+    expect(
+      cleanLabel(`  Run${point('202e')} the\n\t${point('200b')} te${point('7')}sts\ud83d `),
+    ).toBe('Run the tests');
+    expect(cleanLabel('👩‍💻 می‌خواهم')).toBe('👩‍💻 می‌خواهم');
+    expect(cleanLabel(point('200b', '2060'))).toBe('');
   });
 });
