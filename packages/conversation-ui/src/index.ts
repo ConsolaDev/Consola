@@ -24,6 +24,9 @@ export {
   type HostMessagePresentation,
   type HostMessagePresenter,
 } from './items/hostMessages.ts';
+export { type CurrentFailure, currentFailure } from './items/failure.ts';
+export { resendCommand } from './items/resend.ts';
+export type { ConversationSignIn, ConversationSignInState } from './items/signIn.ts';
 export { Markdown, type MarkdownProps } from './markdown/Markdown.tsx';
 export {
   allowedSrcset,

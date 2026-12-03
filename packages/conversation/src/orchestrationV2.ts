@@ -1771,6 +1771,20 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
 });
 export type OrchestrationV2ProviderFailure = typeof OrchestrationV2ProviderFailure.Type;
 
+/**
+ * The `code` of a failure that ended a turn because the agent's CLI is signed out: nothing the
+ * person wrote is wrong, and signing in on the machine that runs the agent fixes it. A harness
+ * sets it only where signing in is the answer, never for an account that may not do what it asked
+ * (a 403). The failure's class stays `provider_error`, so a client that does not know the code
+ * still draws its message.
+ */
+export const PROVIDER_SIGNED_OUT_CODE = 'authentication_failed';
+
+/** Whether a turn failed because its agent is signed out (`PROVIDER_SIGNED_OUT_CODE`). */
+export const isProviderSignedOut = (
+  failure: Pick<OrchestrationV2ProviderFailure, 'code'>,
+): boolean => failure.code === PROVIDER_SIGNED_OUT_CODE;
+
 export const OrchestrationV2ProviderRetry = Schema.Struct({
   attempt: PositiveInt,
   maxAttempts: Schema.NullOr(PositiveInt),
