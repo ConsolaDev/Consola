@@ -990,7 +990,10 @@ socket is running any binary as the person, so:
 - **A port reaches one session.** Each port is one end of a
   `MessageChannelMain` whose other end main joins to the host's socket for
   that session alone (`GET /ws?session=<id>`, `relay.ts`), frame for frame,
-  unchanged. Main's cap is the memory guard: a frame over
+  unchanged. Over it the host serves the session's own thread, its side chats,
+  and its subagents' threads, the last read-only: each is asked of the host's
+  record every time, and no command, upload or app request reaches a subagent's
+  (`packages/host/AGENTS.md`, "The handle"). Main's cap is the memory guard: a frame over
   `SOCKET_FRAME_MAX_BYTES` either way closes the relay (the renderer copies a
   message before it can measure it). Either end closing closes the other; the
   session runs on until its record goes (`prune`, which also closes a
