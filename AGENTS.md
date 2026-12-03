@@ -1052,8 +1052,10 @@ socket is running any binary as the person, so:
   `MessagePortConnection` over `conversationBridge.openPort`, a target that
   is the session's thread on the host, its `claudeSessionId`, and `local`).
   Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
-  `img-src`, which adds only `blob:` for the composer's previews of the
-  person's own files); attachments are on (the host stores uploads); an MCP
+  `img-src`, which adds only `blob:` for the pictures the person attached);
+  attachments are on (the host stores uploads), and a sent message's images are
+  drawn from the bytes the window reads back over the same port
+  (`attachments.read`, kept by `services/attachmentImages.ts`); an MCP
   app is drawn in its tool's place, from the document main serves (below).
   Mounting it takes the keyboard into the composer, as a terminal's pane
   does; `keyboardToConversation` finds it there too.

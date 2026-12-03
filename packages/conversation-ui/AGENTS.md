@@ -186,10 +186,13 @@ label, a question's answer).
   and its machine host dispatches no such message.
 - **A message's attachments** are drawn as the composer draws its own
   (`attachments/AttachmentStrip.tsx`), with no ×: an image the app has a
-  preview of (`attachmentPreviewUrl`) is a thumbnail that opens the lightbox
-  over that message's images, and anything else (a file, an image with no
-  preview, or one whose preview the policy refuses) a tile with its name and
-  size.
+  preview of (`attachmentPreviewUrl`), or loads (`loadAttachmentImage`, its
+  bytes as a PNG, JPEG, GIF or WebP `Blob`: `attachments/useLoadedImages.ts`),
+  is a thumbnail that opens the lightbox over that message's images, with an
+  empty square in its place while it loads, and anything else (a file, an
+  image with no preview that did not load, or one whose preview the policy
+  refuses) a tile with its name and size. The desktop loads them from the
+  host (`attachments.read`); cloud-web does not yet.
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
 
@@ -289,7 +292,8 @@ Drawing an answer fetches every image URL in it, and a URL can carry data out
   which the harnesses' instructions tell agents to write) is the app's to read:
   with `loadLocalImage`, an absolute path (`localImagePath`, never `//host`) is
   drawn from the bytes the app hands back, as a `blob:` URL
-  (`markdown/LocalImage.tsx`), and the page never loads the path. It is drawn once
+  (`markdown/LocalImage.tsx`), and the page never loads the path. A press opens
+  it in the lightbox, unless it sits inside a link. It is drawn at most 480px tall. It is drawn once
   decoded, and holds its last size while it loads again, so a row redrawn as it
   scrolls into sight does not move what the person reads; the timeline keeps
   their place as one above the view grows. Without it, or

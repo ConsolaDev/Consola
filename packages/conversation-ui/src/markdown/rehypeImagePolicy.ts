@@ -7,7 +7,7 @@
  *   address or the image sits inside a link already (`[![](image)](address)`), since a link may
  *   not hold another;
  * - an `<img>` whose `src` is a local path stays an element without its `srcset` when the app reads
- *   local images (`loadsLocal`): `Markdown.tsx` draws it from the bytes the app hands it;
+ *   local images (`loadsLocal`), marked `data-in-link` inside a link: `Markdown.tsx` draws it from the bytes the app hands it;
  * - an allowed `<img>` loads lazily, without a referrer, and loses a `srcset` that is not a
  *   simple list of allowed images (`allowedSrcset`), keeping its `src`;
  * - a `<source>` (inside `<picture>`) whose `srcset` is not one is removed, and so is every
@@ -89,6 +89,7 @@ function visit(
         const src = stringProperty(child, 'src');
         if (loadsLocal && src !== undefined && localImagePath(src) !== null) {
           delete child.properties.srcSet;
+          if (inLink) child.properties.dataInLink = 'true';
           continue;
         }
         children[index] = blockedImageElement(

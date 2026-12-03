@@ -27,6 +27,15 @@ export interface ConversationViewSettings {
    */
   readonly loadLocalImage?: ((path: string) => Promise<Blob | undefined>) | undefined;
   /**
+   * Loads an image a message carries, as its bytes (a PNG, JPEG, GIF or WebP), for one
+   * `attachmentPreviewUrl` answers nothing for; undefined, or a rejection, when there is none. It
+   * is asked each time the message is drawn, so the app keeps what it loaded. While it loads, the
+   * image's place is held; one that does not load is drawn as its name and size.
+   */
+  readonly loadAttachmentImage?:
+    | ((attachment: ChatAttachment) => Promise<Blob | undefined>)
+    | undefined;
+  /**
    * Where MCP apps' documents are served and how their requests run (`apps/appHost.ts`). Without
    * it, a tool with an app is drawn as a plain row.
    */

@@ -6,6 +6,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
 } from '@consola/conversation';
 import type { ServerConfig } from '@consola/orchestration/serverWire.ts';
+import { AttachmentReadRpcGroup } from '@consola/conversation/attachmentRead';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
 import { SideChatsRpcGroup } from '@consola/conversation/sideChats';
 import {
@@ -193,6 +194,20 @@ export const connectAttachmentUploads = Effect.fn('connectAttachmentUploads')(fu
 /** `connectAttachmentUploads` on one session of a machine host, over its Unix socket. */
 export const connectMachineUploads = (socketPath: string, sessionId: string) =>
   connectAttachmentUploads(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);
+
+/**
+ * A raw client of the host's `attachments.read` (`@consola/conversation/attachmentRead`, Consola's
+ * own beside t3's group) on one session of a machine host, on a socket of its own.
+ */
+export const connectMachineReads = Effect.fn('connectMachineReads')(function* (
+  socketPath: string,
+  sessionId: string,
+) {
+  const context = yield* Layer.build(
+    layerProtocol(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets),
+  );
+  return yield* RpcClient.make(AttachmentReadRpcGroup).pipe(Effect.provideContext(context));
+});
 
 /**
  * A raw client of the host's `sideChats.subscribe` (`@consola/conversation/sideChats`, Consola's

@@ -59,6 +59,10 @@ export interface ConversationTimelineProps {
   readonly attachmentPreviewUrl?: ((attachment: ChatAttachment) => string | undefined) | undefined;
   /** Reads a picture an answer embeds by its absolute path (`ConversationViewSettings`). */
   readonly loadLocalImage?: ((path: string) => Promise<Blob | undefined>) | undefined;
+  /** Loads an image a message carries, as its bytes (`ConversationViewSettings`). */
+  readonly loadAttachmentImage?:
+    | ((attachment: ChatAttachment) => Promise<Blob | undefined>)
+    | undefined;
   /**
    * Draws MCP apps: where their saved documents are served and how their requests run
    * (`ConversationAppHost`). Without it, a tool with an app is a plain row.
@@ -146,6 +150,7 @@ export function ConversationTimeline({
   imageOrigins,
   attachmentPreviewUrl,
   loadLocalImage,
+  loadAttachmentImage,
   appHost,
   sandboxLinks,
   skills,
@@ -174,6 +179,7 @@ export function ConversationTimeline({
       imagePolicy,
       attachmentPreviewUrl,
       loadLocalImage,
+      loadAttachmentImage,
       appHost,
       sandboxLinks,
       skills,
@@ -187,6 +193,7 @@ export function ConversationTimeline({
       imagePolicy,
       attachmentPreviewUrl,
       loadLocalImage,
+      loadAttachmentImage,
       appHost,
       sandboxLinks,
       skills,

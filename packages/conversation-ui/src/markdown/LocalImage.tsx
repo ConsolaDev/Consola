@@ -6,12 +6,22 @@
  *
  * It is drawn only once decoded, at its own size in one step, and a path drawn before holds that
  * size while it loads again: the list draws a row anew each time it scrolls into sight, and one
- * that grew each time would move what the person is reading.
+ * that grew each time would move what the person is reading. A tall one is drawn no taller than
+ * `MAX_DRAWN_HEIGHT`.
+ *
+ * Pressed, it opens in the lightbox, as an attached image does (`attachments/Lightbox.tsx`); inside
+ * a link the press is the link's, so there it is the picture alone.
  */
-import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+
+import { ZoomInIcon } from '../attachments/icons.tsx';
+import { AttachmentLightbox } from '../attachments/Lightbox.tsx';
 
 import { useConversationView } from '../context.ts';
+
+/** The tallest a picture is drawn in the conversation; the lightbox shows it larger. */
+const MAX_DRAWN_HEIGHT = 480;
 
 interface Size {
   readonly width: number;
@@ -51,10 +61,18 @@ function decodedSize(image: Blob, gone: () => boolean): Promise<Size | null> {
   return size;
 }
 
-/** What became of the image at `path`: its `blob:` URL and size, or null when there is none. */
+/** The box a picture of `size` takes: its own size, at most `MAX_DRAWN_HEIGHT` tall, its shape kept. */
+function boxOf({ width, height }: Size): CSSProperties {
+  return {
+    width: Math.round(width * Math.min(1, MAX_DRAWN_HEIGHT / height)),
+    aspectRatio: `${width} / ${height}`,
+  };
+}
+
+/** What became of the image at `path`: its bytes, their `blob:` URL and its size, or null for none. */
 interface Settled {
   readonly path: string;
-  readonly drawn: (Size & { readonly url: string }) | null;
+  readonly drawn: (Size & { readonly file: Blob; readonly url: string }) | null;
 }
 
 export interface LocalImageProps {
@@ -62,26 +80,30 @@ export interface LocalImageProps {
   readonly alt: string;
   readonly width?: string | number | undefined;
   readonly height?: string | number | undefined;
+  /** It sits inside a link, whose press is the link's. */
+  readonly inLink?: boolean | undefined;
   /** What is drawn when there is no picture. */
   readonly fallback: ReactNode;
 }
 
-export function LocalImage({ path, alt, width, height, fallback }: LocalImageProps) {
+export function LocalImage({ path, alt, width, height, inLink, fallback }: LocalImageProps) {
   const { loadLocalImage } = useConversationView();
   const [settled, setSettled] = useState<Settled | null>(null);
+  const [enlarged, setEnlarged] = useState(false);
+  const picture = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (loadLocalImage === undefined) return;
     let gone = false;
     let url: string | null = null;
     const load = async (): Promise<Settled['drawn']> => {
-      const image = await loadLocalImage(path);
-      if (image === undefined || gone) return null;
-      const size = await decodedSize(image, () => gone);
+      const file = await loadLocalImage(path);
+      if (file === undefined || gone) return null;
+      const size = await decodedSize(file, () => gone);
       if (size === null || gone) return null;
       rememberSize(path, size);
-      url = URL.createObjectURL(image);
-      return { url, ...size };
+      url = URL.createObjectURL(file);
+      return { file, url, ...size };
     };
     void load()
       .catch(() => null)
@@ -95,32 +117,51 @@ export function LocalImage({ path, alt, width, height, fallback }: LocalImagePro
   }, [loadLocalImage, path]);
 
   if (loadLocalImage === undefined) return fallback;
-  if (settled?.path === path) {
-    if (settled.drawn === null) return fallback;
-    return (
-      <img
-        alt={alt}
-        decoding="async"
-        height={height ?? settled.drawn.height}
-        src={settled.drawn.url}
-        width={width ?? settled.drawn.width}
-      />
-    );
-  }
+  const label = alt.trim();
   // An answer's own width or height is its author's; only a picture at its own size is held.
-  const size = width === undefined && height === undefined ? drawnSizes.get(path) : undefined;
-  if (size !== undefined) {
-    return (
-      <span
-        className="cui-image-loading"
-        data-loading-image=""
-        style={{ width: size.width, aspectRatio: `${size.width} / ${size.height}` }}
-      />
+  const ownSize = width === undefined && height === undefined;
+  if (settled?.path !== path) {
+    const size = ownSize ? drawnSizes.get(path) : undefined;
+    return size === undefined ? (
+      <span className="cui-blocked-image" data-loading-image="">
+        Loading image: {label || 'image'}
+      </span>
+    ) : (
+      <span className="cui-local-image" data-loading-image="" style={boxOf(size)} />
     );
   }
+  const { drawn } = settled;
+  if (drawn === null) return fallback;
+  const box = ownSize ? boxOf(drawn) : undefined;
+  const image = (style: CSSProperties | undefined) => (
+    <img alt={alt} decoding="async" height={height} src={drawn.url} style={style} width={width} />
+  );
+  if (inLink === true) return image(box);
+  const name = label || path.slice(path.lastIndexOf('/') + 1);
   return (
-    <span className="cui-blocked-image" data-loading-image="">
-      Loading image: {alt.trim() || 'image'}
-    </span>
+    <>
+      <button
+        aria-label={`Preview ${name}`}
+        className="cui-local-image"
+        onClick={() => setEnlarged(true)}
+        ref={picture}
+        style={box}
+        type="button"
+      >
+        {image(ownSize ? { width: '100%' } : undefined)}
+        <span aria-hidden="true" className="cui-local-image-zoom">
+          <ZoomInIcon />
+        </span>
+      </button>
+      {enlarged ? (
+        <AttachmentLightbox
+          images={[{ key: path, name, source: { file: drawn.file } }]}
+          index={0}
+          onClose={() => setEnlarged(false)}
+          onIndexChange={() => {}}
+          returnFocus={() => picture.current?.focus()}
+        />
+      ) : null}
+    </>
   );
 }

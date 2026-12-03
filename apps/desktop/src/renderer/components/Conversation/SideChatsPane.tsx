@@ -1,3 +1,4 @@
+import type { ChatAttachment } from '@consola/conversation';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { SideChatView } from '@consola/conversation-ui';
 import type { ComposerMenusSource } from '@consola/conversation-ui';
@@ -52,6 +53,11 @@ export default function SideChatsPane({
     (path: string) => conversationBridge.readImage(id, path),
     [id],
   );
+  const loadAttachmentImage = useCallback(
+    async (attachment: ChatAttachment) =>
+      selected === null ? undefined : conversation.loadAttachmentImage(selected, attachment),
+    [conversation, selected],
+  );
   const providerDriver = view.provider?.driver;
   const menus = useMemo<ComposerMenusSource | undefined>(
     () =>
@@ -96,6 +102,7 @@ export default function SideChatsPane({
                 error: thread?.error ?? null,
                 imageOrigins: CONVERSATION_IMAGE_ORIGINS,
                 loadLocalImage,
+                loadAttachmentImage,
                 skills: view.composerCatalog.skills,
                 'aria-label': 'Side chat',
               }

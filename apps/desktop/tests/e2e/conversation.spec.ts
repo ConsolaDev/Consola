@@ -248,6 +248,110 @@ test('a new session is a conversation on the machine host, which runs on while i
   }
 });
 
+/** A 40 by 40 PNG, solid red. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAALElEQVR42u3NsQkAAAjAsP7/tD4huASyp6kXicVisVgsFovFYrFYLBaLxXcWqvU6G92VM/sAAAAASUVORK5CYII=',
+  'base64',
+);
+
+test('an attached image is drawn in the message that carries it, and again after a reload', async () => {
+  test.setTimeout(240_000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-conversation-'));
+  const folder = path.join(root, 'catalog-portal');
+  fs.mkdirSync(folder);
+  const stub = path.join(root, 'claude');
+  fs.writeFileSync(stub, FAKE_CLAUDE, { mode: 0o755 });
+  const userDataDir = createProfileDir();
+  const { app, page } = await launchElectron({
+    userDataDir,
+    env: { CONSOLA_TEST_MACHINE_HOST: REPLAY, CONSOLA_E2E_NODE: process.execPath },
+  });
+  try {
+    await page.evaluate(
+      async ({ folder, stub }) => {
+        await window.harnessStateAPI.addHarness({
+          id: 'sprocket',
+          driverId: 'claude',
+          name: 'Sprocket',
+          binaryPath: stub,
+          configDir: `${folder}-claude-config`,
+          accentColor: '#555555',
+        });
+        const workspace = await window.workspaceAPI.createWorkspace(
+          'Sprocket',
+          folder,
+          false,
+          'sprocket',
+        );
+        await window.workspaceAPI.createSession(workspace.id, {
+          name: 'Catalog pictures',
+          nameIsUserSet: true,
+          workspaceId: workspace.id,
+          instanceId: 'pictures-0',
+          harnessId: 'sprocket',
+          model: 'claude-sonnet-4-6',
+          scopeId: workspace.scopes[0].id,
+        });
+      },
+      { folder, stub },
+    );
+    const show = async () => {
+      await page
+        .getByRole('navigation', { name: 'Workspaces', exact: true })
+        .getByRole('button', { name: /Sprocket/ })
+        .click();
+      await sessionRow(page, 'Catalog pictures').click();
+    };
+    await show();
+    const question = pane(page).getByRole('region', { name: /Load this folder/ });
+    await question.getByRole('button', { name: /Load the folder/ }).click({ timeout: 90_000 });
+
+    const composer = pane(page).locator('.cui-composer textarea');
+    await expect(composer).toBeVisible({ timeout: 90_000 });
+    await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
+    await pane(page)
+      .locator('.cui-composer input[type="file"]')
+      .setInputFiles({ name: 'Screenshot.png', mimeType: 'image/png', buffer: PNG });
+    await composer.fill('Why does this look wrong?');
+    await composer.press('Enter');
+
+    // The picture is drawn from the bytes the host stored, its own pixels, not a file's tile.
+    const message = pane(page).locator('.cui-user-message').first();
+    const picture = message.getByRole('img', { name: 'Screenshot.png' });
+    const drawnPixels = () =>
+      picture.evaluate((image) => (image instanceof HTMLImageElement ? image.naturalWidth : 0));
+    await expect(message).toContainText('Why does this look wrong?', { timeout: 60_000 });
+    await expect.poll(drawnPixels, { timeout: 30_000 }).toBe(40);
+    await expect(message.locator('[data-attachment="file"]')).toHaveCount(0);
+
+    // Pressed, it opens large.
+    await message.getByRole('button', { name: 'Preview Screenshot.png' }).click();
+    await expect(page.locator('.cui-lightbox-image')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // A picture on this computer that a message embeds by its path opens large too.
+    const shot = path.join(folder, 'shot.png');
+    fs.writeFileSync(shot, PNG);
+    await composer.fill(`Here it is: ![the shot](${shot})`);
+    await composer.press('Enter');
+    const embedded = pane(page).getByRole('button', { name: 'Preview the shot' });
+    await embedded.click({ timeout: 60_000 });
+    await expect(page.locator('.cui-lightbox-caption')).toHaveText('the shot');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.cui-lightbox')).toHaveCount(0);
+
+    // A window that starts again has nothing of the file itself, only what the thread names.
+    await page.reload();
+    await show();
+    await expect(message).toContainText('Why does this look wrong?', { timeout: 60_000 });
+    await expect.poll(drawnPixels, { timeout: 30_000 }).toBe(40);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeProfile(userDataDir);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a refusal waits for Try again, and the pane shown again asks again', async () => {
   test.setTimeout(180_000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-conversation-'));

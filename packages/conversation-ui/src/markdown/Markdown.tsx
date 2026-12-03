@@ -154,14 +154,22 @@ function MarkdownImage({
   alt,
   width,
   height,
-}: ComponentProps<'img'> & ExtraProps) {
+  'data-in-link': inLink,
+}: ComponentProps<'img'> & ExtraProps & { readonly 'data-in-link'?: string }) {
   const { imagePolicy } = useConversationView();
   if (typeof src !== 'string' || !imageSourceAllowed(imagePolicy, src)) {
     const blocked = <BlockedImage alt={alt} src={src} />;
     const path = typeof src === 'string' ? localImagePath(src) : null;
     if (path === null) return blocked;
     return (
-      <LocalImage alt={alt ?? ''} fallback={blocked} height={height} path={path} width={width} />
+      <LocalImage
+        alt={alt ?? ''}
+        fallback={blocked}
+        height={height}
+        inLink={inLink !== undefined}
+        path={path}
+        width={width}
+      />
     );
   }
   // A srcset that is not a simple list of allowed images goes; the image keeps its own src.

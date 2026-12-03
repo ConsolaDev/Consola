@@ -1,9 +1,9 @@
 /**
  * An attached image, drawn from one of two places and only through `attachmentPreviewAllowed`:
- * the person's own file, as a `blob:` URL this view makes while it is shown and releases as it
- * goes, or a preview the app made of an attachment it holds (`attachmentPreviewUrl`), which must
- * be a `blob:` URL or a raster `data:` image. Neither reaches the network; any other URL is never
- * drawn.
+ * the person's own file or an image the app loaded, as a `blob:` URL this view makes while it is
+ * shown and releases as it goes, or a preview the app made of an attachment it holds
+ * (`attachmentPreviewUrl`), which must be a `blob:` URL or a raster `data:` image. Neither reaches
+ * the network; any other URL is never drawn.
  */
 import { useLayoutEffect, useRef } from 'react';
 
