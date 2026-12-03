@@ -30,6 +30,7 @@ import type {
   StoredConnection,
   ToolList,
 } from '../domain/mcpConnections.js';
+import { STARTS_PER_PERSON, STARTS_WINDOW_SECONDS } from '../domain/mcpSignIn.js';
 import type { TokenLife } from '../domain/mcpSignIn.js';
 import { tokenHostOf } from '../domain/mcpServiceAccount.js';
 import type {
@@ -52,6 +53,7 @@ import type {
 } from './connectionPorts.js';
 import { seenFactory } from './factories.js';
 import type { Credential, McpCredentials } from './mcpCredentials.js';
+import { createPersonLimit } from './personLimit.js';
 import type { Clock, FactoryStore, Ids, MembershipReader, TeamStore } from './ports.js';
 
 /*
@@ -229,6 +231,9 @@ export type NoServiceAccount =
   | { kind: 'relay-not-configured' }
   | { kind: 'relay-unavailable' };
 
+/** The person tried as many credentials as they may for now: nothing was asked, or changed. */
+export type TooManyTries = { kind: 'too-many' };
+
 /** What a connection acts with from now on, as a person sent it. */
 export type McpCredentialsInput =
   | {
@@ -261,6 +266,7 @@ export type McpReplacing =
   /** Someone changed its credentials or address while these were checked. */
   | { kind: 'connection-changed' }
   | NoServiceAccount
+  | TooManyTries
   | typeof NOT_ALLOWED
   | typeof NOT_FOUND
   | typeof NOT_CONFIGURED;
@@ -274,6 +280,7 @@ export type McpAdding =
   /** A connection of the workspace, or of the owning factory, has the name already. */
   | { kind: 'name-taken' }
   | NoServiceAccount
+  | TooManyTries
   /** No `CONNECTION_SECRETS_KEY`: the key cannot be sealed. */
   | typeof NOT_CONFIGURED;
 
@@ -442,6 +449,15 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   const now = () => new Date(ports.clock.nowSeconds() * 1000).toISOString();
   const about = (workspaceId: string, connectionId: string) =>
     `MCP connection ${connectionId} (workspace ${workspaceId})`;
+
+  /**
+   * Whether the person may try one more credential, which is then counted: changing what a connection
+   * acts with, and adding a service account's, together. Each has the relay ask addresses with it.
+   */
+  const mayTry = createPersonLimit(ports.clock, {
+    most: STARTS_PER_PERSON,
+    seconds: STARTS_WINDOW_SECONDS,
+  });
 
   /** Whether the caller is still an owner or admin, as `member` holds it now. */
   async function mayStillManage({ personId, workspaceId }: Caller): Promise<boolean> {
@@ -931,6 +947,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       let settings = settingsOf(draft);
       let secret: CredentialToSave | null = null;
       if (settings.auth === 'client_credentials') {
+        if (!mayTry(personId)) return { kind: 'too-many' };
         const { clientId = '', clientSecret = '', scope = '' } = draft;
         const found = await offerOf(draft.url, {
           tokenHost: input.tokenHost ?? '',
@@ -1067,6 +1084,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       const problems = mcpDraftProblems(draft, policy).filter(({ field }) => field !== 'name');
       if (problems.length > 0) return { kind: 'invalid', problems };
       if (stored.settings.url !== input.url) return { kind: 'address-changed' };
+      if (!mayTry(personId)) return { kind: 'too-many' };
 
       let settings = settingsOf(draft);
       if (input.auth === 'client_credentials') {

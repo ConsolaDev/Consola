@@ -365,6 +365,29 @@ describe('signing in to an MCP server', () => {
     }
   });
 
+  it('the eleventh credential tried in ten minutes is refused, and nothing is asked', async () => {
+    const owner = await harness.member('owner');
+    const connectionId = await addSigningIn(owner);
+    const path = '/api/mcp-connections/{connectionId}/credentials';
+    const replace = async (apiKey: string) => {
+      const answer = await harness.app.request(`/api/mcp-connections/${connectionId}/credentials`, {
+        method: 'PUT',
+        headers: owner.headers,
+        body: JSON.stringify({ auth: 'api_key', url: SERVER_URL, apiKey }),
+      });
+      return { status: answer.status, body: await answerOf('PUT', path, answer) };
+    };
+    for (let tried = 1; tried <= 10; tried += 1) {
+      expect((await replace(`sk-sprocket-${tried}`)).status).toBe(200);
+    }
+    const before = asked.length;
+    expect(await replace('sk-sprocket-11')).toEqual({
+      status: 429,
+      body: { error: 'too_many_tries' },
+    });
+    expect(asked).toHaveLength(before);
+  });
+
   it('an edit that has a key sent is refused once the address is not the one shown, and asks nothing', async () => {
     const owner = await harness.member('owner');
     const admin = await harness.member('admin', { workspace: owner.workspaceId });

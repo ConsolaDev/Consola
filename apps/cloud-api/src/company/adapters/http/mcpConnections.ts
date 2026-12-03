@@ -78,6 +78,8 @@ export function registerMcpConnectionRoutes(app: OpenAPIHono, deps: McpConnectio
         return c.json({ error: 'token_host_moved' } as const, 409);
       case 'other-site':
         return c.json(otherSite(answer), 409);
+      case 'too-many':
+        return c.json({ error: 'too_many_tries' } as const, 429);
       case 'relay-not-configured':
         return c.json({ error: 'relay_not_configured' } as const, 503);
       case 'relay-unavailable':
@@ -136,6 +138,8 @@ export function registerMcpConnectionRoutes(app: OpenAPIHono, deps: McpConnectio
         return c.json({ error: 'token_host_moved' } as const, 409);
       case 'other-site':
         return c.json(otherSite(answer), 409);
+      case 'too-many':
+        return c.json({ error: 'too_many_tries' } as const, 429);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
       case 'not-found':

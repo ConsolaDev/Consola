@@ -2555,6 +2555,10 @@ owners and admins may, behind the origin check.
   (409 `address_changed`).
 - **A sign-in replaces what is held only when it finishes.** Until then the old
   one works.
+- **Ten tries in ten minutes a person**, as sign-ins are limited
+  (`personLimit.ts`, in memory, per API process): changing credentials and
+  adding a service account's are counted together, and one more is 429
+  `too_many_tries`, with nothing asked of anyone.
 - **The role is read again.** A check takes its time, so `member` is read just
   before a change of credentials, or a new connection, is saved, and once more
   after. Someone removed or demoted by then is refused, and what they saved is

@@ -651,6 +651,55 @@ describe('a run whose server answers 401 to a service account’s token', () => 
   });
 });
 
+describe('trying credentials', () => {
+  it('is held to ten in ten minutes a person, adding a service account’s and changing any together', async () => {
+    const cases = mcp();
+    const id = await added({ ...base, ...workspace, name: 'keyed', apiKey: 'sk-1' });
+    const start = asked.length;
+    probe = () => ({ kind: 'unauthorized', message: '' });
+    for (let tried = 0; tried < 4; tried += 1) {
+      expect(await cases.replaceCredentials(eli(), id, key)).toMatchObject({
+        kind: 'check-failed',
+      });
+      expect(await cases.replaceCredentials(eli(), id, service)).toMatchObject({
+        kind: 'check-failed',
+      });
+    }
+    for (const name of ['one', 'two']) {
+      expect(await cases.add(eli(), { ...serviceInput, name })).toMatchObject({ kind: 'added' });
+    }
+    const so = { asked: asked.length, probed: probed.length };
+    expect(so.asked).toBeGreaterThan(start);
+    const tooMany = { kind: 'too-many' };
+    expect(await cases.replaceCredentials(eli(), id, key)).toEqual(tooMany);
+    expect(await cases.replaceCredentials(eli(), id, { ...service, saveAnyway: true })).toEqual(
+      tooMany,
+    );
+    expect(await cases.add(eli(), { ...serviceInput, name: 'three' })).toEqual(tooMany);
+    // Nothing was asked of anyone, and nothing changed.
+    expect({ asked: asked.length, probed: probed.length }).toEqual(so);
+    expect((await store.listMcp(W)).map((each) => each.name).sort()).toEqual([
+      'keyed',
+      'one',
+      'two',
+    ]);
+    expect(await carried(id)).toMatchObject({ secret: 'sk-1' });
+    // What tries nothing is not counted, and neither is another person.
+    expect(await cases.replaceCredentials(eli(), id, { ...key, apiKey: '' })).toMatchObject({
+      kind: 'invalid',
+    });
+    const plain = { ...base, ...workspace, name: 'plain', apiKey: 'sk-2' };
+    expect(await cases.add(eli(), plain)).toMatchObject({ kind: 'added' });
+    expect(await cases.replaceCredentials(dana(), id, key)).toMatchObject({
+      kind: 'check-failed',
+    });
+    now += 600;
+    expect(await cases.replaceCredentials(eli(), id, key)).toMatchObject({
+      kind: 'check-failed',
+    });
+  });
+});
+
 describe('changing who a connection acts as', () => {
   const KINDS = {
     api_key: () => added({ ...base, ...workspace, apiKey: 'sk-sprocket-0' }),

@@ -6995,6 +6995,18 @@ export interface paths {
                         };
                     };
                 };
+                /** @description The person tried 10 credentials in the last ten minutes: adding a service account’s, and changing what a connection acts with, counted together. Nothing was asked or changed. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_many_tries";
+                        };
+                    };
+                };
                 /** @description No relay is configured (`relay_not_configured`), the relay did not answer (`relay_unavailable`), or there is no `CONNECTION_SECRETS_KEY` (`connections_not_configured`). The first two only for `client_credentials`, whose token address the relay asks for. Nothing was saved. */
                 503: {
                     headers: {
@@ -7397,6 +7409,18 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The person tried 10 credentials in the last ten minutes: adding a service account’s, and changing what a connection acts with, counted together. Nothing was asked or changed. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_many_tries";
                         };
                     };
                 };

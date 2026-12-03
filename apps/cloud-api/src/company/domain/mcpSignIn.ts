@@ -316,7 +316,8 @@ export type McpSignInResult = (typeof MCP_SIGN_IN_RESULTS)[number];
 
 /**
  * How many sign-ins one person may begin in `STARTS_WINDOW_SECONDS`: each has the relay ask a
- * server and its service, and may register a client there.
+ * server and its service, and may register a client there. As many credentials may they try in it,
+ * counted apart.
  */
 export const STARTS_PER_PERSON = 10;
 export const STARTS_WINDOW_SECONDS = 600;

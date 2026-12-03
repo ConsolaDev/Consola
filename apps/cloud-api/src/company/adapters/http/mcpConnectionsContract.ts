@@ -99,6 +99,11 @@ const otherSite = z.strictObject({
   tokenHost: z.string().openapi({ description: 'The host the client secret goes to.' }),
 });
 
+const tooManyTries = json(
+  failure('too_many_tries'),
+  `The person tried ${STARTS_PER_PERSON} credentials in the last ten minutes: adding a service account’s, and changing what a connection acts with, counted together. Nothing was asked or changed.`,
+);
+
 /** Only ever `true`, and only where the two hosts are two sites. */
 const acceptsOtherSite = z.literal(true).optional().openapi({
   description:
@@ -435,6 +440,7 @@ export const postMcpConnection = createRoute({
       noClientCredentials,
     ),
     415: unsupportedMediaType,
+    429: tooManyTries,
     503: relayFailures(
       'The first two only for `client_credentials`, whose token address the relay asks for. Nothing was saved.',
     ),
@@ -532,6 +538,7 @@ export const putMcpConnectionCredentials = createRoute({
       noClientCredentials,
     ),
     415: unsupportedMediaType,
+    429: tooManyTries,
     503: relayFailures('Nothing changed. A key is saved with no relay only by `saveAnyway`.'),
   },
 });
