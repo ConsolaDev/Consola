@@ -257,6 +257,19 @@ export interface HarnessDriver {
   readonly attentionHooks?: AttentionHooks;
 
   /**
+   * The CLI's own sign-in for this harness's profile: a command that opens the
+   * person's browser itself and ends when they are done there, 0 once they are
+   * signed in. Consola only starts it, on the person's press, with this
+   * harness's environment (`composeEnv`): the CLI keeps the credential, and
+   * Consola never sees one. Which kind of login it is stays the CLI's default
+   * and the person's choice in it.
+   *
+   * Optional: a CLI with no such command omits it, and its descriptor
+   * (`HARNESS_DRIVERS`) says so.
+   */
+  signInCommand?(config: HarnessConfig): { binary: string; args: readonly string[] };
+
+  /**
    * How this CLI answers "what are my limits, and when do they reset?".
    *
    * Optional: a CLI that cannot say omits it, and a session that stops on a

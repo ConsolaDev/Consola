@@ -11,7 +11,7 @@
  * It holds no connection. The app follows the thread with `conversation-client` (live, or folded
  * from a stored record) and hands the projection in, with the thread's status.
  */
-import type { ChatAttachment, OrchestrationV2ThreadProjection } from '@consola/conversation';
+import type { ChatAttachment, OrchestrationV2ThreadProjection, RunId } from '@consola/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
 import type { ToolCallVisibility } from '@consola/conversation-client/work-log/presentation';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -31,8 +31,10 @@ import type { ConversationViewSettings } from '../context.ts';
 import type { ConversationAppHost } from '../apps/appHost.ts';
 import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
+import { currentFailure as currentFailureOf } from '../items/failure.ts';
 import type { HostMessagePresenter } from '../items/hostMessages.ts';
 import type { ConversationItemSource, OpenFileChange } from '../items/itemSource.ts';
+import type { ConversationSignIn } from '../items/signIn.ts';
 import { LogContext } from '../log/context.ts';
 import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
@@ -99,6 +101,18 @@ export interface ConversationTimelineProps {
    * own limit message) while the composer's usage-limit strip shows the same stop.
    */
   readonly hideUsageLimitNotice?: boolean | undefined;
+  /**
+   * How a run that failed because its agent is signed out is fixed (`items/signIn.ts`): the app's
+   * sign-in, and where it stands. Left out (a cloud session, whose machine the person cannot sign
+   * in), the row says what happened and offers no sign-in.
+   */
+  readonly signIn?: ConversationSignIn | undefined;
+  /**
+   * Sends a failed run's message again (`resendCommand`), on the person's press. It settles once
+   * the host took the message and fails with what refused it, whose words the row says. Left out,
+   * no row offers to.
+   */
+  readonly onTryAgain?: ((runId: RunId) => Promise<void>) | undefined;
   /**
    * Reads what the projection leaves out of a step, for a row the person opens
    * (`ConversationItemSource`). Without it, an opened row says its output was not kept.
@@ -172,6 +186,8 @@ export function ConversationTimeline({
   skills,
   hostMessages,
   hideUsageLimitNotice,
+  signIn,
+  onTryAgain,
   itemSource,
   onOpenFileChange,
   workspaceRoot,
@@ -236,6 +252,7 @@ export function ConversationTimeline({
   }, [logState, projection, rows, live]);
   const marks = useMemo(() => positionMarks(rows, entries), [rows, entries]);
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
+  const currentFailure = useMemo(() => currentFailureOf(projection), [projection]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
   const originsKey = (imageOrigins ?? []).join('\n');
   const imagePolicy = useMemo(
@@ -251,6 +268,9 @@ export function ConversationTimeline({
       skills,
       hostMessages,
       firstMessageId,
+      currentFailure,
+      signIn,
+      onTryAgain,
       itemSource,
       onOpenFileChange,
       workspaceRoot,
@@ -263,6 +283,9 @@ export function ConversationTimeline({
       skills,
       hostMessages,
       firstMessageId,
+      currentFailure,
+      signIn,
+      onTryAgain,
       itemSource,
       onOpenFileChange,
       workspaceRoot,

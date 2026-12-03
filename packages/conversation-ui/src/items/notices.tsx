@@ -4,10 +4,10 @@
  * summary behind a disclosure where the item carries one.
  */
 import { contextCompactionLabel } from '@consola/conversation-client/work-log/presentation';
-import { useState } from 'react';
+import type { ReactNode } from 'react';
 
-import { resetClockWords } from '../composer/usageLimit.ts';
 import { LogIcon } from '../log/icons.tsx';
+import { FailureIcon, InfoIcon, PlugIcon, WarningIcon } from './icons.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { Divider } from './Divider.tsx';
 import type { ItemOf } from './messages.tsx';
@@ -45,25 +45,56 @@ export function RunInterruptResultView({
   );
 }
 
+type NoticeLevel = 'info' | 'warning' | 'error';
+
+/** A quiet line of the timeline: its icon, and what it says. */
+function NoticeLine({
+  level,
+  icon,
+  children,
+}: {
+  readonly level: NoticeLevel;
+  readonly icon: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="cui-notice" data-level={level} role={level === 'info' ? undefined : 'note'}>
+      <span className="cui-notice-icon">{icon}</span>
+      <div className="cui-notice-text">{children}</div>
+    </div>
+  );
+}
+
+const LEVEL_ICONS: Record<NoticeLevel, () => ReactNode> = {
+  info: InfoIcon,
+  warning: WarningIcon,
+  error: FailureIcon,
+};
+
 function systemNoticeText(item: ItemOf<'system_notice'>): string {
   const message = item.message.trim();
-  if (message !== '') return message;
-  return item.mcpSignIn === undefined
-    ? ''
-    : `The ${item.mcpSignIn.server} MCP server needs a sign-in.`;
+  if (item.mcpSignIn === undefined) return message;
+  const { server } = item.mcpSignIn;
+  if (message === '') return `${server} needs a sign-in.`;
+  // The host's own sentence, with the server's name leading it instead.
+  const lead = `The ${server} MCP server needs a sign-in`;
+  return message.startsWith(lead)
+    ? `${server} needs a sign-in${message.slice(lead.length)}`
+    : message;
 }
 
 export function SystemNoticeView({ item }: { readonly item: ItemOf<'system_notice'> }) {
   const level = item.level ?? 'info';
+  const LevelIcon = LEVEL_ICONS[level];
   return (
     <ItemRow
       kind={item.type}
       status={item.status}
       tone={level === 'error' ? 'danger' : level === 'warning' ? 'warning' : 'plain'}
     >
-      <div className="cui-notice" data-level={level} role={level === 'info' ? undefined : 'note'}>
+      <NoticeLine icon={item.mcpSignIn === undefined ? <LevelIcon /> : <PlugIcon />} level={level}>
         {systemNoticeText(item)}
-      </div>
+      </NoticeLine>
     </ItemRow>
   );
 }
@@ -79,7 +110,7 @@ export function McpSignInGroupView({
 }) {
   return (
     <ItemRow kind="system_notice" status="completed" tone="plain">
-      <div className="cui-notice" data-level="info">
+      <NoticeLine icon={<PlugIcon />} level="info">
         <Disclosure summary={`${items.length} MCP servers need a sign-in`}>
           <ul className="cui-list">
             {items.map((item) => (
@@ -87,59 +118,12 @@ export function McpSignInGroupView({
             ))}
           </ul>
         </Disclosure>
-      </div>
+      </NoticeLine>
     </ItemRow>
   );
 }
 
-const FAILURE_CLASSES: Record<ItemOf<'error'>['failure']['class'], string> = {
-  usage_limit: 'Usage limit',
-  provider_error: 'The agent failed',
-  transport_error: 'The connection to the agent failed',
-  permission_error: 'Not allowed',
-  validation_error: 'Refused',
-  unknown: 'Something went wrong',
-};
-
-function formatResetAt(resetAt: string, now: number): string {
-  const parsed = Date.parse(resetAt);
-  if (!Number.isFinite(parsed)) return resetAt;
-  const clock = resetClockWords(parsed, now);
-  return clock === '' ? resetAt : clock;
-}
-
-export function ErrorView({ item }: { readonly item: ItemOf<'error'> }) {
-  const { failure, retry } = item;
-  const [mountedAt] = useState(() => Date.now());
-  const isUsageLimit = failure.class === 'usage_limit';
-  const resetText =
-    failure.resetAt === undefined || failure.resetAt === null
-      ? null
-      : formatResetAt(failure.resetAt, mountedAt);
-  return (
-    <ItemRow kind={item.type} status={item.status} tone={isUsageLimit ? 'warning' : 'danger'}>
-      <div
-        className="cui-notice"
-        data-level={isUsageLimit ? 'warning' : 'error'}
-        role={isUsageLimit ? 'note' : 'alert'}
-      >
-        <ItemHeader
-          label={FAILURE_CLASSES[failure.class]}
-          detail={isUsageLimit ? undefined : (failure.code ?? undefined)}
-        />
-        <div>{failure.message}</div>
-        {retry === undefined ? null : (
-          <div className="cui-item-detail">
-            {retry.maxAttempts === null
-              ? `Retrying (attempt ${retry.attempt})`
-              : `Retrying (attempt ${retry.attempt} of ${retry.maxAttempts})`}
-          </div>
-        )}
-        {resetText === null ? null : <div className="cui-item-detail">Resets at {resetText}</div>}
-      </div>
-    </ItemRow>
-  );
-}
+export { ErrorView } from './FailureView.tsx';
 
 export function CompactionView({ item }: { readonly item: ItemOf<'compaction'> }) {
   return (
