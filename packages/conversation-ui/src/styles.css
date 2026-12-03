@@ -29,6 +29,8 @@
   overflow-y: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
+  /* Room for the scrollbar on both sides, so the column is the composer's and never moves. */
+  scrollbar-gutter: stable both-edges;
 }
 
 .consola-conversation .cui-timeline:focus {

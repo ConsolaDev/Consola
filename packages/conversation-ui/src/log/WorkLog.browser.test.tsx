@@ -1170,6 +1170,49 @@ describe('in the timeline', () => {
     expect(container.querySelector('.cui-assistant-message .cui-msg-meta')).toBeNull();
   });
 
+  it('keeps its column, the composer’s, when its scrollbar comes', async () => {
+    // A scrollbar that takes room, as the desktop's does.
+    const bars = document.createElement('style');
+    bars.textContent = '::-webkit-scrollbar { width: 8px; height: 8px; }';
+    document.head.append(bars);
+    for (const width of [360, 780, 1200]) {
+      const ui = (count: number) => (
+        <div style={{ width, height: 500, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ flex: '1 1 auto', minHeight: 0 }}>
+            <ConversationTimeline
+              projection={rowsOf(
+                ...Array.from({ length: count }, (_, index) => answer(`a${index}`, 'Words.')),
+              )}
+            />
+          </div>
+          <div className="consola-conversation cui-composer">
+            <div className="cui-composer-form" data-testid="box" />
+          </div>
+        </div>
+      );
+      const { container, rerender } = await render(ui(1));
+      await frames();
+      const list = container.querySelector<HTMLElement>('.cui-timeline');
+      const middle = (selector: string) => {
+        const { left, right } = container.querySelector(selector)?.getBoundingClientRect() ?? {};
+        return ((left ?? 0) + (right ?? 0)) / 2;
+      };
+      const before = middle('.cui-item');
+      expect(list?.scrollHeight).toBe(list?.clientHeight);
+      // Its room is there before it is: this page's own scrollbars are hidden.
+      const room = () => (list?.offsetWidth ?? 0) - (list?.clientWidth ?? 0);
+      const reserved = room();
+      expect(reserved).toBe(16);
+      await rerender(ui(60));
+      await frames();
+      expect(list?.scrollHeight).toBeGreaterThan(list?.clientHeight ?? 0);
+      expect(room()).toBe(reserved);
+      expect(middle('.cui-item')).toBe(before);
+      expect(middle('.cui-item')).toBe(middle('[data-testid="box"]'));
+    }
+    bars.remove();
+  });
+
   it('fits a narrow pane', async () => {
     const thread_ = threadOf(
       [
