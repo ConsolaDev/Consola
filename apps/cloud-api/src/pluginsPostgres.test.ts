@@ -114,7 +114,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
       const sourceId = randomUUID();
       const stores = upTo(4).map((): PluginStore => createPluginStore(database.company));
       const [store = createPluginStore(database.company)] = stores;
-      const marketplace = { workspaceId, sourceId, ref: null, private: false };
+      const marketplace = { workspaceId, sourceId, ref: null, path: '', private: false };
       await store.insertSource(
         {
           ...marketplace,
@@ -138,7 +138,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
         };
       };
       const at = (most: Partial<typeof INSTALLED_MAX> = {}, relies: string[] = []) => ({
-        ...{ privateList: null, relies },
+        ...{ source: null, privateList: null, relies },
         most: { ...INSTALLED_MAX, ...most },
       });
       const held = () => store.installs(workspaceId);
@@ -170,7 +170,14 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
         await store.insertInstalls([needed], at({ installs: 1000 }));
         const market = {
           ...{ workspaceId, sourceId, repository: 'sprocket/market', repositoryId: 7 },
-          ...{ ref: null, private: false, addedBy: 'ana', addedAt: iso(NOW), isLost: false },
+          ...{
+            ref: null,
+            path: '',
+            private: false,
+            addedBy: 'ana',
+            addedAt: iso(NOW),
+            isLost: false,
+          },
           listing: {
             ...{ commit: '', readAt: iso(NOW), problems: [], entries: {} },
             marketplace: { name: 'market', description: '', plugins: [] },
@@ -185,7 +192,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
           stores[2]?.removeInstall(
             workspaceId,
             needed.installId,
-            (installs) => neededBy(needed, { marketplaces: [market], installs }).length > 0,
+            (installs) => neededBy(needed, { sources: [market], installs }).length > 0,
           ),
         ]);
         // One of the two, whichever came first.

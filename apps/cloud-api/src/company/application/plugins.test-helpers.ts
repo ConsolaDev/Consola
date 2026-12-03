@@ -9,8 +9,10 @@ import type { ReadyEntry } from '../domain/plugins.js';
 import type { GitHubApp, GitHubTokenMinter } from './gitHubPorts.js';
 import type {
   FolderRead,
+  PublicKey,
   PublicListing,
   PublicPluginCatalog,
+  PublicReading,
   RepositoryReader,
   SyncAnswer,
 } from './pluginPorts.js';
@@ -188,10 +190,10 @@ export function fakeGitHub() {
     repository(
       name: string,
       files: Record<string, string>,
-      options: { private?: boolean; coveredBy?: number; formerNames?: string[] } = {},
+      options: { private?: boolean; coveredBy?: number; formerNames?: string[]; id?: number } = {},
     ) {
       const sha = commitNamed(`${name} 1`);
-      nextId += 1;
+      nextId = options.id ?? nextId + 1;
       const made: FakeRepository = {
         id: nextId,
         name,
@@ -226,17 +228,29 @@ export function fakeGitHub() {
 export type FakeGitHub = ReturnType<typeof fakeGitHub>;
 
 /**
+ * What a test says of the fake catalog's reading: `isLazy`, a plugin is read as someone opens it, as
+ * in the real one, and otherwise with its list; `answers`, how opening a plugin goes, by its name.
+ */
+export type FakeCatalogState = { isLazy: boolean; answers: Map<string, PublicReading> };
+
+/**
  * The public plugin catalog, as company sees it through its port, over the fake GitHub: it reads
  * with no credential and keeps in memory what it read, for every workspace. The real one, with its
  * limits and its tables, is another part, with tests of its own; the app's tests run both together.
  */
-export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'>) {
+export function fakeCatalog(
+  gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'>,
+  state: FakeCatalogState = { isLazy: false, answers: new Map() },
+) {
+  /** The plugins someone opened, where nothing is read until then. */
+  const opened = new Set<string>();
   type Kept = { listing: PublicListing; ready: Map<string, Omit<ReadyEntry, 'home'>> };
   const kept = new Map<string, Kept>();
   const contents = new Map<string, { digest: string; files: PluginFiles }>();
   const { reader } = gitHub;
-  const textOf = (key: { repositoryId: number; ref: string | null }) =>
-    `${key.repositoryId} ${key.ref ?? ''}`;
+  const textOf = (key: PublicKey) => `${key.repositoryId} ${key.ref ?? ''} ${key.path}`;
+  const isRead = (key: PublicKey, name: string) =>
+    !state.isLazy || opened.has(`${textOf(key)} ${name}`);
 
   async function keep(repository: string, commit: string, path: string): Promise<FolderState> {
     const read = await reader.readFolders(repository, commit, [{ path, keep: 'files' }]);
@@ -257,20 +271,29 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
     return { kind: 'folder', folder: { home: 'public', repository: named, commit: sha, path } };
   }
 
-  async function sync(repository: string, ref: string | null, onlyId?: number) {
-    const found = await reader.resolve(repository, { ref: ref ?? undefined });
+  async function sync(repository: string, asked: string | null, path: string, onlyId?: number) {
+    const found = await reader.resolve(repository, { ref: asked ?? undefined });
     if (found.kind === 'no-such-ref') {
       return { kind: 'invalid' as const, problems: [{ path: '', message: NO_SUCH_REF }] };
     }
     if (found.kind !== 'resolved') return found;
-    const { id, repository: named, sha } = found.resolved;
+    const { id, repository: named, sha, defaultBranch } = found.resolved;
+    const ref = asked === defaultBranch ? null : asked;
     if (onlyId !== undefined && id !== onlyId) return { kind: 'not-found' } as const;
-    const read = await reader.readFolders(named, sha, [{ path: '.claude-plugin', keep: 'files' }]);
+    const manifests = path === '' ? '.claude-plugin' : `${path}/.claude-plugin`;
+    const read = await reader.readFolders(named, sha, [{ path: manifests, keep: 'files' }]);
     if (read.kind === 'too-large') return { kind: 'unavailable' } as const;
     if (read.kind !== 'read') return read;
     const [folder] = read.folders;
     const list = folder?.ok ? readMarketplaceFolder(folder.files) : null;
     if (!list?.ok) return { kind: 'invalid' as const, problems: list?.problems ?? [] };
+    if (path !== '') {
+      const own = list.marketplace.plugins.map((entry) => ({
+        ...entry,
+        source: { kind: 'path' as const, path },
+      }));
+      list.marketplace = { ...list.marketplace, name: `${named}/${path}`, plugins: own };
+    }
     const ready: Kept['ready'] = new Map();
     const entries: PublicListing['entries'] = {};
     for (const entry of list.marketplace.plugins) {
@@ -303,7 +326,7 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
         if (!parsed.ok) refuse(parsed.problems[0]?.message ?? '', key.commit);
         else {
           const pinned = { ...key, digest: state.digest };
-          entries[name] = { state: 'ready', ...pinned };
+          entries[name] = { state: 'ready', ...pinned, isOffered: true };
           ready.set(name, {
             ...pinned,
             bytes: state.state === 'read' ? state.bytes : 0,
@@ -316,6 +339,7 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
       repositoryId: id,
       repository: named,
       ref,
+      path,
       commit: sha,
       readAt: '2026-12-02T09:00:00.000Z',
       marketplace: list.marketplace,
@@ -336,7 +360,7 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
 
   const failed = (
     failure: Extract<SyncAnswer, { kind: 'failed' }>['failure'],
-    key: { repositoryId: number; ref: string | null },
+    key: PublicKey,
   ): SyncAnswer => {
     const known = kept.get(textOf(key));
     if (known) {
@@ -362,28 +386,42 @@ export function fakeCatalog(gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'
   };
 
   const catalog: PublicPluginCatalog = {
-    async open(repository, ref) {
-      const answer = await sync(repository, ref);
+    async lookUp(repository, ref, path) {
+      const answer = await sync(repository, ref, path);
       if (answer.kind !== 'kept') return answer;
       const { repositoryId, repository: named } = answer.listing;
-      const synced = Promise.resolve<SyncAnswer>({ kind: 'synced', cut: false });
-      return { kind: 'opened', repositoryId, repository: named, synced };
+      const key = { repositoryId, ref: answer.listing.ref, path };
+      return { kind: 'found', ...key, repository: named, name: null, synced: Promise.resolve() };
+    },
+    async read(key, name) {
+      const said = state.answers.get(name);
+      if (said) return said;
+      opened.add(`${textOf(key)} ${name}`);
+      const entry = kept.get(textOf(key))?.listing.entries[name];
+      if (entry?.state === 'refused') return { state: 'refused', problem: entry.problem };
+      return { state: entry ? 'ready' : 'reading' };
     },
     async refresh({ repository, ...key }) {
       const named = kept.get(textOf(key))?.listing.repository ?? repository;
-      const answer = await sync(named, key.ref, key.repositoryId);
+      const answer = await sync(named, key.ref, key.path, key.repositoryId);
       if (answer.kind === 'kept') return { kind: 'synced', cut: false };
       return answer.kind === 'invalid' ? answer : failed(answer, key);
     },
     listings: async (keys) =>
       keys.flatMap((key) => {
-        const found = kept.get(textOf(key));
-        return found ? [found.listing] : [];
+        const listing = kept.get(textOf(key))?.listing;
+        if (!listing) return [];
+        const entries = Object.fromEntries(
+          Object.entries(listing.entries).filter(([name]) => isRead(key, name)),
+        );
+        return [{ ...listing, entries }];
       }),
     async ready(key, names, commit) {
       const found = kept.get(textOf(key));
       if (found?.listing.commit !== commit) return new Map();
-      return new Map([...found.ready].filter(([name]) => names.includes(name)));
+      return new Map(
+        [...found.ready].filter(([name]) => names.includes(name) && isRead(key, name)),
+      );
     },
     async files(key) {
       const found = contents.get(folderKey(key));
