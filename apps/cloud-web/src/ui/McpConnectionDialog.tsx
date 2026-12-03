@@ -4,6 +4,7 @@ import type { FormEvent, RefObject } from 'react';
 import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
 import {
   actsNowWords,
+  ADDED_NOT_SIGNED_IN,
   CHANGE_KNOWN,
   CHANGE_KNOWN_LABEL,
   CHOOSE_ACT_AS,
@@ -85,6 +86,7 @@ import { ToolChips } from './McpTools';
 import { NoticeCard } from './NoticeCard';
 import { useActAs } from './useActAs';
 import { useHeldEscape } from './useHeldEscape';
+import { useLeaving } from './useLeaving';
 import { useStillOpen } from './useStillOpen';
 import './NewFactoryDialog.css';
 import './McpConnections.css';
@@ -312,6 +314,13 @@ export function McpConnectionDialog({
   }
   const messages: McpProblems = { ...(tried ? formProblems() : {}), ...refused };
 
+  // Off for a sign-in page that never opened, or that the person came back from: what was added stays.
+  const left = useRef<McpConnection | null>(null);
+  const leaves = useLeaving(() => {
+    setPending(false);
+    setSignInError(ADDED_NOT_SIGNED_IN);
+    setSaved(left.current);
+  });
   useHeldEscape(pending);
 
   function change(next: McpDraft) {
@@ -352,7 +361,11 @@ export function McpConnectionDialog({
         { ...to, credentialVersion: answer.connection.credentialVersion },
       );
       if (!stillOpen()) return;
-      if (started.kind === 'started' && goToSignIn(started.url)) return;
+      if (started.kind === 'started' && goToSignIn(started.url)) {
+        left.current = answer.connection;
+        leaves();
+        return;
+      }
       setPending(false);
       setSignInError(
         signInStartWords(started.kind === 'started' ? { kind: 'unsafe-address' } : started),

@@ -24,6 +24,33 @@ function clearResult(): void {
 }
 
 /**
+ * Why a person who left for a sign-in page is here after all: they came back to this very page, which
+ * the browser kept in memory, or it has not opened yet.
+ */
+export type StillHere = 'back' | 'not-opened';
+
+/** How long a sign-in page has to open before the form that left for it can be used again. */
+export const SIGN_IN_OPENS_MS = 8000;
+
+/** Hears, once, that a person who left for a sign-in page is here after all. Returns what stops it. */
+export function onStillHere(listener: (why: StillHere) => void): () => void {
+  const shown = (event: PageTransitionEvent) => {
+    if (event.persisted) heard('back');
+  };
+  const timer = setTimeout(() => heard('not-opened'), SIGN_IN_OPENS_MS);
+  const stop = () => {
+    clearTimeout(timer);
+    window.removeEventListener('pageshow', shown);
+  };
+  const heard = (why: StillHere) => {
+    stop();
+    listener(why);
+  };
+  window.addEventListener('pageshow', shown);
+  return stop;
+}
+
+/**
  * Sends the person to the service's sign-in page the API answered, only when it is one the page
  * may go to (`isSignInAddress`: https, or loopback in development). Answers whether it went.
  */

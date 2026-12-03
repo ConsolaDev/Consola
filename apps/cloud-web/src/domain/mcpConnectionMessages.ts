@@ -1176,6 +1176,12 @@ export const TOOLS_SHOWN = 24;
 /** Over why something pressed in the drawer came to nothing. */
 export const CHECK_FAILED = 'It couldn’t be checked';
 export const SIGN_IN_FAILED = 'The sign-in couldn’t start';
+/** The page the person left for has not opened, some seconds after. */
+export const SIGN_IN_NOT_OPENED = 'The sign-in page hasn’t opened';
+export const SIGN_IN_NOT_OPENED_HINT = 'Wait a little longer, or try again.';
+/** A connection just added, whose sign-in page did not open, or which the person came back from. */
+export const ADDED_NOT_SIGNED_IN =
+  'The sign-in didn’t finish. The connection is added, so you can sign in to it from its page.';
 export const REMOVE_FAILED = 'It couldn’t be removed';
 
 /** What to weigh before connecting a server. */

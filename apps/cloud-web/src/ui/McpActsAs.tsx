@@ -24,6 +24,8 @@ import {
   SIGN_IN,
   SHOW_AGAIN,
   SIGN_IN_FAILED,
+  SIGN_IN_NOT_OPENED,
+  SIGN_IN_NOT_OPENED_HINT,
   signInStartWords,
   submitWords,
   NOTHING_CHANGED,
@@ -47,6 +49,7 @@ import { DrawerSection } from './DetailDrawer';
 import { Words } from './McpConnections';
 import { NoticeCard } from './NoticeCard';
 import { useActAs } from './useActAs';
+import { useLeaving } from './useLeaving';
 import { useStillOpen } from './useStillOpen';
 import './ActAs.css';
 
@@ -329,6 +332,14 @@ function ChangeActsAs({
     return () => onBusy(false);
   }, [pending, onBusy]);
 
+  // A sign-in page that never opens, or that the person came back from, leaves the question usable.
+  const leaves = useLeaving((why) => {
+    setPending(null);
+    if (why === 'not-opened') {
+      setFailure({ title: SIGN_IN_NOT_OPENED, words: SIGN_IN_NOT_OPENED_HINT, saveAnyway: false });
+    }
+  });
+
   const crossed = failure?.crossed === true;
   const own = actAs === 'service_account' ? acts.problems() : {};
   const headerWrong =
@@ -363,7 +374,10 @@ function ChangeActsAs({
     });
     // A person who closed the drawer meanwhile is sent nowhere.
     if (!stillOpen()) return;
-    if (answer.kind === 'started' && goToSignIn(answer.url)) return;
+    if (answer.kind === 'started' && goToSignIn(answer.url)) {
+      leaves();
+      return;
+    }
     setPending(null);
     setFailure({
       title: SIGN_IN_FAILED,

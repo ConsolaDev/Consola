@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { takeMcpSignInResult } from './mcpSignInAddress';
+import { onStillHere, SIGN_IN_OPENS_MS, takeMcpSignInResult } from './mcpSignInAddress';
 
 /** The tests run in Node, so the page's `window` is a stand-in with just what the module reads. */
 function pageAt(href: string) {
@@ -17,6 +17,51 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('onStillHere', () => {
+  function page() {
+    const listeners = new Set<(event: { persisted: boolean }) => void>();
+    vi.stubGlobal('window', {
+      addEventListener: (_: string, listener: (event: { persisted: boolean }) => void) =>
+        listeners.add(listener),
+      removeEventListener: (_: string, listener: (event: { persisted: boolean }) => void) =>
+        listeners.delete(listener),
+    });
+    const heard = vi.fn();
+    const stop = onStillHere(heard);
+    const show = (persisted: boolean) => {
+      for (const listener of listeners) listener({ persisted });
+    };
+    return { heard, stop, show };
+  }
+
+  it('hears once that the sign-in page has not opened some seconds after going', () => {
+    const { heard, show } = page();
+    vi.advanceTimersByTime(SIGN_IN_OPENS_MS - 1);
+    expect(heard).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    show(true);
+    expect(heard.mock.calls).toEqual([['not-opened']]);
+  });
+
+  it('hears once that the person came back to the page the browser kept', () => {
+    const { heard, show } = page();
+    // The page as it first loads is shown too.
+    show(false);
+    expect(heard).not.toHaveBeenCalled();
+    show(true);
+    vi.runAllTimers();
+    expect(heard.mock.calls).toEqual([['back']]);
+  });
+
+  it('hears nothing once stopped', () => {
+    const { heard, stop, show } = page();
+    stop();
+    show(true);
+    vi.runAllTimers();
+    expect(heard).not.toHaveBeenCalled();
+  });
 });
 
 describe('takeMcpSignInResult', () => {

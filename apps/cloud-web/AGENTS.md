@@ -197,7 +197,7 @@ The app is built in layers, and imports point inward only.
   `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
   `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`;
   `linkAddress.ts`: `currentLinkRoute`, `onLinkRouteChange`, `goToLink`;
-  `mcpSignInAddress.ts`: `takeMcpSignInResult`, `goToSignIn`), whether the
+  `mcpSignInAddress.ts`: `takeMcpSignInResult`, `goToSignIn`, `onStillHere`), whether the
   page is in view (`pageVisibility.ts`), whether the window is narrow
   (`viewport.ts`: `isNarrowWindow`, `onNarrowWindowChange`), the keyboard
   (`keyboard.ts`: how this browser's platform writes a shortcut's modifier,
@@ -1996,7 +1996,9 @@ answer holds a key, and the page never keeps one.
     meanwhile (`isCrossed`), here and in an edit, what was typed is cleared
     (`forgetsSecrets`), nothing more is sent, and Show it again starts afresh on
     the connection as it is now. Save it anyway says beside it what it forgets now, and that agents
-    cannot use the connection until the new one works (`saveAnywayWords`). A change
+    cannot use the connection until the new one works (`saveAnywayWords`). A
+    sign-in page that never opens, or a person back from it, leaves the question
+    and the Add dialog usable again (`useLeaving`). A change
     that worked is said quietly under it (`actsNowWords`). A sentence that a
     service account is better stands only beside the button that does it.
 
