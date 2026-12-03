@@ -207,8 +207,11 @@ export function ActsAsSection({
   );
 }
 
-/** Why a change came to nothing, and whether what was typed may be kept all the same. */
-type Failure = { title: string; words: string; saveAnyway: boolean };
+/**
+ * Why a change came to nothing, and whether what was typed may be kept all the same. `sentTo` is what
+ * it was sent to: it is said no longer once that is another server, host or way.
+ */
+type Failure = { title: string; words: string; saveAnyway: boolean; sentTo?: string };
 
 /**
  * Who a connection acts as, changed in place: the question, who keeps their access, what happens to
@@ -323,6 +326,8 @@ function ChangeActsAs({
   }
 
   async function save(saveAnyway: boolean) {
+    // No button sends a secret to another site without the person's word for it.
+    if (!acts.maySend) return;
     setPending(saveAnyway ? 'anyway' : 'change');
     const answer = await mcpConnectionsService.setCredentials(
       { id: workspaceId },
@@ -336,7 +341,7 @@ function ChangeActsAs({
             clientId: secrets.clientId,
             clientSecret: secrets.clientSecret,
             scope: secrets.scope,
-            acceptsOtherSite: acts.needsTrust && acts.trusts,
+            acceptsOtherSite: acts.trusts,
           },
       saveAnyway,
     );
@@ -367,6 +372,8 @@ function ChangeActsAs({
       title: NOTHING_CHANGED,
       words: credentialsWords(answer, { url, method, tokenHost: token?.tokenHost ?? null }),
       saveAnyway: maySaveAnyway(answer, method),
+      // What was tried is of what it was sent to; that it would go elsewhere is of what is next.
+      ...(maySaveAnyway(answer, method) ? { sentTo: acts.sentTo } : {}),
     });
     if (
       answer.kind === 'token-host-moved' ||
@@ -386,7 +393,7 @@ function ChangeActsAs({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending !== null || (acts.needsTrust && !acts.trusts)) return;
+    if (pending !== null || !acts.maySend) return;
     settle();
     setTried(true);
     if (actAs === null) {
@@ -400,6 +407,10 @@ function ChangeActsAs({
     else void save(false);
   }
 
+  const shownFailure =
+    failure !== null && (failure.sentTo === undefined || failure.sentTo === acts.sentTo)
+      ? failure
+      : null;
   const kept = [
     accessKeptWords(connection.grants, nameOf),
     actAs === null ? null : oldCredentialWords(connection, actAs, personOf),
@@ -427,6 +438,10 @@ function ChangeActsAs({
             acts.type(next);
             settle();
           },
+          trust: (trusts) => {
+            acts.trust(trusts);
+            settle();
+          },
           chooseMethod: (next: ServiceMethod) => {
             acts.chooseMethod(next);
             settle();
@@ -446,19 +461,19 @@ function ChangeActsAs({
         disabled={pending !== null}
         onChoose={(_: ActAs) => settle()}
       />
-      {failure !== null && (
-        <NoticeCard tone="bad" title={failure.title} role="alert">
-          {failure.words !== '' && (
+      {shownFailure !== null && (
+        <NoticeCard tone="bad" title={shownFailure.title} role="alert">
+          {shownFailure.words !== '' && (
             <p>
-              <Words text={failure.words} />
+              <Words text={shownFailure.words} />
             </p>
           )}
-          {failure.saveAnyway && (
+          {shownFailure.saveAnyway && (
             <p>
               <button
                 type="button"
                 className="mcp-link"
-                disabled={pending !== null}
+                disabled={pending !== null || !acts.maySend}
                 onClick={() => void save(true)}
               >
                 {pending === 'anyway' ? 'Saving…' : SAVE_ANYWAY}
@@ -489,9 +504,7 @@ function ChangeActsAs({
           type="submit"
           className="item-button primary"
           disabled={
-            pending !== null ||
-            (acts.needsTrust && !acts.trusts) ||
-            (actAs === null && offer.kind === 'asking')
+            pending !== null || !acts.maySend || (actAs === null && offer.kind === 'asking')
           }
         >
           {pending === 'change' && (

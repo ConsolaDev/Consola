@@ -16,7 +16,7 @@ import {
   HEADER_BEARER_LABEL,
   HEADER_OTHER_LABEL,
   headerNameHint,
-  KEY_EDIT_HINT,
+  keyEditHint,
   MCP_DIALOG_INTRO,
   messagesForMcpAnswer,
   movedWords,
@@ -278,7 +278,7 @@ export function McpConnectionDialog({
             ...draft,
             ...acts.secrets,
             tokenHost: acts.token?.tokenHost ?? '',
-            acceptsOtherSite: acts.needsTrust && acts.trusts,
+            acceptsOtherSite: acts.trusts,
           },
           authOf(actAs, method),
           start,
@@ -322,6 +322,11 @@ export function McpConnectionDialog({
   }
 
   async function add() {
+    // No secret goes to another site without the person's word for it.
+    if (!acts.maySend) {
+      setPending(false);
+      return;
+    }
     const to = actAs === 'person' && offer.kind === 'offered' ? offer : null;
     const answer = await mcpConnectionsService.add(workspace, toAdd);
     if (answer.kind === 'added' && to !== null) {
@@ -411,7 +416,7 @@ export function McpConnectionDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || (acts.needsTrust && !acts.trusts)) return;
+    if (pending || !acts.maySend) return;
     setTried(true);
     setRefused({});
     const problems = formProblems();
@@ -720,7 +725,7 @@ export function McpConnectionDialog({
                     onChange={(event) => change({ ...draft, apiKey: event.target.value })}
                   />
                   <p id={`${id}-apiKey-hint`} className="hint">
-                    {KEY_EDIT_HINT}
+                    {keyEditHint(draft.url !== current?.url)}
                   </p>
                   {fieldError('apiKey')}
                 </div>
@@ -780,6 +785,10 @@ export function McpConnectionDialog({
                   ...acts,
                   type: (secrets) => {
                     acts.type(secrets);
+                    setRefused({});
+                  },
+                  trust: (trusts) => {
+                    acts.trust(trusts);
                     setRefused({});
                   },
                 }}
@@ -867,9 +876,7 @@ export function McpConnectionDialog({
                 type="submit"
                 className="button primary"
                 disabled={
-                  pending ||
-                  (acts.needsTrust && !acts.trusts) ||
-                  (current !== null && !editChanges(current, draft))
+                  pending || !acts.maySend || (current !== null && !editChanges(current, draft))
                 }
               >
                 {pending

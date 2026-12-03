@@ -622,12 +622,31 @@ export function withAuth(draft: McpDraft, auth: McpAuth, start?: McpStart): McpD
   return { ...draft, auth, header: start.draft.header, scheme: start.draft.scheme };
 }
 
+/** Where a client secret would go: to `tokenHost`, for the server at `url`. */
+export type SecretTo = { url: string; tokenHost: string; sameSite: boolean };
+
+/** The person's word that a secret may go to another site: for this server and this host alone. */
+export type TrustedSite = Pick<SecretTo, 'url' | 'tokenHost'>;
+
 /** Whether the person has to say that a client secret may go to another site than the server's. */
-export function needsTrust(
-  method: ServiceMethod,
-  to: { tokenHost: string; sameSite: boolean } | null,
-): boolean {
+export function needsTrust(method: ServiceMethod, to: Pick<SecretTo, 'sameSite'> | null): boolean {
   return method === 'client_credentials' && to !== null && !to.sameSite;
+}
+
+/**
+ * Whether what was typed may be sent, by any button: a key always, to the server itself; a client
+ * secret only where it is known to go, and to another site only on the person's word for that very
+ * server and host.
+ */
+export function maySend(
+  method: ServiceMethod,
+  to: SecretTo | null,
+  trusted: TrustedSite | null,
+): boolean {
+  if (method === 'api_key') return true;
+  if (to === null) return false;
+  if (!needsTrust(method, to)) return true;
+  return trusted !== null && trusted.url === to.url && trusted.tokenHost === to.tokenHost;
 }
 
 /** How a connection proves who it is, for who it acts as. */

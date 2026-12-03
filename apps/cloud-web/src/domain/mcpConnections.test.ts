@@ -17,6 +17,7 @@ import {
   mcpConnectionChecked,
   mcpDialogClosed,
   mcpDialogKey,
+  maySend,
   mcpFormProblems,
   needsTrust,
   mcpReadAnswered,
@@ -698,12 +699,38 @@ describe('a key and another address', () => {
 });
 
 describe('a client secret that goes to another site', () => {
-  it('needs the person’s word, for that very server and host', () => {
-    const elsewhere = { tokenHost: 'auth.sprocket.example', sameSite: false };
+  const url = 'https://mcp.sprocket.example/mcp';
+  const own = { url, tokenHost: 'auth.sprocket.example', sameSite: true };
+  const elsewhere = { url, tokenHost: 'login.catalog-portal.example', sameSite: false };
+  const word = { url, tokenHost: elsewhere.tokenHost };
+
+  it('is asked about only there', () => {
     expect(needsTrust('client_credentials', elsewhere)).toBe(true);
-    expect(needsTrust('client_credentials', { ...elsewhere, sameSite: true })).toBe(false);
+    expect(needsTrust('client_credentials', own)).toBe(false);
     expect(needsTrust('api_key', elsewhere)).toBe(false);
     expect(needsTrust('client_credentials', null)).toBe(false);
+  });
+
+  it('is sent nowhere before the person’s word, however it is sent', () => {
+    expect(maySend('client_credentials', elsewhere, null)).toBe(false);
+    expect(maySend('client_credentials', elsewhere, word)).toBe(true);
+    expect(maySend('client_credentials', own, null)).toBe(true);
+  });
+
+  it('takes a word only for the very server and host it was given for', () => {
+    const otherHost = { ...word, tokenHost: 'login.sprocket.example' };
+    const otherServer = { ...word, url: 'https://mcp.sprocket.example/other' };
+    expect(maySend('client_credentials', elsewhere, otherHost)).toBe(false);
+    expect(maySend('client_credentials', elsewhere, otherServer)).toBe(false);
+  });
+
+  it('is sent nowhere while it is not known where it would go', () => {
+    expect(maySend('client_credentials', null, word)).toBe(false);
+  });
+
+  it('is nothing a key waits for: it goes to the server itself', () => {
+    expect(maySend('api_key', null, null)).toBe(true);
+    expect(maySend('api_key', elsewhere, null)).toBe(true);
   });
 });
 

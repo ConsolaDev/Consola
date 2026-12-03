@@ -2,8 +2,8 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { actAsNow, methodNow, NO_SECRETS, secretProblems } from '../domain/mcpActAs';
 import type { ActAs, SecretProblems, Secrets, ServiceMethod, Ways } from '../domain/mcpActAs';
-import { needsTrust, offerFor, offerOf, tokenTo, waysOf } from '../domain/mcpConnections';
-import type { SignInOffer } from '../domain/mcpConnections';
+import { maySend, needsTrust, offerFor, offerOf, tokenTo, waysOf } from '../domain/mcpConnections';
+import type { SignInOffer, TrustedSite } from '../domain/mcpConnections';
 import { serviceOf } from '../domain/mcpList';
 import { mcpConnectionsService } from '../services/mcpConnections';
 
@@ -17,10 +17,13 @@ export type ActAsState = {
   secrets: Secrets;
   /** Where a client secret would go; null where the server takes none, or it is not known. */
   token: { tokenHost: string; sameSite: boolean } | null;
-  /** The person has to say another site may have the secret, and whether they did for this one. */
-  needsTrust: boolean;
+  /** The person said another site may have the secret, for this server and this host. */
   trusts: boolean;
   trust: (trusts: boolean) => void;
+  /** What was typed may be sent (`maySend`): no button sends it otherwise. */
+  maySend: boolean;
+  /** What tells an answer to what was sent from one for another server, host or way. */
+  sentTo: string;
   inputs: Record<keyof Secrets, RefObject<HTMLInputElement | null>>;
   choose: (actAs: ActAs) => void;
   chooseMethod: (method: ServiceMethod) => void;
@@ -57,7 +60,7 @@ export function useActAs({
   const [chosenMethod, setChosenMethod] = useState<ServiceMethod | null>(startOn?.method ?? null);
   const [secrets, setSecrets] = useState<Secrets>(NO_SECRETS);
   // The server and the host the person trusts with a secret: their word is for that pair alone.
-  const [trusted, setTrusted] = useState<string | null>(null);
+  const [trusted, setTrusted] = useState<TrustedSite | null>(null);
   const [again, setAgain] = useState(0);
   const apiKey = useRef<HTMLInputElement>(null);
   const clientId = useRef<HTMLInputElement>(null);
@@ -66,6 +69,8 @@ export function useActAs({
 
   const answered = useEffectEvent((offer: SignInOffer) => {
     setAsked(offer);
+    // What is shown now may be another host: a word given before is not for it.
+    setTrusted(null);
     onOffer?.(offer);
   });
   const settles = useEffectEvent(() => settleMs);
@@ -93,7 +98,7 @@ export function useActAs({
   const recommended = serviceOf(url ?? undefined)?.serviceAccount.recommended ?? null;
   const method = methodNow(chosenMethod, ways, recommended);
   const token = tokenTo(offer);
-  const pair = token === null ? null : `${url ?? ''} ${token.tokenHost}`;
+  const to = token === null || url === null ? null : { url, ...token };
   const actAs = actAsNow(chosen, ways);
   return {
     offer,
@@ -103,9 +108,11 @@ export function useActAs({
     recommended,
     secrets,
     token,
-    needsTrust: actAs === 'service_account' && needsTrust(method, token),
-    trusts: pair !== null && trusted === pair,
-    trust: (trusts) => setTrusted(trusts ? pair : null),
+    trusts: needsTrust(method, to) && maySend(method, to, trusted),
+    trust: (trusts) =>
+      setTrusted(trusts && to !== null ? { url: to.url, tokenHost: to.tokenHost } : null),
+    maySend: actAs !== 'service_account' || maySend(method, to, trusted),
+    sentTo: [url, method, method === 'api_key' ? null : token?.tokenHost].join(' '),
     inputs: { apiKey, clientId, clientSecret, scope },
     choose: (actAs) => {
       setChosen(actAs);

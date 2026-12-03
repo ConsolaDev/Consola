@@ -256,8 +256,12 @@ export function headerNameHint(scheme: McpConnection['scheme']): string {
     ? 'The key goes in this header, after `Bearer `.'
     : 'The key goes in this header, as it is.';
 }
-export const KEY_EDIT_HINT =
-  'Leave it empty to keep the key it has. Consola never shows a key again.';
+/** Under an edit's key, which another address needs again. */
+export function keyEditHint(moved: boolean): string {
+  return moved
+    ? 'It goes to the new address. Consola never shows a key again.'
+    : 'Leave it empty to keep the key it has. Consola never shows a key again.';
+}
 export const OWNER_HINT = 'The workspace can let any factory use it. A factory keeps it to itself.';
 export const GRANTS_HINT =
   'Read gives read-only tools. Read and write adds the rest, once an agent’s file names them.';
