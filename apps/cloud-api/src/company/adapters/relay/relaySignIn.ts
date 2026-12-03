@@ -6,7 +6,10 @@ import type {
   RelaySignIn,
   TokensAnswer,
 } from '../../application/connectionPorts.js';
-import { NO_CLIENT_CREDENTIALS_REASONS, isSecretAuthMethod } from '../../domain/mcpServiceAccount.js';
+import {
+  NO_CLIENT_CREDENTIALS_REASONS,
+  isSecretAuthMethod,
+} from '../../domain/mcpServiceAccount.js';
 import { NO_SIGN_IN_REASONS, isClientAuthMethod, isOwnReason } from '../../domain/mcpSignIn.js';
 import type {
   ClientAuthMethod,

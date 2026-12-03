@@ -366,10 +366,7 @@ export function readClientCredentials(
   if (addressOf(issuer, rules) === null) return { kind: 'refused', reason: 'unsafe_address' };
   const token = addressOf(value.token_endpoint, rules);
   if (token === null) return { kind: 'refused', reason: 'unsafe_address' };
-  if (
-    isIpLiteral(token.hostname) &&
-    !(rules.allowLoopback && LOOPBACK_NAMES.has(token.hostname))
-  ) {
+  if (isIpLiteral(token.hostname) && !(rules.allowLoopback && LOOPBACK_NAMES.has(token.hostname))) {
     return { kind: 'refused', reason: 'unsafe_address' };
   }
   const methods = listOf(value.token_endpoint_auth_methods_supported) ?? ['client_secret_basic'];

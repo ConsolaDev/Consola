@@ -187,7 +187,9 @@ export type ConnectionStore = {
       outcome: CheckOutcome;
     },
   ): Promise<
-    { kind: 'replaced'; replaced: ForgottenSignIn | null } | { kind: 'changed' | 'not_found' }
+    | { kind: 'replaced'; replaced: ForgottenSignIn | null }
+    | { kind: 'changed' }
+    | { kind: 'not_found' }
   >;
   /**
    * Saves what a check found, only while the connection's `credentialVersion` is still the one it
