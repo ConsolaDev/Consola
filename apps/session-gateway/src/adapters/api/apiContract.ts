@@ -12485,13 +12485,8 @@ export interface components {
             token: string;
             /** @description The server's name, as the agent's file writes it and the relay's path holds it. */
             server: string;
-            /** @description The server answered 401 to this credential as the relay connected. Still the one held, a token is renewed, once; one refused again makes the connection need reconnecting. Any other credential is answered as it is. */
-            refused?: {
-                /** @description The SHA-256, in hex, of the headers refused, as JSON: which credential it was. */
-                credential: string;
-                /** @description Whether it was the new one answered for an earlier refusal. */
-                again: boolean;
-            };
+            /** @description The server answered 401 to a credential as the relay connected: the SHA-256, in hex, of the headers that carried it, as JSON. A service account’s token that is still the one held is got afresh, once; a fresh one refused in turn makes the connection need attention. Any other credential is answered as it is. */
+            refused?: string;
         };
         /** @description Calls agents made through the relay, never their arguments or results. */
         RelayCalls: {

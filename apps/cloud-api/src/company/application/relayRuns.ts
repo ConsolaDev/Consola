@@ -31,7 +31,7 @@ export type RelayRunPorts = {
    * What a connection's calls carry: its key, or its sign-in's token, refreshed. Without
    * `CONNECTION_SECRETS_KEY` nothing opens, and no server resolves.
    */
-  credentials: Pick<McpCredentials, 'secretFor' | 'refusedAgain'>;
+  credentials: Pick<McpCredentials, 'secretFor' | 'secretAfterRefusal'>;
   clock: Clock;
   /** A recorded call's id. */
   ids: Ids;
@@ -61,9 +61,6 @@ export type RelayResolving =
   | { kind: 'unknown' }
   | { kind: 'ended'; workspaceId: string; sessionId: string }
   | { kind: 'unavailable' };
-
-/** A credential its server answered 401 to, by the hash of its headers: see `resolve`. */
-export type RefusedCredential = { credential: string; again: boolean };
 
 const UNKNOWN = { kind: 'unknown' } as const;
 const UNAVAILABLE = { kind: 'unavailable' } as const;
@@ -124,18 +121,14 @@ export function createRelayRuns(ports: RelayRunPorts) {
      * that does not open, a sign-in gone or a refresh refused leaves it so. A refresh the relay or
      * the service did not answer in time changes nothing, and is `unavailable`: the run asks again.
      *
-     * `refused`: the server answered 401 to a credential as the relay connected. When it is a service
-     * account's token and still the one held, a new one is got with its client id and secret, once;
-     * when that new one was refused too (`again`), the connection needs a person
-     * (`credentials_refused`), and nothing is answered. Any other credential is answered as it is
-     * now: the one refused may have been replaced meanwhile. (A sign-in's token is not renewed for a
-     * run's 401, nor a key judged by it: a person's Check does that.)
+     * `refused`: the server answered 401 to a credential as the relay connected, named by the hash of
+     * its headers. When it is a service account's token and still the one held, a new one is got with
+     * its client id and secret, once; when that new one is refused too, the connection needs a person
+     * (`credentials_refused`), and nothing is answered (`secretAfterRefusal`). Any other credential is
+     * answered as it is now: the one refused may have been replaced meanwhile. (A sign-in's token is
+     * not renewed for a run's 401, nor a key judged by it: a person's Check does that.)
      */
-    async resolve(
-      tokenHash: string,
-      server: string,
-      refused?: RefusedCredential,
-    ): Promise<RelayResolving> {
+    async resolve(tokenHash: string, server: string, refused?: string): Promise<RelayResolving> {
       const run = await tokens.findByHash(tokenHash);
       if (run === null) return UNKNOWN;
       const { workspaceId, sessionId, factoryId } = run;
@@ -167,14 +160,9 @@ export function createRelayRuns(ports: RelayRunPorts) {
         refused !== undefined &&
         connection.settings.auth === 'client_credentials' &&
         credential.kind === 'secret' &&
-        refused.credential ===
-          hashOfHeaders(credentialHeaders(connection.settings, credential.secret))
+        refused === hashOfHeaders(credentialHeaders(connection.settings, credential.secret))
       ) {
-        if (refused.again) {
-          await ports.credentials.refusedAgain(connection, credential.sealed);
-          return UNKNOWN;
-        }
-        credential = await ports.credentials.secretFor(connection, { refused: credential.sealed });
+        credential = await ports.credentials.secretAfterRefusal(connection, credential.sealed);
       }
       if (credential.kind === 'needs_reconnect') return UNKNOWN;
       if (credential.kind === 'unavailable') {

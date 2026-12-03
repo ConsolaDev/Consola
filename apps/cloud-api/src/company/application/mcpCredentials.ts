@@ -7,6 +7,7 @@ import {
   REFRESH_LEASE_SECONDS,
   REFRESH_LOOK_MS,
   REFRESH_SAVES_MS,
+  REFUSED_AGAIN_SECONDS,
   RUN_WAITS_MS,
   tokenFresh,
 } from '../domain/mcpSignIn.js';
@@ -110,6 +111,12 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
   const { store } = ports;
   /** The refreshes under way in this process, one per connection, which its callers share. */
   const refreshes = new Map<string, Promise<Refreshed>>();
+  /**
+   * The tokens got because the one before was refused, by their sealed text, and until when one
+   * refused in turn says the credentials are no good. Kept by this process alone: another, or a
+   * restart, gets one token more before it says so.
+   */
+  const gotAfterRefusal = new Map<string, number>();
   /** The refreshes that just could not reach the service, by the sealed text each began from. */
   const failed = new Map<string, number>();
   const about = (at: { workspaceId: string; connectionId: string }) =>
@@ -519,7 +526,21 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     return credential;
   }
 
-  return {
+  /**
+   * The server answered 401 to a token got because it had answered 401 already: the connection needs
+   * a person, while that token is still the one it holds.
+   */
+  async function refusedAgain(connection: StoredConnection, sealed: Sealed | null): Promise<void> {
+    const set = await store.needsReconnect(
+      connection.workspaceId,
+      connection.connectionId,
+      { version: connection.credentialVersion, access: sealed },
+      connection.settings.auth === 'client_credentials' ? 'credentials_refused' : null,
+    );
+    if (set === 'set') ports.report(`${about(connection)} needs reconnecting: ${SERVER_REFUSED}`);
+  }
+
+  const cases = {
     /**
      * What `connection`'s calls carry now. One that is `needs_reconnect` carries nothing until it
      * is reconnected; `recheck`, a person's own Check or edit, tries what it holds all the same. A
@@ -580,20 +601,30 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       return refreshed(sealer, ports.relay, connection, now, { waitMs, refused });
     },
 
+    refusedAgain,
+
     /**
-     * The server answered 401 to a token renewed because it had answered 401 already: the
-     * connection needs a person, while that token is still the one it holds.
+     * What a service account's calls carry once its server answered 401 to the token `refused` (its
+     * sealed text): a new token, got with its client id and secret; or that it needs a person, when
+     * the one refused was got for such a refusal moments ago.
      */
-    async refusedAgain(connection: StoredConnection, sealed: Sealed | null): Promise<void> {
-      const set = await store.needsReconnect(
-        connection.workspaceId,
-        connection.connectionId,
-        { version: connection.credentialVersion, access: sealed },
-        connection.settings.auth === 'client_credentials' ? 'credentials_refused' : null,
-      );
-      if (set === 'set') {
-        ports.report(`${about(connection)} needs reconnecting: ${SERVER_REFUSED}`);
+    async secretAfterRefusal(
+      connection: StoredConnection,
+      refused: Sealed | null,
+    ): Promise<Credential> {
+      const seconds = ports.clock.nowSeconds();
+      for (const [sealed, until] of gotAfterRefusal) {
+        if (until <= seconds) gotAfterRefusal.delete(sealed);
       }
+      if (refused !== null && gotAfterRefusal.has(refused)) {
+        await refusedAgain(connection, refused);
+        return reconnect(SERVER_REFUSED);
+      }
+      const got = await cases.secretFor(connection, { refused });
+      if (got.kind === 'secret' && got.sealed !== null && got.sealed !== refused) {
+        gotAfterRefusal.set(got.sealed, seconds + REFUSED_AGAIN_SECONDS);
+      }
+      return got;
     },
 
     serviceToken: tokenFor,
@@ -632,6 +663,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       await Promise.all(refreshes.values());
     },
   };
+  return cases;
 }
 
 /** What a connection's calls carry, as `createMcpCredentials` makes it. */

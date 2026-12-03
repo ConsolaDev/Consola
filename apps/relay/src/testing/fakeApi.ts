@@ -49,7 +49,7 @@ export type FakeApi = {
   readonly asked: Array<{ token: string; server: string }>;
   readonly calls: FakeCall[];
   /** The credentials the relay said a server refused, in order. */
-  readonly refused: Array<{ credential: string; again: boolean }>;
+  readonly refused: string[];
   /** How many requests came without the secret. */
   refusedSecrets: number;
   /** Answers every request with this status (and an empty JSON object), when set. */
@@ -90,16 +90,6 @@ const isRecord = (value: unknown): value is object =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): boolean =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;
-
-/** A refused credential as the API's contract takes one. */
-const isRefused = (value: unknown): value is { credential: string; again: boolean } =>
-  isRecord(value) &&
-  Object.keys(value).length === 2 &&
-  'credential' in value &&
-  'again' in value &&
-  typeof value.credential === 'string' &&
-  /^[0-9a-f]{64}$/.test(value.credential) &&
-  typeof value.again === 'boolean';
 
 /** A call as the API's `readRelayCalls` reads one, or null. */
 function readCall(value: unknown): FakeCall | null {
@@ -213,7 +203,7 @@ export async function startFakeApi(options: { now?: () => number } = {}): Promis
       }
       api.asked.push({ token: body.token, server: body.server });
       if ('refused' in body) {
-        if (!isRefused(body.refused)) {
+        if (typeof body.refused !== 'string' || !/^[0-9a-f]{64}$/.test(body.refused)) {
           json(response, 400, { error: 'invalid_request' });
           return;
         }

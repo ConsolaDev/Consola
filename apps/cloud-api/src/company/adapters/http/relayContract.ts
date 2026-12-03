@@ -58,21 +58,10 @@ export const RelayResolveRequest = z
       description:
         "The server's name, as the agent's file writes it and the relay's path holds it.",
     }),
-    refused: z
-      .strictObject({
-        credential: z.string().openapi({
-          description:
-            'The SHA-256, in hex, of the headers refused, as JSON: which credential it was.',
-        }),
-        again: z.boolean().openapi({
-          description: 'Whether it was the new one answered for an earlier refusal.',
-        }),
-      })
-      .optional()
-      .openapi({
-        description:
-          'The server answered 401 to this credential as the relay connected. Still the one held, a token is renewed, once; one refused again makes the connection need reconnecting. Any other credential is answered as it is.',
-      }),
+    refused: z.string().optional().openapi({
+      description:
+        'The server answered 401 to a credential as the relay connected: the SHA-256, in hex, of the headers that carried it, as JSON. A service account’s token that is still the one held is got afresh, once; a fresh one refused in turn makes the connection need attention. Any other credential is answered as it is.',
+    }),
   })
   .openapi('RelayResolveRequest', { description: 'What a run token reaches on one server.' });
 

@@ -348,6 +348,12 @@ export const REFRESH_FAILED_SECONDS = 5;
 export const RUN_WAITS_MS = 4000;
 export const CHECK_WAITS_MS = 25_000;
 
+/**
+ * How long a token got because the one before was refused says, refused in turn, that its
+ * credentials are no good: past the time a run's session takes to open with it.
+ */
+export const REFUSED_AGAIN_SECONDS = 120;
+
 /** How long to wait before each try at saving a refresh, in milliseconds: the first at once. */
 export const REFRESH_SAVES_MS = [0, 500, 2000, 5000] as const;
 

@@ -1,13 +1,6 @@
 import { runKey } from '../domain/calls.js';
 import { LIMITS } from '../domain/limits.js';
-import type {
-  Clock,
-  Hasher,
-  RefusedCredential,
-  ResolveAnswer,
-  ResolvePort,
-  RunReach,
-} from './ports.js';
+import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
 
 /**
  * The API's answers for run tokens, kept a short while so a session's every request does not ask
@@ -180,7 +173,7 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     token: string,
     server: string,
     key: string,
-    refused?: RefusedCredential,
+    refused?: string,
   ): Promise<ResolveAnswer> => {
     const askedIn = epoch;
     return port

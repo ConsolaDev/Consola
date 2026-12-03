@@ -7911,23 +7911,8 @@
             "description": "The server's name, as the agent's file writes it and the relay's path holds it."
           },
           "refused": {
-            "type": "object",
-            "properties": {
-              "credential": {
-                "type": "string",
-                "description": "The SHA-256, in hex, of the headers refused, as JSON: which credential it was."
-              },
-              "again": {
-                "type": "boolean",
-                "description": "Whether it was the new one answered for an earlier refusal."
-              }
-            },
-            "required": [
-              "credential",
-              "again"
-            ],
-            "additionalProperties": false,
-            "description": "The server answered 401 to this credential as the relay connected. Still the one held, a token is renewed, once; one refused again makes the connection need reconnecting. Any other credential is answered as it is."
+            "type": "string",
+            "description": "The server answered 401 to a credential as the relay connected: the SHA-256, in hex, of the headers that carried it, as JSON. A service account’s token that is still the one held is got afresh, once; a fresh one refused in turn makes the connection need attention. Any other credential is answered as it is."
           }
         },
         "required": [
