@@ -395,6 +395,14 @@ session, a 401 marking the server failed):
   notice is best-effort anyway (the server can send it only on a request's
   answer). A server's own requests (sampling, elicitation, roots) are the
   upstream's to refuse: its client declares no capabilities.
+- **A credential refused as a session opens** (a 401) is said to the API. The
+  next resolve names it by the hash of its headers, never the credential, and
+  asks the API whatever is kept. The session then opens with what the API
+  answers, if it is another. At most `CREDENTIALS_TRIED` (3) are tried: the one
+  kept, the one the API has by now, and the one it gets once that is refused. A
+  401 in an open session ends it, so the CLI's next session opens that way. A
+  server that takes a bad token as it connects and refuses it only later waits
+  for the token's end or a person's Check.
 - **Sessions end**, since the CLI never sends `DELETE`: one with no request
   open (its standing GET aside) for `LIMITS.idleSessionMs` is ended by the
   sweep (`compose.ts`, every 30 s), which also has the door ask the API again
@@ -520,6 +528,19 @@ ids, scopes and tokens named, and nothing of it logs.
   The scope asked for is the challenge's, else the server's `scopes_supported`,
   with `offline_access` beside it when the issuer lists it. The answer is the
   offer (`SignInOffer`) or `none` with a reason (`NO_SIGN_IN_REASONS`).
+- **`options` `{ url }`**: `discover`'s answer, and whether the server takes a
+  service account's client id and secret, from one reading: `{ kind: 'options',
+  signIn, clientCredentials }`. The first authorization server that keeps every
+  rule is taken: its metadata names the very issuer asked, lists
+  `client_credentials`, has a token address that is https, at a name and public,
+  and takes a secret in one of the two ways Consola sends one (the first it lists
+  of `client_secret_basic` and `client_secret_post`; none listed is Basic). No
+  PKCE, code or sign-in page is needed. A revocation address on another host is
+  left out. Otherwise `none`, with a reason (`NO_CLIENT_CREDENTIALS_REASONS`).
+- **`client-credentials`**: a client id and secret swapped for a token at the
+  address the API kept, for the resource, with the scopes a person named or
+  none. A refresh token that comes with it is dropped. Asked once, answered as
+  `exchange` is.
 - **`register`**: dynamic client registration (RFC 7591), the API's last
   resort, for the app's callback alone, `application_type` `web` (`native`
   for an `http` loopback callback in development); the client it answers, or
@@ -573,7 +594,7 @@ read, and exactly `{ url, headers }` (an address of at most 2048 characters,
 a credential's headers: `isCredentialHeaders`). It answers 200 with `probe`'s
 answer, which the API's `readProbeAnswer` reads strictly, within
 `LIMITS.connectMs` whatever the server does, never cached. Beside it, the
-sign-in's five routes (above, "Signing in"), behind the same secret, each
+sign-in's seven routes (above, "Signing in"), behind the same secret, each
 body read exactly, answered 200 within `LIMITS.oauthMs`; a use case that
 throws is a 500 whose log line names the route and the error's kind alone.
 Only the run door is routed by the development tunnel.
@@ -665,6 +686,12 @@ listens on `INTERNAL_HOST`, loopback unless set ("Configuration").
 Deploy the API first, then the relay. An older API refuses to read what a newer
 relay answers it (a probe's `unauthorized`), while a newer API works with an
 older relay, but for the sign-ins it does not serve yet.
+
+Service accounts are the other way: deploy the relay first. Its two new routes
+(`options`, `client-credentials`) change nothing for an older API. A newer API
+asking an older relay how a server may be connected answers `relay_unavailable`.
+An older API refuses a resolve that names a refused credential; the relay then
+keeps to the one it had.
 
 ## Tests
 
