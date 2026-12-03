@@ -283,8 +283,8 @@ const isOfFolder = (row: RowFacts | null, place: EntryToSync['place']): boolean 
 
 /**
  * The entries a sync reads: those some workspace installed, where there is something to ask (the
- * entry leads to another folder or commit than was read, or names a branch), and, of a list
- * Consola keeps, every folder of its own repository, which is in the archive its list came in.
+ * entry leads to another folder or commit than was read, names a branch, or was refused), and, of a
+ * list Consola keeps, every folder of its own repository, which is in the archive its list came in.
  */
 function entriesOfSync(
   key: CatalogKey,
@@ -298,7 +298,7 @@ function entriesOfSync(
       place.kind === 'folder' && sameRepository(place.folder.repository, list.repository);
     if (isKept && isOwn) return true;
     if (!installed.has(name) || place.kind === 'refused') return false;
-    return place.kind === 'ask' || !isOfFolder(row, place);
+    return place.kind === 'ask' || row?.state === 'refused' || !isOfFolder(row, place);
   });
 }
 
@@ -434,7 +434,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
           // Nobody can see it, or the name leads to another repository now. Its files stay while an
           // install is of them, and are offered to nobody else.
           else if (leadsTo === null || ids.get(folderKey(folder)) !== leadsTo) {
-            states.set(folderKey(folder), { state: 'refused', problem: PRIVATE_ELSEWHERE });
+            const problem = PRIVATE_ELSEWHERE;
+            states.set(folderKey(folder), { state: 'refused', problem, isUnread: true });
           }
         }
         return { states, unasked, stop: asked.stop };

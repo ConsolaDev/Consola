@@ -203,7 +203,8 @@ const homeKey = (folder: SyncFolder) => `${folder.home} ${folderKey(folder)}`;
 export type FolderState =
   /** `bytes`: of its texts. */
   | { state: 'read'; digest: string; bytes: number }
-  | { state: 'refused'; problem: string }
+  /** `isUnread`: it is refused for its repository, not for its files, which nobody read. */
+  | { state: 'refused'; problem: string; isUnread?: true }
   /**
    * Read before, and its files dropped since: no plugin could be made of them with the entry that
    * led to it, whose row says why. Only another entry has it downloaded again.
@@ -265,7 +266,11 @@ export type KnownFolders = {
 /** An entry's row as a sync writes it. */
 export type WrittenRow<Summary> =
   | { state: 'ready'; folder: SyncFolder; digest: string; bytes: number; summary: Summary }
-  /** `bytes`: what its folder holds until its files are dropped. */
+  /**
+   * `folder`: the files that were read and cannot be installed, and `bytes` what they hold until they
+   * are dropped. Null when none were: its repository cannot be read, say, which may change though its
+   * entry does not, so it is asked again.
+   */
   | { state: 'refused'; problem: string; folder: SyncFolder | null; bytes?: number };
 
 /** What one sync made of a list's entries. */
@@ -481,7 +486,8 @@ export async function syncEntries<Files, Summary>(
         }
       } else if (read.kind === 'refused') {
         for (const folder of batch) {
-          states.set(homeKey(folder), { state: 'refused', problem: read.problem });
+          const { problem } = read;
+          states.set(homeKey(folder), { state: 'refused', problem, isUnread: true });
         }
       } else if (read.kind === 'unavailable') {
         for (const folder of batch) unread.add(homeKey(folder));
@@ -513,7 +519,8 @@ export async function syncEntries<Files, Summary>(
       continue;
     }
     if (state.state === 'refused') {
-      result.written.set(name, { state: 'refused', problem: state.problem, folder });
+      const { problem, isUnread } = state;
+      result.written.set(name, { state: 'refused', problem, folder: isUnread ? null : folder });
       continue;
     }
     if (

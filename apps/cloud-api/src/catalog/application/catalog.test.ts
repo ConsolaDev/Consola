@@ -1089,6 +1089,7 @@ describe('a repository that nobody can see any more', () => {
     expect(known.states.get(folderKey(folder))).toEqual({
       state: 'refused',
       problem: PRIVATE_ELSEWHERE,
+      isUnread: true,
     });
     expect(await catalog.offered([folder])).toEqual(new Set());
   });
@@ -1531,6 +1532,92 @@ describe('opening a plugin', () => {
     expect(await reading).toEqual({ state: 'reading' });
     expect((await statesOf(key)).own).toBeUndefined();
     expect(await catalog.read(key, 'own', UMBRELLA)).toEqual(READY);
+  });
+
+  describe('of a repository that was hidden for a while', () => {
+    const REFUSED = { state: 'refused', problem: PRIVATE_ELSEWHERE };
+    const cleanedUp = async (catalog: Catalog) => {
+      for (const wait of [1, UNUSED_GRACE_SECONDS + 1]) {
+        now += wait;
+        await catalog.cleanUp();
+      }
+    };
+
+    it.each([
+      ['with its files stored', true],
+      ['never read before', false],
+    ])('is refused, and asked again when it is opened a day later: %s', async (_what, isStored) => {
+      const { outside, catalog, key } = await setUp();
+      if (isStored) expect(await catalog.read(key, 'one', SPROCKET)).toEqual(READY);
+      outside.repository.private = true;
+      now += 21 * HOUR;
+      expect(await catalog.read(key, 'one', SPROCKET)).toEqual(REFUSED);
+      // It says nothing of any files, and what is stored of them goes.
+      expect((await listingOf(key)).entries.one).toMatchObject({ commit: null });
+      await cleanedUp(catalog);
+      outside.repository.private = false;
+      gitHub.askedSince();
+      expect(await catalog.read(key, 'one', SPROCKET)).toEqual(REFUSED);
+      expect(calls()).toEqual({ calls: 0, downloads: 0 });
+      now += 21 * HOUR;
+      expect(await catalog.read(key, 'one', SPROCKET)).toEqual(READY);
+    });
+
+    it('is asked again as it is opened after a Sync now', async () => {
+      const { outside, catalog, key, listing } = await setUp();
+      outside.repository.private = true;
+      expect(await catalog.read(key, 'one', SPROCKET)).toEqual(REFUSED);
+      outside.repository.private = false;
+      expect(await catalog.read(key, 'one', SPROCKET)).toEqual(REFUSED);
+      now += 601;
+      expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'synced', cut: false });
+      expect(await catalog.read(key, 'one', SPROCKET)).toEqual(READY);
+    });
+
+    it('is found again by the daily sync once it is installed, and so is its update', async () => {
+      const { outside, catalog, key, market } = await setUp();
+      wanted = ['one'];
+      expect(await catalog.read(key, 'one', SPROCKET)).toEqual(READY);
+      const { state: _state, ...content } = ((await listingOf(key)).entries.one ?? {}) as Extract<
+        Awaited<ReturnType<typeof listingOf>>['entries'][string],
+        { state: 'ready' }
+      >;
+      installed.push(content);
+      const newer = outside.push(pluginFiles('one', 'one', 'Newer.'));
+      market.push(
+        marketplaceFile([
+          {
+            name: 'one',
+            source: { source: 'git-subdir', url: 'sprocket/outside', path: 'one', sha: newer },
+          },
+        ]),
+      );
+      outside.repository.private = true;
+      now += 26 * HOUR;
+      await catalog.syncDue();
+      expect((await listingOf(key)).entries.one).toEqual({ ...REFUSED, commit: null });
+      outside.repository.private = false;
+      now += 26 * HOUR;
+      await catalog.syncDue();
+      expect((await listingOf(key)).entries.one).toMatchObject({ state: 'ready', commit: newer });
+    });
+
+    it('keeps the words of files that cannot be installed, with no download a day', async () => {
+      const { catalog, key, market, list } = await setUp();
+      market.push({ ...list, 'plugins/own/.claude-plugin/plugin.json': '{' });
+      wanted = ['own'];
+      now += 601;
+      const listing = { ...key, repository: REPOSITORY };
+      await catalog.refresh(listing, SPROCKET);
+      expect(await statesOf(key)).toEqual({ own: 'refused' });
+      await cleanedUp(catalog);
+      gitHub.askedSince();
+      now += 26 * HOUR;
+      await catalog.syncDue();
+      // The list alone.
+      expect(calls()).toMatchObject({ downloads: 1 });
+      expect(await statesOf(key)).toEqual({ own: 'refused' });
+    });
   });
 
   it('keeps little of what was opened from a link and nobody installed, the last opened first', async () => {

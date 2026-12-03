@@ -106,7 +106,8 @@ export type SyncedListing = {
   unchanged: readonly string[];
   /**
    * Entries it did not reach that the list says as it did before, word for word: their rows, if
-   * they have one by now, stay as they are. Every other row goes.
+   * they have one by now, stay as they are, but for those refused before it began with no files read,
+   * which are not read again until they are opened. Every other row goes.
    */
   kept: readonly string[];
   /** Of `written`, those whose own row stays in their place when there is no room for them. */

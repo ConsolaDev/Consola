@@ -894,12 +894,20 @@ export function createCatalogStore(db: Database): CatalogStore {
           }
           const reached = [...synced.unchanged, ...room.staysFull];
           const stay = [...reached, ...synced.kept];
+          const { name, state, repositoryKey, checkedAt } = publicPluginEntries;
+          // Refused before this sync, and for no files: whoever opens it asks again.
+          const isOver = and(
+            synced.kept.length > 0 ? inArray(name, [...synced.kept]) : sql`false`,
+            eq(state, 'refused'),
+            isNull(repositoryKey),
+            lte(checkedAt, new Date(startedAt)),
+          );
           await tx
             .delete(publicPluginEntries)
             .where(
               and(
                 itsEntries(key),
-                stay.length > 0 ? notInArray(publicPluginEntries.name, stay) : undefined,
+                stay.length > 0 ? or(notInArray(name, stay), isOver) : undefined,
               ),
             );
           await markReached(tx, key, { reached, dropped: synced.dropped, now });

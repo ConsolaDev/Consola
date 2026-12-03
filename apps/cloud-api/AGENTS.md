@@ -2634,8 +2634,8 @@ installs, updates and runs read what was stored.
   them at most `LINKS_PER_ROUND` (4) links, of those something is installed
   from.
 - **What a public sync reads.** The list, then only the plugins some workspace
-  installed where there is something to ask (the entry leads elsewhere now, or
-  names a branch), and, of a kept list, the folders of its own repository, from
+  installed where there is something to ask (the entry leads elsewhere now,
+  names a branch, or was refused), and, of a kept list, the folders of its own repository, from
   the archive its list came in, so with no call more. Every other row stays
   while its entry is word for word the same, one read since the sync began
   included, and goes when it changed.
@@ -2712,6 +2712,12 @@ installs, updates and runs read what was stored.
   there is no room for is `refused` in words, or its stored version stays when
   it has one, and the marketplace names it in `problems`. What is installed is
   not touched.
+- **A refusal about a repository is asked again.** A repository that was hidden,
+  gone, or answered 404 once says nothing of a plugin's files. So its refusal is
+  kept with no folder and no commit (`isUnread`), and is asked again: by the next
+  opening after 20 hours, or after a Sync now, and, of an installed plugin, by
+  every sync, so its updates are found once it can be read again. Only files
+  that were read and cannot be installed are refused for good, at that commit.
 - **A refused plugin costs almost nothing.** Its files are dropped (a private
   one's as the sync saves, the catalog's after the two hours' grace, and never
   while an install or a ready entry is of them). Its digest and words stay
