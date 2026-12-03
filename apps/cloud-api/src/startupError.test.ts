@@ -8,6 +8,7 @@ const config: CloudConfig = {
   publicUrl: 'http://localhost:5175',
   host: '127.0.0.1',
   port: 3100,
+  trustedProxies: [],
   region: 'eu',
   google: { clientId: 'sprocket-test-client-id', clientSecret: 'sprocket-test-client-secret' },
   githubSignIn: {

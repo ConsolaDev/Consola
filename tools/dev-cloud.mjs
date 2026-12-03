@@ -5,7 +5,8 @@
 //   pnpm dev:cloud:all --no-tunnel        leave the tunnel out
 //   pnpm dev:cloud:all --no-relay         leave the relay out
 //
-//   api     apps/cloud-api on 127.0.0.1:3100, restarting on every edit (tsx watch)
+//   api     apps/cloud-api on 127.0.0.1:3100, restarting on every edit (tsx watch). It is always on
+//           127.0.0.1 here, whatever API_HOST says, since everything below looks for it there
 //   web     apps/cloud-web on http://localhost:5175 (Vite)
 //   gateway apps/session-gateway on the port of the API's SESSION_GATEWAY_URL (3200), restarting
 //           on every edit: only when apps/cloud-api/.env sets GATEWAY_SECRET and
@@ -22,6 +23,9 @@
 //           apps/cloud-api/.env sets CLOUDFLARE_TUNNEL_TOKEN and no cloudflared tunnel is
 //           running already (one started by hand is left alone)
 //
+// The gateway and the relay listen on 127.0.0.1, or where a HOST in their own .env says (the
+// relay's INTERNAL_HOST too), never where the shell's HOST does.
+//
 // It builds the workspace packages they load first (Turborepo's cache makes that quick after
 // the first time). Each line is labelled with the process it came from. Ctrl+C stops everything
 // it started; a second Ctrl+C kills what is left. Secrets are read from the .env files and never
@@ -31,10 +35,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { relayEnv, relaySkipped } from './dev-relay.mjs';
+import { listenHost, relayEnv, relaySkipped } from './dev-relay.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const API_ENV = 'apps/cloud-api/.env';
+const GATEWAY_ENV = 'apps/session-gateway/.env';
+const RELAY_ENV = 'apps/relay/.env';
 const RUNNER_ENV = 'packages/runner/.env';
 /** Where the runner's .env lived while the runner was a command of the host's. */
 const OLD_RUNNER_ENV = 'packages/host/.env';
@@ -113,6 +119,7 @@ function gatewayEnv() {
     SESSION_GATEWAY_URL: template,
     API_URL: `http://127.0.0.1:${port}`,
     PASS_PUBLIC_KEY: publicKey,
+    HOST: listenHost(readEnv(GATEWAY_ENV), 'HOST'),
     PORT: gatewayPort,
     // Saved MCP app documents, each session's on an origin of its own, framed by the web app
     // alone: both or neither, as the API sets APP_DOCUMENTS_URL.
@@ -261,7 +268,11 @@ if (!runnerWhy && runnerEnvFile === OLD_RUNNER_ENV) {
 }
 say(`tunnel  ${tunnelWhy ?? `starting (${apiEnv.CLOUDFLARE_TUNNEL_HOSTNAME || 'named tunnel'})`}`);
 
-start('api', 'pnpm', ['--filter', '@consola/cloud-api', 'run', 'dev'], { essential: true });
+start('api', 'pnpm', ['--filter', '@consola/cloud-api', 'run', 'dev'], {
+  essential: true,
+  // Over the .env's, which the API's loader never lets replace a variable that is set.
+  env: { API_HOST: '127.0.0.1' },
+});
 start('web', 'pnpm', ['--filter', '@consola/cloud-web', 'run', 'dev'], { essential: true });
 
 if (!gatewayWhy) {
@@ -272,7 +283,7 @@ if (!gatewayWhy) {
 
 if (!relayWhy) {
   start('relay', 'pnpm', ['--filter', '@consola/relay', 'run', 'dev'], {
-    env: relayEnv(apiEnv, port),
+    env: relayEnv(apiEnv, port, process.env, readEnv(RELAY_ENV)),
   });
 }
 

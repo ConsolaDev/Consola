@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server';
 import { GITHUB_WEBHOOK_PATH } from './company/adapters/http/gitHubContract.js';
 import { composeApi } from './compose.js';
 import type { Api } from './compose.js';
-import { ConfigError, loadConfig } from './config.js';
+import { ConfigError, hostInUrl, loadConfig } from './config.js';
 import type { CloudConfig } from './config.js';
 import { migrateDatabase, openDatabase } from './persistence/database.js';
 import type { OpenDatabase } from './persistence/database.js';
@@ -45,7 +45,7 @@ try {
   cannotStart(error.problems);
 }
 
-const listenHost = config.host.includes(':') ? `[${config.host}]` : config.host;
+const listenHost = hostInUrl(config.host);
 
 const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config.port }, (info) => {
   console.log(

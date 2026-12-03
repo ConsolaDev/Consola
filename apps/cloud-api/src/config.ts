@@ -104,9 +104,16 @@ export type CloudConfig = {
   databaseUrl: string;
   authSecret: string;
   publicUrl: string;
-  /** `HOST` (`127.0.0.1` when unset): the address the API listens on. */
+  /** `API_HOST` (`127.0.0.1` when unset): the address the API listens on. */
   host: string;
   port: number;
+  /**
+   * `TRUSTED_PROXIES`: the addresses and ranges of the proxies in front of the API, whose word for
+   * who a request came from counts (accounts' `forwardedFor`). Each must hold proxies alone, never
+   * an address one of them sees callers from. Empty when unset. Loopback is trusted too, and is
+   * never listed here (`LOOPBACK_PROXIES`).
+   */
+  trustedProxies: string[];
   /** The deployment's region (`REGION`), which every new workspace is made in. */
   region: Region;
   google: { clientId: string; clientSecret: string };
@@ -163,7 +170,7 @@ export type CloudConfig = {
   relayLoopback: boolean;
 };
 
-/** Where the web app's dev proxy, the runner and the webhook tunnel expect the API. */
+/** Where the web app's dev proxy and the runner expect the API. */
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 3100;
 
@@ -248,34 +255,68 @@ const MAKE_A_PASS_KEY = '`pnpm --filter @consola/cloud-api pass-key:generate` ma
 /** What a header carries: printable ASCII and no space, since `Bearer <secret>` splits on one. */
 const HEADER_SAFE = /^[\x21-\x7e]+$/;
 
-/**
- * A DNS host name or dotted IPv4 address: labels of ASCII letters, digits and inner dashes.
- * `new URL` then checks that an IPv4 address's octets are in range.
- */
-const BIND_HOST_LABELS =
-  /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+/** The zone of an IPv6 address, the interface it is on (`fe80::1%eth0`), as `net.isIP` takes it. */
+const IPV6_ZONE = /%[0-9a-z.:-]+$/i;
 
 /**
- * Whether `value` (already trimmed) is a bind host Node's `net.Server.listen` accepts: an IPv4
- * address, an unbracketed IPv6 address (`::`, `::1`), or a DNS host name, with no scheme, port,
- * path or whitespace.
+ * Whether `value` is an IPv4 address, or an IPv6 one, with its zone or none: what `net.isIP` says
+ * of it, which this parser may not import. Zod's `ipv4` takes only the plain four decimals, so no
+ * other spelling of one (`127.1`, `010.0.0.1`, `0x7f.1`) is an address here.
+ */
+const isIpAddress = (value: string) =>
+  z.ipv4().safeParse(value).success || z.ipv6().safeParse(value.replace(IPV6_ZONE, '')).success;
+
+/** One label of a host name. Underscores count, as container networks' names have them. */
+const HOST_LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/i;
+
+/** A label that reads as a number: a name that ends in one is another spelling of an IPv4. */
+const NUMERIC_LABEL = /^(?:\d+|0x[0-9a-f]*)$/i;
+
+/**
+ * Whether `value` (already trimmed) is a host to listen on: an IP address, IPv6 with no brackets,
+ * or a host name, which may end in one dot. A name whose last label is a number is refused, since
+ * the resolver reads it as an address (`0` is `0.0.0.0`).
  */
 function isBindHost(value: string): boolean {
-  if (!HEADER_SAFE.test(value) || /[/?#@\\[\]]/.test(value)) return false;
-  if (!value.includes(':') && !BIND_HOST_LABELS.test(value)) return false;
-  try {
-    const url = new URL(value.includes(':') ? `http://[${value}]/` : `http://${value}/`);
-    return (
-      url.pathname === '/' &&
-      url.search === '' &&
-      url.hash === '' &&
-      url.port === '' &&
-      url.username === '' &&
-      url.password === ''
-    );
-  } catch {
-    return false;
+  if (isIpAddress(value)) return true;
+  const labels = value.replace(/\.$/, '').split('.');
+  return (
+    labels.every((label) => HOST_LABEL.test(label)) && !NUMERIC_LABEL.test(labels.at(-1) ?? '')
+  );
+}
+
+/** `host` (`API_HOST`) as an address writes it: IPv6 in brackets, its zone's `%` escaped. */
+export const hostInUrl = (host: string): string =>
+  host.includes(':') ? `[${host.replace('%', '%25')}]` : host;
+
+/** An address, or a range of them (`10.0.4.0/28`), as Better Auth reads a trusted proxy. */
+const ADDRESS_OR_RANGE = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()]);
+
+/**
+ * An address in the one spelling it has (`2001:db8::ffff:102:304`), since Better Auth takes some
+ * spellings of an IPv6 address that end in an IPv4 (`2001:db8:0:0:0:ffff:1.2.3.4`) for that IPv4.
+ */
+const oneSpelling = (address: string) =>
+  address.includes(':') ? new URL(`http://[${address}]`).hostname.slice(1, -1) : address;
+
+/** An IPv4 address written as IPv6 (`::ffff:10.0.0.1`), in its one spelling (`::ffff:a00:1`). */
+const IPV4_AS_IPV6 = /^::ffff:[^:]+:[^:]+$/;
+
+/** One entry of `TRUSTED_PROXIES`, in its one spelling, or what is wrong with it. */
+function readTrustedProxy(entry: string): { proxy: string } | { problem: string } {
+  if (!ADDRESS_OR_RANGE.safeParse(entry).success) {
+    return { problem: 'is not an IP address or a range of them (such as 10.0.4.0/28)' };
   }
+  const [written = '', prefix] = entry.split('/');
+  if (prefix === '0') {
+    return { problem: 'trusts every address: name your own proxies alone' };
+  }
+  const address = oneSpelling(written);
+  // Better Auth reads one as the IPv4, so a range of them would not mean what it says.
+  if (IPV4_AS_IPV6.test(address)) {
+    return { problem: 'is an IPv4 address written as IPv6: write it as IPv4' };
+  }
+  return { proxy: prefix === undefined ? address : `${address}/${prefix}` };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -448,7 +489,7 @@ const rawEnv = z.object({
     .string()
     .refine(isRegion, `must be one of ${REGIONS.join(', ')}`)
     .optional(),
-  HOST: z
+  API_HOST: z
     .string()
     .transform((value, context) => {
       const trimmed = value.trim();
@@ -459,6 +500,21 @@ const rawEnv = z.object({
         message: 'must be a host name or IP address with no scheme, port or spaces',
       });
       return z.NEVER;
+    })
+    .optional(),
+  TRUSTED_PROXIES: z
+    .string()
+    .transform((value, context) => {
+      const entries = value
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== '');
+      return entries.flatMap((entry) => {
+        const read = readTrustedProxy(entry);
+        if ('proxy' in read) return [read.proxy];
+        context.addIssue({ code: 'custom', message: `"${entry}" ${read.problem}` });
+        return [];
+      });
     })
     .optional(),
   PORT: z.coerce
@@ -592,7 +648,8 @@ const unsetWhenEmpty = (value: string | undefined) => (value === '' ? undefined 
 /** The variables that are optional one by one, each unset when empty. */
 const OPTIONAL = [
   'REGION',
-  'HOST',
+  'API_HOST',
+  'TRUSTED_PROXIES',
   'PORT',
   ...RUNNER_SETTINGS,
   ...GATEWAY_SETTINGS,
@@ -800,8 +857,9 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     databaseUrl: parsed.DATABASE_URL,
     authSecret: parsed.BETTER_AUTH_SECRET,
     publicUrl: parsed.PUBLIC_URL,
-    host: parsed.HOST ?? DEFAULT_HOST,
+    host: parsed.API_HOST ?? DEFAULT_HOST,
     port: parsed.PORT ?? DEFAULT_PORT,
+    trustedProxies: parsed.TRUSTED_PROXIES ?? [],
     region: parsed.REGION ?? DEFAULT_REGION,
     google: { clientId: parsed.GOOGLE_CLIENT_ID, clientSecret: parsed.GOOGLE_CLIENT_SECRET },
     githubSignIn:
@@ -855,4 +913,14 @@ export function seedRefusal(databaseUrl: string): string | null {
     return 'The demo seed needs a PGlite folder (DATABASE_URL=pglite:<folder>): a database in memory ends with the seed.';
   }
   return null;
+}
+
+/**
+ * The hosts the demo seed asks for a running API, `host` being its own `API_HOST`: both loopbacks
+ * whatever that says, since the API may run with other settings than the seed's, then `host`
+ * itself when it is one address or name. `0.0.0.0` and `::` are every address, loopback included.
+ */
+export function seedProbeHosts(host: string): string[] {
+  const everyAddress = host === '0.0.0.0' || host === '::';
+  return [...new Set(['127.0.0.1', '::1', ...(everyAddress ? [] : [host])])];
 }

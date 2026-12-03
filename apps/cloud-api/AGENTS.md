@@ -9,8 +9,9 @@ This file guides coding agents working in `apps/cloud-api`
 ## What the app is
 
 One app, with one database and one migration chain, hosted in one region
-(the deployment's `REGION`). It listens on `127.0.0.1:3100` (`HOST`, `PORT`). The web
-app (`apps/cloud-web`) reaches it through the web app's own origin, since Vite
+(the deployment's `REGION`). It listens on `127.0.0.1:3100` unless `API_HOST`
+and `PORT` say otherwise (not `HOST`, which some shells export). The web app
+(`apps/cloud-web`) reaches it through the web app's own origin, since Vite
 proxies `/api` here; a workspace's runner reaches it over the runner's socket;
 GitHub reaches it with the App's webhooks; the session gateway
 (`apps/session-gateway`) asks it where a session's host is (below, "The
@@ -154,7 +155,9 @@ Each part is built in rings, and imports point inward only.
   (`mayJoin`), the ways to sign in and which a deployment offers
   (`signInMethods.ts`: `SIGN_IN_METHODS`, `offeredSignInMethods`, an emailed
   code's length, life and tries), a new account's name (`nameForNewAccount`
-  in `person.ts`), a sign-in code's email (`signInCodeEmail.ts`), what a new workspace needs (`checkNewWorkspace`) and who owns it
+  in `person.ts`), a sign-in code's email (`signInCodeEmail.ts`), whom a
+  request came from (`clientAddress.ts`: `forwardedFor`, `LOOPBACK_PROXIES`),
+  what a new workspace needs (`checkNewWorkspace`) and who owns it
   (`CREATOR_ROLE`), which workspace a new session opens
   (`defaultActiveWorkspace`), who may change how a workspace looks
   (`mayManageWorkspace`) and the icons it may wear (`WORKSPACE_ICONS`,
@@ -368,7 +371,8 @@ Each part is built in rings, and imports point inward only.
 - `src/config.ts` parses the environment, `REGION` included (one of
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
-  whose regions it checks `REGION` against.
+  whose regions it checks `REGION` against. So it reads addresses (`API_HOST`,
+  `TRUSTED_PROXIES`) with Zod, not `node:net`.
 - `src/seed.ts` is the demo seed's entry (below, "Runs").
 
 ## The dependency rule
@@ -584,6 +588,40 @@ succeeds (`LAST_SIGN_IN_COOKIE`, `rememberedSignIn`): readable by the page (not
 httpOnly), the session cookie's other attributes, 30 days, holding only the
 way (`google`, `github` or `email`, `signInMethodOf`). Nothing of it is
 written to the database, and signing out leaves it.
+
+**Whom the rate limit counts.** Better Auth limits sign-in per client address
+(three tries every ten seconds), which it reads from `x-forwarded-for`, a
+header any caller can write. So each request from a socket reaches Better Auth
+with its connection's own address added at the header's right end, on the
+request itself (`addClientAddress`, `adapters/http/clientAddress.ts`, over
+`forwardedFor`). Never hand on a new `Request` instead: the server then cannot
+clear a body nobody read, and ends a kept-open connection a proxy may have sent
+another person's request on. Better Auth reads the header from that end, skips the trusted proxies
+(`advanced.ipAddress.trustedProxies`) and takes the first address left:
+
+- A caller that is no trusted proxy is the client, whatever it wrote.
+- Trusted are the proxies on this machine (`LOOPBACK_PROXIES`: Vite's, in
+  development) and those `TRUSTED_PROXIES` names (`config.trustedProxies`:
+  addresses and ranges, never `/0`). Name every hop: one left out is taken for
+  the client, so everybody behind it shares one limit.
+- A trusted range must hold proxies alone, and be as narrow as it can, never
+  an address a proxy sees callers from (a VPN's, a cluster's pods or nodes):
+  Better Auth skips a trusted caller too and takes what that caller wrote. So
+  each proxy must see real client addresses. In Kubernetes, that is
+  `externalTrafficPolicy: Local` on the ingress's Service, or the load
+  balancer's own equivalent; otherwise the ingress sees a node's address.
+- A trusted proxy must add its caller's address to the header, or set the
+  header to it. One that passes its caller's header on unchanged lets callers
+  pick their address.
+- With `API_HOST` not loopback, nothing but those proxies may be able to reach
+  the API's port, nor any of them past the one before it.
+- With every hop trusted (a browser on this machine, in development) or no
+  address to the connection, a request has no client: all of those share one
+  limit, and Better Auth says so once, in a warning.
+
+A request made in process (a suite's `app.request`) has no socket, and its
+header goes as it is. `auth.api` limits nothing and reads no address, so only
+`handleAuth` needs this; a session's `ip_address` is written there too.
 
 ## Workspaces
 
@@ -1452,9 +1490,13 @@ under `company/`.
   agent run of it (`seedDemoAgentRun`: a stopped session holding the
   orchestrator's report, and its run, once per workspace,
   `demo-agent-run-<workspace>`). It refuses any database but a PGlite folder
-  (`seedRefusal`, in `config.ts`), and refuses while anything answers on the
-  configuration's `PORT`, since PGlite takes one process per folder: stop the
-  API first. It is never reachable over HTTP.
+  (`seedRefusal`, in `config.ts`), and refuses while anything listens on the
+  configuration's `PORT`, on `127.0.0.1`, `::1` or its `API_HOST`
+  (`seedProbeHosts`), since PGlite takes one process per folder: stop the API
+  first. It does not see an API on another port, or one that listens only on
+  an address that is none of those; PGlite leaves no lock to ask instead (its
+  `postmaster.pid` is the same in every process, and outlives a killed one).
+  It is never reachable over HTTP.
 
 ## Cloud sessions
 
@@ -1701,8 +1743,8 @@ in `company/domain/agentRun.ts`, the use cases in
     id on GitHub, which a workspace must hold (else 422
     `unknown_installation`); required unless the payload names one;
   - `--action <action>`: the event's action, `opened` by default;
-  - `--api-url <url>`: where the API is, `http://127.0.0.1:<PORT>` by
-    default (3100);
+  - `--api-url <url>`: where the API is, by default where `API_HOST` and
+    `PORT` say (`http://127.0.0.1:3100`; `scripts/api-origin.mjs`);
   - `--env <file>`: the env file to read, `apps/cloud-api/.env` by default.
 
 ## Requests from Slack

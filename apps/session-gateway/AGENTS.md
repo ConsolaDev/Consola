@@ -84,7 +84,9 @@ whatever it carries, and no lookup is ever made for it. The session's id is
 In order (`application/gateway.ts`):
 
 1. **The address.** A host name that is no session's address, or whose tag
-   is not the API's, is 404, and nothing is asked of anyone.
+   is not the API's, is 404, and nothing is asked of anyone. One answer comes
+   before it: `GET /healthz` on a host under no gateway suffix (below, "Health
+   check").
 2. **A preflight** (`OPTIONS`) is answered by the gateway, with what the host
    allows (t3's browser API CORS: any origin, no cookies), and never forwarded.
 3. **The pass.** Every request but the descriptor
