@@ -19,12 +19,14 @@ import {
   isAccessLost,
   mayReadSource,
   neededBy,
-  NOT_SYNCED_YET,
+  offeredStateOf,
+  readLink,
   readRef,
-  readRepository,
   serverHostsOf,
   shownSync,
-  SUGGESTED_MARKETPLACES,
+  sourceKindOf,
+  sourceTitleOf,
+  uncheckedCommitOf,
   SYNC_CUT_OFF,
   updateOf,
   webAddress,
@@ -37,6 +39,7 @@ import type {
   PluginInstall,
   StoredSource,
 } from './plugins.js';
+import { KEPT_LISTS } from '../../shared/pluginLists.js';
 import type { SyncFacts } from '../../shared/pluginSync.js';
 
 const SHA = 'a'.repeat(40);
@@ -72,6 +75,7 @@ const readyAt = (path: string, commit = SHA, digest = 'digest-1'): EntryState =>
   commit,
   path,
   digest,
+  isOffered: true,
 });
 
 const SYNCED: SyncFacts = {
@@ -113,6 +117,7 @@ const marketplace = (over: Partial<StoredSource> = {}): StoredSource => ({
   repository: 'sprocket/claude-code-marketplace',
   repositoryId: 7,
   ref: null,
+  path: '',
   private: false,
   addedBy: 'ana',
   addedAt: '2026-12-02T09:00:00.000Z',
@@ -142,33 +147,106 @@ const install = (over: Partial<PluginInstall> = {}): PluginInstall => ({
   ...over,
 });
 
-describe('a repository as a person types it', () => {
+describe('a link as a person types it', () => {
   it.each([
-    ['sprocket/claude-code-marketplace', 'sprocket/claude-code-marketplace'],
-    [' https://github.com/Sprocket/tools.git ', 'Sprocket/tools'],
-    ['https://www.github.com/sprocket/tools/', 'sprocket/tools'],
-  ])('reads %j as %j', (typed, read) => {
-    expect(readRepository(typed)).toBe(read);
+    ['sprocket/tools', 'sprocket/tools', null, ''],
+    [' https://github.com/Sprocket/tools.git ', 'Sprocket/tools', null, ''],
+    ['https://www.github.com/sprocket/tools/', 'sprocket/tools', null, ''],
+    ['https://github.com/sprocket/tools?tab=readme#top', 'sprocket/tools', null, ''],
+    ['https://github.com/sprocket/tools/tree/main', 'sprocket/tools', 'main', ''],
+    [
+      'https://github.com/sprocket/tools/tree/v2/plugins/notes/',
+      'sprocket/tools',
+      'v2',
+      'plugins/notes',
+    ],
+    ['sprocket/tools/tree/main/plugins/notes', 'sprocket/tools', 'main', 'plugins/notes'],
+    ['sprocket/tools/plugins/notes', 'sprocket/tools', null, 'plugins/notes'],
+    [
+      'https://github.com/sprocket/tools/tree/main/my%20plugin',
+      'sprocket/tools',
+      'main',
+      'my plugin',
+    ],
+  ])('reads %j', (typed, repository, ref, path) => {
+    expect(readLink(typed)).toEqual({ ok: true, repository, ref, path });
   });
 
   it.each([
     '',
     'sprocket',
-    'a/b/c',
     'sprocket/..',
     '-sprocket/tools',
     'https://gitlab.com/sprocket/tools',
     'http://github.com/sprocket/tools',
-    'https://github.com/sprocket/tools?tab=readme',
+    'github.com/sprocket/tools',
+    'sprocket/tools/tree',
   ])('refuses %j', (typed) => {
-    expect(readRepository(typed)).toBeNull();
+    expect(readLink(typed)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Enter a GitHub repository'),
+    });
+  });
+
+  it('refuses a file, a ref git would not take, and a folder that is none', () => {
+    const at = (rest: string) => readLink(`https://github.com/sprocket/tools/${rest}`);
+    expect(at('blob/main/plugins/notes/README.md')).toEqual({
+      ok: false,
+      message: 'Link to the plugin’s folder, not to a file in it.',
+    });
+    for (const ref of [
+      '..',
+      '-x',
+      'a%20b',
+      'a~1',
+      // A pull request's, escaped or not, and what is escaped twice.
+      'refs%2Fpull%2F1%2Fhead',
+      'pull%2F1%2Fhead',
+      'refs%252Fpull%252F1%252Fhead',
+      'release%2F2.0',
+      'a%5Cb',
+      'a%00b',
+      'a%E2%80%8Bb',
+      'a%E2%80%AEb',
+      'a%zz',
+    ]) {
+      expect(at(`tree/${ref}`), ref).toEqual({
+        ok: false,
+        message: 'Link to a branch, a tag or a commit whose name has no slash in it.',
+      });
+    }
+    // A slash of the address itself is where the folder begins.
+    expect(at('tree/refs/pull/1/head')).toMatchObject({ ref: 'refs', path: 'pull/1/head' });
+    expect(at('tree/v2.0')).toMatchObject({ ref: 'v2.0' });
+    expect(at(`tree/${SHA.slice(0, 7)}`)).toMatchObject({ ref: SHA.slice(0, 7) });
+    expect(readLink('sprocket/tools/tree/refs%2Fpull%2F1%2Fhead')).toMatchObject({ ok: false });
+    for (const path of [
+      'plugins/../../x',
+      'plugins/./x',
+      'plugins//x',
+      'plugins/%2e%2e/x',
+      'plugins/a%2Fb',
+      'plugins/a%5Cb',
+      'plugins/a%00b',
+      'plugins/a%0Ab',
+      'plugins/%zz',
+      'x'.repeat(401),
+    ]) {
+      expect(at(`tree/main/${path}`), path).toEqual({
+        ok: false,
+        message: 'That is not a folder of a repository.',
+      });
+    }
   });
 
   it('reads no ref as the default branch, and refuses one git would not take', () => {
     expect(readRef(undefined)).toEqual({ ok: true, ref: null });
     expect(readRef('  ')).toEqual({ ok: true, ref: null });
-    expect(readRef('release/2.0')).toEqual({ ok: true, ref: 'release/2.0' });
-    for (const ref of ['..', '-x', 'a b', 'x/../y', 'x/', 'a~1', 'a@{1}']) {
+    expect(readRef('release-2.0')).toEqual({ ok: true, ref: 'release-2.0' });
+    for (const ref of [
+      ...['..', '-x', 'a b', 'x/../y', 'x/', 'a~1', 'a@{1}', 'release/2.0'],
+      ...['refs/pull/1/head', 'pull/1/head', 'refs%2Fpull', 'a\\b', 'a\u0000b', 'a\u200bb'],
+    ]) {
       expect(readRef(ref)).toMatchObject({ ok: false });
     }
   });
@@ -192,6 +270,14 @@ describe('an update', () => {
     expect(updateOf(install(), refused)).toBeNull();
     expect(updateOf(install(), reading(undefined))).toBeNull();
     expect(updateOf(install(), undefined)).toBeNull();
+  });
+
+  it('is said while its files are not offered, which nobody is shown then', () => {
+    const state = readyAt('plugins/review-kit', OTHER, 'digest-2');
+    const unoffered = reading(state.state === 'ready' ? { ...state, isOffered: false } : state);
+    expect(updateOf(install(), unoffered)).toBe(OTHER);
+    expect(offeredStateOf(unoffered, 'review-kit')).toBeUndefined();
+    expect(offeredStateOf(reading(state), 'review-kit')).toEqual(state);
   });
 
   it('reads no name an object has of its own', () => {
@@ -220,7 +306,7 @@ describe('a private marketplace the workspace can no longer read', () => {
     expect(updateOf(install(), moved)).toBeNull();
     expect(updateOf(install(), { ...moved, isLost: false })).toBe(OTHER);
     expect(
-      dependencyState({ name: 'diff-tools' }, lost, { marketplaces: [lost], installs: [] }),
+      dependencyState({ name: 'diff-tools' }, lost, { sources: [lost], installs: [] }),
     ).toEqual({ status: 'missing', message: ACCESS_LOST });
   });
 });
@@ -299,8 +385,8 @@ describe('a sync, as it is shown', () => {
 });
 
 describe('what a plugin needs', () => {
-  const all = (installs: PluginInstall[] = [], marketplaces = [marketplace()]) => ({
-    marketplaces,
+  const all = (installs: PluginInstall[] = [], sources = [marketplace()]) => ({
+    sources,
     installs,
   });
 
@@ -316,9 +402,9 @@ describe('what a plugin needs', () => {
     expect(dependencyState({ name: 'nowhere' }, marketplace(), all())).toMatchObject({
       status: 'missing',
     });
+    // Not read yet is not missing: it comes with the plugin once it is read.
     expect(dependencyState({ name: 'unread' }, marketplace(), all())).toEqual({
-      status: 'missing',
-      message: NOT_SYNCED_YET,
+      status: 'available',
     });
     expect(dependencyState({ name: 'packaged' }, marketplace(), all())).toEqual({
       status: 'missing',
@@ -524,10 +610,66 @@ describe('who may have a marketplace read', () => {
     expect(mayReadSource('owner', { private: true })).toBe(true);
   });
 
-  it('suggests Consola’s own marketplace first', () => {
-    expect(SUGGESTED_MARKETPLACES.map((each) => each.repository)).toEqual([
-      'ConsolaDev/consola-plugins-marketplace',
-      'anthropics/claude-plugins-official',
-    ]);
+  it('is nobody’s to ask where Consola never reads: the list alone refuses it', () => {
+    const nothingRead = marketplace({ listing: listing({}) });
+    expect(offeredStateOf(nothingRead, 'packaged')).toEqual({
+      state: 'refused',
+      problem: 'It is an npm package.',
+      commit: null,
+    });
+    expect(offeredStateOf(nothingRead, 'unread')).toBeUndefined();
+  });
+});
+
+describe('a source’s kind', () => {
+  const [list] = KEPT_LISTS;
+  const repositoryId = list?.repositoryId ?? 0;
+
+  it('is worked out of where it is, by its repository’s id', () => {
+    expect(sourceKindOf(marketplace({ repositoryId }))).toBe('list');
+    expect(sourceKindOf(marketplace({ repositoryId, ref: 'next' }))).toBe('link');
+    expect(sourceKindOf(marketplace({ repositoryId, path: 'plugins/notes' }))).toBe('link');
+    expect(sourceKindOf(marketplace({ repositoryId, private: true }))).toBe('private');
+    // Its name says nothing.
+    expect(sourceKindOf(marketplace({ repository: list?.repository ?? '' }))).toBe('link');
+  });
+
+  it('gives a kept list its own title, whatever its file says', () => {
+    expect(sourceTitleOf(marketplace({ repositoryId }))).toBe(list?.title);
+    expect(sourceTitleOf(marketplace())).toBe('sprocket-tools');
+  });
+});
+
+describe('a commit nobody checked', () => {
+  type Place = MarketplaceEntry['source'];
+  const OWN: Place = { kind: 'path', path: 'plugins/notes' };
+  const at = (ref: string | null, source: Place = OWN, repository = 'sprocket/tools') =>
+    uncheckedCommitOf(
+      { repository, marketplaceRepository: 'Sprocket/Tools', entry: { source } },
+      { ref },
+    );
+  const own = (more: { ref?: string; sha?: string } = {}): Place => ({
+    ...{ kind: 'github' as const, repository: 'sprocket/tools' },
+    ...more,
+  });
+
+  it('is any but one of the default branch, in the list’s own repository', () => {
+    const words = 'Consola has not checked that this commit is on a branch of sprocket/tools.';
+    expect(at(null)).toBeNull();
+    expect(at(null, own())).toBeNull();
+    // A source with a ref of its own, whatever that looks like.
+    for (const ref of ['main', 'v2.0', SHA.slice(0, 7), SHA, 'refs/pull/1/head']) {
+      expect(at(ref), ref).toBe(words);
+      expect(at(ref, own()), ref).toBe(words);
+    }
+    // A ref or a commit its list chose, in its own repository.
+    for (const chosen of [{ ref: 'refs/pull/1/head' }, { ref: 'main' }, { sha: SHA }]) {
+      expect(at(null, own(chosen))).toBe(words);
+    }
+    // Another repository, with a ref or with none.
+    for (const chosen of [{}, { ref: 'refs/pull/1/head' }, { sha: SHA }]) {
+      const elsewhere = { ...own(chosen), repository: 'sprocket/another' } as Place;
+      expect(at(null, elsewhere, 'sprocket/another')).toContain('sprocket/another');
+    }
   });
 });

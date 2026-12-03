@@ -289,7 +289,8 @@ const NO_LINK =
 const FILE_LINK = 'Link to the plugin’s folder, not to a file in it.';
 const BAD_FOLDER = 'That is not a folder of a repository.';
 const FOLDER_MAX = 400;
-const CONTROL = /[\u0000-\u001f\u007f]/;
+/** A character nobody sees: a control character, or one that only formats text. */
+const UNSEEN = /\p{C}/u;
 
 /** A step of an address as it was before it was escaped, or null when it does not read. */
 function unescaped(step: string): string | null {
@@ -318,29 +319,34 @@ export function readLink(text: string): ReadLink {
   const isTree = rest[0] === 'tree';
   if (isTree && rest.length < 2) return refused(NO_LINK);
   const read = rest.map((step) => (isAddress ? unescaped(step) : step));
-  const ref = readRef(isTree ? (read[1] ?? ' ') : undefined);
+  // An address that names no ref, or one that does not read, is never the default branch's.
+  const ref = isTree ? readRef(read[1] ?? '%') : readRef(undefined);
   if (!ref.ok) return refused(ref.message);
+  if (isTree && ref.ref === null) return refused(NO_LINK);
   const steps = read.slice(isTree ? 2 : 0);
   const isFolder = steps.every(
     (step) => step !== null && step !== '' && step !== '.' && step !== '..' && !/[/\\]/.test(step),
   );
   const path = steps.join('/');
-  if (!isFolder || CONTROL.test(path) || path.length > FOLDER_MAX) return refused(BAD_FOLDER);
+  if (!isFolder || UNSEEN.test(path) || path.length > FOLDER_MAX) return refused(BAD_FOLDER);
   return { ok: true, repository: `${owner}/${name}`, ref: ref.ref, path };
 }
 
-/** A ref as a person types it: null for the default branch, or why it is not one. */
+/**
+ * A ref as a person gives it, unescaped once: null for the default branch, or why it is none. It is
+ * one name with no `/`, so never a ref GitHub keeps for a pull request (`refs/pull/1/head`), whose
+ * commits anyone can write, and never one that is still escaped.
+ */
 export function readRef(
   text: string | undefined,
 ): { ok: true; ref: string | null } | { ok: false; message: string } {
   const ref = text?.trim() ?? '';
   if (ref === '') return { ok: true, ref: null };
   const isRef =
-    /^[^\s~^:?*[\\\u0000-\u001f\u007f]{1,250}$/.test(ref) &&
-    !/^[-/.]|\.\.|@\{|\/\/|[/.]$/.test(ref);
+    /^[^\s~^:?*[\\/%]{1,250}$/.test(ref) && !UNSEEN.test(ref) && !/^[-.]|\.\.|@\{|\.$/.test(ref);
   return isRef
     ? { ok: true, ref }
-    : { ok: false, message: 'Enter a branch, a tag or a commit of the repository.' };
+    : { ok: false, message: 'Link to a branch, a tag or a commit whose name has no slash in it.' };
 }
 
 export const isSha = (text: string): boolean => SHA.test(text);
@@ -537,27 +543,27 @@ export const forRunOf = (of: Omit<ApprovedPlugin, 'path'>): PluginForRun =>
     of.entry,
   );
 
-const COMMIT_REF = /^[0-9a-f]{7,40}$/i;
-
-/** Whether a source is read at one commit, as its ref names it. */
-const isOneCommit = (ref: string | null, commits: readonly string[]): boolean =>
-  ref !== null &&
-  COMMIT_REF.test(ref) &&
-  commits.some((commit) => commit.startsWith(ref.toLowerCase()));
-
 /**
  * What a person is told of a plugin whose commit Consola has not checked: GitHub serves a fork's
- * commits under the repository's name. Whoever writes a list chooses the commit of a plugin of
- * another repository, and whoever shares a link to one commit chooses that.
+ * commits, and every pull request's, under the repository's name. They are told unless the commit
+ * can only be the repository's own: its source is read at the repository's default branch, as GitHub
+ * says which that is, and its files are a folder of that very repository, with no ref and no commit
+ * that whoever writes the list, or shares the link, chose.
  */
 export function uncheckedCommitOf(
-  of: { repository: string; marketplaceRepository: string; commit: string },
-  source: Pick<StoredSource, 'ref' | 'listing'>,
+  of: {
+    repository: string;
+    marketplaceRepository: string;
+    entry: Pick<MarketplaceEntry, 'source'>;
+  },
+  source: Pick<StoredSource, 'ref'>,
 ): string | null {
-  const isElsewhere = !sameRepository(of.repository, of.marketplaceRepository);
-  return isElsewhere || isOneCommit(source.ref, [source.listing.commit, of.commit])
-    ? `Consola has not checked that this commit is on a branch of ${of.repository}.`
-    : null;
+  const place = of.entry.source;
+  const isChosen = place.kind === 'github' && (place.ref !== undefined || place.sha !== undefined);
+  const isOwn = sameRepository(of.repository, of.marketplaceRepository);
+  return isOwn && source.ref === null && !isChosen
+    ? null
+    : `Consola has not checked that this commit is on a branch of ${of.repository}.`;
 }
 
 /** A skill as its plugin writes it, and as agents are given it, when they are. */
