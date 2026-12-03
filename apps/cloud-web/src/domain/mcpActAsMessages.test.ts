@@ -12,6 +12,7 @@ import {
   maySaveAnyway,
   needLabel,
   needOf,
+  needWhy,
   oldCredentialWords,
   otherTokenSiteWarning,
   serverNameOf,
@@ -165,8 +166,8 @@ describe('who it acts as now', () => {
       name: 'No one yet',
     });
     expect(
-      actsAsIdentity({ ...oauth, actsAs: null, reconnectReason: 'person_left' }, person).how,
-    ).toBe('The person it acted as left the workspace.');
+      actsAsIdentity({ ...oauth, actsAs: null, reconnectReason: 'person_left' }, person),
+    ).toMatchObject({ name: 'No one now', how: 'The person it acted as left the workspace.' });
     expect(
       actsAsIdentity({ ...bearer, auth: 'client_credentials', actsAs: null }, person),
     ).toMatchObject({ kind: 'no-one', name: 'No one now' });
@@ -196,6 +197,7 @@ describe('how a service account’s connection stands', () => {
       expect(words).toMatch(/refused its client ID and secret/);
       expect(words).not.toMatch(/[Ss]ign in again|\bkey\b/);
     }
+    expect(needWhy('credentials', refused)).toMatch(/refused its client ID and secret/);
     expect(connectionHealthWords(refused, 'servers')).toContain('Press Enter credentials.');
     expect(connectionHealthWords(refused, 'member')).toContain('Ask an owner or admin');
   });

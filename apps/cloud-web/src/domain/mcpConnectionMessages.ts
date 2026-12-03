@@ -780,7 +780,7 @@ export function clientSecretOffWords(why: NoClientSecretReason | 'unknown'): str
     case 'unreachable':
       return 'This server didn’t answer, so Consola can’t tell whether it takes these.';
     case 'unknown':
-      return 'Consola couldn’t ask this server whether it takes these.';
+      return 'Not known for this server.';
     default:
       return 'This server’s way of taking these isn’t one Consola can use safely.';
   }
@@ -871,7 +871,7 @@ export function actsAsIdentity(
   if (actsAs === null) {
     return {
       kind: 'no-one',
-      name: 'No one yet',
+      name: reconnectReason === 'person_left' ? 'No one now' : 'No one yet',
       how:
         reconnectReason === 'person_left'
           ? 'The person it acted as left the workspace.'
@@ -887,6 +887,20 @@ export function actsAsIdentity(
         : (name ?? 'Someone no longer in this workspace'),
     how: 'Their own sign-in',
   };
+}
+
+/** Why a connection that acts as someone does not work, beside the button that puts it right. */
+export function needWhy(need: McpNeed, connection: ConnectionFacts): string {
+  switch (need) {
+    case 'sign-in':
+      return 'This sign-in ended, or the server refused it. Its admin may have to allow Consola first.';
+    case 'key':
+      return 'Consola can no longer read its key.';
+    case 'credentials':
+      return connection.reconnectReason === 'credentials_refused'
+        ? 'The service refused its client ID and secret, or the token they gave.'
+        : 'It needs its client ID and secret again.';
+  }
 }
 
 /** In a connection's drawer, over who it acts as. */

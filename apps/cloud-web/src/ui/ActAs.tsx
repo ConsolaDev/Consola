@@ -483,7 +483,6 @@ function ServiceAccountFields({
             <Words text={keyHint} />
           </p>
         )}
-        {keyed && note !== null && <p className="hint">{note}</p>}
         {host !== null && (
           <p className="hint act-as-sealed">
             <LockKeyhole size={12} aria-hidden="true" />
@@ -501,6 +500,7 @@ function ServiceAccountFields({
         )}
       </div>
       <div className="act-as-more">
+        {keyed && note !== null && <p className="hint">{note}</p>}
         {guide !== null && <HowToGet key={method} guide={guide} />}
         {keyed ? (
           <KeyHeaderChoice

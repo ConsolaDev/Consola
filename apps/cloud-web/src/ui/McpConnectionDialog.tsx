@@ -431,6 +431,19 @@ export function McpConnectionDialog({
           : 'Add an MCP';
   // The service the form was started from, while it still carries its name.
   const chosen = MCP_CATALOGUE.find((entry) => entry.name === draft.displayName);
+  // The regions its address takes, and the one chosen.
+  const regions: Regions | null =
+    start !== undefined || chosen?.regions === undefined
+      ? null
+      : {
+          all: chosen.regions,
+          chosen: region[chosen.id] ?? chosen.regions[0] ?? '',
+          disabled: pending,
+          onChoose: (value) => {
+            setRegion((last) => ({ ...last, [chosen.id]: value }));
+            change({ ...draft, url: draftFromCatalogue(draft, chosen, value).url });
+          },
+        };
   // Whose server it is, as the address typed says; a logo only where its host is the vendor's.
   const brand = brandOfMcp(draft.url);
   const host = hostOfMcp(draft.url);
@@ -521,71 +534,50 @@ export function McpConnectionDialog({
               </p>
             ))}
           <form ref={form} className="form" noValidate onSubmit={(event) => void submit(event)}>
-            {!editing && start === undefined && (!folded || chosen?.regions !== undefined) && (
+            {!editing && start === undefined && !folded && (
               <fieldset
                 className="field"
                 disabled={pending}
-                aria-describedby={folded ? undefined : `${id}-catalogue-hint`}
+                aria-describedby={`${id}-catalogue-hint`}
               >
-                <legend className={folded ? 'sr-only' : 'label'}>
-                  {folded ? (chosen?.name ?? 'Service') : 'Start from'}
-                </legend>
-                {!folded && (
-                  <div className="mcp-services">
-                    {MCP_CATALOGUE.map((entry) => (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        className="mcp-service"
-                        aria-pressed={chosen?.id === entry.id}
-                        onClick={() => {
-                          setNameTyped(false);
-                          setFolded(true);
-                          setPicked(true);
-                          // The one already chosen has the same address: its answer is let go of
-                          // with what was made of it, so it is asked for again.
-                          acts.reset();
-                          change(draftFromCatalogue(draft, entry, region[entry.id]));
-                        }}
-                      >
-                        <BrandTile
-                          brand={brandOfMcp(addressOfService(entry))}
-                          name={entry.name}
-                          size={32}
-                        />
-                        <span>{entry.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {!folded && (
-                  <p id={`${id}-catalogue-hint`} className="hint" role="status">
-                    {chosen === undefined
-                      ? 'Or type a server’s address below.'
-                      : `${chosen.what}. ${chosen.line}`}
-                  </p>
-                )}
-                {chosen?.regions !== undefined && (
+                <legend className="label">Start from</legend>
+                <div className="mcp-services">
+                  {MCP_CATALOGUE.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className="mcp-service"
+                      aria-pressed={chosen?.id === entry.id}
+                      onClick={() => {
+                        setNameTyped(false);
+                        setFolded(true);
+                        setPicked(true);
+                        // The one already chosen has the same address: its answer is let go of
+                        // with what was made of it, so it is asked for again.
+                        acts.reset();
+                        change(draftFromCatalogue(draft, entry, region[entry.id]));
+                      }}
+                    >
+                      <BrandTile
+                        brand={brandOfMcp(addressOfService(entry))}
+                        name={entry.name}
+                        size={32}
+                      />
+                      <span>{entry.name}</span>
+                    </button>
+                  ))}
+                </div>
+                <p id={`${id}-catalogue-hint`} className="hint" role="status">
+                  {chosen === undefined
+                    ? 'Or type a server’s address below.'
+                    : `${chosen.what}. ${chosen.line}`}
+                </p>
+                {regions !== null && (
                   <div className="field">
                     <label className="label" htmlFor={`${id}-region`}>
                       Region
                     </label>
-                    <select
-                      id={`${id}-region`}
-                      className="input select"
-                      value={region[chosen.id] ?? chosen.regions[0] ?? ''}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setRegion((last) => ({ ...last, [chosen.id]: value }));
-                        change({ ...draft, url: draftFromCatalogue(draft, chosen, value).url });
-                      }}
-                    >
-                      {chosen.regions.map((each) => (
-                        <option key={each} value={each}>
-                          {each}
-                        </option>
-                      ))}
-                    </select>
+                    <RegionSelect id={`${id}-region`} {...regions} />
                   </div>
                 )}
               </fieldset>
@@ -596,6 +588,7 @@ export function McpConnectionDialog({
                 owner={ownerWords(draft.owner, ownerName(draft.owner))}
                 disabled={pending}
                 takesKeyboard={picked}
+                regions={regions}
                 onChange={() => {
                   setFolded(false);
                   setFocusRequest({ field: 'displayName' });
@@ -874,6 +867,38 @@ export function McpConnectionDialog({
   );
 }
 
+/** The regions an address takes, and the one chosen. */
+type Regions = {
+  all: readonly string[];
+  chosen: string;
+  disabled: boolean;
+  onChoose: (region: string) => void;
+};
+
+function RegionSelect({
+  all,
+  chosen,
+  disabled,
+  onChoose,
+  ...named
+}: Regions & { id?: string; 'aria-label'?: string }) {
+  return (
+    <select
+      {...named}
+      className="input select"
+      value={chosen}
+      disabled={disabled}
+      onChange={(event) => onChoose(event.target.value)}
+    >
+      {all.map((each) => (
+        <option key={each} value={each}>
+          {each}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /**
  * A server whose name and address are known already: its address, whole, then what it is called and
  * who owns it, on one line, with Change, which shows their fields.
@@ -883,6 +908,7 @@ function Known({
   owner,
   disabled,
   takesKeyboard,
+  regions,
   onChange,
 }: {
   draft: McpDraft;
@@ -890,6 +916,8 @@ function Known({
   disabled: boolean;
   /** What the person pressed to get here is gone: the keyboard goes to Change. */
   takesKeyboard: boolean;
+  /** The regions its address takes, chosen here. */
+  regions: Regions | null;
   onChange: () => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
@@ -905,6 +933,7 @@ function Known({
           · {owner}
         </p>
       </div>
+      {regions !== null && <RegionSelect aria-label="Region" {...regions} />}
       <button
         ref={button}
         type="button"

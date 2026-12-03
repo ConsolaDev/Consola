@@ -380,7 +380,6 @@ function ChangeActsAs({
   ].filter((words) => words !== null);
 
   return (
-    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Escape, its answer from anywhere in it.
     <form
       ref={form}
       className="act-as-change"

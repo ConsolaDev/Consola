@@ -54,7 +54,7 @@ export const MCP_CATALOGUE: readonly McpCatalogueEntry[] = [
     url: 'https://mcp.atlassian.com/v2/mcp',
     what: 'Jira, Confluence and Compass',
     line: 'Use a service account, or sign in once your Atlassian admin allows Consola’s domain.',
-    signInNote: 'Your Atlassian admin allows Consola’s domain first.',
+    signInNote: 'Your Atlassian admin has to allow Consola’s domain first.',
     serviceAccount: {
       recommended: 'client_credentials',
       guides: {

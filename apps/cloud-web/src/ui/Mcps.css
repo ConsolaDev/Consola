@@ -115,8 +115,16 @@
 
 /* ---- The dialog ---- */
 
+/* It opens at the place it would fill, so what unfolds in it moves nothing above. */
 .factory-dialog.mcp-dialog {
-  max-height: 90vh;
+  max-height: 92vh;
+  margin-block: 4vh auto;
+  padding: 22px 24px;
+  scroll-padding-bottom: 76px;
+}
+
+.mcp-dialog .form {
+  gap: 14px;
 }
 
 .mcp-dialog fieldset > .label {
@@ -233,7 +241,7 @@
   display: flex;
   align-items: flex-start;
   gap: 16px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--gray-a4);
   border-radius: 8px;
   background: var(--gray-a2);
@@ -260,35 +268,40 @@
   font-size: var(--font-size-sm);
 }
 
+.mcp-known > .select {
+  flex-shrink: 0;
+  height: 28px;
+  padding-left: 8px;
+  font-size: var(--font-size-sm);
+}
+
 .mcp-known .mcp-code {
   padding: 0;
   border: none;
   background: none;
 }
 
-/* How the server is signed in to: one line, whose room stays as it changes. */
-.mcp-sign-in {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-height: 18px;
-  color: var(--text-2);
-  font-size: var(--font-size-sm);
-  line-height: 18px;
-}
-
-.mcp-sign-in svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.mcp-sign-in[data-kind="offered"] svg {
-  color: var(--green-11);
-}
-
+/* Its buttons stay in sight however long it is. */
 .mcp-dialog .actions {
+  position: sticky;
+  z-index: 2;
+  bottom: -22px;
   flex-wrap: wrap;
   align-items: center;
+  margin: 0 -24px -22px;
+  padding: 12px 24px 18px;
+  background: var(--bg-pop);
+}
+
+.mcp-dialog .actions::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 14px;
+  background: linear-gradient(to top, var(--bg-pop), transparent);
+  content: "";
+  pointer-events: none;
 }
 
 .mcp-dialog .actions .button {
@@ -305,18 +318,24 @@
 }
 
 .mcp-dialog .mcp-grant {
-  padding-block: 4px;
+  padding-block: 3px;
 }
 
-.mcp-other-way {
-  margin-right: auto;
-  font-size: var(--font-size-sm);
+.mcp-dialog .mcp-grant .mcp-segments {
+  padding: 1px;
 }
 
 @media (max-width: 520px) {
   .factory-dialog.mcp-dialog {
     max-height: 94vh;
+    margin-block-start: 3vh;
     padding: 18px 16px;
+  }
+
+  .mcp-dialog .actions {
+    bottom: -18px;
+    margin: 0 -16px -18px;
+    padding: 12px 16px 16px;
   }
 
   .mcp-dialog .mcp-grants {
@@ -340,13 +359,6 @@
   .mcp-pair {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
-  }
-
-  /* On a line of its own, above the two buttons. */
-  .mcp-other-way {
-    flex-basis: 100%;
-    margin-bottom: 4px;
-    text-align: left;
   }
 }
 

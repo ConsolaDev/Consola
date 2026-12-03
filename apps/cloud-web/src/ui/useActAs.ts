@@ -101,7 +101,11 @@ export function useActAs({
       if (actAs === 'person') setSecrets(NO_SECRETS);
     },
     chooseMethod: setChosenMethod,
-    type: setSecrets,
+    type: (next) => {
+      // Once something is typed, the way it is typed for stays, whatever the server answers later.
+      setChosenMethod((last) => last ?? method);
+      setSecrets(next);
+    },
     forget: () => setSecrets(NO_SECRETS),
     askAgain: () => {
       setAsked({ kind: 'unasked' });

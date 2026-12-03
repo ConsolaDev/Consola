@@ -9,6 +9,10 @@
   min-width: 0;
 }
 
+.act-as > .label {
+  margin-bottom: 8px;
+}
+
 .act-as-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -22,9 +26,9 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  padding: 12px;
+  padding: 10px 12px;
   border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--edge);
   cursor: pointer;
@@ -213,7 +217,7 @@
 
 /* Room for a field's focus ring, which the fold would cut. */
 .act-as-unfold > div > * {
-  margin: 12px 3px 3px;
+  margin: 10px 3px 3px;
 }
 
 .act-as-unfold > div {
@@ -223,7 +227,7 @@
 .act-as-service {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -231,7 +235,7 @@
 }
 
 .act-as-service > .act-as-hints {
-  margin-top: -6px;
+  margin-top: -4px;
 }
 
 .act-as-methods {
@@ -304,6 +308,9 @@
 }
 
 .act-as-how > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: fit-content;
   border-radius: var(--radius-sm);
   color: var(--text-2);
@@ -316,10 +323,9 @@
 }
 
 .act-as-how > summary::after {
-  display: inline-block;
   width: 5px;
   height: 5px;
-  margin: 0 2px 3px 7px;
+  margin-right: 2px;
   border: solid currentColor;
   border-width: 0 1.25px 1.25px 0;
   content: "";
@@ -328,7 +334,7 @@
 }
 
 .act-as-how[open] > summary::after {
-  transform: rotate(45deg) translate(-1px, -1px);
+  transform: translateY(-1px) rotate(45deg);
 }
 
 .act-as-how > summary:hover {
