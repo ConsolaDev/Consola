@@ -191,6 +191,73 @@ label, a question's answer).
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
 
+## Code, messages and copying
+
+How text is drawn, as t3's chat draws it, in Consola's look.
+
+- **Code is coloured** by `code/CodeTokens.tsx`, `<CodeTokens code language />`: the code as text,
+  for the caller's own `<pre>` or `<code>`. It is plain at once and coloured once its language has
+  loaded; a language with no grammar, one that fails to load, and the end of a very long text
+  stay plain. Only colour changes, so nothing moves.
+  - **How.** `@shikijs/primitive`'s tokenizer over Shiki's JavaScript regex engine, with no `eval`
+    and no WebAssembly, so each app's page policy stays as it is. It answers tokens, which become
+    React elements, never an HTML string. The highlighter (`highlighter.ts`) and each language
+    (`grammars.ts`) are chunks of their own, loaded on demand; only the names of the languages
+    (`languages.ts`) and the small machine that drives them (`tokens.ts`) are in an app's first
+    bundle. A new language is a line in each of the first two files and a sample in
+    `tokens.test.ts`.
+  - **Colours are CSS.** A token has a kind (`kinds.ts`) and the class `cui-code-<kind>`, whose
+    colour is one of Radix Themes' scales, so light and dark follow the page's theme with nothing
+    drawn again.
+  - **A block that grows** (an answer streaming in) is carried on from its last whole line, and
+    the lines drawn before stay the same objects. What was coloured is kept (300 blocks), so a row
+    drawn again has its colours at once.
+- **Hostile code cannot hold the page.** A JavaScript regex cannot be stopped half way, so each
+  step is kept small. The clock is read after every line, and a block gives the page its turn
+  after 6 ms. A line over 400 characters, or one that repeats a character over 100 times, is never
+  read. A line over 250 ms (1 s for a language's first 20 lines, when its regexes are made), or
+  5 s spent on one block in all, ends the block's colours; the time spent is kept with the block
+  as it grows and is drawn again, and so is "gave up". After three such blocks the language stays
+  plain. Fuzzing every grammar found two kinds of regex that take exponential time, in CSS and
+  SCSS and in Go; `safeRegex` replaces them as a grammar loads. The slowest line it found after
+  that takes about 100 ms. `tokens.test.ts` reads hostile lines in every language with a bound:
+  run it when Shiki's version moves.
+- **A code block in Markdown** (`code/CodeBlock.tsx`) is a frame with its language, or the file its
+  fence names, a wrap switch (on at first, as t3's) and a copy button. The fence's first line is
+  read from the item's text at the block's place (`markdown/fence.ts`), so the allowlist lets
+  nothing more through for it. A `<pre>` that holds more than one `<code>` is drawn as it is.
+- **What a copy holds.**
+  - A code block's copy is the block's own text, exactly what is drawn, with no character left
+    out. When it holds characters that do not show (`code/hidden.ts`: control characters,
+    zero-width ones, variation selectors, fillers, tags, marks that turn the text), the frame says
+    "Holds hidden characters", and copying stays the person's choice. An emoji's own joiners, and
+    a joiner between letters of a script written with them (Persian, Hindi), are ordinary.
+  - A table's copy is its drawn rows and cells as a Markdown table (`markdown/tableText.ts`), from
+    the cleaned tree, never the source.
+  - A message's copy, whoever wrote it, and a plan's, is `messageCopyText` (`markdown/copyText.ts`)
+    and nothing else. It is the Markdown as it was written: the source is the point, as in t3.
+    HTML comments are left out, found in the tree the view draws from and cut only where the
+    source says exactly that comment. A message whose HTML is more than bare tags and whole
+    comments (an attribute, a script, something never closed) is copied as its drawn text.
+    Markdown's own unseen parts (a link's address, a link definition) are copied as written.
+- **The clipboard** is reached by `copy/useCopy.ts` alone, which only writes to it and never throws
+  (the boundary test). `CopyAction` (`copy/IconAction.tsx`) is the button: its name stays the same,
+  its icon and tooltip say "Copied" for 1.2 s, and a polite live region says it to a screen reader.
+  `IconAction` is the small icon button, in the composer's style.
+- **Messages** (`items/messages.tsx`, `items/messageParts.tsx`). A person's message is a bubble,
+  folded with "Show more" once it is 352 px tall; the keyboard going to what the fold hides opens
+  it. Under it, and under a finished answer, a line with its time and a copy button comes on hover
+  or with the keyboard in it (always on a touch screen); its place is always kept. A time says the
+  clock today, the day too otherwise, and the whole date as its tooltip (`items/times.ts`).
+- **Which answer has its line** is the list's to say: `ShowMessageMetaContext` (a boolean, true by
+  default) or `AssistantMessageView`'s `showMeta`, which wins. A list that shows it only under a
+  turn's last answer wraps every other answer in the context with `false`. An answer that was
+  stopped or failed says so either way, and one still being written has no line.
+- **Plans, to-do lists and dividers.** A plan is a card with its first heading as its title
+  (`items/plan.ts`), folded when long, with a copy button. What happens to the conversation (a
+  compaction with its tokens, a handoff, a fork, a thread started, a stop) is a line across it
+  (`items/Divider.tsx`). A notification is one line, its detail behind a disclosure.
+
 ## Every item is untrusted
 
 An agent's text, a tool's output and a file's content can carry anything.
@@ -210,7 +277,8 @@ An agent's text, a tool's output and a file's content can carry anything.
   stays only as a task list's disabled checkbox.
 - **Program text** (a command and its output, a diff, a tool's input and
   output, search results) is drawn as text in a `<pre>`, which React escapes,
-  cut at `MAX_TEXT_CHARS` with the rest counted.
+  cut at `MAX_TEXT_CHARS` with the rest counted. Code is coloured as text too
+  ("Code, messages and copying").
 - **The tree becomes React elements**, never an HTML string: no
   `dangerouslySetInnerHTML`, `innerHTML` or `srcdoc` anywhere (the boundary
   test refuses them).
@@ -1137,14 +1205,15 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   `@consola/harness-core`'s contract side (root, `client`, `modelShortName`,
   `shared/…`), each harness's `client` and `settings`, and the view libraries
   (`VIEW_LIBRARIES`: React, Radix Themes, the Markdown pipeline, the
-  virtualizer, `hast`'s types). So no `orchestration`, host, runner,
+  virtualizer, Shiki's tokenizer, engine and grammars, `hast`'s types). So no `orchestration`, host, runner,
   `harness-*` server or test code, no `node:` builtin, no SDK, no `effect`
   module (the composer needs none: it runs no effect, the app's runner does);
 - it names no global that reaches the network, storage or another page
   (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, `Image`, `FontFace`, `navigator`,
   `window`, `document`, `location`, `history`, `parent`, `top`, `opener`,
   storage, `postMessage`…; a local named like one reads as it, so
-  name it otherwise), never sets HTML from a string (`HTML_SINKS`), and gives
+  name it otherwise), but for the clipboard, which `copy/useCopy.ts` alone
+  writes to and nothing reads; it never sets HTML from a string (`HTML_SINKS`), and gives
   every element with a `target` `rel="noopener noreferrer"`;
 - what each entry point reaches holds no test code (`*.test.*`, `testing/`);
 - `package.json` is AGPL and depends on the wire, the client, harness-core and
