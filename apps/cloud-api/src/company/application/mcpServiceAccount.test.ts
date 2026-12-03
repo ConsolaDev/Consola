@@ -491,7 +491,7 @@ describe('a run whose server answers 401 to a service account’s token', () => 
     const id = await added(serviceInput);
     const cases = runs(id);
     expect(await cases.resolve('h', 'tracker')).toMatchObject({
-      answer: { headers: { authorization: 'Bearer at-1' } },
+      answer: { auth: 'client_credentials', headers: { authorization: 'Bearer at-1' } },
     });
     expect(await cases.resolve('h', 'tracker', refused('at-1'))).toMatchObject({
       answer: { headers: { authorization: 'Bearer at-2' } },

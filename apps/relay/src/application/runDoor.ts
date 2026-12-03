@@ -32,8 +32,11 @@ import type {
  *   credential the API answered, before the agent hears its `initialize` answered, so a server
  *   that cannot be reached fails the session at once rather than listing nothing.
  * - **Every request that reaches the server asks the API again** (through the cache, so at most
- *   once a minute): a run that ended, or a grant taken away, ends the session; a connection whose
- *   address or key changed ends it too, so the agent's next session uses the new one.
+ *   once a minute): a run that ended, or a grant taken away, ends the session at once; a connection
+ *   whose address or credential changed closes it, so the agent's next session uses the new one.
+ * - **A session that closes cuts off nothing** (`drain`): it takes no new request, and its session
+ *   with the server ends once the requests open on it have ended, each held to its own time
+ *   (`LIMITS.callMs`). A write cut off is one nobody knows the end of.
  * - **The tools are the API's**: a list is the server's live list cut to the names the API gave
  *   (`onlyGranted`), and a call to any other tool is refused in words, never sent.
  * - **An MCP app goes through as its agent does** (`AGENTS.md`, "MCP apps"): a tool only an app
@@ -51,11 +54,13 @@ import type {
  *   `LIMITS.sessionsPerRun` of a run's requests wait: past them, one is refused at once. **A request
  *   that has its slot asks the API again** before it reaches the server: its run may have ended, or
  *   its grant gone, while it waited.
- * - **A credential its server answers 401 to as a session opens** is said to the API, by its hash,
- *   and the session opens with what the API answers, if it is another. What was kept may be older
- *   than what the API holds, which may be refused too, and so may the one the API then gets: so it
- *   is said up to `CREDENTIALS_TRIED` times, and the last tells the API the connection needs a
- *   person. A 401 in an open session ends it, so the agent's next one opens that way.
+ * - **A service account's token its server answers 401 to as a session opens** is said to the API,
+ *   by its hash, and the session opens with what the API answers, if it is another. What was kept
+ *   may be older than what the API holds, which may be refused too, and so may the one the API then
+ *   gets: so it is said up to `CREDENTIALS_TRIED` times, and the last tells the API the connection
+ *   needs a person. A 401 in an open session closes it, so the agent's next one opens that way. A
+ *   key or a person's token is renewed by no run: a 401 is that one request's error alone, since a
+ *   server may answer one to a tool the credential may not use.
  * - **The credential never reaches the agent.** In everything passed on (definitions, results,
  *   progress, a server's own words), every value of the credential's headers, whole or as its
  *   token, is `[redacted]`.
@@ -110,7 +115,7 @@ export type RunSessionEvents = {
 export type RunSession = {
   /** The run it belongs to (`runKey`): what a run's sessions are counted by. */
   readonly run: string;
-  /** Whether it ended: its access, its connection or its server's session did. */
+  /** Whether it ended, or takes no new request: its access, its connection or its server's session did. */
   readonly ended: boolean;
   /**
    * The server's tools the run may call. Lists asked while one is open share its answer (one
@@ -128,7 +133,10 @@ export type RunSession = {
    * names in the session's last list.
    */
   readResource(uri: string, signal: AbortSignal): Promise<ReadResult | Refusal>;
-  /** Asks the API again, as a request would (an idle session's): it ends on a 404 or a 410. */
+  /**
+   * Asks the API again, as a request would (an idle session's, or one that is closing): it ends at
+   * once on a 404 or a 410.
+   */
   recheck(): Promise<void>;
   /** Ends the session and its server's. Says nothing: its opener closed it. */
   close(): Promise<void>;
@@ -178,6 +186,9 @@ const CREDENTIALS_TRIED = 3;
 /** Whether a server answered 401: it does not take the credential. */
 const isUnauthorized = (error: unknown): boolean =>
   error instanceof UpstreamFailed && error.status === 401;
+
+/** Whether the API renews what this answer carries once its server refuses it: a service account's. */
+const isRenewable = (reach: RunReach): boolean => reach.auth === 'client_credentials';
 
 /** Whether two answers send the same request: the same connection, address and credential. */
 const sameTarget = (a: RunReach, b: RunReach): boolean =>
@@ -295,6 +306,10 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
       let opened = first.answer;
       let secrets = Object.values(opened.headers);
       let ended = false;
+      /** It takes no new request, and ends once none is open on the server. */
+      let draining = false;
+      /** The requests open on the server. */
+      let working = 0;
       let closing: Promise<void> | undefined;
       let upstream: Upstream | undefined;
       /** Aborted as the session ends or closes: a list waiting for a slot then gives it up. */
@@ -331,12 +346,26 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         return closing;
       };
 
-      /** The session goes no further: its MCP server hears it, and its server's session ends. */
+      /** The session goes no further, at once: its MCP server hears it, and its server's session ends. */
       const end = (): void => {
         if (ended) return;
         ended = true;
-        events.ended();
+        if (!draining) events.ended();
         void closeUpstream();
+      };
+
+      /** The session takes no new request, and ends once those open on the server have ended. */
+      const drain = (): void => {
+        if (ended || draining) return;
+        draining = true;
+        events.ended();
+        stopping.abort();
+        if (working === 0) void closeUpstream();
+      };
+
+      /** A request's failure: a service account's token refused closes the session, as it opens another. */
+      const heardRefusal = (error: UpstreamFailed): void => {
+        if (isUnauthorized(error) && isRenewable(opened)) drain();
       };
 
       // The handshake is a request to the server like a call: it holds one of the run's slots
@@ -364,7 +393,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
               startedAt = clock.now();
               upstream = await ports.open({ url: to.url, headers: { ...to.headers } }, signal, {
                 toolsChanged: () => {
-                  if (!ended) events.toolsChanged();
+                  if (!ended && !draining) events.toolsChanged();
                 },
                 ended: end,
               });
@@ -386,7 +415,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
               try {
                 return await connect(used);
               } catch (error) {
-                if (!isUnauthorized(error)) throw error;
+                if (!isUnauthorized(error) || !isRenewable(used)) throw error;
                 const other = await told(used);
                 if (other === null || tried >= CREDENTIALS_TRIED) throw error;
                 used = other;
@@ -425,7 +454,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
 
       /** What the token reaches now, or why the session goes no further. */
       const now = async (): Promise<RunReach | Refusal> => {
-        if (ended) return new Refusal('session_ended', RUN_WORDS.sessionEnded(server));
+        if (ended || draining) return new Refusal('session_ended', RUN_WORDS.sessionEnded(server));
         const answer = await resolve.resolve(token, server);
         if (answer.kind === 'unknown' || answer.kind === 'ended') {
           end();
@@ -435,11 +464,11 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           return new Refusal('api_unavailable', RUN_WORDS.apiUnavailable);
         }
         if (!sameTarget(answer.answer, opened)) {
-          end();
+          drain();
           return new Refusal('connection_changed', RUN_WORDS.connectionChanged(server));
         }
         // A request may have ended the session while this was asked.
-        if (ended) return new Refusal('session_ended', RUN_WORDS.sessionEnded(server));
+        if (ended || draining) return new Refusal('session_ended', RUN_WORDS.sessionEnded(server));
         return answer.answer;
       };
 
@@ -447,14 +476,23 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
       const onServer = <T extends object>(
         slot: SlotWait | Promise<SlotWait>,
         act: (reach: RunReach) => Promise<T | Refusal>,
-      ) => inSlot(run, slot, now, act);
+      ) =>
+        inSlot(run, slot, now, async (reach) => {
+          working += 1;
+          try {
+            return await act(reach);
+          } finally {
+            working -= 1;
+            if (draining && working === 0) void closeUpstream();
+          }
+        });
       /** A call and a read never wait for a slot: the agent hears the refusal, and goes on. */
       const slotNow = (): SlotWait => (take(run) ? 'taken' : 'busy');
 
       const session: RunSession = {
         run,
         get ended() {
-          return ended;
+          return ended || draining;
         },
 
         listTools() {
@@ -488,7 +526,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             } catch (error) {
               if (!(error instanceof UpstreamFailed)) throw error;
               reported(started, null, OUTCOME_OF[error.kind], null, 0);
-              if (isUnauthorized(error)) end();
+              heardRefusal(error);
               return new Refusal('upstream_failed', wordsOf(error));
             }
             const { tools, allowed } = listed;
@@ -567,7 +605,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           } catch (error) {
             if (error instanceof UpstreamFailed) {
               reported(started, tool, OUTCOME_OF[error.kind], null, 0);
-              if (isUnauthorized(error)) end();
+              heardRefusal(error);
               return new Refusal('upstream_failed', wordsOf(error));
             }
             if (callers.aborted) {
@@ -614,7 +652,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           } catch (error) {
             if (error instanceof UpstreamFailed) {
               reported(started, null, OUTCOME_OF[error.kind], null, 0);
-              if (isUnauthorized(error)) end();
+              heardRefusal(error);
               return new Refusal('upstream_failed', wordsOf(error));
             }
             if (callers.aborted) {
@@ -627,7 +665,14 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         },
 
         async recheck() {
-          if (!ended) await now();
+          if (ended) return;
+          if (!draining) {
+            await now();
+            return;
+          }
+          // Closing anyway: only access taken away ends what is still open on the server.
+          const answer = await resolve.resolve(token, server);
+          if (answer.kind === 'unknown' || answer.kind === 'ended') end();
         },
 
         close: closeUpstream,

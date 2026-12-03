@@ -12470,6 +12470,11 @@ export interface components {
             };
             /** @description The tools the run may call on this server: those it was given as it started (from the connection's checked tool list, the agents' files and the grant), narrowed by the grant as it is now, so a grant lowered to read keeps only the read-only ones. Never empty. The relay lists and admits these alone. */
             tools: string[];
+            /**
+             * @description How the connection proves who it is. Only for a service account (`client_credentials`) does the relay say which credential a server refused, and open a new session with the one it is answered: for a key or a person’s sign-in a 401 is that one request’s error alone.
+             * @enum {string}
+             */
+            auth: "api_key" | "oauth" | "client_credentials";
             /** @description How long the relay may keep this answer, at most 60 seconds from now; then it asks again. */
             until: string;
         };

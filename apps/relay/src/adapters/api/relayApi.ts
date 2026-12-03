@@ -33,6 +33,8 @@ const ANSWER_MAX_BYTES = 64 * 1024;
 const ID_MAX = 128;
 const URL_MAX = 2048;
 const UNTIL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const AUTH_KINDS = ['api_key', 'oauth', 'client_credentials'] as const;
+/** `auth` is left out by an API from before it: deploying the relay first changes nothing. */
 const RESOLVE_FIELDS = [
   'connectionId',
   'factoryId',
@@ -86,7 +88,9 @@ function readEnded(value: unknown): { workspaceId: string; sessionId: string } |
 /** A resolve's answer as the API's `RelayResolve` is, or null. */
 function readReach(value: unknown): RunReach | null {
   if (!isObject(value)) return null;
-  const keys = Object.keys(value).sort();
+  const keys = Object.keys(value)
+    .filter((key) => key !== 'auth')
+    .sort();
   if (keys.length !== RESOLVE_FIELDS.length || keys.some((key, at) => key !== RESOLVE_FIELDS[at])) {
     return null;
   }
@@ -116,6 +120,9 @@ function readReach(value: unknown): RunReach | null {
     if (typeof tool !== 'string' || tool === '' || tool.length > LIMITS.toolNameChars) return null;
     names.push(tool);
   }
+  const said = 'auth' in value ? value.auth : undefined;
+  const auth = AUTH_KINDS.find((kind) => kind === said) ?? null;
+  if (said !== undefined && auth === null) return null;
   if (typeof until !== 'string' || !UNTIL.test(until)) return null;
   const untilMs = Date.parse(until);
   if (!Number.isFinite(untilMs)) return null;
@@ -127,6 +134,7 @@ function readReach(value: unknown): RunReach | null {
     url,
     headers: { ...headers },
     tools: names,
+    auth,
     untilMs,
   };
 }

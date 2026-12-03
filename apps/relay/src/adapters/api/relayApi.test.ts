@@ -57,9 +57,22 @@ describe('the API’s relay routes', () => {
     const answer = await api.resolve(TOKEN, 'linear');
     if (answer.kind !== 'resolved') throw new Error(`expected resolved, got ${answer.kind}`);
     const { untilMs, ...rest } = answer.answer;
-    expect(rest).toEqual(REACH);
+    expect(rest).toEqual({ ...REACH, auth: null });
     expect(untilMs).toBeGreaterThanOrEqual(before + 59_000);
     expect(fake.asked).toEqual([{ token: TOKEN, server: 'linear' }]);
+  });
+
+  it('read how the connection proves who it is, from an API that says', async () => {
+    const { fake, api } = await setUp();
+    for (const auth of ['api_key', 'oauth', 'client_credentials'] as const) {
+      fake.runs.get(TOKEN)?.servers.set('linear', { ...REACH, auth });
+      expect(await api.resolve(TOKEN, 'linear')).toMatchObject({ answer: { auth } });
+    }
+    const until = new Date(Date.now() + 60_000).toISOString();
+    for (const auth of ['password', null, 1]) {
+      fake.resolveBody = JSON.stringify({ ...REACH, auth, until });
+      expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'unavailable' });
+    }
   });
 
   it('say which credential a server refused, by its hash alone', async () => {

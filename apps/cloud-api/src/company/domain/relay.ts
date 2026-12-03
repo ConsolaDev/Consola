@@ -1,5 +1,5 @@
 import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
-import type { AvailableConnection, ResolvedServer } from './mcpConnections.js';
+import type { AvailableConnection, McpAuthKind, ResolvedServer } from './mcpConnections.js';
 
 /*
  * What the relay (`apps/relay`) asks the app about a run, and tells it: which server an agent's token
@@ -61,6 +61,8 @@ export type RelayResolve = {
   url: string;
   headers: Record<string, string>;
   tools: string[];
+  /** How the connection proves who it is: a refused token is renewed for a service account alone. */
+  auth: McpAuthKind;
   until: string;
 };
 

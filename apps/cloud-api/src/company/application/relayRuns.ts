@@ -122,7 +122,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
      * the service did not answer in time changes nothing, and is `unavailable`: the run asks again.
      *
      * `refused`: the server answered 401 to a credential as the relay connected, named by the hash of
-     * its headers. When it is a service account's token and still the one held, a new one is got with
+     * its headers. The relay says so of a service account's alone (the answer's `auth`). When it is a service account's token and still the one held, a new one is got with
      * its client id and secret, once; when that new one is refused too, the connection needs a person
      * (`credentials_refused`), and nothing is answered (`secretAfterRefusal`). Any other credential is
      * answered as it is now: the one refused may have been replaced meanwhile. (A sign-in's token is
@@ -181,6 +181,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
           url: connection.settings.url,
           headers: credentialHeaders(connection.settings, credential.secret),
           tools,
+          auth: connection.settings.auth,
           until: at(
             Math.min(
               ports.clock.nowSeconds() + RELAY_ANSWER_SECONDS,

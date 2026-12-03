@@ -2521,7 +2521,8 @@ and `mcpCredentials.ts`.
   the refused credential by its hash in its next resolve (`refused`), and
   `secretAfterRefusal` decides. A process remembers the tokens it got this way
   for `REFUSED_AGAIN_SECONDS`. A run's 401 never renews a sign-in and never
-  judges a key: a person's Check does.
+  judges a key: a person's Check does. So the relay says one only where the
+  resolve's `auth` is `client_credentials`.
 - **A resolve is kept no longer than its token lives** (`until`).
 - **Another address forgets the credentials**, as it does a sign-in.
 
@@ -2556,7 +2557,8 @@ owners and admins may, behind the origin check.
 - **What goes is deleted in the same transaction**, and its tokens are revoked
   after the answer, as far as the service answers.
 - **A run under way goes on with the new credentials**, within the relay's
-  minute, or at once when the server refuses the old ones.
+  minute, or at once when the server refuses a service account's old token. A
+  call open then ends as it would have.
 - **Who did it** is each secret's `granted_by`, and one report line by ids.
 - **Tests.** `application/mcpServiceAccount.test.ts` holds both sections on the
   real stores; `mcpSignInApp.test.ts` the route.

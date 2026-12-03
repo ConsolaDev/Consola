@@ -246,6 +246,7 @@ describe('resolve', () => {
         url: URL,
         headers: { authorization: `Bearer ${API_KEY}` },
         tools: ['list_issues', 'save_comment'],
+        auth: 'api_key',
         until: UNTIL,
       },
     });

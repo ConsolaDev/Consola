@@ -1,4 +1,5 @@
 import { createRoute, z } from '@hono/zod-openapi';
+import { MCP_AUTH_KINDS } from '../../domain/mcpConnections.js';
 import {
   RELAY_ANSWER_SECONDS,
   RELAY_CALL_OUTCOMES,
@@ -79,6 +80,10 @@ export const RelayResolve = z
     tools: z.array(z.string()).openapi({
       description:
         "The tools the run may call on this server: those it was given as it started (from the connection's checked tool list, the agents' files and the grant), narrowed by the grant as it is now, so a grant lowered to read keeps only the read-only ones. Never empty. The relay lists and admits these alone.",
+    }),
+    auth: z.enum(MCP_AUTH_KINDS).openapi({
+      description:
+        'How the connection proves who it is. Only for a service account (`client_credentials`) does the relay say which credential a server refused, and open a new session with the one it is answered: for a key or a person’s sign-in a 401 is that one request’s error alone.',
     }),
     until: z.string().openapi({
       description: `How long the relay may keep this answer, at most ${RELAY_ANSWER_SECONDS} seconds from now; then it asks again.`,
