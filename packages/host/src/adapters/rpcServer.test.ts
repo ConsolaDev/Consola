@@ -1,9 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - Each test makes its own pass keys with node:crypto.
 import { generateKeyPairSync } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import {
   EnvironmentHttpApi,
   ExecutionEnvironmentDescriptor,
@@ -74,11 +75,17 @@ import {
   askHostTicket,
   connectHost,
   connectHostClient,
+  connectItemImages,
   hostSocketUrl,
   issueHostTicket,
 } from '../testing/hostClient.ts';
 import type { HostClient } from '../testing/hostClient.ts';
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
+import {
+  TURN_ITEM_IMAGE_CHUNK_MAX_BYTES,
+  TURN_ITEM_IMAGE_WS_METHODS,
+} from '@consola/conversation/turnItemImage';
+import type { TurnItemImage } from '@consola/conversation/turnItemImage';
 import { HOST_ID_PREFIX } from '../core/commandPolicy.ts';
 import {
   MCP_APP_REPLAY_FIXTURE,
@@ -1388,6 +1395,168 @@ describe('the session host, served over the core (listenSessionHost)', () => {
       ),
     REPLAY_TIMEOUT_MS,
   );
+
+  describe("an item's images", () => {
+    let folder = '';
+    beforeAll(() => {
+      folder = mkdtempSync(join(tmpdir(), 'sprocket-item-images-'));
+    });
+    afterAll(() => {
+      rmSync(folder, { recursive: true, force: true });
+    });
+
+    /** A PNG by its first bytes, larger than one chunk. */
+    const screenshot = new Uint8Array(TURN_ITEM_IMAGE_CHUNK_MAX_BYTES + 100).fill(9);
+    screenshot.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const returned = Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0]);
+
+    /**
+     * The MCP fixture's two tool calls as two reads of an image: one that is there, and one whose
+     * name says image and whose bytes do not. The second's result holds two images, one of them
+     * text under an image's type.
+     */
+    const readingImages = (transcript: ReplayTranscript): ReplayTranscript => {
+      const files = [join(folder, 'screenshot.png'), join(folder, 'secret.png')];
+      const ids: string[] = [];
+      const images = [
+        ['image/gif', Buffer.from(returned).toString('base64')],
+        ['image/png', Buffer.from('a secret that is no image').toString('base64')],
+      ].map(([media_type, data]) => ({
+        type: 'image',
+        source: { type: 'base64', media_type, data },
+      }));
+      type Block = { readonly type?: unknown; readonly id?: string; readonly tool_use_id?: string };
+      return {
+        ...transcript,
+        entries: transcript.entries.map((entry) => {
+          if (entry.type !== 'emit_inbound') return entry;
+          const frame = entry.frame as {
+            readonly message?: { readonly content?: readonly Block[] };
+          };
+          const block = frame.message?.content?.[0];
+          if (block?.type === 'tool_use' && block.id !== undefined) {
+            const read = { ...block, name: 'Read', input: { file_path: files[ids.length] } };
+            ids.push(block.id);
+            return {
+              ...entry,
+              frame: { ...frame, message: { ...frame.message, content: [read] } },
+            };
+          }
+          if (block?.type !== 'tool_result') return entry;
+          const result = {
+            ...block,
+            content: block.tool_use_id === ids[1] ? images : 'Read the image.',
+          };
+          return {
+            ...entry,
+            frame: {
+              ...frame,
+              message: { ...frame.message, content: [result] },
+              tool_use_result: undefined,
+            },
+          };
+        }),
+      };
+    };
+
+    it(
+      "serves the images of its session's thread and side chats alone, from the item's own record",
+      () => {
+        writeFileSync(join(folder, 'screenshot.png'), screenshot);
+        writeFileSync(join(folder, 'secret.png'), 'a secret that is no image');
+        return withServedReplay(
+          MCP_APP_REPLAY_FIXTURE,
+          ({ spec, handle, prompt, port, signPass, connect }) =>
+            Effect.gen(function* () {
+              yield* runTheTurn(handle, prompt);
+              const opened = handle
+                .snapshot()
+                .turnItems.filter((item) => item.type === 'dynamic_tool');
+              expect(opened.map((item) => item.viewedImagePath)).toEqual([
+                join(folder, 'screenshot.png'),
+                join(folder, 'secret.png'),
+              ]);
+              const [shown, secret] = opened;
+              if (shown === undefined || secret === undefined) {
+                return yield* Effect.die(new Error('the replay read no image'));
+              }
+              const { client } = yield* connect();
+              const images = yield* connectItemImages(
+                hostSocketUrl(port, yield* issueHostTicket(port, yield* signPass())),
+              );
+              const own = ThreadId.make(spec.sessionId);
+              const viewed: TurnItemImage = { kind: 'viewed' };
+              const read = (
+                threadId: ThreadId,
+                itemId: TurnItemId,
+                image: TurnItemImage = viewed,
+                offset = 0,
+              ) => images[TURN_ITEM_IMAGE_WS_METHODS.read]({ threadId, itemId, image, offset });
+
+              // The file the tool opened, a chunk at a time.
+              const first = yield* read(own, shown.id);
+              expect(first).toMatchObject({ mimeType: 'image/png', sizeBytes: screenshot.length });
+              const rest = yield* read(own, shown.id, viewed, first.data.length);
+              expect(Buffer.concat([first.data, rest.data]).equals(Buffer.from(screenshot))).toBe(
+                true,
+              );
+              // An image its result holds, by its place there.
+              const output = yield* read(own, secret.id, { kind: 'output', index: 0 });
+              expect(output).toEqual({ data: returned, mimeType: 'image/gif', sizeBytes: 10 });
+
+              // Everything else reads the same: a file that is no image, an image that is none, no
+              // such image, no such item, an offset past the end, another thread and the item of
+              // this thread under another's id, and a side chat that has no such item.
+              const sideChatId = ThreadId.make(`${spec.sessionId}-side-1`);
+              yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+                type: 'thread.fork',
+                createdBy: 'user',
+                creationSource: 'web',
+                commandId: CommandId.make(`command:${spec.sessionId}:fork`),
+                sourceThreadId: own,
+                targetThreadId: sideChatId,
+                sourcePoint: { type: 'latest_stable' },
+                title: 'Side chat',
+                sideChat: true,
+              });
+              const none = TurnItemId.make('item:sprocket:none');
+              const refused = yield* Effect.forEach(
+                [
+                  read(own, secret.id),
+                  read(own, secret.id, { kind: 'output', index: 1 }),
+                  read(own, secret.id, { kind: 'output', index: 2 }),
+                  read(own, shown.id, { kind: 'output', index: 0 }),
+                  read(own, shown.id, viewed, screenshot.length),
+                  read(own, none),
+                  read(ThreadId.make('session-sprocket-other'), shown.id),
+                  read(ThreadId.make('session-sprocket-other'), none),
+                  read(sideChatId, shown.id),
+                ],
+                (asked) => asked.pipe(Effect.flip),
+              );
+              expect(new Set(refused.map((error) => JSON.stringify(error)))).toEqual(
+                new Set([JSON.stringify(refused[0])]),
+              );
+              expect(refused[0]).toMatchObject({
+                _tag: 'TurnItemImageError',
+                reason: 'not-found',
+                message: 'The conversation has no such image.',
+              });
+
+              // The file is read when it is asked for: gone, it is not found.
+              rmSync(join(folder, 'screenshot.png'));
+              expect((yield* read(own, shown.id).pipe(Effect.flip)).message).toBe(
+                refused[0]?.message,
+              );
+            }),
+          undefined,
+          undefined,
+          { recording: readingImages },
+        );
+      },
+      REPLAY_TIMEOUT_MS,
+    );
+  });
 
   it(
     "serves an MCP app's requests for the session's own thread, through the orchestration's checks",

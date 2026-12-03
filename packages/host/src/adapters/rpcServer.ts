@@ -47,6 +47,11 @@ import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
   splitLargeSocketFrames,
 } from '@consola/conversation/socketFrameParts';
+import {
+  TURN_ITEM_IMAGE_WS_METHODS,
+  TurnItemImageError,
+  TurnItemImageRpcGroup,
+} from '@consola/conversation/turnItemImage';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
@@ -125,6 +130,10 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  *   (`ThreadHandle.commandOutput`, conversation-client `state/itemSource.ts`): the bounded tail,
  *   what it prints as it runs, then its final output. The host refused it from CON-222 until the
  *   work log drew it.
+ * - `turnItems.readImage`: Consola's own (`@consola/conversation/turnItemImage`): one image of one
+ *   of the items of the session's thread or its side chats, a chunk at a time, which a view draws
+ *   under the item's row (`ThreadHandle.turnItemImage`, conversation-client `state/itemSource.ts`).
+ *   The client names an item, never a path.
  * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
  *   CON-232): an attachment's chunks, which conversation-client sends before the message that
  *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
@@ -158,6 +167,7 @@ export const SERVED_METHODS = [
   MCP_APPS_WS_METHODS.mcpAppsReadResource,
   MCP_APPS_WS_METHODS.mcpAppsUpdateModelContext,
   ATTACHMENT_UPLOAD_WS_METHODS.upload,
+  TURN_ITEM_IMAGE_WS_METHODS.read,
   WS_METHODS.serverRefreshProviders,
   WS_METHODS.projectsSearchEntries,
   SIDE_CHATS_WS_METHODS.subscribe,
@@ -323,8 +333,10 @@ export const HOST_VERSION = '0.0.0';
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
-/** t3's `WsRpcGroup`, with Consola's upload and the session's side chats beside it. */
-const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup).merge(SideChatsRpcGroup);
+/** t3's `WsRpcGroup`, with Consola's own methods beside it. */
+const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup)
+  .merge(TurnItemImageRpcGroup)
+  .merge(SideChatsRpcGroup);
 
 type WsRpc = RpcGroup.Rpcs<typeof HostRpcGroup>;
 type ServedMethod = (typeof SERVED_METHODS)[number];
@@ -904,6 +916,33 @@ const layerHandlers = (
                   }),
                 ),
           ),
+        // An image of an item of the session's own thread or its side chats. Every reason there is
+        // none to show reads the same, so the answer says nothing of another thread or of a file.
+        [TURN_ITEM_IMAGE_WS_METHODS.read]: ({ threadId: asked, itemId, image, offset }) => {
+          const read =
+            asked === threadId
+              ? runtime.turnItemImage(itemId, image, offset)
+              : runtime.sideChats === null
+                ? Effect.succeed(null)
+                : runtime.sideChats.turnItemImage(asked, itemId, image, offset);
+          return read.pipe(
+            Effect.mapError(
+              () =>
+                new TurnItemImageError({
+                  reason: 'failed',
+                  message: 'The host could not read the image.',
+                }),
+            ),
+            Effect.filterOrFail(
+              (chunk) => chunk !== null,
+              () =>
+                new TurnItemImageError({
+                  reason: 'not-found',
+                  message: 'The conversation has no such image.',
+                }),
+            ),
+          );
+        },
         // Consola's own: the session's side chats, then the list each time it changes; none for a
         // session that offers none.
         [SIDE_CHATS_WS_METHODS.subscribe]: () =>

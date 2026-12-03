@@ -57,6 +57,10 @@
     "./socketFrameParts": {
       "types": "./src/socketFrameParts.ts",
       "import": "./src/socketFrameParts.ts"
+    },
+    "./turnItemImage": {
+      "types": "./src/turnItemImage.ts",
+      "import": "./src/turnItemImage.ts"
     }
   },
   "scripts": {

@@ -536,6 +536,8 @@ type ThreadServerView = {
 - `commandOutput(itemId)` is one of the thread's commands' output (the
   orchestration's `CommandOutputHub`): the bounded tail, what the command
   prints as it runs, then its final output, which ends the stream.
+- `turnItemImage(itemId, image, offset)` is one image of one of the thread's
+  items ("An item's images", below).
 - `appDocument(attachmentId)` is an MCP app's document as the orchestration
   saved it (`McpAppSnapshot`, under its state folder's `userdata/attachments`,
   found as its attachment store finds one, `resolveAttachmentPathById`): its
@@ -726,8 +728,9 @@ port does not close an idle chat.
   `projects.*` is served: no content search,
   listing or write. Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
-  what an app may reach. Consola's own, beside t3's group, is
-  `attachments.upload` ("Attachments", below). Each of t3's follows its
+  what an app may reach. Consola's own, beside t3's group, are
+  `attachments.upload` ("Attachments", below) and `turnItems.readImage` ("An
+  item's images", below). Each of t3's follows its
   `ws.ts` handler; what the host leaves out is named at the handler
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread is
@@ -937,6 +940,37 @@ message naming it twice refused, and one naming it once reaching the thread,
 with Claude's harness reading the stored file into its prompt (an image block
 of its bytes, among the frames `CONSOLA_TEST_OUTBOUND_FILE` records) and no
 failure but the replay's own at that prompt frame.
+
+### An item's images
+
+A row can show the image its tool opened, or the images its result holds. A
+client asks for one with `turnItems.readImage`
+(`@consola/conversation/turnItemImage`), naming the thread, the item and which
+image, never a path. It gets the bytes a chunk at a time
+(`TURN_ITEM_IMAGE_CHUNK_MAX_BYTES`, 1 MiB). Both programs serve it.
+
+- **Which threads:** the session's own and its side chats. Not an agent run's
+  dispatched agents' threads, as for `orchestration.getTurnItem`.
+- **Which file:** the path in the item's own stored record (`viewedImagePath`),
+  read against the session's folder when it is relative. Only a tool call that
+  completed counts: one the person refused, or that failed, opened nothing
+  (`core/turnItemImage.ts`).
+- **What is read** (`runtime/turnItemImages.ts`): links are resolved, then the
+  file they lead to must be a regular file, opened without following a link,
+  and still the file that was looked at. Its first bytes must be PNG, JPEG, GIF
+  or WebP, whatever its name says (no SVG), and it holds at most 10 MiB
+  (`PROVIDER_SEND_TURN_MAX_IMAGE_BYTES`). An image in a result is checked the
+  same way.
+- **Anything else is `not-found`**, in the same words, so the answer says
+  nothing about another thread or a file. `failed` is the host's own failure to
+  read its record.
+
+The agent picks the path, so it can name any file. That gains it nothing. The
+bytes go to the person's client and to nobody else: no tool, model or thread
+sees them. The host runs as the same user as the agent, which is the person on
+their Mac, or the sandbox's user in a cloud session, so it opens no file that
+user could not. A file may have changed since the agent read it: what is shown
+is the file now, checked again on every chunk.
 
 ### The host never moves a thread's access mode
 
