@@ -86,9 +86,11 @@ describe('every item kind', () => {
       mcpSignIn: { server: 'notion' },
     };
     const { container } = await render(<TurnItemView item={notice} />);
-    expect(container.textContent).toBe(
-      'The notion MCP server needs a sign-in before Claude can use it.',
-    );
+    expect(container.textContent).toBe('notion needs a sign-in before Claude can use it.');
+    // Words of the host's own say more than the view's: they stay.
+    const said = 'The notion MCP server asks for a new sign-in: its token expired.';
+    const other = await render(<TurnItemView item={{ ...notice, message: said }} />);
+    expect(other.container.textContent).toBe(said);
   });
 
   it('draws a usage-limit error in warning tone with a formatted reset time', async () => {
@@ -104,7 +106,7 @@ describe('every item kind', () => {
       },
     };
     const { container } = await render(<TurnItemView item={errorItem} />);
-    expect(container.querySelector('.cui-notice')?.getAttribute('data-level')).toBe('warning');
+    expect(container.querySelector('.cui-failure')?.getAttribute('data-tone')).toBe('warning');
     expect(container.textContent).not.toContain('api_error_429');
     expect(container.textContent).not.toContain('2026-12-02T14:20:00.000Z');
     expect(container.textContent).toContain('Resets at');

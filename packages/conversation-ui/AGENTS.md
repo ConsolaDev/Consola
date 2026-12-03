@@ -43,6 +43,8 @@ import '@consola/conversation-ui/styles.css';
       sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
       skills={menus.catalog.skills}  // optional: a person's `$skill` drawn as a chip
       hostMessages={presentHostMessage}  // optional: how the host's own messages read ("What it draws")
+      signIn={signIn}                    // optional: the app's sign-in for a signed-out agent ("A failed run")
+      onTryAgain={tryAgain}              // optional: sends a failed run's message again ("A failed run")
     />
     <ConversationComposer
       threadId={state.threadId}
@@ -190,6 +192,34 @@ label, a question's answer).
   size.
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
+
+## A failed run
+
+`items/FailureView.tsx` draws an `error` item: what happened, one sentence of what to do, the
+person's moves, and the provider's words and code folded under Details. Only the icon carries a
+colour. A `system_notice` is a quiet line with the same icon column (`items/notices.tsx`).
+
+- **Current or history.** `currentFailure` (`items/failure.ts`) is the error that ended the
+  thread's latest executed run. The timeline puts it in the context, and only that row is drawn in
+  full and offers a way on. Every other error is one muted line. A row drawn with no timeline
+  around it counts as standing, with no moves.
+- **Signed out** is `isProviderSignedOut`, the failure's code (`PROVIDER_SIGNED_OUT_CODE`, set by
+  Claude's and Codex's harnesses), never its words. The app hands in `signIn`
+  (`ConversationSignIn`: who, which profile, where the sign-in stands, start and cancel). Without
+  it (cloud-web, where the person cannot sign the machine in) the row says the host's words and
+  offers no sign-in.
+- **Try again** is the app's `onTryAgain(runId)`, which sends `resendCommand(projection, runId)`:
+  the person's own message as a new one, null for a host's, an agent's or an app's message. It is
+  offered where it may help (`mayTryAgain`), never for a usage limit.
+- **Nothing is pressed for the person.** Signing in and sending again are two presses. A press
+  within `PRESS_GUARD_MS` of a step's change counts for neither step, since the main button is one
+  button whose words change.
+- **State is the app's.** The list is virtualized, so the row keeps only what is in flight.
+- **The keyboard** stays on the main button; a button that goes hands it to the next one, or to the
+  list. A failure is an alert once; later steps are said politely.
+- **Motion:** the padlock's shackle opens when the row sees the sign-in go through, and its keyhole
+  breathes while the browser has it. Neither with reduced motion, and nothing else moves.
+- The dev page draws every state: `?view=failures` (`dev/failures.tsx`).
 
 ## Every item is untrusted
 

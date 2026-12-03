@@ -96,7 +96,7 @@ function FailureRow({
   children,
   actions,
   role,
-  open,
+  unlocked,
 }: {
   readonly item: ItemOf<'error'>;
   readonly tone: Tone;
@@ -107,11 +107,11 @@ function FailureRow({
   readonly actions?: ReactNode;
   readonly role?: 'alert' | undefined;
   /** Whether the padlock is open; undefined for a row that has none. */
-  readonly open?: boolean | undefined;
+  readonly unlocked?: boolean | undefined;
 }) {
   return (
     <ItemRow kind={item.type} status={item.status} tone={tone === 'danger' ? 'danger' : 'warning'}>
-      <div className="cui-failure" data-open={open} data-tone={tone} role={role}>
+      <div className="cui-failure" data-unlocked={unlocked} data-tone={tone} role={role}>
         <span className="cui-notice-icon">{icon}</span>
         <div className="cui-failure-body">
           <div className="cui-failure-columns">
@@ -329,7 +329,7 @@ function SignInFailureView({
       }
       item={item}
       line={line}
-      open={signedIn}
+      unlocked={signedIn}
       role={role}
       title={title}
       tone={signedIn ? 'success' : 'warning'}
@@ -380,7 +380,7 @@ function CurrentFailureView({
           message={signedOut ? withoutTitle(failure.message, agent) : failure.message}
         />
       }
-      open={signedOut ? false : undefined}
+      unlocked={signedOut ? false : undefined}
       role={limit ? undefined : role}
       title={signedOut ? `${agent} is signed out` : TITLES[failure.class]}
       tone={signedOut || limit ? 'warning' : 'danger'}

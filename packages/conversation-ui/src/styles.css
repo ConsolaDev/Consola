@@ -400,7 +400,7 @@
   transform-origin: 5.25px 7.25px;
 }
 
-.consola-conversation .cui-failure[data-open="true"] .cui-lock-shackle {
+.consola-conversation .cui-failure[data-unlocked="true"] .cui-lock-shackle {
   transform: translateY(-0.75px) rotate(-24deg);
 }
 

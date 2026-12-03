@@ -33,7 +33,7 @@ const SECOND = RunId.make('run-sprocket-2');
 
 const thread = (
   items: readonly OrchestrationV2TurnItem[],
-  runs: readonly ReturnType<typeof runOf>[],
+  runs: ReadonlyArray<ReturnType<typeof runOf>>,
 ) => ({
   ...projectionOf([userMessage('ask', 0, 'Fix it.'), ...items]),
   providerThreads: [CLAUDE_THREAD],
