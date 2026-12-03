@@ -847,9 +847,10 @@ threads. Its Vite config (`demoConversations`) resolves every import of the
 renderer's `services/sessionConversation.ts` to a stand-in
 (`apps/website/demo/conversation/`) that hands the renderer's own pane a
 projection held in the page's memory: no port, no socket, no client
-connection. A message is answered with a line saying no agent runs there, and
-an approval's answer finishes its turn. No demo thread carries an MCP app, so
-the stand-in serves no app document and runs no app command. The stand-in is
+connection. Its rows hold no output and no change, as a host's do, and an
+opened row reads them from that record (`itemSourceOf`). A message is answered
+with a line saying no agent runs there, and an approval's answer finishes its
+turn. No demo thread carries an MCP app, so the stand-in serves no app document and runs no app command. The stand-in is
 typed by the live module, so a change to what that module exports breaks the
 website's typecheck or build, and a bundle that holds the pane with no import
 replaced fails. The build also fails on any page that holds an agent SDK, a
@@ -1066,10 +1067,30 @@ socket is running any binary as the person, so:
   is the session's thread on the host, its `claudeSessionId`, and `local`).
   Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
   `img-src`, which adds only `blob:` for the composer's previews of the
-  person's own files); attachments are on (the host stores uploads); an MCP
-  app is drawn in its tool's place, from the document main serves (below).
+  person's own files and a step's images, read from the host); attachments are
+  on (the host stores uploads); an MCP app is drawn in its tool's place, from the document main serves (below).
   Mounting it takes the keyboard into the composer, as a terminal's pane
   does; `keyboardToConversation` finds it there too.
+- **An agent's steps are a work log** (`conversation-ui`'s "The work log"),
+  which the pane and the Side chats tab fill the same way:
+  - What an opened row shows is read over the conversation's own port
+    (`SessionConversationView.itemSource`, `conversation-client`'s
+    `makeItemSource`), by the row's thread and item, so a side chat's rows read
+    through it too. A command's output is followed as it runs only once the
+    host's config says it streams one (`commandOutputStreaming`). Letting the
+    conversation go ends every read and follow, and refuses the next
+    (`CLOSED_WORDS`). `machineConversation.test.ts` runs it on the real host.
+  - Paths are shortened against the session's checkout (`useSessionFolder`,
+    from the tab facts, so `checkoutPathForSession`), never the scope's path.
+  - An edit's row offers Open in Changes while that tab applies to the session
+    (`openFileInChanges`). The path is the agent's text, so it is only compared:
+    it must be inside the checkout, and git, asked at the press, must list it as
+    changed. Then the Changes tab opens on that file. For any other path a toast
+    says why and nothing opens. It takes no keyboard; a press in a side chat the
+    Changes tab then covers hands the keyboard to that tab.
+  - Settings › Appearance › Tool steps in conversations
+    (`settingsStore.toolCallVisibility`, Show all by default) says which steps
+    are listed, in every open conversation at once.
 - **An MCP app's document is main's to serve (42.43, CON-211).** It is
   untrusted HTML, which the machine host saved for the session's thread
   (`userdata/attachments` in its state folder, shared by every session), and
@@ -1260,7 +1281,8 @@ socket is running any binary as the person, so:
   while the turn runs and finished after it, the session named from its
   thread, its row's menu with no Switch harness or Regenerate title, and a
   settle that shelves the conversation rather than delete it as empty;
-  then a refusal that Try again, or the pane shown again, asks again, and a
+  then a finished turn that folds to its answer and unfolds, its command's row
+  opened to its output (the `command_output_streaming` fixture); a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.
   `mcp-app.spec.ts` runs the same host over its MCP app replay
   (`CONSOLA_E2E_REPLAY`, `CONSOLA_TEST_MCP_APP`), whose app's document is a
