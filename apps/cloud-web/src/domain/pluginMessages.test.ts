@@ -300,7 +300,10 @@ describe('a preview', () => {
     ).toContain(
       'A and B are at new commits; C would be installed too; D would no longer be installed',
     );
-    expect(previewMovedWords(none)).toContain('its list was read again');
+    // Read again, and the same: it is not said to have changed.
+    expect(previewMovedWords(none)).toBe(
+      'This was read from GitHub again. Nothing was installed. Look again, then go on.',
+    );
     const [a, b] = [previewed('A'), previewed('B')];
     expect(previewMovedWords({ ...none, given: [a] })).toContain(
       'A would give agents something else than you saw',
@@ -862,6 +865,20 @@ describe('a source’s sync', () => {
         'Claude Code couldn’t be read.',
     );
     expect(all([['a/one\u{202E}', 'syncing']])).toBe('a/one[U+202E] is still being read.');
+    // A limit that goes on by itself says when; one that does not says when to press again.
+    const limited: SyncedOne = {
+      ...{ name: 'Consola', outcome: 'refused', syncedAt: ago(180) },
+      ...{ nextSyncAt: new Date(2026, 11, 3, 9, 5).toISOString(), againAt: next },
+    };
+    const current: SyncedOne = {
+      ...{ name: 'Claude Code', outcome: 'current', syncedAt: ago(0), nextSyncAt: next },
+    };
+    expect(syncedAllWords([limited, current], NOW)).toBe(
+      'Claude Code is up to date. GitHub can’t be read right now, so Consola could not be. Try again at 17:20.',
+    );
+    expect(syncedAllWords([{ ...limited, againAt: null }], NOW)).toBe(
+      'GitHub can’t be read right now.',
+    );
   });
 
   it('names what all of them are, for a screen reader', () => {

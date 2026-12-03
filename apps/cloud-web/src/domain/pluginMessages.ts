@@ -535,7 +535,18 @@ export type SyncedOne = Pick<SyncFacts, 'nextSyncAt' | 'syncedAt'> & {
   name: string;
   /** `refused`: GitHub, or a limit for reading it, did not let it be read. */
   outcome: SyncOutcome | 'refused';
+  /**
+   * Of one that was refused, and does not go on by itself: when to press again, null when nobody said.
+   * Left out, it goes on at `nextSyncAt`.
+   */
+  againAt?: string | null;
 };
+
+/** The first of these times to come, or null for none. */
+function firstOf(times: ReadonlyArray<string | null>): string | null {
+  const known = times.flatMap((time) => (time === null ? [] : [time]));
+  return known.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+}
 
 /** How many sources a sentence names before it only counts them. */
 const SOURCES_NAMED = 3;
@@ -555,9 +566,10 @@ export function syncedAllWords(all: readonly SyncedOne[], now: Date): string | n
       kept.length > SOURCES_NAMED
         ? `${kept.length} of them`
         : listed(kept.map(({ name }) => oneLine(name, 60)));
-    const times = kept.flatMap(({ nextSyncAt }) => (nextSyncAt === null ? [] : [nextSyncAt]));
-    const [first] = times.sort((a, b) => Date.parse(a) - Date.parse(b));
-    return [words(names, kept.length === 1, nextWords(first ?? null, now))];
+    const first = firstOf(
+      kept.map(({ nextSyncAt, againAt }) => (againAt === undefined ? nextSyncAt : null)),
+    );
+    return [words(names, kept.length === 1, nextWords(first, now))];
   };
   if (all.every(({ outcome }) => outcome === 'current')) return null;
   const lately = (one: SyncedOne) => one.outcome === 'held' && readLately(one, now);
@@ -595,7 +607,9 @@ export function syncedAllWords(all: readonly SyncedOne[], now: Date): string | n
         const held = all.every(({ outcome }) => outcome === 'refused')
           ? GITHUB_HELD
           : `GitHub can’t be read right now, so ${names} could not be.`;
-        return next === null ? held : `${held} The next sync is ${next}.`;
+        if (next !== null) return `${held} The next sync is ${next}.`;
+        const again = nextWords(firstOf(all.map(({ againAt }) => againAt ?? null)), now);
+        return again === null ? held : `${held} Try again ${again}.`;
       },
     ),
     ...said(
@@ -781,6 +795,10 @@ export function waitingWords(resumesAt: string | null, now: Date): string {
   return `Consola can read only so much from GitHub an hour. It tries this one again ${at}.`;
 }
 
+/** Said where a plugin changed under the person's eyes, until the new one shows. */
+export const READ_ANEW =
+  'This changed since you opened it. Nothing was installed. Consola reads it again, then shows you what it is now.';
+
 /** Why Install waits, beside it; null once it may be pressed. */
 export function installWaits(opened: OpenedPlugin): string | null {
   return opened.kind === 'reading' || opened.kind === 'waiting'
@@ -876,8 +894,10 @@ export function previewMovedWords(moves: PreviewMoves): string {
   }
   if (moves.came.length > 0) said.push(`${names(moves.came)} would be installed too`);
   if (moves.went.length > 0) said.push(`${names(moves.went)} would no longer be installed`);
-  const what = said.length === 0 ? 'its list was read again' : said.join('; ');
-  return `This changed since you opened it: ${what}. Nothing was installed. Look again, then go on.`;
+  const then = 'Nothing was installed. Look again, then go on.';
+  return said.length === 0
+    ? `This was read from GitHub again. ${then}`
+    : `This changed since you opened it: ${said.join('; ')}. ${then}`;
 }
 
 export const ALREADY_INSTALLED = 'This plugin is installed.';
@@ -1426,7 +1446,7 @@ export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubSt
     case 'plugin-unlisted':
       return 'It is no longer listed, so it can’t be updated. It keeps working as it is.';
     case 'plugin-not-read':
-      return 'This plugin hasn’t been read from GitHub yet. Open it again to read it.';
+      return 'This plugin isn’t ready to show yet. Nothing changed. Try again in a few minutes.';
     case 'source-in-use':
       return sourceInUse(failure.plugins);
     case 'plugin-needed': {

@@ -14,6 +14,8 @@ export const READING_SLOW_MS = 10_000;
 export const READING_ASKS_QUICK = 15;
 /** How long it waits for a limit nobody said the end of. */
 export const WAITING_AGAIN_MS = 30_000;
+/** How often a preview that does not follow a reading is asked for again: for half a minute in all. */
+const PREVIEW_ASKS = 4;
 /** A little past the time given, so the server's clock has passed it too. */
 const PAST_RESUMES_MS = 1000;
 /** A timer holds at most about 24 days; a page open for so long asks sooner, which costs nothing. */
@@ -37,6 +39,15 @@ export function askAgainIn(reading: PluginReading, asks: number, now: Date): num
       return wait === null ? WAITING_AGAIN_MS : Math.min(wait + PAST_RESUMES_MS, ASK_LATEST_MS);
     }
   }
+}
+
+/**
+ * A plugin that the server says is ready, whose preview it then says is not read: how long until both
+ * are asked for again, or null once that was enough. `times` is how often it happened in a row. It
+ * settles in a moment when the plugin only moved between the two; if it does not, the person is told.
+ */
+export function previewAgainIn(times: number): number | null {
+  return times < PREVIEW_ASKS ? READING_AGAIN_MS * 2 ** times : null;
 }
 
 /** How long until a time, or null for none, one that has passed and one that cannot be read. */

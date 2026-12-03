@@ -2078,7 +2078,8 @@ is of leaves them out). Their old pages (`#/subagents`, `#/commands`,
 - **Add from GitHub** (`AddFromGitHubDialog`, owners and admins) takes one address: a repository, or a
   plugin's folder in one. What is wrong with it is the API's to say. A link to one plugin opens that
   plugin, one to several opens `#/plugins/from/<sourceId>` (`LinkedPluginsPage`), where they are
-  picked one by one, since each install shows everything agents get. A kept list's own address
+  picked one by one, since each install shows everything agents get. One that answers after the
+  dialog was closed moves the person nowhere. A kept list's own address
   chooses its chip, and a private repository joins the list as a private source. Nothing of a link is
   kept but what is installed, so its page goes after a while ("Paste the link again.").
 - **One plugin is a drawer** (`ui/PluginDrawer.tsx`) over the page it was opened from, by its
@@ -2107,8 +2108,9 @@ is of leaves them out). Their old pages (`#/subagents`, `#/commands`,
   once with what the list says, its one line under the name says how it stands, what it brings takes
   the place of its shape, and what only reading told stands at the end, so nothing on screen moves
   (`ListedPlace`, `ReadFacts`). Install is off until it is read. A limit says when it goes on, and it
-  goes on by itself; GitHub not answering says so, with Try again. An update is read the same way
-  only when its preview says it was not (`plugin-not-read`).
+  goes on by itself; GitHub not answering says so, with Try again. One that is `ready` and whose
+  preview then is not is asked for a few times more, then says so, with Try again (`previewAgainIn`).
+  An update is read the same way only when its preview says it was not (`plugin-not-read`).
 - **A sync is shown where its source is** (`ui/SourceSync.tsx`: under its chip, on a private source's
   row, in the drawer of a plugin added by link; a page holds its presses once, `useSyncPresses`, so
   two places say the same): when it last was (`syncWords`: "List updated", "Checked" or "Synced", the
@@ -2175,7 +2177,8 @@ is of leaves them out). Their old pages (`#/subagents`, `#/commands`,
 - **An approval is exactly what was shown** (`approvalOf`): each plugin's
   commit and the digest of what agents get of it. A 409 `plugin_moved` reads
   the preview again and says what moved (`movesBetween`, `previewMovedWords`),
-  and nothing was installed; a 409 `plugin_not_read` has it read first. What an installed plugin gives agents is the
+  and nothing was installed; a 409 `plugin_not_read`, then or of that preview, has it read from
+  GitHub again, with what was shown, and Install, gone until it is. What an installed plugin gives agents is the
   API's `given`, read in one place (`installedGiven`): `nothing` is said
   plainly, `refused` with why, and `not_approved`, `missing` or a word this
   build does not know with Review and update, which approves it again at the

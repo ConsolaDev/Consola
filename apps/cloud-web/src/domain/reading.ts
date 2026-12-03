@@ -36,6 +36,18 @@ export function readAnswered<Answer extends { kind: string }>(
 }
 
 /**
+ * What a page shows of the one thing it is about now (`of`), for a read that goes on from one thing to
+ * another: nothing, while what was answered last is another's.
+ */
+export function shownOf<Answer>(
+  shown: Reading<{ of: string | null; answer: Answer }>['shown'],
+  of: string | null,
+): Reading<Answer>['shown'] {
+  if (shown === null || of === null || shown.answer.of !== of) return null;
+  return { answer: shown.answer.answer, stale: shown.stale };
+}
+
+/**
  * An answer a change brought (a refresh, an update), shown at once. A read in flight may have been
  * answered before the change, so it is dropped.
  */

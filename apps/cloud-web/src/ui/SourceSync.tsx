@@ -154,11 +154,16 @@ export function useSourceSync({
       if (outcome === 'part') now({ part: answer.source.nextSyncAt });
       if (outcome === 'held') now({ said: heldWords(answer.source, new Date()) });
     } else if (answer.kind === 'github-rate-limited' || answer.kind === 'repository-unavailable') {
-      // The refusal may say no time: the source, read again, says when it syncs next.
-      const again = await pluginsService.source(workspace, sourceId);
-      if (again.kind === 'loaded') {
-        onSynced();
-        now({ said: heldWords(again.detail.source, new Date(), true) });
+      onSynced();
+      // One that was stopped part-way goes on by itself, and says when. One that never began does not:
+      // the refusal says when to press again.
+      const again = await pluginsService.load(workspace);
+      const after =
+        again.kind === 'loaded'
+          ? again.plugins.sources.find((each) => each.sourceId === sourceId)
+          : undefined;
+      if (after !== undefined && goesOn(after)) {
+        now({ said: heldWords(after, new Date(), true) });
       } else {
         now({ failure: answer });
       }
@@ -171,6 +176,10 @@ export function useSourceSync({
   const running = asking || syncState === 'syncing';
   return { running, current, part, limited, said, failure, sync };
 }
+
+/** Whether a source that could not be synced now is tried again by itself. */
+const goesOn = ({ syncState, nextSyncAt }: PluginSource) =>
+  syncState === 'failed' && nextSyncAt !== null;
 
 /** Whether All's Sync now syncs it: a link's plugins are not among those it stands over. */
 export const isSynced = ({ kind }: Pick<PluginSource, 'kind'>): boolean => kind !== 'link';
@@ -198,7 +207,7 @@ export function useSyncAll({
 
   /** What each came to, or the failure that stopped it: the same would meet the rest. */
   async function syncEach(): Promise<SyncedOne[] | PluginFailure> {
-    const refused = new Set<string>();
+    const refused = new Map<string, PluginFailure>();
     const asked = new Map<string, PluginSource>();
     // As they are now, as one's press reads it first.
     const first = await pluginsService.load(workspace);
@@ -214,7 +223,7 @@ export function useSyncAll({
       switch (answer.kind) {
         case 'github-rate-limited':
         case 'repository-unavailable':
-          refused.add(sourceId);
+          refused.set(sourceId, answer);
           break;
         // It is read again below: why it could not be synced is kept on it, and one that someone
         // removed meanwhile is not there.
@@ -231,15 +240,24 @@ export function useSyncAll({
       const read = await pluginsService.load(workspace);
       if (read.kind !== 'loaded') return read;
       const now = read.plugins.sources.filter(({ sourceId }) => asked.has(sourceId));
-      const goesOn = now.some(({ syncState }) => syncState === 'syncing');
-      if (!goesOn || !presses.isShown()) {
+      const isSyncing = now.some(({ syncState }) => syncState === 'syncing');
+      if (!isSyncing || !presses.isShown()) {
+        // None could even begin, for a limit that says when it ends: that holds the next press.
+        const [why] = refused.values();
+        const isHeld = now.every((after) => refused.has(after.sourceId) && !goesOn(after));
+        if (why?.kind === 'github-rate-limited' && isHeld) return why;
         return now.map((after): SyncedOne => {
           const { sourceId, nextSyncAt, syncedAt } = after;
+          const one = { name: sourceName(after, 40), nextSyncAt, syncedAt };
           const outcome = syncOutcome(asked.get(sourceId) ?? after, after);
-          const isRefused = refused.has(sourceId) && outcome !== 'current';
-          if (outcome === 'part' && !isRefused) presses.change(sourceId, { part: nextSyncAt });
-          const name = sourceName(after, 40);
-          return { name, nextSyncAt, syncedAt, outcome: isRefused ? 'refused' : outcome };
+          const refusal = outcome === 'current' ? undefined : refused.get(sourceId);
+          if (refusal !== undefined) {
+            if (goesOn(after)) return { ...one, outcome: 'refused' };
+            const againAt = refusal.kind === 'github-rate-limited' ? refusal.resetsAt : null;
+            return { ...one, outcome: 'refused', againAt };
+          }
+          if (outcome === 'part') presses.change(sourceId, { part: nextSyncAt });
+          return { ...one, outcome };
         });
       }
       // What was read already shows while the rest goes on, which the page then looks at by itself.

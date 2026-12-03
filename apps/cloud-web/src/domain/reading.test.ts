@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { READING_START, readAnswered, readAsked, readReplaced } from './reading';
+import { READING_START, readAnswered, readAsked, readReplaced, shownOf } from './reading';
 import type { Reading } from './reading';
 
 type Answer = { kind: 'loaded'; items: string[] } | { kind: 'unavailable' } | { kind: 'switched' };
@@ -7,6 +7,16 @@ const loaded = (...items: string[]): Answer => ({ kind: 'loaded', items });
 const START: Reading<Answer> = READING_START;
 
 describe('a page’s reads', () => {
+  it('show nothing of one thing while another is asked for', () => {
+    const shown = { answer: { of: 'a', answer: loaded('a') }, stale: true };
+    expect(shownOf(shown, 'a')).toEqual({ answer: loaded('a'), stale: true });
+    expect(shownOf(shown, 'b')).toBeNull();
+    expect(shownOf(shown, null)).toBeNull();
+    expect(shownOf(null, 'a')).toBeNull();
+    const none = { answer: { of: null, answer: { kind: 'switched' } as Answer }, stale: false };
+    expect(shownOf(none, 'a')).toBeNull();
+  });
+
   it('show the latest asked, and drop one asked before it', () => {
     const first = readAsked(START);
     const second = readAsked(first);

@@ -7,6 +7,7 @@ import type {
   PluginSourceDetail,
   PluginsView,
 } from '../domain/plugins';
+import { shownOf } from '../domain/reading';
 import { mcpConnectionsService } from '../services/mcpConnections';
 import { pluginsService } from '../services/plugins';
 import { useReading } from './useReading';
@@ -35,16 +36,20 @@ export function useAvailablePlugins(workspaceId: string) {
 
 export type LinkedAnswer = { kind: 'loaded'; detail: PluginSourceDetail } | PluginFailure;
 
-/** What a GitHub link leads to; not found while there is none to read (`sourceId` null). */
+/**
+ * What a GitHub link leads to; nothing while there is none to read (`sourceId` null), and never what
+ * another link led to.
+ */
 export function useLinkedSource(workspaceId: string, sourceId: string | null) {
-  const read = useCallback(
-    async (): Promise<LinkedAnswer> =>
+  const read = useCallback(async () => {
+    const answer: LinkedAnswer =
       sourceId === null
         ? { kind: 'source-not-found' }
-        : pluginsService.source({ id: workspaceId }, sourceId),
-    [workspaceId, sourceId],
-  );
-  return useReading(read);
+        : await pluginsService.source({ id: workspaceId }, sourceId);
+    return { kind: answer.kind, of: sourceId, answer };
+  }, [workspaceId, sourceId]);
+  const { state, reload } = useReading(read);
+  return { state: shownOf(state, sourceId), reload };
 }
 
 /**

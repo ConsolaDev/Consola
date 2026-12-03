@@ -25,6 +25,7 @@ import {
   PINNED,
   previewFacts,
   previewMovedWords,
+  READ_ANEW,
   problemsWords,
   READING_PLUGIN,
   TRUST_INSTALL_TITLE,
@@ -141,8 +142,8 @@ function gives(shown: Shown, mode: PluginDialogMode): boolean {
  * file agents would get of it, all readable here, the skills and MCP servers agents don't get, and in
  * one line what else it has that Consola doesn't use. An update lists first what it changes of what agents get. Install and Update send
  * back exactly that: each plugin's commit, and the digest of what agents get of it. When it is not
- * what would be installed any more, the dialog reads it again and says what moved, and nothing was
- * changed.
+ * what would be installed any more, the dialog reads it again, from GitHub when it has to, and says
+ * what moved. Nothing was changed, and nothing can be sent until the new one shows.
  *
  * A member sees the same and no Install. It is a native modal dialog, drawn as New factory's.
  */
@@ -190,7 +191,8 @@ export function PluginDialog({
   );
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<PluginFailure | null>(null);
-  const [moved, setMoved] = useState<string | null>(null);
+  /** What the person saw when they last pressed, if that is not what would be installed any more. */
+  const [seen, setSeen] = useState<Shown | null>(null);
   const [finished, setFinished] = useState<Done | null>(null);
 
   // Closed in a layout effect's cleanup, while it is still in the page, so it hands the keyboard
@@ -211,15 +213,19 @@ export function PluginDialog({
   const readLimited = useLimited(opened.kind === 'failed' ? opened.failure : null);
   const approveLimited = useLimited(failure);
   const updating = mode.kind === 'update';
+  const moved =
+    seen === null || shown === null
+      ? null
+      : previewMovedWords(movesBetween(seen.preview, shown.preview));
   const name = shown?.preview.title ?? mode.title;
   const title = updating ? updateTitle(name) : installTitle(name);
 
-  async function approve(seen: Shown) {
+  async function approve(asked: Shown) {
     if (pending || approveLimited) return;
     setPending(true);
     setFailure(null);
-    setMoved(null);
-    const approval = approvalOf(seen.preview);
+    setSeen(null);
+    const approval = approvalOf(asked.preview);
     const result =
       mode.kind === 'update'
         ? await pluginsService.update(workspace, mode.installId, approval)
@@ -238,12 +244,17 @@ export function PluginDialog({
         missing: result.answer.missing,
       });
       onChanged();
-    } else if (result.kind === 'plugin-moved') {
-      const now = await read();
+    } else if (result.kind === 'plugin-moved' || result.kind === 'plugin-not-read') {
+      const now = result.kind === 'plugin-not-read' ? result : await read();
       if (now.kind === 'loaded') {
+        setSeen(asked);
         replace(now.held);
-        setMoved(previewMovedWords(movesBetween(seen.preview, now.held.preview)));
         body.current?.scrollTo({ top: 0 });
+      } else if (now.kind === 'plugin-not-read') {
+        // What was shown is not what would be installed: it goes, and Install with it, until the new
+        // one is read.
+        setSeen(asked);
+        again();
       } else {
         setFailure(now);
       }
@@ -295,12 +306,7 @@ export function PluginDialog({
         </div>
       ) : shown !== null ? (
         <div ref={body} className="plugins-dialog-body">
-          {moved !== null && (
-            <p className="plugins-moved" role="alert">
-              <TriangleAlert size={14} aria-hidden="true" />
-              <span>{moved}</span>
-            </p>
-          )}
+          {moved !== null && <Moved words={moved} />}
           <Previewed shown={shown} gives={gives(shown, mode)} />
         </div>
       ) : opened.kind === 'failed' ? (
@@ -311,7 +317,14 @@ export function PluginDialog({
           {!readLimited && <TryAgain pending={false} onPress={again} />}
         </div>
       ) : (
-        <NotShownYet opened={opened} onAgain={again} />
+        <div
+          className={
+            opened.kind === 'reading' ? 'plugins-dialog-body connections' : 'plugins-dialog-body'
+          }
+        >
+          {seen !== null && <Moved words={READ_ANEW} />}
+          <NotShownYet opened={opened} onAgain={again} />
+        </div>
       )}
 
       <div className="plugins-dialog-foot">
@@ -377,44 +390,48 @@ export function PluginDialog({
   );
 }
 
+/** That what would be installed is not what the person saw. */
+function Moved({ words }: { words: string }) {
+  return (
+    <p className="plugins-moved" role="alert">
+      <TriangleAlert size={14} aria-hidden="true" />
+      <span>{words}</span>
+    </p>
+  );
+}
+
 /** The body while it is read from GitHub, and why it can't be read or installed. */
 function NotShownYet({ opened, onAgain }: { opened: OpenedPlugin; onAgain: () => void }) {
   const now = new Date(useNow(60_000));
   switch (opened.kind) {
     case 'reading':
       return (
-        <div className="plugins-dialog-body connections">
+        <>
           <p className="plugins-standing" role="status">
             <LoaderCircle className="connections-spin" size={12} aria-hidden="true" />
             {READING_PLUGIN}
           </p>
           <PartsLoading />
-        </div>
+        </>
       );
     case 'waiting':
       return (
-        <div className="plugins-dialog-body">
-          <NoticeCard tone="plain" title={WAITING_TITLE} role="status">
-            <p>{waitingWords(opened.resumesAt, now)}</p>
-          </NoticeCard>
-        </div>
+        <NoticeCard tone="plain" title={WAITING_TITLE} role="status">
+          <p>{waitingWords(opened.resumesAt, now)}</p>
+        </NoticeCard>
       );
     case 'unread':
       return (
-        <div className="plugins-dialog-body">
-          <NoticeCard tone="plain" title={UNREAD_TITLE} role="alert">
-            <p>{UNREAD_HINT}</p>
-            <TryAgain pending={false} onPress={onAgain} />
-          </NoticeCard>
-        </div>
+        <NoticeCard tone="plain" title={UNREAD_TITLE} role="alert">
+          <p>{UNREAD_HINT}</p>
+          <TryAgain pending={false} onPress={onAgain} />
+        </NoticeCard>
       );
     case 'refused':
       return (
-        <div className="plugins-dialog-body">
-          <NoticeCard tone="plain" title={ENTRY_UNSUPPORTED} role="status">
-            {opened.problem !== null && <p>{describe(opened.problem)}</p>}
-          </NoticeCard>
-        </div>
+        <NoticeCard tone="plain" title={ENTRY_UNSUPPORTED} role="status">
+          {opened.problem !== null && <p>{describe(opened.problem)}</p>}
+        </NoticeCard>
       );
     case 'loaded':
     case 'failed':

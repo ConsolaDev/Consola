@@ -18,6 +18,7 @@ import { pluginsService } from '../services/plugins';
 import { Words } from './McpConnections';
 import './NewFactoryDialog.css';
 import { FailureWords, useLimited } from './PluginParts';
+import { useStillOpen } from './useStillOpen';
 
 /**
  * Add from GitHub: the address of a repository, or of a plugin's folder in one. It is looked up as
@@ -33,7 +34,8 @@ export function AddFromGitHubDialog({
 }: {
   workspace: { id: string };
   gitHub: GitHubStanding;
-  onFound: (found: PluginSourceDetail) => void;
+  /** `stillOpen` is false for one that was closed while it looked: the person is then elsewhere. */
+  onFound: (found: PluginSourceDetail, stillOpen: boolean) => void;
   onClose: () => void;
 }) {
   const id = useId();
@@ -44,6 +46,7 @@ export function AddFromGitHubDialog({
   const [failure, setFailure] = useState<PluginFailure | null>(null);
   const [pending, setPending] = useState(false);
   const limited = useLimited(failure);
+  const stillOpen = useStillOpen();
 
   // Closed in a layout effect's cleanup, while it is still in the page, so it hands the keyboard
   // back to what opened it (as the MCP dialog does).
@@ -79,7 +82,7 @@ export function AddFromGitHubDialog({
     setFailure(null);
     const answer = await pluginsService.lookUpLink(workspace, linkOf(link));
     setPending(false);
-    if (answer.kind === 'found') onFound(answer.found);
+    if (answer.kind === 'found') onFound(answer.found, stillOpen());
     else setFailure(answer);
   }
 

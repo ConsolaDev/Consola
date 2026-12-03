@@ -229,9 +229,11 @@ export function PluginsPage({ me, workspace }: SectionProps) {
   }, [over, dialog]);
 
   /** What a link leads to: one plugin opens, and several are shown to pick from. */
-  function found({ source, plugins: those }: PluginSourceDetail) {
-    setAdding(false);
+  function found({ source, plugins: those }: PluginSourceDetail, stillOpen: boolean) {
     void reload();
+    // Closed meanwhile: the person stays where they are, and a private source joins the lists.
+    if (!stillOpen) return;
+    setAdding(false);
     const { kind, sourceId } = source;
     const [only, ...others] = those;
     const one = others.length === 0 ? only : undefined;

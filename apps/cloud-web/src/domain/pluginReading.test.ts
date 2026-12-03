@@ -3,6 +3,7 @@ import {
   askAgainIn,
   isOnItsWay,
   openedOf,
+  previewAgainIn,
   READING_AGAIN_MS,
   READING_ASKS_QUICK,
   READING_SLOW_MS,
@@ -48,6 +49,22 @@ describe('when a page asks again about a plugin it opened', () => {
     for (const state of ['ready', 'refused', 'failed'] as const) {
       expect(wait({ state }, 3), state).toBeNull();
     }
+  });
+});
+
+describe('a plugin that is ready, whose preview is not', () => {
+  it('is asked about less each time, and then no more', () => {
+    const waits: number[] = [];
+    for (let times = 0; waits.length < 50; times++) {
+      const next = previewAgainIn(times);
+      if (next === null) break;
+      waits.push(next);
+    }
+    expect(waits[0]).toBe(READING_AGAIN_MS);
+    expect(waits.length).toBeGreaterThan(1);
+    expect(waits.length).toBeLessThan(10);
+    expect(waits).toEqual([...waits].sort((a, b) => a - b));
+    expect(new Set(waits).size).toBe(waits.length);
   });
 });
 
