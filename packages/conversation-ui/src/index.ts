@@ -4,9 +4,24 @@ export {
   FOLLOW_SLACK_PX,
 } from './timeline/ConversationTimeline.tsx';
 export {
+  type FoldEntry,
+  type ItemEntry,
+  type LiveStep,
+  type SignInGroupEntry,
+  type StepImage,
+  THINKING,
+  type ThinkingEntry,
+  type TimelineEntriesInput,
+  timelineEntries,
+  type TimelineEntry,
+  type WorkEntry,
+  type WorkingEntry,
+} from './timeline/entries.ts';
+export type { WorkStep } from './timeline/nodes.ts';
+export {
+  type GroupedRow,
   groupTimelineRows,
   type McpSignInNoticeItem,
-  type TimelineEntry,
   type TimelineRow,
   type TimelineRowsOptions,
   timelineRows,

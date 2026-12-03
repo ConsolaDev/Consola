@@ -1,0 +1,588 @@
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from '@consola/conversation';
+import { describe, expect, it } from 'vite-plus/test';
+
+import { ITEM_FIXTURES, MCP_APP_TOOL, projectionOf } from '../testing/items.ts';
+import {
+  answer,
+  approval,
+  attempt,
+  checkpoint,
+  command,
+  compaction,
+  edit,
+  failure,
+  notice,
+  notification,
+  prompt,
+  question,
+  readFile,
+  readImage,
+  run,
+  RUN_1,
+  RUN_2,
+  stopRequest,
+  stopResult,
+  subagent,
+  thought,
+  threadOf,
+  todos,
+  tool,
+  under,
+} from '../testing/turns.ts';
+import { timelineEntries } from './entries.ts';
+import type { TimelineEntriesInput, TimelineEntry, WorkEntry } from './entries.ts';
+import { timelineRows } from './rows.ts';
+
+const entriesOf = (
+  projection: OrchestrationV2ThreadProjection,
+  options: Partial<Omit<TimelineEntriesInput, 'projection' | 'rows'>> = {},
+) => timelineEntries({ projection, rows: timelineRows(projection), live: true, ...options });
+
+const idOf = (key: string) => key.slice(key.lastIndexOf('/') + 1);
+
+/** An entry in a few words, so a list of them reads as the timeline does. */
+function said(entry: TimelineEntry): string {
+  switch (entry.kind) {
+    case 'item':
+      return idOf(entry.key);
+    case 'mcp_sign_in_group':
+      return `sign-ins(${entry.items.length})`;
+    case 'work': {
+      const ids = entry.steps.map((step) => idOf(step.key)).join(' ');
+      if (entry.live === null) return `[${ids}]`;
+      const step = entry.live.step;
+      return `live[${ids}] on ${step === null ? 'thinking' : idOf(step.key)}`;
+    }
+    case 'working':
+      return 'Working';
+    case 'thinking':
+      return entry.label;
+    case 'turn_fold':
+    case 'attempt_fold':
+      return entry.open ? `${entry.label} (open)` : entry.label;
+    default:
+      throw new Error('An entry of no known kind');
+  }
+}
+
+const read = (
+  projection: OrchestrationV2ThreadProjection,
+  options?: Partial<Omit<TimelineEntriesInput, 'projection' | 'rows'>>,
+) => entriesOf(projection, options).map(said);
+
+/** The same, with every turn's fold open and its line left out. */
+const readOpen = (
+  projection: OrchestrationV2ThreadProjection,
+  options?: Partial<Omit<TimelineEntriesInput, 'projection' | 'rows'>>,
+) =>
+  entriesOf(projection, {
+    live: false,
+    openFolds: new Set<string>([RUN_1, RUN_2]),
+    ...options,
+  }).filter((entry) => entry.kind !== 'turn_fold');
+
+const readFlat = (...args: Parameters<typeof readOpen>) => readOpen(...args).map(said);
+
+const running = [run(RUN_1, 'running')];
+const finished = [run(RUN_1, 'completed', { from: 0, to: 760 })];
+const FOLD = 'Worked for 12m 40s';
+
+describe('steps next to each other', () => {
+  it('are one entry, and what is said between them splits them', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      command('a', 'ls'),
+      command('b', 'pwd'),
+      answer('so-far', 'I see.'),
+      readFile('c', 'src/search.ts'),
+      thought('d', 'The timer is the suspect.'),
+      edit('e', 'src/search.ts'),
+      answer('last', 'Done.'),
+    ];
+    expect(readFlat(threadOf(items))).toEqual(['ask', '[a b]', 'so-far', '[c d e]', 'last']);
+  });
+
+  it('never hold what asks, warns or has a card of its own', () => {
+    const items = [
+      command('a', 'ls'),
+      approval('waits', 'waiting'),
+      command('b', 'ls'),
+      question('asks', null),
+      command('c', 'ls'),
+      question('answered', 'Both'),
+      command('d', 'ls'),
+      failure('broke', { status: 'completed' }),
+      command('e', 'ls'),
+      notice('warned', 'The session will stop soon.'),
+      command('f', 'ls'),
+      notification('told', 'The build finished.'),
+      command('g', 'ls'),
+      todos('list', [['Find the test', 'running']]),
+      command('h', 'ls'),
+      compaction('compacted'),
+      command('i', 'ls'),
+    ];
+    const entries = readOpen(threadOf(items, finished));
+    expect(
+      entries.filter((entry) => entry.kind === 'work').every((e) => e.steps.length === 1),
+    ).toBe(true);
+    expect(entries.filter((entry) => entry.kind === 'item').map((e) => idOf(e.key))).toEqual([
+      'waits',
+      'asks',
+      'answered',
+      'broke',
+      'warned',
+      'told',
+      'list',
+      'compacted',
+    ]);
+  });
+
+  it('hold an approval that was answered, and a question nobody answers any more', () => {
+    const closed = { ...question('closed', null), status: 'cancelled' as const };
+    expect(
+      readFlat(threadOf([command('a', 'ls'), approval('given', 'completed'), closed])),
+    ).toEqual(['[a given closed]']);
+  });
+
+  it('split at a run, and at an attempt', () => {
+    expect(readFlat(threadOf([command('a', 'ls'), command('b', 'ls', { run: RUN_2 })]))).toEqual([
+      '[a]',
+      '[b]',
+    ]);
+    const items = [under('root-1', command('a', 'ls')), under('root-2', command('b', 'ls'))];
+    const attempts = [attempt('one', 'root-1', 'completed'), attempt('two', 'root-2', 'running')];
+    expect(readFlat(threadOf(items, [], attempts))).toEqual(['[a]', '[b]']);
+  });
+
+  it('are drawn one by one once their run failed, but not on a usage limit', () => {
+    const items = [prompt('ask', 'Fix it.'), command('a', 'ls'), command('b', 'ls')];
+    const failed = [run(RUN_1, 'failed', { to: 5 })];
+    expect(read(threadOf([...items, failure('broke')], failed))).toEqual([
+      'ask',
+      '[a]',
+      '[b]',
+      'broke',
+    ]);
+    expect(read(threadOf([...items, failure('limit', { usageLimit: true })], failed))).toEqual([
+      'ask',
+      '[a b]',
+      'limit',
+    ]);
+  });
+
+  it('leave an MCP app and a sandbox link their own card, where the app draws them', () => {
+    const items = [command('a', 'ls'), MCP_APP_TOOL, command('b', 'ls')];
+    expect(readFlat(threadOf(items), { drawsApps: true })).toEqual([
+      '[a]',
+      'dynamic-tool-app',
+      '[b]',
+    ]);
+    expect(readFlat(threadOf(items))).toEqual(['[a dynamic-tool-app b]']);
+    const link = tool('link', 'mcp__t3-code__consola_sandbox_link', { port: 3000 });
+    const entries = readFlat(threadOf([command('a', 'ls'), link, command('b', 'ls')]), {
+      drawsSandboxLinks: true,
+    });
+    expect(entries).toEqual(['[a]', 'link', '[b]']);
+  });
+
+  it('draw nothing of a thought with no words yet', () => {
+    expect(readFlat(threadOf([thought('empty', ' ')]))).toEqual([]);
+    expect(readFlat(threadOf([thought('empty', ''), command('a', 'ls')]))).toEqual(['[a]']);
+  });
+
+  it('draw subagents started together as one, away from the steps', () => {
+    const items = [
+      command('a', 'ls'),
+      subagent('one', 'Find sleeping tests'),
+      subagent('two', 'Find timers'),
+      command('b', 'ls'),
+    ];
+    const entries = readOpen(threadOf(items));
+    expect(entries.map(said)).toEqual(['[a]', '[one two]', '[b]']);
+    expect(entries.map((entry) => entry.kind === 'work' && entry.subagents)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it('leave out a call that only started a subagent with a row of its own', () => {
+    const delegate = tool('call', 't3-code.delegate_task', {}, { output: { taskId: 'task-1' } });
+    const items = [delegate, subagent('child', 'Find timers', { taskId: 'task-1' })];
+    expect(readFlat(threadOf(items))).toEqual(['[child]']);
+    expect(readFlat(threadOf([delegate]))).toEqual(['[call]']);
+  });
+});
+
+describe('a turn under way', () => {
+  it('says how long it works, and the step it is on', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      answer('first', 'Looking.'),
+      command('a', 'ls'),
+      thought('why', 'The timer is the suspect. It fails.'),
+      command('b', 'pnpm test', { status: 'running' }),
+    ];
+    const entries = entriesOf(threadOf(items, running));
+    expect(entries.map(said)).toEqual(['ask', 'Working', 'first', 'live[a why b] on b']);
+    const work = entries.at(-1) as WorkEntry;
+    expect(work.live?.thought?.item.id).toBe('why');
+  });
+
+  it('stays on the last step until the next, and thinks on after one that failed', () => {
+    const asked = prompt('ask', 'Fix it.');
+    expect(read(threadOf([asked, command('a', 'ls')], running))).toEqual([
+      'ask',
+      'Working',
+      'live[a] on a',
+    ]);
+    const broke = command('a', 'ls', { status: 'failed', exitCode: 1 });
+    expect(read(threadOf([asked, broke], running))).toEqual([
+      'ask',
+      'Working',
+      'live[a] on thinking',
+    ]);
+  });
+
+  it('thinks before its first step, and after its words', () => {
+    expect(read(threadOf([prompt('ask', 'Fix it.')], running))).toEqual([
+      'ask',
+      'Working',
+      'Thinking',
+    ]);
+    const said1 = answer('said', 'Looking.');
+    expect(read(threadOf([prompt('ask', 'Fix it.'), said1], running))).toEqual([
+      'ask',
+      'Working',
+      'said',
+      'Thinking',
+    ]);
+    const streaming = answer('said', 'Look', { streaming: true });
+    expect(read(threadOf([prompt('ask', 'Fix it.'), streaming], running))).toEqual([
+      'ask',
+      'Working',
+      'said',
+    ]);
+  });
+
+  it('says it waits on its subagents', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      subagent('one', 'Find timers', { status: 'running' }),
+      subagent('two', 'Find sleeps', { status: 'running' }),
+    ];
+    expect(read(threadOf(items, running)).at(-1)).toBe('Waiting on 2 subagents');
+  });
+
+  it('thinks of nothing while the person is asked, or the context is compacted', () => {
+    const items = [prompt('ask', 'Fix it.'), command('a', 'ls'), approval('may-i', 'waiting')];
+    expect(read(threadOf(items, running))).toEqual(['ask', 'Working', '[a]', 'may-i']);
+    const compacts = [prompt('ask', 'Go on.'), compaction('compacts', { status: 'running' })];
+    expect(read(threadOf(compacts, running))).toEqual(['ask', 'Working', 'compacts']);
+  });
+
+  it('keeps a command that still runs in sight, after what was said since', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      command('server', 'pnpm dev', { status: 'running' }),
+      answer('said', 'The server runs.'),
+      command('test', 'pnpm test', { status: 'running' }),
+    ];
+    expect(read(threadOf(items, running))).toEqual([
+      'ask',
+      'Working',
+      'live[server] on server',
+      'said',
+      'live[test] on test',
+    ]);
+  });
+
+  it('keeps every key while steps come, the turn ends and its line changes', () => {
+    const asked = prompt('ask', 'Fix it.');
+    const a = command('a', 'ls', { status: 'running' });
+    const done = command('a', 'ls');
+    const b = command('b', 'pwd', { status: 'running' });
+    const keys = (items: OrchestrationV2TurnItem[], runs = running) =>
+      entriesOf(threadOf(items, runs)).map((entry) => entry.key);
+    const [askKey, turnKey, workKey] = keys([asked, a]);
+    expect(keys([asked, done, b])).toEqual([askKey, turnKey, workKey]);
+    expect(keys([asked, done, command('b', 'pwd'), answer('end', 'Done.')])).toEqual(
+      expect.arrayContaining([askKey, turnKey, workKey]),
+    );
+    // Over: the turn's line takes the place of "Working for".
+    expect(keys([asked, done, command('b', 'pwd'), answer('end', 'Done.')], finished)).toEqual([
+      askKey,
+      turnKey,
+      expect.stringContaining('end'),
+    ]);
+  });
+
+  it('has the same list of steps while its steps are the same', () => {
+    const items = [prompt('ask', 'Fix it.'), command('a', 'ls'), command('b', 'pwd')];
+    const first = entriesOf(threadOf(items, running)).at(-1) as WorkEntry;
+    const second = entriesOf(threadOf([...items], running)).at(-1) as WorkEntry;
+    expect(second.steps).toBe(first.steps);
+  });
+
+  it('is never under way in a stored record', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      command('a', 'ls'),
+      command('b', 'pnpm test', { status: 'running' }),
+    ];
+    expect(read(threadOf(items, running), { live: false })).toEqual(['ask', '[a b]']);
+  });
+});
+
+describe('a finished turn', () => {
+  const turn = [
+    prompt('ask', 'Fix it.'),
+    answer('first', 'Looking.'),
+    command('a', 'ls', { at: 5, until: 9 }),
+    command('b', 'pnpm test', { at: 10, until: 700 }),
+    answer('end', 'Done.', { at: 710, until: 760 }),
+  ];
+
+  it('folds to how long it took and its last answer', () => {
+    expect(read(threadOf(turn, finished))).toEqual(['ask', FOLD, 'end']);
+    expect(read(threadOf(turn, finished), { live: false })).toEqual(['ask', FOLD, 'end']);
+  });
+
+  it('opens in place', () => {
+    expect(read(threadOf(turn, finished), { openFolds: new Set([RUN_1]) })).toEqual([
+      'ask',
+      `${FOLD} (open)`,
+      'first',
+      '[a b]',
+      'end',
+    ]);
+  });
+
+  it('reads how long it took from its items when its run is not there', () => {
+    expect(read(threadOf(turn), { live: false })).toEqual(['ask', FOLD, 'end']);
+  });
+
+  it('does not fold when there is nothing to fold', () => {
+    const items = [prompt('ask', 'Hi'), answer('end', 'Hello.')];
+    expect(read(threadOf(items, finished))).toEqual(['ask', 'end']);
+  });
+
+  it('keeps its checkpoint, what it asked, its notices and what still runs', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      question('answered', 'Both'),
+      command('a', 'ls'),
+      notice('warned', 'Nearly full.'),
+      subagent('child', 'Find timers', { status: 'running' }),
+      compaction('old'),
+      command('b', 'ls'),
+      compaction('new'),
+      answer('end', 'Done.'),
+      command('after', 'git status'),
+      checkpoint('kept', ['src/search.ts']),
+      checkpoint('empty', []),
+    ];
+    expect(read(threadOf(items, finished))).toEqual([
+      'ask',
+      FOLD,
+      'answered',
+      'warned',
+      '[child]',
+      'new',
+      'end',
+      'kept',
+    ]);
+  });
+
+  it('keeps a step after the answer that failed', () => {
+    const items = [...turn, command('after', 'git push', { status: 'failed', exitCode: 1 })];
+    expect(read(threadOf(items, finished))).toEqual(['ask', FOLD, 'end', '[after]']);
+  });
+
+  it('stays open when it failed', () => {
+    const failed = [run(RUN_1, 'failed', { to: 9 })];
+    expect(read(threadOf([...turn, failure('broke')], failed))).toContain('[a]');
+  });
+
+  it('stays open when it is the latest and was stopped, and says so once another starts', () => {
+    const stopped = [...turn.slice(0, 4), stopRequest('stop'), stopResult('stopped')];
+    const runs = [run(RUN_1, 'interrupted', { from: 0, to: 125 })];
+    expect(read(threadOf(stopped, runs))).toEqual(['ask', 'first', '[a b]', 'stopped']);
+    const next = [...stopped, prompt('again', 'Go on.', { run: RUN_2 })];
+    expect(read(threadOf(next, [...runs, run(RUN_2, 'running', { ordinal: 2 })]))).toEqual([
+      'ask',
+      'You stopped after 2m 5s',
+      'first',
+      'stopped',
+      'again',
+      'Working',
+      'Thinking',
+    ]);
+  });
+
+  it('says a stop is on its way only until the turn stopped', () => {
+    const items = [prompt('ask', 'Fix it.'), command('a', 'ls'), stopRequest('stop')];
+    expect(read(threadOf(items, running))).toContain('stop');
+    expect(read(threadOf(items, [run(RUN_1, 'interrupted', { to: 9 })]))).not.toContain('stop');
+  });
+
+  it('folds what came after a steer on its own', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      command('a', 'ls', { at: 5 }),
+      prompt('steer', 'And the docs.', { steer: true, at: 100 }),
+      command('b', 'ls', { at: 120, until: 130 }),
+      answer('end', 'Done.', { at: 150, until: 165 }),
+    ];
+    expect(read(threadOf(items, finished))).toEqual([
+      'ask',
+      FOLD,
+      'steer',
+      'Continued for 1m 5s',
+      'end',
+    ]);
+  });
+
+  it('folds an attempt another took the place of', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      under('root-1', command('old', 'ls')),
+      under('root-1', answer('half', 'I was')),
+      under('root-2', command('new', 'ls', { status: 'running' })),
+    ];
+    const attempts = [attempt('one', 'root-1', 'superseded'), attempt('two', 'root-2', 'running')];
+    const thread = threadOf(items, running, attempts);
+    expect(read(thread)).toEqual(['ask', 'Working', 'Superseded attempt', 'live[new] on new']);
+    expect(read(thread, { openFolds: new Set(['attempt:one']) })).toEqual([
+      'ask',
+      'Working',
+      'Superseded attempt (open)',
+      '[old]',
+      'half',
+      'live[new] on new',
+    ]);
+  });
+});
+
+describe('which steps are drawn', () => {
+  const items = [
+    prompt('ask', 'Fix it.'),
+    thought('why', 'A thought.'),
+    command('ok', 'ls'),
+    command('bad', 'pnpm test', { status: 'failed', exitCode: 1 }),
+    notice('warned', 'Nearly full.'),
+    answer('end', 'Done.'),
+  ];
+  const thread = threadOf(items, [run(RUN_1, 'completed', { to: 60 })]);
+  const open = { openFolds: new Set<string>([RUN_1]) };
+
+  it('is every step, the failed ones, none, or the answers alone', () => {
+    expect(read(thread, { ...open, visibility: 'showAll' })).toContain('[why ok bad]');
+    expect(read(thread, { ...open, visibility: 'hideSuccessful' })).toContain('[why bad]');
+    expect(read(thread, { ...open, visibility: 'hideAll' })).toContain('[why]');
+    expect(read(thread, { visibility: 'zen' })).toEqual(['ask', 'warned', 'end']);
+  });
+
+  it('says the latest words in place of the answer under way, in zen', () => {
+    const under_way = [
+      prompt('ask', 'Fix it.'),
+      answer('said', 'Looking at the timer. It waits.'),
+      command('a', 'ls', { status: 'running' }),
+    ];
+    expect(read(threadOf(under_way, running), { visibility: 'zen' })).toEqual([
+      'ask',
+      'Working',
+      'Looking at the timer.',
+    ]);
+  });
+});
+
+describe('images', () => {
+  it('are those the steps opened, once each, with a place held for one still opened', () => {
+    const items = [
+      readImage('one', '/tmp/shots/dark.png'),
+      readImage('again', '/tmp/shots/dark.png'),
+      readImage('two', '/tmp/shots/light.png', { status: 'running' }),
+      readFile('code', 'src/search.ts'),
+    ];
+    const [entry] = readOpen(threadOf(items));
+    expect(entry?.kind === 'work' && entry.images).toMatchObject([
+      { name: 'dark.png', pending: false, image: { kind: 'viewed' } },
+      { name: 'light.png', pending: true },
+    ]);
+  });
+
+  it('are those a tool returned, where its result is there', () => {
+    const shot = tool(
+      'shot',
+      'screenshot',
+      {},
+      {
+        output: [
+          { type: 'text', text: 'ok' },
+          { type: 'image', mimeType: 'image/png' },
+        ],
+      },
+    );
+    const [entry] = readOpen(threadOf([shot]));
+    expect(entry?.kind === 'work' && entry.images).toMatchObject([
+      { name: 'Image 1', image: { kind: 'output', index: 0 } },
+    ]);
+  });
+});
+
+describe("the list's shape, which the position markers read", () => {
+  it('has each message as an entry of its own, under its row’s key, and a key on every entry', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      command('a', 'ls'),
+      prompt('steer', 'And the docs.', { steer: true }),
+      command('b', 'ls'),
+      notice('sign-1', 'Sign in.', { server: 'notion' }),
+      notice('sign-2', 'Sign in.', { server: 'miro' }),
+      answer('end', 'Done.'),
+      prompt('again', 'More.', { run: RUN_2 }),
+      command('c', 'ls', { run: RUN_2, status: 'running' }),
+    ];
+    const projections = [
+      threadOf(items, [...finished, run(RUN_2, 'running', { ordinal: 2 })]),
+      threadOf(items),
+      projectionOf(Object.values(ITEM_FIXTURES)),
+    ];
+    for (const projection of projections) {
+      const rows = timelineRows(projection);
+      for (const live of [true, false]) {
+        for (const visibility of ['showAll', 'hideAll', 'zen'] as const) {
+          const entries = timelineEntries({ projection, rows, live, visibility });
+          const keys = entries.map((entry) => entry.key);
+          expect(new Set(keys).size).toBe(keys.length);
+          const messages = rows.filter((row) => row.item.type === 'user_message');
+          expect(messages.length).toBeGreaterThan(0);
+          for (const row of messages) {
+            const holders = entries.filter((entry) => entry.key === row.key);
+            expect(holders).toEqual([
+              { kind: 'item', key: row.key, item: row.item, source: row.source },
+            ]);
+          }
+          for (const entry of entries) {
+            if (entry.kind !== 'item') expect('item' in entry).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it('groups two or more sign-ins of one run that stand together', () => {
+    const items = [
+      notice('one', 'Sign in.', { server: 'notion' }),
+      notice('two', 'Sign in.', { server: 'miro' }),
+      notice('other', 'Nearly full.'),
+      notice('three', 'Sign in.', { server: 'linear' }),
+    ];
+    expect(readFlat(threadOf(items))).toEqual(['sign-ins(2)', 'other', 'three']);
+  });
+});

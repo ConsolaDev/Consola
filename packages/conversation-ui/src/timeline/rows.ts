@@ -9,8 +9,8 @@
  * stop's result, a message still waiting in the queue, which the composer shows (42.29)
  * until its turn starts, and (while the composer's usage-limit strip says the same thing)
  * the latest run's usage-limit rows (`withoutUsageLimitNoticeRows`). Everything else is drawn,
- * checkpoints included, with two or more adjacent MCP sign-in notices collapsed into one
- * expandable row (`groupTimelineRows`).
+ * checkpoints included. What the list draws of the rows (steps grouped, a finished turn folded, two
+ * or more adjacent MCP sign-in notices as one) is `entries.ts`'.
  */
 import type {
   OrchestrationV2ThreadProjection,
@@ -22,10 +22,14 @@ import {
   withoutUsageLimitNoticeRows,
 } from '@consola/conversation-client/state/thread-execution';
 
+import type { TurnItemRef } from '../items/itemSource.ts';
+
 export interface TimelineRow {
   /** Stable across updates: the thread the item came from and its id there. */
   readonly key: string;
   readonly item: OrchestrationV2TurnItem;
+  /** Where the item is read whole from: the thread it came from and its id there. */
+  readonly source: TurnItemRef;
 }
 
 export interface TimelineRowsOptions {
@@ -43,7 +47,8 @@ export type McpSignInNoticeItem = Extract<OrchestrationV2TurnItem, { type: 'syst
   >;
 };
 
-export type TimelineEntry =
+/** A row as it is, or several sign-in notices as one. */
+export type GroupedRow =
   | { readonly kind: 'item'; readonly key: string; readonly item: OrchestrationV2TurnItem }
   | {
       readonly kind: 'mcp_sign_in_group';
@@ -59,7 +64,7 @@ export type TimelineEntry =
 export const isQueuedMessage = (item: OrchestrationV2TurnItem): boolean =>
   item.type === 'user_message' && item.inputIntent === 'queued_turn' && item.status === 'pending';
 
-function isMcpSignInNotice(item: OrchestrationV2TurnItem): item is McpSignInNoticeItem {
+export function isMcpSignInNotice(item: OrchestrationV2TurnItem): item is McpSignInNoticeItem {
   return item.type === 'system_notice' && item.mcpSignIn !== undefined;
 }
 
@@ -88,7 +93,11 @@ export function timelineRows(
     // A key twice would draw one row over the other; the first committed wins.
     if (seen.has(key)) continue;
     seen.add(key);
-    drawn.push({ key, item: row.item });
+    drawn.push({
+      key,
+      item: row.item,
+      source: { threadId: row.sourceThreadId, itemId: row.sourceItemId },
+    });
   }
   return drawn;
 }
@@ -97,8 +106,8 @@ export function timelineRows(
  * Collapses two or more adjacent MCP sign-in notices from the same run into one expandable row
  * (matching t3code #40785). A single sign-in notice stays an ordinary item row.
  */
-export function groupTimelineRows(rows: readonly TimelineRow[]): readonly TimelineEntry[] {
-  const entries: TimelineEntry[] = [];
+export function groupTimelineRows(rows: readonly TimelineRow[]): readonly GroupedRow[] {
+  const entries: GroupedRow[] = [];
   let index = 0;
   while (index < rows.length) {
     const first = rows[index];
