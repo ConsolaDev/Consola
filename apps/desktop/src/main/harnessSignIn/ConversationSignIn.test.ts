@@ -74,7 +74,6 @@ function setUp(
       return () => undefined;
     },
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only passed through
   const driver = { id: 'claude' } as HarnessDriver;
   const conversations = new ConversationSignIn({
     signIn,

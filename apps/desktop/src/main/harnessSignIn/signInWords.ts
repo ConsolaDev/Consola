@@ -11,7 +11,7 @@ import { cutAt, withoutControls } from '../../shared/oneLine';
  */
 
 /** How much of the end is kept: plenty for the line that says why. */
-const KEPT_CHARS = 8_192;
+const KEPT_CHARS = 8192;
 
 /** The longest line shown. */
 const WORDS_MAX = 200;

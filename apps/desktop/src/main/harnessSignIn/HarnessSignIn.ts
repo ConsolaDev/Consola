@@ -29,7 +29,7 @@ import { SignInOutput } from './signInWords';
 export const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
 
 /** How long an ended sign-in has to stop before it is killed. */
-export const SIGN_IN_KILL_MS = 3_000;
+export const SIGN_IN_KILL_MS = 3000;
 
 export const SIGN_IN_TIMED_OUT = 'Sign-in was not finished within 10 minutes.';
 export const SIGN_IN_FAILED = 'Sign-in did not finish.';

@@ -68,7 +68,7 @@ function setUp(overrides: Partial<HarnessSignInDeps> = {}) {
 
 const settled = async (signIn: HarnessSignIn, of: HarnessDriver, config = CONFIG) => {
   await vi.waitFor(() => expect(signIn.state(of, config).phase).not.toBe('waiting'), {
-    timeout: 8_000,
+    timeout: 8000,
   });
   return signIn.state(of, config);
 };
@@ -314,7 +314,7 @@ describe('a real command', () => {
     `);
     signIn.start(claude, CONFIG, 'run-1');
     await vi.waitFor(() => expect(fs.readFileSync(pids, 'utf8')).toMatch(/^\d+ \d+$/), {
-      timeout: 8_000,
+      timeout: 8000,
     });
     signIn.cancel(claude, CONFIG);
     const gone = (pid: number) => {
@@ -326,6 +326,6 @@ describe('a real command', () => {
       }
     };
     const both = fs.readFileSync(pids, 'utf8').split(' ').map(Number);
-    await vi.waitFor(() => expect(both.every(gone)).toBe(true), { timeout: 8_000 });
+    await vi.waitFor(() => expect(both.every(gone)).toBe(true), { timeout: 8000 });
   });
 });

@@ -8,7 +8,6 @@ const RUN = RunId.make('run-1');
 
 /** A thread with one failed run and its message, as far as sending it again reads one. */
 function threadWith(createdBy: 'user' | 'agent'): OrchestrationV2ThreadProjection {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only what resendCommand reads
   return {
     thread: { id: 'thread-1' },
     runs: [{ id: RUN, userMessageId: 'message-1' }],
@@ -24,7 +23,6 @@ function conversation(projection: OrchestrationV2ThreadProjection | null) {
     view: () => ({ conversation: projection === null ? null : { stream: { projection } } }),
     runCommand,
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only the view's projection is read
   return { runCommand, held: held as unknown as Pick<SessionConversation, 'view' | 'runCommand'> };
 }
 
@@ -44,7 +42,6 @@ describe('sending a failed message again', () => {
 
   it('goes to the model the person picked for the next message', async () => {
     const { held, runCommand } = conversation(threadWith('user'));
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- passed through as it is
     const picked = { instanceId: 'harness-personal', model: 'opus' } as unknown as ModelSelection;
     await sendAgain(held, RUN, picked);
     expect(runCommand.mock.calls[0][0]).toHaveProperty('input.modelSelection', picked);

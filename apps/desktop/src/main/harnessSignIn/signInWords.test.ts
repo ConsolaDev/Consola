@@ -33,7 +33,7 @@ describe('what a sign-in printed last', () => {
 
   it('takes out a long token, and the start of a line its tail was cut in', () => {
     expect(wordsOf(`Wrong code ${'a'.repeat(40)}, try again`)).toBe('Wrong code try again');
-    const cut = wordsOf(`https://claude.ai/${'x'.repeat(6_000)}`, ` ${'y '.repeat(2_000)}SECRET`);
+    const cut = wordsOf(`https://claude.ai/${'x'.repeat(6000)}`, ` ${'y '.repeat(2000)}SECRET`);
     expect(cut).toBe('');
   });
 
