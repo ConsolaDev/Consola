@@ -76,6 +76,8 @@ let probe: (header: string) => ProbeAnswer;
 let meanwhile: () => Promise<void>;
 let asked: Array<{ route: string; input: Record<string, unknown> }>;
 let probed: Array<Record<string, string>>;
+/** Each address a probe reached, with the credential it carried there. */
+let probedAt: Array<[string, string]>;
 
 const later = (task: () => Promise<void>) => void after.push(task());
 const eli = () => callerAs('person-eli', 'admin', W);
@@ -150,8 +152,9 @@ const mcp = () =>
     sealer,
     credentials: credentials(),
     probe: {
-      async probe({ headers }) {
+      async probe({ url, headers }) {
         probed.push(headers);
+        probedAt.push([url, Object.values(headers)[0] ?? '']);
         await meanwhile();
         return probe(Object.values(headers)[0] ?? '');
       },
@@ -251,6 +254,7 @@ beforeEach(async () => {
   issued = 0;
   asked = [];
   probed = [];
+  probedAt = [];
   offer = OFFERED;
   token = () => given(++issued);
   probe = () => LISTED;
@@ -727,6 +731,71 @@ describe('changing who a connection acts as', () => {
       kind: 'connection-changed',
     });
     expect(await carried(id)).toMatchObject({ secret: 'sk-eli' });
+  });
+
+  const ELSEWHERE = 'https://mcp.cobalt.example/mcp';
+
+  it.each<[Kind, Partial<{ apiKey: string; header: string }>]>([
+    ['oauth', {}],
+    ['client_credentials', {}],
+    ['api_key', { apiKey: 'sk-eli' }],
+    ['api_key', { apiKey: 'sk-eli', header: 'x-api-key' }],
+  ])('of %s is never sent to an address another’s edit was naming (%o)', async (from, more) => {
+    const id = await KINDS[from]();
+    await Promise.all(after);
+    probedAt = [];
+    // Dana's switch lands between Eli's edit being read and written.
+    const { forgetSignIn, updateMcp } = store;
+    let switched = false;
+    const first = async () => {
+      if (switched) return;
+      switched = true;
+      const done = await mcp().replaceCredentials(dana(), id, { ...key, apiKey: 'sk-dana' });
+      expect(done).toMatchObject({ kind: 'replaced' });
+    };
+    store.forgetSignIn = async (...change) => {
+      await first();
+      return forgetSignIn(...change);
+    };
+    store.updateMcp = async (...change) => {
+      await first();
+      return updateMcp(...change);
+    };
+    expect(await mcp().edit(eli(), id, { url: ELSEWHERE, displayName: 'Cobalt', ...more })).toEqual(
+      { kind: 'connection-changed' },
+    );
+    expect(probedAt).toEqual([[SERVER, 'Bearer sk-dana']]);
+    expect(await viewed(id)).toMatchObject({
+      url: SERVER,
+      auth: 'api_key',
+      displayName: 'Tracker',
+      health: 'ok',
+    });
+    expect(await carried(id)).toMatchObject({ secret: 'sk-dana' });
+  });
+
+  it('is not sent anywhere but the connection’s address, even when asked to save it anyway', async () => {
+    const id = await KINDS.api_key();
+    probedAt = [];
+    for (const input of [key, service]) {
+      expect(
+        await mcp().replaceCredentials(dana(), id, { ...input, url: ELSEWHERE, saveAnyway: true }),
+      ).toEqual({ kind: 'address-changed' });
+    }
+    expect(await mcp().edit(dana(), id, { url: ELSEWHERE })).toMatchObject({ kind: 'invalid' });
+    // The address moves under a switch that is being checked: what is saved anyway is not saved.
+    meanwhile = async () => {
+      meanwhile = async () => {};
+      await mcp().edit(eli(), id, { url: ELSEWHERE, apiKey: 'sk-cobalt' });
+    };
+    expect(await mcp().replaceCredentials(dana(), id, { ...key, saveAnyway: true })).toEqual({
+      kind: 'connection-changed',
+    });
+    expect(probedAt).toEqual([
+      [SERVER, 'Bearer sk-sprocket-1'],
+      [ELSEWHERE, 'Bearer sk-cobalt'],
+    ]);
+    expect(await carried(id)).toMatchObject({ secret: 'sk-cobalt' });
   });
 
   it('is never undone by a sign-in that began before it', async () => {

@@ -95,6 +95,8 @@ export function registerMcpConnectionRoutes(app: OpenAPIHono, deps: McpConnectio
         return c.json(answer.connection, 200);
       case 'invalid':
         return c.json({ error: 'invalid_connection', problems: answer.problems } as const, 400);
+      case 'connection-changed':
+        return c.json({ error: 'connection_changed' } as const, 409);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
       case 'not-found':

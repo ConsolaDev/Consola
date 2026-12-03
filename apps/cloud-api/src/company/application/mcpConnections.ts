@@ -263,6 +263,8 @@ export type McpAdding =
 export type McpEditing =
   | { kind: 'edited'; connection: McpConnectionView }
   | { kind: 'invalid'; problems: DraftProblem[] }
+  /** Someone changed its credentials or address as this was saved: nothing was changed. */
+  | { kind: 'connection-changed' }
   | typeof NOT_ALLOWED
   | typeof NOT_FOUND
   | typeof NOT_CONFIGURED;
@@ -307,6 +309,12 @@ const HEALTH_OF: Record<
   refused: 'refused',
   not_mcp: 'refused',
   too_large: 'refused',
+};
+
+/** An address changed with no key given for it. */
+const KEY_FOR_ITS_ADDRESS: DraftProblem = {
+  field: 'apiKey',
+  message: 'Enter the key again: the key is kept for the address it was given for.',
 };
 
 /** How many times a Check begins: again when the connection was given other credentials under it. */
@@ -674,7 +682,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
    * address, which forgets its sign-in or its credentials (its tokens and client secret go, revoked
    * as far as the service answers, and its tools), so it acts nowhere until someone signs in, or
    * enters credentials, again. It takes no key and no other header. Null when what it acts with
-   * changed meanwhile, for the edit to begin again.
+   * changed meanwhile: nothing was changed.
    */
   async function editWithToken(
     caller: Caller,
@@ -697,12 +705,6 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       ({ field }) => !['name', 'clientId', 'clientSecret', 'scope'].includes(field),
     );
     if (problems.length > 0) return { kind: 'invalid', problems };
-    if (change.displayName !== undefined) {
-      const updated = await store.updateMcp(workspaceId, connectionId, {
-        displayName: draft.displayName.trim(),
-      });
-      if (updated === 'not_found') return NOT_FOUND;
-    }
     if (draft.url !== stored.settings.url) {
       const { credentialVersion } = stored;
       const forgotten = await store.forgetSignIn(
@@ -714,13 +716,21 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       if (forgotten.kind === 'changed') return null;
       revokeLater(forgotten.signIn);
     }
+    if (change.displayName !== undefined) {
+      const updated = await store.updateMcp(workspaceId, connectionId, {
+        displayName: draft.displayName.trim(),
+      });
+      if (updated === 'not_found') return NOT_FOUND;
+    }
     const connection = await viewFor(caller, connectionId);
     return connection === null ? NOT_FOUND : { kind: 'edited', connection };
   }
 
   /**
-   * Changes a connection that holds a key (`edit`). Null when what it acts with changed meanwhile,
-   * for the edit to begin again.
+   * Changes a connection that holds a key (`edit`). A key is kept for the address it was given for:
+   * one that comes with another address replaces it, and with none the edit is refused before
+   * anything is saved or asked, so the stored key is never sent to a new address. Null when what it
+   * acts with changed meanwhile: nothing was changed.
    */
   async function editKeyed(
     caller: Caller,
@@ -743,6 +753,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     const problems = mcpDraftProblems(draft, policy).filter(
       (problem) => problem.field !== 'name' && (newKey !== null || problem.field !== 'apiKey'),
     );
+    if (newKey === null && draft.url !== stored.settings.url) problems.push(KEY_FOR_ITS_ADDRESS);
     if (problems.length > 0) return { kind: 'invalid', problems };
 
     const reaches =
@@ -926,11 +937,13 @@ export function createMcpConnections(ports: McpConnectionPorts) {
 
     /**
      * Changes a connection's name shown, address, header, scheme or key; its `name` and owner stay.
-     * No key, or an empty one, keeps the sealed key. An edit that names the address, header,
+     * No key, or an empty one, keeps the sealed key, but for another address, which needs a key given
+     * for it. An edit that names the address, header,
      * scheme or a new key is checked again: by the relay with the key it now has, or `unchecked`
      * with no relay; a key that no longer opens leaves it `needs_reconnect`. The tools read from
      * an address it no longer has go, unless the relay read the new one's. An edit of the name
-     * shown alone checks nothing.
+     * shown alone checks nothing. One that meets another's change of what the connection acts with,
+     * or of its address, changes nothing (`connection-changed`).
      */
     async edit(
       caller: Caller,
@@ -940,17 +953,18 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
       const { sealer } = ports;
       if (sealer === null) return NOT_CONFIGURED;
-      // An edit that met another change of what the connection acts with begins again, over it.
-      for (;;) {
-        const stored = await store.findMcp(caller.workspaceId, connectionId);
-        if (stored === null) return NOT_FOUND;
-        const { auth } = stored.settings;
-        const edited =
-          auth === 'api_key'
-            ? await editKeyed(caller, sealer, stored, change)
-            : await editWithToken(caller, stored, auth, change);
-        if (edited !== null) return edited;
-      }
+      const stored = await store.findMcp(caller.workspaceId, connectionId);
+      if (stored === null) return NOT_FOUND;
+      const { auth } = stored.settings;
+      const edited =
+        auth === 'api_key'
+          ? await editKeyed(caller, sealer, stored, change)
+          : await editWithToken(caller, stored, auth, change);
+      if (edited !== null) return edited;
+      // Never begun again over what someone else just saved: their key is for their address, and
+      // the person edited another.
+      const now = await store.findMcp(caller.workspaceId, connectionId);
+      return now === null ? NOT_FOUND : { kind: 'connection-changed' };
     },
 
     /**

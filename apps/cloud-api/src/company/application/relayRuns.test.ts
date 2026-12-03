@@ -343,6 +343,7 @@ describe('resolve', () => {
     next = { kind: 'unreachable', message: 'The relay could not reach the server.' };
     const edited = await connections().edit(eli(), connectionId, {
       url: 'https://mcp.elsewhere.example/mcp',
+      apiKey: 'lin_elsewhere',
     });
     expect(edited.kind).toBe('edited');
     expect((await store.toolLists(W)).get(connectionId)).toBeUndefined();

@@ -7121,7 +7121,7 @@ export interface paths {
         head?: never;
         /**
          * Change an MCP connection
-         * @description Changes the name shown, the address, the header, the scheme or the key. An edit that names the address, header, scheme or a new key is checked again. Only an owner or admin may.
+         * @description Changes the name shown, the address, the header, the scheme or the key. An edit that names the address, header, scheme or a new key is checked again. Another address for a connection with a key needs the key again, or is refused (a problem on `apiKey`) before anything is saved or asked. Only an owner or admin may.
          */
         patch: {
             parameters: {
@@ -7201,13 +7201,16 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Someone changed its credentials or its address as this was saved, and nothing was changed: read it again (`connection_changed`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
+                            /** @enum {string} */
+                            error: "connection_changed";
+                        } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -11627,7 +11630,7 @@ export interface components {
             header?: string;
             /** @enum {string} */
             scheme?: "bearer" | "raw";
-            /** @description A new key. Left out or empty, the key it has is kept. */
+            /** @description A new key. Left out or empty, the key it has is kept, unless `url` is another address: a key is kept for the address it was given for, so another needs one. */
             apiKey?: string;
         };
         /** @description What a connection acts with from now on. `saveAnyway` saves credentials the check could not use, as adding a connection does. */

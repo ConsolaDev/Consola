@@ -2547,8 +2547,12 @@ owners and admins may, behind the origin check.
   `connection` and `connection_sign_in`) counts each change of what a connection
   acts with, and of its address. Every write is made only over the version it
   began from. So a sign-in begun before a switch ends `connection_changed`, a
-  switch that lost is 409 `connection_changed`, an edit begins again, and what a
-  late check found is dropped.
+  switch or an edit that lost is 409 `connection_changed`, and what a late check
+  found is dropped. An edit never begins again over what another saved: their
+  key would go to the address this edit names.
+- **A key is kept for the address it was given for.** An edit to another
+  address with no key is refused (a problem on `apiKey`) before anything is
+  saved or asked. So the stored key is never sent to a new address.
 - **What goes is deleted in the same transaction**, and its tokens are revoked
   after the answer, as far as the service answers.
 - **A run under way goes on with the new credentials**, within the relay's

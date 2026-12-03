@@ -360,7 +360,8 @@ const McpConnectionChange = z
     header: z.string().max(HEADER_MAX).optional(),
     scheme: z.enum(MCP_SCHEMES).optional(),
     apiKey: z.string().max(KEY_MAX).optional().openapi({
-      description: 'A new key. Left out or empty, the key it has is kept.',
+      description:
+        'A new key. Left out or empty, the key it has is kept, unless `url` is another address: a key is kept for the address it was given for, so another needs one.',
     }),
   })
   .openapi('McpConnectionChange', {
@@ -428,7 +429,9 @@ export const patchMcpConnection = createRoute({
   summary: 'Change an MCP connection',
   description:
     'Changes the name shown, the address, the header, the scheme or the key. An edit that names ' +
-    'the address, header, scheme or a new key is checked again. Only an owner or admin may.',
+    'the address, header, scheme or a new key is checked again. Another address for a connection ' +
+    'with a key needs the key again, or is refused (a problem on `apiKey`) before anything is ' +
+    'saved or asked. Only an owner or admin may.',
   request: { params: connectionParams, ...body(McpConnectionChange) },
   responses: {
     ...changeFailures,
@@ -436,6 +439,10 @@ export const patchMcpConnection = createRoute({
     400: invalidConnection,
     403: managersOnly,
     404: connectionNotFound,
+    409: conflict(
+      'Someone changed its credentials or its address as this was saved, and nothing was changed: read it again (`connection_changed`).',
+      failure('connection_changed'),
+    ),
     415: unsupportedMediaType,
     503: notConfigured,
   },
