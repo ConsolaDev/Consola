@@ -11,14 +11,14 @@ export type CopyState = 'idle' | 'copied' | 'failed';
 
 export interface Copy {
   readonly state: CopyState;
-  /** Copies `text`. Answers whether it is on the clipboard; never throws. */
-  readonly copy: (text: string) => Promise<boolean>;
+  /** Copies what `text` answers. Answers whether it is on the clipboard; never throws. */
+  readonly copy: (text: () => string) => Promise<boolean>;
 }
 
-async function write(text: string): Promise<boolean> {
+async function write(text: () => string): Promise<boolean> {
   try {
     // A page the browser does not trust with the clipboard has none.
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(text());
     return true;
   } catch {
     return false;
@@ -38,7 +38,7 @@ export function useCopy(): Copy {
     };
   }, []);
 
-  const copy = useCallback(async (text: string) => {
+  const copy = useCallback(async (text: () => string) => {
     const copied = await write(text);
     if (!drawn.current) return copied;
     clearTimeout(timer.current);

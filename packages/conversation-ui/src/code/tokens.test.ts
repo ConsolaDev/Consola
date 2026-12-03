@@ -132,7 +132,7 @@ describe('colouring code', () => {
       'const a = 1;\r\n\r\nconst b = 2;\r\n',
       'a\rb\nc',
       `const long = '${'x'.repeat(5000)}';\nconst b = 2;\n`,
-      'const emoji = "👩‍👩‍👧‍👦 ‮abc";\n\tconst tab = 1;',
+      'const emoji = "👩\u200d👩\u200d👧\u200d👦 \u202eabc";\n\tconst tab = 1;',
     ]) {
       expect(drawn(whole(tokenizer, 'typescript', code)), JSON.stringify(code.slice(0, 40))).toBe(
         code,

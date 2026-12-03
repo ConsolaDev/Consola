@@ -1,7 +1,6 @@
 /** What people and agents say: messages, thinking, plans, to-do lists and notifications. */
 import type { ChatAttachment, OrchestrationV2TurnItem } from '@consola/conversation';
 
-import { composerFileLinksToPlainText } from '@consola/conversation-client/shared/composer-inline-tokens';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
 import { useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -18,7 +17,7 @@ import {
   StoppedIcon,
 } from '../copy/icons.tsx';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
-import { copyText } from '../markdown/copyText.ts';
+import { messageCopyText } from '../markdown/copyText.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { hostPresentation } from './hostMessages.ts';
 import { Folded, MessageMeta, ShowMessageMetaContext } from './messageParts.tsx';
@@ -108,7 +107,7 @@ export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'
           end
           label="Copy message"
           // A file the person linked reads as its name, as its chip does.
-          text={item.text.trim() === '' ? undefined : () => composerFileLinksToPlainText(item.text)}
+          text={item.text.trim() === '' ? undefined : () => messageCopyText(item.text, true)}
         />
       </div>
     </ItemRow>
@@ -152,7 +151,7 @@ export function AssistantMessageView({
           <MessageMeta
             at={endedAt.epochMilliseconds}
             label="Copy message"
-            text={() => copyText(item.text)}
+            text={() => messageCopyText(item.text, false)}
           />
         ) : null}
       </div>
@@ -181,7 +180,10 @@ export function ProposedPlanView({ item }: { readonly item: ItemOf<'proposed_pla
           <span className="cui-item-label">{title ?? 'Proposed plan'}</span>
           <StatusBadge status={item.status} />
           <span className="cui-msg-plan-actions">
-            <CopyAction label="Copy plan" text={() => copyText(item.markdown).trim()} />
+            <CopyAction
+              label="Copy plan"
+              text={() => messageCopyText(item.markdown, false).trim()}
+            />
           </span>
         </div>
         <Folded less="Fold the plan" more="Show the whole plan">

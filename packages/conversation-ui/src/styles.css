@@ -2781,6 +2781,22 @@
   background: var(--gray-a4);
 }
 
+/* What the button says to a screen reader stays within it, so it widens nothing. */
+.consola-conversation .cui-msg-copy {
+  position: relative;
+  display: inline-flex;
+}
+
+.consola-conversation .cui-msg-copy > .cui-visually-hidden {
+  top: 0;
+  left: 0;
+  margin: 0;
+}
+
+.consola-conversation .cui-msg-action {
+  position: relative;
+}
+
 /* A long message or plan, folded: its end fades, and the button under it opens it. */
 .consola-conversation .cui-msg-fold-body[data-folded="true"] {
   max-height: 176px;

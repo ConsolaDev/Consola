@@ -50,17 +50,17 @@ export function CopyAction({
 }) {
   const { state, copy } = useCopy();
   return (
-    <>
+    <span className="cui-msg-copy">
       <IconAction
         label={label}
-        onPress={() => void copy(text())}
+        onPress={() => void copy(text)}
         tooltip={state === 'idle' ? undefined : SAID[state]}
       >
         {state === 'copied' ? <CheckIcon /> : state === 'failed' ? <CrossIcon /> : <CopyIcon />}
       </IconAction>
-      <span className="cui-visually-hidden" role="status">
+      <span aria-live="polite" className="cui-visually-hidden">
         {SAID[state]}
       </span>
-    </>
+    </span>
   );
 }

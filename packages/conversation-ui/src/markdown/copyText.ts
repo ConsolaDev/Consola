@@ -1,74 +1,147 @@
 /**
- * An answer's Markdown as its copy button copies it: the text the agent wrote, as t3 copies it,
- * less the HTML the view drops whole (comments, scripts and styles), which the person never saw.
- *
- * It is read line by line, in one pass. A line of a code fence is kept as it is, and so is an
- * indented line or one with a code mark, where `<!--` may be text.
+ * What a message's copy button copies: the Markdown as it was written, as t3 copies it, less the
+ * HTML comments the view never showed. They are found in the tree the view draws from
+ * (`pipeline.ts`), never by reading the text a second way, and cut only where the source says
+ * exactly that comment. A message whose HTML is more than bare tags and whole comments (an
+ * attribute, which the view may drop, a script, a comment over a quote's lines or never closed)
+ * is copied as the text the view draws instead.
  */
+import { composerFileLinksToPlainText } from '@consola/conversation-client/shared/composer-inline-tokens';
+import type { Element, Nodes, Root } from 'hast';
+import ReactMarkdown from 'react-markdown';
+import type { Options } from 'react-markdown';
 
-const FENCE = /^[\s>*+\-.)\d]*(`{3,}|~{3,})/u;
-const DROPPED_BLOCK = /^ {0,3}<(?:(!--)|(script|style)(?=[\s>]|$))/iu;
-const END_OF_BLOCK: Readonly<Record<string, string>> = {
-  script: '</script>',
-  style: '</style>',
-};
+import { CLEAN, PARSE_HTML, REMARK_PLUGINS, REMARK_REHYPE_OPTIONS } from './pipeline.ts';
+import { tableText } from './tableText.ts';
 
-/** A line without the comments that open and close on it. */
-function withoutComments(line: string): string {
-  if (line.includes('`') || /^(?: {4}|\t)/u.test(line)) return line;
-  let kept = '';
-  let at = 0;
-  for (;;) {
-    const start = line.indexOf('<!--', at);
-    // From its own dashes, as `<!-->` is a whole comment.
-    const end = start === -1 ? -1 : line.indexOf('-->', start + 2);
-    if (end === -1) return kept + line.slice(at);
-    kept += line.slice(at, start);
-    at = end + 3;
-  }
+interface Trees {
+  /** Every piece of HTML in the text, as it was written. */
+  readonly html: readonly string[];
+  /** The text's tree, its HTML parsed. */
+  readonly parsed: Root;
+  /** The same, cleaned: what the view draws. */
+  readonly cleaned: Root;
 }
 
-export function copyText(markdown: string): string {
-  const kept: string[] = [];
-  let fence: string | null = null;
-  /** What ends the dropped block the line is in. */
-  let dropping: string | null = null;
-  for (const line of markdown.split('\n')) {
-    let text = line;
-    if (dropping !== null) {
-      const end = text.toLowerCase().indexOf(dropping);
-      if (end === -1) continue;
-      text = text.slice(end + dropping.length);
-      dropping = null;
-      if (text.trim() === '') continue;
-    }
-    const opening = FENCE.exec(text);
-    const marks = opening?.[1];
-    if (fence !== null) {
-      // A fence ends at a line of its own marks and nothing after them.
-      const alone = opening?.[0].length === text.trimEnd().length;
-      if (alone && marks?.startsWith(fence) === true) fence = null;
-      kept.push(text);
-      continue;
-    }
-    if (marks !== undefined) {
-      fence = marks;
-      kept.push(text);
-      continue;
-    }
-    text = withoutComments(text);
-    const block = DROPPED_BLOCK.exec(text);
-    if (block !== null) {
-      const ending = END_OF_BLOCK[block[2]?.toLowerCase() ?? ''] ?? '-->';
-      const end = text.toLowerCase().indexOf(ending, text.indexOf('<') + 2);
-      if (end === -1) {
-        dropping = ending;
-        continue;
-      }
-      text = text.slice(end + ending.length);
-    }
-    if (text.trim() === '' && line.trim() !== '') continue;
-    kept.push(text);
+/** A text's trees, from the very pipeline that draws it. */
+function treesOf(markdown: string): Trees | null {
+  const html: string[] = [];
+  let parsed: Root | undefined;
+  let cleaned: Root | undefined;
+  const keepHtml = () => (tree: Root) => collectHtml(tree, html);
+  // Each is read before the next step: cleaning makes a tree of its own.
+  const keepParsed = () => (tree: Root) => {
+    parsed = tree;
+  };
+  const keepCleaned = () => (tree: Root) => {
+    cleaned = structuredClone(tree);
+  };
+  const options: Options = {
+    children: markdown,
+    remarkPlugins: REMARK_PLUGINS,
+    remarkRehypeOptions: REMARK_REHYPE_OPTIONS,
+    rehypePlugins: [keepHtml, PARSE_HTML, keepParsed, CLEAN, keepCleaned],
+  };
+  // A function of its options with no state: nothing of what it answers is drawn here.
+  ReactMarkdown(options);
+  return parsed === undefined || cleaned === undefined ? null : { html, parsed, cleaned };
+}
+
+/** The HTML a tree still holds as text, before it is parsed. */
+function collectHtml(node: Nodes, into: string[]): void {
+  const raw = node as { readonly type: string; readonly value?: unknown };
+  if (raw.type === 'raw' && typeof raw.value === 'string') into.push(raw.value);
+  if ('children' in node) for (const child of node.children) collectHtml(child, into);
+}
+
+const BARE_TAG = /<\/?[a-z][a-z0-9-]*\s*\/?>/giu;
+
+/** Whether HTML is bare tags and whole comments alone, so that nothing in it can go unseen. */
+function isBare(html: string): boolean {
+  let rest = '';
+  let at = 0;
+  for (;;) {
+    const start = html.indexOf('<!--', at);
+    if (start === -1) break;
+    const end = html.indexOf('-->', start + 4);
+    if (end === -1) return false;
+    rest += html.slice(at, start);
+    at = end + 3;
   }
-  return kept.join('\n');
+  return !(rest + html.slice(at)).replaceAll(BARE_TAG, '').includes('<');
+}
+
+type Range = readonly [start: number, end: number];
+
+/** Where the source holds what the view dropped, or null when the source does not say exactly. */
+function droppedRanges(node: Nodes, markdown: string): readonly Range[] | null {
+  if (node.type === 'comment') {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined) return null;
+    return markdown.slice(start, end) === `<!--${node.value}-->` ? [[start, end]] : null;
+  }
+  if (node.type === 'element' && (node.tagName === 'script' || node.tagName === 'style')) {
+    return null;
+  }
+  if (!('children' in node)) return [];
+  const ranges: Range[] = [];
+  for (const child of node.children) {
+    const dropped = droppedRanges(child, markdown);
+    if (dropped === null) return null;
+    ranges.push(...dropped);
+  }
+  return ranges;
+}
+
+/** Elements that stand on lines of their own. */
+const BLOCKS = new Set([
+  ...['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'pre', 'div', 'section'],
+  ...['details', 'summary', 'hr', 'ul', 'ol', 'dl', 'dt', 'dd'],
+]);
+
+/** The text the view draws, block by block. */
+function drawnText(node: Root | Element): string {
+  let text = '';
+  const newLine = () => {
+    if (text !== '' && !text.endsWith('\n')) text += '\n';
+  };
+  for (const child of node.children) {
+    if (child.type === 'text') text += child.value;
+    if (child.type !== 'element') continue;
+    if (child.tagName === 'br') text += '\n';
+    else if (child.tagName === 'table') {
+      newLine();
+      text += `${tableText(child)}\n`;
+    } else if (BLOCKS.has(child.tagName)) {
+      newLine();
+      text += drawnText(child);
+      newLine();
+    } else text += drawnText(child);
+  }
+  return text;
+}
+
+/** Markdown as it is copied: less what the view dropped. */
+function copyText(markdown: string): string {
+  const trees = treesOf(markdown);
+  if (trees === null) return '';
+  const dropped = trees.html.every(isBare) ? droppedRanges(trees.parsed, markdown) : null;
+  if (dropped === null) return drawnText(trees.cleaned).trim();
+  let kept = '';
+  let at = 0;
+  for (const [start, end] of dropped.toSorted((one, other) => one[0] - other[0])) {
+    kept += markdown.slice(at, Math.max(at, start));
+    at = Math.max(at, end);
+  }
+  return kept + markdown.slice(at);
+}
+
+/**
+ * The text every copy of a message is made by, whoever wrote it (a person, an agent, an app, the
+ * host) and wherever it stands (a bubble, an answer, a plan). In a message with the composer's
+ * chips, a linked file reads as its name, as its chip does.
+ */
+export function messageCopyText(text: string, withChips: boolean): string {
+  return copyText(withChips ? composerFileLinksToPlainText(text) : text);
 }

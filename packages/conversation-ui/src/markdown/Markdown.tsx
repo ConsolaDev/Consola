@@ -10,9 +10,6 @@ import { createContext, createElement, memo, useContext, useMemo } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components, ExtraProps, Options } from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
-import remarkGfm from 'remark-gfm';
 
 import { CodeBlock } from '../code/CodeBlock.tsx';
 import { FileChip, fileChipOf, withSkillChips } from '../composer/chips.tsx';
@@ -22,16 +19,9 @@ import { CopyAction } from '../copy/IconAction.tsx';
 import { fenceOf } from './fence.ts';
 import { allowedSrcset, imageHost, imageSourceAllowed, webAddress } from './imagePolicy.ts';
 import { linkHostHint } from './linkHost.ts';
+import { CLEAN, PARSE_HTML, REMARK_PLUGINS, REMARK_REHYPE_OPTIONS } from './pipeline.ts';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
-import { CONVERSATION_SANITIZE_SCHEMA } from './sanitizeSchema.ts';
 import { tableText } from './tableText.ts';
-
-const REMARK_PLUGINS: NonNullable<Options['remarkPlugins']> = [remarkGfm];
-/**
- * Footnotes' ids unprefixed, as the allowlist prefixes every id itself (`CLOBBER_PREFIX`): with
- * both, a note's id read `user-content-user-content-fn-1` while its link said `#user-content-fn-1`.
- */
-const REMARK_REHYPE_OPTIONS: NonNullable<Options['remarkRehypeOptions']> = { clobberPrefix: '' };
 
 function textOf(node: Element | ElementContent | undefined): string {
   if (node === undefined) return '';
@@ -289,11 +279,7 @@ function MarkdownView({ text, className, chips }: MarkdownProps): ReactNode {
   const { imagePolicy } = useConversationView();
   const components = chips === undefined ? COMPONENTS : CHIP_COMPONENTS;
   const rehypePlugins = useMemo<NonNullable<Options['rehypePlugins']>>(
-    () => [
-      rehypeRaw,
-      [rehypeSanitize, CONVERSATION_SANITIZE_SCHEMA],
-      [rehypeImagePolicy, imagePolicy],
-    ],
+    () => [PARSE_HTML, CLEAN, [rehypeImagePolicy, imagePolicy]],
     [imagePolicy],
   );
   return (
