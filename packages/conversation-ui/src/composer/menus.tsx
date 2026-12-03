@@ -289,8 +289,15 @@ export function useComposerMenus(input: ComposerMenusInput) {
         triggers.dismiss(trigger);
         return true;
       }
-      if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false;
       const items = menu.items;
+      const modified = event.metaKey || event.ctrlKey;
+      if (event.key === 'Enter' && modified && !event.shiftKey && !event.altKey) {
+        // It would send the half-typed word into the running turn: it picks, or does nothing.
+        const choice = activeItem ?? items[0];
+        if (choice !== undefined) pick(choice);
+        return true;
+      }
+      if (event.shiftKey || event.altKey || modified) return false;
       if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && items.length > 0) {
         setHighlighted({
           id: nudgedComposerMenuItemId(items, activeId, event.key),

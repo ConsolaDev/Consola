@@ -34,6 +34,7 @@ import {
   queuedMessage,
   RUN_ID,
   recordingRunner,
+  runningThread,
   runOf,
   runtimeRequestOf,
   threadWith,
@@ -678,8 +679,8 @@ describe('the queue behind a turn', () => {
     expect(queuedRows(container)[1]?.querySelector('[role="alert"]')).toBeNull();
   });
 
-  /** A turn that takes messages: the host reports one starting before its session attaches. */
-  const joinable = threadWith([first], { runs: [runOf('starting')], queued: [second, third] });
+  /** A turn that runs on a provider that takes messages in it. */
+  const joinable = runningThread([second, third]);
   const sendNowIn = (row: HTMLElement | undefined) =>
     [...(row?.querySelectorAll('button') ?? [])].find(
       (candidate) => candidate.textContent === 'Send now',
@@ -715,7 +716,7 @@ describe('the queue behind a turn', () => {
     expect(container.ownerDocument.activeElement).toBe(boxIn(container));
     await rerender(
       composer({
-        projection: threadWith([first], { runs: [runOf('starting')], queued: [second] }),
+        projection: runningThread([second]),
         runCommand: runner.run,
       }),
     );
@@ -760,10 +761,7 @@ describe('the queue behind a turn', () => {
     const runner = recordingRunner();
     const { container } = await render(
       composer({
-        projection: threadWith([first, APPROVAL], {
-          runs: [runOf('starting')],
-          queued: [second],
-        }),
+        projection: runningThread([second], { items: [APPROVAL] }),
         runCommand: runner.run,
       }),
     );
@@ -788,6 +786,19 @@ describe('the queue behind a turn', () => {
     if (command?.type !== 'send-queued-now') throw new Error(`Not a send: ${command?.type}`);
     expect(command.input.queuedRunId).toBe(second.run.id);
     expect(boxIn(container).value).toBe(text);
+  });
+
+  it('keeps a message’s ids when a failure may have come after the host took it', async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('Failed to dispatch orchestration V2 command');
+    });
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    await userEvent.fill(boxIn(container), 'Taller, not wider');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect.poll(() => buttonNamed(container, 'Send again')).toBeDefined();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    expect(runner.commands[1]).toEqual(runner.commands[0]);
   });
 
   it('makes a message again once the host refused to send it into the turn', async () => {

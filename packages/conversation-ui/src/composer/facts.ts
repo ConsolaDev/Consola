@@ -79,6 +79,12 @@ export interface QueuedMessage {
  */
 export const HOST_MESSAGE_PREFIX = 'consola-host:';
 
+/**
+ * The host's words for a message into a turn that takes no more (its `TURN_TAKES_NO_MESSAGE`,
+ * which `facts.test.ts` holds this to): the host did not take it.
+ */
+export const TURN_TAKES_NO_MESSAGE = 'The turn is ending, so it can take no more messages.';
+
 /** What a queued message reads as when the projection does not hold its message. */
 export const QUEUED_WITHOUT_TEXT = 'A queued message';
 
@@ -194,7 +200,7 @@ export function composerFacts(projection: OrchestrationV2ThreadProjection | null
   }
   const inOrder = queuedRuns(projection);
   const steering = deriveThreadQueueSteering(projection, {
-    waitsOnPerson: requests.length > 0,
+    waitsOnPerson: requests.some((request) => request.answerable.by === 'live'),
     queuedInOrder: inOrder,
   });
   const messages = new Map(projection.messages.map((message) => [message.id, message]));

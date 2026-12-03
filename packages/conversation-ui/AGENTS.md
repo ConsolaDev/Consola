@@ -325,8 +325,8 @@ run that carries it (`QueuedMessage`).
   message the host did not confirm (refused, or not answered within the
   client's 60 seconds) stays in the box with the reason, and sending it again
   unchanged sends the very command again, ids included, so a message the host
-  did take runs once; an edit makes it a new message. A ⌘Enter the host refused is the exception
-  (`steerRefused`): the orchestrator keeps a refusal by the command's id, so
+  did take runs once; an edit makes it a new message. A ⌘Enter into a turn that takes no more messages is
+  the exception (`steerRefused`, by the host's `TURN_TAKES_NO_MESSAGE`): the orchestrator keeps a refusal by the command's id, so
   sending it again makes a new message. The draft holds that
   command (`composer/draft.ts`), so the same holds across a remount when the
   app keeps the draft. The same answer to a request pressed again keeps its
@@ -351,10 +351,11 @@ run that carries it (`QueuedMessage`).
   box sends what is typed the same way (`dispatchMode: 'steer'`), and with
   Shift, or in an empty box, sends the first queued message. `facts.ts` reads
   what is offered (`sendNow`, `canSteer`, from `state/thread-queue`): nothing
-  while the turn waits on the person (an approval or a question: a message
-  never answers one by accident), once a stop was asked, for a fresh session's
+  while the turn waits on the person (a live approval or question: a message
+  never answers one by accident, and the host refuses or queues it too), once a stop was asked, for a fresh session's
   message, or for one the host sent. A slash command joins no turn: its button
-  is Run next, and typed, it queues. Over a `/compact`, Send now skips the
+  is Run next, and typed, it queues. While a menu is open, ⌘Enter picks from it and
+  sends nothing. Over a `/compact`, Send now skips the
   compaction, as t3's does. Either modifier counts on every machine, since the
   view may not read `navigator`.
 - **The queue.** Each queued message the person sent has Remove

@@ -13,7 +13,13 @@ import { userEvent } from 'vite-plus/test/browser';
 import { ConversationViewContext } from '../context.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { NO_IMAGES } from '../markdown/imagePolicy.ts';
-import { queuedMessage, recordingRunner, runOf, threadWith } from '../testing/composer.ts';
+import {
+  queuedMessage,
+  recordingRunner,
+  runOf,
+  runningThread,
+  threadWith,
+} from '../testing/composer.ts';
 import { FIXTURE_THREAD, userMessage } from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import {
@@ -103,6 +109,27 @@ describe('the placeholder', () => {
     // No menus handed in (an ended session's, the website's demo): none named.
     await rerender(composer({ menus: undefined, runCommand }));
     expect(boxIn(container).placeholder).toBe('Ask anything');
+  });
+});
+
+describe('the modifier and Enter while a menu is open', () => {
+  it('picks, or does nothing, and never sends the half-typed word', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(
+      composer({ projection: runningThread([]), runCommand: runner.run }),
+    );
+    const box = boxIn(container);
+    await userEvent.type(box, '/rev');
+    await expect.poll(() => highlighted(container)).toBe('/review');
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(box.value).toBe('/review ');
+    await userEvent.fill(box, '');
+    await userEvent.type(box, '/nothing-by-that-name');
+    await expect.poll(() => menuWords(container)).not.toBeNull();
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    await frames();
+    expect(box.value).toBe('/nothing-by-that-name');
+    expect(runner.commands).toEqual([]);
   });
 });
 

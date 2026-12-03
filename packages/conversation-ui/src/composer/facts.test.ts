@@ -3,15 +3,31 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import {
   APPROVAL,
+  RUN_ID,
   QUESTIONS,
   queuedMessage,
+  runningThread,
   runOf,
   runtimeRequestOf,
   threadWith,
 } from '../testing/composer.ts';
-import { assistantMessage, userMessage } from '../testing/items.ts';
-import { HOST_ID_PREFIX } from '@consola/host/src/core/commandPolicy.ts';
-import { composerFacts, HOST_MESSAGE_PREFIX, QUEUED_WITHOUT_TEXT } from './facts.ts';
+import { ITEM_FIXTURES, assistantMessage, userMessage } from '../testing/items.ts';
+import {
+  HOST_ID_PREFIX,
+  TURN_TAKES_NO_MESSAGE as HOST_TURN_TAKES_NO_MESSAGE,
+} from '@consola/host/src/core/commandPolicy.ts';
+import {
+  composerFacts,
+  HOST_MESSAGE_PREFIX,
+  QUEUED_WITHOUT_TEXT,
+  TURN_TAKES_NO_MESSAGE,
+} from './facts.ts';
+
+const RUNNING_COMPACTION = {
+  ...ITEM_FIXTURES.compaction,
+  status: 'running',
+  runId: RUN_ID,
+} as const;
 
 describe('what may be sent into the running turn', () => {
   const queued = queuedMessage('run-sprocket-2', 2, 'Taller, not wider');
@@ -44,6 +60,58 @@ describe('what may be sent into the running turn', () => {
     expect(asked.requests).toHaveLength(1);
     expect(asked.canSteer).toBe(false);
     expect(asked.queued.map((message) => message.sendNow)).toEqual([null, null]);
+  });
+
+  it('joins a turn that runs on a provider that takes messages', () => {
+    const facts = composerFacts(runningThread([queued, command]));
+    expect(facts.canSteer).toBe(true);
+    expect(facts.queued.map((message) => message.sendNow)).toEqual(['join-turn', 'run-next']);
+  });
+
+  // Each differs from the turn above by the one thing its name says.
+  it.each([
+    ['a turn whose agent is done (waiting)', { runStatus: 'waiting' }],
+    ['a provider that takes no message in a turn', { steers: false }],
+    ['a provider turn that ended', { turnStatus: 'completed' }],
+    ['a stop asked for', { items: [ITEM_FIXTURES.run_interrupt_request] }],
+    ['a compaction running by itself', { items: [RUNNING_COMPACTION] }],
+  ] as const)('offers nothing on %s', (_, change) => {
+    const facts = composerFacts(runningThread([queued], change));
+    expect(facts.running).toBe(true);
+    expect(facts.canSteer).toBe(false);
+    expect(facts.queued[0]?.sendNow).toBeNull();
+  });
+
+  it('joins a compaction the provider takes messages during', () => {
+    const facts = composerFacts(
+      runningThread([queued], { items: [RUNNING_COMPACTION], steersDuringCompaction: true }),
+    );
+    expect(facts.canSteer).toBe(true);
+    expect(facts.queued[0]?.sendNow).toBe('join-turn');
+  });
+
+  it('waits on a live request only: one a message answers stops no turn', () => {
+    const thread = runningThread([queued], { items: [APPROVAL] });
+    const asked = (type: 'live' | 'message') =>
+      composerFacts({
+        ...thread,
+        runtimeRequests: [
+          runtimeRequestOf(
+            APPROVAL.requestId,
+            'pending',
+            type === 'message' ? { type: 'message' } : undefined,
+          ),
+        ],
+      });
+    expect(asked('live').requests).toHaveLength(1);
+    expect(asked('live').canSteer).toBe(false);
+    expect(asked('live').queued[0]?.sendNow).toBeNull();
+    expect(asked('message').requests).toHaveLength(1);
+    expect(asked('message').canSteer).toBe(true);
+  });
+
+  it("knows the host's words for a turn that takes no more messages", () => {
+    expect(TURN_TAKES_NO_MESSAGE).toBe(HOST_TURN_TAKES_NO_MESSAGE);
   });
 
   it('never sends what starts a fresh session or owes a result, nor the host’s own', () => {

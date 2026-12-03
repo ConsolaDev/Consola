@@ -49,8 +49,9 @@ export interface UnconfirmedMessage {
   /** What refused it, or null while it is on its way (or once the person typed since). */
   readonly reason: string | null;
   /**
-   * The host refused to send it into the running turn. It keeps that answer by the command's id,
-   * so sending the text again makes a new message.
+   * The host did not send it into the running turn, which takes no more messages. It keeps that
+   * answer by the command's id, so sending the text again makes a new message. Any other failure
+   * may have been taken, and keeps its ids.
    */
   readonly steerRefused?: boolean | undefined;
   /** True from its send until the host took or refused it: the box is read-only meanwhile. */

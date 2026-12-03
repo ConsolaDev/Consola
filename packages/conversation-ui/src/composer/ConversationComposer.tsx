@@ -102,7 +102,7 @@ import {
 import type { ComposerDraft, DraftUpdate, UnconfirmedMessage } from './draft.ts';
 import { DROP_FILES_WORDS, useDropArea, useFileDrag } from './dropArea.tsx';
 import type { DropReceiver } from './dropArea.tsx';
-import { composerFacts } from './facts.ts';
+import { composerFacts, TURN_TAKES_NO_MESSAGE } from './facts.ts';
 import type { PendingRequest, QueuedMessage } from './facts.ts';
 import { ArrowUpIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
 import { newCommandId, newMessageId } from './ids.ts';
@@ -707,7 +707,7 @@ export function ConversationComposer({
         refused(
           sending,
           outcome.reason,
-          outcome.byHost && sending.command.dispatchMode === 'steer',
+          outcome.reason === TURN_TAKES_NO_MESSAGE && sending.command.dispatchMode === 'steer',
         ),
       );
     }

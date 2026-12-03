@@ -7,6 +7,8 @@ import {
   NodeId,
   ProviderInstanceId,
   ProviderSessionId,
+  ProviderThreadId,
+  RunAttemptId,
   RunId,
   RuntimeRequestId,
 } from '@consola/conversation';
@@ -127,6 +129,60 @@ export function threadWith(
     runs: [...runs, ...queued.map((message) => message.run)],
     runtimeRequests: [...requests],
     messages: queued.map((message) => message.message),
+  };
+}
+
+/**
+ * The thread whose first turn runs on a provider that takes messages in it, with `queued` behind:
+ * a running run, its provider turn and the session's capabilities, each as `change` says.
+ */
+export function runningThread(
+  queued: readonly QueuedFixture[],
+  change: {
+    readonly items?: readonly OrchestrationV2TurnItem[] | undefined;
+    readonly runStatus?: OrchestrationV2Run['status'] | undefined;
+    readonly turnStatus?: 'running' | 'completed' | undefined;
+    readonly steers?: boolean | undefined;
+    readonly steersDuringCompaction?: boolean | undefined;
+  } = {},
+): OrchestrationV2ThreadProjection {
+  const attemptId = RunAttemptId.make('attempt-sprocket-1');
+  const providerThreadId = ProviderThreadId.make('provider-thread-sprocket');
+  const sessionId = ProviderSessionId.make('provider-session-sprocket');
+  const run = {
+    ...runOf(change.runStatus ?? 'running'),
+    activeAttemptId: attemptId,
+    providerThreadId,
+  };
+  const items = (change.items ?? []).map((item) => ({ ...item, runId: RUN_ID }));
+  // Only what the composer reads of each: a whole session, thread and turn would say no more.
+  const partial = (value: unknown) => value as never;
+  return {
+    ...threadWith(items, { runs: [run], queued }),
+    providerThreads: [
+      partial({ id: providerThreadId, appThreadId: FIXTURE_THREAD, providerSessionId: sessionId }),
+    ],
+    providerSessions: [
+      partial({
+        id: sessionId,
+        status: 'running',
+        capabilities: {
+          turns: {
+            supportsInterrupt: true,
+            supportsActiveSteering: change.steers ?? true,
+            supportsSteeringByInterruptRestart: false,
+            activeSteeringDuringCompaction: change.steersDuringCompaction ?? false,
+          },
+        },
+      }),
+    ],
+    providerTurns: [
+      partial({
+        runAttemptId: attemptId,
+        providerThreadId,
+        status: change.turnStatus ?? 'running',
+      }),
+    ],
   };
 }
 

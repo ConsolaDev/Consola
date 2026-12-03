@@ -3,8 +3,9 @@
  * `state/threadWorkflows.ts` (`threadCanSteer`, `deriveThreadQueueWorkflowState` and what they
  * read), cut to the queue, with one rule of Consola's: nothing joins a turn that waits on the
  * person. t3's composer declines an approval it shows when a message is sent past it; Consola's
- * answers a request only when the person answers it, so a message then queues. The host checks
- * every command again.
+ * answers a request only when the person answers it, so a message then queues. The host holds the
+ * rule too (its `waitsOnPerson`), and the orchestrator checks the rest; what is offered here only
+ * spares the person a refusal.
  */
 import { isCompactionCommandMessage, parseGoalCommand } from '@consola/conversation';
 import type {
@@ -85,7 +86,8 @@ export interface ThreadQueueSteering {
 }
 
 /**
- * `waitsOnPerson`: a request of the turn (an approval, a question) is open, so nothing joins it.
+ * `waitsOnPerson`: the provider holds a request (an approval, a question) open for the person's
+ * answer, so nothing joins the turn.
  * `queuedInOrder`: the queued runs, in the order they will run.
  */
 export function deriveThreadQueueSteering(
@@ -114,21 +116,18 @@ export function deriveThreadQueueSteering(
   const compactions = projection.turnItems.filter(
     (item) => item.type === 'compaction' && item.runId === activeRun.id,
   );
-  const canSteer =
-    joinable &&
-    !stopRequested &&
-    !input.waitsOnPerson &&
-    !compactionBlocksSteering({
-      compactCommandIsActive:
-        skipsCompaction &&
-        !compactions.some((item) =>
-          ['completed', 'failed', 'interrupted', 'cancelled'].includes(item.status),
-        ),
-      compactionRunning: compactions.some((item) => item.status === 'running'),
-      steersDuringCompaction: capabilities?.activeSteeringDuringCompaction === true,
-      run: activeRun,
-      messages: projection.messages,
-    });
+  const compacting = compactionBlocksSteering({
+    compactCommandIsActive:
+      skipsCompaction &&
+      !compactions.some((item) =>
+        ['completed', 'failed', 'interrupted', 'cancelled'].includes(item.status),
+      ),
+    compactionRunning: compactions.some((item) => item.status === 'running'),
+    steersDuringCompaction: capabilities?.activeSteeringDuringCompaction === true,
+    run: activeRun,
+    messages: projection.messages,
+  });
+  const canSteer = joinable && !stopRequested && !input.waitsOnPerson && !compacting;
 
   const sendNowFor = (run: Run, position: number): QueuedSendNow => {
     if (run.steerWhenReadyRunId === activeRun.id) return 'on-its-way';
@@ -144,7 +143,7 @@ export function deriveThreadQueueSteering(
       // `/goal` can stop the turn, which is Stop's to do here; the first is already next.
       return position === 0 || parseGoalCommand(message) !== null ? null : 'run-next';
     }
-    return stopRequested ? null : 'join-turn';
+    return stopRequested || compacting ? null : 'join-turn';
   };
   return {
     activeRunId: activeRun.id,
