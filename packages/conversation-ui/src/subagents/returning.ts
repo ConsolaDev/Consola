@@ -7,6 +7,7 @@ import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { AnimationEvent, FocusEvent, RefObject } from 'react';
 
 import { useSubagents } from './context.ts';
+import { afterFrames } from './frames.ts';
 
 interface Returned<E extends HTMLElement> {
   readonly ref: RefObject<E | null>;
@@ -34,6 +35,10 @@ export function useReturned<E extends HTMLElement>(
     row.removeAttribute('data-lit');
     row.setAttribute('data-lit', '');
     arrived();
+    // The rows above it are measured in the frames that follow, which moves it.
+    afterFrames(2, () => {
+      if (document.activeElement === row) row.scrollIntoView({ block: 'nearest' });
+    });
   }, [here, arrived]);
 
   return {

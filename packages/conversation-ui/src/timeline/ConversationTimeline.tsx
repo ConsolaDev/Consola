@@ -40,6 +40,7 @@ import type { ConversationItemSource, OpenFileChange } from '../items/itemSource
 import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import type { ModelPickerProvider } from '../modelPicker/models.ts';
+import { afterFrames } from '../subagents/frames.ts';
 import { RowContexts } from '../subagents/RowContexts.tsx';
 import { useDrawnThread } from '../subagents/useDrawnThread.ts';
 import { useReturnPlace, useSubagentsOf } from '../subagents/useSubagentsOf.ts';
@@ -310,6 +311,11 @@ export function ConversationTimeline({
   const scroller = useRef<HTMLElement>(null);
   /** Whether the view keeps the end in sight as the conversation grows. */
   const following = useRef(!opensAt.returns);
+  /**
+   * The person comes back to a row, and the rows drawn for it are not all measured yet. The end may
+   * look in sight until they are, which would take the list there, away from the row.
+   */
+  const settling = useRef(opensAt.returns);
   /** Where the view last was (`scrollTop`): as a scroll event found it, or as the end left it. */
   const lastTop = useRef(0);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
@@ -339,6 +345,7 @@ export function ConversationTimeline({
     const element = event.currentTarget;
     const movedUp = element.scrollTop < lastTop.current;
     lastTop.current = element.scrollTop;
+    if (settling.current) return;
     if (atEnd(element)) {
       following.current = true;
       setAwayFromEnd(false);
@@ -431,10 +438,25 @@ export function ConversationTimeline({
       return;
     }
     lastTop.current = element.scrollTop;
+    if (settling.current) return;
     const there = atEnd(element);
     following.current = there;
     setAwayFromEnd(!there);
   }, [totalSize, entries]);
+
+  // Two frames after the row has been found, every row around it has been measured.
+  const settled = projection !== null && subagents.returning === null;
+  useEffect(() => {
+    if (!settled || !settling.current) return;
+    return afterFrames(2, () => {
+      const element = scroller.current;
+      settling.current = false;
+      if (element === null) return;
+      const there = atEnd(element);
+      following.current = there;
+      setAwayFromEnd(!there);
+    });
+  }, [settled]);
 
   const line =
     status === 'failed'
