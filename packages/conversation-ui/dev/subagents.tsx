@@ -278,8 +278,9 @@ function DevPage() {
   const width = shown.get('width');
   return (
     <Theme
-      accentColor={(shown.get('accent') ?? 'blue') as 'blue'}
+      accentColor="cyan"
       appearance={appearance}
+      grayColor="slate"
       hasBackground
       style={{ height: '100%' }}
     >

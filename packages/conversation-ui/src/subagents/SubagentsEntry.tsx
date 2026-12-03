@@ -74,7 +74,7 @@ function SubagentGroup({ entry }: { readonly entry: WorkEntry }) {
         <span className="cui-agent-words">
           <span className="cui-agent-title">{label}</span>
           <span className="cui-agent-now">
-            <span className="cui-agent-now-words">
+            <span className="cui-agent-counts">
               {counts.map((each, index) => (
                 <Fragment key={each.words}>
                   {index === 0 ? null : <span className="cui-agent-dot"> · </span>}

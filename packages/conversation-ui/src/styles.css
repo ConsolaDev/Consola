@@ -3657,6 +3657,19 @@
     animation: cui-agent-turn 1.8s linear infinite;
   }
 
+  /* Started together, they do not turn in step. */
+  .consola-conversation
+    :is(.cui-agent-stack > :nth-child(2), .cui-agent-box > :nth-child(3n + 2) .cui-agent-avatar)
+    .cui-agent-turn {
+    animation-delay: -0.7s;
+  }
+
+  .consola-conversation
+    :is(.cui-agent-stack > :nth-child(3), .cui-agent-box > :nth-child(3n + 3) .cui-agent-avatar)
+    .cui-agent-turn {
+    animation-delay: -1.3s;
+  }
+
   /* Seen to finish: the arc runs on until it meets itself, then the check is drawn. */
   .consola-conversation.cui-agent-avatar[data-closing] .cui-agent-arc {
     transition:
@@ -3819,8 +3832,14 @@
   flex: 0 1 auto;
 }
 
-.consola-conversation :is(.cui-agent-state, .cui-agent-dot, .cui-agent-count) {
+.consola-conversation :is(.cui-agent-state, .cui-agent-dot) {
   flex: none;
+}
+
+.consola-conversation .cui-agent-counts {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .consola-conversation
@@ -3834,12 +3853,12 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .consola-conversation .cui-agent-now-in {
-    animation: cui-agent-now-in 220ms cubic-bezier(0.25, 1, 0.5, 1) both;
+    animation: cui-agent-now-in 220ms cubic-bezier(0.25, 1, 0.5, 1) 60ms both;
   }
 
   .consola-conversation .cui-agent-now-out {
     display: flex;
-    animation: cui-agent-now-out 160ms ease-in both;
+    animation: cui-agent-now-out 120ms ease-in both;
   }
 }
 

@@ -90,7 +90,7 @@ const all = (container: ParentNode, selector: string) => [
 const rowOf = (container: ParentNode) => one(container, '.cui-agent-row');
 const avatarOf = (container: ParentNode) => one(container, '.cui-agent-avatar');
 const lineOf = (container: ParentNode) =>
-  one(container, '.cui-agent-now-words:not(.cui-agent-now-out)').textContent;
+  one(container, '.cui-agent-now > :not(.cui-agent-now-out)').textContent;
 const click = async (element: HTMLElement) => {
   await act(async () => element.click());
   await frames();
@@ -233,7 +233,7 @@ describe('a subagent’s row', () => {
     });
     expect(lineOf(container)).toBe('Not finished · Reading');
     expect(one(container, '.cui-agent-end').textContent).toBe('');
-    expect(avatarOf(container).dataset['state']).toBe('unfinished');
+    expect(avatarOf(container).dataset.state).toBe('unfinished');
     expect(moving(avatarOf(container))).toEqual([]);
   });
 });
@@ -411,7 +411,7 @@ describe('subagents started together', () => {
     const { container } = await draw(group());
     const row = rowOf(container);
     expect(all(container, '.cui-agent-row').length).toBe(1);
-    expect(all(row, '.cui-agent-avatar').map((each) => each.dataset['state'])).toEqual([
+    expect(all(row, '.cui-agent-avatar').map((each) => each.dataset.state)).toEqual([
       'working',
       'done',
       'working',
@@ -544,12 +544,12 @@ describe('going back', () => {
     const rowTop = rowOf(container).getBoundingClientRect().top;
     await click(rowOf(container));
 
-    expect(one(container, '.cui-agent-stage').dataset['way']).toBe('in');
+    expect(one(container, '.cui-agent-stage').dataset.way).toBe('in');
     expect(document.activeElement?.className).toBe('cui-agent-of-button');
     await key('{Enter}');
     await frames(8);
 
-    expect(one(container, '.cui-agent-stage').dataset['way']).toBe('back');
+    expect(one(container, '.cui-agent-stage').dataset.way).toBe('back');
     expect(scrollerOf(container).scrollTop).toBeCloseTo(before, 0);
     expect(rowOf(container).getBoundingClientRect().top).toBeCloseTo(rowTop, 0);
     expect(document.activeElement).toBe(rowOf(container));
@@ -816,7 +816,7 @@ describe('the stage', () => {
       <p>{viewKey}</p>
     </SubagentStage>
   );
-  const way = (container: ParentNode) => one(container, '.cui-agent-stage').dataset['way'];
+  const way = (container: ParentNode) => one(container, '.cui-agent-stage').dataset.way;
 
   it('slides towards what is deeper and away from it, and not at first', async () => {
     const { container, rerender } = await render(stage('conversation', 0));
