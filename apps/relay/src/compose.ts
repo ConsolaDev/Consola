@@ -6,7 +6,15 @@ import { oauthHttp } from './adapters/net/oauthHttp.js';
 import { runTokenCheck, sha256 } from './adapters/node/hasher.js';
 import { BODY_MAX, createInternalDoor } from './adapters/node/internalDoor.js';
 import { serveRelay } from './adapters/node/server.js';
-import { discover, exchange, refresh, register, revoke } from './application/oauth.js';
+import {
+  clientCredentials,
+  discover,
+  exchange,
+  options,
+  refresh,
+  register,
+  revoke,
+} from './application/oauth.js';
 import type { OAuthPorts } from './application/oauth.js';
 import type { Clock, Log } from './application/ports.js';
 import { probe } from './application/probe.js';
@@ -99,9 +107,11 @@ export async function startRelay(
     probe: (target, signal) => probe(open, sha256, target, signal),
     oauth: {
       discover: (input, signal) => discover(oauth, input, signal),
+      options: (input, signal) => options(oauth, input, signal),
       register: (input, signal) => register(oauth, input, signal),
       exchange: (input, signal) => exchange(oauth, input, signal),
       refresh: (input, signal) => refresh(oauth, input, signal),
+      clientCredentials: (input, signal) => clientCredentials(oauth, input, signal),
       revoke: (input, signal) => revoke(oauth, input, signal),
     },
     log,

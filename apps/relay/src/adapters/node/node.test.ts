@@ -225,9 +225,11 @@ function signInDoor(
     };
   const oauth: OAuthCases = {
     discover: recorded('discover'),
+    options: recorded('options'),
     register: recorded('register'),
     exchange: recorded('exchange'),
     refresh: recorded('refresh'),
+    clientCredentials: recorded('clientCredentials'),
     revoke: recorded('revoke'),
   };
   const handle = createInternalDoor({

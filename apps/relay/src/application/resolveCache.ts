@@ -1,6 +1,13 @@
 import { runKey } from '../domain/calls.js';
 import { LIMITS } from '../domain/limits.js';
-import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
+import type {
+  Clock,
+  Hasher,
+  RefusedCredential,
+  ResolveAnswer,
+  ResolvePort,
+  RunReach,
+} from './ports.js';
 
 /**
  * The API's answers for run tokens, kept a short while so a session's every request does not ask
@@ -27,6 +34,9 @@ import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './port
  *   never reaches the cache (the run door checks its tag first), and one token's asks are bounded
  *   (`LIMITS.opensUnresolvedPerToken`, then its run's `LIMITS.sessionsPerRun`), so no run's asks
  *   can hold back another's.
+ *
+ * - **A refused credential always asks.** What is kept holds the credential a server just answered
+ *   401 to, so it is not served: the API is asked, told which was refused, and its answer kept.
  *
  * Reports go through untouched.
  */
@@ -166,9 +176,27 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     }
   };
 
+  const ask = (
+    token: string,
+    server: string,
+    key: string,
+    refused?: RefusedCredential,
+  ): Promise<ResolveAnswer> => {
+    const askedIn = epoch;
+    return port
+      .resolve(token, server, refused)
+      .then(
+        (answer) => answer,
+        // The port never throws; one that does is the API not answering.
+        (): ResolveAnswer => ({ kind: 'unavailable' }),
+      )
+      .then((answer) => settle(token, server, key, askedIn, answer));
+  };
+
   return {
-    resolve(token, server) {
+    resolve(token, server, refused) {
       const key = keyOf(token, server);
+      if (refused !== undefined) return ask(token, server, key, refused);
       const now = clock.now();
       let entry = kept.get(key);
       // An answer with no use left is let go as it is read, its credential with it.
@@ -189,18 +217,10 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
           unknownAt.delete(hashedKey);
         }
       }
-      const askedIn = epoch;
-      const asked = port
-        .resolve(token, server)
-        .then(
-          (answer) => answer,
-          // The port never throws; one that does is the API not answering.
-          (): ResolveAnswer => ({ kind: 'unavailable' }),
-        )
-        .then((answer) => {
-          asking.delete(key);
-          return settle(token, server, key, askedIn, answer);
-        });
+      const asked = ask(token, server, key).then((answer) => {
+        asking.delete(key);
+        return answer;
+      });
       asking.set(key, asked);
       return asked;
     },

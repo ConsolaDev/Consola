@@ -163,10 +163,19 @@ export type CallReport = {
 /** What became of a report: recorded; refused as a whole (400, never sent again); or not taken. */
 export type ReportAnswer = 'recorded' | 'refused' | 'unavailable';
 
+/**
+ * A credential its server answered 401 to as the relay connected: which one, by the hash of its
+ * headers (never the credential), and whether it was the new one answered for an earlier refusal.
+ */
+export type RefusedCredential = { credential: string; again: boolean };
+
 /** The API's relay routes (`apps/cloud-api`, "The relay"), asked with `RELAY_SECRET`. */
 export type ResolvePort = {
-  /** What `token` reaches on `server`. Never throws: a failure is `unavailable`. */
-  resolve(token: string, server: string): Promise<ResolveAnswer>;
+  /**
+   * What `token` reaches on `server`; with a credential its server `refused`, what it reaches now
+   * that the API knows so. Never throws: a failure is `unavailable`.
+   */
+  resolve(token: string, server: string, refused?: RefusedCredential): Promise<ResolveAnswer>;
   /** Sends the API calls the relay made. Never throws. */
   report(calls: readonly CallReport[]): Promise<ReportAnswer>;
 };

@@ -5,7 +5,9 @@ import {
   isClientAuthMethod,
   isObject,
   isPassing,
+  isSecretAuthMethod,
   issuerMetadataUrls,
+  readClientCredentials,
   readIssuerMetadata,
   readRegistration,
   readResourceMetadata,
@@ -19,9 +21,12 @@ import {
 import type {
   AddressRules,
   ClientAuthMethod,
+  ClientCredentialsOffer,
+  NoClientCredentialsReason,
   NoSignInReason,
   OAuthError,
   RegisteredClient,
+  SecretAuthMethod,
   SignInOffer,
   Tokens,
 } from '../domain/oauth.js';
@@ -30,8 +35,8 @@ import type { HostCheck, OAuthAnswer, OAuthHttp, OAuthRequest } from './ports.js
 /*
  * The requests of a sign-in (`AGENTS.md`, "Signing in"), each asked by the API through the internal
  * door, so the API itself never connects to an address a customer typed: what a server's sign-in
- * is, a client registered there, a code and a refresh token exchanged for tokens, and a token
- * revoked. Every request goes through the guard (`OAuthHttp`). Each answers a small shape of its
+ * is and whether it takes a client id and secret, a client registered there, a code, a refresh
+ * token or a service account's own secret exchanged for tokens, and a token revoked. Every request goes through the guard (`OAuthHttp`). Each answers a small shape of its
  * own: never a server's body, an error's description or any text a server chose but the addresses,
  * ids, scopes and tokens named here. Nothing here logs.
  */
@@ -48,6 +53,18 @@ export type OAuthPorts = {
 export type DiscoverAnswer =
   | ({ kind: 'sign_in' } & SignInOffer)
   | { kind: 'none'; reason: NoSignInReason };
+
+/** Whether a server takes a client id and secret, and where they are exchanged; or why not. */
+export type ClientCredentialsAnswer =
+  | ({ kind: 'offered' } & ClientCredentialsOffer)
+  | { kind: 'none'; reason: NoClientCredentialsReason };
+
+/** Each way a server may be connected that its metadata says something of. */
+export type OptionsAnswer = {
+  kind: 'options';
+  signIn: DiscoverAnswer;
+  clientCredentials: ClientCredentialsAnswer;
+};
 
 /** A client, as it says who it is at a token or revocation endpoint. */
 export type ClientIdentity = {
@@ -75,6 +92,14 @@ export type RefreshInput = ClientIdentity & {
   tokenEndpoint: string;
   refreshToken: string;
   resource: string;
+};
+export type ClientCredentialsInput = {
+  clientId: string;
+  clientSecret: string;
+  authMethod: SecretAuthMethod;
+  tokenEndpoint: string;
+  resource: string;
+  scope: string | null;
 };
 export type RevokeInput = ClientIdentity & {
   revocationEndpoint: string;
@@ -107,8 +132,11 @@ const HANDSHAKE = JSON.stringify({
   },
 });
 
+/** Why metadata could not be read, which is a reason whichever way in was asked about. */
+type Unread = 'no_sign_in' | 'unsupported' | 'unsafe_address' | 'unreachable';
+
 /** Why a request that reached nothing did not: the guard refused its address, or no answer. */
-const reasonOf = (answer: Extract<OAuthAnswer, { kind: 'unreachable' }>): NoSignInReason =>
+const reasonOf = (answer: Extract<OAuthAnswer, { kind: 'unreachable' }>): Unread =>
   answer.refused === 'not_https' || answer.refused === 'private_address'
     ? 'unsafe_address'
     : answer.refused === 'too_large'
@@ -124,22 +152,31 @@ const documentAt = (url: string): OAuthRequest => ({
   repeatable: true,
 });
 
+/** What a server says of who signs its clients in, once its own metadata was read and checked. */
+type ServerRead =
+  | {
+      kind: 'read';
+      resource: string;
+      issuers: string[];
+      /** The challenge's scope, when it named one. */
+      challenged: string | undefined;
+      scopes: unknown[] | null;
+    }
+  | { kind: 'none'; reason: Exclude<NoSignInReason, 'no_pkce'> };
+
 /**
- * What a server's sign-in is (MCP, "Authorization Server Discovery"): one request with no
- * credential, whose 401 names the server's protected resource metadata (RFC 9728), else its
- * well-known addresses; then the metadata of the first authorization server it lists that can be
- * read (RFC 8414, or OpenID Connect's), every address asked in MCP's order. The resource named must
- * cover the server's own address, the issuer be the one asked, PKCE be promised, and the sign-in
- * page's host be public (`hostIsPublic`: the relay never connects to it, a person's browser does).
+ * One request with no credential, whose 401 names the server's protected resource metadata (RFC
+ * 9728), else its well-known addresses. The resource named must cover the server's own address.
  */
-export async function discover(
+async function readServer(
   ports: OAuthPorts,
   input: { url: string },
   signal: AbortSignal,
-): Promise<DiscoverAnswer> {
+): Promise<ServerRead> {
   const { http, rules } = ports;
+  const no = (reason: Exclude<NoSignInReason, 'no_pkce'>): ServerRead => ({ kind: 'none', reason });
   const server = addressOf(input.url, rules);
-  if (server === null) return none('unsafe_address');
+  if (server === null) return no('unsafe_address');
 
   const first = await http(
     {
@@ -155,14 +192,14 @@ export async function discover(
     },
     signal,
   );
-  if (first.kind === 'unreachable') return none(reasonOf(first));
-  if (first.status !== 401) return none('no_sign_in');
+  if (first.kind === 'unreachable') return no(reasonOf(first));
+  if (first.status !== 401) return no('no_sign_in');
 
   const challenge = bearerChallenge(first.wwwAuthenticate);
   const named = challenge.get('resource_metadata');
-  if (named !== undefined && addressOf(named, rules) === null) return none('unsafe_address');
+  if (named !== undefined && addressOf(named, rules) === null) return no('unsafe_address');
   let metadata: ReturnType<typeof readResourceMetadata> = null;
-  let failed: NoSignInReason = 'no_sign_in';
+  let failed: Unread = 'no_sign_in';
   for (const url of named === undefined ? resourceMetadataUrls(server) : [named]) {
     const answer = await http(documentAt(url), signal);
     if (answer.kind === 'unreachable') {
@@ -172,41 +209,33 @@ export async function discover(
     metadata = answer.status === 200 ? readResourceMetadata(answer.json) : null;
     if (metadata !== null) break;
   }
-  if (metadata === null) return none(failed);
+  if (metadata === null) return no(failed);
 
   const resource = addressOf(metadata.resource, rules);
-  if (resource === null || !resourceCovers(resource, server)) return none('resource_mismatch');
-
-  let refusal: NoSignInReason = 'unsupported';
-  for (const issuer of metadata.issuers) {
-    const found = await issuerOf(ports, issuer, signal);
-    if (found.kind === 'none') {
-      refusal = found.reason;
-      continue;
-    }
-    return {
-      kind: 'sign_in',
-      resource: metadata.resource,
-      ...found.issuer,
-      scope: scopeFor(challenge.get('scope'), metadata.scopes, found.scopes),
-    };
-  }
-  return none(refusal);
+  if (resource === null || !resourceCovers(resource, server)) return no('resource_mismatch');
+  return {
+    kind: 'read',
+    resource: metadata.resource,
+    issuers: metadata.issuers,
+    challenged: challenge.get('scope'),
+    scopes: metadata.scopes,
+  };
 }
 
-type IssuerFound =
-  | { kind: 'found'; issuer: Omit<SignInOffer, 'resource' | 'scope'>; scopes: unknown[] | null }
-  | { kind: 'none'; reason: NoSignInReason };
+/** An issuer's metadata, as a document of its own, or why there is none. */
+type IssuerDocument =
+  | { kind: 'document'; json: Record<string, unknown> }
+  | { kind: 'none'; reason: Unread };
 
-/** One issuer's metadata, from the first of its addresses that answers a document of its own. */
-async function issuerOf(
+/** One issuer's metadata (RFC 8414, or OpenID Connect's), from the first address that answers one. */
+async function issuerDocument(
   ports: OAuthPorts,
   issuer: string,
   signal: AbortSignal,
-): Promise<IssuerFound> {
+): Promise<IssuerDocument> {
   const url = addressOf(issuer, ports.rules);
   if (url === null || url.search !== '') return { kind: 'none', reason: 'unsafe_address' };
-  let reason: NoSignInReason = 'unsupported';
+  let reason: Unread = 'unsupported';
   for (const address of issuerMetadataUrls(url)) {
     const answer = await ports.http(documentAt(address), signal);
     if (answer.kind === 'unreachable') {
@@ -214,16 +243,118 @@ async function issuerOf(
       continue;
     }
     if (answer.status !== 200) continue;
-    const read = readIssuerMetadata(answer.json, issuer, ports.rules);
-    if (read.kind === 'unreadable') continue;
-    if (read.kind === 'refused') return { kind: 'none', reason: read.reason };
-    const { authorizationEndpoint } = read.issuer;
-    if (!(await ports.hostIsPublic(new URL(authorizationEndpoint), signal))) {
-      return { kind: 'none', reason: 'unsafe_address' };
-    }
-    return { kind: 'found', issuer: read.issuer, scopes: read.scopes };
+    if (!isObject(answer.json) || typeof answer.json.issuer !== 'string') continue;
+    return { kind: 'document', json: answer.json };
   }
   return { kind: 'none', reason };
+}
+
+/** Reads an issuer's document, each issuer's asked for once however many ask. */
+type Documents = (issuer: string) => Promise<IssuerDocument>;
+
+function documentsOf(ports: OAuthPorts, signal: AbortSignal): Documents {
+  const read = new Map<string, Promise<IssuerDocument>>();
+  return (issuer) => {
+    const held = read.get(issuer) ?? issuerDocument(ports, issuer, signal);
+    read.set(issuer, held);
+    return held;
+  };
+}
+
+/**
+ * What a server's sign-in is (MCP, "Authorization Server Discovery"): the metadata of the first
+ * authorization server it lists that can be read, every address asked in MCP's order. The issuer
+ * named must be the one asked, PKCE be promised, and the sign-in page's host be public
+ * (`hostIsPublic`: the relay never connects to it, a person's browser does).
+ */
+async function signInOf(
+  ports: OAuthPorts,
+  server: ServerRead,
+  documents: Documents,
+  signal: AbortSignal,
+): Promise<DiscoverAnswer> {
+  if (server.kind === 'none') return none(server.reason);
+  let refusal: NoSignInReason = 'unsupported';
+  for (const issuer of server.issuers) {
+    const document = await documents(issuer);
+    if (document.kind === 'none') {
+      refusal = document.reason;
+      continue;
+    }
+    const read = readIssuerMetadata(document.json, issuer, ports.rules);
+    if (read.kind !== 'read') {
+      refusal = read.kind === 'refused' ? read.reason : 'unsupported';
+      continue;
+    }
+    if (!(await ports.hostIsPublic(new URL(read.issuer.authorizationEndpoint), signal))) {
+      refusal = 'unsafe_address';
+      continue;
+    }
+    return {
+      kind: 'sign_in',
+      resource: server.resource,
+      ...read.issuer,
+      scope: scopeFor(server.challenged, server.scopes, read.scopes),
+    };
+  }
+  return none(refusal);
+}
+
+/**
+ * Whether a server takes a client id and secret: the first authorization server it lists whose
+ * metadata offers client credentials, at a public token address.
+ */
+async function clientCredentialsOf(
+  ports: OAuthPorts,
+  server: ServerRead,
+  documents: Documents,
+  signal: AbortSignal,
+): Promise<ClientCredentialsAnswer> {
+  if (server.kind === 'none') return { kind: 'none', reason: server.reason };
+  let reason: NoClientCredentialsReason = 'unsupported';
+  for (const issuer of server.issuers) {
+    const document = await documents(issuer);
+    if (document.kind === 'none') {
+      reason = document.reason;
+      continue;
+    }
+    const read = readClientCredentials(document.json, issuer, ports.rules);
+    if (read.kind === 'refused') {
+      reason = read.reason;
+      continue;
+    }
+    if (!(await ports.hostIsPublic(new URL(read.offer.tokenEndpoint), signal))) {
+      reason = 'unsafe_address';
+      continue;
+    }
+    return { kind: 'offered', resource: server.resource, ...read.offer };
+  }
+  return { kind: 'none', reason };
+}
+
+/** What a server's sign-in is, or why it has none Consola can use (`signInOf`). */
+export async function discover(
+  ports: OAuthPorts,
+  input: { url: string },
+  signal: AbortSignal,
+): Promise<DiscoverAnswer> {
+  const server = await readServer(ports, input, signal);
+  return signInOf(ports, server, documentsOf(ports, signal), signal);
+}
+
+/** Each way a server may be connected, from one reading of its metadata. */
+export async function options(
+  ports: OAuthPorts,
+  input: { url: string },
+  signal: AbortSignal,
+): Promise<OptionsAnswer> {
+  const server = await readServer(ports, input, signal);
+  const documents = documentsOf(ports, signal);
+  return {
+    kind: 'options',
+    signIn: await signInOf(ports, server, documents, signal),
+    clientCredentials: await clientCredentialsOf(ports, server, documents, signal),
+  };
 }
 
 /** What an endpoint that failed came to: later, or no, with the error OAuth names. */
@@ -352,6 +483,31 @@ export const refresh = (
     signal,
   );
 
+/**
+ * Exchanges a service account's client id and secret for an access token (RFC 6749 §4.4), for the
+ * resource as MCP says, and the scopes a person asked for by name, if any. A refresh token that
+ * comes with it is not kept (RFC 6749 §4.4.3 says there should be none): the next token is asked
+ * for the same way.
+ */
+export async function clientCredentials(
+  ports: OAuthPorts,
+  input: ClientCredentialsInput,
+  signal: AbortSignal,
+): Promise<TokensAnswer> {
+  const answer = await tokensFrom(
+    ports,
+    input.tokenEndpoint,
+    input,
+    {
+      grant_type: 'client_credentials',
+      resource: input.resource,
+      ...(input.scope === null ? {} : { scope: input.scope }),
+    },
+    signal,
+  );
+  return answer.kind === 'tokens' ? { ...answer, refreshToken: null } : answer;
+}
+
 /** Revokes a token (RFC 7009): a 200 says it is gone, whether or not it was there. */
 export async function revoke(
   ports: OAuthPorts,
@@ -474,6 +630,27 @@ export function readRefreshInput(value: unknown): RefreshInput | null {
     return null;
   }
   return { ...identity, tokenEndpoint, refreshToken, resource };
+}
+
+export function readClientCredentialsInput(value: unknown): ClientCredentialsInput | null {
+  const keys = [...IDENTITY, 'tokenEndpoint', 'resource', 'scope'];
+  if (!isObject(value) || !hasExactly(value, keys)) return null;
+  const identity = identityOf(value);
+  const tokenEndpoint = textOf(value.tokenEndpoint, ADDRESS_TEXT);
+  const resource = textOf(value.resource, ADDRESS_TEXT);
+  const scope = value.scope === null ? null : textOf(value.scope, SCOPE);
+  if (
+    identity === null ||
+    identity.clientSecret === null ||
+    !isSecretAuthMethod(identity.authMethod) ||
+    tokenEndpoint === null ||
+    resource === null ||
+    (value.scope !== null && scope === null)
+  ) {
+    return null;
+  }
+  const { clientId, clientSecret, authMethod } = identity;
+  return { clientId, clientSecret, authMethod, tokenEndpoint, resource, scope };
 }
 
 export function readRevokeInput(value: unknown): RevokeInput | null {
