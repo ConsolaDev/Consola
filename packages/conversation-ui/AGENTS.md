@@ -248,6 +248,15 @@ chat draws them: one line each, opened on a press. t3's wording is
   t3's two palettes, so it follows the page with no setting. It follows its end
   while the person is there. A command and JSON go through
   `code/CodeTokens.tsx`.
+- **Every word stands out 4.5 to 1**, in light and dark. A program's own colour
+  that does not is moved towards black or white, and dimmed text is dimmed by
+  its colour, never by opacity (`log/readable.ts`). `testing/contrast.ts`
+  measures it from the colours the page computed.
+- **A change** is drawn up to 4,000 lines, 200,000 characters and 2,000 a line
+  (`cutDiff`), and says under it what is left out.
+- **A box that scrolls fades** where it cuts something off (`log/cutEdges.ts`),
+  but not under forced colours. The timeline keeps room for its scrollbar on
+  both sides, so its column stays in line with the composer's.
 - **Images** a step opened, or returned where its result is in the projection,
   stay under their entry: bytes from `itemSource.image` (PNG, JPEG, GIF or WebP
   only), drawn from `blob:` URLs the view makes and releases, opened in the
