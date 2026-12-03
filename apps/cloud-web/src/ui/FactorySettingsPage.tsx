@@ -11,6 +11,7 @@ import {
   teamLabel,
 } from '../domain/factoryMessages';
 import type { FactoryFormMessages } from '../domain/factoryMessages';
+import type { Me } from '../domain/me';
 import type { Team } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { factoriesService } from '../services/factories';
@@ -29,11 +30,13 @@ import { SourceChoice } from './SourceChoice';
  * admins set up, and its MCP servers (`FactoryMcpSection`), with what its agents' files ask of them.
  */
 export function FactorySettingsPage({
+  me,
   factory,
   teams,
   workspace,
   onChanged,
 }: {
+  me: Me;
   factory: Factory;
   teams: Team[];
   workspace: MyWorkspace;
@@ -65,7 +68,12 @@ export function FactorySettingsPage({
         </div>
       </section>
       <FactorySlackSection key={factory.id} factory={factory} workspace={workspace} />
-      <FactoryMcpSection key={`mcp-${factory.id}`} factory={factory} workspace={workspace} />
+      <FactoryMcpSection
+        key={`mcp-${factory.id}`}
+        me={me}
+        factory={factory}
+        workspace={workspace}
+      />
     </>
   );
 }

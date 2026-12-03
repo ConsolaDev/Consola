@@ -81,7 +81,8 @@ export function useActAs({
 
   // A whole address about to be asked is being asked, as far as the page shows.
   const held = offerFor(asked, url ?? '');
-  const offer: SignInOffer = held.kind === 'unasked' && url !== null ? { kind: 'asking', url } : held;
+  const offer: SignInOffer =
+    held.kind === 'unasked' && url !== null ? { kind: 'asking', url } : held;
   const ways = waysOf(offer);
   const recommended = serviceOf(url ?? undefined)?.serviceAccount.recommended ?? null;
   const method = methodNow(chosenMethod, ways, recommended);

@@ -403,7 +403,8 @@ function ServiceAccountFields({
         : offer.clientSecret.offered
           ? null
           : clientSecretOffWords(offer.clientSecret.reason);
-  const set = (field: keyof Secrets) => (value: string) => state.type({ ...secrets, [field]: value });
+  const set = (field: keyof Secrets) => (value: string) =>
+    state.type({ ...secrets, [field]: value });
   const host = keyed ? hostOfMcp(url) : (token?.tokenHost ?? null);
   const otherSite = keyed || token === null ? null : otherTokenSiteWarning(url, token);
   return (
@@ -627,11 +628,7 @@ export function ActAsForm({
         )}
       </ActAsQuestion>
       <p className="sr-only" role="status">
-        {offer.kind === 'asking'
-          ? ASKING_WAYS
-          : offer.kind === 'unasked'
-            ? ''
-            : (off ?? BOTH_WAYS)}
+        {offer.kind === 'asking' ? ASKING_WAYS : offer.kind === 'unasked' ? '' : (off ?? BOTH_WAYS)}
       </p>
       <Unfold open={actAs === 'service_account'}>
         <ServiceAccountFields

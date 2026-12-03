@@ -1,0 +1,565 @@
+/* Who agents act as: the question (two cards, then what the answer asks for) in the Add dialog and
+   in a connection's drawer, and the identity a connection acts as. A service account wears a staff
+   badge, a person their own picture. Every class here is `act-as-`. What moves shows a person what
+   their press changed, in under a quarter of a second, and nothing moves under reduced motion. */
+
+.act-as-form {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.act-as-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* A card is a radio. Its edge is a shadow, so a thicker one moves nothing. */
+.act-as-card {
+  --edge: var(--gray-a5);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.act-as-card[data-way="yes"]:hover {
+  --edge: var(--gray-a7);
+
+  background: var(--gray-a2);
+}
+
+.act-as-card[data-chosen],
+.act-as-card[data-chosen]:hover {
+  --edge: var(--accent-8);
+
+  background: var(--accent-a2);
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+}
+
+.act-as-card:not([data-way="yes"]) {
+  cursor: default;
+}
+
+.act-as-card:has(input:focus-visible) {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+
+/* The radio itself is the whole card, and unseen. */
+.act-as-card > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.act-as-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.act-as-face {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--gray-a5);
+  border-radius: 8px;
+  background: var(--gray-a3);
+  color: var(--gray-11);
+}
+
+.act-as-face[data-kind="no-one"] {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-2);
+}
+
+.act-as-card[data-chosen] .act-as-face {
+  border-color: var(--accent-a6);
+  background: var(--accent-a3);
+  color: var(--accent-11);
+}
+
+.act-as-name {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.act-as-quiet {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A literal radius: Radix's --radius-full is 0 inside its theme. */
+.act-as-mark {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--gray-a7);
+  border-radius: 999px;
+  color: var(--accent-contrast);
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.act-as-card[data-chosen] .act-as-mark {
+  border-color: var(--accent-9);
+  background: var(--accent-9);
+}
+
+.act-as-line {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.act-as-tag {
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--accent-a3);
+  color: var(--accent-11);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 16px;
+}
+
+/* Off: its name steps back, why it is off reads as any words do. */
+.act-as-card[data-way="no"] {
+  --edge: var(--gray-a4);
+}
+
+.act-as-card[data-way="no"] :is(.act-as-name, .act-as-card-head > *) {
+  color: var(--text-2);
+}
+
+.act-as-card[data-way="no"] .avatar {
+  opacity: 0.5;
+}
+
+.act-as-card[data-way="no"] .act-as-mark {
+  border-style: dashed;
+  border-color: var(--gray-a5);
+}
+
+/* While the server is asked: a line's room, with bones in it. */
+.act-as-bones {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 4px;
+}
+
+.act-as-bones .item-bone {
+  width: 92%;
+  height: 10px;
+}
+
+.act-as-bones .item-bone + .item-bone {
+  width: 60%;
+}
+
+.act-as-retry {
+  margin-top: 8px;
+}
+
+/* ---- What the answer asks for, unfolding under the cards ---- */
+
+.act-as-unfold {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+
+.act-as-unfold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.act-as-unfold[data-open] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+
+/* Room for a field's focus ring, which the fold would cut. */
+.act-as-unfold > div > * {
+  margin: 12px 3px 3px;
+}
+
+.act-as-unfold > div {
+  margin-inline: -3px;
+}
+
+.act-as-service {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.act-as-service > .act-as-hints {
+  margin-top: -6px;
+}
+
+.act-as-methods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.act-as-methods .mcp-segments {
+  margin-left: 0;
+}
+
+.act-as-methods > .hint {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 18px;
+  line-height: 18px;
+}
+
+.act-as-bone {
+  width: 120px;
+  height: 10px;
+  margin-block: 4px;
+}
+
+.mcp-segments label[data-off],
+.mcp-segments label[data-off]:hover {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.mcp-segments label[data-off] input {
+  cursor: default;
+}
+
+.act-as-hints {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.act-as-sealed {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.act-as-sealed svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+/* How to get one, and how it is sent: closed they share a line, open each takes its own. */
+.act-as-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.act-as-how {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.act-as-how[open] {
+  flex-basis: 100%;
+}
+
+.act-as-how > summary {
+  width: fit-content;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  list-style: none;
+  cursor: pointer;
+}
+
+.act-as-how > summary::-webkit-details-marker {
+  display: none;
+}
+
+.act-as-how > summary::after {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 2px 3px 7px;
+  border: solid currentColor;
+  border-width: 0 1.25px 1.25px 0;
+  content: "";
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.act-as-how[open] > summary::after {
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+
+.act-as-how > summary:hover {
+  color: var(--text);
+}
+
+.act-as-how > summary:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+
+.act-as-how > ol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 6px;
+  padding-left: 18px;
+  color: var(--gray-12);
+}
+
+.act-as-how > ol > li::marker {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.act-as-how > :is(.mcp-choice, .field) {
+  margin-top: 8px;
+}
+
+.act-as-how > .hint {
+  margin-top: 4px;
+}
+
+.act-as-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: var(--radius-sm);
+  color: var(--accent-11);
+  text-decoration: none;
+}
+
+.act-as-page:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.act-as-page:focus-visible {
+  outline: 2px solid var(--accent-8);
+  outline-offset: 2px;
+}
+
+/* ---- Who a connection acts as, in its drawer ---- */
+
+.act-as-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--gray-a4);
+  background: var(--gray-a2);
+}
+
+/* Agents can't use it as it stands. */
+.act-as-now[data-waits] {
+  box-shadow:
+    inset 3px 0 0 var(--amber-9),
+    inset 0 0 0 1px var(--gray-a4);
+}
+
+.act-as-now-text {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.act-as-now-name {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.act-as-now-how {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.act-as-now-how code {
+  font-family: var(--font-mono);
+}
+
+.act-as-now-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.act-as-said {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--green-11);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.act-as-said svg {
+  flex-shrink: 0;
+}
+
+/* The question in the drawer, in the identity's place. */
+.act-as-change {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--gray-a4);
+  background: var(--gray-a2);
+}
+
+.act-as-change .act-as-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
+.act-as-kept {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.act-as-kept p {
+  margin: 0;
+}
+
+.act-as-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .act-as-cards,
+  .act-as-change .act-as-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .act-as-methods .mcp-segments {
+    width: 100%;
+  }
+
+  .act-as-methods .mcp-segments label {
+    flex: 1;
+    text-align: center;
+  }
+}
+
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  .act-as-how > summary {
+    padding-block: 6px;
+  }
+
+  .act-as-methods .mcp-segments label {
+    padding-block: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .act-as-unfold {
+    transition:
+      grid-template-rows 180ms var(--ease-out-quart),
+      visibility 180ms;
+  }
+
+  .act-as-mark path,
+  .act-as-said path {
+    stroke-dasharray: 24;
+    animation: act-as-draw 180ms var(--ease-out-quart);
+  }
+
+  /* The badge settles on its lanyard. */
+  .act-as-card[data-chosen] .act-as-face > svg {
+    transform-origin: 50% 10%;
+    animation: act-as-settle 220ms var(--ease-out-quart);
+  }
+
+  .act-as-line {
+    animation: act-as-arrive 140ms ease-out;
+  }
+
+  .act-as-said {
+    animation: act-as-arrive 180ms ease-out;
+  }
+}
+
+@keyframes act-as-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+
+@keyframes act-as-settle {
+  from {
+    transform: rotate(-9deg);
+  }
+}
+
+@keyframes act-as-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .act-as-card,
+  .act-as-mark,
+  .act-as-how > summary::after {
+    transition: none;
+  }
+}

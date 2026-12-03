@@ -55,7 +55,9 @@ describe('why a choice is off', () => {
 
 describe('where a secret goes', () => {
   it('names the one host it is sent to', () => {
-    expect(whereSecretGoes('auth.atlassian.com')).toBe('Sealed, and sent only to auth.atlassian.com.');
+    expect(whereSecretGoes('auth.atlassian.com')).toBe(
+      'Sealed, and sent only to auth.atlassian.com.',
+    );
   });
 });
 
@@ -82,7 +84,8 @@ const CHECK_FAILURES = [
   'credentials_refused',
   'token_unreachable',
 ] as const;
-const nameOf = (id: string) => ({ f1: 'Software Factory', f2: 'On-call', f3: 'Docs' })[id] ?? 'a factory';
+const nameOf = (id: string) =>
+  ({ f1: 'Software Factory', f2: 'On-call', f3: 'Docs' })[id] ?? 'a factory';
 const grant = (factoryId: string) => ({ factoryId, access: 'read' as const });
 
 describe('what a change keeps and lets go of', () => {
@@ -120,7 +123,12 @@ describe('what a change keeps and lets go of', () => {
 
 describe('who it acts as now', () => {
   const person = () => 'Dana Sprocket';
-  const bearer = { header: 'authorization', scheme: 'bearer', serviceAccount: null } as const;
+  const bearer = {
+    header: 'authorization',
+    scheme: 'bearer',
+    serviceAccount: null,
+    reconnectReason: null,
+  } as const;
   const oauth = { ...bearer, auth: 'oauth', actsAs: 'p-1' } as const;
 
   it('names the person, and how', () => {
@@ -156,6 +164,9 @@ describe('who it acts as now', () => {
       kind: 'no-one',
       name: 'No one yet',
     });
+    expect(
+      actsAsIdentity({ ...oauth, actsAs: null, reconnectReason: 'person_left' }, person).how,
+    ).toBe('The person it acted as left the workspace.');
     expect(
       actsAsIdentity({ ...bearer, auth: 'client_credentials', actsAs: null }, person),
     ).toMatchObject({ kind: 'no-one', name: 'No one now' });
@@ -221,8 +232,12 @@ describe('a change that came to nothing', () => {
     credentialsWords({ kind: 'check-failed', reason }, { ...at, method });
 
   it('says which side refused, by host', () => {
-    expect(words('credentials_refused', 'client_credentials')).toMatch(/^auth\.atlassian\.com refused/);
-    expect(words('token_unreachable', 'client_credentials')).toMatch(/^auth\.atlassian\.com didn’t/);
+    expect(words('credentials_refused', 'client_credentials')).toMatch(
+      /^auth\.atlassian\.com refused/,
+    );
+    expect(words('token_unreachable', 'client_credentials')).toMatch(
+      /^auth\.atlassian\.com didn’t/,
+    );
     expect(words('unauthorized', 'api_key')).toMatch(/^mcp\.atlassian\.com refused this key/);
     expect(words('unauthorized', 'client_credentials')).toMatch(/refused this service account/);
     for (const reason of CHECK_FAILURES) {
@@ -243,16 +258,21 @@ describe('a change that came to nothing', () => {
   });
 
   it('may be kept all the same only where it was tried, or could not be', () => {
-    expect(maySaveAnyway({ kind: 'check-failed' })).toBe(true);
-    expect(maySaveAnyway({ kind: 'relay-unavailable' })).toBe(true);
+    expect(maySaveAnyway({ kind: 'check-failed' }, 'client_credentials')).toBe(true);
+    expect(maySaveAnyway({ kind: 'relay-unavailable' }, 'api_key')).toBe(true);
+    // Where a secret goes is the relay's to find out.
+    expect(maySaveAnyway({ kind: 'relay-unavailable' }, 'client_credentials')).toBe(false);
     for (const kind of ['token-host-moved', 'address-changed', 'not-allowed', 'unavailable']) {
-      expect(maySaveAnyway({ kind })).toBe(false);
+      expect(maySaveAnyway({ kind }, 'api_key')).toBe(false);
     }
   });
 
   it('warns where a secret would go to another site', () => {
     expect(otherTokenSiteWarning(at.url, { tokenHost: at.tokenHost, sameSite: true })).toBeNull();
-    const words = otherTokenSiteWarning(at.url, { tokenHost: 'login.sprocket.example', sameSite: false });
+    const words = otherTokenSiteWarning(at.url, {
+      tokenHost: 'login.sprocket.example',
+      sameSite: false,
+    });
     expect(words).toContain('login.sprocket.example');
     expect(words).toContain('mcp.atlassian.com');
   });
@@ -266,14 +286,19 @@ describe('the main button', () => {
     expect(submitWords({ actAs: 'person', method: 'api_key', url: at, adding: true })).toBe(
       'Sign in with Atlassian',
     );
-    expect(submitWords({ actAs: 'service_account', method: 'api_key', url: at, adding: true })).toBe(
-      'Connect',
-    );
     expect(
-      submitWords({ actAs: 'service_account', method: 'client_credentials', url: at, adding: false }),
+      submitWords({ actAs: 'service_account', method: 'api_key', url: at, adding: true }),
+    ).toBe('Connect');
+    expect(
+      submitWords({
+        actAs: 'service_account',
+        method: 'client_credentials',
+        url: at,
+        adding: false,
+      }),
     ).toBe('Use this service account');
-    expect(submitWords({ actAs: 'service_account', method: 'api_key', url: at, adding: false })).toBe(
-      'Use this key',
-    );
+    expect(
+      submitWords({ actAs: 'service_account', method: 'api_key', url: at, adding: false }),
+    ).toBe('Use this key');
   });
 });

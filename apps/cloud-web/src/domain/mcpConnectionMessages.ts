@@ -16,6 +16,7 @@ import type {
   McpConnection,
   McpFailure,
   McpHealth,
+  McpNeed,
   McpSignInResult,
   McpTools,
   NoClientSecretReason,
@@ -217,6 +218,13 @@ export function toolsReadWords(names: McpTools['names']): string {
   return `The relay read ${toolsSummary(names)}.`;
 }
 
+/** What another address does to what a connection holds. */
+export function movedWords(auth: McpConnection['auth']): string {
+  return auth === 'oauth'
+    ? 'Changing it forgets its sign-in: sign in again after.'
+    : `Changing it forgets its ${HELD_WORDS[auth]}: enter them again after.`;
+}
+
 /** What a connection holds to prove who it is. */
 const HELD_WORDS: Record<McpConnection['auth'], string> = {
   oauth: 'sign-in',
@@ -242,14 +250,12 @@ export function headerNameHint(scheme: McpConnection['scheme']): string {
     ? 'The key goes in this header, after `Bearer `.'
     : 'The key goes in this header, as it is.';
 }
-export const KEY_ADD_HINT = 'Consola seals it and never shows it again.';
 export const KEY_EDIT_HINT =
   'Leave it empty to keep the key it has. Consola never shows a key again.';
 export const OWNER_HINT = 'The workspace can let any factory use it. A factory keeps it to itself.';
 export const GRANTS_HINT =
-  'None may use it until granted. Read gives its read-only tools; Read and write also those that change things, when an agent’s file names them.';
-export const OWN_ACCESS_HINT =
-  'Read gives its read-only tools; Read and write also those that change things, when an agent’s file names them.';
+  'Read gives read-only tools. Read and write adds the rest, once an agent’s file names them.';
+export const OWN_ACCESS_HINT = GRANTS_HINT;
 export const NO_FACTORIES_TO_GRANT = 'There’s no factory to grant it to yet.';
 export const NOT_GRANTED_HINT = 'No factory may use it yet: Edit it to grant it to one.';
 export const FACTORIES_UNREAD =
@@ -575,9 +581,14 @@ function checkFailedWords(
   }
 }
 
-/** Whether what was typed may be kept though it did not work: not where nothing was reached. */
-export function maySaveAnyway(answer: { kind: string }): boolean {
-  return answer.kind === 'check-failed' || answer.kind === 'relay-unavailable' || answer.kind === 'relay-not-configured';
+/**
+ * Whether what was typed may be kept though it was not found to work: it was tried and refused, or a
+ * key could not be tried. A client secret needs the relay, which asks the server where it goes.
+ */
+export function maySaveAnyway(answer: { kind: string }, method: ServiceMethod): boolean {
+  if (answer.kind === 'check-failed') return true;
+  const noRelay = answer.kind === 'relay-unavailable' || answer.kind === 'relay-not-configured';
+  return noRelay && method === 'api_key';
 }
 export const SAVE_ANYWAY = 'Save it anyway';
 /** Over why a change of who it acts as came to nothing. */
@@ -667,8 +678,6 @@ export function connectionState(
 }
 
 /** What a person has to do before a connection works, or nothing known. */
-export type McpNeed = 'sign-in' | 'key' | 'credentials';
-
 export function needOf(connection: ConnectionFacts): McpNeed | null {
   const { auth, health } = connection;
   const waits = health === 'needs_reconnect' || actsAsNoOne(connection);
@@ -696,6 +705,8 @@ export function isConnected(connection: ConnectionFacts): boolean {
 // Who agents act as.
 
 export const ACT_AS_QUESTION = 'Who should agents act as?';
+/** Said when the form is sent with neither chosen. */
+export const CHOOSE_ACT_AS = 'Choose who agents should act as.';
 export const SERVICE_ACCOUNT = 'Service account';
 export const SERVICE_ACCOUNT_LINE =
   'Keeps working when people leave. Reaches only what you give it.';
@@ -834,16 +845,23 @@ export type ActsAsIdentity = {
 };
 
 export function actsAsIdentity(
-  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'serviceAccount' | 'header' | 'scheme'>,
+  connection: Pick<
+    McpConnection,
+    'auth' | 'actsAs' | 'serviceAccount' | 'header' | 'scheme' | 'reconnectReason'
+  >,
   personOf: (personId: string) => string | null | undefined,
 ): ActsAsIdentity {
-  const { auth, actsAs, serviceAccount, header, scheme } = connection;
+  const { auth, actsAs, serviceAccount, header, scheme, reconnectReason } = connection;
   if (auth === 'api_key') {
     return { kind: 'key', name: 'Whoever its key belongs to', how: keyFact(header, scheme) };
   }
   if (auth === 'client_credentials') {
     return serviceAccount === null
-      ? { kind: 'no-one', name: 'No one now', how: 'Its address changed, so Consola forgot who it acted as.' }
+      ? {
+          kind: 'no-one',
+          name: 'No one now',
+          how: 'Its address changed, so Consola forgot who it acted as.',
+        }
       : {
           kind: 'service_account',
           name: 'A service account',
@@ -854,7 +872,10 @@ export function actsAsIdentity(
     return {
       kind: 'no-one',
       name: 'No one yet',
-      how: 'Agents can’t use it until they act as someone.',
+      how:
+        reconnectReason === 'person_left'
+          ? 'The person it acted as left the workspace.'
+          : 'Agents can’t use it until they act as someone.',
     };
   }
   const name = personOf(actsAs);
@@ -871,6 +892,11 @@ export function actsAsIdentity(
 /** In a connection's drawer, over who it acts as. */
 export const ACTS_AS_TITLE = 'Acts as';
 export const CHANGE_ACTS_AS = 'Change';
+export const SIGN_IN = 'Sign in';
+/** What a member reads on a connection that acts as no one. */
+export const ASK_WHO = 'Ask an owner or admin to choose who agents act as.';
+/** Said once credentials that did not work were saved all the same. */
+export const SAVED_ANYWAY = 'Saved. Press Check once it should work.';
 /** Beside a connection that acts as a person: with the button that does it. */
 export const SERVICE_ACCOUNT_STAYS = 'A service account keeps working when people leave.';
 /** What a service account's client ID is, as a fact. */

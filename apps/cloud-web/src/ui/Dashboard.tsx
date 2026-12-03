@@ -299,7 +299,7 @@ const SheetPage = memo(function SheetPage({
         factoryId={factoryId}
         page={factoryPage}
         state={factories}
-        personId={me.user.id}
+        me={me}
         workspace={workspace}
         onChanged={onFactoriesChanged}
       />

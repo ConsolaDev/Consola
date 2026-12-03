@@ -642,6 +642,27 @@ export function actsAsNoOne({
   return auth === 'oauth' && actsAs === null;
 }
 
+/** What the question of who agents act as opens on: an answer already, or none. */
+export type ActsAsStart = { actAs: ActAs | null; method: ServiceMethod | null };
+
+/** What a person has to do before a connection works. */
+export type McpNeed = 'sign-in' | 'key' | 'credentials';
+
+/** What the question opens on for what a connection waits for; acting as no one, on no answer. */
+export function startOn(
+  need: McpNeed,
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'serviceAccount'>,
+): ActsAsStart {
+  switch (need) {
+    case 'key':
+      return { actAs: 'service_account', method: 'api_key' };
+    case 'credentials':
+      return { actAs: 'service_account', method: 'client_credentials' };
+    case 'sign-in':
+      return { actAs: actsAsNoOne(connection) ? null : 'person', method: null };
+  }
+}
+
 /**
  * How a sign-in's callback ended, as the API sends the page back with it (`?mcp=<result>`): the
  * API's `MCP_SIGN_IN_RESULTS` (`mcpSignIn.ts`, listed in the callback's contract description).

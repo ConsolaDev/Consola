@@ -10,6 +10,7 @@ import {
   teamLabel,
 } from '../domain/factoryMessages';
 import type { FactoryPageId } from '../domain/factoryNav';
+import type { Me } from '../domain/me';
 import type { MyWorkspace } from '../domain/workspace';
 import { FactorySessionPage } from './FactorySessionPage';
 import { FactorySettingsPage } from './FactorySettingsPage';
@@ -28,14 +29,14 @@ export function FactoryView({
   factoryId,
   page,
   state,
-  personId,
+  me,
   workspace,
   onChanged,
 }: {
   factoryId: string;
   page: FactoryPageId;
   state: FactoriesState | null;
-  personId: string;
+  me: Me;
   workspace: MyWorkspace;
   onChanged: () => Promise<void>;
 }) {
@@ -96,7 +97,7 @@ export function FactoryView({
       >
         <FactoryDefinitionPage
           factory={factory}
-          personId={personId}
+          personId={me.user.id}
           workspace={workspace}
           onChanged={onChanged}
         />
@@ -121,6 +122,7 @@ export function FactoryView({
       </header>
 
       <FactorySettingsPage
+        me={me}
         factory={factory}
         teams={state.teams}
         workspace={workspace}

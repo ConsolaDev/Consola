@@ -20,9 +20,10 @@ import {
   SEARCH_MCPS,
   signInResultTitle,
   signInResultWords,
+  needOf,
 } from '../domain/mcpConnectionMessages';
-import { mcpDialogKey, signInResultFor } from '../domain/mcpConnections';
-import type { McpSignInResult } from '../domain/mcpConnections';
+import { mcpDialogKey, signInResultFor, startOn } from '../domain/mcpConnections';
+import type { ActsAsStart, McpConnection, McpSignInResult } from '../domain/mcpConnections';
 import {
   addedMcps,
   availableMcps,
@@ -96,8 +97,11 @@ export function McpsPage({ me, workspace }: SectionProps) {
   const plugins = usePlugins(workspace.id);
   const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
-  // The connection whose drawer opens on its sign-in's question, as its row asked.
-  const [signInFor, setSignInFor] = useState<string | null>(null);
+  // The connection whose drawer asks who agents act as, from its own button, its row's or the
+  // dialog's, and what the question opens on.
+  const [changing, setChanging] = useState<{ connectionId: string; start: ActsAsStart } | null>(
+    null,
+  );
   // How a sign-in the API sent the person back from ended, said once (`?mcp=`, cleared as read).
   const [signedIn, setSignedIn] = useState<McpSignInResult | 'unknown' | null>(null);
   // The connection it was for, which the API's address names: its drawer says it.
@@ -169,7 +173,15 @@ export function McpsPage({ me, workspace }: SectionProps) {
   }, [over]);
 
   const open = (mode: McpDialogMode) => setDialog({ mode, over: shown });
+  /** Opens a connection on what it waits for. */
+  const askFor = (connection: McpConnection) => {
+    const need = needOf(connection);
+    const { connectionId } = connection;
+    if (need !== null) setChanging({ connectionId, start: startOn(need, connection) });
+    openHash(hashOfMcps({ kind: 'connection', connectionId }));
+  };
   const close = () => {
+    setChanging(null);
     // A sign-in's end is said once: in its drawer, until it closes.
     if (signedInTo !== null) setSignedIn(null);
     openHash(MCPS_HASH_LIST);
@@ -258,12 +270,7 @@ export function McpsPage({ me, workspace }: SectionProps) {
                     query={query}
                     canManage={canManage}
                     nameOf={nameOf}
-                    onSignIn={() => {
-                      const { connectionId } = each.connection;
-                      setSignInFor(connectionId);
-                      openHash(hashOfMcps({ kind: 'connection', connectionId }));
-                    }}
-                    onEdit={() => open({ kind: 'edit', connection: each.connection })}
+                    onNeed={() => askFor(each.connection)}
                   />
                 ))}
               </ItemGrid>
@@ -311,13 +318,20 @@ export function McpsPage({ me, workspace }: SectionProps) {
       {shown?.kind === 'added' && (
         <ConnectionDrawer
           key={keyOfMcp(shown)}
+          me={me}
           workspaceId={workspace.id}
           mcp={shown.mcp}
           plugins={view?.plugins ?? []}
           canManage={canManage}
           relayConfigured={listed?.relayConfigured === true}
-          askToSignIn={signInFor === shown.mcp.connection.connectionId}
-          onAskedToSignIn={() => setSignInFor(null)}
+          changing={
+            changing?.connectionId === shown.mcp.connection.connectionId ? changing.start : null
+          }
+          onChangeActsAs={(start) =>
+            setChanging(
+              start === null ? null : { connectionId: shown.mcp.connection.connectionId, start },
+            )
+          }
           signedIn={
             signedInTo === shown.mcp.connection.connectionId
               ? signInResultFor(signedIn, shown.mcp.connection, me.user.id)
@@ -349,12 +363,17 @@ export function McpsPage({ me, workspace }: SectionProps) {
       {dialog !== null && (
         <McpConnectionDialog
           key={mcpDialogKey(dialog.mode)}
+          me={me.user}
           workspace={{ id: workspace.id }}
           mode={dialog.mode}
           factories={factories}
           relayConfigured={listed?.relayConfigured}
           place={listed?.relayConfigured === false ? 'servers-no-relay' : 'servers'}
           onSaved={() => mcp.reload(true)}
+          onEnterAgain={(connection) => {
+            setDialog(null);
+            askFor(connection);
+          }}
           onClose={() => setDialog(null)}
         />
       )}

@@ -19,6 +19,7 @@ import {
 } from '../domain/mcpConnectionMessages';
 import type { FactoryMcpConnections, McpFailure } from '../domain/mcpConnections';
 import { MCPS_SECTION_ID, mcpDialogKey } from '../domain/mcpConnections';
+import type { Me } from '../domain/me';
 import { hashOfSection } from '../domain/sections';
 import type { MyWorkspace } from '../domain/workspace';
 import { mcpConnectionsService } from '../services/mcpConnections';
@@ -46,9 +47,11 @@ type AgentServers = FactoryMcpConnections['agents'][number];
  * A member reads who to ask, and no control.
  */
 export function FactoryMcpSection({
+  me,
   factory,
   workspace,
 }: {
+  me: Me;
   factory: Factory;
   workspace: MyWorkspace;
 }) {
@@ -91,6 +94,7 @@ export function FactoryMcpSection({
       {adding && (
         <McpConnectionDialog
           key={mcpDialogKey({ kind: 'add', owner: { kind: 'factory', factoryId } })}
+          me={me.user}
           place="factory"
           workspace={{ id: workspaceId }}
           mode={{ kind: 'add', owner: { kind: 'factory', factoryId } }}

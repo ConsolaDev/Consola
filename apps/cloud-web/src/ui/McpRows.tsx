@@ -4,11 +4,11 @@ import {
   cannotConnectLabel,
   connectionLine,
   connectionState,
-  ENTER_KEY,
   MANAGE,
+  needLabel,
   needOf,
-  signInActionLabel,
 } from '../domain/mcpConnectionMessages';
+import type { McpNeed } from '../domain/mcpConnections';
 import { addressOfService, brandOfMcp, isConnectable, routeOfAvailable } from '../domain/mcpList';
 import type { AddedMcp, AvailableMcp } from '../domain/mcpList';
 import { hashOfMcps } from '../domain/mcpsRoute';
@@ -26,22 +26,22 @@ export function AvailableTile({ mcp, size }: { mcp: AvailableMcp; size?: number 
 
 /**
  * A connection, in Added: its server's logo, its name, its host and how it stands. The row opens it;
- * the one thing it waits for (a sign-in, its key) is at its right, else Manage, which opens it too.
+ * the one thing it waits for (who it acts as, its key, its credentials) is at its right, else Manage,
+ * which opens it too.
  */
 export function AddedRow({
   mcp: { connection },
   query,
   canManage,
   nameOf,
-  onSignIn,
-  onEdit,
+  onNeed,
 }: {
   mcp: AddedMcp;
   query: string;
   canManage: boolean;
   nameOf: (factoryId: string) => string;
-  onSignIn: () => void;
-  onEdit: () => void;
+  /** Opens it on what it waits for. */
+  onNeed: (need: McpNeed) => void;
 }) {
   const { url, connectionId } = connection;
   const displayName = oneLine(connection.displayName, 100);
@@ -58,23 +58,14 @@ export function AddedRow({
       state={<StateDot tone={state.tone}>{state.words}</StateDot>}
       asideStays={need !== null}
       aside={
-        !canManage ? undefined : need === 'sign-in' ? (
+        !canManage ? undefined : need !== null ? (
           <button
             type="button"
             className="item-button"
-            aria-label={`${signInActionLabel(connection.actsAs)}: ${displayName}`}
-            onClick={onSignIn}
+            aria-label={`${needLabel(need, connection)}: ${displayName}`}
+            onClick={() => onNeed(need)}
           >
-            {signInActionLabel(connection.actsAs)}
-          </button>
-        ) : need === 'key' ? (
-          <button
-            type="button"
-            className="item-button"
-            aria-label={`${ENTER_KEY}: ${displayName}`}
-            onClick={onEdit}
-          >
-            {ENTER_KEY}
+            {needLabel(need, connection)}
           </button>
         ) : (
           <a className="item-button" href={href} aria-label={`${MANAGE} ${displayName}`}>

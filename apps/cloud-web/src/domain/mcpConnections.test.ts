@@ -30,6 +30,7 @@ import {
   openMcpDialog,
   readMcpSignInResult,
   signInResultFor,
+  startOn,
   suggestMcpName,
   tokenTo,
   waysOf,
@@ -708,6 +709,17 @@ describe('a connection that acts as a service account', () => {
     expect(authOf('service_account', 'api_key')).toBe('api_key');
   });
 
+  it('opens the question on what it waits for, and on no answer where it acts as no one', () => {
+    const none = { actsAs: null, serviceAccount: null };
+    expect(startOn('credentials', { ...none, auth: 'client_credentials' })).toEqual({
+      actAs: 'service_account',
+      method: 'client_credentials',
+    });
+    expect(startOn('key', { ...none, auth: 'api_key' }).method).toBe('api_key');
+    expect(startOn('sign-in', { ...none, auth: 'oauth' }).actAs).toBeNull();
+    expect(startOn('sign-in', { ...none, auth: 'oauth', actsAs: 'p-1' }).actAs).toBe('person');
+  });
+
   it('lets go of every secret typed once the person signs in instead', () => {
     const typed = { ...account, apiKey: 'sk-1', scope: 'read:me' };
     expect(withAuth(typed, 'oauth')).toMatchObject(NO_SECRETS);
@@ -780,7 +792,11 @@ describe('a connection that signs in (CON-270)', () => {
 
   it('reads an answer to how a server is signed in to, for the address it was asked of', () => {
     const url = 'https://mcp.sprocket.example/mcp';
-    const offered = { kind: 'offered', signInHost: 'auth.sprocket.example', sameSite: true } as const;
+    const offered = {
+      kind: 'offered',
+      signInHost: 'auth.sprocket.example',
+      sameSite: true,
+    } as const;
     expect(offerOf(url, { ...offered, ...others })).toEqual({ ...offered, ...others, url });
     const slow = offerOf(url, { kind: 'not-offered', reason: 'unreachable', ...others });
     expect(slow).toEqual({ kind: 'not-offered', url, reason: 'unreachable', ...others });

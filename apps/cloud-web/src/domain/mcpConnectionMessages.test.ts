@@ -191,7 +191,9 @@ describe('a server that is not added', () => {
     expect(availableKeyFact(named({ headers: { 'X-Api-Key': '${KEY}' } }))).toBe(
       'API key, in x-api-key',
     );
-    expect(availableKeyFact(named({ headers: { A: '${A}', B: '${B}' } }))).toBe('API keys, in A, B');
+    expect(availableKeyFact(named({ headers: { A: '${A}', B: '${B}' } }))).toBe(
+      'API keys, in A, B',
+    );
     const [service] = MCP_CATALOGUE;
     if (service === undefined) throw new Error('no service');
     expect(availableKeyFact({ kind: 'service', service })).toBeNull();
