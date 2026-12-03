@@ -75,6 +75,10 @@ export function stepDoing(step: WorkStep, live: LiveStep | null): StepDoing | nu
   return live.running.includes(step) ? 'running' : null;
 }
 
+/** Whether a step never ran: the person refused it, and never allowed it before. */
+export const neverRan = ({ request }: WorkStep): boolean =>
+  request?.state === 'refused' && !request.ran;
+
 /** What a step says while it waits for the person. */
 export const waitingWords = ({ request }: WorkStep): string =>
   request?.asks === 'answer' ? 'Waiting for your answer' : 'Waiting for your approval';

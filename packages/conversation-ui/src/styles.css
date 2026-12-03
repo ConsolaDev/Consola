@@ -3566,7 +3566,83 @@
   }
 }
 
-/* The step an agent is on: a light passes over its words. */
+/* What runs: a ring in the icon's place, which spins; with reduced motion, whole around a dot. */
+.consola-conversation .cui-log-ring {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent-11);
+}
+
+.consola-conversation .cui-log-ring-track {
+  opacity: 0.25;
+}
+
+.consola-conversation .cui-log-ring-arc {
+  transform-origin: 8px 8px;
+}
+
+.consola-conversation .cui-log-ring-dot {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-log-ring-arc {
+    animation: cui-log-ring 0.9s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .consola-conversation .cui-log-ring-track {
+    opacity: 1;
+  }
+
+  .consola-conversation .cui-log-ring-arc {
+    display: none;
+  }
+
+  .consola-conversation .cui-log-ring-dot {
+    display: inline;
+  }
+}
+
+@keyframes cui-log-ring {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* How long it has run, always in sight. */
+.consola-conversation .cui-log-ran {
+  flex: none;
+  color: var(--gray-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.consola-conversation .cui-log-ran:empty {
+  display: none;
+}
+
+.consola-conversation .cui-log-content[data-mark] .cui-log-label {
+  color: var(--gray-12);
+}
+
+/* What waits for the person. Its words keep their room, and the label gives way. */
+.consola-conversation .cui-log-content[data-mark="waiting"] > .cui-log-icon,
+.consola-conversation .cui-log-waiting {
+  color: var(--amber-11);
+}
+
+.consola-conversation :is(.cui-log-waiting, .cui-log-beside) {
+  flex: none;
+  white-space: pre;
+}
+
+.consola-conversation .cui-log-beside {
+  color: var(--gray-11);
+}
+
+/* The step an agent is on: a shade passes over its words. */
 .consola-conversation .cui-log-shimmer {
   color: var(--gray-12);
 }
@@ -3576,15 +3652,15 @@
     background:
       linear-gradient(
         100deg,
-        var(--gray-11) 0%,
-        var(--gray-11) 35%,
-        var(--gray-12) 50%,
-        var(--gray-11) 65%,
-        var(--gray-11) 100%
+        var(--gray-12) 0%,
+        var(--gray-12) 35%,
+        var(--gray-11) 50%,
+        var(--gray-12) 65%,
+        var(--gray-12) 100%
       )
       0 0 / 300% 100%;
     background-clip: text;
-    color: transparent;
+    -webkit-text-fill-color: transparent;
     animation: cui-log-shimmer 2.4s linear infinite;
   }
 }
@@ -3785,6 +3861,21 @@
 .consola-conversation .cui-log-note {
   font-size: var(--font-size-1);
   line-height: 18px;
+}
+
+/* What the person was asked about a step, and answered: under what it shows. */
+.consola-conversation .cui-log-request {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) 0 0;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  line-height: 18px;
+}
+
+.consola-conversation .cui-log-request[data-waiting] {
+  color: var(--amber-11);
 }
 
 .consola-conversation .cui-log-note[data-tone="danger"] {

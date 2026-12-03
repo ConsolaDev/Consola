@@ -28,8 +28,8 @@ export type DetailState =
   /** All there is to show is there. */
   | { readonly state: 'ready' }
   | { readonly state: 'loading' }
-  /** It still runs: it is read once it ends. */
-  | { readonly state: 'running' }
+  /** It still runs: it is read once it ends, or `followed` as it comes. */
+  | { readonly state: 'running'; readonly followed?: true }
   /** The thread has it no more. */
   | { readonly state: 'gone' }
   /** The app reads nothing: it was not kept with the conversation. */
@@ -46,6 +46,7 @@ export interface ItemDetail {
 const READY: DetailState = { state: 'ready' };
 const LOADING: DetailState = { state: 'loading' };
 const RUNNING: DetailState = { state: 'running' };
+const FOLLOWED: DetailState = { state: 'running', followed: true };
 const GONE: DetailState = { state: 'gone' };
 const NOT_KEPT: DetailState = { state: 'not-kept' };
 
@@ -205,7 +206,7 @@ export function useCommandOutput(step: WorkStep): CommandOutput {
       : view === null
         ? LOADING
         : view.running
-          ? RUNNING
+          ? FOLLOWED
           : READY;
   return { text, truncated, reading };
 }

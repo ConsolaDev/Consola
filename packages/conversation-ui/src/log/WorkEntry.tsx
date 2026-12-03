@@ -12,6 +12,7 @@ import { ItemRow } from '../items/parts.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { THINKING } from '../timeline/entries.ts';
 import type { LiveStep, WorkEntry } from '../timeline/entries.ts';
+import { stepRunsSince } from '../timeline/nodes.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
 import { useDisclosure } from './context.ts';
 import { GroupRows } from './GroupRows.tsx';
@@ -19,14 +20,24 @@ import { LogIcon } from './icons.tsx';
 import { StepImages } from './Images.tsx';
 import { LogLine } from './LogLine.tsx';
 import type { LogLineProps } from './LogLine.tsx';
-import { groupIcon, groupSummary, stepIcon, stepLabel, stepOpens } from './present.ts';
+import {
+  groupIcon,
+  groupSummary,
+  openedGroupLine,
+  stepDoing,
+  stepIcon,
+  stepLabel,
+  stepOpens,
+} from './present.ts';
 import type { GroupSummary } from './present.ts';
 import { EditCountsView } from './StepBody.tsx';
-import { stepLine } from './StepRow.tsx';
+import { stepLine, Waiting } from './StepRow.tsx';
 
 /** The text of a group's line, and how many of its steps failed. Subagents say how each went. */
 function summaryOf({ steps, subagents }: WorkEntry): GroupSummary {
-  return subagents ? { label: `${steps.length} subagents`, failed: 0 } : groupSummary(steps);
+  return subagents
+    ? { label: `${steps.length} subagents`, failed: 0, declined: 0 }
+    : groupSummary(steps);
 }
 
 /** The thoughts of a group that holds nothing else, whole. */
@@ -54,40 +65,118 @@ function ThoughtLine({ text }: { readonly text: string }) {
   );
 }
 
-/** The line of a group the agent is in: the step it is on, under the thought it came from. */
-function liveLine(
-  live: LiveStep,
-  {
-    opened,
-    workspaceRoot,
-  }: { readonly opened: boolean; readonly workspaceRoot: string | undefined },
-): LogLineProps {
-  const { step, thought } = live;
+interface LineOptions {
+  readonly opened: boolean;
+  readonly workspaceRoot: string | undefined;
+}
+
+/** What runs or waits beside the step a line names. */
+function Beside({ entry, live }: { readonly entry: WorkEntry; readonly live: LiveStep }) {
+  const running = live.running.filter((step) => !isThought(step)).length;
+  const waiting = entry.steps.filter((step) => stepDoing(step, live) === 'waiting').length;
+  const [runs, waits] = live.doing === 'running' ? [running - 1, waiting] : [running, waiting - 1];
+  return (
+    <>
+      {runs > 0 ? <span className="cui-log-beside"> +{runs} more running</span> : null}
+      {waits > 0 ? (
+        <span className="cui-log-waiting">
+          {live.doing === 'running' ? ` · ${waits} waiting for you` : ` +${waits} more`}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** The line of a closed group the agent is in: what it is doing, under the thought it came from. */
+function liveLine(entry: WorkEntry, live: LiveStep, options: LineOptions): LogLineProps {
+  const { step, thought, doing } = live;
   const words =
-    thought === null || opened || thought.item.type !== 'reasoning'
-      ? ''
-      : liveThoughtLine(thought.item.text);
-  // A thought that is said on the line above is not said twice.
-  const thinks = step === null || (words !== '' && step.key === thought?.key);
+    thought === null || thought.item.type !== 'reasoning' ? '' : liveThoughtLine(thought.item.text);
+  const above = words === '' ? undefined : <ThoughtLine text={words} />;
+  if (step === null || doing === 'thinking') {
+    const last = entry.steps.at(-1);
+    return {
+      above,
+      detail:
+        last === undefined || isThought(last) ? null : (
+          <span className="cui-log-outcome">· after {stepLabel(last, options.workspaceRoot)}</span>
+        ),
+      icon: 'brain',
+      label: THINKING,
+      mark: 'thinking',
+      opened: options.opened,
+      since: live.since,
+    };
+  }
   return {
-    above: words === '' ? undefined : <ThoughtLine text={words} />,
-    detail: thinks || step === null ? null : <EditCountsView step={step} />,
-    icon: thinks || step === null ? 'brain' : stepIcon(step),
-    label: thinks || step === null ? THINKING : stepLabel(step, workspaceRoot),
-    opened,
-    shimmer: true,
-    time: step === null ? undefined : Date.parse(step.entry.createdAt),
+    above,
+    detail: (
+      <>
+        {doing === 'waiting' ? <Waiting step={step} /> : null}
+        <EditCountsView step={step} />
+        <Beside entry={entry} live={live} />
+      </>
+    ),
+    icon: stepIcon(step),
+    label: stepLabel(step, options.workspaceRoot),
+    mark: doing,
+    opened: options.opened,
+    since: doing === 'running' ? stepRunsSince(step) : null,
+    time: Date.parse(step.entry.createdAt),
   };
 }
+
+/**
+ * The line of an opened group the agent is in: how many steps it holds and what they do. It is
+ * still, since its rows say which; while none of them does anything, it says that the agent thinks.
+ */
+function openedLine({ steps }: WorkEntry, live: LiveStep): LogLineProps {
+  const thinks = live.doing === 'thinking' && (live.running.length === 0 || steps.every(isThought));
+  return {
+    icon: groupIcon(steps),
+    label: steps.every(isThought) ? THINKING : openedGroupLine(steps, live),
+    mark: thinks ? 'thinking' : undefined,
+    opened: true,
+    since: thinks ? live.since : null,
+    still: true,
+  };
+}
+
+/** The line of a step that stands alone: its own, or what the agent does after it. */
+function loneLine(entry: WorkEntry, step: WorkStep, options: LineOptions): LogLineProps {
+  const { live } = entry;
+  const { opened, workspaceRoot } = options;
+  const own = stepLine(step, { shown: opened, workspaceRoot, doing: stepDoing(step, live) });
+  if (live === null || live.doing !== 'thinking') return own;
+  if (!opened) return liveLine(entry, live, options);
+  // Opened, it says what it opens, and that the agent thinks on.
+  return isThought(step)
+    ? { ...own, label: THINKING, mark: 'thinking', since: live.since }
+    : {
+        ...own,
+        detail: (
+          <>
+            {own.detail}
+            <span className="cui-log-outcome">· thinking</span>
+          </>
+        ),
+      };
+}
+
+/** Since when subagents that run have run: since the first of them that still does. */
+const subagentsSince = ({ running }: LiveStep): number | null =>
+  running.length === 0 ? null : Math.min(...running.map(stepRunsSince));
 
 /** The line of a group the agent has left, and of subagents: what its steps were. */
 function groupLine(
   entry: WorkEntry,
-  { label, failed }: GroupSummary,
+  { label, failed, declined }: GroupSummary,
   opened: boolean,
 ): LogLineProps {
   const { steps, subagents, live } = entry;
   const [first] = steps;
+  // Opened, its rows say which of them run.
+  const marked = subagents && live !== null && !opened ? live : null;
   return {
     detail: (
       <>
@@ -101,12 +190,17 @@ function groupLine(
             · {failed} failed
           </span>
         )}
+        {declined === 0 ? null : <span className="cui-log-outcome">· {declined} declined</span>}
+        {marked?.doing === 'waiting' && marked.step !== null ? (
+          <Waiting step={marked.step} />
+        ) : null}
       </>
     ),
     icon: subagents ? 'bot' : groupIcon(steps),
     label,
+    mark: marked === null ? undefined : marked.doing,
     opened,
-    shimmer: subagents && live !== null,
+    since: marked === null ? null : subagentsSince(marked),
     time: first === undefined ? undefined : Date.parse(first.entry.createdAt),
   };
 }
@@ -138,9 +232,11 @@ export function WorkEntryView({ entry }: { readonly entry: WorkEntry }) {
   const id = useId();
   const line =
     row !== null
-      ? { ...stepLine(row, { shown: opened, workspaceRoot }), shimmer: live !== null }
+      ? loneLine(entry, row, { opened, workspaceRoot })
       : inIt !== null
-        ? liveLine(inIt, { opened, workspaceRoot })
+        ? opened
+          ? openedLine(entry, inIt)
+          : liveLine(entry, inIt, { opened, workspaceRoot })
         : groupLine(entry, summary ?? summaryOf(entry), opened);
   return (
     <ItemRow kind={lone === null ? 'work' : lone.item.type}>
@@ -150,7 +246,7 @@ export function WorkEntryView({ entry }: { readonly entry: WorkEntry }) {
           {row === null && steps.every(isThought) ? (
             <Thoughts steps={steps} />
           ) : (
-            <GroupRows group={key} live={live !== null} lone={row !== null} steps={steps} />
+            <GroupRows group={key} live={live} lone={row !== null} steps={steps} />
           )}
         </div>
       ) : null}

@@ -8,9 +8,11 @@ import type { Range } from '@tanstack/react-virtual';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
+import type { LiveStep } from '../timeline/entries.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
 import { useLog } from './context.ts';
 import { cutEdges } from './cutEdges.ts';
+import { stepDoing } from './present.ts';
 import { StepRow } from './StepRow.tsx';
 
 /** How near its end, in pixels, a group's box still counts as at its end. */
@@ -29,8 +31,8 @@ export interface GroupRowsProps {
   /** The entry's key. */
   readonly group: string;
   readonly steps: readonly WorkStep[];
-  /** The agent is in it: its box opens at its end. */
-  readonly live: boolean;
+  /** Set while the agent is in it: its box opens at its end. */
+  readonly live: LiveStep | null;
   /** Its one step's line is the entry's own. */
   readonly lone: boolean;
 }
@@ -42,7 +44,7 @@ export interface GroupRowsProps {
 export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
   const { state } = useLog();
   const box = useRef<HTMLUListElement>(null);
-  const atEnd = useRef(live);
+  const atEnd = useRef(live !== null);
   /** The row the keyboard is on. */
   const [focused, setFocused] = useState<string | null>(null);
   const windowed = steps.length > DRAWN_WHOLE;
@@ -157,7 +159,7 @@ export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
             role={lone ? 'none' : undefined}
             style={start === null ? undefined : { transform: `translateY(${start}px)` }}
           >
-            <StepRow line={!lone} step={step} />
+            <StepRow doing={stepDoing(step, live)} line={!lone} step={step} />
           </li>
         );
       })}

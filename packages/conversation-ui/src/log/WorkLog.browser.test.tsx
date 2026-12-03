@@ -720,7 +720,7 @@ describe('what an opened row reads', () => {
     );
     const { container, redraw } = await draw(running, { itemSource: { item }, status: 'live' });
     await press(container, 'ls');
-    expect(container.textContent).toContain('Still running');
+    expect(container.textContent).toMatch(/Running for [^.]+\./u);
     expect(asked).toEqual([]);
     await redraw(threadOf([prompt('ask', 'Go.'), command('run', 'ls'), failure('broke')], FAILED));
     await expect.poll(() => container.textContent).toContain('b.ts');
@@ -1005,7 +1005,7 @@ describe('a turn under way', () => {
       ),
     );
     same(true);
-    expect(line(container, 'Step two')).toBe(head);
+    expect(line(container, '2 steps · 1 running')).toBe(head);
     // The agent says something: a finished group.
     await redraw(
       threadOf(

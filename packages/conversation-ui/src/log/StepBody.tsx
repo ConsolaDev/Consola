@@ -29,16 +29,24 @@ import { count, MAX_TEXT_CHARS } from '../items/parts.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { stepImages } from '../timeline/entries.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
-import { CommandOutput, ReadingLine } from './CommandOutput.tsx';
+import { CommandOutput, ReadingLine, RunningLine } from './CommandOutput.tsx';
 import { cutDiff, diffLines, replacementLines } from './diff.ts';
 import type { CutDiff, DiffLine } from './diff.ts';
 import { cutEdges } from './cutEdges.ts';
+import { LogIcon } from './icons.tsx';
 import { StepImages } from './Images.tsx';
-import { editCounts } from './present.ts';
+import { editCounts, neverRan, waitingWords } from './present.ts';
+import type { StepDoing } from './present.ts';
 import { useItemDetail } from './reads.ts';
 
 /** A step whose item is of one kind. */
 type StepOf<K extends OrchestrationV2TurnItem['type']> = WorkStep & { readonly item: ItemOf<K> };
+
+interface BodyProps<K extends OrchestrationV2TurnItem['type']> {
+  readonly step: StepOf<K>;
+  /** What it is doing now. */
+  readonly doing: StepDoing | null;
+}
 
 /** Text an agent or a program wrote, as it is, cut when it is very long. */
 function PlainText({ text, language }: { readonly text: string; readonly language?: string }) {
@@ -64,16 +72,18 @@ function ValueText({ text }: { readonly text: string }) {
   );
 }
 
-function CommandBody({ step }: { readonly step: StepOf<'command_execution'> }) {
+function CommandBody({ step, doing }: BodyProps<'command_execution'>) {
   const { input, exitCode } = step.item;
   const command = commandDisplayText(input);
+  // What its harness answered in its place is for the agent.
+  const ran = !neverRan(step);
   return (
     <div className="cui-log-panel">
       <pre className="cui-log-code" ref={cutEdges}>
         <PlainText language={commandHighlightLanguage(command)} text={command} />
       </pre>
-      <CommandOutput step={step} />
-      {exitCode === undefined || exitCode === 0 ? null : (
+      {ran ? <CommandOutput doing={doing} step={step} /> : null}
+      {!ran || exitCode === undefined || exitCode === 0 ? null : (
         <div className="cui-log-note" data-tone="danger">
           exit {exitCode}
         </div>
@@ -82,8 +92,9 @@ function CommandBody({ step }: { readonly step: StepOf<'command_execution'> }) {
   );
 }
 
-function ToolBody({ step }: { readonly step: StepOf<'dynamic_tool'> }) {
-  const { item: whole, reading } = useItemDetail(step);
+function ToolBody({ step, doing }: BodyProps<'dynamic_tool'>) {
+  const ran = !neverRan(step);
+  const { item: whole, reading } = useItemDetail(step, ran);
   const item = whole.type === 'dynamic_tool' ? whole : step.item;
   const call = toolCallLines({ args: item.input });
   const output = item.outputOmitted === true ? null : turnItemOutputText(item);
@@ -108,10 +119,12 @@ function ToolBody({ step }: { readonly step: StepOf<'dynamic_tool'> }) {
           <ValueText text={call.argsText} />
         </pre>
       )}
-      {output === null ? (
+      {!ran ? null : output === null ? (
         <ReadingLine
+          doing={doing}
           empty={returned.length === 0 && step.item.outputOmitted === true ? 'No output.' : null}
           reading={reading}
+          step={step}
         />
       ) : (
         <pre className="cui-log-output" ref={cutEdges}>
@@ -161,7 +174,7 @@ function editLines(item: ItemOf<'file_change'>): readonly DiffLine[] | null {
 /** The lines an edit added and removed: `+2 −1`. */
 export function EditCountsView({ step }: { readonly step: WorkStep }) {
   const counts = editCounts(step);
-  if (counts === null) return null;
+  if (counts === null || neverRan(step)) return null;
   return (
     <span className="cui-log-counts">
       <span aria-hidden="true" data-kind="add">
@@ -177,7 +190,7 @@ export function EditCountsView({ step }: { readonly step: WorkStep }) {
   );
 }
 
-function EditBody({ step }: { readonly step: StepOf<'file_change'> }) {
+function EditBody({ step, doing }: BodyProps<'file_change'>) {
   const { item: whole, reading } = useItemDetail(step);
   const { onOpenFileChange, workspaceRoot } = useConversationView();
   const item = whole.type === 'file_change' ? whole : step.item;
@@ -210,7 +223,7 @@ function EditBody({ step }: { readonly step: StepOf<'file_change'> }) {
         ))}
       </ul>
       {lines === null ? (
-        <ReadingLine empty="No change to show." reading={reading} />
+        <ReadingLine doing={doing} empty="No change to show." reading={reading} step={step} />
       ) : (
         <DiffText lines={lines} />
       )}
@@ -218,7 +231,21 @@ function EditBody({ step }: { readonly step: StepOf<'file_change'> }) {
   );
 }
 
-function FileSearchBody({ item }: { readonly item: ItemOf<'file_search'> }) {
+/** What a search that found nothing says: nothing yet, while it still looks. */
+function NothingFound({
+  step,
+  doing,
+}: {
+  readonly step: WorkStep;
+  readonly doing: StepDoing | null;
+}) {
+  if (doing === 'running') return <RunningLine step={step} />;
+  if (doing === 'waiting' || neverRan(step)) return null;
+  return <div className="cui-log-note">Nothing found.</div>;
+}
+
+function FileSearchBody({ step, doing }: BodyProps<'file_search'>) {
+  const { item } = step;
   const { workspaceRoot } = useConversationView();
   const groups = groupFileSearchResults(item.results ?? []);
   return (
@@ -229,7 +256,7 @@ function FileSearchBody({ item }: { readonly item: ItemOf<'file_search'> }) {
         </pre>
       )}
       {groups.length === 0 ? (
-        <div className="cui-log-note">Nothing found.</div>
+        <NothingFound doing={doing} step={step} />
       ) : (
         <ul className="cui-log-results">
           {groups.map(({ fileName, results }) => {
@@ -266,7 +293,8 @@ function FileSearchBody({ item }: { readonly item: ItemOf<'file_search'> }) {
   );
 }
 
-function WebSearchBody({ item }: { readonly item: ItemOf<'web_search'> }) {
+function WebSearchBody({ step, doing }: BodyProps<'web_search'>) {
+  const { item } = step;
   const results = item.results ?? [];
   return (
     <div className="cui-log-panel">
@@ -276,7 +304,7 @@ function WebSearchBody({ item }: { readonly item: ItemOf<'web_search'> }) {
         </pre>
       )}
       {results.length === 0 ? (
-        <div className="cui-log-note">Nothing found.</div>
+        <NothingFound doing={doing} step={step} />
       ) : (
         <ul className="cui-log-results" data-kind="web">
           {results.map((result, index) => (
@@ -360,11 +388,60 @@ const isStep = <K extends OrchestrationV2TurnItem['type']>(
   type: K,
 ): step is StepOf<K> => step.item.type === type;
 
-export function StepBody({ step }: { readonly step: WorkStep }) {
+/** What the person was asked about a step, and what they answered. */
+function RequestLine({
+  step,
+  doing,
+}: {
+  readonly step: WorkStep;
+  readonly doing: StepDoing | null;
+}) {
+  if (doing === 'waiting') {
+    return (
+      <div className="cui-log-request" data-waiting="">
+        <LogIcon name="waiting" />
+        {waitingWords(step)}
+      </div>
+    );
+  }
+  switch (step.request?.state) {
+    case 'allowed':
+      return <div className="cui-log-request">You approved this</div>;
+    case 'refused':
+      return <div className="cui-log-request">You declined this</div>;
+    default:
+      return null;
+  }
+}
+
+export interface StepBodyProps {
+  readonly step: WorkStep;
+  /** What it is doing now. */
+  readonly doing?: StepDoing | null | undefined;
+}
+
+export function StepBody({ step, doing = null }: StepBodyProps) {
+  return (
+    <>
+      <StepDetail doing={doing} step={step} />
+      <RequestLine doing={doing} step={step} />
+    </>
+  );
+}
+
+function StepDetail({
+  step,
+  doing,
+}: {
+  readonly step: WorkStep;
+  readonly doing: StepDoing | null;
+}) {
   const { item } = step;
-  if (isStep(step, 'command_execution')) return <CommandBody step={step} />;
-  if (isStep(step, 'dynamic_tool')) return <ToolBody step={step} />;
-  if (isStep(step, 'file_change')) return <EditBody step={step} />;
+  if (isStep(step, 'command_execution')) return <CommandBody doing={doing} step={step} />;
+  if (isStep(step, 'dynamic_tool')) return <ToolBody doing={doing} step={step} />;
+  if (isStep(step, 'file_change')) return <EditBody doing={doing} step={step} />;
+  if (isStep(step, 'file_search')) return <FileSearchBody doing={doing} step={step} />;
+  if (isStep(step, 'web_search')) return <WebSearchBody doing={doing} step={step} />;
   switch (item.type) {
     case 'reasoning':
       return (
@@ -372,10 +449,6 @@ export function StepBody({ step }: { readonly step: WorkStep }) {
           <Markdown className="cui-muted" text={item.text} />
         </div>
       );
-    case 'file_search':
-      return <FileSearchBody item={item} />;
-    case 'web_search':
-      return <WebSearchBody item={item} />;
     case 'subagent':
       return <SubagentBody item={item} />;
     case 'approval_request':

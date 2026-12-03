@@ -2,24 +2,12 @@
  * The lines about a turn as a whole: "Working for 4m 12s" while it runs, the line it folds to once
  * it is over, and "Thinking" while nothing else is under way.
  */
-import { workedFor } from '@consola/conversation-client/work-log/turn';
-import { useEffect, useState } from 'react';
-
 import { ItemRow } from '../items/parts.tsx';
 import type { FoldEntry, ThinkingEntry, WorkingEntry } from '../timeline/entries.ts';
 import { useLog } from './context.ts';
+import { Elapsed } from './Elapsed.tsx';
 import { ChevronIcon } from './icons.tsx';
 import { LogLine } from './LogLine.tsx';
-
-/** The time since `from`, by the second. It draws itself again, and nothing around it. */
-function Elapsed({ from }: { readonly from: number }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return <span className="cui-log-elapsed">{workedFor(now - from)}</span>;
-}
 
 export function WorkingView({ entry }: { readonly entry: WorkingEntry }) {
   return (
@@ -36,7 +24,7 @@ export function WorkingView({ entry }: { readonly entry: WorkingEntry }) {
 export function ThinkingView({ entry }: { readonly entry: ThinkingEntry }) {
   return (
     <ItemRow kind="thinking">
-      <LogLine icon="brain" label={entry.label} shimmer />
+      <LogLine icon="brain" label={entry.label} mark="thinking" />
     </ItemRow>
   );
 }
