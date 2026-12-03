@@ -119,6 +119,9 @@ test('a subagent opens in the conversation’s place, and the way back finds it 
     ).toBeVisible();
     // The keyboard is still the person's, in the composer.
     await expect(composerOf(page)).toBeFocused();
+    // Opened while the turn runs, the group keeps the turn open around it once it ends.
+    await group(page).click();
+    await expect(pane(page).getByRole('button', { name: /^Open Read / })).toHaveCount(2);
 
     // Both done, as the row and the info panel say it.
     await expect(group(page)).toHaveAttribute('aria-description', '2 done', { timeout: 60_000 });
@@ -129,7 +132,6 @@ test('a subagent opens in the conversation’s place, and the way back finds it 
     // Opened from its row of the group, it takes the conversation's place, with its own work and
     // nothing to write in.
     await composerOf(page).fill(DRAFT);
-    await group(page).click();
     await pane(page).getByRole('button', { name: 'Open Read package.json' }).click();
     const view = pane(page).locator('.cui-agent-view');
     await expect(view).toBeVisible();
