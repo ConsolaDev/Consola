@@ -4,9 +4,15 @@
  * that is drawn again, and goes with the page.
  */
 
+import type { DrawnGroup } from './drawn.ts';
+
 const THREADS_KEPT = 30;
 
 export class LogState {
+  /** What was last drawn of each group, by its entry, so it is drawn on from there. */
+  readonly drawn = new Map<string, DrawnGroup>();
+  /** The row the keyboard is on. */
+  focused: string | null = null;
   /** The turns and attempts that are open: the same set until one of them opens or closes. */
   folds: ReadonlySet<string> = new Set();
   /** How far each open group was scrolled, by its entry. */
@@ -28,6 +34,14 @@ export class LogState {
 
   isOpen(key: string): boolean {
     return this.#openKeys.has(key);
+  }
+
+  /** Which of some steps are open: equal while the same ones are. */
+  openOf(steps: ReadonlyArray<{ readonly key: string }>): string {
+    return steps
+      .filter(({ key }) => this.#openKeys.has(key))
+      .map(({ key }) => key)
+      .join('\n');
   }
 
   /** Opens or closes `keys` together. */

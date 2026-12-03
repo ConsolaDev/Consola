@@ -68,9 +68,12 @@ export function groupSummary(steps: readonly WorkStep[]): GroupSummary {
 /** What a step is doing now, which its row marks: nothing for one that is over. */
 export type StepDoing = 'running' | 'waiting';
 
-/** What `step` is doing, among steps where the agent does `live`. */
+/**
+ * What `step` is doing, among steps where the agent does `live`. Nothing for a thought: that the
+ * agent thinks is said by a line of its own.
+ */
 export function stepDoing(step: WorkStep, live: LiveStep | null): StepDoing | null {
-  if (live === null) return null;
+  if (live === null || isThought(step)) return null;
   if (stepWaits(step)) return 'waiting';
   return live.running.includes(step) ? 'running' : null;
 }
@@ -82,28 +85,6 @@ export const neverRan = ({ request }: WorkStep): boolean =>
 /** What a step says while it waits for the person. */
 export const waitingWords = ({ request }: WorkStep): string =>
   request?.asks === 'answer' ? 'Waiting for your answer' : 'Waiting for your approval';
-
-/**
- * What the line of an opened group says while the agent is in it: how many steps it holds, and how
- * many run or wait. A thought is no step, as in t3's summaries, and the rows below say the rest.
- */
-export function openedGroupLine(steps: readonly WorkStep[], live: LiveStep): string {
-  const counted = steps.filter((step) => !isRequest(step) && !isThought(step)).length;
-  const runs = live.running.filter((step) => !isThought(step)).length;
-  const waits = steps.filter((step) => stepDoing(step, live) === 'waiting').length;
-  const one = counted === 1;
-  const parts = [
-    runs === 0 ? null : one ? 'running' : `${runs} running`,
-    waits === 0 ? null : waits === 1 ? 'waiting for you' : `${waits} waiting for you`,
-    live.doing === 'thinking' ? 'thinking' : null,
-  ];
-  return [
-    counted === 0 && steps.some(isRequest)
-      ? countOf(steps.filter(isRequest).length, 'request')
-      : countOf(counted, 'step'),
-    ...parts.filter((part) => part !== null),
-  ].join(' · ');
-}
 
 /** The icon of a group of steps. */
 export function groupIcon(all: readonly WorkStep[]): LogIconName {

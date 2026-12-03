@@ -243,7 +243,6 @@ describe('a step that runs', () => {
     expect(named(`Running: ${FIND}`)).not.toBeNull();
     await press(container, FIND);
     expect(named(`Running: ${FIND}`)).not.toBeNull();
-    expect(named('1 step · running')).not.toBeNull();
     for (const time of container.querySelectorAll('.cui-log-ran')) {
       expect(time.closest('[aria-hidden="true"]')).not.toBeNull();
       expect(time.closest('[aria-live]')).toBeNull();
@@ -278,7 +277,7 @@ describe('a step that runs', () => {
     expect(ring?.querySelector('.cui-log-ring-dot')).not.toBeNull();
   });
 
-  it('is named with how many more run beside it', async () => {
+  it('has a row of its own beside the others that run', async () => {
     clock(30);
     const { container } = await draw(
       turn([
@@ -287,25 +286,33 @@ describe('a step that runs', () => {
         doing('c', 'Run the third suite', { at: 10 }),
       ]),
     );
-    const live = line(container, 'Run the third suite');
-    expect(live.textContent).toContain('+2 more running');
-    expect(marks(live)).toMatchObject({ spins: true, time: '20s' });
-    await press(container, 'Run the third suite');
-    expect(line(container, '3 steps').textContent).toBe('3 steps · 3 running');
-    expect(marks(line(container, 'Run the first suite')).time).toBe('28s');
+    expect(lines(container)).toHaveLength(3);
+    expect(marks(line(container, 'Run the first suite'))).toMatchObject({
+      spins: true,
+      time: '28s',
+    });
     expect(marks(line(container, 'Run the second suite')).time).toBe('25s');
     expect(marks(line(container, 'Run the third suite')).time).toBe('20s');
   });
 
-  it('has a heading that is still, and says no step’s name, while its group is open', async () => {
+  it('has a heading that is still, and says no step’s name, closed and open', async () => {
     const { container } = await draw(
-      turn([why, command('a', 'ls', { title: 'List the files' }), doing('b', 'Run the suite')]),
+      turn([
+        why,
+        command('a', 'ls', { title: 'List the files' }),
+        command('x', 'cat', { title: 'Read the clock' }),
+        doing('b', 'Run the suite'),
+      ]),
     );
-    await press(container, 'Run the suite');
-    const heading = line(container, '2 steps');
-    expect(heading.textContent).toBe('2 steps · 1 running');
-    expect(marks(heading)).toEqual(PLAIN);
-    expect(motion(heading)).toEqual([]);
+    const heading = line(container, 'Ran 2 commands');
+    const still = () => {
+      expect(heading.querySelector('.cui-log-label')?.textContent).toBe('Ran 2 commands');
+      expect(marks(heading)).toEqual(PLAIN);
+      expect(motion(heading)).toEqual([]);
+    };
+    still();
+    await press(container, 'Ran 2 commands');
+    still();
     expect(
       lines(container).filter((each) => each.textContent?.includes('Run the suite')),
     ).toHaveLength(1);
@@ -326,7 +333,7 @@ describe('a step that runs', () => {
       await redraw(turn([item]));
       expect(marks(line(container, words)), words).toMatchObject({ spins: true, time: '20s' });
     }
-    // Several subagents: their line, then each one's own.
+    // Several subagents: each that runs has its own.
     await redraw(
       turn([
         subagent('one', 'Find timers', { status: 'running', at: 10 }),
@@ -334,9 +341,6 @@ describe('a step that runs', () => {
         subagent('three', 'Find waits', { at: 10, until: 15 }),
       ]),
     );
-    expect(marks(line(container, '3 subagents'))).toMatchObject({ spins: true, time: '20s' });
-    await press(container, '3 subagents');
-    expect(marks(line(container, '3 subagents'))).toEqual(PLAIN);
     expect(marks(line(container, 'Find timers')).time).toBe('20s');
     expect(marks(line(container, 'Find sleeps')).time).toBe('10s');
     expect(marks(line(container, 'Find waits'))).toEqual(PLAIN);
@@ -348,7 +352,7 @@ describe('what an opened step that runs says', () => {
     clock(163);
     const { source, print } = outputs();
     const { container } = await draw(approvedTurn, { itemSource: source });
-    await openStep(container, FIND, FIND);
+    await press(container, FIND);
     await print('find', '');
     const body = () => container.querySelector('.cui-log-body')?.textContent ?? '';
     expect(body()).toContain('Running for 1m 43s. No output yet.');
@@ -437,10 +441,7 @@ describe('a step that waits for the person', () => {
     expect(container.querySelector('[data-item-kind="approval_request"] .cui-card')).not.toBeNull();
 
     await press(container, FIND);
-    expect(line(container, '1 step').textContent).toBe('1 step · waiting for you');
-    expect(marks(line(container, '1 step'))).toEqual(PLAIN);
     expect(marks(line(container, FIND))).toEqual(WAITS);
-    await press(container, FIND);
     const body = () => container.querySelector('.cui-log-body')?.textContent ?? '';
     expect(body()).toContain('Waiting for your approval');
     expect(body()).not.toContain('Running');
@@ -470,7 +471,7 @@ describe('a step that waits for the person', () => {
   it('runs once it was allowed, and its row is the same element', async () => {
     clock(62);
     const { container, redraw } = await draw(waitingTurn);
-    await openStep(container, FIND, FIND);
+    await press(container, FIND);
     const own = line(container, FIND);
     const code = container.querySelector('.cui-log-code');
     await redraw(approvedTurn);
@@ -481,16 +482,15 @@ describe('a step that waits for the person', () => {
     expect(container.querySelector('.cui-log-body')?.textContent).toContain('You approved this');
   });
 
-  it('is said on the line beside what runs', async () => {
+  it('has a row of its own beside what runs', async () => {
     const { container } = await draw(
       turn(
         [doing('a', 'Run the suite', { at: 1 }), find(), mayFind('waiting')],
         requestOf('may-find'),
       ),
     );
-    const live = line(container, 'Run the suite');
-    expect(live.textContent).toContain('1 waiting for you');
-    expect(marks(live)).toMatchObject({ spins: true });
+    expect(marks(line(container, 'Run the suite'))).toMatchObject({ spins: true, waits: false });
+    expect(marks(line(container, FIND))).toMatchObject({ spins: false, waits: true });
   });
 });
 
@@ -520,38 +520,41 @@ describe('between two steps', () => {
   it('thinks on, with the ring, under the thought it had', async () => {
     clock(20);
     const { container, redraw } = await draw(turn([why]));
-    const thinking = line(container, 'Thinking');
-    expect(marks(thinking)).toEqual({ spins: true, waits: false, shimmers: true, time: '18s' });
-    expect(thinking.querySelector('.cui-log-thought')?.textContent).toBe('I can’t find the files.');
-    // A thought that still comes is the same.
+    expect(marks(line(container, 'Thinking'))).toEqual({
+      spins: true,
+      waits: false,
+      shimmers: true,
+      time: '18s',
+    });
+    expect(marks(line(container, 'I can’t find the files.'))).toEqual(PLAIN);
+    // A thought that still comes is the same, and opens by its own line.
     await redraw(
       turn([thought('why', 'I can’t find the files. I', { at: 10, status: 'running' })]),
     );
     expect(marks(line(container, 'Thinking'))).toMatchObject({ spins: true, time: '10s' });
-    await press(container, 'Thinking');
+    await press(container, 'I can’t find the files.');
     expect(marks(line(container, 'Thinking'))).toMatchObject({ spins: true, time: '10s' });
     expect(container.querySelector('.cui-log-body')?.textContent).toContain('I can’t find');
   });
 
-  it('never looks finished: it thinks, after the step it names', async () => {
+  it('never looks finished: it thinks, after the step that no row says', async () => {
     clock(20);
     const ran = command('a', 'ls', { title: 'List the files', at: 2, until: 8 });
     const { container, redraw } = await draw(turn([ran]));
-    const alone = line(container, 'Thinking');
-    expect(alone.textContent).toContain('after List the files');
-    expect(marks(alone)).toEqual({ spins: true, waits: false, shimmers: true, time: '12s' });
-    // Opened, it is the step's own line again, which says that the agent thinks on.
-    await press(container, 'Thinking');
-    expect(line(container, 'List the files').textContent).toContain('· thinking');
-    expect(marks(line(container, 'List the files'))).toMatchObject({ spins: false });
-
+    expect(marks(line(container, 'List the files'))).toEqual(PLAIN);
+    expect(marks(line(container, 'Thinking'))).toEqual({
+      spins: true,
+      waits: false,
+      shimmers: true,
+      time: '12s',
+    });
+    expect(line(container, 'Thinking').textContent).not.toContain('after');
     const broke = command('b', 'pnpm test', { title: 'Run it', status: 'failed', exitCode: 1 });
     await redraw(turn([why, ran, broke]));
     expect(line(container, 'Thinking').textContent).toContain('after Run it');
-    await press(container, 'Thinking');
-    const heading = line(container, '2 steps');
-    expect(heading.textContent).toContain('2 steps · thinking');
-    expect(marks(heading)).toMatchObject({ spins: true, shimmers: false });
+    // Opened, its row says it.
+    await press(container, 'Ran 2 commands');
+    expect(line(container, 'Thinking').textContent).not.toContain('after');
   });
 
   it('thinks alone with the ring too', async () => {
@@ -604,7 +607,7 @@ describe('every mark', () => {
     expect(await poorUnder('Run the suite')).toEqual([]);
     await press(container, 'Run the suite');
     expect(await poorUnder('Remove x')).toEqual([]);
-    for (const words of [FIND, 'Remove it', 'Remove x', 'Run the suite']) {
+    for (const words of ['1 declined', FIND, 'Remove it', 'Remove x']) {
       await press(container, words);
     }
     await print('find', './src/clock.js\n');

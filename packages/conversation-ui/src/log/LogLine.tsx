@@ -29,10 +29,6 @@ export interface LogLineProps {
   readonly mark?: 'running' | 'thinking' | 'waiting' | undefined;
   /** Since when, in epoch milliseconds: how long that is shows at the right, in its time's place. */
   readonly since?: number | null | undefined;
-  /** A marked line that is still: the rows under it say what runs. */
-  readonly still?: boolean | undefined;
-  /** A line of its own above this one, in the same button. */
-  readonly above?: ReactNode;
 }
 
 export function LogLine({
@@ -46,19 +42,16 @@ export function LogLine({
   time,
   mark,
   since = null,
-  still = false,
-  above,
 }: LogLineProps) {
   const said = useSaidAt(time);
   const active = mark === 'running' || mark === 'thinking';
   const content = (
     <>
-      {above}
       <span className="cui-log-content" data-failed={failed || undefined} data-mark={mark}>
         {active ? <RunningRing /> : <LogIcon name={mark === 'waiting' ? 'waiting' : icon} />}
         <span className="cui-log-words">
           {mark === 'running' ? <span className="cui-visually-hidden">Running: </span> : null}
-          <span className={active && !still ? 'cui-log-label cui-log-shimmer' : 'cui-log-label'}>
+          <span className={active ? 'cui-log-label cui-log-shimmer' : 'cui-log-label'}>
             {label}
           </span>
           {detail}

@@ -1,7 +1,7 @@
 /**
- * The rows of a group, in a box of their own. A long group draws the rows near what its box shows,
- * with the ones the person opened and the one the keyboard is on, so each stays as they left it. A
- * step that stands alone is drawn here too, without a box: once others join it, its row is the same.
+ * The finished rows of a long group, in a box of their own, which draws the rows near what it shows,
+ * with the ones the person opened and the one the keyboard is on, so each stays as they left it. What
+ * runs stays outside it, always in sight.
  */
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import type { Range } from '@tanstack/react-virtual';
@@ -33,15 +33,13 @@ export interface GroupRowsProps {
   readonly steps: readonly WorkStep[];
   /** Set while the agent is in it: its box opens at its end. */
   readonly live: LiveStep | null;
-  /** Its one step's line is the entry's own. */
-  readonly lone: boolean;
 }
 
 /**
  * Its box scrolls past `min(18rem, 50dvh)` plus what its opened rows show, and follows the rows
  * that come while it is at its end.
  */
-export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
+export function GroupRows({ group, steps, live }: GroupRowsProps) {
   const { state } = useLog();
   const box = useRef<HTMLUListElement>(null);
   const atEnd = useRef(live !== null);
@@ -82,7 +80,7 @@ export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
 
   useLayoutEffect(() => {
     const element = box.current;
-    if (element === null || lone) return;
+    if (element === null) return;
     const fit = () => {
       let opened = 0;
       for (const body of element.querySelectorAll<HTMLElement>('.cui-log-body')) {
@@ -115,7 +113,7 @@ export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
       observer.disconnect();
       rows.disconnect();
     };
-  }, [lone]);
+  }, []);
 
   const drawn = windowed
     ? virtualizer.getVirtualItems().map(({ index, start }) => ({ index, start }))
@@ -123,9 +121,8 @@ export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
 
   return (
     <ul
-      aria-label={lone ? undefined : 'Steps'}
+      aria-label="Finished steps"
       className="cui-log-steps"
-      data-lone={lone || undefined}
       data-windowed={windowed || undefined}
       onBlur={() => setFocused(null)}
       onFocus={({ target }) => {
@@ -133,7 +130,6 @@ export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
         setFocused(row?.dataset.step ?? null);
       }}
       onScroll={({ currentTarget }) => {
-        if (lone) return;
         atEnd.current = fromEnd(currentTarget) <= AT_END_PX;
         // Left at its end, it opens at its end, however much came since.
         state.scrolled.set(
@@ -142,7 +138,6 @@ export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
         );
       }}
       ref={box}
-      role={lone ? 'none' : undefined}
       style={height}
     >
       {drawn.map(({ index, start }) => {
@@ -156,10 +151,9 @@ export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
             data-step={step.key}
             key={step.key}
             ref={start === null ? undefined : virtualizer.measureElement}
-            role={lone ? 'none' : undefined}
             style={start === null ? undefined : { transform: `translateY(${start}px)` }}
           >
-            <StepRow doing={stepDoing(step, live)} line={!lone} step={step} />
+            <StepRow doing={stepDoing(step, live)} step={step} />
           </li>
         );
       })}

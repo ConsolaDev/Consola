@@ -185,10 +185,10 @@ describe('a group and its rows', () => {
     summary.focus();
     await userEvent.keyboard('{Enter}');
     await frames();
-    const list = container.querySelector('.cui-log-steps');
+    const list = container.querySelector('.cui-log-rows');
     expect(list?.tagName).toBe('UL');
     expect(list?.getAttribute('aria-label')).toBe('Steps');
-    const rows = [...(list?.querySelectorAll(':scope > li') ?? [])];
+    const rows = [...(list?.querySelectorAll(':scope > li[data-step]') ?? [])];
     const words = rows.map((row) => row.querySelector('.cui-log-words')?.textContent);
     expect(words).toEqual([
       'Find the tests that sleep',
@@ -200,9 +200,9 @@ describe('a group and its rows', () => {
     expect(rows[4]?.querySelector('[data-failed]')).not.toBeNull();
     // One line each, as tall as the mock's.
     for (const row of rows) expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(28);
-    expect(line(container, 'Ran 3 commands').getAttribute('aria-controls')).toBe(
-      list?.parentElement?.id,
-    );
+    // The heading is no step of the list, and names it.
+    expect(summary.closest('li')?.getAttribute('role')).toBe('none');
+    expect(summary.getAttribute('aria-controls')).toBe(list?.id);
   });
 
   it('says how many of its steps failed, whatever the setting', async () => {
@@ -271,7 +271,7 @@ describe('a group and its rows', () => {
         RUNNING,
       );
     const { container, redraw } = await draw(many(60), { status: 'live' }, { height: 700 });
-    await press(container, 'echo 59');
+    await press(container, 'Ran 59 commands');
     const box = container.querySelector<HTMLElement>('.cui-log-steps');
     if (box === null) throw new Error('The group has no box');
     expect(box.clientHeight).toBeLessThanOrEqual(288);
@@ -830,7 +830,8 @@ describe('what an opened row reads', () => {
     );
     const { container } = await draw(thread_);
     await press(container, 'The timer is the suspect.');
-    expect(line(container, 'Thought')).toBeDefined();
+    // Its line says the same words open as it did closed.
+    expect(line(container, 'The timer is the suspect.')).toBeDefined();
     expect(container.querySelector('.cui-log-prose strong')?.textContent).toBe('timer');
     expect(container.querySelector('script')).toBeNull();
     await press(container, 'Find timers');
@@ -859,14 +860,15 @@ describe('a turn under way', () => {
       RUNNING,
     );
     const { container } = await draw(thread_, { status: 'live' });
-    const live = line(container, 'Read the clock');
-    expect(live.querySelector('.cui-log-thought')?.textContent).toBe('The timer waits.');
+    const [above, live] = [line(container, 'The timer waits.'), line(container, 'Read the clock')];
+    expect(above.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      live.getBoundingClientRect().top,
+    );
     const shimmer = live.querySelector<HTMLElement>('.cui-log-shimmer');
     expect(shimmer?.textContent).toBe('Read the clock');
     expect(shimmer && getComputedStyle(shimmer).animationName).toBe('cui-log-shimmer');
-    // Opened, the thought is a row of its own, and is not said twice.
+    // Each is a row of its own, opened or not.
     await press(container, 'Read the clock');
-    expect(container.querySelector('.cui-log-thought')).toBeNull();
     expect(container.querySelectorAll('.cui-log-step')).toHaveLength(2);
   });
 
@@ -1005,8 +1007,8 @@ describe('a turn under way', () => {
       ),
     );
     same(true);
-    expect(line(container, '2 steps · 1 running')).toBe(head);
-    // The agent says something: a finished group.
+    expect(line(container, 'Step one')).toBe(head);
+    // The agent says something: what is open stays as it is.
     await redraw(
       threadOf(
         [
@@ -1019,7 +1021,7 @@ describe('a turn under way', () => {
       ),
     );
     same(true);
-    expect(line(container, 'Ran 2 commands')).toBe(head);
+    expect(line(container, 'Step one')).toBe(head);
   });
 
   describe('that ends with a row open', () => {

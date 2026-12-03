@@ -12,10 +12,19 @@ const ROOM_PX = 8;
 /** What says the person moves the view themselves. */
 const MOVES = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
-/** Moves `scroller` so `body` shows, as far as it fits with `line` still in sight. */
-function bringIntoSight(scroller: HTMLElement, line: Element, body: Element): void {
+/**
+ * The last of what `line` opened in `body`. A line that stands among the rows it opens (a group's
+ * heading) marks them, since the others were there before.
+ */
+function lastOpened(line: Element, body: Element): Element | null {
+  if (!body.contains(line)) return body;
+  return [...body.querySelectorAll(':scope > [data-folds]')].at(-1) ?? null;
+}
+
+/** Moves `scroller` so what opened shows to its `last`, as far as it fits with `line` in sight. */
+function bringIntoSight(scroller: HTMLElement, line: Element, last: Element): void {
   const view = scroller.getBoundingClientRect();
-  const under = body.getBoundingClientRect().bottom + ROOM_PX - view.bottom;
+  const under = last.getBoundingClientRect().bottom + ROOM_PX - view.bottom;
   const over = line.getBoundingClientRect().top - view.top;
   const by = Math.min(under, over);
   if (by > 0) scroller.scrollTop += by;
@@ -32,9 +41,11 @@ export function revealOpened(scroller: HTMLElement, frame: HTMLElement): () => v
   const follow = (line: Element) => {
     const id = line.getAttribute('aria-controls');
     const body = id === null ? null : scroller.querySelector(`#${CSS.escape(id)}`);
-    if (body === null) return;
-    const observer = new ResizeObserver(() => bringIntoSight(scroller, line, body));
-    observer.observe(body);
+    // Told once: a row that comes later is not what the press opened.
+    const last = body === null ? null : lastOpened(line, body);
+    if (last === null) return;
+    const observer = new ResizeObserver(() => bringIntoSight(scroller, line, last));
+    observer.observe(last);
     const timer = setTimeout(stopped, GROWS_FOR_MS);
     stop = () => {
       observer.disconnect();
