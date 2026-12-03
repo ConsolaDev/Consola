@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   isRepository,
+  linkOf,
   linkProblem,
   placeOf,
   placeUrl,
@@ -128,6 +129,12 @@ describe('a link typed to add plugins by', () => {
       expect(linkProblem(link), link).toBeNull();
     }
     expect(linkProblem('  ')).toContain('GitHub address');
+    const kit = 'https://github.com/sprocket/plugins/tree/v2/kit';
+    for (const typed of [kit, kit.slice(8), ` http://www.${kit.slice(8)} `]) {
+      expect(linkOf(typed), typed).toBe(kit);
+    }
+    expect(linkOf(' sprocket/plugins ')).toBe('sprocket/plugins');
+    expect(linkOf('https://github.com.example/a/b')).toBe('https://github.com.example/a/b');
     expect(linkProblem('x'.repeat(501))).toContain('500');
   });
 });

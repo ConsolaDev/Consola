@@ -974,6 +974,10 @@ describe('what went wrong', () => {
     ).toBe(
       'Consola can’t read plugins from there. .claude-plugin/marketplace.json: It is not JSON.',
     );
+    const link = { path: 'link', message: 'Link to the plugin’s folder, not to a file in it.' };
+    expect(
+      messageForPluginFailure({ kind: 'invalid-source', problems: [link] }, 'connected'),
+    ).toBe(link.message);
     expect(problemWords({ path: '', message: 'a\nb' })).toEqual({ where: '', what: 'a b' });
   });
 

@@ -654,10 +654,10 @@ export const LINK_GONE = 'Nothing is kept from this link any more. Paste the lin
 // Opening a plugin, which reads it from GitHub when nobody has.
 
 export const READING_PLUGIN = 'Reading it from GitHub…';
-export const WAITING_TITLE = 'Not read yet';
+export const WAITING_TITLE = 'Waiting for GitHub';
 const WAITING_FOR_OTHERS = 'Others are being read first. This one goes on by itself.';
 export const UNREAD_TITLE = 'GitHub didn’t answer';
-export const UNREAD_HINT = 'So this plugin couldn’t be read. Nothing changed.';
+export const UNREAD_HINT = 'This plugin couldn’t be read. Nothing changed.';
 
 /** Why one waits, and when it goes on: by itself while it is open. */
 export function waitingWords(resumesAt: string | null, now: Date): string {
@@ -1058,6 +1058,7 @@ export function elsewhereWords(repository: string): string {
 export const ENTRY_INSTALL = 'Install';
 export const ENTRY_INSTALLED = 'Installed';
 export const ENTRY_UNSUPPORTED = 'Can’t be installed';
+export const UNSUPPORTED_WHY = 'Why it can’t be installed';
 export const ENTRY_PENDING = 'Not read yet';
 export const ENTRY_PENDING_HINT = 'Its files are read at its private source’s next sync.';
 
@@ -1300,7 +1301,7 @@ export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubSt
     case 'github-rate-limited':
       return rateLimitWords(failure.message);
     case 'invalid-source':
-      return withFirst('Consola can’t read plugins from there.', failure.problems);
+      return invalidSourceWords(failure.problems);
     case 'invalid-plugin':
       return withFirst('This plugin can’t be read.', failure.problems);
     case 'plugin-moved':
@@ -1341,6 +1342,14 @@ export function rateLimitWords(message: string | null): string {
 
 /** Why Try again, Find plugins, Sync now, Install or Update waits: the limit has not reset. */
 export const UNTIL_LIMIT_RESETS = 'Available again once the limit resets';
+
+/** Why a link leads to no plugin: what is wrong with the link itself, in the API's words alone. */
+function invalidSourceWords(problems: readonly PluginProblem[]): string {
+  const [first] = problems;
+  return first?.path === 'link'
+    ? problemWords(first).what
+    : withFirst('Consola can’t read plugins from there.', problems);
+}
 
 /** A sentence, then the first problem's own words when there is one. */
 function withFirst(sentence: string, problems: readonly PluginProblem[]): string {

@@ -326,6 +326,21 @@ export function useAskFirst() {
   return { asking, setAsking, button };
 }
 
+/** What a plugin brings, on its way, in the shape of a heading over its skills. */
+export function PartsLoading() {
+  return (
+    <div className="plugins-reading" aria-hidden="true">
+      <span className="item-bone" />
+      {[0, 1].map((at) => (
+        <div key={at} className="plugins-reading-part">
+          <span className="item-bone" />
+          <span className="item-bone" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // The text of a skill, or of any file of a plugin.
 
 /** CodeMirror is loaded only once a text is opened. */

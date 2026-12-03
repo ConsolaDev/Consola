@@ -12,7 +12,7 @@ import {
   LINK_LABEL,
   UNTIL_LIMIT_RESETS,
 } from '../domain/pluginMessages';
-import { linkProblem } from '../domain/plugins';
+import { linkOf, linkProblem } from '../domain/plugins';
 import type { GitHubStanding, PluginFailure, PluginSourceDetail } from '../domain/plugins';
 import { pluginsService } from '../services/plugins';
 import { Words } from './McpConnections';
@@ -77,7 +77,7 @@ export function AddFromGitHubDialog({
     }
     setPending(true);
     setFailure(null);
-    const answer = await pluginsService.lookUpLink(workspace, link);
+    const answer = await pluginsService.lookUpLink(workspace, linkOf(link));
     setPending(false);
     if (answer.kind === 'found') onFound(answer.found);
     else setFailure(answer);

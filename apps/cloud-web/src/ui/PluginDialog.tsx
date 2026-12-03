@@ -67,12 +67,18 @@ import { standingOf as standingFor } from '../domain/pluginUpdate';
 import type { InstalledGiven, UpdateStanding } from '../domain/pluginUpdate';
 import { pluginsService } from '../services/plugins';
 import { TryAgain } from './ConnectionParts';
-import { ItemsLoading } from './ItemRow';
 import './NewFactoryDialog.css';
 import { NoticeCard } from './NoticeCard';
 import { Changes, Given } from './PluginGiven';
 import type { GivenOpen } from './PluginGiven';
-import { FailureWords, PartSections, Problems, SourceLink, useLimited } from './PluginParts';
+import {
+  FailureWords,
+  PartSections,
+  PartsLoading,
+  Problems,
+  SourceLink,
+  useLimited,
+} from './PluginParts';
 import { DrawnCheck } from './SourceSync';
 import { useOpenedPlugin } from './useOpenedPlugin';
 import { useNow } from './usePoll';
@@ -377,9 +383,7 @@ function NotShownYet({ opened, onAgain }: { opened: OpenedPlugin; onAgain: () =>
             <LoaderCircle className="connections-spin" size={12} aria-hidden="true" />
             {READING_PLUGIN}
           </p>
-          <div className="plugins-reading">
-            <ItemsLoading rows={2} />
-          </div>
+          <PartsLoading />
         </div>
       );
     case 'waiting':

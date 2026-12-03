@@ -43,6 +43,7 @@ import {
   uncheckedWords,
   UNREAD_HINT,
   UNREAD_TITLE,
+  UNSUPPORTED_WHY,
   UPDATE,
   UPDATE_AVAILABLE,
   updateToWords,
@@ -98,6 +99,7 @@ import {
   FailureWords,
   GitHubLink,
   PartSections,
+  PartsLoading,
   Problems,
   ReadAgain,
   StaleNote,
@@ -573,7 +575,8 @@ function ListedDrawer({
   return (
     <DetailDrawer
       tile={<BrandTile brand={brand} name={title} size={44} />}
-      title={oneLine(title)}
+      // Its own title, once it was read, where its list gives only the name it has there.
+      title={oneLine(first?.title ?? title)}
       line={describe(plugin.description)}
       state={
         <span id={`${id}-standing`} className="plugins-standing" role="status">
@@ -611,7 +614,7 @@ function ListedDrawer({
       }
       onClose={onClose}
     >
-      <ListedFacts plugin={plugin} source={source} read={first ?? null} />
+      <ListedPlace plugin={plugin} source={source} read={first ?? null} />
       {waits ? (
         <NoticeCard tone="plain" title={ENTRY_PENDING}>
           <p>{ENTRY_PENDING_HINT}</p>
@@ -619,7 +622,7 @@ function ListedDrawer({
       ) : !looks ? (
         <p className="plugins-quiet">{PREVIEW_MANAGERS_ONLY}</p>
       ) : (
-        <Opened shown={shown} gitHub={gitHub} onAgain={again} />
+        <Opened plugin={plugin} shown={shown} gitHub={gitHub} onAgain={again} />
       )}
     </DetailDrawer>
   );
@@ -653,16 +656,17 @@ function standingWords({
 }): string {
   if (shown.kind === 'refused') return ENTRY_UNSUPPORTED;
   if (counts !== null) return countsWords(counts);
-  if (shown.kind === 'unread') return UNREAD_TITLE;
-  return waits || shown.kind === 'waiting' ? WAITING_TITLE : '';
+  return waits || shown.kind === 'waiting' || shown.kind === 'unread' ? ENTRY_PENDING : '';
 }
 
 /** What opening a listed plugin came to: what it brings, or why that can't be shown yet. */
 function Opened({
+  plugin,
   shown,
   gitHub,
   onAgain,
 }: {
+  plugin: AvailablePlugin;
   shown: OpenedPlugin<Preview>;
   gitHub: GitHubStanding;
   onAgain: () => void;
@@ -671,9 +675,7 @@ function Opened({
   switch (shown.kind) {
     case 'reading':
       return (
-        <div className="plugins-reading">
-          <ItemsLoading rows={3} />
-        </div>
+        <PartsLoading />
       );
     case 'waiting':
       return (
@@ -683,9 +685,11 @@ function Opened({
       );
     case 'refused':
       return (
-        <NoticeCard tone="plain" title={ENTRY_UNSUPPORTED}>
-          {shown.problem !== null && <p>{describe(shown.problem)}</p>}
-        </NoticeCard>
+        shown.problem !== null && (
+          <NoticeCard tone="plain" title={UNSUPPORTED_WHY}>
+            <p>{describe(shown.problem)}</p>
+          </NoticeCard>
+        )
       );
     case 'unread':
       return (
@@ -711,17 +715,15 @@ function Opened({
           <Held held={first} plain />
           <NotUsed held={first} />
           <Problems title={problemsWords(first.problems.length)} problems={first.problems} />
+          <ReadFacts plugin={plugin} read={first} />
         </div>
       );
     }
   }
 }
 
-/**
- * Where a listed plugin is and who wrote it, over what it brings: what the list says first, so
- * nothing on screen moves as the rest is read and joins its end.
- */
-function ListedFacts({
+/** Where a listed plugin is and who wrote it, as its list says, over what it brings. */
+function ListedPlace({
   plugin,
   source,
   read,
@@ -731,57 +733,55 @@ function ListedFacts({
   read: PreviewedPlugin | null;
 }) {
   const place = placeOf(plugin, source);
-  const author = plugin.author ?? read?.author;
-  const version = plugin.version ?? read?.version;
-  const known: Array<FactRow & { late: boolean }> = [
-    { late: false, label: 'From', value: fromLink(source) },
-    {
-      late: plugin.author === undefined,
-      label: 'Author',
-      value: author === undefined ? null : oneLine(author, 80),
-    },
-    {
-      late: false,
-      label: 'Category',
-      value: plugin.category === undefined ? null : oneLine(plugin.category, 40),
-    },
-    { late: plugin.version === undefined, label: 'Version', value: versionWords(version) },
-    {
-      late: true,
-      label: 'Licence',
-      value: read?.license === undefined ? null : oneLine(read.license, 40),
-    },
-    { late: true, label: 'Website', value: websiteOf(read?.homepage) },
-  ];
-  const unchecked = uncheckedWords(read?.uncheckedCommit ?? null);
   return (
     <div className="plugins-listed-facts">
-      {(read !== null || place !== null) && (
+      {read !== null ? (
         <p className="plugins-source">
-          {read !== null ? (
-            <GitHubLink href={sourceUrl(read.repository, read.commit, read.path)}>
-              {sourceWords(read)}
-            </GitHubLink>
-          ) : (
-            place !== null && (
-              <GitHubLink href={placeUrl(place.repository, place.path)}>
-                {placeWords(place)}
-              </GitHubLink>
-            )
-          )}
+          <GitHubLink href={sourceUrl(read.repository, read.commit, read.path)}>
+            {sourceWords(read)}
+          </GitHubLink>
         </p>
+      ) : (
+        place !== null && (
+          <p className="plugins-source">
+            <GitHubLink href={placeUrl(place.repository, place.path)}>
+              {placeWords(place)}
+            </GitHubLink>
+          </p>
+        )
       )}
       <FactsList
-        facts={[...known.filter(({ late }) => !late), ...known.filter(({ late }) => late)].filter(
-          ({ value }) => value !== null && value !== '',
-        )}
+        facts={factsOf([
+          ['From', fromLink(source)],
+          ['Author', plugin.author === undefined ? null : oneLine(plugin.author, 80)],
+          ['Category', plugin.category === undefined ? null : oneLine(plugin.category, 40)],
+          ['Version', versionWords(plugin.version)],
+        ])}
       />
-      {unchecked !== null && <p className="plugins-quiet">{unchecked}</p>}
     </div>
   );
 }
 
-type FactRow = { label: string; value: ReactNode };
+/**
+ * What only reading a plugin told, at the drawer's end, so nothing the list says moves as it comes.
+ */
+function ReadFacts({ plugin, read }: { plugin: AvailablePlugin; read: PreviewedPlugin }) {
+  const { author, version, license, homepage } = read;
+  const facts = factsOf([
+    ['Author', plugin.author !== undefined || author === undefined ? null : oneLine(author, 80)],
+    ['Version', plugin.version === undefined ? versionWords(version) : null],
+    ['Licence', license === undefined ? null : oneLine(license, 40)],
+    ['Website', websiteOf(homepage)],
+  ]);
+  const unchecked = uncheckedWords(read.uncheckedCommit);
+  if (facts.length === 0 && unchecked === null) return null;
+  return (
+    <DrawerSection title={DETAILS_TITLE}>
+      <FactsList facts={facts} />
+      {unchecked !== null && <p className="plugins-quiet">{unchecked}</p>}
+    </DrawerSection>
+  );
+}
 
 // What both drawers show.
 
@@ -842,6 +842,13 @@ function NotUsed({ held }: { held: HeldPlugin }) {
   );
 }
 
+/** The facts there are, each its label and its value. */
+function factsOf(facts: ReadonlyArray<readonly [label: string, value: ReactNode]>): Fact[] {
+  return facts
+    .filter(([, value]) => value !== null && value !== '')
+    .map(([label, value]) => ({ label, value }));
+}
+
 /** Its facts, those there are, and where its files are: their folder at its commit, on GitHub. */
 function Details({
   facts,
@@ -858,9 +865,7 @@ function Details({
   children?: ReactNode;
 }) {
   const unchecked = source === null ? null : uncheckedWords(source.uncheckedCommit);
-  const shown: Fact[] = facts
-    .filter(([, value]) => value !== null && value !== '')
-    .map(([label, value]) => ({ label, value }));
+  const shown = factsOf(facts);
   if (source !== null) {
     shown.push({
       label: 'Source',

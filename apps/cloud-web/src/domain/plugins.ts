@@ -178,6 +178,12 @@ export function linkProblem(link: string): string | null {
   return null;
 }
 
+/** A GitHub address as the API takes it: one typed without `https://`, or with `www.`, is the same. */
+export function linkOf(typed: string): string {
+  const link = typed.trim();
+  return link.replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, 'https://github.com/');
+}
+
 /** A commit as the page names it: its first seven digits. */
 export function shortCommit(commit: string): string {
   return commit.slice(0, 7);

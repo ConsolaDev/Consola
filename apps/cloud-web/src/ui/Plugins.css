@@ -165,6 +165,36 @@
   margin: 0;
 }
 
+/* What it brings, on its way: where its heading and its first skills will stand. */
+.plugins-reading {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-top: 4px;
+}
+
+.plugins-reading > .item-bone {
+  width: 84px;
+  height: 14px;
+}
+
+.plugins-reading-part {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 20px;
+}
+
+.plugins-reading-part > .item-bone {
+  width: 108px;
+  height: 11px;
+}
+
+.plugins-reading-part > .item-bone + .item-bone {
+  width: 62%;
+  height: 10px;
+}
+
 /* When a link's plugins were last checked, under their facts. */
 .plugins-link-sync {
   display: flex;
