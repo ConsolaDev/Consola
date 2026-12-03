@@ -522,7 +522,10 @@ describe('edit', () => {
     expect(await store.secretOf(W, connectionId)).toEqual(kept);
     expect(relay.asked).toHaveLength(1);
 
-    const answer = await mcp.edit(eli(), connectionId, { apiKey: 'lin_api_rotated' });
+    const answer = await mcp.edit(eli(), connectionId, {
+      apiKey: 'lin_api_rotated',
+      shownUrl: URL,
+    });
     expect(answer).toMatchObject({ kind: 'edited', connection: { health: 'ok' } });
     const resealed = await store.secretOf(W, connectionId);
     if (!resealed) throw new Error('no secret');
@@ -534,6 +537,68 @@ describe('edit', () => {
       headers: { authorization: 'Bearer lin_api_rotated' },
     });
     expect(JSON.stringify(answer)).not.toContain('lin_api_rotated');
+  });
+
+  it('takes a new key, header or scheme only for the address the person was shown', async () => {
+    await sprocket();
+    const relay = fakeProbe();
+    const mcp = connectionsWith({ probe: relay.probe });
+    const { connectionId } = await added(mcp, linear);
+    // Dana moves it while Eli's form, opened at the first address, is open.
+    const moved = 'https://mcp.other.example/mcp';
+    expect(
+      await mcp.edit(dana(), connectionId, { url: moved, apiKey: 'lin_dana', shownUrl: URL }),
+    ).toMatchObject({ kind: 'edited', connection: { url: moved } });
+    const asIs = async () =>
+      JSON.stringify([
+        await store.findMcp(W, connectionId),
+        await store.secretOf(W, connectionId),
+        [...(await store.toolLists(W))],
+      ]);
+    const before = await asIs();
+    const asked = relay.asked.length;
+    for (const change of [
+      { apiKey: 'lin_eli' },
+      { apiKey: 'lin_eli', url: URL },
+      { apiKey: 'lin_eli', header: 'x-api-key', displayName: 'Mine' },
+    ]) {
+      expect(await mcp.edit(eli(), connectionId, { ...change, shownUrl: URL })).toEqual({
+        kind: 'address-changed',
+      });
+      // With no word of the address it was entered for, no key is taken.
+      expect(await mcp.edit(eli(), connectionId, change)).toEqual({
+        kind: 'invalid',
+        problems: [
+          {
+            field: 'apiKey',
+            message: 'Say which address the connection had when you opened it.',
+          },
+        ],
+      });
+    }
+    // A header or scheme has the key it holds sent again, so it is asked the same.
+    for (const change of [{ header: 'x-api-key' }, { scheme: 'raw' as const }]) {
+      expect(await mcp.edit(eli(), connectionId, { ...change, shownUrl: URL })).toEqual({
+        kind: 'address-changed',
+      });
+      expect(await mcp.edit(eli(), connectionId, change)).toEqual({
+        kind: 'invalid',
+        problems: [
+          {
+            field: 'header',
+            message: 'Say which address the connection had when you opened it.',
+          },
+        ],
+      });
+    }
+    expect(await asIs()).toBe(before);
+    expect(relay.asked).toHaveLength(asked);
+    expect(
+      await mcp.edit(eli(), connectionId, { apiKey: 'lin_eli', shownUrl: moved }),
+    ).toMatchObject({ kind: 'edited' });
+    expect(relay.asked.slice(asked)).toEqual([
+      { url: moved, headers: { authorization: 'Bearer lin_eli' } },
+    ]);
   });
 
   it('keeps a key for the address it was given for: another address needs the key again', async () => {
@@ -552,7 +617,7 @@ describe('edit', () => {
     for (const change of [
       { url: moved },
       { url: moved, apiKey: '' },
-      { url: moved, header: 'x-api-key', scheme: 'raw' as const, displayName: 'Moved' },
+      { url: moved, header: 'x-api-key', scheme: 'raw' as const, shownUrl: URL },
       // Not the same text, so not the address the key was given for.
       { url: `${URL}/` },
     ]) {
@@ -569,7 +634,9 @@ describe('edit', () => {
     }
     // Only the adding ever asked the server, at its own address.
     expect(relay.asked.map((each) => each.url)).toEqual([URL]);
-    expect(await mcp.edit(eli(), connectionId, { url: moved, apiKey: 'lin_2' })).toMatchObject({
+    expect(
+      await mcp.edit(eli(), connectionId, { url: moved, apiKey: 'lin_2', shownUrl: URL }),
+    ).toMatchObject({
       kind: 'edited',
       connection: { url: moved, health: 'ok' },
     });
@@ -592,6 +659,7 @@ describe('edit', () => {
         header: 'X-Api-Key',
         scheme: 'raw',
         apiKey: API_KEY,
+        shownUrl: URL,
       }),
     ).toMatchObject({
       kind: 'edited',
@@ -606,14 +674,18 @@ describe('edit', () => {
     expect(relay.asked.at(-1)).toEqual({ url: moved, headers: { 'x-api-key': API_KEY } });
 
     relay.answers(LISTED);
-    expect(await mcp.edit(eli(), connectionId, { header: 'x-linear-key' })).toMatchObject({
+    expect(
+      await mcp.edit(eli(), connectionId, { header: 'x-linear-key', shownUrl: moved }),
+    ).toMatchObject({
       connection: {
         health: 'ok',
         tools: { names: [{ name: 'list_issues' }, { name: 'save_comment' }] },
       },
     });
     relay.answers({ kind: 'refused', message: 'The server said 403.' });
-    expect(await mcp.edit(eli(), connectionId, { scheme: 'bearer' })).toMatchObject({
+    expect(
+      await mcp.edit(eli(), connectionId, { scheme: 'bearer', shownUrl: moved }),
+    ).toMatchObject({
       connection: {
         health: 'refused',
         tools: { names: [{ name: 'list_issues' }, { name: 'save_comment' }] },
@@ -630,6 +702,7 @@ describe('edit', () => {
       await mcp.edit(eli(), connectionId, {
         url: 'https://mcp.other.example/mcp',
         apiKey: API_KEY,
+        shownUrl: URL,
       }),
     ).toMatchObject({ kind: 'edited', connection: { health: 'unchecked', tools: null } });
   });
@@ -654,7 +727,10 @@ describe('edit', () => {
       connection: { health: 'needs_reconnect' },
     });
     expect(relay.asked).toHaveLength(1);
-    expect(await mcp.edit(eli(), connectionId, { url: URL, apiKey: API_KEY })).toMatchObject({
+    // The page shows no address for it either.
+    expect(
+      await mcp.edit(eli(), connectionId, { url: URL, apiKey: API_KEY, shownUrl: '' }),
+    ).toMatchObject({
       kind: 'edited',
       connection: { url: URL, health: 'ok' },
     });
@@ -665,7 +741,11 @@ describe('edit', () => {
     const mcp = connectionsWith();
     const { connectionId } = await added(mcp, linear);
     expect(
-      await mcp.edit(eli(), connectionId, { header: 'cookie', apiKey: 'two\nlines' }),
+      await mcp.edit(eli(), connectionId, {
+        header: 'cookie',
+        apiKey: 'two\nlines',
+        shownUrl: URL,
+      }),
     ).toMatchObject({ kind: 'invalid', problems: [{ field: 'header' }, { field: 'apiKey' }] });
     expect(await mcp.edit(eli(), 'conn-9', { displayName: 'x' })).toEqual({ kind: 'not-found' });
   });

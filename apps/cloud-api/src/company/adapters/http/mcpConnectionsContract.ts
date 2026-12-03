@@ -376,6 +376,10 @@ const McpConnectionChange = z
       description:
         'A new key. Left out or empty, the key it has is kept, unless `url` is another address: a key is kept for the address it was given for, so another needs one.',
     }),
+    shownUrl: z.string().max(URL_MAX).optional().openapi({
+      description:
+        'The address the connection had when the person opened the form. Where it holds a key, it is needed with a new `apiKey`, `header` or `scheme`, since each has a key sent: left out, the edit is refused (a problem on `apiKey`, or on `header` with no key). One that is no longer the connection’s is `address_changed`, and nothing is saved or asked.',
+    }),
   })
   .openapi('McpConnectionChange', {
     description:
@@ -454,7 +458,8 @@ export const patchMcpConnection = createRoute({
     403: managersOnly,
     404: connectionNotFound,
     409: conflict(
-      'Someone changed its credentials or its address as this was saved, and nothing was changed: read it again (`connection_changed`).',
+      'Nothing was changed: read it again. Its address is not `shownUrl`, so it was not the one shown (`address_changed`), or someone changed its credentials or its address as this was saved (`connection_changed`).',
+      failure('address_changed'),
       failure('connection_changed'),
     ),
     415: unsupportedMediaType,

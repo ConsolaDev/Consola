@@ -326,6 +326,64 @@ describe('signing in to an MCP server', () => {
     expect(logs()).not.toMatch(/cs-sprocket|at-service/);
   });
 
+  it('an edit that has a key sent is refused once the address is not the one shown, and asks nothing', async () => {
+    const owner = await harness.member('owner');
+    const admin = await harness.member('admin', { workspace: owner.workspaceId });
+    const moved = 'https://mcp.tracker.example/v2/mcp';
+    const addPath = '/api/mcp-connections';
+    const added = await harness.app.request(addPath, {
+      method: 'POST',
+      headers: owner.headers,
+      body: JSON.stringify({
+        name: 'tracker',
+        displayName: 'Tracker',
+        url: SERVER_URL,
+        apiKey: 'sk-sprocket-1',
+      }),
+    });
+    const { connectionId } = JSON.parse(await added.text()) as { connectionId: string };
+    const path = '/api/mcp-connections/{connectionId}';
+    const edit = async (who: Member, change: Record<string, unknown>) => {
+      const answer = await harness.app.request(`/api/mcp-connections/${connectionId}`, {
+        method: 'PATCH',
+        headers: who.headers,
+        body: JSON.stringify(change),
+      });
+      return { status: answer.status, body: await answerOf('PATCH', path, answer) };
+    };
+    // The owner's form is open at the first address as the admin moves the connection.
+    const move = { url: moved, apiKey: 'sk-sprocket-2', shownUrl: SERVER_URL };
+    expect((await edit(admin, move)).status).toBe(200);
+    const probes = () => asked.filter((each) => each.path === '/internal/probe').length;
+    const before = probes();
+    for (const change of [
+      { apiKey: 'sk-sprocket-3' },
+      { header: 'x-api-key' },
+      { scheme: 'raw' },
+      { url: SERVER_URL, apiKey: 'sk-sprocket-3', header: 'x-api-key', scheme: 'raw' },
+    ]) {
+      expect(await edit(owner, { ...change, shownUrl: SERVER_URL })).toEqual({
+        status: 409,
+        body: { error: 'address_changed' },
+      });
+      expect(await edit(owner, change)).toMatchObject({
+        status: 400,
+        body: { error: 'invalid_connection' },
+      });
+    }
+    expect(probes()).toBe(before);
+    const listed = await harness.app.request(addPath, { headers: owner.headers });
+    const { connections } = JSON.parse(await listed.text()) as { connections: unknown[] };
+    expect(connections).toEqual([
+      expect.objectContaining({ url: moved, header: 'authorization', scheme: 'bearer' }),
+    ]);
+    expect((await edit(owner, { header: 'x-api-key', shownUrl: moved })).status).toBe(200);
+    expect(asked.at(-1)).toMatchObject({
+      path: '/internal/probe',
+      body: { url: moved, headers: { 'x-api-key': 'Bearer sk-sprocket-2' } },
+    });
+  });
+
   it('an owner adds a connection that signs in, signs in, and comes back connected, acting as themself', async () => {
     const logs = captureLogs();
     const owner = await harness.member('owner');

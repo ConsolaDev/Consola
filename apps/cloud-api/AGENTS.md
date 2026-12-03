@@ -2562,7 +2562,10 @@ owners and admins may, behind the origin check.
   key would go to the address this edit names.
 - **A key is kept for the address it was given for.** An edit to another
   address with no key is refused (a problem on `apiKey`) before anything is
-  saved or asked. So the stored key is never sent to a new address.
+  saved or asked. So the stored key is never sent to a new address. A new key,
+  header or scheme has a key sent, so it comes with the address the person was
+  shown (`shownUrl`), or is refused. One another admin changed since is 409
+  `address_changed`, so a key is never sent to an address they did not see.
 - **What goes is deleted in the same transaction**, and its tokens are revoked
   after the answer, as far as the service answers.
 - **A run under way goes on with the new credentials**, within the relay's

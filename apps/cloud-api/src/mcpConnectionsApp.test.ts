@@ -177,9 +177,25 @@ describe('MCP connections', () => {
     const edited = await ask('PATCH', ONE, path, owner, {
       displayName: 'Issue tracker',
       apiKey: 'sprocket-mcp-key-new-0001',
+      shownUrl: draft().url,
     });
     expect(edited.status).toBe(200);
     expect(edited.body.displayName).toBe('Issue tracker');
+    expect(
+      await ask('PATCH', ONE, path, owner, {
+        apiKey: 'sprocket-mcp-key-new-0002',
+        shownUrl: 'https://mcp.cobalt.test/mcp',
+      }),
+    ).toEqual({ status: 409, body: { error: 'address_changed' } });
+    for (const change of [
+      { apiKey: 'sprocket-mcp-key-new-0002' },
+      { url: 'https://mcp.cobalt.test/mcp' },
+    ]) {
+      expect(await ask('PATCH', ONE, path, owner, change)).toMatchObject({
+        status: 400,
+        body: { error: 'invalid_connection', problems: [{ field: 'apiKey' }] },
+      });
+    }
     expect((await ask('PATCH', ONE, `${path}x`, owner, { displayName: 'A' })).body).toEqual({
       error: 'connection_not_found',
     });
@@ -332,6 +348,7 @@ describe('MCP connections', () => {
     const path = `/api/mcp-connections/${connectionId}`;
     await ask('PATCH', ONE, path, owner, {
       apiKey: `${API_KEY}-2`,
+      shownUrl: draft().url,
       header: 'x-api-key',
       scheme: 'raw',
     });

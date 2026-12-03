@@ -273,9 +273,20 @@ export type McpAdding =
   /** No `CONNECTION_SECRETS_KEY`: the key cannot be sealed. */
   | typeof NOT_CONFIGURED;
 
+/** What an edit changes. The `name` and the owner stay. */
+export type McpConnectionEdit = Partial<Omit<McpDraft, 'name'>> & {
+  /**
+   * The address the connection had when the person opened the form: where they mean a key to be
+   * sent, the new one or, with another header or scheme, the one it holds.
+   */
+  shownUrl?: string | undefined;
+};
+
 export type McpEditing =
   | { kind: 'edited'; connection: McpConnectionView }
   | { kind: 'invalid'; problems: DraftProblem[] }
+  /** The connection's address is not the one the person was shown: nothing was changed. */
+  | { kind: 'address-changed' }
   /** Someone changed its credentials or address as this was saved: nothing was changed. */
   | { kind: 'connection-changed' }
   | typeof NOT_ALLOWED
@@ -329,6 +340,9 @@ const KEY_FOR_ITS_ADDRESS: DraftProblem = {
   field: 'apiKey',
   message: 'Enter the key again: the key is kept for the address it was given for.',
 };
+
+/** An edit that has a key sent, and does not say the address the person was shown. */
+const FOR_WHICH_ADDRESS = 'Say which address the connection had when you opened it.';
 
 /** How many times a Check begins: again when the connection was given other credentials under it. */
 const CHECKS = 2;
@@ -706,7 +720,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     caller: Caller,
     stored: StoredConnection,
     auth: 'oauth' | 'client_credentials',
-    change: Partial<Omit<McpDraft, 'name'>>,
+    change: McpConnectionEdit,
   ): Promise<McpEditing | null> {
     const { workspaceId, connectionId } = stored;
     const draft: McpDraft = {
@@ -754,7 +768,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     caller: Caller,
     sealer: BoundSealer,
     stored: StoredConnection,
-    change: Partial<Omit<McpDraft, 'name'>>,
+    change: McpConnectionEdit,
   ): Promise<McpEditing | null> {
     const { probe } = ports;
     const { workspaceId, connectionId } = stored;
@@ -772,6 +786,11 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       (problem) => problem.field !== 'name' && (newKey !== null || problem.field !== 'apiKey'),
     );
     if (newKey === null && draft.url !== stored.settings.url) problems.push(KEY_FOR_ITS_ADDRESS);
+    const sendsKey = newKey !== null || change.header !== undefined || change.scheme !== undefined;
+    if (sendsKey && change.shownUrl === undefined) {
+      const field = newKey === null ? 'header' : 'apiKey';
+      problems.push({ field, message: FOR_WHICH_ADDRESS });
+    }
     if (problems.length > 0) return { kind: 'invalid', problems };
 
     const reaches =
@@ -959,7 +978,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     /**
      * Changes a connection's name shown, address, header, scheme or key; its `name` and owner stay.
      * No key, or an empty one, keeps the sealed key, but for another address, which needs a key given
-     * for it. An edit that names the address, header,
+     * for it. A new key, header or scheme has a key sent, so it comes with the address the person was
+     * shown (`shownUrl`): one another admin changed since is refused (`address-changed`) before
+     * anything is saved or asked, so a key is never sent to an address they did not see. An edit that names the address, header,
      * scheme or a new key is checked again: by the relay with the key it now has, or `unchecked`
      * with no relay; a key that no longer opens leaves it `needs_reconnect`. The tools read from
      * an address it no longer has go, unless the relay read the new one's. An edit of the name
@@ -969,14 +990,17 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     async edit(
       caller: Caller,
       connectionId: string,
-      change: Partial<Omit<McpDraft, 'name'>>,
+      change: McpConnectionEdit,
     ): Promise<McpEditing> {
       if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
       const { sealer } = ports;
       if (sealer === null) return NOT_CONFIGURED;
       const stored = await store.findMcp(caller.workspaceId, connectionId);
       if (stored === null) return NOT_FOUND;
-      const { auth } = stored.settings;
+      const { auth, url } = stored.settings;
+      if (change.shownUrl !== undefined && change.shownUrl !== url) {
+        return { kind: 'address-changed' };
+      }
       const edited =
         auth === 'api_key'
           ? await editKeyed(caller, sealer, stored, change)

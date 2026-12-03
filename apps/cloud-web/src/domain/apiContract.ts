@@ -7208,13 +7208,16 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Someone changed its credentials or its address as this was saved, and nothing was changed: read it again (`connection_changed`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Nothing was changed: read it again. Its address is not `shownUrl`, so it was not the one shown (`address_changed`), or someone changed its credentials or its address as this was saved (`connection_changed`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
+                            /** @enum {string} */
+                            error: "address_changed";
+                        } | {
                             /** @enum {string} */
                             error: "connection_changed";
                         } | {
@@ -11651,6 +11654,8 @@ export interface components {
             scheme?: "bearer" | "raw";
             /** @description A new key. Left out or empty, the key it has is kept, unless `url` is another address: a key is kept for the address it was given for, so another needs one. */
             apiKey?: string;
+            /** @description The address the connection had when the person opened the form. Where it holds a key, it is needed with a new `apiKey`, `header` or `scheme`, since each has a key sent: left out, the edit is refused (a problem on `apiKey`, or on `header` with no key). One that is no longer the connection’s is `address_changed`, and nothing is saved or asked. */
+            shownUrl?: string;
         };
         /** @description What a connection acts with from now on. `saveAnyway` saves credentials the check could not use, as adding a connection does. */
         McpCredentials: components["schemas"]["McpKeyCredentials"] | components["schemas"]["McpServiceAccountCredentials"];

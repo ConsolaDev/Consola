@@ -807,11 +807,11 @@ describe('changing who a connection acts as', () => {
 
   const ELSEWHERE = 'https://mcp.cobalt.example/mcp';
 
-  it.each<[Kind, Partial<{ apiKey: string; header: string }>]>([
+  it.each<[Kind, Partial<{ apiKey: string; shownUrl: string; header: string }>]>([
     ['oauth', {}],
     ['client_credentials', {}],
-    ['api_key', { apiKey: 'sk-eli' }],
-    ['api_key', { apiKey: 'sk-eli', header: 'x-api-key' }],
+    ['api_key', { apiKey: 'sk-eli', shownUrl: SERVER }],
+    ['api_key', { apiKey: 'sk-eli', shownUrl: SERVER, header: 'x-api-key' }],
   ])('of %s is never sent to an address another’s edit was naming (%o)', async (from, more) => {
     const id = await KINDS[from]();
     await Promise.all(after);
@@ -858,7 +858,7 @@ describe('changing who a connection acts as', () => {
     // The address moves under a switch that is being checked: what is saved anyway is not saved.
     meanwhile = async () => {
       meanwhile = async () => {};
-      await mcp().edit(eli(), id, { url: ELSEWHERE, apiKey: 'sk-cobalt' });
+      await mcp().edit(eli(), id, { url: ELSEWHERE, apiKey: 'sk-cobalt', shownUrl: SERVER });
     };
     expect(await mcp().replaceCredentials(dana(), id, { ...key, saveAnyway: true })).toEqual({
       kind: 'connection-changed',
