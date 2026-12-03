@@ -148,7 +148,7 @@ const clockTurn = (ago: number) => {
   const find = (status: 'running' | 'failed' = 'running') =>
     command(
       'quiet-find',
-      'find /Users/ada/code /private/tmp \\( -name node_modules -o -name .git \\) -prune -o -path "*/src/clock.js" -print 2>/dev/null | head -20',
+      String.raw`find /Users/ada/code /private/tmp \( -name node_modules -o -name .git \) -prune -o -path "*/src/clock.js" -print 2>/dev/null | head -20`,
       {
         at: from + 4,
         title: 'Search more widely for src/clock.js',
@@ -229,7 +229,7 @@ export const STATES = {
     live: true,
     make: () => {
       const { from, opening, find, mayFind, runs } = clockTurn(139);
-      const suite = command('suite', 'node test.js', {
+      const suite = command('quiet-suite', 'node test.js', {
         at: from + 90,
         title: 'Run the tests',
         status: 'running',

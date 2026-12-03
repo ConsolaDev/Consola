@@ -59,7 +59,7 @@ const doing = (id: string, title: string, more: { at?: number; until?: number } 
 
 const turn = (
   items: readonly OrchestrationV2TurnItem[],
-  ...requests: ReturnType<typeof requestOf>[]
+  ...requests: Array<ReturnType<typeof requestOf>>
 ) => withRequests(threadOf([asked, ...items], RUNNING), ...requests);
 const waitingTurn = turn([why, find(), mayFind('waiting')], requestOf('may-find'));
 const approvedTurn = turn([why, find(), mayFind('completed')], requestOf('may-find', 'accept', 60));
@@ -146,7 +146,7 @@ const motion = (element: Element) =>
   element
     .getAnimations({ subtree: true })
     .filter((animation) => animation instanceof CSSAnimation)
-    .map((animation) => (animation as CSSAnimation).animationName);
+    .map((animation) => animation.animationName);
 
 /** What a line's marks say, as the page draws them. */
 const marks = (element: HTMLElement) => ({
@@ -313,7 +313,7 @@ describe('a step that runs', () => {
 
   it('marks every kind the same way: an edit, a tool, a subagent', async () => {
     clock(30);
-    const each: readonly [OrchestrationV2TurnItem, string][] = [
+    const each: ReadonlyArray<[OrchestrationV2TurnItem, string]> = [
       [
         edit('e', `${WORKSPACE_ROOT}/src/clock.js`, { status: 'running', at: 10 }),
         'Edit src/clock.js',
@@ -356,6 +356,13 @@ describe('what an opened step that runs says', () => {
     expect(body()).toContain('You approved this');
     await tick(1);
     expect(body()).toContain('Running for 1m 44s. No output yet.');
+    // Opened in the middle of a second, it and its row still say the same time.
+    await press(container, FIND);
+    clock(164.6);
+    vi.advanceTimersByTime(500);
+    await press(container, FIND);
+    expect(marks(line(container, FIND)).time).toBe('1m 45s');
+    expect(body()).toContain('Running for 1m 45s.');
     // With output, it goes on at its end, until the command ends.
     await print('find', './src/clock.js\n');
     const output = container.querySelector('.cui-log-output');
@@ -412,7 +419,8 @@ describe('what an opened step that runs says', () => {
 describe('a step that waits for the person', () => {
   it('says so, in amber, with no motion and no time, closed and opened', async () => {
     clock(200);
-    const { container } = await draw(waitingTurn);
+    const { source, print } = outputs();
+    const { container } = await draw(waitingTurn, { itemSource: source });
     const WAITS = { spins: false, waits: true, shimmers: false, time: null };
     const closed = line(container, FIND);
     expect(marks(closed)).toEqual(WAITS);
@@ -433,9 +441,13 @@ describe('a step that waits for the person', () => {
     expect(marks(line(container, '1 step'))).toEqual(PLAIN);
     expect(marks(line(container, FIND))).toEqual(WAITS);
     await press(container, FIND);
-    const body = container.querySelector('.cui-log-body')?.textContent ?? '';
-    expect(body).toContain('Waiting for your approval');
-    expect(body).not.toContain('Running');
+    const body = () => container.querySelector('.cui-log-body')?.textContent ?? '';
+    expect(body()).toContain('Waiting for your approval');
+    expect(body()).not.toContain('Running');
+    // Nor where it printed something before it asked.
+    await print('find', './src/clock.js\n');
+    expect(body()).toContain('./src/clock.js');
+    expect(body()).not.toContain('Running');
     expect(named(`${FIND} Waiting for your approval`)).not.toBeNull();
   });
 

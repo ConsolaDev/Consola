@@ -110,8 +110,9 @@ export function ReadingLine({ step, doing, reading, empty }: ReadingLineProps) {
       return <div className="cui-log-note">Loading…</div>;
     case 'running':
       if (doing === 'waiting') return null;
-      if (doing === 'running')
+      if (doing === 'running') {
         return <RunningLine prints={reading.followed === true} step={step} />;
+      }
       return (
         <div className="cui-log-note">
           {reading.followed === true
@@ -176,7 +177,9 @@ export function CommandOutput({ step, doing }: CommandOutputProps) {
       >
         {truncated ? <div className="cui-log-cut">Earlier output is not shown</div> : null}
         <TerminalText text={text} />
-        {reading.state === 'running' ? <div className="cui-log-cut">Running…</div> : null}
+        {reading.state === 'running' && doing !== 'waiting' ? (
+          <div className="cui-log-cut">Running…</div>
+        ) : null}
       </div>
       {/* What came before it failed stays. */}
       {reading.state === 'failed' ? line(null) : null}

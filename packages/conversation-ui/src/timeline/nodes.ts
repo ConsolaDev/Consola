@@ -156,7 +156,7 @@ const sameRequest = (one: StepRequest | undefined, other: StepRequest | undefine
 function factsOf(
   row: TimelineRow,
   requests: Requests = NO_REQUESTS,
-  request?: StepRequest | undefined,
+  request?: StepRequest,
 ): ItemFacts {
   const { item } = row;
   const answer = answerOf(item, requests);

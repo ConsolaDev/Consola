@@ -145,7 +145,7 @@ describe('what other steps say', () => {
     const declined = { status: 'cancelled', toolNonExecutionKind: 'declined' } as const;
     const said = (item: OrchestrationV2TurnItem) =>
       [{ status: 'running' } as const, { status: 'waiting' } as const, declined].map((change) =>
-        labelOf({ ...item, ...change } as OrchestrationV2TurnItem),
+        labelOf({ ...item, ...change }),
       );
     const all = (words: string) => [words, words, words];
     const edit: ItemOf<'file_change'> = {

@@ -3,19 +3,37 @@
  * around it. A screen reader hears none of the counting: its row says that it runs.
  */
 import { workedFor } from '@consola/conversation-client/work-log/turn';
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 /** A step shorter than this says no time: most steps end before it. */
 const WORTH_SAYING_MS = 2000;
 
+// One clock for every time on the page, so two that count the same step never say different times.
+const readers = new Set<() => void>();
+let timer: ReturnType<typeof setInterval> | undefined;
+
+const tick = () => {
+  for (const read of readers) read();
+};
+
+function subscribe(read: () => void): () => void {
+  // One that joins in the middle of a second reads the time now, so the others do too.
+  tick();
+  readers.add(read);
+  timer ??= setInterval(tick, 1000);
+  return () => {
+    readers.delete(read);
+    if (readers.size > 0) return;
+    clearInterval(timer);
+    timer = undefined;
+  };
+}
+
+const second = (): number => Math.floor(Date.now() / 1000);
+
 /** The milliseconds since `from`, counted by the second. */
 function useElapsed(from: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return Math.max(0, now - from);
+  return Math.max(0, useSyncExternalStore(subscribe, second) * 1000 - from);
 }
 
 /** How long a turn has worked. */
