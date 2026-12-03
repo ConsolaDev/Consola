@@ -603,17 +603,19 @@ export function createConnectionStore(db: Database): ConnectionStore {
         }
         if (change.secret !== undefined) {
           const { sealed, keyId, grantedBy } = change.secret;
+          // It may hold no key to replace: a change of credentials that was not kept leaves none.
           await tx
-            .update(connectionSecrets)
-            .set({ sealed, keyId, grantedBy })
-            .where(
-              and(
-                eq(connectionSecrets.workspaceId, workspaceId),
-                eq(connectionSecrets.connectionId, connectionId),
-                eq(connectionSecrets.role, SECRET_ROLE),
-                eq(connectionSecrets.purpose, SECRET_PURPOSE),
-              ),
-            );
+            .insert(connectionSecrets)
+            .values(secretRow(workspaceId, connectionId, SECRET_PURPOSE, change.secret, grantedBy))
+            .onConflictDoUpdate({
+              target: [
+                connectionSecrets.workspaceId,
+                connectionSecrets.connectionId,
+                connectionSecrets.role,
+                connectionSecrets.purpose,
+              ],
+              set: { sealed, keyId, grantedBy },
+            });
         }
         return 'updated';
       });

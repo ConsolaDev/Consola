@@ -880,6 +880,27 @@ describe('changing who a connection acts as', () => {
     }
   });
 
+  it.each(OUT)(
+    'not kept by someone %s as it was saved, takes a new key by Edit',
+    async (_, out) => {
+      const id = await KINDS.api_key();
+      const { replaceCredential } = store;
+      store.replaceCredential = async (...change) => {
+        const saved = await replaceCredential(...change);
+        store.replaceCredential = replaceCredential;
+        out();
+        return saved;
+      };
+      expect(await mcp().replaceCredentials(eli(), id, key)).toEqual({ kind: 'not-allowed' });
+      expect((await secrets(id))?.key).toBeNull();
+      expect(await mcp().edit(dana(), id, { apiKey: 'sk-dana', shownUrl: SERVER })).toMatchObject({
+        kind: 'edited',
+        connection: { health: 'ok' },
+      });
+      expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'sk-dana' });
+    },
+  );
+
   it.each(OUT)('is not undone once someone %s was replaced in turn', async (_, out) => {
     const id = await KINDS.api_key();
     const { replaceCredential } = store;
