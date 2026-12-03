@@ -104,6 +104,7 @@ import {
   ReadAgain,
   StaleNote,
   useAskFirst,
+  useKeyboardKept,
 } from './PluginParts';
 import { SyncButton, SyncSaid, SyncWords, useSourceSync } from './SourceSync';
 import type { SyncPresses } from './SourceSync';
@@ -569,6 +570,9 @@ function ListedDrawer({
     told.current = true;
     onChanged();
   }, [readHere, onChanged]);
+  useKeyboardKept(shown.kind, () =>
+    document.querySelector<HTMLElement>('.detail-drawer[open] .detail-drawer-title'),
+  );
   const brand: Brand | null = brandOfListed(plugin, source);
   const held = installWaits(shown);
   const offers = state.kind === 'offered' || shown.kind === 'loaded';
@@ -674,9 +678,7 @@ function Opened({
   const now = new Date(useNow(60_000));
   switch (shown.kind) {
     case 'reading':
-      return (
-        <PartsLoading />
-      );
+      return <PartsLoading />;
     case 'waiting':
       return (
         <NoticeCard tone="plain" title={WAITING_TITLE}>
@@ -877,7 +879,7 @@ function Details({
               {sourceWords(source)}
             </GitHubLink>
           </p>
-          {unchecked !== null && <p className="plugins-unchecked">{unchecked}</p>}
+          {unchecked !== null && <p className="plugins-quiet">{unchecked}</p>}
         </>
       ),
     });

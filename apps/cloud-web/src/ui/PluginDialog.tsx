@@ -77,6 +77,7 @@ import {
   PartsLoading,
   Problems,
   SourceLink,
+  useKeyboardKept,
   useLimited,
 } from './PluginParts';
 import { DrawnCheck } from './SourceSync';
@@ -184,6 +185,9 @@ export function PluginDialog({
     at: { workspaceId: workspace.id, sourceId: mode.sourceId, name: mode.name },
     load: read,
   });
+  useKeyboardKept(opened.kind, () =>
+    dialog.current?.querySelector<HTMLElement>('.factory-dialog-close'),
+  );
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<PluginFailure | null>(null);
   const [moved, setMoved] = useState<string | null>(null);

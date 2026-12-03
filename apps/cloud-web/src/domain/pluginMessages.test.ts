@@ -766,13 +766,15 @@ describe('a source’s sync', () => {
 
   it('says when the next sync is, when nothing was read', () => {
     expect(heldWords(waiting, NOW)).toBe(
-      'Not synced again: that happens at most once in ten minutes. The next sync is at 17:20.',
+      'It was read less than ten minutes ago, so it was not read again. The next sync is at 17:20.',
     );
     expect(heldWords(waiting, NOW, true)).toBe(
       'GitHub can’t be read right now. The next sync is at 17:20.',
     );
-    expect(heldWords({ nextSyncAt: ago(1) }, NOW)).toMatch(/The next sync is in a few minutes\.$/);
-    expect(heldWords({ nextSyncAt: null }, NOW)).toMatch(/once in ten minutes\.$/);
+    expect(heldWords({ ...waiting, nextSyncAt: ago(1) }, NOW)).toMatch(/in a few minutes\.$/);
+    expect(heldWords({ ...waiting, nextSyncAt: null }, NOW)).toMatch(/not read again\.$/);
+    // The daily sync to come is no answer to a press of now.
+    expect(heldWords({ ...ok, nextSyncAt: next }, NOW)).toMatch(/not read again\.$/);
   });
 });
 
@@ -975,9 +977,9 @@ describe('what went wrong', () => {
       'Consola can’t read plugins from there. .claude-plugin/marketplace.json: It is not JSON.',
     );
     const link = { path: 'link', message: 'Link to the plugin’s folder, not to a file in it.' };
-    expect(
-      messageForPluginFailure({ kind: 'invalid-source', problems: [link] }, 'connected'),
-    ).toBe(link.message);
+    expect(messageForPluginFailure({ kind: 'invalid-source', problems: [link] }, 'connected')).toBe(
+      link.message,
+    );
     expect(problemWords({ path: '', message: 'a\nb' })).toEqual({ where: '', what: 'a b' });
   });
 

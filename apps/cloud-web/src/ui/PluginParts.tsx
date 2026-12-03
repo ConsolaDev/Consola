@@ -326,6 +326,20 @@ export function useAskFirst() {
   return { asking, setAsking, button };
 }
 
+/**
+ * Hands the keyboard to `to` when what had it is gone: Try again, once what it asked for changed
+ * (`kind`) what is shown.
+ */
+export function useKeyboardKept(kind: string, to: () => HTMLElement | null | undefined): void {
+  const last = useRef(kind);
+  const hand = useEffectEvent(() => to()?.focus({ preventScroll: true }));
+  useEffect(() => {
+    if (last.current === kind) return;
+    last.current = kind;
+    if (document.activeElement === null || document.activeElement === document.body) hand();
+  }, [kind]);
+}
+
 /** What a plugin brings, on its way, in the shape of a heading over its skills. */
 export function PartsLoading() {
   return (

@@ -195,6 +195,16 @@
   height: 10px;
 }
 
+/* A dialog is near its full size before what it shows arrives. */
+.plugins-dialog-body > .plugins-reading {
+  min-height: 260px;
+}
+
+.detail-notice-body > .item-button {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+
 /* When a link's plugins were last checked, under their facts. */
 .plugins-link-sync {
   display: flex;

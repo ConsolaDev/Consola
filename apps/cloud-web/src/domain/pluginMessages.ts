@@ -479,15 +479,21 @@ export function syncOutcome(before: SyncFacts, after: SyncFacts): SyncOutcome {
 }
 
 /**
- * What Sync now says when nothing was read, and when the next sync is: it was read too recently, or
- * GitHub or the limit for reading it `refused`.
+ * What Sync now says when nothing was read: it was read too recently, or GitHub or the limit for
+ * reading it `refused`. When the next sync is, where that is soon: the daily one is no help.
  */
-export function heldWords(sync: Pick<SyncFacts, 'nextSyncAt'>, now: Date, refused = false): string {
+export function heldWords(
+  sync: Pick<SyncFacts, 'nextSyncAt' | 'syncState'>,
+  now: Date,
+  refused = false,
+): string {
   const next = nextWords(sync.nextSyncAt, now);
   const held = refused
     ? 'GitHub can’t be read right now.'
-    : 'Not synced again: that happens at most once in ten minutes.';
-  return next === null ? held : `${held} The next sync is ${next}.`;
+    : 'It was read less than ten minutes ago, so it was not read again.';
+  return next === null || (!refused && sync.syncState === 'ok')
+    ? held
+    : `${held} The next sync is ${next}.`;
 }
 
 const SINCE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
