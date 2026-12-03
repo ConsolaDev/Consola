@@ -4,6 +4,7 @@ import {
   toolOutputImages,
 } from '@consola/harness-core/shared/toolOutput';
 import { makeProviderTextDeltaCoalescer } from '@consola/harness-core/server/ProviderTextDeltaCoalescer';
+import { claudeEditLineCounts, decodeClaudeFileEditResult } from './claudeEditCounts.ts';
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from './ClaudeTaskOutputTail.ts';
 import {
   commandDescription,
@@ -4553,25 +4554,6 @@ function claudeNativeToolOutputText(output: ClaudeNativeToolOutput): string {
   return typeof value === 'string' ? value : value === undefined ? '' : jsonStringifyForTool(value);
 }
 
-const decodeClaudeFileEditResult = Schema.decodeUnknownOption(
-  Schema.Struct({
-    type: Schema.optional(Schema.String),
-    filePath: Schema.String,
-    content: Schema.optional(Schema.String),
-    structuredPatch: Schema.mutable(
-      Schema.Array(
-        Schema.Struct({
-          oldStart: Schema.Number,
-          oldLines: Schema.Number,
-          newStart: Schema.Number,
-          newLines: Schema.Number,
-          lines: Schema.mutable(Schema.Array(Schema.String)),
-        }),
-      ),
-    ),
-  }),
-);
-
 function claudeFileChangeText(output: ClaudeNativeToolOutput): string {
   const result =
     output.type === 'structured_tool_use_result'
@@ -8133,6 +8115,16 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                     type: 'file_change',
                     fileName: fileNameFromClaudeTool(input.toolName, input.toolInput),
                     ...(outputText.length === 0 ? {} : { diffStr: outputText }),
+                    ...(input.status === 'completed'
+                      ? claudeEditLineCounts({
+                          tool: input.classification.normalizedName,
+                          input: nativeToolInput,
+                          result:
+                            input.output.type === 'structured_tool_use_result'
+                              ? input.output.value
+                              : undefined,
+                        })
+                      : {}),
                   }
                 : itemType === 'web_search'
                   ? {
@@ -9760,6 +9752,14 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             (toolNonExecutionKind === 'user-rejected' &&
               input.context !== null &&
               (yield* Ref.get(interruptedTurns)).has(input.context.providerTurnId));
+          const status =
+            toolNonExecutionKind === 'cancelled' || toolNonExecutionKind === 'interrupted'
+              ? toolNonExecutionKind
+              : isClaudeToolResultError(input.toolResult)
+                ? stopped
+                  ? 'interrupted'
+                  : 'failed'
+                : 'completed';
           yield* stopTaskOutputTail(toolCall.nativeItemId);
           yield* emitToolCallArtifacts(
             buildToolCallArtifacts({
@@ -9774,14 +9774,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               parentNodeId: toolCall.parentNodeId,
               ordinal: toolCall.ordinal,
               output: input.output,
-              status:
-                toolNonExecutionKind === 'cancelled' || toolNonExecutionKind === 'interrupted'
-                  ? toolNonExecutionKind
-                  : isClaudeToolResultError(input.toolResult)
-                    ? stopped
-                      ? 'interrupted'
-                      : 'failed'
-                    : 'completed',
+              status,
               ...(toolNonExecutionKind === undefined ? {} : { toolNonExecutionKind }),
               startedAt: toolCall.startedAt,
               updatedAt: input.completedAt,

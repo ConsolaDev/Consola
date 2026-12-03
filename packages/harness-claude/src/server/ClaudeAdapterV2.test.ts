@@ -17807,6 +17807,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       },
       diffStr:
         '--- /workspace/src/math.ts\n+++ /workspace/src/math.ts\n@@ -1,3 +1,3 @@\n export function add(a: number, b: number) {\n-  return a - b;\n+  return a + b;\n }\n',
+      additions: 1,
+      deletions: 1,
     },
     {
       case: 'a Write that creates a file',
@@ -17821,6 +17823,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         userModified: false,
       },
       diffStr: '--- /dev/null\n+++ /workspace/notes.md\n@@ -0,0 +1,3 @@\n+# Notes\n+\n+Ship it.\n',
+      additions: 3,
+      deletions: 0,
     },
     {
       case: 'a Write that creates an empty file',
@@ -17835,8 +17839,26 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         userModified: false,
       },
       diffStr: undefined,
+      additions: undefined,
+      deletions: undefined,
     },
-  ])('stores the diff panel patch for $case', (testCase) =>
+    {
+      case: 'a Write over a file too large to compare',
+      toolName: 'Write',
+      toolInput: { file_path: '/workspace/data.json', content: '{}\n' },
+      toolUseResult: {
+        type: 'update',
+        filePath: '/workspace/data.json',
+        content: '{}\n',
+        structuredPatch: [],
+        originalFile: null,
+        userModified: false,
+      },
+      diffStr: undefined,
+      additions: undefined,
+      deletions: undefined,
+    },
+  ])('stores the diff panel patch for $case, and the lines it counts', (testCase) =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
       const toolUseId = `toolu_01${testCase.toolName}Patch`;
@@ -17907,9 +17929,17 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       );
       assert.deepEqual(
         fileChange?.type === 'turn_item.updated' && fileChange.turnItem.type === 'file_change'
-          ? { diffStr: fileChange.turnItem.diffStr }
+          ? {
+              diffStr: fileChange.turnItem.diffStr,
+              additions: fileChange.turnItem.additions,
+              deletions: fileChange.turnItem.deletions,
+            }
           : undefined,
-        { diffStr: testCase.diffStr },
+        {
+          diffStr: testCase.diffStr,
+          additions: testCase.additions,
+          deletions: testCase.deletions,
+        },
       );
     }).pipe(
       Effect.provide(
