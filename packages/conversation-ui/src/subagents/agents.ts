@@ -9,6 +9,7 @@ import {
   subagentDetailPreview,
 } from '@consola/conversation-client/state/subagent-display';
 import { withShortPaths } from '@consola/conversation-client/work-log/command-summary';
+import { cleanLabel } from '@consola/harness-core/shared/hiddenCharacters';
 import { formatModelSlugName } from '@consola/harness-core/shared/model';
 
 import type { ItemOf } from '../items/messages.tsx';
@@ -132,14 +133,14 @@ export function subagentModel(
     record?.executedModel?.trim() || record?.model?.trim() || record?.modelSelection?.model.trim();
   if (record === undefined || slug === undefined || slug === '') return null;
   const row = rowOf(providers, { instanceId: record.providerInstanceId, model: slug });
-  if (row === null) return { model: formatModelSlugName(slug), effort: null };
+  if (row === null) return { model: cleanLabel(formatModelSlugName(slug)), effort: null };
   const selection = record.modelSelection ?? null;
   // A level is said only where the record names one: the model's default is not this subagent's.
   const levels = selection?.model === slug ? thinkingLevelsOf(row.model, selection) : null;
   const chosen = selection?.options?.find((option) => option.id === levels?.id)?.value;
   const level = levels?.levels.find((each) => each.value === chosen);
   return {
-    model: shortNameOf(row.model, row.provider.driver),
-    effort: level?.label ?? null,
+    model: cleanLabel(shortNameOf(row.model, row.provider.driver)),
+    effort: level === undefined ? null : cleanLabel(level.label),
   };
 }

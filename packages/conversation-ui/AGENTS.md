@@ -894,8 +894,9 @@ Consola's look (Linear, "Agent UI · Spec: Subagents in the conversation, as t3 
   come back again.
 - **Focus.** `takeFocus` puts the keyboard on the way back, once, as the view mounts. An app sets it
   only when the person opened the subagent, and not on the way back up from a nested one.
-- **Everything in it is untrusted**: titles, progress, answers and model names are text, isolated
-  from the text around them (`unicode-bidi`), and only the task and the thread are Markdown.
+- **Everything in it is untrusted**: titles, progress, answers and model names are text with no
+  character that does not show (`cleanLabel`), isolated from the text around them
+  (`unicode-bidi`), and only the task and the thread are Markdown.
 - **For an app's own list**: `SubagentAvatar` carries the root class, so it may be drawn anywhere,
   and `SubagentElapsed`, `subagentStatusWord` and `isSubagentActive` go with it.
 
@@ -1325,7 +1326,8 @@ follows the page's theme. Status chips are Radix `Badge`s.
   `prefers-reduced-motion`.
 - A subagent's row (`.cui-agent-*`, the last block) stands its 24px avatar on the
   log's icon column, its words where a log line's start (24px in) and its arrow
-  on their column; its own background reaches 12px out on either side, and the
+  on their column; its own background reaches 12px out on either side, or as far
+  as a scrollbar leaves of the rows' gutter (`--cui-agent-out`), and the
   box of a group as far, so the avatars, times and arrows of a group and its
   rows are one column each. The ring is 1.5px, `--accent-9` while it works,
   over a `--gray-a5` track. Where a badge or the next avatar meets one, a mask

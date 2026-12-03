@@ -3924,6 +3924,23 @@
   }
 }
 
+/* How far a row's background reaches past the column: 12px, or as far as the list has room beside
+   it, its own gutter and what a pane wider than the column leaves. */
+.consola-conversation .cui-timeline-rows {
+  container: cui-timeline-rows / inline-size;
+}
+
+.consola-conversation :is(.cui-agent-item, .cui-agent-group) {
+  --cui-agent-gutter: var(--cui-row-gutter, 12px);
+  --cui-agent-out: min(
+    12px,
+    calc(
+      var(--cui-agent-gutter) +
+      max(0px, calc((100cqi - var(--cui-content-width) - 2 * var(--cui-agent-gutter)) / 2))
+    )
+  );
+}
+
 /* A row: its words start where a log line's do, its avatar stands on their icons' column. */
 .consola-conversation .cui-agent-row {
   position: relative;
@@ -3931,10 +3948,10 @@
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
-  width: calc(100% + 24px);
+  width: calc(100% + 2 * var(--cui-agent-out));
   min-width: 0;
-  margin: 0 -12px;
-  padding: 5px 12px 5px 6px;
+  margin: 0 calc(-1 * var(--cui-agent-out));
+  padding: 5px var(--cui-agent-out) 5px max(0px, calc(var(--cui-agent-out) - 6px));
   border: 0;
   border-radius: var(--radius-4);
   background: none;
@@ -4135,7 +4152,7 @@
 
 /* Their rows, in one box; their times and arrows stay under the group's. */
 .consola-conversation .cui-agent-box {
-  margin: 4px -12px;
+  margin: 4px calc(-1 * var(--cui-agent-out));
   padding: 3px;
   border: 1px solid var(--gray-a4);
   border-radius: calc(var(--radius-4) + 4px);
@@ -4145,11 +4162,12 @@
 .consola-conversation .cui-agent-box .cui-agent-row {
   width: 100%;
   margin: 0;
-  padding-inline: 2px 8px;
+  padding-inline: max(0px, calc(var(--cui-agent-out) - 10px))
+    max(0px, calc(var(--cui-agent-out) - 4px));
 }
 
 .consola-conversation .cui-agent-box > li[data-nested] .cui-agent-row {
-  padding-left: 26px;
+  padding-left: calc(24px + max(0px, calc(var(--cui-agent-out) - 10px)));
 }
 
 .consola-conversation .cui-agent-box .cui-log-body {
@@ -4291,7 +4309,7 @@
 /* Whose subagent it is: a line across the top, with the way back in the middle of it. */
 .consola-conversation .cui-timeline-lead {
   box-sizing: border-box;
-  padding: 0 var(--space-4);
+  padding: 0 var(--cui-row-gutter);
 }
 
 .consola-conversation .cui-agent-of {

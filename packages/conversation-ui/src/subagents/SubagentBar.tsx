@@ -3,6 +3,7 @@
  * the way back. Nothing is written to a subagent, so there is nothing to type in.
  */
 import type { ProviderDriverKind } from '@consola/conversation';
+import { cleanLabel } from '@consola/harness-core/shared/hiddenCharacters';
 import { Button } from '@radix-ui/themes';
 
 import { useNow } from './clock.ts';
@@ -67,7 +68,8 @@ export function SubagentBar({
   live = true,
   onOpenParent,
 }: SubagentBarProps) {
-  const runsOn = modelLabel ?? providerName ?? 'Subagent';
+  // A model's name and level can be what its harness was told, so they are labels like any other.
+  const runsOn = cleanLabel(modelLabel ?? providerName ?? '') || 'Subagent';
   const said =
     agent !== null ? subagentStatusWord(agent.status, live) : live ? STARTING : 'Not available';
   return (
@@ -83,7 +85,7 @@ export function SubagentBar({
           <span className="cui-agent-bar-who">
             <span className="cui-agent-bar-model">{runsOn}</span>
             {effortLabel == null ? null : (
-              <span className="cui-agent-bar-effort">{effortLabel}</span>
+              <span className="cui-agent-bar-effort">{cleanLabel(effortLabel)}</span>
             )}
           </span>
           {/* Said to a screen reader once per change, below, without the time that counts. */}

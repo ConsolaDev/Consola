@@ -5,6 +5,7 @@
  * the conversation's; this view opens no connection.
  */
 import type { ThreadId } from '@consola/conversation';
+import { cleanLabel } from '@consola/harness-core/shared/hiddenCharacters';
 import { useLayoutEffect, useRef } from 'react';
 
 import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
@@ -57,7 +58,7 @@ function SubagentOf({
         <AgentIcon />
         <span className="cui-agent-of-words">Subagent of</span>
         <span aria-hidden="true">·</span>
-        <span className="cui-agent-of-title">{parentTitle}</span>
+        <span className="cui-agent-of-title">{cleanLabel(parentTitle)}</span>
       </button>
     </div>
   );
@@ -74,18 +75,19 @@ export function SubagentView({
   ...bar
 }: SubagentViewProps) {
   const props = timeline ?? LOADING;
+  const name = cleanLabel(title);
   // As the timeline reads it: a stored record, and a thread its host refused, run nothing here.
   const live = props.status !== undefined && props.status !== 'failed';
   return (
     <div className="consola-conversation cui-agent-view" key={threadId}>
       <ConversationTimeline
-        aria-label={title}
+        aria-label={name}
         {...props}
         lead={
           <SubagentOf onOpenParent={onOpenParent} parentTitle={parentTitle} takeFocus={takeFocus} />
         }
         task={task}
-        taskTitle={title}
+        taskTitle={name}
       />
       <SubagentBar live={live} {...bar} onOpenParent={onOpenParent} />
     </div>

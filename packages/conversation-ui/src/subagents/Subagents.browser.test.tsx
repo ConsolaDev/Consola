@@ -98,6 +98,11 @@ const click = async (element: HTMLElement) => {
 const key = (keys: string) => act(() => userEvent.keyboard(keys));
 const later = (milliseconds: number) =>
   act(() => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+/** Draws the list as where scrollbars take no room (macOS's own), whatever the test's browser does. */
+const withoutScrollbar = async (container: ParentNode) => {
+  one(container, '.cui-timeline').style.setProperty('--cui-scrollbar', '0px');
+  await frames();
+};
 /** The names of the animations that run in `element`. */
 const moving = (element: Element): string[] =>
   element
@@ -132,6 +137,7 @@ describe('a subagent’s row', () => {
         { before: [command('before', 'git status', { at: 1 })] },
       ),
     );
+    await withoutScrollbar(container);
     const left = (selector: string) => one(container, selector).getBoundingClientRect().left;
     const right = (selector: string) => one(container, selector).getBoundingClientRect().right;
     expect(left('.cui-agent-title')).toBeCloseTo(left('.cui-log-label'), 0);
@@ -190,6 +196,57 @@ describe('a subagent’s row', () => {
     expect(one(container, '.cui-agent-title').textContent).toContain('<script>');
     expect(lineOf(container)).toContain('<b>hi</b>');
     expect(globalThis).not.toHaveProperty('__conversationUiPwned');
+  });
+
+  it('draws no character that does not show, nor one that turns the text round', async () => {
+    const { container } = await draw(
+      parentOf({
+        one: {
+          title: 'Find\u202e \u200btimers\n\nnow',
+          progress: 'Read\u202eing a\u2066.ts',
+          model: 'opus\u202e',
+        },
+      }),
+      { onOpenSubagent: () => {} },
+    );
+    expect(one(container, '.cui-agent-title').textContent).toBe('Find timers now');
+    expect(lineOf(container)).toBe('Reading a.ts');
+    expect(rowOf(container).getAttribute('aria-label')).toBe('Open Find timers now');
+    expect(rowOf(container).getAttribute('aria-description')).toBe('Working. Reading a.ts');
+  });
+
+  it('keeps its columns in a pane wider than its items, whatever a scrollbar takes', async () => {
+    const { container } = await draw(parentOf({ one: {} }));
+    const list = one(container, '.cui-timeline');
+    list.style.width = '1000px';
+    for (const room of ['0px', '15px']) {
+      list.style.setProperty('--cui-scrollbar', room);
+      await frames();
+      const column = one(container, '.cui-item').getBoundingClientRect();
+      const row = rowOf(container).getBoundingClientRect();
+      expect(column.left - row.left).toBeCloseTo(12, 0);
+      expect(one(container, '.cui-agent-title').getBoundingClientRect().left).toBeCloseTo(
+        column.left + 24,
+        0,
+      );
+    }
+  });
+
+  it('stays in a narrow list whose scrollbar takes the rows’ gutter', async () => {
+    const { container } = await draw(parentOf({ a: { progress: 'Reading a.ts' }, b: {} }));
+    container.style.width = '360px';
+    await click(rowOf(container));
+    const list = one(container, '.cui-timeline');
+    for (const room of ['0px', '10px', '15px']) {
+      list.style.setProperty('--cui-scrollbar', room);
+      await frames();
+      expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+      for (const row of all(container, '.cui-agent-row, .cui-agent-box')) {
+        expect(row.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+          list.getBoundingClientRect().left,
+        );
+      }
+    }
   });
 
   it('reads in both appearances', async () => {
@@ -427,6 +484,7 @@ describe('subagents started together', () => {
   it('open to a row each in one box, with their times under the group’s', async () => {
     const onOpenSubagent = vi.fn();
     const { container } = await draw(group(), { onOpenSubagent });
+    await withoutScrollbar(container);
     rowOf(container).focus();
     await key(' ');
     await frames();
@@ -784,6 +842,22 @@ describe('a subagent’s own view', () => {
     await frames();
     await click(rowOf(container));
     expect(onOpenSubagent).toHaveBeenCalledWith(threadIdOf('nested'));
+  });
+
+  it('draws its names with no character that does not show', async () => {
+    const { container } = await render(
+      view({
+        title: 'Find\u202e timers',
+        parentTitle: 'Fix\u200b the\u2066 test',
+        modelLabel: 'Opus\u202e 5.5',
+        effortLabel: 'Hi\u200bgh',
+      }),
+    );
+    await frames();
+    expect(one(container, '.cui-agent-of-title').textContent).toBe('Fix the test');
+    expect(one(container, '.cui-agent-task-title').textContent).toBe('Find timers');
+    expect(one(container, 'section.cui-timeline').getAttribute('aria-label')).toBe('Find timers');
+    expect(one(container, '.cui-agent-bar-who').textContent).toBe('Opus 5.5High');
   });
 
   it('draws its titles as text', async () => {
