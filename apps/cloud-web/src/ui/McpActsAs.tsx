@@ -27,7 +27,13 @@ import {
   NOTHING_CHANGED,
   USE_SERVICE_ACCOUNT,
 } from '../domain/mcpConnectionMessages';
-import { actsAsNoOne, draftOf, keyHeaderProblem, startOn } from '../domain/mcpConnections';
+import {
+  actsAsNoOne,
+  draftOf,
+  keyHeaderProblem,
+  startOn,
+  withKeyOption,
+} from '../domain/mcpConnections';
 import type { ActsAsStart, KeyHeader, McpConnection } from '../domain/mcpConnections';
 import type { Me } from '../domain/me';
 import { mcpConnectionsService } from '../services/mcpConnections';
@@ -242,14 +248,23 @@ function ChangeActsAs({
 }) {
   const { url, connectionId } = connection;
   const stillOpen = useStillOpen();
-  const acts = useActAs({ workspaceId, url, settleMs: 0, startOn: start });
-  const { actAs, method, offer, secrets, token } = acts;
   const [header, setHeader] = useState<KeyHeader>(() => {
     const { header: name, scheme } = draftOf(connection);
     return connection.auth === 'api_key'
       ? { header: name, scheme }
       : { header: '', scheme: 'bearer' };
   });
+  const acts = useActAs({
+    workspaceId,
+    url,
+    settleMs: 0,
+    startOn: start,
+    onOffer: (answer) => {
+      if (answer.kind !== 'offered' && answer.kind !== 'not-offered') return;
+      setHeader((last) => withKeyOption(last, answer.apiKey));
+    },
+  });
+  const { actAs, method, offer, secrets, token } = acts;
   const [tried, setTried] = useState(false);
   const [pending, setPending] = useState<'change' | 'anyway' | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -345,7 +360,11 @@ function ChangeActsAs({
           },
       saveAnyway,
     );
-    if (!stillOpen()) return;
+    if (!stillOpen()) {
+      // Closed meanwhile: what changed is still read again, for the list.
+      if (answer.kind === 'changed') await onReload();
+      return;
+    }
     setPending(null);
     if (answer.kind === 'changed') {
       // The secrets are sent: nothing on the page keeps them.
