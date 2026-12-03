@@ -1,5 +1,8 @@
 import type {
+  CheckFailure,
+  ClientSecretOption,
   FactoryMcpConnections,
+  KeyOption,
   McpChange,
   McpConnection,
   McpConnections,
@@ -7,7 +10,9 @@ import type {
   McpFailure,
   McpGrant,
   McpProblems,
+  NoClientSecretReason,
   NoSignInReason,
+  OtherWays,
   RegistrationRefusal,
   SignInTo,
 } from '../domain/mcpConnections';
@@ -18,7 +23,8 @@ import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
  * MCP connections (CON-228), from the API: the workspace's, one added, changed, granted, checked
  * and removed, and a factory's view of them. Every call names the workspace the page shows,
  * through `workspaceCalls`, answers in domain types and never throws; anything it does not expect
- * is `unavailable`. A key goes out in `add` and `edit` and is never kept or answered. A sign-in
+ * is `unavailable`. A key or a client secret goes out in `add`, `edit` and `setCredentials` and is
+ * never kept or answered. A sign-in
  * (CON-270) is asked about (`signInOptions`) and started (`startSignIn`) here; its page is the
  * service's, where the address service sends the browser, and no token ever reaches the page.
  */
@@ -31,14 +37,24 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+function isServiceAccount(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    typeof value.clientId === 'string' &&
+    typeof value.tokenHost === 'string' &&
+    (value.scope === null || typeof value.scope === 'string')
+  );
+}
+
 function isConnection(value: unknown): value is McpConnection {
   return (
     isObject(value) &&
     typeof value.connectionId === 'string' &&
     typeof value.name === 'string' &&
     typeof value.health === 'string' &&
-    (value.auth === 'api_key' || value.auth === 'oauth') &&
+    (value.auth === 'api_key' || value.auth === 'oauth' || value.auth === 'client_credentials') &&
     (value.actsAs === null || typeof value.actsAs === 'string') &&
+    (value.serviceAccount === null || isServiceAccount(value.serviceAccount)) &&
     (value.reconnectReason === null || typeof value.reconnectReason === 'string') &&
     Array.isArray(value.grants)
   );
@@ -57,10 +73,52 @@ const NO_SIGN_IN_REASONS: ReadonlySet<unknown> = new Set<NoSignInReason>([
 ]);
 const isNoSignInReason = (value: unknown): value is NoSignInReason => NO_SIGN_IN_REASONS.has(value);
 
-/** Whether a server offers a sign-in, as `signInOptions` answers. */
+const NO_CLIENT_SECRET_REASONS: ReadonlySet<unknown> = new Set<NoClientSecretReason>([
+  'not_offered',
+  'no_sign_in',
+  'resource_mismatch',
+  'issuer_mismatch',
+  'unsupported',
+  'unsafe_address',
+  'unreachable',
+]);
+const isNoClientSecretReason = (value: unknown): value is NoClientSecretReason =>
+  NO_CLIENT_SECRET_REASONS.has(value);
+
+const CHECK_FAILURES: ReadonlySet<unknown> = new Set<CheckFailure>([
+  'unreachable',
+  'unauthorized',
+  'refused',
+  'not_mcp',
+  'too_large',
+  'credentials_refused',
+  'token_unreachable',
+]);
+const isCheckFailure = (value: unknown): value is CheckFailure => CHECK_FAILURES.has(value);
+
+function isClientSecretOption(value: unknown): value is ClientSecretOption {
+  if (!isObject(value)) return false;
+  return value.offered === true
+    ? typeof value.tokenHost === 'string' && typeof value.sameSite === 'boolean'
+    : value.offered === false && isNoClientSecretReason(value.reason);
+}
+
+function isKeyOption(value: unknown): value is KeyOption {
+  return (
+    isObject(value) &&
+    typeof value.header === 'string' &&
+    (value.scheme === 'bearer' || value.scheme === 'raw') &&
+    (value.known === null ||
+      (isObject(value.known) &&
+        typeof value.known.key === 'string' &&
+        typeof value.known.link === 'string'))
+  );
+}
+
+/** The ways a server may be connected, as `signInOptions` answers. */
 export type SignInOptionsAnswer =
-  | { kind: 'offered'; signInHost: string; sameSite: boolean }
-  | { kind: 'not-offered'; reason: NoSignInReason }
+  | ({ kind: 'offered'; signInHost: string; sameSite: boolean } & OtherWays)
+  | ({ kind: 'not-offered'; reason: NoSignInReason } & OtherWays)
   | { kind: 'invalid'; message: string }
   | Failure;
 
@@ -68,7 +126,6 @@ export type SignInOptionsAnswer =
 export type SignInStartAnswer =
   | { kind: 'started'; url: string }
   | { kind: 'no-sign-in'; reason: NoSignInReason }
-  | { kind: 'not-oauth' }
   | { kind: 'registration-refused'; reason: RegistrationRefusal }
   /** The connection's address, or the sign-in page's host, is not the one the person was shown. */
   | { kind: 'address-changed' }
@@ -96,7 +153,53 @@ function isFactoryView(value: unknown): value is FactoryMcpConnections {
   );
 }
 
-const FIELDS: ReadonlySet<unknown> = new Set(['name', 'displayName', 'url', 'header', 'apiKey']);
+/** Why the server takes no client ID and secret, or would have its secret sent somewhere else. */
+export type NoClientSecret =
+  | { kind: 'no-client-secret'; reason: NoClientSecretReason }
+  /** The token address is on another host than the person was shown: nothing was sent there. */
+  | { kind: 'token-host-moved' };
+
+function clientSecretAnswer(error: unknown): NoClientSecret | null {
+  const code = codeOf(error);
+  if (code === 'token_host_moved') return { kind: 'token-host-moved' };
+  if (code === 'no_client_credentials' && isObject(error) && isNoClientSecretReason(error.reason)) {
+    return { kind: 'no-client-secret', reason: error.reason };
+  }
+  return null;
+}
+
+/** What a connection is given to act with from now on. */
+export type NewCredentials =
+  | { auth: 'api_key'; url: string; apiKey: string; header: string; scheme: McpDraft['scheme'] }
+  | {
+      auth: 'client_credentials';
+      url: string;
+      tokenHost: string;
+      clientId: string;
+      clientSecret: string;
+      scope: string;
+    };
+
+export type CredentialsAnswer =
+  | { kind: 'changed'; connection: McpConnection }
+  /** The new credentials were tried and did not work: nothing changed. */
+  | { kind: 'check-failed'; reason: CheckFailure }
+  | { kind: 'address-changed' }
+  | { kind: 'connection-changed' }
+  | NoClientSecret
+  | Invalid
+  | Failure;
+
+const FIELDS: ReadonlySet<unknown> = new Set([
+  'name',
+  'displayName',
+  'url',
+  'header',
+  'apiKey',
+  'clientId',
+  'clientSecret',
+  'scope',
+]);
 
 function invalidOf(error: unknown): Invalid | null {
   if (!isObject(error) || error.error !== 'invalid_connection') return null;
@@ -147,7 +250,11 @@ export type McpConnectionsService = {
     workspace: { id: string },
     draft: McpDraft,
   ): Promise<
-    { kind: 'added'; connection: McpConnection } | Invalid | { kind: 'name-taken' } | Failure
+    | { kind: 'added'; connection: McpConnection }
+    | Invalid
+    | { kind: 'name-taken' }
+    | NoClientSecret
+    | Failure
   >;
   /** Sends only what is given: a key left empty, or a field left out, stays as it is. */
   edit(
@@ -155,6 +262,16 @@ export type McpConnectionsService = {
     connectionId: string,
     change: McpChange,
   ): Promise<{ kind: 'edited'; connection: McpConnection } | Invalid | Failure>;
+  /**
+   * Changes who a connection acts as, to a key or a service account. They are tried first, and one
+   * that does not work changes nothing; `saveAnyway` keeps it all the same.
+   */
+  setCredentials(
+    workspace: { id: string },
+    connectionId: string,
+    credentials: NewCredentials,
+    saveAnyway?: boolean,
+  ): Promise<CredentialsAnswer>;
   setGrants(
     workspace: { id: string },
     connectionId: string,
@@ -169,10 +286,11 @@ export type McpConnectionsService = {
     workspace: { id: string },
     factoryId: string,
   ): Promise<{ kind: 'found'; view: FactoryMcpConnections } | Failure>;
-  /** Whether the server at `url` offers a sign-in Consola can use: the relay asks it. */
+  /** The ways the server at `url` may be connected: the relay asks it. */
   signInOptions(workspace: { id: string }, url: string): Promise<SignInOptionsAnswer>;
   /**
-   * Starts a sign-in to a connection that signs in, as the person: where the browser goes. `shown`
+   * Starts a sign-in to a connection, as the person: where the browser goes. What it acts with now
+   * works until the sign-in finishes. `shown`
    * is what they were told before they said yes, and the API refuses one that no longer holds.
    */
   startSignIn(
@@ -203,12 +321,15 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
     async add(workspace, draft) {
       try {
         const { name, displayName, url, scheme, auth, apiKey, owner, grants } = draft;
+        const { clientId, clientSecret, scope, tokenHost } = draft;
         const header = draft.header.trim();
-        // A connection that signs in sends no key and no header: it has none.
+        // Each way sends its own secret and no other: what was typed for another stays here.
         const reach =
           auth === 'oauth'
             ? { auth, apiKey: '' }
-            : { auth, ...(header === '' ? {} : { header }), scheme, apiKey };
+            : auth === 'client_credentials'
+              ? { auth, apiKey: '', clientId, clientSecret, scope: scope.trim(), tokenHost }
+              : { auth, ...(header === '' ? {} : { header }), scheme, apiKey };
         const answer = await onWorkspace(workspace.id, (api) =>
           api.POST('/api/mcp-connections', {
             body: { name, displayName: displayName.trim(), url, ...reach, owner, grants },
@@ -223,7 +344,11 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
         if (response.status === 409 && codeOf(error) === 'name_taken') {
           return { kind: 'name-taken' };
         }
-        return sharedAnswer(answer) ?? UNAVAILABLE;
+        return (
+          (response.status === 409 ? clientSecretAnswer(error) : null) ??
+          sharedAnswer(answer) ??
+          UNAVAILABLE
+        );
       } catch {
         return UNAVAILABLE;
       }
@@ -251,6 +376,48 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
           return { kind: 'edited', connection: data };
         }
         if (response.status === 400) return invalidOf(error) ?? UNAVAILABLE;
+        return sharedAnswer(answer) ?? UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async setCredentials(workspace, connectionId, credentials, saveAnyway = false) {
+      try {
+        const body =
+          credentials.auth === 'api_key'
+            ? {
+                auth: credentials.auth,
+                url: credentials.url,
+                apiKey: credentials.apiKey,
+                ...(credentials.header.trim() === '' ? {} : { header: credentials.header.trim() }),
+                scheme: credentials.scheme,
+                saveAnyway,
+              }
+            : { ...credentials, scope: credentials.scope.trim(), saveAnyway };
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.PUT('/api/mcp-connections/{connectionId}/credentials', {
+            params: { path: { connectionId } },
+            body,
+          }),
+        );
+        if ('kind' in answer) return answer;
+        const { data, error, response } = answer;
+        if (response.status === 200 && isConnection(data)) {
+          return { kind: 'changed', connection: data };
+        }
+        if (response.status === 400) return invalidOf(error) ?? UNAVAILABLE;
+        if (response.status === 409) {
+          const refusal: unknown = error;
+          const code = codeOf(refusal);
+          if (code === 'check_failed' && isObject(refusal) && isCheckFailure(refusal.reason)) {
+            return { kind: 'check-failed', reason: refusal.reason };
+          }
+          if (code === 'address_changed') return { kind: 'address-changed' };
+          if (code === 'connection_changed') return { kind: 'connection-changed' };
+          const other = clientSecretAnswer(refusal);
+          if (other !== null) return other;
+        }
         return sharedAnswer(answer) ?? UNAVAILABLE;
       } catch {
         return UNAVAILABLE;
@@ -332,15 +499,24 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
         if ('kind' in answer) return answer;
         const { data, error, response } = answer;
         if (response.status === 200 && isObject(data)) {
+          if (!isClientSecretOption(data.clientCredentials) || !isKeyOption(data.apiKey)) {
+            return UNAVAILABLE;
+          }
+          const ways = { clientSecret: data.clientCredentials, apiKey: data.apiKey };
           if (
             data.offered === true &&
             typeof data.signInHost === 'string' &&
             typeof data.sameSite === 'boolean'
           ) {
-            return { kind: 'offered', signInHost: data.signInHost, sameSite: data.sameSite };
+            return {
+              kind: 'offered',
+              signInHost: data.signInHost,
+              sameSite: data.sameSite,
+              ...ways,
+            };
           }
           if (data.offered === false && isNoSignInReason(data.reason)) {
-            return { kind: 'not-offered', reason: data.reason };
+            return { kind: 'not-offered', reason: data.reason, ...ways };
           }
           return UNAVAILABLE;
         }
@@ -376,7 +552,6 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
           const refusal: unknown = error;
           if (code === 'address_changed') return { kind: 'address-changed' };
           if (code === 'sign_in_moved') return { kind: 'sign-in-moved' };
-          if (code === 'not_oauth') return { kind: 'not-oauth' };
           if (code === 'registration_refused' && isObject(refusal)) {
             const reason = refusal.reason === 'redirect' ? 'redirect' : 'other';
             return { kind: 'registration-refused', reason };

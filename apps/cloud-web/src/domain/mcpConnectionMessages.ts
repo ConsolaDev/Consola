@@ -1,11 +1,15 @@
-import { brandOfMcp } from './mcpList';
+import type { ActAs, ServiceMethod } from './mcpActAs';
+import type { ServiceAccountGuide } from './mcpCatalogue';
+import { brandOfMcp, serviceOf } from './mcpList';
 import type { AvailableMcp } from './mcpList';
 import { serverKey } from './pluginServers';
 import type { PluginServerState } from './pluginServers';
 import { oneLine } from './plugins';
 import type { McpRow } from './plugins';
 import { messageForRefusal } from './refusal';
+import { actsAsNoOne } from './mcpConnections';
 import type {
+  CheckFailure,
   FactoryMcpConnections,
   FactoryName,
   McpAccess,
@@ -14,6 +18,7 @@ import type {
   McpHealth,
   McpSignInResult,
   McpTools,
+  NoClientSecretReason,
   NoSignInReason,
   Owner,
   RegistrationRefusal,
@@ -212,9 +217,16 @@ export function toolsReadWords(names: McpTools['names']): string {
   return `The relay read ${toolsSummary(names)}.`;
 }
 
+/** What a connection holds to prove who it is. */
+const HELD_WORDS: Record<McpConnection['auth'], string> = {
+  oauth: 'sign-in',
+  api_key: 'key',
+  client_credentials: 'client ID and secret',
+};
+
 /** Remove's question, asked in place. */
 export function removeQuestion(connection: McpConnection): string {
-  const held = connection.auth === 'oauth' ? 'sign-in' : 'key';
+  const held = HELD_WORDS[connection.auth];
   return `Remove \`${connection.name}\`? Agents that name it lose its tools, and Consola forgets its ${held}. Nothing changes on the server.`;
 }
 
@@ -308,12 +320,12 @@ function hostOf(url: string): string {
 }
 
 /**
- * What the dialog and Sign in again say before the person leaves for the service: whose account the
- * connection will use, and which server will use it, by host. Never by the name shown, which
- * anyone who edits the connection chooses.
+ * What is said before the person leaves for the service: whose account the connection will use, and
+ * which server will use it, by host. Never by the name shown, which anyone who edits the connection
+ * chooses.
  */
 export function accountUseWords({ url, signInHost }: SignInTo): string {
-  return `You sign in at ${signInHost}. The server at ${hostOf(url)} then uses your account there, and every agent granted this connection acts as you. A service account is better for something several people use.`;
+  return `You sign in at ${signInHost}. The server at ${hostOf(url)} then uses your account there, for every agent granted this connection.`;
 }
 
 /** The warning beside it when the two hosts are not one site; null when they are. */
@@ -323,6 +335,16 @@ export function otherSiteWarning({ url, signInHost, sameSite }: SignInTo): strin
     : `Careful: ${signInHost} and ${hostOf(url)} are different sites, so different people may run them. Continue only if you trust the server at ${hostOf(url)} with your account at ${signInHost}.`;
 }
 
+/** The warning where a client secret would go to another site than the server's; null where not. */
+export function otherTokenSiteWarning(
+  url: string,
+  to: { tokenHost: string; sameSite: boolean },
+): string | null {
+  return to.sameSite
+    ? null
+    : `Careful: ${to.tokenHost} and ${hostOf(url)} are different sites, so different people may run them. Continue only if you trust ${to.tokenHost} with this secret.`;
+}
+
 /**
  * The main button where a server offers a sign-in: "Sign in with Notion", by the vendor whose host
  * the server's is, else by that host.
@@ -330,70 +352,22 @@ export function otherSiteWarning({ url, signInHost, sameSite }: SignInTo): strin
 export function signInWithLabel(url: string): string {
   return `Sign in with ${brandOfMcp(url)?.name ?? hostOf(url)}`;
 }
-export const USE_API_KEY = 'Use an API key instead';
-export const USE_SIGN_IN = 'Sign in instead';
-
-/** How an address's sign-in stands, under it in the dialog. */
-export const NOT_ASKED_SIGN_IN = 'Consola asks the server how to sign in.';
-export const ASKING_SIGN_IN = 'Asking the server how to sign in…';
-export function signInOffered(signInHost: string): string {
-  return `You can sign in at ${signInHost}.`;
-}
-
-/** Why an address offers no sign-in Consola can use, so an API key is the way. */
-export function noSignInWords(reason: NoSignInReason): string {
-  switch (reason) {
-    case 'no_sign_in':
-      return 'This server asks for no sign-in: connect it with an API key.';
-    case 'resource_mismatch':
-      return 'This server’s sign-in names another server, so Consola won’t sign in there. Use an API key.';
-    case 'issuer_mismatch':
-      return 'This server’s sign-in names another service than the one it points to, so Consola won’t sign in there. Use an API key.';
-    case 'no_pkce':
-      return 'This server’s sign-in doesn’t protect its codes (PKCE), so Consola won’t use it. Use an API key.';
-    case 'unsupported':
-      return 'This server’s sign-in isn’t one Consola can use. Use an API key.';
-    case 'unsafe_address':
-      return 'This server’s sign-in sends people to an address that isn’t public https, so Consola won’t use it. Use an API key.';
-    case 'unreachable':
-      return 'This server didn’t answer, so Consola can’t tell how it is signed in to. Check the address, or use an API key.';
-    case 'no_client':
-      return 'This server’s service only lets apps it already knows sign in, and Consola isn’t one of them. Use an API key.';
-    case 'needs_public_address':
-      return 'This server’s service only lets apps at a public https address sign in, and this Consola isn’t at one. Open Consola at its public address, or use an API key.';
-  }
-}
-
-/** Why a server could not be asked how it is signed in to: an API key is the way meanwhile. */
+/** Why a server could not be asked what it takes: an API key can be tried meanwhile. */
 export function signInUnknownWords(why: SignInUnknown): string {
   switch (why.kind) {
     case 'invalid':
       return why.message;
     case 'relay-not-configured':
-      return 'Signing in isn’t set up on this Consola: it has no relay. Use an API key, or ask whoever runs it.';
+      return 'This Consola has no relay to ask servers with. Use an API key, or ask whoever runs it to set one up.';
     case 'not-configured':
-      return 'Signing in isn’t set up on this Consola: it has no `CONNECTION_SECRETS_KEY`. An API key needs it too, so ask whoever runs it.';
+      return 'MCP connections aren’t set up on this Consola: it has no `CONNECTION_SECRETS_KEY`. An API key needs it too, so ask whoever runs it.';
     case 'relay-unavailable':
-      return 'Consola’s relay didn’t answer, so Consola couldn’t ask this server how to sign in. You can use an API key instead.';
+      return 'Consola’s relay didn’t answer, so it couldn’t ask this server what it takes. You can use an API key.';
     case 'unavailable':
-      return 'Consola Cloud didn’t answer, so it couldn’t ask this server how to sign in. You can use an API key instead.';
+      return 'Consola Cloud didn’t answer, so it couldn’t ask this server what it takes. You can use an API key.';
     default:
       return messagesForMcpAnswer(why);
   }
-}
-
-/**
- * Who a signed-in connection acts as: a member by name, one who left (`nameOf` answers null), the
- * person who signed in while the members are not read (`undefined`), or no one yet.
- */
-export function actsAsWords(
-  actsAs: string | null,
-  nameOf: (personId: string) => string | null | undefined,
-): string {
-  if (actsAs === null) return 'Not signed in yet.';
-  const name = nameOf(actsAs);
-  if (name === undefined) return 'Acts as the person who signed in.';
-  return name === null ? 'Acts as someone no longer in this workspace.' : `Acts as ${name}.`;
 }
 
 /** The action that signs a connection in: Sign in the first time, Sign in again after. */
@@ -447,7 +421,7 @@ export function signInResultWords(
     case 'issuer_mismatch':
       return 'The service that answered wasn’t the one the sign-in began with, so Consola refused it and nothing changed.';
     case 'connection_changed':
-      return 'The connection was removed or moved to another address meanwhile, so nothing changed.';
+      return 'The connection was removed, or its address or who it acts as changed meanwhile, so nothing changed.';
     case 'unavailable':
       return 'The relay or the service didn’t answer, and nothing changed. Try again in a moment.';
     case 'not_saved':
@@ -471,7 +445,7 @@ export function signInHealthWords(
 ): string | null {
   const manages = place === 'servers' || place === 'servers-no-relay';
   if (actsAs === null && health !== 'needs_reconnect') {
-    return manages ? 'Press Sign in to connect it.' : 'An owner or admin signs it in.';
+    return manages ? 'Choose who agents act as.' : 'An owner or admin chooses who agents act as.';
   }
   if (health === 'refused') {
     return manages
@@ -484,10 +458,31 @@ export function signInHealthWords(
       ? 'The person this connection acted as left the workspace.'
       : 'Its sign-in ended or the server refused it.';
   if (!manages) return `${why} An owner or admin signs it in again.`;
-  const how = `${why} Press ${signInActionLabel(actsAs)} to connect it.`;
-  return actsAs === null
-    ? how
-    : `${how} If the server refuses it again, its admin may have to allow Consola first.`;
+  if (actsAs === null) return `${why} Choose who agents act as now.`;
+  return `${why} Press ${signInActionLabel(actsAs)} to connect it. If the server refuses it again, its admin may have to allow Consola first.`;
+}
+
+/** A service account's health, said for its client ID and secret. */
+export function serviceAccountHealthWords(
+  { health, reconnectReason }: ConnectionHealthFacts,
+  place: McpHealthPlace,
+): string | null {
+  const manages = place === 'servers' || place === 'servers-no-relay';
+  const again =
+    place === 'factory'
+      ? `An owner or admin can enter them again in ${MCPS_PLACE}.`
+      : 'Ask an owner or admin to enter them again.';
+  if (health === 'needs_reconnect') {
+    const why =
+      reconnectReason === 'credentials_refused'
+        ? 'The service refused its client ID and secret, or the token they gave.'
+        : 'It needs its client ID and secret again.';
+    return `${why} ${manages ? `Press ${ENTER_CREDENTIALS}.` : again}`;
+  }
+  if (health !== 'refused') return null;
+  return manages
+    ? 'The server refused this service account, does not speak MCP at this address, or listed too much to read. Check what the account may reach, then press Check.'
+    : 'The server refused this service account, or its tools could not be read. Ask an owner or admin to check it.';
 }
 
 /** What the page says when a sign-in could not start, or what to do about it. */
@@ -495,39 +490,98 @@ export function signInStartWords(
   answer:
     | McpFailure
     | { kind: 'no-sign-in'; reason: NoSignInReason }
-    | { kind: 'not-oauth' }
     | { kind: 'registration-refused'; reason: RegistrationRefusal }
     | { kind: 'address-changed' }
     | { kind: 'sign-in-moved' }
     | { kind: 'too-many' }
-    | { kind: 'not-offered'; reason: NoSignInReason }
-    | { kind: 'invalid'; message: string }
     | { kind: 'unsafe-address' },
 ): string {
   switch (answer.kind) {
     case 'no-sign-in':
-    case 'not-offered':
-      return noSignInWords(answer.reason);
-    case 'invalid':
-      return answer.message;
+      return signInOffWords(answer.reason, 'This server');
     case 'address-changed':
-      return 'This connection’s address changed meanwhile, so you weren’t sent anywhere. Look at its address now, then try again.';
+      return ADDRESS_CHANGED;
     case 'sign-in-moved':
-      return 'This server now signs people in somewhere else than you were told, so you weren’t sent there. Try again to see where.';
+      return 'This server now signs people in somewhere else than you were told, so you weren’t sent there. Look at where, then try again.';
     case 'too-many':
       return 'You started too many sign-ins in the last ten minutes. Wait a few minutes, then try again.';
-    case 'not-oauth':
-      return 'This connection uses an API key. Remove it and add it again to sign in instead.';
     case 'registration-refused':
       return answer.reason === 'redirect'
-        ? 'The service won’t send people back to this Consola’s address, so the sign-in can’t start. Some services take only a public https address. Open Consola at its public address, or remove this connection and add it again with an API key.'
-        : 'The service refused to register Consola as an app, so the sign-in can’t start. Remove this connection and add it again with an API key.';
+        ? 'The service won’t send people back to this Consola’s address, so you can’t sign in from here. Open Consola at a public https address, or use a service account.'
+        : 'The service refused to register Consola as an app, so you can’t sign in. Use a service account instead.';
     case 'unsafe-address':
       return 'The service answered a sign-in page that isn’t public https, so Consola won’t send you there.';
     default:
       return messagesForMcpAnswer(answer);
   }
 }
+
+/** Said when a connection moved while the person was choosing: nothing went anywhere. */
+const ADDRESS_CHANGED =
+  'This connection’s address changed meanwhile, so nothing was sent. Look at its address now, then try again.';
+
+/** Why the credentials just typed changed nothing. */
+export function credentialsWords(
+  answer:
+    | McpFailure
+    | { kind: 'check-failed'; reason: CheckFailure }
+    | { kind: 'address-changed' }
+    | { kind: 'connection-changed' }
+    | { kind: 'token-host-moved' }
+    | { kind: 'no-client-secret'; reason: NoClientSecretReason },
+  { url, method, tokenHost }: { url: string; method: ServiceMethod; tokenHost: string | null },
+): string {
+  switch (answer.kind) {
+    case 'check-failed':
+      return checkFailedWords(answer.reason, hostOf(url), method, tokenHost ?? 'the service');
+    case 'address-changed':
+      return ADDRESS_CHANGED;
+    case 'connection-changed':
+      return 'Someone else changed who it acts as meanwhile, so nothing of yours was saved. Look at it now, then try again.';
+    case 'token-host-moved':
+      return 'This server would now have the secret sent somewhere else than you were told, so it wasn’t sent. Look at where, then try again.';
+    case 'no-client-secret':
+      return clientSecretOffWords(answer.reason);
+    default:
+      return messagesForMcpAnswer(answer);
+  }
+}
+
+function checkFailedWords(
+  reason: CheckFailure,
+  host: string,
+  method: ServiceMethod,
+  tokenHost: string,
+): string {
+  switch (reason) {
+    case 'credentials_refused':
+      return `${tokenHost} refused this client ID and secret. Check that you copied both whole, and the scopes.`;
+    case 'token_unreachable':
+      return `${tokenHost} didn’t answer. Try again in a moment.`;
+    case 'unauthorized':
+      return method === 'api_key'
+        ? `${host} refused this key. Check that you copied all of it, and that the service lets keys in.`
+        : `${host} refused this service account. Check that it may use this server.`;
+    case 'refused':
+      return method === 'api_key'
+        ? `${host} answered, but won’t let this key in. Check what it may reach.`
+        : `${host} answered, but won’t let this service account in. Check what it may reach.`;
+    case 'not_mcp':
+      return `${host} answered, but not as an MCP server. Check the address.`;
+    case 'too_large':
+      return `${host} lists more tools than Consola keeps.`;
+    case 'unreachable':
+      return `${host} didn’t answer. Try again in a moment.`;
+  }
+}
+
+/** Whether what was typed may be kept though it did not work: not where nothing was reached. */
+export function maySaveAnyway(answer: { kind: string }): boolean {
+  return answer.kind === 'check-failed' || answer.kind === 'relay-unavailable' || answer.kind === 'relay-not-configured';
+}
+export const SAVE_ANYWAY = 'Save it anyway';
+/** Over why a change of who it acts as came to nothing. */
+export const NOTHING_CHANGED = 'Nothing changed';
 
 /** What a connection's health is said from. */
 export type ConnectionHealthFacts = Pick<
@@ -540,28 +594,41 @@ export function connectionHealthWords(
   connection: ConnectionHealthFacts,
   place: McpHealthPlace,
 ): string {
-  return (
-    (connection.auth === 'oauth' ? signInHealthWords(connection, place) : null) ??
-    healthWords(connection.health, place)
-  );
+  const own =
+    connection.auth === 'oauth'
+      ? signInHealthWords(connection, place)
+      : connection.auth === 'client_credentials'
+        ? serviceAccountHealthWords(connection, place)
+        : null;
+  return own ?? healthWords(connection.health, place);
 }
 
-/** A connection's health in a word or two, beside its row, for a key or a sign-in. */
-export function connectionHealthLabel(
-  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
-): string {
-  const { auth, actsAs, health } = connection;
-  if (auth === 'oauth' && health === 'needs_reconnect') return 'Sign in again';
+/** What a connection's state is said from. */
+export type ConnectionFacts = Pick<
+  McpConnection,
+  'auth' | 'actsAs' | 'serviceAccount' | 'health' | 'reconnectReason'
+>;
+
+/** A connection's health in a word or two, beside its row, for what it proves who it is with. */
+export function connectionHealthLabel(connection: ConnectionFacts): string {
+  const { auth, actsAs, health, reconnectReason } = connection;
+  if (auth === 'client_credentials') {
+    if (health === 'needs_reconnect' && reconnectReason === 'credentials_refused') {
+      return 'Credentials refused';
+    }
+    return health === 'needs_reconnect' || actsAsNoOne(connection)
+      ? 'Credentials needed'
+      : MCP_HEALTH_LABELS[health];
+  }
   if (auth === 'oauth' && actsAs === null) return 'Not signed in';
+  if (auth === 'oauth' && health === 'needs_reconnect') return 'Sign in again';
   return MCP_HEALTH_LABELS[health];
 }
 
 /** The same as a title over what to do about it, beside the button whose words the label is. */
-export function connectionHealthTitle(
-  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
-): string {
-  const { auth, health } = connection;
-  return auth === 'oauth' && health === 'needs_reconnect'
+export function connectionHealthTitle(connection: ConnectionFacts): string {
+  const { auth, actsAs, health } = connection;
+  return auth === 'oauth' && actsAs !== null && health === 'needs_reconnect'
     ? 'Signed out'
     : connectionHealthLabel(connection);
 }
@@ -582,7 +649,7 @@ const HEALTH_TONES: Record<McpHealth, McpTone> = {
  * that no factory may use it yet or that its server's tools changed.
  */
 export function connectionState(
-  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health' | 'tools' | 'grants'>,
+  connection: ConnectionFacts & Pick<McpConnection, 'tools' | 'grants'>,
   canManage: boolean,
 ): { tone: McpTone; words: string } {
   const words = connectionHealthLabel(connection);
@@ -599,26 +666,252 @@ export function connectionState(
   };
 }
 
-/** What a person has to do before a connection works: sign in, enter its key, or nothing known. */
-export function needOf(
-  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
-): 'sign-in' | 'key' | null {
-  const { auth, actsAs, health } = connection;
-  if (auth === 'oauth') return health === 'needs_reconnect' || actsAs === null ? 'sign-in' : null;
-  return health === 'needs_reconnect' ? 'key' : null;
+/** What a person has to do before a connection works, or nothing known. */
+export type McpNeed = 'sign-in' | 'key' | 'credentials';
+
+export function needOf(connection: ConnectionFacts): McpNeed | null {
+  const { auth, health } = connection;
+  const waits = health === 'needs_reconnect' || actsAsNoOne(connection);
+  if (!waits) return null;
+  return auth === 'oauth' ? 'sign-in' : auth === 'api_key' ? 'key' : 'credentials';
+}
+
+/** The button for it: a connection nobody signed in to yet asks who agents act as first. */
+export function needLabel(need: McpNeed, connection: ConnectionFacts): string {
+  switch (need) {
+    case 'key':
+      return ENTER_KEY;
+    case 'credentials':
+      return ENTER_CREDENTIALS;
+    case 'sign-in':
+      return actsAsNoOne(connection) ? SET_UP : signInActionLabel(connection.actsAs);
+  }
 }
 
 /** Whether a connection works as it was last found: only then does a page call it Connected. */
-export function isConnected(
-  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'health'>,
-): boolean {
+export function isConnected(connection: ConnectionFacts): boolean {
   return connectionHealthLabel(connection) === MCP_HEALTH_LABELS.ok;
+}
+
+// Who agents act as.
+
+export const ACT_AS_QUESTION = 'Who should agents act as?';
+export const SERVICE_ACCOUNT = 'Service account';
+export const SERVICE_ACCOUNT_LINE =
+  'Keeps working when people leave. Reaches only what you give it.';
+export const SERVICE_ACCOUNT_TAG = 'Best for shared connections';
+export const YOU = 'You';
+export const YOU_LINE = 'Agents act as you, with your access.';
+export const USE_SERVICE_ACCOUNT = 'Use a service account';
+
+export const METHOD_WORDS: Record<ServiceMethod, string> = {
+  api_key: 'API key',
+  client_credentials: 'Client ID and secret',
+};
+export const METHOD_LEGEND = 'How the service account connects';
+
+/** Said under a key: a pasted key is never called a service account's. */
+export const KEY_ACTS_AS = 'Agents act as whoever this key belongs to.';
+export const HOW_TO_GET = 'How to get one';
+export const HOW_SENT = 'How it is sent';
+export const CLIENT_ID_LABEL = 'Client ID';
+export const CLIENT_SECRET_LABEL = 'Client secret';
+export const API_KEY_LABEL = 'API key';
+export const SCOPES_LABEL = 'Scopes';
+export const SCOPES_HINT = 'Leave empty unless the service asks for them. One space between each.';
+
+/** Where a secret goes: the one host it is sent to. */
+export function whereSecretGoes(host: string): string {
+  return `Sealed, and sent only to ${host}.`;
+}
+
+/** What a sentence calls a server: its vendor where the host is the vendor's, else that host. */
+export function serverNameOf(url: string): string {
+  const brand = brandOfMcp(url);
+  if (brand !== null) return brand.name;
+  try {
+    return new URL(url).host;
+  } catch {
+    return 'This server';
+  }
+}
+
+/** Why You is off, at a server whose sign-in Consola can't use. */
+export function signInOffWords(reason: NoSignInReason, name: string): string {
+  switch (reason) {
+    case 'no_sign_in':
+      return `${name} has no sign-in Consola can use.`;
+    case 'resource_mismatch':
+      return 'Its sign-in names another server, so Consola won’t use it.';
+    case 'issuer_mismatch':
+      return 'Its sign-in names another service than it points to, so Consola won’t use it.';
+    case 'no_pkce':
+      return 'Its sign-in doesn’t protect its codes (PKCE), so Consola won’t use it.';
+    case 'unsupported':
+      return 'Its sign-in isn’t one Consola can use.';
+    case 'unsafe_address':
+      return 'Its sign-in page isn’t at a public https address, so Consola won’t use it.';
+    case 'unreachable':
+      return `${name} didn’t answer, so Consola can’t tell whether you can sign in.`;
+    case 'no_client':
+      return 'Only apps it already knows may sign in, and Consola isn’t one of them.';
+    case 'needs_public_address':
+      return 'It signs in only apps at a public https address, and this Consola isn’t at one.';
+  }
+}
+
+/** Why the client ID and secret are off: the server's answer, or that it could not be asked. */
+export function clientSecretOffWords(why: NoClientSecretReason | 'unknown'): string {
+  switch (why) {
+    case 'not_offered':
+    case 'no_sign_in':
+      return 'This server takes no client ID and secret.';
+    case 'unreachable':
+      return 'This server didn’t answer, so Consola can’t tell whether it takes these.';
+    case 'unknown':
+      return 'Consola couldn’t ask this server whether it takes these.';
+    default:
+      return 'This server’s way of taking these isn’t one Consola can use safely.';
+  }
+}
+
+/** Why You is off where the server could not be asked; what to do is said under the cards. */
+export const SIGN_IN_NOT_KNOWN = 'Consola couldn’t ask this server whether you can sign in.';
+/** On You, before there is a whole address to ask. */
+export const SIGN_IN_AFTER_ADDRESS = 'Enter the address to see whether you can sign in.';
+/** For a screen reader, while the server is asked. */
+export const ASKING_WAYS = 'Asking the server what it takes…';
+/** For a screen reader, once it answered that both can be used. */
+export const BOTH_WAYS = 'You can use a service account, or sign in.';
+
+/** The service recommends a client ID and secret. */
+export function recommendsWords(name: string): string {
+  return `${name} recommends this.`;
+}
+
+/** How a service account gets what it needs at a well-known service, told by the server's address. */
+export function howToGetOf(url: string, method: ServiceMethod): ServiceAccountGuide | null {
+  return serviceOf(url)?.serviceAccount.guides[method] ?? null;
+}
+
+/** Who keeps their access when who it acts as changes; null where none has any. */
+export function accessKeptWords(
+  grants: McpConnection['grants'],
+  nameOf: (factoryId: string) => string,
+): string | null {
+  const names = grants.map(({ factoryId }) => nameOf(factoryId)).sort((a, b) => a.localeCompare(b));
+  if (names.length === 0) return null;
+  if (names.length === 1) return `${names[0]} keeps its access.`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} keep their access.`;
+  return `All ${names.length} factories keep their access.`;
+}
+
+/** What happens to what it used before, when it acts as `to` instead; null where it used nothing. */
+export function oldCredentialWords(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'serviceAccount'>,
+  to: ActAs,
+  personOf: (personId: string) => string | null | undefined,
+): string | null {
+  if (actsAsNoOne(connection)) return null;
+  const { auth, actsAs } = connection;
+  const name = actsAs === null ? null : personOf(actsAs);
+  const old =
+    auth === 'oauth'
+      ? typeof name === 'string'
+        ? `${oneLine(name, 60)}’s sign-in`
+        : 'the sign-in it has'
+      : `its old ${HELD_WORDS[auth]}`;
+  return to === 'person'
+    ? `Once you have signed in, Consola forgets ${old}.`
+    : `Once this works, Consola forgets ${old}.`;
+}
+
+/** Who a connection acts as now, and how it proves it. */
+export type ActsAsIdentity = {
+  kind: 'person' | 'service_account' | 'key' | 'no-one';
+  name: string;
+  how: string;
+};
+
+export function actsAsIdentity(
+  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'serviceAccount' | 'header' | 'scheme'>,
+  personOf: (personId: string) => string | null | undefined,
+): ActsAsIdentity {
+  const { auth, actsAs, serviceAccount, header, scheme } = connection;
+  if (auth === 'api_key') {
+    return { kind: 'key', name: 'Whoever its key belongs to', how: keyFact(header, scheme) };
+  }
+  if (auth === 'client_credentials') {
+    return serviceAccount === null
+      ? { kind: 'no-one', name: 'No one now', how: 'Its address changed, so Consola forgot who it acted as.' }
+      : {
+          kind: 'service_account',
+          name: 'A service account',
+          how: `Its secret goes only to ${serviceAccount.tokenHost}`,
+        };
+  }
+  if (actsAs === null) {
+    return {
+      kind: 'no-one',
+      name: 'No one yet',
+      how: 'Agents can’t use it until they act as someone.',
+    };
+  }
+  const name = personOf(actsAs);
+  return {
+    kind: 'person',
+    name:
+      name === undefined
+        ? 'The person who signed in'
+        : (name ?? 'Someone no longer in this workspace'),
+    how: 'Their own sign-in',
+  };
+}
+
+/** In a connection's drawer, over who it acts as. */
+export const ACTS_AS_TITLE = 'Acts as';
+export const CHANGE_ACTS_AS = 'Change';
+/** Beside a connection that acts as a person: with the button that does it. */
+export const SERVICE_ACCOUNT_STAYS = 'A service account keeps working when people leave.';
+/** What a service account's client ID is, as a fact. */
+export const CLIENT_ID_FACT = 'Client ID';
+
+/** Said once who it acts as changed. */
+export function actsNowWords(auth: McpConnection['auth']): string {
+  switch (auth) {
+    case 'oauth':
+      return 'Agents now act as you.';
+    case 'client_credentials':
+      return 'Agents now act as the service account.';
+    case 'api_key':
+      return 'Agents now act as whoever the key belongs to.';
+  }
+}
+
+/** The main button of the question: what pressing it does. */
+export function submitWords({
+  actAs,
+  method,
+  url,
+  adding,
+}: {
+  actAs: ActAs | null;
+  method: ServiceMethod;
+  url: string;
+  /** A new connection, rather than one that changes who it acts as. */
+  adding: boolean;
+}): string {
+  if (actAs === 'person') return signInWithLabel(url);
+  if (adding || actAs === null) return adding ? 'Connect' : 'Change';
+  return method === 'api_key' ? 'Use this key' : 'Use this service account';
 }
 
 // The MCPs page's rows.
 
 export const MANAGE = 'Manage';
 export const ENTER_KEY = 'Enter key';
+export const ENTER_CREDENTIALS = 'Enter credentials';
+export const SET_UP = 'Set up';
 
 /** Why a server a plugin names can't be connected, in a word or two; its drawer says it whole. */
 export function cannotConnectLabel(
@@ -700,7 +993,7 @@ export const READ_TOOLS = 'Read-only';
 export const WRITE_TOOLS = 'Can change things';
 export const NO_TOOLS = 'The server lists no tools.';
 export const TOOLS_AFTER_CONNECT = 'Connect to see its tools.';
-export const TOOLS_AFTER_SIGN_IN = 'Sign in to see its tools.';
+export const TOOLS_AFTER_ACTS_AS = 'Its tools are read once agents can act as someone.';
 export const TOOLS_NOT_READ = 'Its tools haven’t been read yet.';
 export function noFactoryWords(canManage: boolean): string {
   return canManage ? NOT_GRANTED_HINT : 'None of the factories you see may use it.';
@@ -726,14 +1019,6 @@ export const CHECK_FAILED = 'It couldn’t be checked';
 export const SIGN_IN_FAILED = 'The sign-in couldn’t start';
 export const REMOVE_FAILED = 'It couldn’t be removed';
 
-/** What sharing a connection means, in its drawer. */
-export const SHARED_TITLE = 'Shared connection';
-export function sharedWords(auth: McpConnection['auth']): string {
-  return auth === 'oauth'
-    ? 'Agents of every factory it’s granted to act as the person who signed in. A service account is safer than a person’s own.'
-    : 'Agents of every factory it’s granted to use this one key. A key made for agents is safer than a person’s own.';
-}
-
 /** What to weigh before connecting a server. */
 export const TRUST_TITLE = 'Before you connect';
 export function trustServerWords(host: string | null): string {
@@ -746,26 +1031,18 @@ export const CANNOT_TITLE = 'Can’t be connected';
 /** Over who to ask, for a member. */
 export const NOT_CONNECTED_TITLE = 'Not connected yet';
 
-/** How a connection proves who it is, as a fact: "As Dana", or "API key, in x-api-key". */
-export function signInFact(
-  connection: Pick<McpConnection, 'auth' | 'actsAs' | 'header' | 'scheme'>,
-  nameOf: (personId: string) => string | null | undefined,
-): string {
-  if (connection.auth === 'oauth') return actsAsWords(connection.actsAs, nameOf).replace(/\.$/, '');
-  return keyFact(connection.header, connection.scheme);
-}
-
 function keyFact(header: string, scheme: McpConnection['scheme']): string {
   return scheme === 'bearer' && header === 'authorization'
     ? 'API key, as a Bearer token'
     : `API key, in ${oneLine(header, 80)}`;
 }
 
-/** How a server that is not added is signed in to, as far as its plugin or the list says. */
-export function availableSignInFact(mcp: AvailableMcp): string {
-  if (mcp.kind === 'service') {
-    return mcp.service.auth.includes('api_key') ? 'A sign-in or an API key' : 'A sign-in';
-  }
+/** Who agents could act as at a server that is not added. */
+export const AVAILABLE_ACTS_AS = 'A service account, or a person';
+
+/** The key a plugin says its server takes, or null where it says none. */
+export function availableKeyFact(mcp: AvailableMcp): string | null {
+  if (mcp.kind === 'service') return null;
   const key = serverKey(mcp.row);
   switch (key.kind) {
     case 'header':
@@ -773,7 +1050,7 @@ export function availableSignInFact(mcp: AvailableMcp): string {
     case 'many':
       return `API keys, in ${key.headers.map((header) => oneLine(header, 60)).join(', ')}`;
     case 'unsaid':
-      return 'A sign-in or an API key';
+      return null;
   }
 }
 

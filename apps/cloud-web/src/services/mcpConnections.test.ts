@@ -5,6 +5,7 @@ import type {
   McpConnections,
 } from '../domain/mcpConnections';
 import type { McpDraft } from '../domain/mcpConnections';
+import { NO_SECRETS } from '../domain/mcpActAs';
 import { createMcpConnectionsService } from './mcpConnections';
 
 const SPROCKET = { id: 'ws-sprocket' };
@@ -18,6 +19,7 @@ const tracker: McpConnection = {
   scheme: 'bearer',
   auth: 'api_key',
   actsAs: null,
+  serviceAccount: null,
   owner: { kind: 'workspace' },
   health: 'ok',
   reconnectReason: null,
@@ -41,7 +43,9 @@ const draft: McpDraft = {
   header: '',
   scheme: 'bearer',
   auth: 'api_key',
+  ...NO_SECRETS,
   apiKey: 'sk-secret-1',
+  tokenHost: '',
   owner: { kind: 'workspace' },
   grants: [{ factoryId: 'f-1', access: 'read' }],
 };
@@ -144,6 +148,134 @@ describe('add', () => {
         'POST /api/mcp-connections': { status: 503, body: { error: 'connections_not_configured' } },
       }).service.add(SPROCKET, draft),
     ).toEqual({ kind: 'not-configured' });
+  });
+});
+
+describe('a service account', () => {
+  const account = { clientId: 'client-1', tokenHost: 'auth.sprocket.example', scope: null };
+  const acting: McpConnection = {
+    ...tracker,
+    auth: 'client_credentials',
+    serviceAccount: account,
+  };
+  const path = 'PUT /api/mcp-connections/c-1/credentials';
+  const key = {
+    auth: 'api_key',
+    url: tracker.url,
+    apiKey: 'sk-secret-2',
+    header: '',
+    scheme: 'bearer',
+  } as const;
+  const secret = {
+    auth: 'client_credentials',
+    url: tracker.url,
+    tokenHost: 'auth.sprocket.example',
+    clientId: 'client-1',
+    clientSecret: 'cs-secret-1',
+    scope: ' read:me ',
+  } as const;
+
+  it('is added with its ID and secret, the host it goes to, and nothing typed for another way', async () => {
+    const { service, seen } = harness({
+      'POST /api/mcp-connections': { status: 201, body: acting },
+    });
+    const answer = await service.add(SPROCKET, {
+      ...draft,
+      ...secret,
+      apiKey: 'typed-then-left',
+      header: 'x-key',
+    });
+    expect(answer).toEqual({ kind: 'added', connection: acting });
+    expect(JSON.stringify(answer)).not.toContain('cs-secret-1');
+    const sent = JSON.parse(seen[0]?.body ?? '{}');
+    expect(sent).toMatchObject({
+      auth: 'client_credentials',
+      clientId: 'client-1',
+      clientSecret: 'cs-secret-1',
+      scope: 'read:me',
+      tokenHost: 'auth.sprocket.example',
+    });
+    expect(seen[0]?.body).not.toContain('typed-then-left');
+    expect(sent.header).toBeUndefined();
+  });
+
+  it('sends no client secret with a key', async () => {
+    const { service, seen } = harness({
+      'POST /api/mcp-connections': { status: 201, body: tracker },
+    });
+    await service.add(SPROCKET, { ...draft, clientId: 'client-1', clientSecret: 'left-behind' });
+    expect(seen[0]?.body).not.toContain('left-behind');
+  });
+
+  it('says the secret would go somewhere else, or that the server takes none', async () => {
+    for (const [body, kind] of [
+      [{ error: 'token_host_moved' }, { kind: 'token-host-moved' }],
+      [
+        { error: 'no_client_credentials', reason: 'not_offered' },
+        { kind: 'no-client-secret', reason: 'not_offered' },
+      ],
+      [{ error: 'no_client_credentials', reason: 'whatever' }, { kind: 'unavailable' }],
+    ] as const) {
+      const route = { status: 409, body };
+      expect(
+        await harness({ 'POST /api/mcp-connections': route }).service.add(SPROCKET, {
+          ...draft,
+          ...secret,
+        }),
+      ).toEqual(kind);
+      expect(
+        await harness({ [path]: route }).service.setCredentials(SPROCKET, 'c-1', secret),
+      ).toEqual(kind);
+    }
+  });
+
+  it('changes who a connection acts as, and never answers what was sent', async () => {
+    const { service, seen } = harness({ [path]: { status: 200, body: acting } });
+    const answer = await service.setCredentials(SPROCKET, 'c-1', secret);
+    expect(answer).toEqual({ kind: 'changed', connection: acting });
+    expect(JSON.stringify(answer)).not.toContain('cs-secret-1');
+    expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({
+      ...secret,
+      scope: 'read:me',
+      saveAnyway: false,
+    });
+    await service.setCredentials(SPROCKET, 'c-1', key, true);
+    expect(JSON.parse(seen[1]?.body ?? '{}')).toEqual({
+      auth: 'api_key',
+      url: tracker.url,
+      apiKey: 'sk-secret-2',
+      scheme: 'bearer',
+      saveAnyway: true,
+    });
+  });
+
+  it('reads every way a change comes to nothing', async () => {
+    for (const [status, body, kind] of [
+      [
+        409,
+        { error: 'check_failed', reason: 'unauthorized' },
+        { kind: 'check-failed', reason: 'unauthorized' },
+      ],
+      [409, { error: 'check_failed', reason: 'whatever' }, { kind: 'unavailable' }],
+      [409, { error: 'address_changed' }, { kind: 'address-changed' }],
+      [409, { error: 'connection_changed' }, { kind: 'connection-changed' }],
+      [409, { error: 'workspace_switched' }, { kind: 'switched' }],
+      [404, { error: 'connection_not_found' }, { kind: 'not-found' }],
+      [503, { error: 'relay_unavailable' }, { kind: 'relay-unavailable' }],
+      [503, { error: 'relay_not_configured' }, { kind: 'relay-not-configured' }],
+      [
+        400,
+        {
+          error: 'invalid_connection',
+          problems: [{ field: 'clientSecret', message: 'Enter the client secret.' }],
+        },
+        { kind: 'invalid', messages: { clientSecret: 'Enter the client secret.' } },
+      ],
+    ] as const) {
+      expect(
+        await harness({ [path]: { status, body } }).service.setCredentials(SPROCKET, 'c-1', key),
+      ).toEqual(kind);
+    }
   });
 });
 
@@ -252,37 +384,54 @@ describe('signing in (CON-270)', () => {
     expect(seen[0]?.body).not.toContain('typed-then-dropped');
   });
 
+  const ways = {
+    clientCredentials: { offered: true, tokenHost: 'auth.sprocket.example', sameSite: true },
+    apiKey: { header: 'authorization', scheme: 'bearer', known: null },
+  } as const;
+  const others = { clientSecret: ways.clientCredentials, apiKey: ways.apiKey };
+
   it('asks whether a server offers a sign-in, and reads why not', async () => {
     const offered = harness({
       'POST /api/mcp-connections/sign-in-options': {
         status: 200,
-        body: { offered: true, signInHost: 'auth.sprocket.example', sameSite: false },
+        body: { ...ways, offered: true, signInHost: 'auth.sprocket.example', sameSite: false },
       },
     });
     expect(await offered.service.signInOptions(SPROCKET, tracker.url)).toEqual({
       kind: 'offered',
       signInHost: 'auth.sprocket.example',
       sameSite: false,
+      ...others,
     });
     expect(JSON.parse(offered.seen[0]?.body ?? '{}')).toEqual({ url: tracker.url });
     expect(offered.seen[0]?.workspace).toBe('ws-sprocket');
     const none = harness({
       'POST /api/mcp-connections/sign-in-options': {
         status: 200,
-        body: { offered: false, reason: 'no_pkce' },
+        body: { ...ways, offered: false, reason: 'no_pkce' },
       },
     });
     expect(await none.service.signInOptions(SPROCKET, tracker.url)).toEqual({
       kind: 'not-offered',
       reason: 'no_pkce',
+      ...others,
     });
     const odd = harness({
       'POST /api/mcp-connections/sign-in-options': {
         status: 200,
-        body: { offered: false, reason: 'whatever' },
+        body: { ...ways, offered: false, reason: 'whatever' },
       },
     });
     expect(await odd.service.signInOptions(SPROCKET, tracker.url)).toEqual({ kind: 'unavailable' });
+    const silent = harness({
+      'POST /api/mcp-connections/sign-in-options': {
+        status: 200,
+        body: { offered: false, reason: 'no_pkce' },
+      },
+    });
+    expect(await silent.service.signInOptions(SPROCKET, tracker.url)).toEqual({
+      kind: 'unavailable',
+    });
     const invalid = harness({
       'POST /api/mcp-connections/sign-in-options': {
         status: 400,
@@ -312,7 +461,6 @@ describe('signing in (CON-270)', () => {
     for (const [status, body, kind] of [
       [409, { error: 'address_changed' }, { kind: 'address-changed' }],
       [409, { error: 'sign_in_moved' }, { kind: 'sign-in-moved' }],
-      [409, { error: 'not_oauth' }, { kind: 'not-oauth' }],
       [
         409,
         { error: 'registration_refused', reason: 'redirect' },

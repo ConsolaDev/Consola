@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { NO_SECRETS } from './mcpActAs';
 import {
   accessOf,
+  actsAsNoOne,
   asksForSignIn,
+  authOf,
   changesOf,
   checkMcpDraft,
   draftOf,
@@ -9,6 +12,7 @@ import {
   grantsChanged,
   headerChoiceOf,
   isSignInAddress,
+  keyHeaderProblem,
   MCP_LIST_START,
   mcpConnectionChecked,
   mcpDialogClosed,
@@ -27,9 +31,12 @@ import {
   readMcpSignInResult,
   signInResultFor,
   suggestMcpName,
+  tokenTo,
+  waysOf,
   withAccess,
   withAuth,
   withHeaderChoice,
+  withKeyOption,
   withOwner,
 } from './mcpConnections';
 import type { McpConnection, McpDraft, McpList, McpRead } from './mcpConnections';
@@ -53,7 +60,9 @@ const draft: McpDraft = {
   header: '',
   scheme: 'bearer',
   auth: 'api_key',
+  ...NO_SECRETS,
   apiKey: 'sk-sprocket-1',
+  tokenHost: '',
   owner: { kind: 'workspace' },
   grants: [],
 };
@@ -223,6 +232,7 @@ describe('changesOf', () => {
     scheme: 'bearer',
     auth: 'api_key',
     actsAs: null,
+    serviceAccount: null,
     owner: { kind: 'workspace' },
     health: 'ok',
     reconnectReason: null,
@@ -259,6 +269,7 @@ describe('the dialog’s form', () => {
     scheme: 'bearer',
     auth: 'api_key',
     actsAs: null,
+    serviceAccount: null,
     owner: { kind: 'workspace' },
     health: 'ok',
     reconnectReason: null,
@@ -329,6 +340,20 @@ describe('the dialog’s form', () => {
     expect(mcpFormProblems(form, false)).toEqual({});
   });
 
+  it('takes the header a service’s keys go in, unless one was named', () => {
+    const option = { header: 'x-sprocket-key', scheme: 'raw', known: null } as const;
+    const blank = { header: '', scheme: 'bearer' } as const;
+    expect(withKeyOption(blank, option)).toEqual({ header: 'x-sprocket-key', scheme: 'raw' });
+    const named = { header: 'x-api-key', scheme: 'raw' } as const;
+    expect(withKeyOption(named, option)).toBe(named);
+    expect(withKeyOption(blank, { ...option, header: 'authorization', scheme: 'bearer' })).toBe(
+      blank,
+    );
+    expect(keyHeaderProblem({ header: '', scheme: 'raw' })).toMatch(/Name the header/);
+    expect(keyHeaderProblem(blank)).toBeNull();
+    expect(keyHeaderProblem({ header: 'cookie', scheme: 'raw' })).toMatch(/Consola sets/);
+  });
+
   it('changes the owner with its grants', () => {
     const form = withAccess(newMcpDraft({ kind: 'workspace' }), 'f-desk', 'write');
     expect(form.grants).toEqual([{ factoryId: 'f-desk', access: 'write' }]);
@@ -380,6 +405,7 @@ describe('the list a page shows', () => {
     scheme: 'bearer',
     auth: 'api_key',
     actsAs: null,
+    serviceAccount: null,
     owner: { kind: 'workspace' },
     health: 'unchecked',
     reconnectReason: null,
@@ -618,6 +644,76 @@ describe('the MCP dialog opening and closing', () => {
   });
 });
 
+const others = {
+  clientSecret: { offered: true, tokenHost: 'auth.sprocket.example', sameSite: false },
+  apiKey: { header: 'authorization', scheme: 'bearer', known: null },
+} as const;
+const closed = { ...others, clientSecret: { offered: false, reason: 'not_offered' } } as const;
+
+describe('what a server takes, from how its address stands', () => {
+  const url = 'https://mcp.sprocket.example/mcp';
+  const offered = { kind: 'offered', url, signInHost: 'a.example', sameSite: true } as const;
+
+  it('is each way on its own', () => {
+    const both = waysOf({ ...offered, ...others });
+    expect([both.signIn.kind, both.clientSecret.kind]).toEqual(['yes', 'yes']);
+    const sign = waysOf({ ...offered, ...closed });
+    expect([sign.signIn.kind, sign.clientSecret.kind]).toEqual(['yes', 'no']);
+    const account = waysOf({ kind: 'not-offered', url, reason: 'no_sign_in', ...others });
+    expect([account.signIn.kind, account.clientSecret.kind]).toEqual(['no', 'yes']);
+  });
+
+  it('is not known before it answered, and neither where it could not be asked', () => {
+    for (const offer of [{ kind: 'unasked' }, { kind: 'asking', url }] as const) {
+      expect(waysOf(offer).signIn.kind).toBe('asking');
+    }
+    const unknown = { kind: 'unknown', url, why: { kind: 'relay-unavailable' } } as const;
+    expect(waysOf(unknown)).toEqual({ signIn: { kind: 'no' }, clientSecret: { kind: 'no' } });
+  });
+
+  it('names where a client secret would go, only where the server takes one', () => {
+    expect(tokenTo({ ...offered, ...others })).toEqual({
+      tokenHost: 'auth.sprocket.example',
+      sameSite: false,
+    });
+    expect(tokenTo({ ...offered, ...closed })).toBeNull();
+    expect(tokenTo({ kind: 'asking', url })).toBeNull();
+  });
+});
+
+describe('a connection that acts as a service account', () => {
+  const account: McpDraft = {
+    ...draft,
+    auth: 'client_credentials',
+    apiKey: '',
+    clientId: 'client-1',
+    clientSecret: 'cs-1',
+  };
+
+  it('asks for its ID and secret as it is added, and for no key', () => {
+    expect(checkMcpDraft(account, false)).toEqual({});
+    expect(checkMcpDraft({ ...account, clientSecret: '' }, false)).toEqual({
+      clientSecret: 'Enter the client secret.',
+    });
+  });
+
+  it('keeps them in an edit, which has no field for them', () => {
+    const none = { ...account, clientId: '', clientSecret: '' };
+    expect(checkMcpDraft(none, true)).toEqual({});
+  });
+
+  it('is chosen by the person, with the way it connects', () => {
+    expect(authOf('person', 'client_credentials')).toBe('oauth');
+    expect(authOf('service_account', 'client_credentials')).toBe('client_credentials');
+    expect(authOf('service_account', 'api_key')).toBe('api_key');
+  });
+
+  it('lets go of every secret typed once the person signs in instead', () => {
+    const typed = { ...account, apiKey: 'sk-1', scope: 'read:me' };
+    expect(withAuth(typed, 'oauth')).toMatchObject(NO_SECRETS);
+  });
+});
+
 describe('a connection that signs in (CON-270)', () => {
   it('takes no key and no header, and an edit changes neither', () => {
     const draft = withAuth(
@@ -665,23 +761,36 @@ describe('a connection that signs in (CON-270)', () => {
   });
 
   it('may be checked once someone signed in to it, and always with a key', () => {
-    expect(mayCheck({ auth: 'oauth', actsAs: null })).toBe(false);
-    expect(mayCheck({ auth: 'oauth', actsAs: 'p-1' })).toBe(true);
-    expect(mayCheck({ auth: 'api_key', actsAs: null })).toBe(true);
+    const none = { actsAs: null, serviceAccount: null };
+    expect(mayCheck({ ...none, auth: 'oauth' })).toBe(false);
+    expect(mayCheck({ ...none, auth: 'oauth', actsAs: 'p-1' })).toBe(true);
+    expect(mayCheck({ ...none, auth: 'api_key' })).toBe(true);
+  });
+
+  it('may be checked as a service account while it has its credentials', () => {
+    const serviceAccount = { clientId: 'id', tokenHost: 'auth.sprocket.example', scope: null };
+    const acting = { auth: 'client_credentials', actsAs: null } as const;
+    expect(mayCheck({ ...acting, serviceAccount })).toBe(true);
+    expect(mayCheck({ ...acting, serviceAccount: null })).toBe(false);
+    expect(actsAsNoOne({ ...acting, serviceAccount })).toBe(false);
+    expect(actsAsNoOne({ ...acting, serviceAccount: null })).toBe(true);
+    expect(actsAsNoOne({ auth: 'oauth', actsAs: null, serviceAccount: null })).toBe(true);
+    expect(actsAsNoOne({ auth: 'api_key', actsAs: null, serviceAccount: null })).toBe(false);
   });
 
   it('reads an answer to how a server is signed in to, for the address it was asked of', () => {
     const url = 'https://mcp.sprocket.example/mcp';
-    expect(
-      offerOf(url, { kind: 'offered', signInHost: 'auth.sprocket.example', sameSite: true }),
-    ).toEqual({ kind: 'offered', url, signInHost: 'auth.sprocket.example', sameSite: true });
-    const slow = offerOf(url, { kind: 'not-offered', reason: 'unreachable' });
-    expect(slow).toEqual({ kind: 'not-offered', url, reason: 'unreachable' });
+    const offered = { kind: 'offered', signInHost: 'auth.sprocket.example', sameSite: true } as const;
+    expect(offerOf(url, { ...offered, ...others })).toEqual({ ...offered, ...others, url });
+    const slow = offerOf(url, { kind: 'not-offered', reason: 'unreachable', ...others });
+    expect(slow).toEqual({ kind: 'not-offered', url, reason: 'unreachable', ...others });
     const down = offerOf(url, { kind: 'relay-unavailable' });
     expect(down).toEqual({ kind: 'unknown', url, why: { kind: 'relay-unavailable' } });
     // Asked again, it may answer otherwise; a server that takes keys alone will not.
     expect([slow, down].map(mayAskAgain)).toEqual([true, true]);
-    expect(mayAskAgain(offerOf(url, { kind: 'not-offered', reason: 'no_sign_in' }))).toBe(false);
+    expect(
+      mayAskAgain(offerOf(url, { kind: 'not-offered', reason: 'no_sign_in', ...others })),
+    ).toBe(false);
     expect(mayAskAgain({ kind: 'unasked' })).toBe(false);
   });
 
@@ -695,6 +804,7 @@ describe('a connection that signs in (CON-270)', () => {
       url: 'https://a.example/mcp',
       signInHost: 'auth.a.example',
       sameSite: true,
+      ...others,
     } as const;
     expect(offerFor(offered, 'https://a.example/mcp')).toBe(offered);
     expect(offerFor(offered, 'https://b.example/mcp')).toEqual({ kind: 'unasked' });

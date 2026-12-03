@@ -1,5 +1,7 @@
 import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
-import type { components } from './apiContract';
+import type { components, paths } from './apiContract';
+import { keyProblem, NO_SECRETS, secretProblems } from './mcpActAs';
+import type { ActAs, Secrets, ServiceMethod, Ways } from './mcpActAs';
 import { hasPlaceholder, placeholdersIn } from './placeholders';
 import type { Refusal } from './refusal';
 
@@ -29,12 +31,26 @@ export type Owner = McpOwner;
 export type McpHealth = McpConnection['health'];
 export type McpAccess = McpGrant['access'];
 export type McpScheme = McpConnection['scheme'];
-/** How a connection proves who it is: an API key, or a person's sign-in at the service. */
+/**
+ * How a connection proves who it is, and so who it acts as: an API key, a service account's client
+ * ID and secret, or a person's sign-in at the service.
+ */
 export type McpAuth = McpConnection['auth'];
-/** Whether a server offers a sign-in Consola can use, as the API answered it. */
+/** The ways a server may be connected, as the API answered them. */
 export type McpSignInOptions = components['schemas']['McpSignInOptions'];
 /** Why a server offers no sign-in Consola can use. */
 export type NoSignInReason = Extract<McpSignInOptions, { offered: false }>['reason'];
+/** Whether a server takes a service account's client ID and secret, and where the secret goes. */
+export type ClientSecretOption = McpSignInOptions['clientCredentials'];
+/** Why a server takes no client ID and secret. */
+export type NoClientSecretReason = Extract<ClientSecretOption, { offered: false }>['reason'];
+/** What is known of an API key at a server: the header it goes in, and whose it is. */
+export type KeyOption = McpSignInOptions['apiKey'];
+/** Why credentials just typed could not be used, so that nothing was changed. */
+export type CheckFailure = Extract<
+  paths['/api/mcp-connections/{connectionId}/credentials']['put']['responses'][409]['content']['application/json'],
+  { error: 'check_failed' }
+>['reason'];
 /** Why a service would not register Consola: where it would send people back, or anything else. */
 export type RegistrationRefusal = 'redirect' | 'other';
 export type McpTools = NonNullable<McpConnection['tools']>;
@@ -46,17 +62,18 @@ export type McpTools = NonNullable<McpConnection['tools']>;
 export type SignInTo = { url: string; signInHost: string; sameSite: boolean };
 
 /**
- * What the Add and Edit dialog holds. A blank `header` means the API's default. A connection that
- * signs in (`auth: 'oauth'`) takes no key and no header: its token goes as `Authorization: Bearer`.
+ * What the Add and Edit dialog holds. A blank `header` means the API's default. Only an API key
+ * takes a header: a sign-in's and a service account's token goes as `Authorization: Bearer`. A
+ * client secret goes to `tokenHost` alone, the host the person was shown.
  */
-export type McpDraft = {
+export type McpDraft = Secrets & {
   name: string;
   displayName: string;
   url: string;
   header: string;
   scheme: McpScheme;
   auth: McpAuth;
-  apiKey: string;
+  tokenHost: string;
   owner: Owner;
   grants: Array<{ factoryId: string; access: McpAccess }>;
 };
@@ -79,7 +96,6 @@ export type McpFailure =
   | { kind: 'name-taken' };
 
 const MAX_URL_CHARS = 2048;
-const MAX_KEY_CHARS = 4096;
 const MAX_DISPLAY_NAME_CHARS = 100;
 const HEADER_PATTERN = /^[a-z0-9-]{1,64}$/;
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -97,8 +113,6 @@ const OWN_HEADERS = new Set([
   'mcp-protocol-version',
   'last-event-id',
 ]);
-/** What a key may hold, as the relay sends it: visible ASCII, space and tab. */
-const KEY_CHARACTERS = /^[\t\x20-\x7e]*$/;
 
 /** "Replace `${REGION}` with your own value.", for an address a plugin left parts of to fill in. */
 export function fillInWords(url: string): string | null {
@@ -177,22 +191,20 @@ export function checkMcpDraft(draft: McpDraft, editing: boolean): McpProblems {
   }
   const url = urlProblem(draft.url);
   if (url !== null) problems.url = url;
-  // A connection that signs in takes no key and no header: the form shows neither.
-  if (draft.auth === 'oauth') return problems;
+  // A connection that signs in takes no key and no header: the form shows neither. Nor does an edit
+  // of a service account: its credentials are changed where who it acts as is.
+  if (draft.auth === 'oauth' || (editing && draft.auth === 'client_credentials')) return problems;
+  if (draft.auth === 'client_credentials') {
+    return { ...problems, ...secretProblems('client_credentials', draft) };
+  }
   if (draft.header.trim() !== '') {
     const header = headerProblem(draft.header.trim());
     if (header !== null) problems.header = header;
   }
-  if (draft.apiKey === '') {
-    if (!editing) problems.apiKey = 'Enter the API key.';
-  } else if (/[\r\n]/.test(draft.apiKey)) {
-    problems.apiKey = 'A key is one line: remove the line break.';
-  } else if (!KEY_CHARACTERS.test(draft.apiKey)) {
-    problems.apiKey =
-      'A key holds letters, digits, symbols and spaces only: remove the character you pasted with it.';
-  } else if (draft.apiKey.length > MAX_KEY_CHARS) {
-    problems.apiKey = `Use a key of at most ${MAX_KEY_CHARS} characters.`;
-  }
+  const key = editing
+    ? keyProblem(draft.apiKey)
+    : (secretProblems('api_key', draft).apiKey ?? null);
+  if (key !== null) problems.apiKey = key;
   return problems;
 }
 
@@ -207,8 +219,8 @@ export function changesOf(connection: McpConnection, draft: McpDraft): McpChange
     change.displayName = draft.displayName.trim();
   }
   if (draft.url !== connection.url) change.url = draft.url;
-  // A signed-in connection's header and key are its sign-in's: an edit changes neither.
-  if (connection.auth === 'oauth') return change;
+  // A header and a key are an API key's alone: an edit of any other changes neither.
+  if (connection.auth !== 'api_key') return change;
   const header = draft.header.trim().toLowerCase() || 'authorization';
   if (header !== connection.header) change.header = header;
   if (draft.scheme !== connection.scheme) change.scheme = draft.scheme;
@@ -242,7 +254,8 @@ export function newMcpDraft(owner: Owner, start?: McpStart): McpDraft {
     header: '',
     scheme: 'bearer',
     auth: 'api_key',
-    apiKey: '',
+    ...NO_SECRETS,
+    tokenHost: '',
     owner,
     grants: owner.kind === 'factory' ? [{ factoryId: owner.factoryId, access: 'read' }] : [],
     ...start?.draft,
@@ -262,7 +275,8 @@ export function draftOf(connection: McpConnection): McpDraft {
     header: bearer ? '' : connection.header,
     scheme: connection.scheme,
     auth: connection.auth,
-    apiKey: '',
+    ...NO_SECRETS,
+    tokenHost: '',
     owner: connection.owner,
     grants: connection.grants.map((grant) => ({ ...grant })),
   };
@@ -289,10 +303,13 @@ export function suggestMcpName(displayName: string): string {
   return isOwnServerName(name) ? '' : name;
 }
 
+/** The header a key goes in, blank for the API's default, and how. */
+export type KeyHeader = Pick<McpDraft, 'header' | 'scheme'>;
+
 /** How the key is sent: `Authorization: Bearer <key>`, or in another header. */
 export type HeaderChoice = 'bearer' | 'other';
 
-export function headerChoiceOf(draft: Pick<McpDraft, 'header' | 'scheme'>): HeaderChoice {
+export function headerChoiceOf(draft: KeyHeader): HeaderChoice {
   const header = draft.header.trim().toLowerCase();
   return (header === '' || header === 'authorization') && draft.scheme === 'bearer'
     ? 'bearer'
@@ -303,10 +320,26 @@ export function headerChoiceOf(draft: Pick<McpDraft, 'header' | 'scheme'>): Head
  * The form with the key sent another way. Bearer is the API's default header; another header
  * carries the key as it is, under the name the person types (kept when it is already that).
  */
-export function withHeaderChoice(draft: McpDraft, choice: HeaderChoice): McpDraft {
+export function withHeaderChoice<Held extends KeyHeader>(draft: Held, choice: HeaderChoice): Held {
   if (choice === 'bearer') return { ...draft, header: '', scheme: 'bearer' };
   if (headerChoiceOf(draft) === 'other') return draft;
   return { ...draft, header: '', scheme: 'raw' };
+}
+
+/** What is wrong with how a key is sent: the API's rules, and a header to name. */
+export function keyHeaderProblem(held: KeyHeader): string | null {
+  const header = held.header.trim();
+  if (header !== '') return headerProblem(header);
+  return headerChoiceOf(held) === 'other'
+    ? 'Name the header the key goes in, like `x-api-key`.'
+    : null;
+}
+
+/** The header the service's own keys go in, where it is known and the person named none. */
+export function withKeyOption<Held extends KeyHeader>(held: Held, option: KeyOption): Held {
+  const usual = option.header === 'authorization' && option.scheme === 'bearer';
+  if (usual || held.header !== '' || held.scheme !== 'bearer') return held;
+  return { ...held, header: option.header, scheme: option.scheme };
 }
 
 /**
@@ -315,10 +348,8 @@ export function withHeaderChoice(draft: McpDraft, choice: HeaderChoice): McpDraf
  */
 export function mcpFormProblems(draft: McpDraft, editing: boolean): McpProblems {
   const problems = checkMcpDraft(draft, editing);
-  if (headerChoiceOf(draft) === 'other' && draft.header.trim() === '' && !problems.header) {
-    problems.header = 'Name the header the key goes in, like `x-api-key`.';
-  }
-  return problems;
+  const header = draft.auth === 'api_key' ? keyHeaderProblem(draft) : null;
+  return header === null || problems.header ? problems : { ...problems, header };
 }
 
 /** The form with another owner: a workspace connection is granted to none, a factory's own reads. */
@@ -498,17 +529,20 @@ export function asksForSignIn(url: string): boolean {
   return url !== '' && urlProblem(url) === null;
 }
 
+/** What a server answered of the ways beside a sign-in. */
+export type OtherWays = { clientSecret: ClientSecretOption; apiKey: KeyOption };
+
 /**
- * How an address's sign-in stands in the Add dialog: not asked (no whole address yet), being
- * asked, offered (with the host of the service's page: signing in is then the way, an API key the
- * other), not offered (and why: an API key is the way), or not known (the API did not answer, or has
- * no relay, `why`): then the dialog offers an API key, says why, and may ask again (`mayAskAgain`).
+ * How an address stands in the question of who agents act as: not asked (no whole address yet),
+ * being asked, a sign-in offered (with the host of the service's page) or not (and why), each with
+ * what it answered of a service account, or not known (the API did not answer, or has no relay,
+ * `why`): then an API key can be tried, saying why, and it may be asked again (`mayAskAgain`).
  */
 export type SignInOffer =
   | { kind: 'unasked' }
   | { kind: 'asking'; url: string }
-  | ({ kind: 'offered' } & SignInTo)
-  | { kind: 'not-offered'; url: string; reason: NoSignInReason }
+  | ({ kind: 'offered' } & SignInTo & OtherWays)
+  | ({ kind: 'not-offered'; url: string; reason: NoSignInReason } & OtherWays)
   | { kind: 'unknown'; url: string; why: SignInUnknown };
 
 /** Why a server could not be asked how it is signed in to. */
@@ -518,8 +552,8 @@ export type SignInUnknown = McpFailure | { kind: 'invalid'; message: string };
 export function offerOf(
   url: string,
   answer:
-    | { kind: 'offered'; signInHost: string; sameSite: boolean }
-    | { kind: 'not-offered'; reason: NoSignInReason }
+    | ({ kind: 'offered'; signInHost: string; sameSite: boolean } & OtherWays)
+    | ({ kind: 'not-offered'; reason: NoSignInReason } & OtherWays)
     | SignInUnknown,
 ): SignInOffer {
   switch (answer.kind) {
@@ -529,6 +563,32 @@ export function offerOf(
     default:
       return { kind: 'unknown', url, why: answer };
   }
+}
+
+/** What a server takes beside an API key, from how its address stands. */
+export function waysOf(offer: SignInOffer): Ways {
+  switch (offer.kind) {
+    case 'unasked':
+    case 'asking':
+      return { signIn: { kind: 'asking' }, clientSecret: { kind: 'asking' } };
+    case 'unknown':
+      return { signIn: { kind: 'no' }, clientSecret: { kind: 'no' } };
+    case 'offered':
+    case 'not-offered':
+      return {
+        signIn: { kind: offer.kind === 'offered' ? 'yes' : 'no' },
+        clientSecret: { kind: offer.clientSecret.offered ? 'yes' : 'no' },
+      };
+  }
+}
+
+/** Where a client secret would go and whether that is the server's own site; null where it can't. */
+export function tokenTo(offer: SignInOffer): { tokenHost: string; sameSite: boolean } | null {
+  if (offer.kind !== 'offered' && offer.kind !== 'not-offered') return null;
+  const { clientSecret } = offer;
+  return clientSecret.offered
+    ? { tokenHost: clientSecret.tokenHost, sameSite: clientSecret.sameSite }
+    : null;
 }
 
 /** Whether asking the server again could answer otherwise: it, or the relay, did not answer. */
@@ -544,19 +604,42 @@ export function offerFor(offer: SignInOffer, url: string): SignInOffer {
 }
 
 /**
- * The form with how it connects chosen. Choosing a sign-in drops a key typed and the header it
- * went in, so nothing of them is sent or kept. Choosing a key after a sign-in puts back the header
- * a plugin says its key goes in (`start`).
+ * The form with who it acts as chosen. Signing in drops every secret typed and the header a key went
+ * in, so nothing of them is sent or kept. Choosing a key after a sign-in puts back the header a
+ * plugin says its key goes in (`start`).
  */
 export function withAuth(draft: McpDraft, auth: McpAuth, start?: McpStart): McpDraft {
-  if (auth === 'oauth') return { ...draft, auth, apiKey: '', header: '', scheme: 'bearer' };
+  if (auth === 'oauth') return { ...draft, ...NO_SECRETS, auth, header: '', scheme: 'bearer' };
   if (draft.auth !== 'oauth' || start === undefined) return { ...draft, auth };
   return { ...draft, auth, header: start.draft.header, scheme: start.draft.scheme };
 }
 
-/** Whether a check could read anything: not from a server nobody signed in to. */
-export function mayCheck({ auth, actsAs }: Pick<McpConnection, 'auth' | 'actsAs'>): boolean {
+/** How a connection proves who it is, for who it acts as. */
+export function authOf(actAs: ActAs, method: ServiceMethod): McpAuth {
+  return actAs === 'person' ? 'oauth' : method;
+}
+
+/** Whether a check could read anything: not while a connection has nothing to prove who it is with. */
+export function mayCheck({
+  auth,
+  actsAs,
+  serviceAccount,
+}: Pick<McpConnection, 'auth' | 'actsAs' | 'serviceAccount'>): boolean {
+  if (auth === 'client_credentials') return serviceAccount !== null;
   return auth !== 'oauth' || actsAs !== null;
+}
+
+/**
+ * Whether a connection acts as no one: nobody signed in yet, the person who did left, or its address
+ * changed, which forgets a service account's credentials.
+ */
+export function actsAsNoOne({
+  auth,
+  actsAs,
+  serviceAccount,
+}: Pick<McpConnection, 'auth' | 'actsAs' | 'serviceAccount'>): boolean {
+  if (auth === 'client_credentials') return serviceAccount === null;
+  return auth === 'oauth' && actsAs === null;
 }
 
 /**

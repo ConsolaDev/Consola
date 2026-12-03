@@ -6,10 +6,9 @@ import type { AvailableMcp } from './mcpList';
 import type { McpRow } from './plugins';
 import {
   accountUseWords,
-  actsAsWords,
   availableLine,
   availableName,
-  availableSignInFact,
+  availableKeyFact,
   agentServerWords,
   connectionHealthLabel,
   connectionHealthTitle,
@@ -29,13 +28,11 @@ import {
   mcpsFoundWords,
   needOf,
   noMcpMatches,
-  noSignInWords,
   otherSiteWarning,
   ownerWords,
   removeQuestion,
   shadowedWords,
   signInActionLabel,
-  signInFact,
   signInResultTitle,
   signInResultWords,
   signInStartWords,
@@ -54,6 +51,7 @@ const connection: McpConnection = {
   scheme: 'bearer',
   auth: 'api_key',
   actsAs: null,
+  serviceAccount: null,
   owner: { kind: 'workspace' },
   health: 'ok',
   reconnectReason: null,
@@ -140,21 +138,12 @@ describe('how a connection is said', () => {
   it('says what a person has to do before it works', () => {
     expect(needOf(connection)).toBeNull();
     expect(needOf({ ...connection, health: 'needs_reconnect' })).toBe('key');
-    expect(needOf({ auth: 'oauth', actsAs: null, health: 'unchecked' })).toBe('sign-in');
-    expect(needOf({ auth: 'oauth', actsAs: 'p-1', health: 'needs_reconnect' })).toBe('sign-in');
-    expect(needOf({ auth: 'oauth', actsAs: 'p-1', health: 'ok' })).toBeNull();
+    const signed = { ...connection, auth: 'oauth', actsAs: 'p-1' } as const;
+    expect(needOf({ ...signed, actsAs: null, health: 'unchecked' })).toBe('sign-in');
+    expect(needOf({ ...signed, health: 'needs_reconnect' })).toBe('sign-in');
+    expect(needOf({ ...signed, health: 'ok' })).toBeNull();
     // A server that does not answer is nothing a sign-in puts right.
-    expect(needOf({ auth: 'oauth', actsAs: 'p-1', health: 'unreachable' })).toBeNull();
-  });
-
-  it('says how it proves who it is, as a fact', () => {
-    expect(signInFact(connection, () => null)).toBe('API key, as a Bearer token');
-    expect(signInFact({ ...connection, header: 'x-api-key', scheme: 'raw' }, () => null)).toBe(
-      'API key, in x-api-key',
-    );
-    expect(signInFact({ ...connection, auth: 'oauth', actsAs: 'p-1' }, () => 'Dana')).toBe(
-      'Acts as Dana',
-    );
+    expect(needOf({ ...signed, health: 'unreachable' })).toBeNull();
   });
 
   it('says what an agent needs to use it', () => {
@@ -197,17 +186,15 @@ describe('a server that is not added', () => {
     expect(availableLine({ kind: 'service', service })).toBe('Jira, Confluence and Compass');
   });
 
-  it('says how it is signed in to, as far as it is known', () => {
-    expect(availableSignInFact(named())).toBe('A sign-in or an API key');
-    expect(availableSignInFact(named({ headers: { 'X-Api-Key': '${KEY}' } }))).toBe(
+  it('says the key its plugin names, and nothing where it names none', () => {
+    expect(availableKeyFact(named())).toBeNull();
+    expect(availableKeyFact(named({ headers: { 'X-Api-Key': '${KEY}' } }))).toBe(
       'API key, in x-api-key',
     );
-    expect(availableSignInFact(named({ headers: { A: '${A}', B: '${B}' } }))).toBe(
-      'API keys, in A, B',
-    );
-    const miro = MCP_CATALOGUE.find(({ id }) => id === 'miro');
-    if (miro === undefined) throw new Error('no Miro');
-    expect(availableSignInFact({ kind: 'service', service: miro })).toBe('A sign-in');
+    expect(availableKeyFact(named({ headers: { A: '${A}', B: '${B}' } }))).toBe('API keys, in A, B');
+    const [service] = MCP_CATALOGUE;
+    if (service === undefined) throw new Error('no service');
+    expect(availableKeyFact({ kind: 'service', service })).toBeNull();
   });
 
   it('names the host to trust, never a name', () => {
@@ -286,7 +273,7 @@ describe('signing in (CON-270)', () => {
 
   it('names whose account which server will use, by host, before the person leaves', () => {
     expect(accountUseWords(tracker)).toBe(
-      'You sign in at auth.tracker.example. The server at mcp.tracker.example then uses your account there, and every agent granted this connection acts as you. A service account is better for something several people use.',
+      'You sign in at auth.tracker.example. The server at mcp.tracker.example then uses your account there, for every agent granted this connection.',
     );
   });
 
@@ -310,19 +297,7 @@ describe('signing in (CON-270)', () => {
       /somewhere else than you were told/,
     );
     expect(signInStartWords({ kind: 'too-many' })).toMatch(/Wait a few minutes/);
-    expect(signInStartWords({ kind: 'not-offered', reason: 'no_pkce' })).toMatch(/PKCE/);
-    expect(signInStartWords({ kind: 'invalid', message: 'Use an `https` address.' })).toBe(
-      'Use an `https` address.',
-    );
-  });
-
-  it('says who a connection acts as, one who left, and one not read yet', () => {
-    const names = new Map([['p-1', 'Dana']]);
-    const nameOf = (id: string) => names.get(id) ?? null;
-    expect(actsAsWords('p-1', nameOf)).toBe('Acts as Dana.');
-    expect(actsAsWords('p-2', nameOf)).toBe('Acts as someone no longer in this workspace.');
-    expect(actsAsWords('p-1', () => undefined)).toBe('Acts as the person who signed in.');
-    expect(actsAsWords(null, nameOf)).toBe('Not signed in yet.');
+    expect(signInStartWords({ kind: 'no-sign-in', reason: 'no_pkce' })).toMatch(/PKCE/);
   });
 
   it('says every result of a sign-in in words, and one it does not know without quoting it', () => {
@@ -401,12 +376,14 @@ describe('signing in (CON-270)', () => {
   });
 
   it('says why this Consola’s address is what keeps it from signing in, and what to do instead', () => {
-    expect(noSignInWords('needs_public_address')).toMatch(/public https address.*API key/);
+    expect(signInStartWords({ kind: 'no-sign-in', reason: 'needs_public_address' })).toMatch(
+      /public https address/,
+    );
     expect(signInStartWords({ kind: 'registration-refused', reason: 'redirect' })).toMatch(
-      /send people back to this Consola.*public https address.*add it again with an API key/,
+      /send people back to this Consola.*public https address.*use a service account/,
     );
     expect(signInStartWords({ kind: 'registration-refused', reason: 'other' })).toMatch(
-      /add it again with an API key/,
+      /Use a service account/,
     );
   });
 
@@ -425,10 +402,11 @@ describe('signing in (CON-270)', () => {
     const oauth = {
       auth: 'oauth' as const,
       actsAs: null,
+      serviceAccount: null,
       health: 'unchecked' as const,
       reconnectReason: null,
     };
-    expect(connectionHealthWords(oauth, 'servers')).toMatch(/Sign in/);
+    expect(connectionHealthWords(oauth, 'servers')).toBe('Choose who agents act as.');
     expect(connectionHealthLabel(oauth)).toBe('Not signed in');
     const lapsed = { ...oauth, actsAs: 'p-1', health: 'needs_reconnect' as const };
     expect(connectionHealthWords(lapsed, 'member')).toMatch(/owner or admin signs it in again/);
@@ -445,24 +423,25 @@ describe('signing in (CON-270)', () => {
     const left = {
       auth: 'oauth' as const,
       actsAs: null,
+      serviceAccount: null,
       health: 'needs_reconnect' as const,
       reconnectReason: 'person_left' as const,
     };
     expect(connectionHealthWords(left, 'servers')).toBe(
-      'The person this connection acted as left the workspace. Press Sign in to connect it.',
+      'The person this connection acted as left the workspace. Choose who agents act as now.',
     );
     expect(connectionHealthWords(left, 'factory')).toBe(
       'The person this connection acted as left the workspace. An owner or admin signs it in again.',
     );
-    expect(connectionHealthLabel(left)).toBe('Sign in again');
+    expect(connectionHealthLabel(left)).toBe('Not signed in');
   });
 });
 
 describe('a connection a page calls connected', () => {
-  const signed = { auth: 'oauth' as const, actsAs: 'person-dana', health: 'ok' as const };
+  const signed = { ...connection, auth: 'oauth' as const, actsAs: 'person-dana' };
 
   it('is one whose key or sign-in worked when it was last checked', () => {
-    expect(isConnected({ auth: 'api_key', actsAs: null, health: 'ok' })).toBe(true);
+    expect(isConnected({ ...connection, health: 'ok' })).toBe(true);
     expect(isConnected(signed)).toBe(true);
   });
 
@@ -470,7 +449,7 @@ describe('a connection a page calls connected', () => {
     expect(isConnected({ ...signed, actsAs: null })).toBe(false);
     expect(isConnected({ ...signed, health: 'needs_reconnect' })).toBe(false);
     for (const health of MCP_HEALTHS.filter((each) => each !== 'ok')) {
-      expect(isConnected({ auth: 'api_key', actsAs: null, health })).toBe(false);
+      expect(isConnected({ ...connection, health })).toBe(false);
     }
   });
 });
