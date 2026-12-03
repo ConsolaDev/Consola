@@ -362,7 +362,7 @@ describe('edit, grants, check and remove', () => {
       'PATCH /api/mcp-connections/c-1': { status: 200, body: tracker },
     });
     await service.edit(SPROCKET, 'c-1', { header: '  ', displayName: 'T' }, tracker.url);
-    expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({ displayName: 'T' });
+    expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({ displayName: 'T', shownUrl: tracker.url });
   });
 
   it('puts a form message in when no field matched', async () => {
