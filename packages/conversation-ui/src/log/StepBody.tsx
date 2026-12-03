@@ -189,8 +189,9 @@ function EditBody({ step }: { readonly step: StepOf<'file_change'> }) {
   return (
     <div className="cui-log-panel">
       <ul className="cui-log-files">
-        {paths.map(({ path, oldPath }) => (
-          <li key={path}>
+        {paths.map(({ path, oldPath }, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: an edit's files never reorder, and one may come twice
+          <li key={index}>
             <span className="cui-log-path">
               {oldPath === undefined ? null : `${shortPath(oldPath, workspaceRoot)} → `}
               {shortPath(path, workspaceRoot)}
@@ -244,8 +245,9 @@ function FileSearchBody({ item }: { readonly item: ItemOf<'file_search'> }) {
                 ) : null}
                 {matches.length === 0 ? null : (
                   <div className="cui-log-matches">
-                    {matches.map(({ line, column, preview }) => (
-                      <div key={`${line}:${column ?? ''}`}>
+                    {matches.map(({ line, preview }, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: matches never reorder, and one may come twice
+                      <div key={index}>
                         <span className="cui-log-line-number">{line}</span>
                         <span>{preview?.trim() ?? ''}</span>
                       </div>

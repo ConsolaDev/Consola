@@ -778,6 +778,31 @@ describe('what an opened row reads', () => {
     expect(container.querySelector('.cui-log-diff')?.textContent?.length).toBeLessThan(10_000);
   });
 
+  it('draws a file and a match that come twice, each once', async () => {
+    const problems = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const change = edit('change', `${WORKSPACE_ROOT}/src/a.ts`);
+    const search: OrchestrationV2TurnItem = {
+      ...command('search', 'clock'),
+      type: 'file_search',
+      pattern: 'clock',
+      results: [
+        { fileName: 'src/a.ts', line: 3, column: 1, preview: 'clock' },
+        { fileName: 'src/a.ts', line: 3, column: 1, preview: 'clock' },
+      ],
+    };
+    const path = `${WORKSPACE_ROOT}/src/a.ts`;
+    const { container } = await draw(
+      rowsOf({ ...change, changes: [0, 1].map(() => ({ path, operation: 'update' })) }, search),
+    );
+    await press(container, 'Edited');
+    await press(container, 'Searched');
+    const said = problems.mock.calls.map(([words]) => String(words));
+    problems.mockRestore();
+    expect(container.querySelectorAll('.cui-log-files > li')).toHaveLength(2);
+    expect(container.querySelectorAll('.cui-log-matches > div')).toHaveLength(2);
+    expect(said.filter((words) => words.includes('same key'))).toEqual([]);
+  });
+
   it('is a tool’s input and result', async () => {
     const call = tool('call', 'sprocket.lookup_ticket', { ticket: 'CAT-42', full: true });
     const { source } = sourceOf({
