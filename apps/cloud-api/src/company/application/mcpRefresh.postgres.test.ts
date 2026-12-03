@@ -255,10 +255,47 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
     for (let n = 0; n < 60; n++) {
       await forget(store, { ...moved, url: SERVER });
       await signIn(store, 1);
-      await Promise.all([forget(other, moved), signIn(store, 2)]);
+      const [edited, saved] = await Promise.all([forget(other, moved), signIn(store, 2)]);
       const now = await store.signInNow(W, 'c1');
       expect(now?.settings.oauth === null).toBe(now?.secrets.access === null);
-      expect(now?.settings.url).toBe(MOVED);
+      // Whichever came first stands, and the other changed nothing, or came after it whole.
+      expect(edited.kind === 'forgotten' || saved.kind === 'saved').toBe(true);
+      expect(now?.settings.url).toBe(edited.kind === 'forgotten' ? MOVED : SERVER);
+    }
+  }, 60_000);
+
+  it('a switch, letting one go, and forgetting tools at once: one wins, whole, and none waits on another', async () => {
+    const stores = Array.from({ length: 3 }, () => createConnectionStore(postgres.process(4).db));
+    const [a, b, c] = stores as [ConnectionStore, ConnectionStore, ConnectionStore];
+    const keyed = { ...settings, auth: 'api_key' as const, oauth: null };
+    const tools = {
+      tools: [{ name: 'list_tickets', inputSchema: {}, readOnly: true }],
+      toolsHash: 'a'.repeat(64),
+      readAt: new Date(0).toISOString(),
+    };
+    for (let n = 0; n < 60; n++) {
+      const version = await versionNow();
+      const [replaced, letGo] = await Promise.all([
+        a.replaceCredential(W, 'c1', {
+          version,
+          settings: keyed,
+          credential: { kind: 'api_key', key: seal(`sk-${n}`, 'access_token') },
+          grantedBy: 'person-eli',
+          outcome: { tools, health: 'ok', reason: null },
+        }),
+        b.forgetSignIn(W, 'c1', version, keyed, 'needs_reconnect'),
+        c.forgetTools(W, 'c1', version),
+      ]);
+      const now = await store.signInNow(W, 'c1');
+      const listed = (await store.toolLists(W)).has('c1');
+      expect([replaced.kind, letGo.kind].sort()).toEqual(
+        replaced.kind === 'replaced' ? ['changed', 'replaced'] : ['changed', 'forgotten'],
+      );
+      const kept = replaced.kind === 'replaced';
+      expect(now?.secrets.key !== null).toBe(kept);
+      expect(now?.health).toBe(kept ? 'ok' : 'needs_reconnect');
+      expect(listed).toBe(kept);
+      expect(now?.version).toBe(version + 1);
     }
   }, 60_000);
 
