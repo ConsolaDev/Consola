@@ -12,7 +12,7 @@ import {
 } from '@consola/conversation-client/state/command-output';
 import { act } from 'react';
 import type { ComponentProps } from 'react';
-import { cdp, page } from 'vite-plus/test/browser';
+import { cdp, page, userEvent } from 'vite-plus/test/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import type { CommandOutputUpdate, ConversationItemSource } from '../items/itemSource.ts';
@@ -184,7 +184,7 @@ describe('a step that runs', () => {
     // Counted from the answer, a minute after it was asked.
     expect(marks(live)).toEqual({ spins: true, waits: false, shimmers: true, time: '45s' });
     const time = live.querySelector<HTMLElement>('.cui-log-ran');
-    expect(time && time.getBoundingClientRect().width).toBeGreaterThan(10);
+    expect(time?.getBoundingClientRect().width).toBeGreaterThan(10);
     const label = live.querySelector<HTMLElement>('.cui-log-shimmer');
     const strong = document.createElement('span');
     strong.style.color = 'var(--gray-12)';
@@ -365,6 +365,17 @@ describe('what an opened step that runs says', () => {
     expect(output?.textContent).toBe('./src/clock.js\n./test.js\n');
   });
 
+  it('goes on no longer once its step ended, though more may come', async () => {
+    const { source, print } = outputs();
+    const ran = command('find', 'find .', { title: FIND, until: 9 });
+    const { container } = await draw(turn([ran, doing('b', 'Run the suite')]), {
+      itemSource: source,
+    });
+    await openStep(container, 'Run the suite', FIND);
+    await print('find', './src/clock.js\n');
+    expect(container.querySelector('.cui-log-output')?.textContent).toBe('./src/clock.js\n');
+  });
+
   it('is said of a tool too, and of a search that has found nothing yet', async () => {
     clock(30);
     const { container, redraw } = await draw(
@@ -409,8 +420,8 @@ describe('a step that waits for the person', () => {
     expect(motion(closed)).toEqual([]);
     const words = closed.querySelector('.cui-log-waiting');
     const amber = document.createElement('span');
-    amber.style.color = 'var(--amber-11)';
-    container.querySelector('.consola-conversation')?.append(amber);
+    amber.style.color = 'var(--cui-log-amber)';
+    closed.append(amber);
     expect(words && getComputedStyle(words).color).toBe(getComputedStyle(amber).color);
     amber.remove();
     // The turn still works, and the card is there to answer.
@@ -571,8 +582,16 @@ describe('every mark', () => {
       ]
         .flatMap((row) => contrastOf(row))
         .filter(({ ratio }) => ratio < 4.5);
+    /** With the pointer on it too, which lays a shade behind it. */
+    const poorUnder = async (words: string) => {
+      await userEvent.hover(line(container, words));
+      await frames();
+      return poor();
+    };
     expect(poor()).toEqual([]);
+    expect(await poorUnder('Run the suite')).toEqual([]);
     await press(container, 'Run the suite');
+    expect(await poorUnder('Remove x')).toEqual([]);
     for (const words of [FIND, 'Remove it', 'Remove x', 'Run the suite']) {
       await press(container, words);
     }
@@ -603,6 +622,25 @@ describe('every mark', () => {
       expect(least?.ratio).toBeGreaterThan(3);
       probe.remove();
     }
+  });
+
+  it('says what was declined whole in a narrow pane, and cuts the label', async () => {
+    const { container } = await render(
+      <div style={{ width: 360, height: 700 }}>
+        <ConversationTimeline
+          projection={declinedTurn}
+          status="live"
+          workspaceRoot={WORKSPACE_ROOT}
+        />
+      </div>,
+    );
+    await frames();
+    await press(container, '1 declined');
+    const own = line(container, FIND);
+    const declined = own.querySelector<HTMLElement>('.cui-log-outcome');
+    expect(declined?.scrollWidth).toBeLessThanOrEqual((declined?.clientWidth ?? 0) + 1);
+    const label = own.querySelector<HTMLElement>('.cui-log-label');
+    expect(label?.scrollWidth).toBeGreaterThan(label?.clientWidth ?? 0);
   });
 
   it('fits a narrow pane', async () => {
@@ -642,6 +680,6 @@ describe('every mark', () => {
     expect(inSight(waits)).toBe(true);
     expect(waits?.scrollWidth).toBeLessThanOrEqual((waits?.clientWidth ?? 0) + 1);
     const label = line(container, FIND).querySelector('.cui-log-label');
-    expect(label && label.getBoundingClientRect().width).toBeGreaterThan(60);
+    expect(label?.getBoundingClientRect().width).toBeGreaterThan(60);
   });
 });

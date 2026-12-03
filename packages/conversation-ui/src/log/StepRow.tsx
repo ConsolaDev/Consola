@@ -24,7 +24,7 @@ function Outcome({ outcome }: { readonly outcome: StepOutcome }) {
   return (
     <>
       {outcome.words === null ? null : (
-        <span className="cui-log-outcome" data-failed={outcome.failed || undefined}>
+        <span className="cui-log-outcome" data-failed={outcome.failed || undefined} data-kept="">
           · {outcome.words}
         </span>
       )}

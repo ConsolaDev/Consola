@@ -205,9 +205,12 @@ export function useCommandOutput(step: WorkStep): CommandOutput {
       ? { state: 'failed', reason: problem, retry }
       : view === null
         ? LOADING
-        : view.running
-          ? FOLLOWED
-          : READY;
+        : !view.running
+          ? READY
+          : // It ended, and its last words are still to come.
+            isOrchestrationV2WorkActive(item.status)
+            ? FOLLOWED
+            : LOADING;
   return { text, truncated, reading };
 }
 

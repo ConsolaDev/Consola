@@ -3488,7 +3488,7 @@
 }
 
 /* A label that is shrunk by less than a pixel is cut short all the same, so this one never is. */
-.consola-conversation .cui-log-label:has(+ .cui-log-outcome:not([data-failed])) {
+.consola-conversation .cui-log-label:has(+ .cui-log-outcome:not([data-failed], [data-kept])) {
   flex-shrink: 0;
   max-width: 100%;
 }
@@ -3501,7 +3501,7 @@
   text-overflow: ellipsis;
 }
 
-.consola-conversation .cui-log-outcome[data-failed],
+.consola-conversation .cui-log-outcome:is([data-failed], [data-kept]),
 .consola-conversation .cui-log-counts {
   flex: none;
 }
@@ -3627,10 +3627,17 @@
   color: var(--gray-12);
 }
 
-/* What waits for the person. Its words keep their room, and the label gives way. */
+/*
+ * What waits for the person. Its amber is a little stronger than the theme's, which stands out too
+ * little under the pointer in light. Its words keep their room, and the label gives way.
+ */
+.consola-conversation :is(.cui-log-line, .cui-log-request) {
+  --cui-log-amber: color-mix(in srgb, var(--amber-11) 85%, var(--amber-12));
+}
+
 .consola-conversation .cui-log-content[data-mark="waiting"] > .cui-log-icon,
 .consola-conversation .cui-log-waiting {
-  color: var(--amber-11);
+  color: var(--cui-log-amber);
 }
 
 .consola-conversation :is(.cui-log-waiting, .cui-log-beside) {
@@ -3875,7 +3882,7 @@
 }
 
 .consola-conversation .cui-log-request[data-waiting] {
-  color: var(--amber-11);
+  color: var(--cui-log-amber);
 }
 
 .consola-conversation .cui-log-note[data-tone="danger"] {

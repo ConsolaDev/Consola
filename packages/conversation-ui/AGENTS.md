@@ -234,6 +234,43 @@ chat draws them: one line each, opened on a press. t3's wording is
   no files is not drawn, and a stop's request goes once the turn stopped.
 - **Live** is `status` being set and not `failed`. A stored record has no
   status, so nothing in it is under way.
+- **A step and its approval are one line** (`timeline/nodes.ts`,
+  `joinedRequests`). A request joins the step it is about when both name the
+  same item of the harness's own (`nativeItemRef`: same driver and `nativeId`,
+  both `strong`) in the same thread and a known run, never by their words.
+  Claude's and Codex's do; an ACP agent's are `weak`, so its approvals keep a
+  row of their own, as does one about a step with a card of its own. Once
+  answered, a joined approval is no row (so a setting that hides its step hides
+  it too), and the step carries it (`WorkStep.request`): allowed says "You
+  approved this" in the opened step alone; refused makes the step `declined`,
+  however its harness ended it, with "You declined this" and no output or exit
+  code. Only a recorded decision this build knows counts (`answerOf`). Asked
+  more than once, the last answer does. A group's summary leaves declined steps
+  out and counts them apart ("· 1 declined").
+- **A request that waits keeps its card**, never grouped or folded. A joined one
+  that stands between steps is drawn after them, so they stay one entry and no
+  key changes as it is asked and answered.
+- **What the agent is doing** (`LiveStep.doing`, `log/present.ts`'s `stepDoing`
+  for one row):
+  - `running`: a ring in the icon's place, the label at full strength with the
+    shimmer, and how long it has run at the right, always in sight, from two
+    seconds on (`log/Elapsed.tsx`, which draws itself alone). A step that waited
+    counts from the answer. With reduced motion the ring is whole, still and
+    around a dot. A screen reader hears "Running:" before the label, never the
+    time.
+  - `waiting`: the harness records a command that waits for approval as
+    `running`, so this is read from its request. A raised hand and "Waiting for
+    your approval" (or "answer") in amber, with no motion and no time.
+  - `thinking`: nothing runs or waits. "Thinking", with the ring and since when,
+    and "· after Read src/clock.ts" for the step before it.
+  A closed line names the latest step that runs, with "+2 more running" and
+  "· 1 waiting for you". An opened group's line is still and repeats no step:
+  "3 steps · 1 running" (a thought is no step, as in t3's counts). A command
+  opened with no output says "Running for 1m 43s. No output yet."; with output
+  it ends in "Running…". None of it shows in a stored record or an earlier turn.
+- **What was not done does not say that it was**: an edit or a search that runs,
+  waits or was declined is "Edit <path>" and "Search …", in the past only once
+  it is done (`work-log/entry`).
 - **Labels** (`work-log/entry`, `workEntryLabel`): a command's own description
   when its title is one (`isCommandDescription`), else the command without its
   leading `cd … &&` and with short paths; a thought's first sentence; "Edited
@@ -292,8 +329,13 @@ chat draws them: one line each, opened on a press. t3's wording is
   `zen`, which shows the answers alone. A hidden step is not announced.
 - **Where it differs from t3**, on purpose: descriptions as labels, the
   checkpoint's line, notices and sign-ins kept in zen, a step that never ended
-  still listed in its group, a group's failed steps counted on its line, and a
-  turn that ends with something open in it (t3 folds it all the same).
+  still listed in its group, a group's failed steps counted on its line, a turn
+  that ends with something open in it (t3 folds it all the same), an approval
+  joined to its step (t3 draws both), waiting told apart from running, the marks
+  and the time on a running step's own row (t3 shimmers the group's line alone),
+  an opened live group's line that counts its steps (t3 repeats the running
+  one), and "Thinking · after …" between two steps (t3 keeps the last step's
+  name, as if it still ran).
 
 ## Code, messages and copying
 

@@ -270,7 +270,11 @@ export const STATES = {
       return threadOf(
         [
           ...opening,
-          command('a1', 'git status', { at: from + 5, title: 'Look at what changed' }),
+          command('a1', 'git status', {
+            at: from + 5,
+            title: 'Look at what changed',
+            output: 'nothing to commit, working tree clean',
+          }),
           running('quiet-one', 'Run the clock tests', 12),
           running('two', 'Run the search tests', 40),
         ],
@@ -285,7 +289,11 @@ export const STATES = {
       return threadOf(
         [
           ...opening,
-          command('a1', 'git status', { at: from + 5, title: 'Look at what changed' }),
+          command('a1', 'git status', {
+            at: from + 5,
+            title: 'Look at what changed',
+            output: 'nothing to commit, working tree clean',
+          }),
           readFile('read', `${WORKSPACE_ROOT}/src/clock.js`, { at: from + 50, until: from + 51 }),
         ],
         runs,

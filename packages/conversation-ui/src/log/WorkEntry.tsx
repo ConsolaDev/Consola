@@ -190,7 +190,11 @@ function groupLine(
             · {failed} failed
           </span>
         )}
-        {declined === 0 ? null : <span className="cui-log-outcome">· {declined} declined</span>}
+        {declined === 0 ? null : (
+          <span className="cui-log-outcome" data-kept="">
+            · {declined} declined
+          </span>
+        )}
         {marked?.doing === 'waiting' && marked.step !== null ? (
           <Waiting step={marked.step} />
         ) : null}
