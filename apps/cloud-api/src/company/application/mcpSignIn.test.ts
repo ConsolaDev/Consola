@@ -1298,7 +1298,10 @@ describe('a signed-in connection’s calls', () => {
     const connectionId = await signedIn();
     relay.tokens = () => ({ kind: 'unavailable' });
     const { mcp, sent } = checking(() => false);
-    expect(await mcp.check(eli(), connectionId)).toEqual({ kind: 'relay-unavailable' });
+    expect(await mcp.check(eli(), connectionId)).toEqual({
+      kind: 'check-failed',
+      reason: 'token_unreachable',
+    });
     expect(sent).toEqual(['at-1']);
     expect((await found(connectionId)).health).toBe('ok');
   });
@@ -1374,7 +1377,10 @@ describe('a signed-in connection’s calls', () => {
     if (!connection) throw new Error('gone');
     now += 3600;
     relay.tokens = () => ({ kind: 'unavailable' });
-    expect(await credentialsWith().secretFor(connection)).toEqual({ kind: 'unavailable' });
+    expect(await credentialsWith().secretFor(connection)).toEqual({
+      kind: 'unavailable',
+      at: 'token_address',
+    });
     expect((await store.findMcp(W, connectionId))?.health).toBe('ok');
     relay.tokens = () => ({ kind: 'refused', code: 'invalid_grant' });
     expect((await credentialsWith().secretFor(connection)).kind).toBe('needs_reconnect');

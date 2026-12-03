@@ -416,9 +416,61 @@ describe('a connection that acts as a service account', () => {
     const id = await added(serviceInput);
     now += 3600;
     token = () => ({ kind: 'unavailable' });
-    expect(await carried(id)).toEqual({ kind: 'unavailable' });
+    expect(await carried(id)).toMatchObject({ kind: 'unavailable' });
     expect((await found(id)).health).toBe('ok');
+  });
+
+  it('says its token address did not answer, never the relay, on a Check and as it is added', async () => {
+    const id = await added(serviceInput);
+    now += 3600;
+    for (const answer of [
+      { kind: 'unavailable' },
+      { kind: 'refused', code: 'other' },
+    ] satisfies TokensAnswer[]) {
+      token = () => answer;
+      expect(await mcp().check(eli(), id)).toEqual({
+        kind: 'check-failed',
+        reason: 'token_unreachable',
+      });
+      expect(await found(id)).toMatchObject({ health: 'ok', reconnectReason: null });
+    }
+    // Nor does it end what a person has to: one refused stays refused.
+    token = () => ({ kind: 'refused', code: 'invalid_client' });
+    await mcp().check(eli(), id);
+    token = () => ({ kind: 'unavailable' });
+    expect(await mcp().check(eli(), id)).toMatchObject({ kind: 'check-failed' });
+    expect(await viewed(id)).toMatchObject({
+      health: 'needs_reconnect',
+      reconnectReason: 'credentials_refused',
+    });
+    token = () => ({ kind: 'relay_unavailable' });
     expect(await mcp().check(eli(), id)).toEqual({ kind: 'relay-unavailable' });
+
+    const said = { health: 'unreachable', reconnectReason: 'token_unreachable', tools: null };
+    token = () => ({ kind: 'unavailable' });
+    const other = await added({ ...serviceInput, name: 'tracker-two' });
+    expect(await viewed(other)).toMatchObject(said);
+    const keyed = await added({ ...base, ...workspace, name: 'keyed', apiKey: 'sk-1' });
+    expect(
+      await mcp().replaceCredentials(dana(), keyed, { ...service, saveAnyway: true }),
+    ).toMatchObject({ kind: 'replaced', connection: { ...said, tools: expect.anything() } });
+    // It is said until something works: a run's token, or a Check.
+    token = () => given(++issued);
+    expect(await carried(other)).toMatchObject({ kind: 'secret' });
+    expect(await viewed(other)).toMatchObject({ health: 'unchecked', reconnectReason: null });
+    expect(await mcp().check(eli(), keyed)).toMatchObject({
+      kind: 'checked',
+      connection: { health: 'ok', reconnectReason: null },
+    });
+  });
+
+  it('needs reconnecting for its own reason alone, once its token address did not answer', async () => {
+    token = () => ({ kind: 'unavailable' });
+    const id = await added(serviceInput);
+    const { version, secrets: held } = (await store.signInNow(W, id)) ?? { version: 0 };
+    const seen = { version, access: held?.access?.sealed ?? null };
+    expect(await store.needsReconnect(W, id, seen, null)).toBe('set');
+    expect(await viewed(id)).toMatchObject({ health: 'needs_reconnect', reconnectReason: null });
   });
 
   it('gets one new token on a 401, and needs a person on the second', async () => {
@@ -946,7 +998,7 @@ describe('changing who a connection acts as', () => {
       return clientCredentials.call(relay, input);
     };
     try {
-      expect(await carried(id)).toEqual({ kind: 'unavailable' });
+      expect(await carried(id)).toMatchObject({ kind: 'unavailable' });
     } finally {
       relay.clientCredentials = clientCredentials;
     }

@@ -73,12 +73,13 @@ export type McpCredentialPorts = {
  * saved since, and when it ends (null: not said, or a key); that it needs reconnecting, and why, in words for a report line (a key that does not open, no
  * sign-in, a refresh refused, or its health says so already); or that nothing is known now
  * (`unavailable`: no key to open with, the relay or the service did not answer a refresh in time,
- * or the connection moved since it was read).
+ * or the connection moved since it was read), with whether it was the token address that did not
+ * answer (`at`).
  */
 export type Credential =
   | { kind: 'secret'; secret: string; sealed: Sealed | null; expiresAt: string | null }
   | { kind: 'needs_reconnect'; why: string }
-  | { kind: 'unavailable' };
+  | { kind: 'unavailable'; at?: 'token_address' };
 
 /**
  * A refresh's end, as every caller that shares it reads it: the `credentialVersion` its token is of,
@@ -103,6 +104,7 @@ export type ServiceToken =
   | { kind: 'relay_unavailable' };
 
 const UNAVAILABLE = { kind: 'unavailable' } as const;
+const TOKEN_UNREACHABLE = { kind: 'unavailable', at: 'token_address' } as const;
 const reconnect = (why: string) => ({ kind: 'needs_reconnect', why }) as const;
 const secretOf = (secret: string, sealed: Sealed | null, expiresAt: string | null) =>
   ({ kind: 'secret', secret, sealed, expiresAt }) as const;
@@ -128,8 +130,19 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
    * restart, gets one token more before it says so.
    */
   const gotAfterRefusal = new Map<string, number>();
-  /** The refreshes that just could not reach the service, by the sealed text each began from. */
-  const failed = new Map<string, number>();
+  /**
+   * The refreshes that just could not reach the service, by the sealed text each began from: until
+   * when it is not asked again, and what it came to.
+   */
+  const failed = new Map<string, { until: number; credential: Credential }>();
+
+  /** A refresh that came to nothing: the service, or the relay before it, did not answer. */
+  function unreached(sent: Sealed, answer: 'unavailable' | 'relay_unavailable'): Credential {
+    const credential = answer === 'unavailable' ? TOKEN_UNREACHABLE : UNAVAILABLE;
+    failed.set(sent, { until: ports.clock.nowSeconds() + REFRESH_FAILED_SECONDS, credential });
+    return credential;
+  }
+
   const about = (at: { workspaceId: string; connectionId: string }) =>
     `MCP connection ${at.connectionId} (workspace ${at.workspaceId})`;
 
@@ -332,8 +345,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       );
     }
     if (answer.kind !== 'token') {
-      failed.set(clientSecret.sealed, ports.clock.nowSeconds() + REFRESH_FAILED_SECONDS);
-      return UNAVAILABLE;
+      return unreached(clientSecret.sealed, answer.kind);
     }
     const token: StoredSecret & TokenLife = {
       sealed: sealer.seal(
@@ -421,8 +433,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       return stopped(at, now, `the service refused to renew its sign-in (${answer.code}).`);
     }
     if (answer.kind !== 'tokens') {
-      failed.set(secrets.refresh.sealed, ports.clock.nowSeconds() + REFRESH_FAILED_SECONDS);
-      return UNAVAILABLE;
+      return unreached(secrets.refresh.sealed, answer.kind);
     }
     const seal = (secret: string, purpose: 'access_token' | 'refresh_token'): StoredSecret => ({
       sealed: sealer.seal(secret, sealBinding(at.workspaceId, at.connectionId, purpose)),
@@ -525,11 +536,12 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     let shared = refreshes.get(key);
     if (shared === undefined) {
       const seconds = ports.clock.nowSeconds();
-      for (const [sent, until] of failed) if (until <= seconds) failed.delete(sent);
+      for (const [sent, { until }] of failed) if (until <= seconds) failed.delete(sent);
       // What the last try sent: a refresh token, or a service account's secret.
       const sends =
         now.settings.auth === 'client_credentials' ? now.secrets.clientSecret : now.secrets.refresh;
-      if (sends !== null && failed.has(sends.sealed)) return UNAVAILABLE;
+      const before = sends === null ? undefined : failed.get(sends.sealed);
+      if (before !== undefined) return before.credential;
       shared = refreshOnce(sealer, relay, at, refused).finally(() => refreshes.delete(key));
       refreshes.set(key, shared);
     }

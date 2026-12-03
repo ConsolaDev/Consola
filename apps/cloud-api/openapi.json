@@ -4466,14 +4466,15 @@
                 "type": "string",
                 "enum": [
                   "person_left",
-                  "credentials_refused"
+                  "credentials_refused",
+                  "token_unreachable"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`)."
+            "description": "Why it is as `health` says, when there is more to say. With `needs_reconnect`: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`). With `unreachable`: the address its token comes from did not answer, so its server was not asked (`token_unreachable`)."
           },
           "tools": {
             "anyOf": [
@@ -5117,14 +5118,15 @@
                 "type": "string",
                 "enum": [
                   "person_left",
-                  "credentials_refused"
+                  "credentials_refused",
+                  "token_unreachable"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`)."
+            "description": "Why it is as `health` says, when there is more to say. With `needs_reconnect`: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`). With `unreachable`: the address its token comes from did not answer, so its server was not asked (`token_unreachable`)."
           },
           "tools": {
             "anyOf": [
@@ -21508,11 +21510,33 @@
             }
           },
           "409": {
-            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "The address its token comes from did not answer, so the server was not asked and nothing changed (`check_failed`, with `token_unreachable`, the reason changing its credentials gives). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "check_failed"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "token_unreachable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
                     {
                       "type": "object",
                       "properties": {

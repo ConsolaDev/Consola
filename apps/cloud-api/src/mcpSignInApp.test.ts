@@ -326,6 +326,45 @@ describe('signing in to an MCP server', () => {
     expect(logs()).not.toMatch(/cs-sprocket|at-service/);
   });
 
+  it('adding and checking say that the token address did not answer', async () => {
+    const owner = await harness.member('owner');
+    const answers = ANSWERS['/internal/oauth/client-credentials'];
+    ANSWERS['/internal/oauth/client-credentials'] = { kind: 'unavailable' };
+    try {
+      const addPath = '/api/mcp-connections';
+      const added = await harness.app.request(addPath, {
+        method: 'POST',
+        headers: owner.headers,
+        body: JSON.stringify({
+          name: 'tracker',
+          displayName: 'Tracker',
+          url: SERVER_URL,
+          auth: 'client_credentials',
+          tokenHost: 'auth.tracker.example',
+          clientId: 'sprocket-agent',
+          clientSecret: 'cs-sprocket-0123456789',
+        }),
+      });
+      expect(added.status).toBe(201);
+      const connection = (await answerOf('POST', addPath, added)) as { connectionId: string };
+      expect(connection).toMatchObject({
+        health: 'unreachable',
+        reconnectReason: 'token_unreachable',
+      });
+      const checked = await harness.app.request(
+        `/api/mcp-connections/${connection.connectionId}/check`,
+        { method: 'POST', headers: owner.headers },
+      );
+      expect(checked.status).toBe(409);
+      expect(await answerOf('POST', '/api/mcp-connections/{connectionId}/check', checked)).toEqual({
+        error: 'check_failed',
+        reason: 'token_unreachable',
+      });
+    } finally {
+      ANSWERS['/internal/oauth/client-credentials'] = answers;
+    }
+  });
+
   it('an edit that has a key sent is refused once the address is not the one shown, and asks nothing', async () => {
     const owner = await harness.member('owner');
     const admin = await harness.member('admin', { workspace: owner.workspaceId });

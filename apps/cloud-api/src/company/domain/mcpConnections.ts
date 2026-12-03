@@ -17,11 +17,26 @@ export type ConnectionAccess = 'read' | 'write';
 export type ConnectionHealth = 'unchecked' | 'ok' | 'unreachable' | 'refused' | 'needs_reconnect';
 
 /**
- * Why a connection needs reconnecting, when the page says more than that: who it acted as left, or
- * its service account's credentials, or the token they gave, were refused.
+ * Why a connection is as it was found, when the page says more than its health. It needs
+ * reconnecting since who it acted as left (`person_left`), or since its service account's
+ * credentials, or the token they gave, were refused (`credentials_refused`). It is unreachable
+ * since its token address did not answer (`token_unreachable`), and not its server.
  */
-export const RECONNECT_REASONS = ['person_left', 'credentials_refused'] as const;
+export const RECONNECT_REASONS = [
+  'person_left',
+  'credentials_refused',
+  'token_unreachable',
+] as const;
 export type ReconnectReason = (typeof RECONNECT_REASONS)[number];
+
+/** The reason `reason` gives for `health`: one of another health says nothing of it. */
+export function reasonFor(
+  health: ConnectionHealth,
+  reason: ReconnectReason | null,
+): ReconnectReason | null {
+  const of = reason === 'token_unreachable' ? 'unreachable' : 'needs_reconnect';
+  return health === of ? reason : null;
+}
 
 export type McpTool = {
   name: string;
@@ -99,7 +114,7 @@ export type StoredConnection = {
   displayName: string;
   settings: McpSettings;
   health: ConnectionHealth;
-  /** Why it is `needs_reconnect`, or null: nothing more to say, or it is not. */
+  /** Why it is as its health says (`reasonFor`), or null: nothing more to say. */
   reconnectReason: ReconnectReason | null;
   /**
    * Counts the times a person replaced what it acts with, or its address: what began before the

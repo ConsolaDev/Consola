@@ -174,6 +174,8 @@ export function registerMcpConnectionRoutes(app: OpenAPIHono, deps: McpConnectio
     switch (answer.kind) {
       case 'checked':
         return c.json(answer.connection, 200);
+      case 'check-failed':
+        return c.json({ error: 'check_failed', reason: answer.reason } as const, 409);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
       case 'not-found':

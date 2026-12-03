@@ -2521,7 +2521,10 @@ and `mcpCredentials.ts`.
   and token it began from. A new one is got when a sign-in's token would be
   (`tokenFresh`). A token address that does not answer changes nothing, and
   neither does one that answers with no error OAuth names (a 403 or 404 page,
-  HTML): it is asked again. Only an error OAuth names, or a 401, sets
+  HTML): it is asked again. A Check then says so (409 `check_failed` with
+  `token_unreachable`, the reason a switch has), as it does where a sign-in's
+  does not answer. One added then, or saved all the same, is `unreachable` with
+  that reason until something works. Only an error OAuth names, or a 401, sets
   `needs_reconnect` with `credentials_refused`.
 - **A 401 gets one new token.** If that is refused too, the connection is
   `credentials_refused`. This holds for a Check and for a run: the relay names
