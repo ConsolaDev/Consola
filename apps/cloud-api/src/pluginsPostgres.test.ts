@@ -111,11 +111,11 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
 
     async function workspace() {
       const workspaceId = randomUUID();
-      const marketplaceId = randomUUID();
+      const sourceId = randomUUID();
       const stores = upTo(4).map((): PluginStore => createPluginStore(database.company));
       const [store = createPluginStore(database.company)] = stores;
-      const marketplace = { workspaceId, marketplaceId, ref: null, private: false };
-      await store.insertMarketplace(
+      const marketplace = { workspaceId, sourceId, ref: null, private: false };
+      await store.insertSource(
         {
           ...marketplace,
           ...{ repository: 'sprocket/market', repositoryId: 7, addedBy: 'ana', addedAt: iso(NOW) },
@@ -129,7 +129,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
           source: { kind: 'path', path: name },
         };
         return {
-          ...{ workspaceId, marketplaceId, name, installId: randomUUID(), home: 'public' },
+          ...{ workspaceId, sourceId, name, installId: randomUUID(), home: 'public' },
           ...{ repository: 'sprocket/market', commit: 'c'.repeat(40), path: name, ...HELD },
           ...{ marketplaceRepository: 'sprocket/market', forRunDigest: '', entry, plugin: PLUGIN },
           ...{ entryDigest: entryDigest(entry), facts: installFactsOf(PLUGIN) },
@@ -142,7 +142,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
         most: { ...INSTALLED_MAX, ...most },
       });
       const held = () => store.installs(workspaceId);
-      return { workspaceId, marketplaceId, stores, store, install, at, held };
+      return { workspaceId, sourceId, stores, store, install, at, held };
     }
 
     it.each([
@@ -161,7 +161,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
     });
 
     it('never loses a plugin one installed at the same moment needs', async () => {
-      const { workspaceId, marketplaceId, stores, store, install, at, held } = await workspace();
+      const { workspaceId, sourceId, stores, store, install, at, held } = await workspace();
       for (const round of upTo(ROUNDS)) {
         const needed = install(`needed-${round}`);
         const needing = install(`needing-${round}`, {
@@ -169,7 +169,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
         });
         await store.insertInstalls([needed], at({ installs: 1000 }));
         const market = {
-          ...{ workspaceId, marketplaceId, repository: 'sprocket/market', repositoryId: 7 },
+          ...{ workspaceId, sourceId, repository: 'sprocket/market', repositoryId: 7 },
           ...{ ref: null, private: false, addedBy: 'ana', addedAt: iso(NOW), isLost: false },
           listing: {
             ...{ commit: '', readAt: iso(NOW), problems: [], entries: {} },

@@ -31,7 +31,7 @@ export const pluginMarketplaces = pgTable(
   'plugin_marketplace',
   {
     workspaceId: text('workspace_id').notNull(),
-    marketplaceId: text('marketplace_id').notNull(),
+    sourceId: text('marketplace_id').notNull(),
     repository: text('repository').notNull(),
     repositoryId: bigint('repository_id', { mode: 'number' }).notNull(),
     ref: text('ref'),
@@ -42,7 +42,7 @@ export const pluginMarketplaces = pgTable(
   (table) => [
     primaryKey({
       name: 'plugin_marketplace_pk',
-      columns: [table.workspaceId, table.marketplaceId],
+      columns: [table.workspaceId, table.sourceId],
     }),
     uniqueIndex('plugin_marketplace_repository').on(table.workspaceId, table.repositoryId),
   ],
@@ -60,7 +60,7 @@ export const pluginListings = pgTable(
   'plugin_listing',
   {
     workspaceId: text('workspace_id').notNull(),
-    marketplaceId: text('marketplace_id').notNull(),
+    sourceId: text('marketplace_id').notNull(),
     commit: text('commit').notNull(),
     readAt: at('read_at').notNull(),
     marketplace: text('marketplace').notNull(),
@@ -77,11 +77,11 @@ export const pluginListings = pgTable(
     accessLost: boolean('access_lost').notNull().default(false),
   },
   (table) => [
-    primaryKey({ name: 'plugin_listing_pk', columns: [table.workspaceId, table.marketplaceId] }),
+    primaryKey({ name: 'plugin_listing_pk', columns: [table.workspaceId, table.sourceId] }),
     foreignKey({
       name: 'plugin_listing_marketplace_fk',
-      columns: [table.workspaceId, table.marketplaceId],
-      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.marketplaceId],
+      columns: [table.workspaceId, table.sourceId],
+      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.sourceId],
     }).onDelete('cascade'),
   ],
 );
@@ -97,7 +97,7 @@ export const pluginEntries = pgTable(
   'plugin_entry',
   {
     workspaceId: text('workspace_id').notNull(),
-    marketplaceId: text('marketplace_id').notNull(),
+    sourceId: text('marketplace_id').notNull(),
     name: text('name').notNull(),
     state: text('state').notNull(),
     home: text('home'),
@@ -114,12 +114,12 @@ export const pluginEntries = pgTable(
   (table) => [
     primaryKey({
       name: 'plugin_entry_pk',
-      columns: [table.workspaceId, table.marketplaceId, table.name],
+      columns: [table.workspaceId, table.sourceId, table.name],
     }),
     foreignKey({
       name: 'plugin_entry_listing_fk',
-      columns: [table.workspaceId, table.marketplaceId],
-      foreignColumns: [pluginListings.workspaceId, pluginListings.marketplaceId],
+      columns: [table.workspaceId, table.sourceId],
+      foreignColumns: [pluginListings.workspaceId, pluginListings.sourceId],
     }).onDelete('cascade'),
   ],
 );
@@ -134,7 +134,7 @@ export const pluginContents = pgTable(
   'plugin_content',
   {
     workspaceId: text('workspace_id').notNull(),
-    marketplaceId: text('marketplace_id').notNull(),
+    sourceId: text('marketplace_id').notNull(),
     commit: text('commit').notNull(),
     path: text('path').notNull(),
     state: text('state').notNull(),
@@ -146,12 +146,12 @@ export const pluginContents = pgTable(
   (table) => [
     primaryKey({
       name: 'plugin_content_pk',
-      columns: [table.workspaceId, table.marketplaceId, table.commit, table.path],
+      columns: [table.workspaceId, table.sourceId, table.commit, table.path],
     }),
     foreignKey({
       name: 'plugin_content_marketplace_fk',
-      columns: [table.workspaceId, table.marketplaceId],
-      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.marketplaceId],
+      columns: [table.workspaceId, table.sourceId],
+      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.sourceId],
     }).onDelete('cascade'),
   ],
 );
@@ -161,7 +161,7 @@ export const pluginTexts = pgTable(
   'plugin_text',
   {
     workspaceId: text('workspace_id').notNull(),
-    marketplaceId: text('marketplace_id').notNull(),
+    sourceId: text('marketplace_id').notNull(),
     sha256: text('sha256').notNull(),
     content: text('content').notNull(),
     bytes: integer('bytes').notNull(),
@@ -169,12 +169,12 @@ export const pluginTexts = pgTable(
   (table) => [
     primaryKey({
       name: 'plugin_text_pk',
-      columns: [table.workspaceId, table.marketplaceId, table.sha256],
+      columns: [table.workspaceId, table.sourceId, table.sha256],
     }),
     foreignKey({
       name: 'plugin_text_marketplace_fk',
-      columns: [table.workspaceId, table.marketplaceId],
-      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.marketplaceId],
+      columns: [table.workspaceId, table.sourceId],
+      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.sourceId],
     }).onDelete('cascade'),
   ],
 );
@@ -184,7 +184,7 @@ export const pluginContentFiles = pgTable(
   'plugin_content_file',
   {
     workspaceId: text('workspace_id').notNull(),
-    marketplaceId: text('marketplace_id').notNull(),
+    sourceId: text('marketplace_id').notNull(),
     commit: text('commit').notNull(),
     path: text('path').notNull(),
     filePath: text('file_path').notNull(),
@@ -193,24 +193,24 @@ export const pluginContentFiles = pgTable(
   (table) => [
     primaryKey({
       name: 'plugin_content_file_pk',
-      columns: [table.workspaceId, table.marketplaceId, table.commit, table.path, table.filePath],
+      columns: [table.workspaceId, table.sourceId, table.commit, table.path, table.filePath],
     }),
     foreignKey({
       name: 'plugin_content_file_content_fk',
-      columns: [table.workspaceId, table.marketplaceId, table.commit, table.path],
+      columns: [table.workspaceId, table.sourceId, table.commit, table.path],
       foreignColumns: [
         pluginContents.workspaceId,
-        pluginContents.marketplaceId,
+        pluginContents.sourceId,
         pluginContents.commit,
         pluginContents.path,
       ],
     }).onDelete('cascade'),
     foreignKey({
       name: 'plugin_content_file_text_fk',
-      columns: [table.workspaceId, table.marketplaceId, table.sha256],
-      foreignColumns: [pluginTexts.workspaceId, pluginTexts.marketplaceId, pluginTexts.sha256],
+      columns: [table.workspaceId, table.sourceId, table.sha256],
+      foreignColumns: [pluginTexts.workspaceId, pluginTexts.sourceId, pluginTexts.sha256],
     }),
-    index('plugin_content_file_text').on(table.workspaceId, table.marketplaceId, table.sha256),
+    index('plugin_content_file_text').on(table.workspaceId, table.sourceId, table.sha256),
   ],
 );
 
@@ -228,7 +228,7 @@ export const pluginInstalls = pgTable(
   {
     workspaceId: text('workspace_id').notNull(),
     installId: text('install_id').notNull(),
-    marketplaceId: text('marketplace_id').notNull(),
+    sourceId: text('marketplace_id').notNull(),
     name: text('name').notNull(),
     home: text('home').notNull(),
     repository: text('repository').notNull(),
@@ -251,9 +251,9 @@ export const pluginInstalls = pgTable(
     primaryKey({ name: 'plugin_install_pk', columns: [table.workspaceId, table.installId] }),
     foreignKey({
       name: 'plugin_install_marketplace_fk',
-      columns: [table.workspaceId, table.marketplaceId],
-      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.marketplaceId],
+      columns: [table.workspaceId, table.sourceId],
+      foreignColumns: [pluginMarketplaces.workspaceId, pluginMarketplaces.sourceId],
     }),
-    uniqueIndex('plugin_install_name').on(table.workspaceId, table.marketplaceId, table.name),
+    uniqueIndex('plugin_install_name').on(table.workspaceId, table.sourceId, table.name),
   ],
 );

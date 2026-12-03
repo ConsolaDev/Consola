@@ -121,7 +121,7 @@ class RepositoryLost extends Error {}
 /** The marketplace was removed as it synced. */
 class MarketplaceGone extends Error {}
 
-const keyText = (key: PrivateKey) => `${key.workspaceId} ${key.marketplaceId}`;
+const keyText = (key: PrivateKey) => `${key.workspaceId} ${key.sourceId}`;
 
 /** A private marketplace's folders, read with the workspace's token for its repository. */
 function ownSource(ports: SyncPorts, key: PrivateKey, opening: Opened): FolderSource<PluginFiles> {
@@ -378,7 +378,7 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
       return await syncStarted(ports, key, started, asked.given, syncLimits);
     } catch (error) {
       ports.report?.(
-        `A plugin sync of workspace ${key.workspaceId}'s marketplace ${key.marketplaceId} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
+        `A plugin sync of workspace ${key.workspaceId}'s marketplace ${key.sourceId} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
       );
       const stop: ReadStop = { kind: 'unavailable' };
       const { state, problem, nextAt } = stopWords(stop, clock.nowSeconds());
@@ -435,12 +435,12 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
       workspaceId: string,
       push: { repositoryId: number; ref: string | null; defaultBranch: string | null },
     ): Promise<void> {
-      const marketplaces = await store.privateMarketplacesOf(workspaceId, push.repositoryId);
+      const marketplaces = await store.privateSourcesOf(workspaceId, push.repositoryId);
       await Promise.all(
         marketplaces
           .filter((each) => pushedTo(each.ref, push))
-          .map(({ marketplaceId }) => {
-            const key = { workspaceId, marketplaceId };
+          .map(({ sourceId }) => {
+            const key = { workspaceId, sourceId };
             const asked = { notWithin: PUSH_SPACING_SECONDS, wanted: true };
             return once('push', key, () => syncListing(key, asked));
           }),
@@ -453,10 +453,10 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
      * be again.
      */
     async accessChanged(workspaceId: string): Promise<void> {
-      const marketplaces = await store.privateMarketplacesOf(workspaceId);
+      const marketplaces = await store.privateSourcesOf(workspaceId);
       await Promise.all(
-        marketplaces.map(({ marketplaceId }) => {
-          const key = { workspaceId, marketplaceId };
+        marketplaces.map(({ sourceId }) => {
+          const key = { workspaceId, sourceId };
           const asked = { notWithin: PUSH_SPACING_SECONDS, wanted: true };
           return once('push', key, () => syncListing(key, asked));
         }),
