@@ -2664,8 +2664,9 @@ installs, updates and runs read what was stored.
     downloads, and so does one person across every workspace they make (`Asker`
     is both ids, and nothing more). All of them together get 44, and the daily
     round 16: 60 in all, so neither side takes the other's. A private source's
-    reads of public repositories are counted for the person who connected it. A
-    call that was not made is given back: a name nobody has costs one call, not
+    reads of public repositories are counted for the person who asked for that
+    sync, and never for another: one nobody asked for (a push, a change of
+    access, the daily round) counts for its workspace alone. A call that was not made is given back: a name nobody has costs one call, not
     two. A lookup that leads to no list is counted too: at most 5 an hour a
     workspace, and a person. A GitHub token later changes the reader
     `compose.ts` hands the catalog, for API calls only, and these numbers;

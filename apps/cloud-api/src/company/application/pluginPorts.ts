@@ -140,8 +140,11 @@ export type PublicReading =
   /** GitHub did not answer. */
   | { state: 'failed' };
 
-/** Who a read of what is public is counted for: a workspace and a person, by their ids alone. */
-export type PublicAsker = { workspace: string; person: string };
+/**
+ * Who a read of what is public is counted for: a workspace, and the person who asked for it, by their
+ * ids alone. `person` is null for what nobody asked for (a push, a change of access, the daily round).
+ */
+export type PublicAsker = { workspace: string; person: string | null };
 
 /** What a public link leads to. */
 export type LinkFound = PublicKey & {
@@ -236,9 +239,8 @@ export type PublicPluginCatalog = {
 /** A workspace's private marketplace. */
 export type PrivateKey = { workspaceId: string; sourceId: string };
 
-/** A private listing with the repository it is of, and the person who connected it, by id. */
+/** A private listing with the repository it is of. */
 export type PrivateListingOf = {
-  addedBy: string;
   repository: string;
   repositoryId: number;
   ref: string | null;

@@ -63,10 +63,11 @@ const add = (spent: Spent, reads: Reads, times: 1 | -1) => {
 };
 
 /**
- * Who a read is counted for: a person, in a workspace, each by its id and nothing more. A person may
- * make any number of workspaces, so each counts on its own. `workspace` is what waits in a queue.
+ * Who a read is counted for: the person who asks, in a workspace, each by its id and nothing more. A
+ * person may make any number of workspaces, so each counts on its own. `person` is null for what
+ * nobody asked for, such as a sync a push began: it counts for its workspace alone.
  */
-export type Asker = { workspace: string; person: string };
+export type Asker = { workspace: string; person: string | null };
 /** Who asks: null is the daily round, every workspace's. */
 type AskerOrRound = Asker | null;
 
@@ -103,7 +104,7 @@ export function createPublicQuota(clock: Clock) {
   }
 
   const ofWorkspace = (asker: Asker) => byWorkspace.get(asker.workspace) ?? nothingSpent();
-  const ofPerson = (asker: Asker) => byPerson.get(asker.person) ?? nothingSpent();
+  const ofPerson = (person: string) => byPerson.get(person) ?? nothingSpent();
 
   /** What stops this many reads now, or null when nothing does. */
   function stopOf(asker: AskerOrRound, reads: Reads): RateStop | null {
@@ -123,7 +124,7 @@ export function createPublicQuota(clock: Clock) {
         ? fits(round, PUBLIC_READS.round)
         : fits(askers, PUBLIC_READS.askers) &&
           fits(ofWorkspace(asker), PUBLIC_READS.asker) &&
-          fits(ofPerson(asker), PUBLIC_READS.asker);
+          (asker.person === null || fits(ofPerson(asker.person), PUBLIC_READS.asker));
     return allowed ? null : { kind: 'spent', until: windowAt + PUBLIC_READS.seconds };
   }
 
@@ -136,10 +137,14 @@ export function createPublicQuota(clock: Clock) {
       const spent: Spent[] = [];
       if (asker === null) spent.push(round);
       else {
-        const [workspace, person] = [ofWorkspace(asker), ofPerson(asker)];
+        const workspace = ofWorkspace(asker);
         byWorkspace.set(asker.workspace, workspace);
-        byPerson.set(asker.person, person);
-        spent.push(askers, workspace, person);
+        spent.push(askers, workspace);
+        if (asker.person !== null) {
+          const person = ofPerson(asker.person);
+          byPerson.set(asker.person, person);
+          spent.push(person);
+        }
       }
       for (const each of spent) add(each, reads, 1);
       // Of the hour they were taken in: in the next one, nothing is there to give back to.

@@ -964,7 +964,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
     if (added.kind === 'full') return TOO_MANY_SOURCES;
     const { sourceId } = added;
     if (added.kind === 'inserted') {
-      await waitedFor(ports.syncs.syncAdded({ workspaceId, sourceId }, list));
+      await waitedFor(ports.syncs.syncAdded({ workspaceId, sourceId }, caller.personId, list));
     }
     return linked(caller, sourceId);
   }
@@ -1127,7 +1127,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (!before.source) return { kind: 'source-not-found' };
       const { repository } = before.source;
       const syncing: Promise<SyncAnswer> = before.source.private
-        ? ports.syncs.refresh(privateKeyOf(before.source))
+        ? ports.syncs.refresh(privateKeyOf(before.source), caller.personId)
         : catalog.refresh({ ...publicKeyOf(before.source), repository }, askerOf(caller));
       const answer = await waitedFor(syncing);
       if (answer?.kind === 'invalid') {

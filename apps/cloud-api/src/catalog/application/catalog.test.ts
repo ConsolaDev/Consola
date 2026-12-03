@@ -591,6 +591,26 @@ describe('GitHub’s limit for reads with no credential', () => {
     expect(read).toBe(PUBLIC_READS.asker.downloads);
   });
 
+  it('counts for no person what nobody asked for: for its workspace, and for all of them', async () => {
+    const catalog = catalogOf();
+    const asked = async (workspace: string, person: string | null) => {
+      const reads = catalog.publicReads({ workspace, person });
+      let found = 0;
+      for (let index = 0; index < 30; index++) {
+        gitHub.repository(`sprocket/${workspace}-${index}`, {});
+        const place = await reads.place(`sprocket/${workspace}-${index}`, null, '');
+        if (place.kind === 'folder') found += 1;
+      }
+      return found;
+    };
+    const most = PUBLIC_READS.asker.calls / 2;
+    expect(await asked('x', null)).toBe(most);
+    expect(await asked('y', null)).toBe(most);
+    // Nobody's is no one person's, and none of it is taken off anyone's.
+    expect(await asked('x', 'ada')).toBe(0);
+    expect(await asked('z', 'ada')).toBe(PUBLIC_READS.askers.calls / 2 - 2 * most);
+  });
+
   it('is asked little of for names nobody has: one call each, and a few an hour', async () => {
     const catalog = catalogOf();
     const lookUp = (name: string, workspace: string, person: string) =>

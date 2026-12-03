@@ -266,17 +266,27 @@ describe('adding a marketplace', () => {
     });
     expect(catalogState.askers).toEqual([admin, member, owner].map(askerOf));
 
-    // A private source's sync, whatever began it: for the person who connected it.
+    // A private source's sync: for the person who asked for it, whoever connected it.
     catalogState.askers = [];
-    gitHub.repository('sprocket/private', standardFiles(), {
+    const { repository } = gitHub.repository('sprocket/private', standardFiles(), {
       private: true,
       coveredBy: INSTALLATION,
     });
     const source = await added('sprocket/private', admin);
     await refresh(owner, source);
+    expect(catalogState.askers).toEqual([admin, owner].map(askerOf));
+
+    // One nobody asked for is no person's: a push, a change of access, the daily round.
+    catalogState.askers = [];
+    now += 60;
+    const pushed = { repositoryId: repository.id, ref: null, defaultBranch: 'main' };
+    await syncs.pushed(owner.workspaceId, pushed);
+    now += 60;
+    await syncs.accessChanged(owner.workspaceId);
     now += 26 * 60 * 60;
     await syncs.syncDue();
-    expect(catalogState.askers).toEqual([admin, admin, admin].map(askerOf));
+    const nobody = { workspace: owner.workspaceId, person: null };
+    expect(catalogState.askers).toEqual([nobody, nobody, nobody]);
   });
 
   it('reads a private repository with a read-only token for it alone, then revokes it', async () => {
@@ -2778,7 +2788,7 @@ describe('what a workspace removed', () => {
     await database.db.execute(sql.raw('delete from plugin_entry'));
     await database.db.execute(sql.raw('delete from plugin_content'));
     now += 600;
-    expect(await racing.refresh(key)).toEqual({ kind: 'missing' });
+    expect(await racing.refresh(key, owner.personId)).toEqual({ kind: 'missing' });
     expect(await privateFiles()).toEqual([]);
   });
 });
@@ -3014,7 +3024,7 @@ describe('a person’s add or Refresh', () => {
     });
     plugins = createPlugins({
       ...pluginPorts,
-      syncs: { ...syncs, syncAdded: (key, list) => held.then(() => syncs.syncAdded(key, list)) },
+      syncs: { ...syncs, syncAdded: (...asked) => held.then(() => syncs.syncAdded(...asked)) },
       wait: () => Promise.resolve(),
     });
     const answer = await plugins.lookUpLink(owner, REPOSITORY);
