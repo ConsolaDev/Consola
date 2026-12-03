@@ -19,8 +19,6 @@ export {
 } from './timeline/entries.ts';
 export type { WorkStep } from './timeline/nodes.ts';
 export {
-  type GroupedRow,
-  groupTimelineRows,
   type McpSignInNoticeItem,
   type TimelineRow,
   type TimelineRowsOptions,

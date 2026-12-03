@@ -47,15 +47,6 @@ export type McpSignInNoticeItem = Extract<OrchestrationV2TurnItem, { type: 'syst
   >;
 };
 
-/** A row as it is, or several sign-in notices as one. */
-export type GroupedRow =
-  | { readonly kind: 'item'; readonly key: string; readonly item: OrchestrationV2TurnItem }
-  | {
-      readonly kind: 'mcp_sign_in_group';
-      readonly key: string;
-      readonly items: readonly McpSignInNoticeItem[];
-    };
-
 /**
  * A message item still waiting in the queue, which the timeline leaves out until its turn starts.
  * A message the person queues has no item until then (the composer lists it from its run,
@@ -100,43 +91,4 @@ export function timelineRows(
     });
   }
   return drawn;
-}
-
-/**
- * Collapses two or more adjacent MCP sign-in notices from the same run into one expandable row
- * (matching t3code #40785). A single sign-in notice stays an ordinary item row.
- */
-export function groupTimelineRows(rows: readonly TimelineRow[]): readonly GroupedRow[] {
-  const entries: GroupedRow[] = [];
-  let index = 0;
-  while (index < rows.length) {
-    const first = rows[index];
-    if (first === undefined) break;
-    if (!isMcpSignInNotice(first.item)) {
-      entries.push({ kind: 'item', key: first.key, item: first.item });
-      index += 1;
-      continue;
-    }
-    const items: McpSignInNoticeItem[] = [first.item];
-    let next = index + 1;
-    while (next < rows.length) {
-      const candidate = rows[next];
-      if (
-        candidate === undefined ||
-        !isMcpSignInNotice(candidate.item) ||
-        candidate.item.runId !== first.item.runId
-      ) {
-        break;
-      }
-      items.push(candidate.item);
-      next += 1;
-    }
-    if (items.length === 1) {
-      entries.push({ kind: 'item', key: first.key, item: first.item });
-    } else {
-      entries.push({ kind: 'mcp_sign_in_group', key: first.key, items });
-    }
-    index = next;
-  }
-  return entries;
 }

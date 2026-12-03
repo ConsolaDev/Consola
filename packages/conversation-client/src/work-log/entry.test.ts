@@ -5,7 +5,7 @@ import * as DateTime from 'effect/DateTime';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { todoListLabel, turnItemTimes, workEntryIsVisible, workEntryLabel } from './entry.ts';
-import { workLogEntryOf } from './entry.ts';
+import { isCommandDescription, workLogEntryOf } from './entry.ts';
 import { summarizeToolGroup } from './presentation.ts';
 
 const ROOT = '/Users/ada/code/sprocket/catalog-portal';
@@ -53,6 +53,35 @@ const tool = (
 
 const labelOf = (item: OrchestrationV2TurnItem) => workEntryLabel(workLogEntryOf(item), ROOT);
 
+describe('isCommandDescription', () => {
+  it.each(['Find the auth code', 'Run command tests', 'bash the stale lock', 'List'])(
+    '%j describes a command',
+    (title) => {
+      expect(isCommandDescription(title, 'ls -la')).toBe(true);
+    },
+  );
+
+  it.each([
+    null,
+    undefined,
+    '',
+    '  ',
+    'Ran command',
+    'Run command',
+    'Command',
+    // A harness that says how it went says no more of what it was.
+    'Ran command completed',
+    'bash',
+    'Bash',
+    'run_shell_command',
+    'exec_command',
+    'ls -la',
+    '`ls  -la`',
+  ])('%j does not', (title) => {
+    expect(isCommandDescription(title, 'ls -la')).toBe(false);
+  });
+});
+
 describe("a command's label", () => {
   it("is the agent's own words for it, on one line", () => {
     expect(labelOf(command(`cd ${ROOT} && grep -rn auth src`, 'Find the\n auth code'))).toBe(
@@ -62,7 +91,7 @@ describe("a command's label", () => {
 
   it('is the command when nothing says more: no folder change, short paths', () => {
     const input = `cd ${ROOT} && pnpm vitest run ${ROOT}/src/search.test.ts`;
-    for (const title of [null, '', 'Bash', 'Ran command', 'Command run', `\`${input}\``]) {
+    for (const title of [null, '', 'bash', 'Ran command', 'Command run', `\`${input}\``]) {
       expect(labelOf(command(input, title)), String(title)).toBe(
         'pnpm vitest run src/search.test.ts',
       );
@@ -122,6 +151,10 @@ describe('what other steps say', () => {
     expect(labelOf(tool('mcp__sprocket__lookup_ticket', {}))).toBe('sprocket.lookup_ticket');
     expect(labelOf(tool('sprocket.lookup_ticket', {}))).toBe('sprocket.lookup_ticket');
     expect(labelOf(tool('lookup', {}, 'Look up CAT-42'))).toBe('Look up CAT-42');
+    // Claude's Monitor is a tool, with the agent's description as its title.
+    expect(labelOf(tool('Monitor', { command: 'tail -f a.log' }, 'Watch the log'))).toBe(
+      'Watch the log',
+    );
     expect(labelOf({ ...base(), type: 'file_search', pattern: 'sleep(' })).toBe('Searched sleep(');
     expect(labelOf({ ...base(), type: 'web_search', patterns: ['fake timers'] })).toBe(
       'Searched the web for “fake timers”',

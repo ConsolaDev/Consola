@@ -19,6 +19,7 @@ import * as DateTime from 'effect/DateTime';
 import { commandSummary, shortPath, withShortPaths } from './commandSummary.ts';
 import {
   commandlessCommandLabel,
+  GENERIC_COMMAND_TITLES,
   liveActivityToolStatus,
   liveThoughtLine,
   normalizeCompactToolLabel,
@@ -207,30 +208,39 @@ export function todoListLabel(
   return current === undefined ? tasks : `${tasks} · ${current.text}`;
 }
 
-// What an agent or a harness calls every command, which tells one from another by nothing.
-const GENERIC_COMMAND_TITLES = new Set([
+// The names agents' shell tools go by: a title that is one of them says nothing of the command.
+const SHELL_TOOL_NAMES = new Set([
   'bash',
-  'command',
   'command run',
+  'exec',
+  'exec_command',
   'execute',
   'execute command',
-  'ran command',
-  'run command',
+  'local_shell',
+  'powershell',
+  'run_command',
+  'run_shell_command',
   'shell',
+  'sh',
   'terminal',
+  'zsh',
 ]);
 
-/** The agent's own words for a command, when the item has some that say more than the command. */
-function commandTitle(entry: WorkLogEntry): string | null {
-  const item = entry.structuredPayload;
-  if (item.type !== 'command_execution') return null;
-  const title = item.title?.replaceAll(/\s+/gu, ' ').trim();
-  if (title === undefined || title === '') return null;
-  if (GENERIC_COMMAND_TITLES.has(normalizeCompactToolLabel(title).toLowerCase())) return null;
-  // Some agents title a command with the command itself (`` `ls -la` ``).
-  const bare = title.replaceAll('`', '').trim();
-  return bare === item.input.replaceAll(/\s+/gu, ' ').replaceAll('`', '').trim() ? null : title;
+/**
+ * Whether a command's title is the agent's own description of it, and so worth showing in the
+ * command's place. Not one: a title that only says a command ran (ACP's `Ran command`), the name of
+ * the tool that ran it (Pi's `bash`), and the command itself (some ACP agents' `` `ls -la` ``).
+ */
+export function isCommandDescription(title: string | null | undefined, command: string): boolean {
+  const words = oneLine(title ?? '');
+  if (words === '') return false;
+  const heading = normalizeCompactToolLabel(words);
+  if (GENERIC_COMMAND_TITLES.has(heading)) return false;
+  if (SHELL_TOOL_NAMES.has(heading.toLowerCase())) return false;
+  return oneLine(words.replaceAll('`', '')) !== oneLine(command.replaceAll('`', ''));
 }
+
+const oneLine = (text: string): string => text.replaceAll(/\s+/gu, ' ').trim();
 
 const OPERATION_WORDS: Readonly<Record<string, string>> = {
   add: 'Created',
@@ -278,8 +288,9 @@ export function workEntryLabel(entry: WorkLogEntry, workspaceRoot: string | unde
         : `Searched the web for ${queries.map((query) => `“${query}”`).join(', ')}`;
     }
     case 'command_execution': {
-      const title = commandTitle(entry);
-      if (title !== null) return withShortPaths(title, workspaceRoot);
+      if (item.title !== null && isCommandDescription(item.title, item.input)) {
+        return withShortPaths(oneLine(item.title), workspaceRoot);
+      }
       break;
     }
     default:

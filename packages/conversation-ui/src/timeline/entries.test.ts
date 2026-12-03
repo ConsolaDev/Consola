@@ -352,6 +352,16 @@ describe('a finished turn', () => {
     expect(read(threadOf(turn, finished), { live: false })).toEqual(['ask', FOLD, 'end']);
   });
 
+  it('says which answer ends it', () => {
+    const ends = (projection: OrchestrationV2ThreadProjection) =>
+      entriesOf(projection, { openFolds: new Set([RUN_1]) }).flatMap((entry) =>
+        entry.kind === 'item' && entry.endsTurn === true ? [idOf(entry.key)] : [],
+      );
+    expect(ends(threadOf(turn, finished))).toEqual(['end']);
+    // An answer in a turn under way may not be the last.
+    expect(ends(threadOf(turn, running))).toEqual([]);
+  });
+
   it('opens in place', () => {
     expect(read(threadOf(turn, finished), { openFolds: new Set([RUN_1]) })).toEqual([
       'ask',
@@ -584,5 +594,7 @@ describe("the list's shape, which the position markers read", () => {
       notice('three', 'Sign in.', { server: 'linear' }),
     ];
     expect(readFlat(threadOf(items))).toEqual(['sign-ins(2)', 'other', 'three']);
+    const apart = [items[0], notice('two', 'Sign in.', { server: 'miro', run: RUN_2 })];
+    expect(readFlat(threadOf(apart.flatMap((item) => item ?? [])))).toEqual(['one', 'two']);
   });
 });

@@ -89,7 +89,8 @@ function GroupRows({ entry }: { readonly entry: WorkEntry }) {
       onScroll={({ currentTarget }) => {
         const { scrollTop, scrollHeight, clientHeight } = currentTarget;
         atEnd.current = scrollHeight - scrollTop - clientHeight <= AT_END_PX;
-        state.scrolled.set(key, scrollTop);
+        // Left at its end, it opens at its end, however much came since.
+        state.scrolled.set(key, atEnd.current ? Number.MAX_SAFE_INTEGER : scrollTop);
       }}
       ref={box}
     >

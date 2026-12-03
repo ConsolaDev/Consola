@@ -37,7 +37,7 @@ import { LogContext } from '../log/context.ts';
 import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
-import { timelineEntries } from './entries.ts';
+import { entryRowKeys, timelineEntries } from './entries.ts';
 import type { TimelineEntry } from './entries.ts';
 import { timelineRows } from './rows.ts';
 import type { TimelineRow } from './rows.ts';
@@ -301,6 +301,7 @@ export function ConversationTimeline({
   // the rows the first projection holds are taken as read.
   const announced = useRef<Set<string> | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const announcesAll = toolCallVisibility === undefined || toolCallVisibility === 'showAll';
   useEffect(() => {
     if (projection === null) return;
     const seen = announced.current;
@@ -311,8 +312,11 @@ export function ConversationTimeline({
     const arrived = rows.filter((row) => !seen.has(row.key));
     if (arrived.length === 0) return;
     for (const row of arrived) seen.add(row.key);
-    setAnnouncement(announcementFor(arrived.map((row) => row.item)));
-  }, [projection, rows]);
+    // A step the person's setting hides is not announced either.
+    const drawn = announcesAll ? null : new Set(entries.flatMap(entryRowKeys));
+    const told = drawn === null ? arrived : arrived.filter((row) => drawn.has(row.key));
+    if (told.length > 0) setAnnouncement(announcementFor(told.map((row) => row.item)));
+  }, [projection, rows, entries, announcesAll]);
 
   // After every change of what is drawn (a row added, a row measured taller), keep the end in
   // sight if the view was following it; else see whether the end came into sight by itself.

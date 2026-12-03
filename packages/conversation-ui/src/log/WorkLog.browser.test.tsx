@@ -629,9 +629,20 @@ describe('a turn under way', () => {
 
   it('hides the steps the person’s setting hides', async () => {
     const thread_ = threadOf([asked, doing('a', 'Step one', 'running')], RUNNING);
-    const { container } = await draw(thread_, { status: 'live', toolCallVisibility: 'hideAll' });
+    const { container, redraw } = await draw(thread_, {
+      status: 'live',
+      toolCallVisibility: 'hideAll',
+    });
     expect(container.textContent).not.toContain('Step one');
     expect(container.textContent).toContain('Thinking');
+    // Nor is one told to a screen reader.
+    await redraw(
+      threadOf(
+        [asked, doing('a', 'Step one', 'completed'), doing('b', 'Step two', 'running')],
+        RUNNING,
+      ),
+    );
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe('');
   });
 });
 

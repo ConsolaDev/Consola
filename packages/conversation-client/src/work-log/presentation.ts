@@ -277,7 +277,12 @@ export function genericCommandStatusLabel(
   );
 }
 
-const GENERIC_COMMAND_TITLES = new Set(['Ran command', 'Run command', 'Command']);
+/** Titles that say only that a command ran. */
+export const GENERIC_COMMAND_TITLES: ReadonlySet<string> = new Set([
+  'Ran command',
+  'Run command',
+  'Command',
+]);
 
 export function commandlessCommandLabel(
   entry: Pick<

@@ -86,6 +86,8 @@ export interface ItemEntry extends EntryBase {
   readonly kind: 'item';
   readonly item: OrchestrationV2TurnItem;
   readonly source: TurnItemRef;
+  /** It is the last answer of a turn that is over. */
+  readonly endsTurn?: true;
 }
 
 export interface SignInGroupEntry extends EntryBase {
@@ -298,6 +300,12 @@ function succeeded({ entry }: WorkStep): boolean {
   return entry.toolLifecycleStatus === 'completed' && !workEntryIndicatesToolFailure(entry);
 }
 
+/** The rows an entry draws, by their keys. */
+export function entryRowKeys(entry: TimelineEntry): readonly string[] {
+  if (entry.kind === 'work') return entry.steps.map((step) => step.key);
+  return [entry.key];
+}
+
 const lastThought = (steps: readonly WorkStep[]): WorkStep | null =>
   steps.findLast(({ entry }) => entry.itemType === 'reasoning') ?? null;
 
@@ -346,6 +354,7 @@ export function timelineEntries(input: TimelineEntriesInput): readonly TimelineE
   /** Whether a fold's line is drawn right before `node`, so nothing before it joins it. */
   const startsFold = (node: TimelineNode) => turns.has(node.key) || attempts.has(node.key);
 
+  const finals = finalAnswerKeys(nodes);
   const entries: TimelineEntry[] = [];
   const headerIndex = turn === null ? -1 : lastBoundaryIndex(nodes) + 1;
   let activity = false;
@@ -478,7 +487,13 @@ export function timelineEntries(input: TimelineEntriesInput): readonly TimelineE
         continue;
       }
     }
-    entries.push({ kind: 'item', key: node.key, item: node.item, source: node.step.source });
+    entries.push({
+      kind: 'item',
+      key: node.key,
+      item: node.item,
+      source: node.step.source,
+      ...(finals.has(node.key) && !active.has(node.item.runId ?? '') ? { endsTurn: true } : {}),
+    });
   }
   if (headerIndex === nodes.length) working();
 
