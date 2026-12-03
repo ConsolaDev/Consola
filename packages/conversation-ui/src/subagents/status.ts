@@ -4,6 +4,7 @@
  */
 import type { OrchestrationV2Subagent } from '@consola/conversation';
 import { isOrchestrationV2WorkActive } from '@consola/conversation';
+import { formatDuration } from '@consola/conversation-client/shared/duration';
 
 export type SubagentStatus = OrchestrationV2Subagent['status'];
 
@@ -88,6 +89,12 @@ export function elapsedWords(milliseconds: number): string {
   return hours === 0
     ? `${minutes}m ${twoDigits(seconds % 60)}s`
     : `${hours}h ${twoDigits(minutes % 60)}m`;
+}
+
+/** A time in a sentence, as "Working for 1m 5s" says it. */
+export function workedWords(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return seconds < 60 ? `${seconds}s` : formatDuration(seconds * 1000);
 }
 
 /** One count of a group's line. */

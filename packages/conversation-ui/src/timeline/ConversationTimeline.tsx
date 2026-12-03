@@ -37,11 +37,10 @@ import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
 import type { HostMessagePresenter } from '../items/hostMessages.ts';
 import type { ConversationItemSource, OpenFileChange } from '../items/itemSource.ts';
-import { LogContext } from '../log/context.ts';
 import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import type { ModelPickerProvider } from '../modelPicker/models.ts';
-import { SubagentsContext } from '../subagents/context.ts';
+import { RowContexts } from '../subagents/RowContexts.tsx';
 import { withSubagentTurns } from '../subagents/runless.ts';
 import { useReturnPlace, useSubagentsOf } from '../subagents/useSubagentsOf.ts';
 import { announcementFor } from './announce.ts';
@@ -202,10 +201,11 @@ export function ConversationTimeline({
   taskTitle,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
-  const rows = useMemo(
-    () => timelineRows(projection, { hideUsageLimitNotice }),
+  const drawn = useMemo(
+    () => withSubagentTurns(projection, timelineRows(projection, { hideUsageLimitNotice })),
     [projection, hideUsageLimitNotice],
   );
+  const { rows } = drawn;
   const logState = useMemo(
     () => logStateOf(projection?.thread.id ?? NO_THREAD),
     [projection?.thread.id],
@@ -217,17 +217,18 @@ export function ConversationTimeline({
   const drawsSandboxLinks = sandboxLinks !== undefined;
   const entries = useMemo(
     () =>
-      projection === null
+      drawn.projection === null
         ? []
         : timelineEntries({
-            ...withSubagentTurns(projection, rows),
+            projection: drawn.projection,
+            rows,
             live,
             visibility: toolCallVisibility,
             openFolds: openFolds.size === 0 ? NO_FOLDS : openFolds,
             drawsApps,
             drawsSandboxLinks,
           }),
-    [projection, rows, live, toolCallVisibility, openFolds, drawsApps, drawsSandboxLinks],
+    [drawn.projection, rows, live, toolCallVisibility, openFolds, drawsApps, drawsSandboxLinks],
   );
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
@@ -369,8 +370,8 @@ export function ConversationTimeline({
     if (arrived.length === 0) return;
     for (const row of arrived) seen.add(row.key);
     // A step the person's setting hides is not announced either.
-    const drawn = announcesAll ? null : new Set(entries.flatMap(entryRowKeys));
-    const told = drawn === null ? arrived : arrived.filter((row) => drawn.has(row.key));
+    const shown = announcesAll ? null : new Set(entries.flatMap(entryRowKeys));
+    const told = shown === null ? arrived : arrived.filter((row) => shown.has(row.key));
     if (told.length > 0) setAnnouncement(announcementFor(told.map((row) => row.item)));
   }, [projection, rows, entries, announcesAll]);
 
@@ -409,58 +410,56 @@ export function ConversationTimeline({
 
   return (
     <ConversationViewContext.Provider value={settings}>
-      <LogContext.Provider value={log}>
-        <SubagentsContext.Provider value={subagents}>
-          <div className="consola-conversation cui-timeline-frame">
-            {statusUnderLead ? null : statusLine}
-            {/* Not a live region: the list redraws rows as it scrolls. New items are announced below. */}
-            <section
-              aria-label={ariaLabel}
-              className="cui-timeline"
-              onScroll={onScroll}
-              ref={scroller}
-              tabIndex={-1}
-            >
-              {lead === undefined ? null : (
-                <div className="cui-timeline-lead" style={{ height: LEAD_PX }}>
-                  {lead}
-                </div>
-              )}
-              {statusUnderLead ? statusLine : null}
-              {loading ? <MessagesPlaceholder /> : null}
-              {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
-              <ul className="cui-timeline-rows" style={{ height: totalSize }}>
-                {virtualizer.getVirtualItems().map((virtualRow) => {
-                  const entry = entries[virtualRow.index];
-                  if (entry === undefined) return null;
-                  return (
-                    <li
-                      aria-posinset={virtualRow.index + 1}
-                      aria-setsize={entries.length}
-                      className="cui-timeline-row"
-                      data-entry-kind={entry.kind}
-                      data-index={virtualRow.index}
-                      key={virtualRow.key}
-                      ref={virtualizer.measureElement}
-                      style={{ transform: `translateY(${virtualRow.start - scrollMargin}px)` }}
-                    >
-                      <TimelineEntryView entry={entry} />
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-            <div aria-atomic="true" aria-live="polite" className="cui-visually-hidden">
-              {announcement}
-            </div>
-            {awayFromEnd ? (
-              <button className="cui-to-end" onClick={toEnd} type="button">
-                Jump to the latest
-              </button>
-            ) : null}
+      <RowContexts log={log} subagents={subagents}>
+        <div className="consola-conversation cui-timeline-frame">
+          {statusUnderLead ? null : statusLine}
+          {/* Not a live region: the list redraws rows as it scrolls. New items are announced below. */}
+          <section
+            aria-label={ariaLabel}
+            className="cui-timeline"
+            onScroll={onScroll}
+            ref={scroller}
+            tabIndex={-1}
+          >
+            {lead === undefined ? null : (
+              <div className="cui-timeline-lead" style={{ height: LEAD_PX }}>
+                {lead}
+              </div>
+            )}
+            {statusUnderLead ? statusLine : null}
+            {loading ? <MessagesPlaceholder /> : null}
+            {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
+            <ul className="cui-timeline-rows" style={{ height: totalSize }}>
+              {virtualizer.getVirtualItems().map((virtualRow) => {
+                const entry = entries[virtualRow.index];
+                if (entry === undefined) return null;
+                return (
+                  <li
+                    aria-posinset={virtualRow.index + 1}
+                    aria-setsize={entries.length}
+                    className="cui-timeline-row"
+                    data-entry-kind={entry.kind}
+                    data-index={virtualRow.index}
+                    key={virtualRow.key}
+                    ref={virtualizer.measureElement}
+                    style={{ transform: `translateY(${virtualRow.start - scrollMargin}px)` }}
+                  >
+                    <TimelineEntryView entry={entry} />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          <div aria-atomic="true" aria-live="polite" className="cui-visually-hidden">
+            {announcement}
           </div>
-        </SubagentsContext.Provider>
-      </LogContext.Provider>
+          {awayFromEnd ? (
+            <button className="cui-to-end" onClick={toEnd} type="button">
+              Jump to the latest
+            </button>
+          ) : null}
+        </div>
+      </RowContexts>
     </ConversationViewContext.Provider>
   );
 }

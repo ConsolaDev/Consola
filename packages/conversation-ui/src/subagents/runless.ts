@@ -54,17 +54,17 @@ function placed(item: OrchestrationV2TurnItem, runId: RunId): OrchestrationV2Tur
 }
 
 export interface DrawnThread {
-  readonly projection: OrchestrationV2ThreadProjection;
+  readonly projection: OrchestrationV2ThreadProjection | null;
   readonly rows: readonly TimelineRow[];
 }
 
 /** The thread as the timeline draws it: `rows` and `projection` as they are for any other. */
 export function withSubagentTurns(
-  projection: OrchestrationV2ThreadProjection,
+  projection: OrchestrationV2ThreadProjection | null,
   rows: readonly TimelineRow[],
 ): DrawnThread {
-  const root = rootTurnOf(projection);
-  if (root === null) return { projection, rows };
+  const root = projection === null ? null : rootTurnOf(projection);
+  if (projection === null || root === null) return { projection, rows };
   const runs: OrchestrationV2Run[] = [];
   const drawn: TimelineRow[] = [];
   let runId = RunId.make(`subagent:${projection.thread.id}`);

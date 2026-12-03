@@ -68,6 +68,8 @@ export function SubagentView({
   ...bar
 }: SubagentViewProps) {
   const props = timeline ?? LOADING;
+  // As the timeline reads it: a stored record, and a thread its host refused, run nothing here.
+  const live = props.status !== undefined && props.status !== 'failed';
   return (
     <div className="consola-conversation cui-agent-view" key={threadId}>
       <ConversationTimeline
@@ -78,7 +80,7 @@ export function SubagentView({
         }
         taskTitle={title}
       />
-      <SubagentBar {...bar} onOpenParent={onOpenParent} />
+      <SubagentBar live={live} {...bar} onOpenParent={onOpenParent} />
     </div>
   );
 }

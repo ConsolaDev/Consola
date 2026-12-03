@@ -8,11 +8,11 @@ import { Button } from '@radix-ui/themes';
 import { useNow } from './clock.ts';
 import { ArrowUpLeftIcon } from './icons.tsx';
 import {
-  elapsedWords,
   isSubagentActive,
   subagentElapsedMs,
   subagentState,
   subagentStatusWord,
+  workedWords,
 } from './status.ts';
 import type { SubagentTiming } from './status.ts';
 import { SubagentAvatar } from './SubagentAvatar.tsx';
@@ -34,12 +34,12 @@ export interface SubagentBarProps {
   readonly effortLabel?: string | null | undefined;
   /** How it stands and since when (`subagentTimingOf`); null until it has started. */
   readonly agent: SubagentTiming | null;
-  /** A host runs it, so a time that counts counts up. */
+  /** A host runs it, so its time counts while it works. */
   readonly live?: boolean | undefined;
   readonly onOpenParent: () => void;
 }
 
-/** "Working 1m 05s", "Done in 2m 10s", or the status word alone. */
+/** "Working 1m 5s", "Done in 2m 10s", or the status word alone. */
 function StatusLine({
   agent,
   live,
@@ -48,14 +48,14 @@ function StatusLine({
   readonly live: boolean;
 }) {
   const now = useNow(live && agent !== null && isSubagentActive(agent.status));
-  if (agent === null) return STARTING;
+  if (agent === null) return live ? STARTING : null;
   const word = subagentStatusWord(agent.status, live);
   const elapsed = subagentElapsedMs(agent, now, live);
   const state = subagentState(agent.status, live);
   if (elapsed === null || state === 'queued') return word;
   return state === 'done'
-    ? `${word} in ${elapsedWords(elapsed)}`
-    : `${word} ${elapsedWords(elapsed)}`;
+    ? `${word} in ${workedWords(elapsed)}`
+    : `${word} ${workedWords(elapsed)}`;
 }
 
 export function SubagentBar({
@@ -68,7 +68,8 @@ export function SubagentBar({
   onOpenParent,
 }: SubagentBarProps) {
   const runsOn = modelLabel ?? providerName ?? 'Subagent';
-  const said = agent === null ? STARTING : subagentStatusWord(agent.status, live);
+  const said =
+    agent !== null ? subagentStatusWord(agent.status, live) : live ? STARTING : 'Not available';
   return (
     <div className="consola-conversation cui-composer" data-composer="subagent">
       <section aria-label="Subagent" className="cui-composer-card cui-agent-bar">
