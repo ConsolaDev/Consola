@@ -255,11 +255,15 @@ describe('makeItemSource', () => {
 
   it('stops a command no one had begun to follow yet', async () => {
     const app = await openApp();
-    app.source.commandOutput?.(ref, app.onChange)();
+    const told: CommandOutputUpdate[] = [];
+    app.source.commandOutput?.(ref, (update) => told.push(update))();
+    // One that came after it is followed, so the first would be by then.
+    app.source.commandOutput?.(ref, app.onChange);
+    await vi.waitFor(() => expect(app.following()).toBeGreaterThan(0));
     app.print('one\n');
-    await app.runtime.runPromise(Effect.sleep('50 millis'));
-    expect(app.following()).toBe(0);
-    expect(app.updates).toEqual([]);
+    await vi.waitFor(() => expect(app.texts()).toEqual(['one\n']));
+    expect(app.following()).toBe(1);
+    expect(told).toEqual([]);
     await app.runtime.dispose();
   });
 

@@ -14,7 +14,7 @@ import {
 import { act } from 'react';
 import type { ComponentProps } from 'react';
 import { userEvent } from 'vite-plus/test/browser';
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import type { CommandOutputUpdate, ConversationItemSource } from '../items/itemSource.ts';
 import { contrastOf } from '../testing/contrast.ts';
@@ -66,6 +66,10 @@ const draw = async (
 const buttons = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'),
 ];
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** The line that says `words`. */
 function line(container: HTMLElement, words: string): HTMLButtonElement {
@@ -867,15 +871,15 @@ describe('a turn under way', () => {
   });
 
   it('says how long it works, by the second, and draws nothing else again', async () => {
-    const started = Math.floor((Date.now() - Date.parse('2026-11-28T10:00:00.000Z')) / 1000);
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime('2026-11-28T10:04:12.000Z');
     const thread_ = threadOf(
       [asked, answer('said', 'Looking.')],
-      [run(RUN_1, 'running', { from: started - 252 })],
+      [run(RUN_1, 'running', { from: 0 })],
     );
     const { container } = await draw(thread_, { status: 'live' });
     const words = () => container.querySelector('.cui-log-turn')?.textContent;
-    expect(words()).toMatch(/^Working for 4m 1\ds$/);
-    const first = words();
+    expect(words()).toBe('Working for 4m 12s');
     const changed: string[] = [];
     const observer = new MutationObserver((records) => {
       for (const { target } of records) {
@@ -884,7 +888,12 @@ describe('a turn under way', () => {
       }
     });
     observer.observe(container, { subtree: true, childList: true, characterData: true });
-    await expect.poll(words, { timeout: 5000 }).not.toBe(first);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    await frames();
+    vi.useRealTimers();
+    expect(words()).toBe('Working for 4m 13s');
     observer.disconnect();
     expect(new Set(changed)).toEqual(new Set(['the line']));
   });
