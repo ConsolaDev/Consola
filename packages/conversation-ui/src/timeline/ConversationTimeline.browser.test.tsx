@@ -151,6 +151,141 @@ describe('a long conversation', () => {
   });
 });
 
+describe('the position rail', () => {
+  const part = (container: HTMLElement, selector: string) =>
+    container.querySelector<HTMLElement>(`.cui-rail-${selector}`) as HTMLElement;
+  const key = async (element: HTMLElement, name: string) =>
+    act(async () => {
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }),
+      );
+    });
+  /** Waits until the row is drawn where a jump leaves it. */
+  const landsOn = async (container: HTMLElement, index: number) =>
+    expect
+      .poll(
+        async () => {
+          await frames();
+          const row = container.querySelector(`[data-index="${index}"]`);
+          if (row === null) return Number.POSITIVE_INFINITY;
+          const top = scrollerOf(container).getBoundingClientRect().top;
+          return Math.abs(row.getBoundingClientRect().top - top - 24);
+        },
+        { timeout: 15_000 },
+      )
+      .toBeLessThan(3);
+  const opened = async (count = 400) => {
+    const view = await render(
+      <ConversationTimeline projection={projectionOf(conversation(count))} />,
+    );
+    await settledAtEnd(scrollerOf(view.container));
+    return view;
+  };
+
+  it('previews on hover and goes to a message on a press, leaving the keyboard alone', async () => {
+    const { container } = await opened();
+    const strip = part(container, 'strip');
+    const box = strip.getBoundingClientRect();
+    const at = (type: string) =>
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: box.left + 4,
+        clientY: box.top + box.height / 2,
+      });
+    await act(async () => void strip.dispatchEvent(at('mousemove')));
+    expect(part(container, 'preview').textContent).toContain('Question 200');
+    const before = document.activeElement;
+    await act(async () => void strip.dispatchEvent(at('click')));
+    await landsOn(container, 200);
+    expect(container.querySelector('.cui-to-end')).not.toBeNull();
+    expect(document.activeElement).toBe(before);
+    // Every row is measured: each starts where the one before it ends, with no gap.
+    await expect
+      .poll(async () => {
+        await frames();
+        const boxes = [...container.querySelectorAll('.cui-timeline-row')].map((row) =>
+          row.getBoundingClientRect(),
+        );
+        return Math.max(
+          ...boxes.slice(1).map((next, index) => Math.abs(next.top - (boxes[index]?.bottom ?? 0))),
+        );
+      })
+      .toBeLessThan(2);
+  });
+
+  it('previews with the arrows, and goes there with Enter', async () => {
+    const { container } = await opened();
+    const strip = part(container, 'strip');
+    const top = scrollerOf(container).scrollTop;
+    await act(async () => strip.focus());
+    await key(strip, 'End');
+    await key(strip, 'ArrowUp');
+    expect(strip.getAttribute('aria-label')).toBe('Jump to message: Question 396');
+    expect(scrollerOf(container).scrollTop).toBe(top);
+    await key(strip, 'Escape');
+    expect(part(container, 'preview')).toBeNull();
+    await key(strip, 'Home');
+    await key(strip, 'Enter');
+    await expect
+      .poll(
+        async () => {
+          await frames();
+          return scrollerOf(container).scrollTop;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(0);
+  });
+
+  it('goes a turn at a time with Previous and Next', async () => {
+    const { container } = await opened();
+    const strip = part(container, 'strip');
+    const step = (direction: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `.cui-rail-step[data-direction="${direction}"]`,
+      ) as HTMLButtonElement;
+    expect(step('next').disabled).toBe(true);
+    const box = strip.getBoundingClientRect();
+    await act(
+      async () =>
+        void strip.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, clientY: box.top + box.height / 2 }),
+        ),
+    );
+    await landsOn(container, 200);
+    // The scroll has ended: the view knows where it stands.
+    await expect.poll(() => step('next').disabled).toBe(false);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    await act(async () => step('next').click());
+    await landsOn(container, 202);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    await act(async () => step('previous').click());
+    await landsOn(container, 200);
+  });
+
+  it('stays away until there are two messages', async () => {
+    const one = await render(<ConversationTimeline projection={projectionOf(conversation(2))} />);
+    expect(one.container.querySelector('.cui-rail')).toBeNull();
+    const two = await render(<ConversationTimeline projection={projectionOf(conversation(4))} />);
+    await frames();
+    expect(two.container.querySelectorAll('.cui-rail-bar').length).toBe(2);
+  });
+
+  it.each([
+    [1400, '1'],
+    [600, '0'],
+  ])('shows at rest only where the margin has room: %ipx wide', async (width, opacity) => {
+    const { container } = await render(
+      <div style={{ width, height: 600 }}>
+        <ConversationTimeline projection={projectionOf(conversation(8))} />
+      </div>,
+    );
+    await frames();
+    expect(getComputedStyle(container.querySelector('.cui-rail') as Element).opacity).toBe(opacity);
+  });
+});
+
 describe('for a screen reader', () => {
   it('is a list, not a live region, and announces a summary of each new item', async () => {
     const items = conversation(4);
