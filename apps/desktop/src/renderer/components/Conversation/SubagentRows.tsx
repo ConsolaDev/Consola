@@ -18,6 +18,16 @@ const AVATAR_SIZE = 18;
 /** A conversation's state, in a subagent's words. */
 const CONVERSATION_WORDS = { working: 'Working', waiting: 'Waiting', idle: 'Idle' } as const;
 
+/**
+ * What a row opens or goes back to puts another row in its place, under the pointer: the second
+ * press of a double-click is none of that row's. The keyboard's press counts none.
+ */
+const firstPress =
+  (act: () => void) =>
+  (event: Pick<MouseEvent, 'detail'>): void => {
+    if (event.detail <= 1) act();
+  };
+
 type Row = SessionSubagents['list'][number];
 
 /**
@@ -72,7 +82,7 @@ function ParentRow({ session, subagents }: { session: Session; subagents: Sessio
       title={name}
       ariaLabel={`Back to ${name}`}
       aria-description={word ?? undefined}
-      onActivate={subagents.actions.back}
+      onActivate={firstPress(subagents.actions.back)}
     />
   );
 }
@@ -106,7 +116,7 @@ function SubagentRow({
       title={`${title}: ${word}`}
       ariaLabel={opens ? `Open ${title}` : undefined}
       aria-description={opens ? word : undefined}
-      onActivate={opens ? () => onOpen(childThreadId) : undefined}
+      onActivate={opens ? firstPress(() => onOpen(childThreadId)) : undefined}
     />
   );
 }

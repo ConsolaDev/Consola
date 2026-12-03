@@ -1,5 +1,5 @@
 import type { RuntimeMode } from '@consola/conversation';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ConversationComposer,
   ConversationDropArea,
@@ -27,7 +27,8 @@ import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
-import { useComposerDraft } from './composerDrafts';
+import { swallowHeldKeyRepeats } from '../SidePanel/keyboardAfterClose';
+import { useComposerDraft, useQuestionDrafts } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
 import { OpenSubagentView } from './OpenSubagent';
 import { useSessionFolder } from './sessionFolder';
@@ -76,8 +77,10 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * A subagent's row opens its own thread in the conversation's place (`OpenSubagentView`), where the
  * host serves one. Which are open belongs to the held conversation (`conversationSubagents.ts`), so
  * the pane shown again finds them open. The conversation's timeline and composer are away
- * meanwhile: the draft is held apart, and the model picked stays here. Going back opens the
- * timeline where it was left, with the keyboard on the subagent's row.
+ * meanwhile: the draft and a half-filled answer are held apart, and the model picked stays here.
+ * Going back opens the timeline where it was left, with the keyboard on the subagent's row. A key
+ * held down as either takes the keyboard repeats nothing there. The pane shown again with a
+ * subagent open takes the keyboard too, to that subagent's list.
  *
  * The timeline's rows are read over the conversation once they are opened (`view.itemSource`),
  * shorten their paths against the session's own checkout, and open an edited file in the side
@@ -124,10 +127,20 @@ function ConversationView({
     conversation.subagents.view,
   );
   const depth = subagents.path.length;
-  // The composer takes the keyboard as the pane mounts, not as the person comes back to it from a
-  // subagent, whose row has it then.
-  const [beenAway, setBeenAway] = useState(false);
-  if (depth > 0 && !beenAway) setBeenAway(true);
+  const shown = subagents.path.at(-1);
+  const viewKey = shown?.threadId ?? THE_CONVERSATION;
+  // What is shown as the pane mounts takes the keyboard: its composer, or a subagent's list. What
+  // the person goes to from there has it by its own rule (the way back, the row come back to).
+  const [firstShown] = useState(viewKey);
+  const [moved, setMoved] = useState(false);
+  if (viewKey !== firstShown && !moved) setMoved(true);
+  // The key whose press moved the keyboard may still be down: its repeats press nothing there.
+  const viewBefore = useRef(viewKey);
+  useLayoutEffect(() => {
+    if (viewBefore.current === viewKey) return;
+    viewBefore.current = viewKey;
+    swallowHeldKeyRepeats();
+  }, [viewKey]);
   // What asked for the keyboard has it once it is drawn.
   const { takesKeyboard } = subagents;
   useEffect(() => {
@@ -136,6 +149,10 @@ function ConversationView({
   const { provider } = view;
   const providers = useMemo(() => (provider === null ? [] : [provider]), [provider]);
   const [draft, changeDraft] = useComposerDraft(sessionId);
+  const [questionDrafts, changeQuestionDrafts] = useQuestionDrafts(
+    sessionId,
+    view.conversation?.threadId ?? THE_CONVERSATION,
+  );
   // The harness stopped on its usage limit, as main learned it from the harness's CLI.
   const usageLimit = useComposerUsageLimit(sessionId);
   const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
@@ -218,7 +235,6 @@ function ConversationView({
   }
 
   const projection = state?.stream.projection ?? null;
-  const shown = subagents.path.at(-1);
   // What the conversation's timeline and a subagent's share.
   const timeline = {
     imageOrigins: CONVERSATION_IMAGE_ORIGINS,
@@ -245,7 +261,7 @@ function ConversationView({
           </button>
         </div>
       )}
-      <SubagentStage depth={depth} viewKey={shown?.threadId ?? THE_CONVERSATION}>
+      <SubagentStage depth={depth} viewKey={viewKey}>
         {shown === undefined ? (
           <>
             <div className="conversation-pane-timeline">
@@ -270,7 +286,9 @@ function ConversationView({
                   draft={draft}
                   onDraftChange={changeDraft}
                   allowAttachments
-                  autoFocus={!beenAway || takesKeyboard}
+                  questionDrafts={questionDrafts}
+                  onQuestionDraftsChange={changeQuestionDrafts}
+                  autoFocus={!moved || takesKeyboard}
                   menus={state.phase === 'live' ? composerMenus : undefined}
                   usageLimit={usageLimit}
                   controls={
@@ -296,7 +314,7 @@ function ConversationView({
             subagents={subagents}
             shown={shown}
             sessionName={sessionName}
-            timeline={timeline}
+            timeline={{ ...timeline, autoFocus: !moved }}
           />
         )}
       </SubagentStage>

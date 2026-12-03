@@ -13,6 +13,17 @@ vi.mock('@consola/conversation-ui', async (load) => ({
   SubagentElapsed: () => '1m 05s',
 }));
 
+const rows: Array<{ onActivate?: (event: { detail: number }) => void }> = [];
+vi.mock('../InfoPanel/InfoRow', async (load) => {
+  const { InfoRow } = await load<typeof import('../InfoPanel/InfoRow')>();
+  return {
+    InfoRow: (props: Parameters<typeof InfoRow>[0]) => {
+      rows.push(props as (typeof rows)[number]);
+      return InfoRow(props);
+    },
+  };
+});
+
 const session = { id: 's-1', name: 'Fix the flaky test' } as Session;
 
 const row = (title: string, fields: Record<string, unknown> = {}) =>
@@ -50,6 +61,33 @@ const draw = (subagents: Partial<SessionSubagents>) =>
       },
     }),
   );
+
+/** What a press on each row does: `InfoRow` is stood in for, to press it with a click of a count. */
+const rowPresses = (subagents: Partial<SessionSubagents>, acts: Partial<typeof actions>) => {
+  rows.length = 0;
+  draw({ ...subagents, actions: { ...actions, ...acts } });
+  return rows.map((each) => (detail: number) => each.onActivate?.({ detail }));
+};
+
+describe('a double-click in the info panel', () => {
+  it('opens a subagent, and does not go back by the parent that took its place', () => {
+    const back = vi.fn();
+    const open = vi.fn();
+    const path = [{ threadId: ThreadId.make('a'), title: 'Find timers', record: null }];
+    const [parent, own] = rowPresses({ path, list: [row('Read the worker')] }, { back, open });
+    parent?.(2);
+    own?.(2);
+    expect(back).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    // A first press, and the keyboard's, which counts none.
+    parent?.(1);
+    parent?.(0);
+    expect(back).toHaveBeenCalledTimes(2);
+    own?.(1);
+    own?.(0);
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("the info panel's subagents", () => {
   it('are rows that open, with their state in words', () => {

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { UnconfirmedMessage } from '@consola/conversation-ui';
 import { keepConversationsOf, keepSessionsOf } from '../../services/conversationRegistry';
-import { composerDraftOf, pasteIntoComposerDraft, updateComposerDraft } from './composerDrafts';
+import {
+  composerDraftOf,
+  pasteIntoComposerDraft,
+  questionDraftsOf,
+  updateComposerDraft,
+  updateQuestionDrafts,
+} from './composerDrafts';
 
 describe("a session's composer draft", () => {
   it('outlives a workspace switch, as terminal text does, and goes only with its session', () => {
@@ -83,6 +89,39 @@ describe("a session's composer draft", () => {
     keepSessionsOf(new Set());
     updateComposerDraft('s-7', (draft) => ({ ...draft, text: '', unconfirmed: null }));
     expect(composerDraftOf('s-7').text).toBe('');
+    keepSessionsOf(new Set());
+  });
+});
+
+describe("a session's half-filled answers", () => {
+  const said = (customAnswer: string) => ({ 'request-1': { scope: { customAnswer } } });
+
+  it('are kept for each of its threads, outlive a workspace switch, and go with the session', () => {
+    updateQuestionDrafts('q-1', 'thread-1', () => said('Both'));
+    updateQuestionDrafts('q-1', 'side-chat-1', () => said('Neither'));
+    updateQuestionDrafts('q-2', 'thread-2', () => said('Only one'));
+    keepConversationsOf(new Set());
+    keepSessionsOf(new Set(['q-1', 'q-2']));
+    expect(questionDraftsOf('q-1', 'thread-1')).toEqual(said('Both'));
+    expect(questionDraftsOf('q-1', 'side-chat-1')).toEqual(said('Neither'));
+
+    // One thread's answered question says nothing of another's.
+    updateQuestionDrafts('q-1', 'side-chat-1', () => ({}));
+    expect(questionDraftsOf('q-1', 'side-chat-1')).toEqual({});
+    expect(questionDraftsOf('q-1', 'thread-1')).toEqual(said('Both'));
+
+    keepSessionsOf(new Set(['q-2']));
+    expect(questionDraftsOf('q-1', 'thread-1')).toEqual({});
+    expect(questionDraftsOf('q-2', 'thread-2')).toEqual(said('Only one'));
+    keepSessionsOf(new Set());
+  });
+
+  it('are the same object until they change, so nothing is drawn again for them', () => {
+    expect(questionDraftsOf('q-3', 'thread-3')).toBe(questionDraftsOf('q-4', 'thread-4'));
+    updateQuestionDrafts('q-3', 'thread-3', () => said('Both'));
+    const before = questionDraftsOf('q-3', 'thread-3');
+    updateQuestionDrafts('q-3', 'thread-3', (current) => current);
+    expect(questionDraftsOf('q-3', 'thread-3')).toBe(before);
     keepSessionsOf(new Set());
   });
 });

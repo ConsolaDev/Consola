@@ -7,6 +7,7 @@ import type { TabFacts } from '../../sidePanel/tabKinds';
 import { sessionConversationFor } from '../../services/sessionConversation';
 import type { SideChatFollow } from '../../services/sessionConversation';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useQuestionDrafts } from './composerDrafts';
 import { useSessionFolder } from './sessionFolder';
 
 /** What a side chat's own composer says of `/side`: side chats do not nest (t3's words). */
@@ -14,6 +15,9 @@ export const SIDE_CHATS_DO_NOT_NEST = 'Side chats cannot start side chats.';
 
 /** What the tab says where the host offers no side chats. */
 export const NO_SIDE_CHATS_ON_HOST = 'This conversation’s host does not offer side chats.';
+
+/** The thread no side chat has. */
+const NO_SIDE_CHAT = '';
 
 const NOT_FOLLOWED: SideChatFollow = {
   view: () => null,
@@ -48,6 +52,7 @@ export default function SideChatsPane({ facts }: { facts: TabFacts }) {
   const selected = view.selectedSideChat ?? view.sideChats.at(-1)?.threadId ?? null;
   const follow = selected === null ? NOT_FOLLOWED : conversation.sideChat(selected);
   const thread = useSyncExternalStore(follow.subscribe, follow.view);
+  const [questionDrafts, changeQuestionDrafts] = useQuestionDrafts(id, selected ?? NO_SIDE_CHAT);
   const providerDriver = view.provider?.driver;
   const menus = useMemo<ComposerMenusSource | undefined>(
     () =>
@@ -107,6 +112,8 @@ export default function SideChatsPane({ facts }: { facts: TabFacts }) {
                 phase,
                 status: thread?.status ?? null,
                 runCommand: conversation.runCommand,
+                questionDrafts,
+                onQuestionDraftsChange: changeQuestionDrafts,
                 allowAttachments: true,
                 menus: phase === 'live' ? menus : undefined,
                 'aria-label': 'Message to the side chat',
