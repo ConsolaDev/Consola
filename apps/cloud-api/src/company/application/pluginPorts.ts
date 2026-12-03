@@ -140,6 +140,12 @@ export type PublicReading =
   /** GitHub did not answer. */
   | { state: 'failed' };
 
+/**
+ * Who a read of what is public is counted for: a workspace, and the person who asked for it, by their
+ * ids alone. `person` is null for what nobody asked for (a push, a change of access, the daily round).
+ */
+export type PublicAsker = { workspace: string; person: string | null };
+
 /** What a public link leads to. */
 export type LinkFound = PublicKey & {
   kind: 'found';
@@ -179,8 +185,9 @@ export type SyncAnswer =
 /**
  * The public plugin catalog (`src/catalog/`), platform data above workspaces: what public GitHub
  * repositories hold, read with no credential, kept once for every workspace. Company never writes
- * it, and names its rows by their keys alone. `asker` is who a read is counted for, a workspace's
- * id, so that one never uses more than its part of GitHub's one limit for reads with no credential.
+ * it, and names its rows by their keys alone. `asker` is who a read is counted for, so that neither a
+ * workspace nor a person, in however many workspaces, uses more than its part of GitHub's one limit
+ * for reads with no credential.
  */
 export type PublicPluginCatalog = {
   /**
@@ -191,15 +198,15 @@ export type PublicPluginCatalog = {
     repository: string,
     ref: string | null,
     path: string,
-    asker: string,
+    asker: PublicAsker,
   ): Promise<LinkFound | { kind: 'invalid'; problems: PluginProblem[] } | Unreadable>;
   /**
    * Reads one plugin of a list that someone opened, unless what is stored is right still, on what
    * the asker may have read.
    */
-  read(key: PublicKey, name: string, asker: string): Promise<PublicReading>;
+  read(key: PublicKey, name: string, asker: PublicAsker): Promise<PublicReading>;
   /** A person's Sync now, unless one began in the last ten minutes. */
-  refresh(listing: PublicKey & { repository: string }, asker: string): Promise<SyncAnswer>;
+  refresh(listing: PublicKey & { repository: string }, asker: PublicAsker): Promise<SyncAnswer>;
   listings(keys: readonly PublicKey[]): Promise<PublicListing[]>;
   /**
    * Each named ready entry as one sync left it, where it led and what was read there together, while
@@ -219,7 +226,7 @@ export type PublicPluginCatalog = {
   /** A public plugin's stored files, or null when none of that digest are stored. */
   files(key: ContentKey & { digest: string }): Promise<PluginFiles | null>;
   /** Public repositories that a private marketplace's entries name, read as anyone could. */
-  publicReads(asker: string): {
+  publicReads(asker: PublicAsker): {
     /** Where another repository's ref leads now. */
     place(repository: string, ref: string | null, path: string): Promise<AskedPlace>;
     /** Its folders, kept for every workspace when new. */
@@ -314,12 +321,13 @@ export type PluginStore = {
    * Adds a source, with its list when it is private. `exists`, with the source's id, when the
    * workspace has it already, by the repository's id on GitHub and never by its name: a private one
    * whatever its ref, a link of the same ref and folder, which then has its time again. `full` when it
-   * has `most` private ones already, counted so that no two adds at once pass it.
+   * has as many of its kind as `most` says, counted so that no two adds at once pass it. A link with
+   * nothing installed from it that was looked up before `unusedBefore` is none of them.
    */
   insertSource(
     added: NewSource,
     privateList: PrivateList | null,
-    most: number,
+    most: { private: number; links: number; unusedBefore: string },
   ): Promise<{ kind: 'inserted' | 'exists'; sourceId: string } | { kind: 'full' }>;
   /**
    * Removes a private source, unless a plugin of it is installed. Its listing and files go in the

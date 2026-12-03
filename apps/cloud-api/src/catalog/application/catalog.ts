@@ -65,8 +65,8 @@ import type { AnyoneReader, Asker } from './publicReads.js';
  * - Any other plugin is read when someone opens it (`read`), once for everyone who asks meanwhile.
  *
  * What cannot all be read is left, whole plugins only, and a list that could not be read keeps what
- * was there. What a workspace may have read is bounded (`createPublicQuota`). The catalog knows no
- * workspace: who asks (`Asker`) is only a key to count by, kept in memory.
+ * was there. What a workspace, and a person, may have read is bounded (`createPublicQuota`). The
+ * catalog knows neither: who asks (`Asker`) is only keys to count by, kept in memory.
  */
 
 const MANIFESTS = '.claude-plugin';
@@ -314,7 +314,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   const { store, clock, run } = ports;
   const quota = createPublicQuota(clock);
   let cleanedAt = Number.NEGATIVE_INFINITY;
-  const readerFor = (asker: Asker) => noting(readsAsAnyone(ports, quota, asker));
+  const readerFor = (asker: Asker | null) => noting(readsAsAnyone(ports, quota, asker));
   /** What was asked of GitHub since is right still, and is not asked again. */
   const askedAgainAt = () => isoOf(clock.nowSeconds() - PUBLIC_ASKED_AGAIN_SECONDS);
 
@@ -409,7 +409,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   const offered = (keys: readonly ContentKey[]): Promise<Set<string>> =>
     store.offered(keys, isoOf(clock.nowSeconds() - PUBLIC_HOLDS_SECONDS));
 
-  const laneOf = (asker: Asker) => (asker === null ? ROUND_LANE : `${ROUND_LANE} ${asker}`);
+  const laneOf = (asker: Asker | null) =>
+    asker === null ? ROUND_LANE : `${ROUND_LANE} ${asker.workspace}`;
 
   /** Public folders, read with no credential and kept for every workspace. */
   function publicSource(anyone: NotingReader, arePathsPublic: boolean): FolderSource<PluginFiles> {
@@ -473,7 +474,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   async function syncStarted(
     key: CatalogKey,
     started: { startedAt: string; roundAt: string | null },
-    asker: Asker,
+    asker: Asker | null,
     given: PublicList | undefined,
   ): Promise<SyncAnswer> {
     const { startedAt } = started;
@@ -579,11 +580,11 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   /** Syncs one listing. It never throws: what goes wrong is kept on the listing, and answered. */
   async function syncListing(
     key: CatalogKey,
-    asked: { asker: Asker; given?: PublicList },
+    asked: { asker: Asker | null; given?: PublicList },
   ): Promise<SyncAnswer> {
     const { asker, given } = asked;
     // Nothing is marked, and nothing asked, while its reads wait their turn.
-    if (!given && quota.stopOf(asker, { calls: CALLS_PER_RESOLVE, downloads: 0 })) {
+    if (!given && quota.stopOf(asker, { calls: CALLS_PER_RESOLVE })) {
       return { kind: 'busy' };
     }
     const now = clock.nowSeconds();
@@ -606,14 +607,29 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     }
   }
 
-  const sync = (key: CatalogKey, asked: { asker: Asker; given?: PublicList }) =>
+  const sync = (key: CatalogKey, asked: { asker: Asker | null; given?: PublicList }) =>
     run(laneOf(asked.asker), () => syncListing(key, asked));
 
-  /** A link to something public, or a listing that is gone (`onlyId`: of that repository alone). */
+  /**
+   * A link to something public, or a listing that is gone (`onlyId`: of that repository alone). One
+   * that leads to no list counts as failed, from when it begins, so no number at once passes that.
+   */
   async function lookUp(
     asked: { repository: string; ref: string | null; path: string },
     asker: Asker,
     onlyId: number | null = null,
+  ): Promise<LookUpAnswer> {
+    const taken = quota.take(asker, { failed: 1 });
+    if (taken.stop) return unreadable(taken.stop);
+    const answer = await foundBy(asked, asker, onlyId);
+    if (answer.kind !== 'not-found' && answer.kind !== 'invalid') taken.giveBack({ failed: 1 });
+    return answer;
+  }
+
+  async function foundBy(
+    asked: { repository: string; ref: string | null; path: string },
+    asker: Asker,
+    onlyId: number | null,
   ): Promise<LookUpAnswer> {
     const { path } = asked;
     const anyone = readerFor(asker);
@@ -695,7 +711,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     return { listing, entry, toSync: entryToSync(anyone, listing, key.ref, entry, row) };
   }
 
-  async function readNow(key: CatalogKey, name: string, asker: string): Promise<Reading> {
+  async function readNow(key: CatalogKey, name: string, asker: Asker): Promise<Reading> {
     const anyone = readerFor(asker);
     const found = await opened(key, name, anyone);
     // Its list moved, or goes: the page asks again, and finds what is there then.
@@ -738,16 +754,17 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   }
 
   /** Reads an opened plugin once for everyone who asks meanwhile: the first of them pays. */
-  function readOpened(key: CatalogKey, name: string, asker: string): Promise<Reading> {
+  function readOpened(key: CatalogKey, name: string, asker: Asker): Promise<Reading> {
     const text = `${catalogKeyText(key)} ${name}`;
     const running = reading.get(text);
     if (running) return running;
-    const waiting = waitingOf.get(asker) ?? 0;
+    const { workspace } = asker;
+    const waiting = waitingOf.get(workspace) ?? 0;
     if (waiting >= READS_WAITING_MAX) {
       return olderOr(key, name, { state: 'waiting', resumesAt: null });
     }
-    waitingOf.set(asker, waiting + 1);
-    const work = runRead(asker, () => readNow(key, name, asker))
+    waitingOf.set(workspace, waiting + 1);
+    const work = runRead(workspace, () => readNow(key, name, asker))
       .catch((error: unknown): Reading => {
         ports.report?.(
           `Reading a plugin of public listing ${catalogKeyText(key)} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
@@ -756,15 +773,15 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       })
       .finally(() => {
         reading.delete(text);
-        const left = (waitingOf.get(asker) ?? 1) - 1;
-        if (left > 0) waitingOf.set(asker, left);
-        else waitingOf.delete(asker);
+        const left = (waitingOf.get(workspace) ?? 1) - 1;
+        if (left > 0) waitingOf.set(workspace, left);
+        else waitingOf.delete(workspace);
       });
     reading.set(text, work);
     return work;
   }
 
-  async function read(key: CatalogKey, name: string, asker: string): Promise<Reading> {
+  async function read(key: CatalogKey, name: string, asker: Asker): Promise<Reading> {
     // Most are read already: that waits for nothing, and counts for nobody.
     const found = await opened(key, name, readerFor(asker));
     const now = found && (await standing(found.listing, found.toSync, name));
@@ -806,7 +823,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       repository: string,
       ref: string | null,
       path: string,
-      asker: string,
+      asker: Asker,
     ): Promise<LookUpAnswer> => lookUp({ repository, ref, path }, asker),
 
     /** A plugin someone opened: read from GitHub, unless what is stored is right still. */
@@ -816,10 +833,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
      * A person's Sync now: a sync, unless one began in the last ten minutes, or what the asker, or
      * GitHub, allows is spent: then what is stored stays as it was.
      */
-    async refresh(
-      listing: CatalogKey & { repository: string },
-      asker: string,
-    ): Promise<SyncAnswer> {
+    async refresh(listing: CatalogKey & { repository: string }, asker: Asker): Promise<SyncAnswer> {
       const { repository, ...key } = listing;
       if (keptListOf(key)) await ensureKept();
       const answer = await sync(key, { asker });
@@ -865,7 +879,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
      * Public repositories for a private marketplace's sync: where an entry's ref leads, and its
      * folder, read as anyone could, on what the asker may have read, and kept for every workspace.
      */
-    publicReads(asker: string) {
+    publicReads(asker: Asker) {
       const anyone = readerFor(asker);
       return {
         place: (repository: string, ref: string | null, path: string) =>

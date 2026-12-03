@@ -9,6 +9,7 @@ import type { ReadyEntry } from '../domain/plugins.js';
 import type { GitHubApp, GitHubTokenMinter } from './gitHubPorts.js';
 import type {
   FolderRead,
+  PublicAsker,
   PublicKey,
   PublicListing,
   PublicPluginCatalog,
@@ -229,9 +230,14 @@ export type FakeGitHub = ReturnType<typeof fakeGitHub>;
 
 /**
  * What a test says of the fake catalog's reading: `isLazy`, a plugin is read as someone opens it, as
- * in the real one, and otherwise with its list; `answers`, how opening a plugin goes, by its name.
+ * in the real one, and otherwise with its list; `answers`, how opening a plugin goes, by its name; and
+ * `askers`, who each read was counted for.
  */
-export type FakeCatalogState = { isLazy: boolean; answers: Map<string, PublicReading> };
+export type FakeCatalogState = {
+  isLazy: boolean;
+  answers: Map<string, PublicReading>;
+  askers: PublicAsker[];
+};
 
 /**
  * The public plugin catalog, as company sees it through its port, over the fake GitHub: it reads
@@ -240,7 +246,7 @@ export type FakeCatalogState = { isLazy: boolean; answers: Map<string, PublicRea
  */
 export function fakeCatalog(
   gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'>,
-  state: FakeCatalogState = { isLazy: false, answers: new Map() },
+  state: FakeCatalogState = { isLazy: false, answers: new Map(), askers: [] },
 ) {
   /** The plugins someone opened, where nothing is read until then. */
   const opened = new Set<string>();
@@ -386,14 +392,16 @@ export function fakeCatalog(
   };
 
   const catalog: PublicPluginCatalog = {
-    async lookUp(repository, ref, path) {
+    async lookUp(repository, ref, path, asker) {
+      state.askers.push(asker);
       const answer = await sync(repository, ref, path);
       if (answer.kind !== 'kept') return answer;
       const { repositoryId, repository: named } = answer.listing;
       const key = { repositoryId, ref: answer.listing.ref, path };
       return { kind: 'found', ...key, repository: named, name: null, synced: Promise.resolve() };
     },
-    async read(key, name) {
+    async read(key, name, asker) {
+      state.askers.push(asker);
       const said = state.answers.get(name);
       if (said) return said;
       opened.add(`${textOf(key)} ${name}`);
@@ -401,7 +409,8 @@ export function fakeCatalog(
       if (entry?.state === 'refused') return { state: 'refused', problem: entry.problem };
       return { state: entry ? 'ready' : 'reading' };
     },
-    async refresh({ repository, ...key }) {
+    async refresh({ repository, ...key }, asker) {
+      state.askers.push(asker);
       const named = kept.get(textOf(key))?.listing.repository ?? repository;
       const answer = await sync(named, key.ref, key.path, key.repositoryId);
       if (answer.kind === 'kept') return { kind: 'synced', cut: false };
@@ -429,7 +438,10 @@ export function fakeCatalog(
     },
     // The real one's own rule, which its tests hold: here, all of them.
     offered: async (keys) => new Set(keys.map(folderKey)),
-    publicReads: () => ({ place, source }),
+    publicReads(asker) {
+      state.askers.push(asker);
+      return { place, source };
+    },
   };
   return catalog;
 }

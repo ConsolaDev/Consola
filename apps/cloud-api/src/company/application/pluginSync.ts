@@ -249,12 +249,15 @@ function pluginOf(
   return { ok: true, summary: read.plugin };
 }
 
+/** A sync to run: who asked for it (null: nobody), and its list when that was just read. */
+type Asked = { person: string | null; given?: PrivateList };
+
 /** Reads the list, unless it was just read, and what it can of its entries, and saves it. */
 async function syncStarted(
   ports: SyncPorts,
   key: PrivateKey,
   started: { startedAt: string; roundAt: string | null },
-  given: PrivateList | undefined,
+  { person, given }: Asked,
   syncLimits: SyncLimits,
 ): Promise<SyncAnswer> {
   const { store, clock, limits } = ports;
@@ -296,7 +299,7 @@ async function syncStarted(
     if (answer.kind !== 'read') return await unread(answer);
 
     const list: PrivateList = { ...answer.list, installationId: opening.installationId };
-    const reads = ports.catalog.publicReads(key.workspaceId);
+    const reads = ports.catalog.publicReads({ workspace: key.workspaceId, person });
     const entryOf = new Map(list.marketplace.plugins.map((entry) => [entry.name, entry]));
     // What is left of the workspace's room may be less than one marketplace's own.
     const left = Math.max(0, syncLimits.workspaceStored - (await store.bytesOfOthers(key)));
@@ -362,7 +365,7 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
   /** Syncs one private listing. What goes wrong is kept on it, and answered. */
   async function syncListing(
     key: PrivateKey,
-    asked: { notWithin?: number; wanted?: boolean; given?: PrivateList },
+    asked: Asked & { notWithin?: number; wanted?: boolean },
   ): Promise<SyncAnswer> {
     const now = clock.nowSeconds();
     const started = await store.startSync(key, {
@@ -375,7 +378,7 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
       return { kind: started.kind };
     }
     try {
-      return await syncStarted(ports, key, started, asked.given, syncLimits);
+      return await syncStarted(ports, key, started, asked, syncLimits);
     } catch (error) {
       ports.report?.(
         `A plugin sync of workspace ${key.workspaceId}'s marketplace ${key.sourceId} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
@@ -409,20 +412,20 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
   }
 
   return {
-    /** The sync of a marketplace a person just added, whose list was read. */
-    syncAdded: (key: PrivateKey, list: PrivateList): Promise<SyncAnswer> =>
-      inLane(key, () => syncListing(key, { given: list })),
+    /** The sync of a marketplace `person` just added, whose list was read. */
+    syncAdded: (key: PrivateKey, person: string, list: PrivateList): Promise<SyncAnswer> =>
+      inLane(key, () => syncListing(key, { person, given: list })),
 
-    /** A person's Sync now: a sync, unless one began in the last ten minutes. */
-    refresh: (key: PrivateKey): Promise<SyncAnswer> =>
-      inLane(key, () => syncListing(key, { notWithin: SYNC_THROTTLE_SECONDS })),
+    /** `person`'s Sync now: a sync, unless one began in the last ten minutes. */
+    refresh: (key: PrivateKey, person: string): Promise<SyncAnswer> =>
+      inLane(key, () => syncListing(key, { person, notWithin: SYNC_THROTTLE_SECONDS })),
 
     /** Syncs every private listing whose day is up. One workspace's never waits for another's. */
     async syncDue(): Promise<number> {
       const now = clock.nowSeconds();
       const due = await store.due(isoOf(now), isoOf(now - SYNC_CUT_OFF_SECONDS));
       const answers = await Promise.all(
-        due.map((key) => once('round', key, () => syncListing(key, {}))),
+        due.map((key) => once('round', key, () => syncListing(key, { person: null }))),
       );
       return answers.filter((answer) => answer.kind === 'synced').length;
     },
@@ -441,7 +444,7 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
           .filter((each) => pushedTo(each.ref, push))
           .map(({ sourceId }) => {
             const key = { workspaceId, sourceId };
-            const asked = { notWithin: PUSH_SPACING_SECONDS, wanted: true };
+            const asked = { person: null, notWithin: PUSH_SPACING_SECONDS, wanted: true };
             return once('push', key, () => syncListing(key, asked));
           }),
       );
@@ -457,7 +460,7 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
       await Promise.all(
         marketplaces.map(({ sourceId }) => {
           const key = { workspaceId, sourceId };
-          const asked = { notWithin: PUSH_SPACING_SECONDS, wanted: true };
+          const asked = { person: null, notWithin: PUSH_SPACING_SECONDS, wanted: true };
           return once('push', key, () => syncListing(key, asked));
         }),
       );

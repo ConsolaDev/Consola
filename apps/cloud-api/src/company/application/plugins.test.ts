@@ -22,6 +22,7 @@ import {
   INSTALLED_MAX,
   NOT_WHAT_WAS_APPROVED,
   PLUGINS_INSTALLED_MAX,
+  LINKS_MAX,
   PRIVATE_SOURCES_MAX,
 } from '../domain/plugins.js';
 import { callerAs } from './membership.test-helpers.js';
@@ -102,7 +103,7 @@ beforeEach(async () => {
     },
   };
   store = createPluginStore(database.db);
-  catalogState = { isLazy: false, answers: new Map() };
+  catalogState = { isLazy: false, answers: new Map(), askers: [] };
   catalog = fakeCatalog(gitHub, catalogState);
   const repositories = {
     reader: gitHub.reader,
@@ -252,6 +253,40 @@ describe('adding a marketplace', () => {
       kind: 'not-allowed',
     });
     expect(gitHub.asked).toEqual([]);
+  });
+
+  it('counts what is read of a public repository for the person who asks, in the workspace', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added(REPOSITORY, admin);
+    await plugins.read(member, id, 'notes');
+    await plugins.syncSource(owner, id);
+    const askerOf = ({ workspaceId, personId }: typeof owner) => ({
+      workspace: workspaceId,
+      person: personId,
+    });
+    expect(catalogState.askers).toEqual([admin, member, owner].map(askerOf));
+
+    // A private source's sync: for the person who asked for it, whoever connected it.
+    catalogState.askers = [];
+    const { repository } = gitHub.repository('sprocket/private', standardFiles(), {
+      private: true,
+      coveredBy: INSTALLATION,
+    });
+    const source = await added('sprocket/private', admin);
+    await refresh(owner, source);
+    expect(catalogState.askers).toEqual([admin, owner].map(askerOf));
+
+    // One nobody asked for is no person's: a push, a change of access, the daily round.
+    catalogState.askers = [];
+    now += 60;
+    const pushed = { repositoryId: repository.id, ref: null, defaultBranch: 'main' };
+    await syncs.pushed(owner.workspaceId, pushed);
+    now += 60;
+    await syncs.accessChanged(owner.workspaceId);
+    now += 26 * 60 * 60;
+    await syncs.syncDue();
+    const nobody = { workspace: owner.workspaceId, person: null };
+    expect(catalogState.askers).toEqual([nobody, nobody, nobody]);
   });
 
   it('reads a private repository with a read-only token for it alone, then revokes it', async () => {
@@ -2381,6 +2416,51 @@ describe('how many a workspace may have', () => {
   });
 });
 
+describe('how many links a workspace may have', () => {
+  const links = (count: number) =>
+    Array.from({ length: count }, (_, index) => `sprocket/link-${index}`);
+  const FULL = {
+    kind: 'invalid-source',
+    problems: [{ path: 'link', message: expect.stringContaining('at most 30 links') as string }],
+  };
+
+  it('is held to, and one looked up again, a kept list or another workspace’s is no more', async () => {
+    for (const name of links(LINKS_MAX + 1)) gitHub.repository(name, standardFiles());
+    await listLoaded();
+    const list = await plugins.preview(owner, LIST.sourceId, 'notes');
+    if (list.kind !== 'read') throw new Error(list.kind);
+    await plugins.install(owner, LIST.sourceId, 'notes', approvalOf(list.preview));
+    const [first = '', ...rest] = links(LINKS_MAX);
+    const id = await added(first);
+    await installed(id, 'diff-tools');
+    for (const name of rest) await added(name);
+    const more = `sprocket/link-${LINKS_MAX}`;
+    expect(await plugins.lookUpLink(owner, more)).toEqual(FULL);
+    expect(await added(first)).toBe(id);
+    expect(await plugins.lookUpLink(owner, LIST.repository)).toMatchObject({ kind: 'found' });
+    expect(await plugins.lookUpLink(elsewhere, more)).toMatchObject({ kind: 'found' });
+  });
+
+  it('counts those installed from, and those looked up in the last two hours, alone', async () => {
+    for (const name of links(LINKS_MAX + 2)) gitHub.repository(name, standardFiles());
+    const [old = '', kept = '', ...rest] = links(LINKS_MAX);
+    const oldId = await added(old);
+    await installed(await added(kept), 'notes');
+    now += UNUSED_GRACE_SECONDS;
+    // Not cleaned up yet, and no one of the thirty any more; the one installed from is.
+    for (const name of rest) await added(name);
+    expect(await plugins.lookUpLink(owner, `sprocket/link-${LINKS_MAX}`)).toMatchObject({
+      kind: 'found',
+    });
+    expect((await store.everything(owner.workspaceId)).sources).toHaveLength(LINKS_MAX + 1);
+    expect(await plugins.lookUpLink(owner, `sprocket/link-${LINKS_MAX + 1}`)).toEqual(FULL);
+    // Nor is it one again by being looked up, while there are thirty.
+    expect(await plugins.lookUpLink(owner, old)).toEqual(FULL);
+    expect(await syncs.cleanUp()).toBe(1);
+    expect(await plugins.source(owner, oldId)).toEqual({ kind: 'source-not-found' });
+  });
+});
+
 describe('how much a private marketplace may hold', () => {
   const privately = { private: true, coveredBy: INSTALLATION };
   const big = (name: string, size: number) =>
@@ -2708,7 +2788,7 @@ describe('what a workspace removed', () => {
     await database.db.execute(sql.raw('delete from plugin_entry'));
     await database.db.execute(sql.raw('delete from plugin_content'));
     now += 600;
-    expect(await racing.refresh(key)).toEqual({ kind: 'missing' });
+    expect(await racing.refresh(key, owner.personId)).toEqual({ kind: 'missing' });
     expect(await privateFiles()).toEqual([]);
   });
 });
@@ -2944,7 +3024,7 @@ describe('a person’s add or Refresh', () => {
     });
     plugins = createPlugins({
       ...pluginPorts,
-      syncs: { ...syncs, syncAdded: (key, list) => held.then(() => syncs.syncAdded(key, list)) },
+      syncs: { ...syncs, syncAdded: (...asked) => held.then(() => syncs.syncAdded(...asked)) },
       wait: () => Promise.resolve(),
     });
     const answer = await plugins.lookUpLink(owner, REPOSITORY);
@@ -2968,10 +3048,11 @@ describe('a person’s add or Refresh', () => {
 const LIST = KEPT_LISTS[1] ?? KEPT_LISTS[0];
 if (!LIST) throw new Error('Consola keeps no list.');
 const listKey = { repositoryId: LIST.repositoryId, ref: null, path: '' };
+const ROUND = { workspace: 'the round', person: 'nobody' };
 
 async function listLoaded(files: Record<string, string> = standardFiles()) {
   const made = gitHub.repository(LIST?.repository ?? '', files, { id: listKey.repositoryId });
-  await catalog.refresh({ ...listKey, repository: LIST?.repository ?? '' }, 'the round');
+  await catalog.refresh({ ...listKey, repository: LIST?.repository ?? '' }, ROUND);
   gitHub.askedSince();
   return made;
 }
@@ -3272,7 +3353,7 @@ describe('opening a plugin', () => {
       ...standardFiles(),
       ...pluginFilesAt('plugins/notes', 'notes', {}, 'Newer.'),
     });
-    await catalog.refresh({ ...listKey, repository: LIST.repository }, 'the round');
+    await catalog.refresh({ ...listKey, repository: LIST.repository }, ROUND);
     const unoffered = createPlugins({
       ...pluginPorts,
       catalog: {

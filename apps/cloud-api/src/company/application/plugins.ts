@@ -12,7 +12,7 @@ import { mayManageConnections } from '../domain/connections.js';
 import { KEPT_LISTS, keptListOf } from '../../shared/pluginLists.js';
 import type { KeptList } from '../../shared/pluginLists.js';
 import { sameRepository } from '../../shared/pluginPlace.js';
-import { folderKey, NEVER_SYNCED } from '../../shared/pluginSync.js';
+import { folderKey, isoOf, NEVER_SYNCED, UNUSED_GRACE_SECONDS } from '../../shared/pluginSync.js';
 import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
 import {
   ACCESS_LOST,
@@ -30,6 +30,7 @@ import {
   installFactsOf,
   isAccessLost,
   isSha,
+  LINKS_MAX,
   PRIVATE_SOURCES_MAX,
   mayReadSource,
   neededBy,
@@ -62,6 +63,7 @@ import type {
   NewSource,
   PluginStore,
   PrivateKey,
+  PublicAsker,
   PublicKey,
   PublicListing,
   PublicPluginCatalog,
@@ -127,6 +129,12 @@ type Everything = { sources: StoredSource[]; installs: PluginInstall[] };
 
 const nowOf = (ports: { clock: { nowSeconds(): number } }): string =>
   new Date(ports.clock.nowSeconds() * 1000).toISOString();
+
+/** Who a read of what is public is counted for. */
+const askerOf = (caller: Caller): PublicAsker => ({
+  workspace: caller.workspaceId,
+  person: caller.personId,
+});
 
 const publicKeyOf = ({ repositoryId, ref, path }: PublicKey): PublicKey => ({
   repositoryId,
@@ -477,15 +485,16 @@ const TOO_MUCH_TO_REVIEW =
 const PRIVATE_FOLDER =
   'This repository is private. Link to the repository itself: all its plugins join your list.';
 
-const TOO_MANY_SOURCES = {
+const tooMany = (message: string) => ({
   kind: 'invalid-source' as const,
-  problems: [
-    {
-      path: 'link',
-      message: `A workspace has at most ${PRIVATE_SOURCES_MAX} private sources: remove one first.`,
-    },
-  ],
-};
+  problems: [{ path: 'link', message }],
+});
+const TOO_MANY_SOURCES = tooMany(
+  `A workspace has at most ${PRIVATE_SOURCES_MAX} private sources: remove one first.`,
+);
+const TOO_MANY_LINKS = tooMany(
+  `A workspace has at most ${LINKS_MAX} links. One that nothing is installed from goes two hours after it was last looked up.`,
+);
 
 /**
  * What a plugin installed or approved now would hold, as it is stored. Only as
@@ -860,6 +869,12 @@ const filesOfInstall = (
 export function createPlugins(ports: PluginPorts): Plugins {
   const { store, catalog } = ports;
   const now = () => ports.clock.nowSeconds();
+  /** How many sources a workspace may have now. */
+  const sourcesMax = () => ({
+    private: PRIVATE_SOURCES_MAX,
+    links: LINKS_MAX,
+    unusedBefore: isoOf(now() - UNUSED_GRACE_SECONDS),
+  });
 
   /** A sync, waited for a while: what it did, or null when it goes on after the answer. */
   const waitedFor = <T>(sync: Promise<T>): Promise<T | null> =>
@@ -944,12 +959,12 @@ export function createPlugins(ports: PluginPorts): Plugins {
         ...{ addedBy: caller.personId, addedAt: nowOf(ports) },
       },
       list,
-      PRIVATE_SOURCES_MAX,
+      sourcesMax(),
     );
     if (added.kind === 'full') return TOO_MANY_SOURCES;
     const { sourceId } = added;
     if (added.kind === 'inserted') {
-      await waitedFor(ports.syncs.syncAdded({ workspaceId, sourceId }, list));
+      await waitedFor(ports.syncs.syncAdded({ workspaceId, sourceId }, caller.personId, list));
     }
     return linked(caller, sourceId);
   }
@@ -960,7 +975,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
     asked: { repository: string; ref: string | null; path: string },
   ): Promise<LinkAnswer> {
     const { workspaceId } = caller;
-    const found = await catalog.lookUp(asked.repository, asked.ref, asked.path, workspaceId);
+    const found = await catalog.lookUp(asked.repository, asked.ref, asked.path, askerOf(caller));
     if (found.kind === 'invalid') {
       return { kind: 'invalid-source', problems: found.problems };
     }
@@ -981,9 +996,9 @@ export function createPlugins(ports: PluginPorts): Plugins {
         ...{ private: false, addedBy: caller.personId, addedAt: nowOf(ports) },
       },
       null,
-      PRIVATE_SOURCES_MAX,
+      sourcesMax(),
     );
-    if (added.kind === 'full') return TOO_MANY_SOURCES;
+    if (added.kind === 'full') return TOO_MANY_LINKS;
     return linked(caller, added.sourceId);
   }
 
@@ -1009,7 +1024,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (!isAsked()) return reading('reading');
       const before = await sourceNow(caller, sourceId);
       if (!before.source) return reading('reading');
-      const read = await catalog.read(publicKeyOf(before.source), name, caller.workspaceId);
+      const read = await catalog.read(publicKeyOf(before.source), name, askerOf(caller));
       if (read.state === 'refused') {
         // What another needs and cannot be had is missing from its plan, with why.
         if (name === first) return reading('refused', { problem: read.problem });
@@ -1110,11 +1125,10 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
       const before = await sourceNow(caller, sourceId);
       if (!before.source) return { kind: 'source-not-found' };
-      const { workspaceId } = caller;
       const { repository } = before.source;
       const syncing: Promise<SyncAnswer> = before.source.private
-        ? ports.syncs.refresh(privateKeyOf(before.source))
-        : catalog.refresh({ ...publicKeyOf(before.source), repository }, workspaceId);
+        ? ports.syncs.refresh(privateKeyOf(before.source), caller.personId)
+        : catalog.refresh({ ...publicKeyOf(before.source), repository }, askerOf(caller));
       const answer = await waitedFor(syncing);
       if (answer?.kind === 'invalid') {
         return { kind: 'invalid-source', problems: answer.problems };

@@ -25,6 +25,7 @@ if (url !== '' && !/_test(?:\?|$)/.test(url)) {
 const NOW = Date.UTC(2026, 11, 2, 9) / 1000;
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
 const ROUNDS = 40;
+const MOST = { private: 30, links: 1000, unusedBefore: iso(0) };
 const upTo = (count: number) => Array.from({ length: count }, (_, index) => index);
 
 const PLUGIN: Plugin = {
@@ -121,7 +122,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
           ...{ repository: 'sprocket/market', repositoryId: 7, addedBy: 'ana', addedAt: iso(NOW) },
         },
         null,
-        30,
+        MOST,
       );
       const install = (name: string, over: Partial<ApprovedInstall> = {}): ApprovedInstall => {
         const entry: MarketplaceEntry = {
@@ -205,6 +206,28 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
       }
     });
 
+    it('never has more links than it may from lookups at once', async () => {
+      const { workspaceId, stores, store } = await workspace();
+      const most = { ...MOST, links: 5 };
+      const answers = await Promise.all(
+        upTo(20).map((index) =>
+          stores[index % stores.length]?.insertSource(
+            {
+              ...{ workspaceId, sourceId: randomUUID(), repository: `sprocket/link-${index}` },
+              ...{ repositoryId: 2000 + index, ref: null, path: '', private: false },
+              ...{ addedBy: 'ana', addedAt: iso(NOW) },
+            },
+            null,
+            most,
+          ),
+        ),
+      );
+      // It has one already.
+      expect(answers.filter((answer) => answer?.kind === 'inserted')).toHaveLength(4);
+      expect(answers.filter((answer) => answer?.kind === 'full')).toHaveLength(16);
+      expect((await store.everything(workspaceId)).sources).toHaveLength(5);
+    });
+
     it('never loses a source that is installed from as it is cleaned up', async () => {
       const { workspaceId, stores, store, install, at, held } = await workspace();
       for (const round of upTo(ROUNDS)) {
@@ -213,7 +236,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
           ...{ repositoryId: 1000 + round, ref: null, path: '', private: false },
           ...{ addedBy: 'ana', addedAt: iso(NOW) },
         };
-        await store.insertSource(source, null, 30);
+        await store.insertSource(source, null, MOST);
         const one = { ...install(`linked-${round}`), sourceId: source.sourceId };
         const [inserted] = await Promise.all([
           stores[1]?.insertInstalls([one], at({ installs: 1000 })),

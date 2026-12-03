@@ -78,14 +78,17 @@ export const PUBLIC_ASKED_AGAIN_SECONDS = 20 * 60 * 60;
 /**
  * How many reads with no credential an hour each asker may make. GitHub allows 60 calls of its API
  * an hour to a server with none, for every workspace together, so they are shared out: what a
- * workspace's people open, look up and sync (an asker) gets a few, all of those together leave some
- * for the daily round, and the two add up to the 60, so neither keeps the other from its part. A
- * download is not one of GitHub's calls, and is counted apart. A token for the calls alone would
- * change these numbers and the reader the ring hands in, and nothing else.
+ * workspace's people open, look up and sync gets a few (`asker`), and so does a person across every
+ * workspace they make. All of those together leave some for the daily round, and the two add up to
+ * the 60, so neither keeps the other from its part. A download is not one of GitHub's calls, and is
+ * counted apart, and so are lookups that led to no list (`failed`): names nobody has cost everyone's
+ * share little. A token for the calls alone would change these numbers and the reader the ring hands
+ * in, and nothing else.
  */
 export const PUBLIC_READS = {
   seconds: 60 * 60,
-  asker: { calls: 20, downloads: 40 },
+  /** One workspace, and one person, each. */
+  asker: { calls: 20, downloads: 40, failed: 5 },
   askers: { calls: 44, downloads: 600 },
   round: { calls: 16, downloads: 300 },
   /** What one listing's sync may use of the round's, so no one list takes all of it. */

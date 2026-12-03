@@ -49,6 +49,7 @@ import type {
   PluginInstall,
   ReadyEntry,
 } from '../../domain/plugins.js';
+import { sourceKindOf } from '../../domain/plugins.js';
 import type { Database, Transaction } from './database.js';
 import {
   pluginContentFiles,
@@ -707,17 +708,33 @@ export function createPluginStore(db: Database): PluginStore {
               each.repositoryId === added.repositoryId &&
               (added.private || (each.ref === added.ref && each.path === added.path)),
           );
+          if (added.private) {
+            if (same) return { kind: 'exists' as const, sourceId: same.sourceId };
+            if (held.length >= most.private) return { kind: 'full' as const };
+          } else {
+            const used = await tx
+              .selectDistinct({ sourceId: pluginInstalls.sourceId })
+              .from(pluginInstalls)
+              .where(eq(pluginInstalls.workspaceId, workspaceId));
+            const isUsed = new Set(used.map((each) => each.sourceId));
+            const since = new Date(most.unusedBefore);
+            const others = held.filter(
+              (each) =>
+                each !== same &&
+                sourceKindOf(each) === 'link' &&
+                (isUsed.has(each.sourceId) || each.addedAt > since),
+            );
+            const isNew = !same || (!isUsed.has(same.sourceId) && same.addedAt <= since);
+            if (isNew && others.length >= most.links) return { kind: 'full' as const };
+          }
           if (same) {
-            if (!added.private) {
-              // Looked up again: it has its two hours from now.
-              await tx
-                .update(pluginMarketplaces)
-                .set({ repository: added.repository, addedAt: new Date(added.addedAt) })
-                .where(theMarketplace({ workspaceId, sourceId: same.sourceId }));
-            }
+            // Looked up again: it has its two hours from now.
+            await tx
+              .update(pluginMarketplaces)
+              .set({ repository: added.repository, addedAt: new Date(added.addedAt) })
+              .where(theMarketplace({ workspaceId, sourceId: same.sourceId }));
             return { kind: 'exists' as const, sourceId: same.sourceId };
           }
-          if (added.private && held.length >= most) return { kind: 'full' as const };
           await tx.insert(pluginMarketplaces).values(sourceRow(added));
           if (added.private && privateList) {
             await tx.insert(pluginListings).values({
