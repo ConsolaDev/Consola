@@ -576,7 +576,8 @@ function ChangeActsAs({
                 onClick={() => void save(true)}
               >
                 {pending === 'anyway' ? 'Saving…' : SAVE_ANYWAY}
-              </button>{' '}
+              </button>
+              {': '}
               <span id={`${id}-anyway`}>{saveAnywayWords(opened, method, personOf)}</span>
             </p>
           )}
