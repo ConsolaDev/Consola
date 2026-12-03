@@ -11,6 +11,7 @@ import type { WorkEntry } from '../timeline/entries.ts';
 import { isSubagentStep, nestedSubagents, subagentFacts } from './agents.ts';
 import type { SubagentFacts } from './agents.ts';
 import { useSubagents } from './context.ts';
+import { onlyOwnPress } from './heldKeys.ts';
 import { useReturned } from './returning.ts';
 import { groupTiming, subagentCounts } from './status.ts';
 import { SubagentAvatar } from './SubagentAvatar.tsx';
@@ -67,6 +68,7 @@ function SubagentGroup({ entry }: { readonly entry: WorkEntry }) {
         onAnimationEnd={onAnimationEnd}
         onClick={toggle}
         onFocus={onFocus}
+        onKeyDown={onlyOwnPress}
         ref={ref}
         type="button"
       >

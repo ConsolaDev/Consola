@@ -133,6 +133,8 @@ export interface ConversationTimelineProps {
   readonly taskTitle?: string | undefined;
   /** The task itself, for a thread that holds no message of it (`SubagentView`). */
   readonly task?: string | undefined;
+  /** Its list takes the keyboard as it mounts, once: it scrolls by its keys. */
+  readonly autoFocus?: boolean | undefined;
   readonly 'aria-label'?: string | undefined;
 }
 
@@ -204,6 +206,7 @@ export function ConversationTimeline({
   lead,
   taskTitle,
   task,
+  autoFocus = false,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
   const ownRows = useMemo(
@@ -379,6 +382,13 @@ export function ConversationTimeline({
     scroller,
     hold,
   });
+
+  // Read as it mounts only: a later change takes nothing.
+  const focusOnMount = useRef(autoFocus);
+  useEffect(() => {
+    if (focusOnMount.current) scroller.current?.focus({ preventScroll: true });
+    focusOnMount.current = false;
+  }, []);
 
   // What opens below the view comes into sight, after the person's own press.
   useEffect(() => {

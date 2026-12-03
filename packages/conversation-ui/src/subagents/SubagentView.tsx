@@ -10,6 +10,7 @@ import { useLayoutEffect, useRef } from 'react';
 
 import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
 import type { ConversationTimelineProps } from '../timeline/ConversationTimeline.tsx';
+import { onlyOwnPress } from './heldKeys.ts';
 import { AgentIcon } from './icons.tsx';
 import { SubagentBar } from './SubagentBar.tsx';
 import type { SubagentBarProps } from './SubagentBar.tsx';
@@ -54,7 +55,13 @@ function SubagentOf({
   }, [takeFocus]);
   return (
     <div className="cui-agent-of">
-      <button className="cui-agent-of-button" onClick={onOpenParent} ref={back} type="button">
+      <button
+        className="cui-agent-of-button"
+        onClick={onOpenParent}
+        onKeyDown={onlyOwnPress}
+        ref={back}
+        type="button"
+      >
         <AgentIcon />
         <span className="cui-agent-of-words">Subagent of</span>
         <span aria-hidden="true">·</span>

@@ -7,6 +7,7 @@ import { cleanLabel } from '@consola/harness-core/shared/hiddenCharacters';
 import { Button } from '@radix-ui/themes';
 
 import { useNow } from './clock.ts';
+import { onlyOwnPress } from './heldKeys.ts';
 import { ArrowUpLeftIcon } from './icons.tsx';
 import {
   isSubagentActive,
@@ -61,6 +62,7 @@ function WaitingStrip({ onAnswer }: { readonly onAnswer: () => void }) {
         className="cui-agent-waits-button"
         color="gray"
         onClick={onAnswer}
+        onKeyDown={onlyOwnPress}
         size="1"
         type="button"
         variant="ghost"
@@ -139,6 +141,7 @@ export function SubagentBar({
             className="cui-agent-bar-button"
             color="gray"
             onClick={onOpenParent}
+            onKeyDown={onlyOwnPress}
             size="2"
             type="button"
             variant="ghost"

@@ -829,6 +829,21 @@ describe('a subagent’s own view', () => {
     expect(document.activeElement).not.toBe(back);
   });
 
+  it('takes the keyboard to its list where the app shows it again', async () => {
+    const { container, rerender } = await render(
+      view({ timeline: { projection: agentThread('one', [], { from: START }), autoFocus: true } }),
+    );
+    await frames();
+    const list = one(container, 'section.cui-timeline');
+    expect(document.activeElement).toBe(list);
+    // Once, as it mounts.
+    list.blur();
+    await rerender(
+      view({ timeline: { projection: agentThread('one', [], { from: START }), autoFocus: true } }),
+    );
+    expect(document.activeElement).not.toBe(list);
+  });
+
   it('says that it loads under the way back, which stays where it is', async () => {
     const { container, rerender } = await render(view({ agent: null, timeline: null }));
     await frames();
@@ -956,6 +971,119 @@ describe('a subagent’s own view', () => {
     expect(one(bar, '.cui-agent-bar-status').getBoundingClientRect().top).toBeGreaterThan(
       one(bar, '.cui-agent-bar-who').getBoundingClientRect().top,
     );
+  });
+});
+
+describe('a key held down', () => {
+  const thread = () => {
+    const agent = agentItem('one', { title: 'Find timers', from: START });
+    return withRecords(threadOf([prompt('ask', 'Look.'), agent], [run(RUN_1, 'running')]), [
+      agentRecord(agent),
+    ]);
+  };
+  const opened = (container: ParentNode) => container.querySelector('.cui-agent-view') !== null;
+
+  it('opens a subagent once, and goes back from it once', async () => {
+    const { container } = await render(<App projection={thread()} />);
+    await frames();
+    rowOf(container).focus();
+    await key('{Enter>4}');
+    await frames();
+    expect(opened(container)).toBe(true);
+    expect(document.activeElement?.className).toBe('cui-agent-of-button');
+    await key('{/Enter}');
+
+    await key('{Enter>4}');
+    await frames(8);
+    expect(opened(container)).toBe(false);
+    expect(document.activeElement).toBe(rowOf(container));
+    await key('{/Enter}');
+
+    // A press of its own opens it again.
+    await key('{Enter}');
+    await frames();
+    expect(opened(container)).toBe(true);
+    one(container, '.cui-agent-bar-button').focus();
+    await key('{Enter>4}');
+    await frames(8);
+    expect(opened(container)).toBe(false);
+    await key('{/Enter}');
+  });
+
+  it('opens a group once', async () => {
+    const { container } = await draw(parentOf({ a: {}, b: {} }));
+    rowOf(container).focus();
+    await key('{Enter>4}');
+    await frames();
+    expect(rowOf(container).getAttribute('aria-expanded')).toBe('true');
+    await key('{/Enter}');
+  });
+
+  it('goes to what waits for an answer once', async () => {
+    const onAnswer = vi.fn();
+    const { container } = await render(
+      <SubagentView
+        agent={null}
+        driver={CLAUDE}
+        onAnswer={onAnswer}
+        onOpenParent={() => {}}
+        parentTitle="Fix the flaky test"
+        threadId={threadIdOf('one')}
+        timeline={null}
+        title="Find timers"
+      />,
+    );
+    await frames();
+    one(container, '.cui-agent-waits-button').focus();
+    await key('{Enter>4}');
+    expect(onAnswer).toHaveBeenCalledOnce();
+    await key('{/Enter}');
+  });
+});
+
+/** A stage whose first view's button opens a second, with a button in the very same place. */
+function Swap({ onPress }: { readonly onPress: () => void }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <SubagentStage depth={shown ? 1 : 0} viewKey={shown ? 'one' : 'conversation'}>
+      <button
+        onClick={shown ? onPress : () => setShown(true)}
+        style={{ width: 200, height: 80 }}
+        type="button"
+      >
+        {shown ? 'Send' : 'Open'}
+      </button>
+    </SubagentStage>
+  );
+}
+
+describe('a double-click', () => {
+  it('is not a press on what took the place of what it opened', async () => {
+    const pressed = vi.fn();
+    const { container } = await render(<Swap onPress={pressed} />);
+    await frames();
+    await act(() => userEvent.dblClick(one(container, 'button')));
+    await frames();
+    expect(one(container, 'button').textContent).toBe('Send');
+    expect(pressed).not.toHaveBeenCalled();
+    // A press of its own is one, and so is its double-click.
+    await act(() => userEvent.click(one(container, 'button')));
+    expect(pressed).toHaveBeenCalledOnce();
+    await act(() => userEvent.dblClick(one(container, 'button')));
+    expect(pressed).toHaveBeenCalledTimes(3);
+  });
+
+  it('is two presses where nothing has changed yet', async () => {
+    const pressed = vi.fn();
+    const { container } = await render(
+      <SubagentStage depth={0} viewKey="conversation">
+        <button onClick={pressed} type="button">
+          Press
+        </button>
+      </SubagentStage>,
+    );
+    await act(() => userEvent.dblClick(one(container, 'button')));
+    expect(pressed).toHaveBeenCalledTimes(2);
   });
 });
 

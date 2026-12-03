@@ -15,6 +15,7 @@ import { StepBody } from '../log/StepBody.tsx';
 import { subagentFacts, subagentLine } from './agents.ts';
 import type { SubagentFacts, SubagentStep } from './agents.ts';
 import { useSubagents } from './context.ts';
+import { onlyOwnPress } from './heldKeys.ts';
 import { NowLine } from './NowLine.tsx';
 import { useReturned } from './returning.ts';
 import { SubagentAvatar } from './SubagentAvatar.tsx';
@@ -115,6 +116,7 @@ function SubagentRowView({ step }: { readonly step: SubagentStep }) {
             onAnimationEnd={onAnimationEnd}
             onClick={openIt}
             onFocus={onFocus}
+            onKeyDown={onlyOwnPress}
             ref={ref}
             type="button"
           >
@@ -130,6 +132,7 @@ function SubagentRowView({ step }: { readonly step: SubagentStep }) {
             onAnimationEnd={onAnimationEnd}
             onClick={toggle}
             onFocus={onFocus}
+            onKeyDown={onlyOwnPress}
             ref={ref}
             type="button"
           >
