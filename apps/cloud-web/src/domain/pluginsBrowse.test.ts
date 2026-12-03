@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { CONSOLA_MARKETPLACE } from './brands';
+import { CONSOLA_SOURCE_ID } from './brands';
 import type { McpConnection } from './mcpConnections';
 import { agentsGet } from './pluginGiven';
 import type {
   AvailablePlugin,
-  MarketplaceView,
   McpRow,
   PluginCarried,
+  PluginSource,
   PluginSummary,
 } from './plugins';
 import {
@@ -15,25 +15,27 @@ import {
   connectWords,
   foundWords,
   givesNothing,
-  marketplaceFilters,
   mcpOfServer,
   notInstalled,
+  oldestSync,
   searchInstalled,
   searchListed,
   serversToConnect,
-  sourceRepository,
+  sourceFilters,
+  sourceName,
+  sourcesShown,
 } from './pluginsBrowse';
 
 const COMMIT = '4f1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c';
 const counts = { skills: 1, mcpServers: 0, agents: 0, commands: 0, hooks: 0 };
 
 const available = (name: string, over: Partial<AvailablePlugin> = {}): AvailablePlugin => ({
-  marketplaceId: 'm-1',
+  sourceId: 'm-1',
   name,
   title: name,
   description: '',
   keywords: [],
-  source: { kind: 'path', path: `plugins/${name}` },
+  place: { kind: 'path', path: `plugins/${name}` },
   installId: null,
   state: 'ready',
   commit: COMMIT,
@@ -47,7 +49,7 @@ const installed = (name: string, over: Partial<PluginSummary> = {}): PluginSumma
   name,
   title: name,
   description: '',
-  marketplaceId: 'm-1',
+  sourceId: 'm-1',
   repository: 'sprocket/claude-code-marketplace',
   commit: COMMIT,
   installedAt: '2026-12-01T10:00:00.000Z',
@@ -57,28 +59,30 @@ const installed = (name: string, over: Partial<PluginSummary> = {}): PluginSumma
   problems: 0,
   ...over,
 });
-const marketplace = (marketplaceId: string, repository: string): MarketplaceView => ({
-  marketplaceId,
-  repository,
-  title: marketplaceId,
+const source = (
+  sourceId: string,
+  kind: PluginSource['kind'],
+  over: Partial<PluginSource> = {},
+): PluginSource => ({
+  sourceId,
+  kind,
+  repository: 'sprocket/agent-plugins',
+  title: sourceId,
   description: '',
-  visibility: 'public',
-  commit: COMMIT,
-  readAt: '2026-12-01T10:00:00.000Z',
   pluginCount: 1,
-  readCount: 1,
+  readCount: null,
   problems: [],
   syncState: 'ok',
   syncWaiting: false,
   syncedAt: null,
-  syncedCommit: null,
   syncProblem: null,
   nextSyncAt: null,
+  ...over,
 });
 const server = (over: Partial<McpRow> = {}): McpRow => ({
   installId: 'i-tracker',
   plugin: 'Tracker',
-  marketplace: 'm-1',
+  source: 'm-1',
   name: 'tracker',
   transport: 'http',
   url: 'https://mcp.sprocket.example/mcp',
@@ -117,27 +121,27 @@ describe('one search over both', () => {
     expect(names(searchListed(list, 'review'))).toEqual(['review-kit', 'release-kit']);
   });
 
-  describe('of plugins that can, can’t yet, and can’t be installed', () => {
+  describe('of plugins that can be installed, opened or not, and that can’t', () => {
     const elsewhere = { kind: 'unsupported', message: 'It is an npm package.' } as const;
     const mixed = [
       available('kit-refused', { state: 'refused', problem: 'Its texts are over 4 MiB.' }),
-      available('kit-pending', { state: 'pending', commit: null }),
+      available('kit-unread', { state: 'not_read', commit: null }),
       available('kit-ready'),
-      available('tool-refused', { source: elsewhere, description: 'A kit.' }),
-      available('tool-pending', { state: 'pending', commit: null, description: 'A kit.' }),
+      available('tool-refused', { place: elsewhere, description: 'A kit.' }),
+      available('tool-unread', { state: 'not_read', commit: null, description: 'A kit.' }),
       available('tool-ready', { description: 'A kit.' }),
       available('kit-ready-too'),
       available('kit-installed', { installId: 'i-kit' }),
     ];
 
-    it('puts first those that can, then those not read yet, then those that can’t, in their order', () => {
+    it('puts first those that can, whether or not anyone opened them, in their order', () => {
       expect(names(searchListed(mixed, ''))).toEqual([
+        'kit-unread',
         'kit-ready',
+        'tool-unread',
         'tool-ready',
         'kit-ready-too',
         'kit-installed',
-        'kit-pending',
-        'tool-pending',
         'kit-refused',
         'tool-refused',
       ]);
@@ -145,13 +149,13 @@ describe('one search over both', () => {
 
     it('keeps that order among those a search named, and among the rest', () => {
       expect(names(searchListed(mixed, 'kit'))).toEqual([
+        'kit-unread',
         'kit-ready',
         'kit-ready-too',
         'kit-installed',
-        'kit-pending',
         'kit-refused',
+        'tool-unread',
         'tool-ready',
-        'tool-pending',
         'tool-refused',
       ]);
     });
@@ -163,7 +167,7 @@ describe('one search over both', () => {
     });
   });
 
-  it('reads an installed plugin with what its marketplace says of it', () => {
+  it('reads an installed plugin with what its list says of it', () => {
     const plugins = [installed('tracker'), installed('release-kit')];
     const entries = [
       available('tracker', { installId: 'i-tracker', keywords: ['tickets'] }),
@@ -182,47 +186,75 @@ describe('one search over both', () => {
   });
 });
 
-describe('marketplaceFilters', () => {
-  it('counts each marketplace’s plugins, and is nothing when there is no choice', () => {
-    const both = [marketplace('m-1', 'sprocket/a'), marketplace('m-2', 'sprocket/b')];
-    const plugins = [available('a'), available('b'), available('c', { marketplaceId: 'm-2' })];
-    expect(marketplaceFilters(both, plugins)).toEqual([
-      { marketplaceId: 'm-1', title: 'm-1', count: 2 },
-      { marketplaceId: 'm-2', title: 'm-2', count: 1 },
+describe('where the plugins come from', () => {
+  const list = source('m-1', 'list', { title: 'Consola' });
+  const own = source('s-1', 'private', { title: 'Sprocket kits' });
+  const link = source('l-1', 'link', { title: 'Consola' });
+
+  it('is a chip for each list and private source that has some, and none without a choice', () => {
+    const plugins = [available('a'), available('b'), available('c', { sourceId: 's-1' })];
+    const linked = available('d', { sourceId: 'l-1' });
+    expect(sourceFilters([list, own, link], [...plugins, linked])).toEqual([
+      { sourceId: 'm-1', title: 'Consola', count: 2 },
+      { sourceId: 's-1', title: 'Sprocket kits', count: 1 },
     ]);
-    expect(marketplaceFilters(both, plugins.slice(0, 2))).toEqual([]);
-    expect(marketplaceFilters([], [])).toEqual([]);
+    expect(sourceFilters([list, own], plugins.slice(0, 2))).toEqual([]);
+    expect(sourceFilters([], [])).toEqual([]);
+  });
+
+  it('is said of a link by its repository, whatever it calls itself', () => {
+    expect(sourceName(list)).toBe('Consola');
+    expect(sourceName(own)).toBe('Sprocket kits');
+    expect(sourceName(link)).toBe('sprocket/agent-plugins');
+  });
+
+  it('stands as the chosen source does, else as every list does', () => {
+    const other = source('m-2', 'list');
+    const ids = (chosen: string | null) =>
+      sourcesShown([list, other, own, link], chosen).map(({ sourceId }) => sourceId);
+    expect(ids(null)).toEqual(['m-1', 'm-2']);
+    expect(ids('s-1')).toEqual(['s-1']);
+    expect(ids('gone')).toEqual([]);
+  });
+
+  it('is as old as the list read longest ago, and not known while one never was', () => {
+    const at = (syncedAt: string | null) => ({ syncedAt });
+    const early = '2026-12-03T09:00:00.000Z';
+    const late = '2026-12-03T10:00:00.000Z';
+    expect(oldestSync([at(late), at(early)])).toBe(early);
+    expect(oldestSync([at(early), at(null)])).toBeNull();
+    expect(oldestSync([at('soon')])).toBeNull();
+    expect(oldestSync([])).toBeNull();
   });
 });
 
 describe('whose logo a plugin wears', () => {
-  const consola = marketplace('m-1', CONSOLA_MARKETPLACE);
-  const anyones = marketplace('m-1', 'sprocket/claude-code-marketplace');
+  const consola = source(CONSOLA_SOURCE_ID, 'list', {
+    repository: 'ConsolaDev/consola-plugins-marketplace',
+  });
+  const anyones = source('m-1', 'link');
   const elsewhere = { kind: 'github', repository: 'stripe/agent-toolkit', sha: COMMIT } as const;
 
-  it('is asked of its marketplace and where its files are', () => {
+  it('is asked of its source and where its files are', () => {
     expect(brandOfListed(available('jira'), consola)?.id).toBe('jira');
     expect(brandOfListed(available('jira'), anyones)).toBeNull();
-    expect(brandOfListed(available('pay', { source: elsewhere }), consola)?.id).toBe('stripe');
-    expect(brandOfListed(available('pay', { source: elsewhere }), anyones)).toBeNull();
+    expect(brandOfListed(available('pay', { place: elsewhere }), consola)?.id).toBe('stripe');
+    expect(brandOfListed(available('pay', { place: elsewhere }), anyones)).toBeNull();
     expect(brandOfListed(available('jira'), null)).toBeNull();
   });
 
   it('is an installed one’s too', () => {
-    const view = (held: MarketplaceView) => ({
-      marketplaces: [held],
+    const view = (held: PluginSource) => ({
+      sources: [held],
       components: {
         skills: [],
-        agents: [],
-        commands: [],
-        hooks: [],
         mcpServers: [server({ url: 'https://mcp.notion.com/mcp' })],
       },
     });
-    const plugin = installed('tracker');
+    const plugin = installed('tracker', { sourceId: CONSOLA_SOURCE_ID });
     expect(brandOfInstalled(plugin, view(consola))?.id).toBe('notion');
-    expect(brandOfInstalled(plugin, view(anyones))).toBeNull();
-    expect(brandOfInstalled({ ...plugin, marketplaceId: 'gone' }, view(consola))).toBeNull();
+    expect(brandOfInstalled({ ...plugin, sourceId: 'm-1' }, view(anyones))).toBeNull();
+    expect(brandOfInstalled({ ...plugin, sourceId: 'gone' }, view(consola))).toBeNull();
   });
 
   it('is no listed plugin’s for its servers’ hosts where a server has no certain one', () => {
@@ -246,9 +278,9 @@ describe('whose logo a plugin wears', () => {
 
   it('is an installed one’s only when every one of its servers is at the vendor’s host', () => {
     const at = (...servers: Array<ReturnType<typeof server>>) =>
-      brandOfInstalled(installed('tracker'), {
-        marketplaces: [consola],
-        components: { skills: [], agents: [], commands: [], hooks: [], mcpServers: servers },
+      brandOfInstalled(installed('tracker', { sourceId: CONSOLA_SOURCE_ID }), {
+        sources: [consola],
+        components: { skills: [], mcpServers: servers },
       })?.id ?? null;
     const notion = server({ url: 'https://mcp.notion.com/mcp' });
     expect(at(notion, server({ name: 'two', url: 'https://mcp.notion.com/sse' }))).toBe('notion');
@@ -263,11 +295,6 @@ describe('whose logo a plugin wears', () => {
         server({ installId: 'i-other', name: 'local', transport: 'stdio', url: undefined }),
       ),
     ).toBe('notion');
-  });
-
-  it('reads no repository where Consola can’t', () => {
-    expect(sourceRepository({ kind: 'unsupported', message: 'npm' }, consola)).toBeNull();
-    expect(sourceRepository({ kind: 'path', path: 'x' }, consola)).toBe(CONSOLA_MARKETPLACE);
   });
 });
 

@@ -18,7 +18,6 @@ import type {
   CarriedFile,
   CarriedSkill,
   GitHubStanding,
-  MarketplaceView,
   McpRow,
   MissingPlugin,
   NamedPlugin,
@@ -32,6 +31,7 @@ import type {
   PluginPartName,
   PluginPartsHeld,
   PluginProblem,
+  PluginSource,
   PluginSummary,
   PluginUpdated,
   PluginUpdatePreview,
@@ -41,6 +41,7 @@ import type {
   UsedPartName,
 } from './plugins';
 import { NO_SKILLS } from './pluginUpdate';
+import type { OpenedPlugin } from './pluginReading';
 import type { InstalledGiven } from './pluginUpdate';
 import { addressFit, addressTemplateOf } from './pluginAddress';
 import type { AddressFit, SlotKind } from './pluginAddress';
@@ -68,7 +69,7 @@ export function listed(names: readonly string[]): string {
 
 export const PLUGINS_TITLE = 'Plugins';
 export const INSTALLED_TITLE = 'Installed';
-export const MARKETPLACES_TITLE = 'Marketplaces';
+export const PRIVATE_SOURCES_TITLE = 'Private sources';
 
 /** Said on the list once something was removed from its own page. */
 export function removedNotice(title: string): string {
@@ -107,16 +108,15 @@ export const PLUGINS_STALE = 'Consola Cloud didn’t answer, so this may be out 
 // What the pages' buttons and loading shapes say.
 
 export const LOADING_PLUGINS = 'Loading the plugins…';
-export const LOADING_MARKETPLACE = 'Loading the marketplace…';
+export const LOADING_LINKED = 'Loading what the link leads to…';
 export const LOADING_PLUGIN = 'Loading the plugin…';
 /** "Loading the skills…". */
 export function loadingWords(many: string): string {
   return `Loading the ${many}…`;
 }
 
-export const ADD = 'Add';
-export const ADDING = 'Adding…';
-export const ADDING_MARKETPLACE = 'Reading the repository…';
+export const FIND_PLUGINS = 'Find plugins';
+export const FINDING_PLUGINS = 'Looking on GitHub…';
 export const SYNC_NOW = 'Sync now';
 export const SYNCING = 'Syncing…';
 export const UP_TO_DATE = 'Up to date';
@@ -136,11 +136,6 @@ export const TRYING_AGAIN = 'Trying again…';
 export const CLEAR_SEARCH = 'Clear the search';
 export const OPENS_GITHUB = ' (opens GitHub in a new tab)';
 export const OPENS_TAB = ' (opens in a new tab)';
-
-/** "Add Agent recipes", for a screen reader: what a row's Add adds. */
-export function addWords(title: string): string {
-  return `Add ${oneLine(title)}`;
-}
 
 /** "Sync Sprocket plugins now", for a screen reader: what a row's Sync now syncs. */
 export function syncNowWords(title: string): string {
@@ -244,10 +239,14 @@ export function folderWords(path: string): string | null {
   return path === '' ? null : `in ${oneLine(path, 200)}`;
 }
 
-/** "sprocket/claude-code-marketplace/plugins/review-kit at 4f1c2d3": where its files are. */
+/** "sprocket/agent-plugins/review-kit": where its files are, as far as its list says. */
+export function placeWords({ repository, path }: { repository: string; path: string }): string {
+  return oneLine(path === '' ? repository : `${repository}/${path}`, 300);
+}
+
+/** "sprocket/agent-plugins/review-kit at 4f1c2d3": where its files are. */
 export function sourceWords(plugin: { repository: string; path: string; commit: string }): string {
-  const where = plugin.path === '' ? plugin.repository : `${plugin.repository}/${plugin.path}`;
-  return `${oneLine(where, 300)} at ${shortCommit(plugin.commit)}`;
+  return `${placeWords(plugin)} at ${shortCommit(plugin.commit)}`;
 }
 
 /** An installed plugin's facts on one line: "v1.2.0 · By Sprocket · MIT · Installed today by you". */
@@ -327,6 +326,19 @@ const OTHER_WORDS: Record<OtherPart, string> = {
   hooks: 'hook',
 };
 
+/** What the parts Consola doesn't use are called, by the names the plugin format has for them. */
+const UNUSED_WORDS = new Map([
+  ['lspServers', 'language servers'],
+  ['outputStyles', 'output styles'],
+  ['userConfig', 'settings of its own'],
+  ['bin', 'programs'],
+]);
+
+/** "output styles"; a name this build does not know is said as it is. */
+function unusedWords(name: string): string {
+  return UNUSED_WORDS.get(name) ?? oneLine(name, 60);
+}
+
 type WithOthers = Pick<PreviewedPlugin, 'counts' | 'unused'>;
 
 /** "3 commands, 1 hook and themes": all a plugin has that Consola doesn't use; empty for none. */
@@ -334,7 +346,7 @@ function othersOf({ counts, unused }: WithOthers): string {
   const counted = OTHER_PARTS.filter((part) => counts[part] > 0).map((part) =>
     plural(counts[part], OTHER_WORDS[part]),
   );
-  return listed([...counted, ...unused.map((name) => oneLine(name, 60))]);
+  return listed([...counted, ...unused.map(unusedWords)]);
 }
 
 /** The one line that says what else a plugin has; null for none, or when it has nothing else. */
@@ -363,32 +375,22 @@ export function dependencyWords(dependency: PluginDependency): string {
     case 'installed':
       return 'Installed';
     case 'available':
-      return 'Not installed: its marketplace has it';
+      return 'Not installed: the same list has it';
     case 'missing':
       return dependency.marketplace === undefined
-        ? 'Not installed: its marketplace doesn’t have it'
+        ? 'Not installed: its list doesn’t have it'
         : `Not installed: it is in ${oneLine(dependency.marketplace, 60)}`;
   }
 }
 
-// Marketplaces.
+// Where plugins come from.
 
-export const ADD_MARKETPLACE = 'Add marketplace';
 export const AVAILABLE_TITLE = 'Available';
-export const NOTHING_LEFT = 'Every plugin these marketplaces list is installed.';
-export const NO_PLUGINS_LISTED = 'These marketplaces list no plugin yet.';
+export const NOTHING_LEFT = 'Every plugin listed here is installed.';
+export const NO_PLUGINS_LISTED = 'No plugin is listed yet.';
 
-/** The page before any marketplace is added: what to do first. */
-export const START_TITLE = 'Give your agents their first plugin';
-export const START_MANAGE =
-  'Plugins come from marketplaces: GitHub repositories that list them. Start with Consola’s, or add your own.';
-export const START_ASK =
-  'Plugins come from marketplaces: GitHub repositories that list them. Ask an owner or admin to add one.';
-export const START_ADD = 'Add Consola’s marketplace';
-export const START_OTHER = 'Add your own';
-
-/** The filter that keeps every marketplace's plugins. */
-export const ALL_MARKETPLACES = 'All';
+/** The chip that shows every source's plugins. */
+export const ALL_SOURCES = 'All';
 export const FILTER_LABEL = 'Show plugins from';
 
 /** "Show all 316". */
@@ -405,35 +407,44 @@ export function noPluginMatches(query: string): string {
   return `No plugin matches “${oneLine(query, 60)}”.`;
 }
 
-export const VISIBILITY_WORDS: Record<MarketplaceView['visibility'], string> = {
+export const VISIBILITY_WORDS: Record<PreviewedPlugin['visibility'], string> = {
   public: 'Public',
   private: 'Private',
 };
 
-/** "sprocket/claude-code-marketplace · Private · 12 plugins", and who keeps it when it says. */
-export function marketplaceMeta(
-  marketplace: Pick<MarketplaceView, 'repository' | 'ref' | 'visibility' | 'pluginCount'> & {
-    owner?: string;
-  },
-): string {
-  const { repository, ref, visibility, pluginCount, owner } = marketplace;
-  return [
-    ref === undefined ? oneLine(repository) : `${oneLine(repository)} at ${oneLine(ref, 60)}`,
-    VISIBILITY_WORDS[visibility],
-    plural(pluginCount, 'plugin'),
-    ...(owner === undefined || owner.trim() === '' ? [] : [`By ${oneLine(owner, 80)}`]),
-  ].join(' · ');
+/** What a private source is called, where it is named. */
+export const PRIVATE_SOURCE = 'Private source';
+
+/** "sprocket/agent-plugins/review-kit at v2": a link as its page names it. */
+export function linkedTitle(source: Pick<PluginSource, 'repository' | 'path' | 'ref'>): string {
+  const { repository, path, ref } = source;
+  const where = path === undefined ? repository : `${repository}/${path}`;
+  return ref === undefined ? oneLine(where, 200) : `${oneLine(where, 200)} at ${oneLine(ref, 60)}`;
 }
 
-/** Where a marketplace's sync with GitHub stands, as the API answers it. */
+/** Where a plugin came from: its list, the link it was added by, or the private source. */
+export function fromWords(
+  source: Pick<PluginSource, 'kind' | 'title' | 'repository' | 'path' | 'ref'>,
+): string {
+  switch (source.kind) {
+    case 'list':
+      return oneLine(source.title);
+    case 'link':
+      return `${linkedTitle(source)}, added by link`;
+    case 'private':
+      return `${PRIVATE_SOURCE} ${oneLine(source.repository)}`;
+  }
+}
+
+/** Where a source's sync with GitHub stands, as the API answers it. */
 export type SyncFacts = Pick<
-  MarketplaceView,
+  PluginSource,
+  | 'kind'
   | 'syncState'
   | 'syncWaiting'
   | 'syncedAt'
   | 'syncProblem'
   | 'nextSyncAt'
-  | 'readAt'
   | 'readCount'
   | 'pluginCount'
 >;
@@ -461,7 +472,6 @@ export function syncOutcome(before: SyncFacts, after: SyncFacts): SyncOutcome {
     before.syncedAt === after.syncedAt &&
     before.syncProblem === after.syncProblem &&
     before.nextSyncAt === after.nextSyncAt &&
-    before.readAt === after.readAt &&
     before.readCount === after.readCount;
   if (isSame) return 'held';
   if (after.syncState === 'ok') return 'current';
@@ -478,11 +488,6 @@ export function heldWords(sync: Pick<SyncFacts, 'nextSyncAt'>, now: Date, refuse
     ? 'GitHub can’t be read right now.'
     : 'Not synced again: that happens at most once in ten minutes.';
   return next === null ? held : `${held} The next sync is ${next}.`;
-}
-
-/** "commit 4f1c2d3": the commit a marketplace's last finished sync read. */
-export function syncedCommitWords(commit: string): string {
-  return `commit ${shortCommit(commit)}`;
 }
 
 const SINCE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
@@ -519,20 +524,44 @@ function nextWords(nextSyncAt: string | null, now: Date): string | null {
   return isPast ? 'in a few minutes' : atWords(nextSyncAt, now);
 }
 
-/** "Synced 3 hours ago", or, before its first whole sync, "List read 3 hours ago". */
-function lastSyncWords(sync: SyncFacts, now: Date): string {
-  const synced = sync.syncedAt === null ? null : agoWords(sync.syncedAt, now);
-  if (synced !== null) return `Synced ${synced}`;
-  const read = agoWords(sync.readAt, now);
-  return read === null ? 'Not synced yet' : `List read ${read}`;
+/** What each kind of source's last sync was, as its time is said. */
+const SYNCED: Record<PluginSource['kind'], string> = {
+  list: 'List updated',
+  link: 'Checked',
+  private: 'Synced',
+};
+
+/** Said while a list's first sync runs: there is nothing of it to show yet. */
+export const FIRST_LIST = 'Reading the list for the first time…';
+const NOT_SYNCED = 'Not synced yet';
+
+/** "List updated 3 hours ago", "Checked 3 hours ago", "Synced 3 hours ago". */
+function lastSyncWords({ kind, syncedAt }: SyncFacts, now: Date): string {
+  const ago = syncedAt === null ? null : agoWords(syncedAt, now);
+  return ago === null ? NOT_SYNCED : `${SYNCED[kind]} ${ago}`;
 }
 
-/** The exact time `lastSyncWords` speaks of, for its title. */
-export function lastSyncTitle(sync: SyncFacts, now: Date): string | undefined {
-  const exact = atWords(sync.syncedAt ?? sync.readAt, now);
+/** The exact time a sync's words speak of, for their title; undefined for a time unread. */
+function exactWords(said: string, at: string | null, now: Date): string | undefined {
+  const exact = at === null ? null : atWords(at, now);
   if (exact === null) return undefined;
-  const said = exact.startsWith('at') ? `today ${exact}` : exact;
-  return sync.syncedAt === null ? `Its list was read ${said}` : `Synced ${said}`;
+  return `${said} ${exact.startsWith('at') ? `today ${exact}` : exact}`;
+}
+
+export function lastSyncTitle({ kind, syncedAt }: SyncFacts, now: Date): string | undefined {
+  return exactWords(SYNCED[kind], syncedAt, now);
+}
+
+const LISTS_UPDATED = 'Lists updated';
+
+/** "Lists updated 4 minutes ago": the oldest of several lists' times; null for one unread. */
+export function listsUpdatedWords(oldest: string, now: Date): string | null {
+  const ago = agoWords(oldest, now);
+  return ago === null ? null : `${LISTS_UPDATED} ${ago}`;
+}
+
+export function listsUpdatedTitle(oldest: string, now: Date): string | undefined {
+  return exactWords(LISTS_UPDATED, oldest, now);
 }
 
 /** Whether something went wrong: a limit that only holds a sync back is no failure. */
@@ -540,18 +569,25 @@ export function syncFailed(sync: Pick<SyncFacts, 'syncState' | 'syncWaiting'>): 
   return sync.syncState === 'failed' && !sync.syncWaiting;
 }
 
+/** Whether a list is being read for the first time, so it has nothing to show yet. */
+export function isFirstSync(sync: Pick<SyncFacts, 'kind' | 'syncState' | 'syncedAt'>): boolean {
+  return sync.kind === 'list' && sync.syncState === 'syncing' && sync.syncedAt === null;
+}
+
 /**
- * A marketplace's sync, on one quiet line: when it last synced, that it syncs, how much of it was
- * read and when the rest is, or, when something went wrong, the API's words for it, on one line, and
+ * A source's sync, on one quiet line: when it last synced, that it syncs, how much of a private one
+ * was read and when the rest is, or, when something went wrong, the API's words for it, on one line, and
  * when it tries again. One that did not finish kept what it had read, so it is not said to have
  * failed.
  */
 export function syncWords(sync: SyncFacts, now: Date): string {
   const { readCount, pluginCount } = sync;
-  const isPart = readCount < pluginCount;
+  // Only a private source's sync reads its plugins: those of a list or a link are read as opened.
+  const isPart = readCount !== null && readCount < pluginCount;
   switch (sync.syncState) {
     case 'syncing':
-      return isPart && readCount > 0 ? `Syncing… ${readCount} of ${pluginCount} read` : 'Syncing…';
+      if (isFirstSync(sync)) return FIRST_LIST;
+      return isPart && readCount > 0 ? `${SYNCING} ${readCount} of ${pluginCount} read` : SYNCING;
     case 'ok':
       return lastSyncWords(sync, now);
     case 'failed': {
@@ -572,24 +608,24 @@ export function syncWords(sync: SyncFacts, now: Date): string {
     }
   }
 }
-export const NO_ENTRIES = 'This marketplace lists no plugin.';
+export const NO_ENTRIES = 'No plugin was found there.';
 
 /** Remove's question, asked in place. */
-export function removeMarketplaceQuestion(title: string): string {
-  return `Remove ${oneLine(title)}? Its plugins can’t be installed from here any more. Nothing changes on GitHub.`;
+export function removeSourceQuestion(repository: string): string {
+  return `Remove ${oneLine(repository)}? Its plugins leave this list. Nothing changes on GitHub.`;
 }
 
 /** What stands in the way before anything is asked: the plugins installed from it. */
-export function marketplaceInUse(plugins: ReadonlyArray<{ title: string }>): string {
+export function sourceInUse(plugins: ReadonlyArray<{ title: string }>): string {
   const names = listed(plugins.map((plugin) => oneLine(plugin.title)));
   return plugins.length === 1
     ? `${names} is installed from it. Remove that plugin first.`
     : `${names} are installed from it. Remove those plugins first.`;
 }
 
-/** "2 things in this marketplace couldn’t be read". */
-export function marketplaceProblems(count: number): string {
-  return `${plural(count, 'thing')} in this marketplace couldn’t be read`;
+/** "2 things in its list couldn’t be read". */
+export function sourceProblems(count: number): string {
+  return `${plural(count, 'thing')} in its list couldn’t be read`;
 }
 
 /** A problem on one line: where it is, then what. */
@@ -597,12 +633,45 @@ export function problemWords(problem: PluginProblem): { where: string; what: str
   return { where: oneLine(problem.path, 200), what: describe(problem.message) };
 }
 
-// Adding a marketplace.
+// Adding plugins from GitHub.
 
-export const ADD_MARKETPLACE_INTRO =
-  'A marketplace is a GitHub repository that lists plugins, in the format Claude Code reads.';
-export const REPOSITORY_HINT = 'Its owner and name, or its address on GitHub.';
-export const REF_HINT = 'Leave it empty for the repository’s default branch.';
+export const ADD_FROM_GITHUB = 'Add from GitHub';
+export const LINK_LABEL = 'GitHub address';
+export const LINK_HINT =
+  'A repository, or a plugin’s folder in one. A private repository’s plugins join your workspace’s list.';
+
+/** Said once a private repository was connected. */
+export function connectedSourceNotice(repository: string): string {
+  return `Connected ${oneLine(repository)}.`;
+}
+
+/** Under the title of what a link leads to. */
+export const LINKED_LINE = 'Pick the plugins you want. Only those you install are kept.';
+
+/** Of a link nobody installed anything from, whose page is gone. */
+export const LINK_GONE = 'Nothing is kept from this link any more. Paste the link again.';
+
+// Opening a plugin, which reads it from GitHub when nobody has.
+
+export const READING_PLUGIN = 'Reading it from GitHub…';
+export const WAITING_TITLE = 'Not read yet';
+const WAITING_FOR_OTHERS = 'Others are being read first. This one goes on by itself.';
+export const UNREAD_TITLE = 'GitHub didn’t answer';
+export const UNREAD_HINT = 'So this plugin couldn’t be read. Nothing changed.';
+
+/** Why one waits, and when it goes on: by itself while it is open. */
+export function waitingWords(resumesAt: string | null, now: Date): string {
+  const at = resumesAt === null ? null : atWords(resumesAt, now);
+  if (at === null) return WAITING_FOR_OTHERS;
+  return `Consola can read only so much from GitHub an hour. It tries this one again ${at}.`;
+}
+
+/** Why Install waits, beside it; null once it may be pressed. */
+export function installWaits(opened: OpenedPlugin): string | null {
+  return opened.kind === 'reading' || opened.kind === 'waiting'
+    ? 'You can install it once it is read.'
+    : null;
+}
 
 // Installing and updating.
 
@@ -615,19 +684,19 @@ export function updateTitle(name: string): string {
 }
 
 /**
- * Whose instructions these are, said before anyone approves them: the marketplace's, since whoever
- * writes it chooses each plugin's commit. One with no file for agents has no instructions: then it
+ * Whose instructions these are, said before anyone approves them: the repository's that lists it,
+ * since whoever writes it chooses each plugin's commit. One with no file for agents has no instructions: then it
  * says what its servers do, or only whom to trust. `updating` when the plugin is installed already.
  */
 export function trustWords(
-  marketplaceRepository: string,
+  listRepository: string,
   updating: boolean,
   get: AgentsGet = { kind: 'files' },
 ): string {
-  const listing = `The marketplace ${oneLine(marketplaceRepository)} lists this ${updating ? 'update' : 'plugin'}`;
+  const listing = `${oneLine(listRepository)} lists this ${updating ? 'update' : 'plugin'}`;
   const trust = updating
-    ? 'Update only if you trust who writes that marketplace.'
-    : 'Install it only if you trust who writes that marketplace.';
+    ? 'Update only if you trust who writes that repository.'
+    : 'Install it only if you trust who writes that repository.';
   return `${listing}${agentsGetWords(get)} ${trust}`;
 }
 
@@ -692,7 +761,7 @@ export function previewMovedWords(moves: PreviewMoves): string {
   }
   if (moves.came.length > 0) said.push(`${names(moves.came)} would be installed too`);
   if (moves.went.length > 0) said.push(`${names(moves.went)} would no longer be installed`);
-  const what = said.length === 0 ? 'the marketplace was read again' : said.join('; ');
+  const what = said.length === 0 ? 'its list was read again' : said.join('; ');
   return `This changed since you opened it: ${what}. Nothing was installed. Look again, then go on.`;
 }
 
@@ -862,7 +931,7 @@ const FACT_WORDS: Record<CarriedChanges['facts'][number]['what'], string> = {
   version: 'Version',
   repository: 'Repository',
   folder: 'Folder',
-  marketplace: 'Marketplace',
+  marketplace: 'Listed in',
 };
 
 /** One thing before and after, each on one line; `null` when there was, or would be, none. */
@@ -977,20 +1046,20 @@ export function missingWords(missing: MissingPlugin): string {
 
 /** Why a member sees only an entry's own words. */
 export const PREVIEW_MANAGERS_ONLY =
-  'This marketplace is private, so only owners and admins can look inside its plugins.';
+  'It comes from a private source, so only owners and admins can look inside.';
 
 /** An entry whose files are in another repository. */
 export function elsewhereWords(repository: string): string {
   return `Its files are in ${oneLine(repository)}`;
 }
 
-// A marketplace's entries.
+// A listed plugin.
 
 export const ENTRY_INSTALL = 'Install';
 export const ENTRY_INSTALLED = 'Installed';
 export const ENTRY_UNSUPPORTED = 'Can’t be installed';
 export const ENTRY_PENDING = 'Not read yet';
-export const ENTRY_PENDING_HINT = 'Its files are read at its marketplace’s next sync.';
+export const ENTRY_PENDING_HINT = 'Its files are read at its private source’s next sync.';
 
 /** "Install Review kit", for a screen reader: what a row's button is for. */
 export function installWords(title: string): string {
@@ -1220,20 +1289,18 @@ export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubSt
   switch (failure.kind) {
     case 'not-allowed':
       return 'Only this workspace’s owners and admins can change its plugins.';
-    case 'marketplace-not-found':
-      return 'This marketplace is gone: someone removed it.';
+    case 'source-not-found':
+      return 'This is gone: someone removed it, or nobody used it for a while.';
     case 'plugin-not-found':
-      return 'This plugin is gone: someone removed it, or its marketplace no longer lists it.';
+      return 'This plugin is gone: someone removed it, or it is no longer listed.';
     case 'repository-not-found':
       return repositoryNotFound(gitHub);
     case 'repository-unavailable':
       return 'GitHub didn’t answer, or this workspace’s reads of it are used up for this hour. Nothing changed. Try again later.';
     case 'github-rate-limited':
       return rateLimitWords(failure.message);
-    case 'marketplace-exists':
-      return 'That marketplace is added already.';
-    case 'invalid-marketplace':
-      return withFirst('That repository isn’t a marketplace Consola can read.', failure.problems);
+    case 'invalid-source':
+      return withFirst('Consola can’t read plugins from there.', failure.problems);
     case 'invalid-plugin':
       return withFirst('This plugin can’t be read.', failure.problems);
     case 'plugin-moved':
@@ -1241,11 +1308,11 @@ export function messageForPluginFailure(failure: PluginFailure, gitHub: GitHubSt
     case 'already-installed':
       return 'This plugin is installed already.';
     case 'plugin-unlisted':
-      return 'Its marketplace no longer lists this plugin, so it can’t be updated. It keeps working as it is.';
-    case 'plugin-not-synced':
-      return 'Consola hasn’t synced this plugin from GitHub yet. It is ready after its marketplace’s next sync.';
-    case 'marketplace-in-use':
-      return marketplaceInUse(failure.plugins);
+      return 'It is no longer listed, so it can’t be updated. It keeps working as it is.';
+    case 'plugin-not-read':
+      return 'This plugin hasn’t been read from GitHub yet. Open it again to read it.';
+    case 'source-in-use':
+      return sourceInUse(failure.plugins);
     case 'plugin-needed': {
       const names = listed(failure.plugins.map((plugin) => oneLine(plugin.title)));
       return failure.plugins.length === 1
@@ -1272,7 +1339,7 @@ export function rateLimitWords(message: string | null): string {
   return `${said} Nothing changed.`;
 }
 
-/** Why Try again, Add, Refresh, Install or Update waits: the limit has not reset. */
+/** Why Try again, Find plugins, Sync now, Install or Update waits: the limit has not reset. */
 export const UNTIL_LIMIT_RESETS = 'Available again once the limit resets';
 
 /** A sentence, then the first problem's own words when there is one. */

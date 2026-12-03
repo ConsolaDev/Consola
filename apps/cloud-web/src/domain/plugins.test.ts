@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isRepository,
+  linkProblem,
+  placeOf,
+  placeUrl,
+  waitsForSync,
   approvalOf,
   bringsNothing,
-  checkMarketplace,
   commitUrl,
   describe as describeText,
-  elsewhere,
   entryState,
   matchesSearch,
   mayPreview,
@@ -14,17 +17,13 @@ import {
   notUsedYet,
   oneLine,
   previewOffers,
-  refProblem,
-  repositoryOf,
   limitedUntil,
   repositoryUrl,
   sourceUrl,
   rowKey,
-  searchEntries,
   shortCommit,
   sortPlugins,
   sortRows,
-  suggestionsLeft,
   textOf,
   textPath,
   skillsNotGiven,
@@ -32,7 +31,7 @@ import {
 } from './plugins';
 import type {
   CarriedChanges,
-  MarketplaceEntry,
+  AvailablePlugin,
   McpPart,
   PluginCarried,
   PluginPartsHeld,
@@ -66,16 +65,19 @@ const held = (over: Partial<PluginPartsHeld> = {}): PluginPartsHeld => ({
   mcpServers: [],
   ...over,
 });
-const entry = (over: Partial<MarketplaceEntry> = {}): MarketplaceEntry => ({
+const entry = (over: Partial<AvailablePlugin> = {}): AvailablePlugin => ({
+  sourceId: 's-1',
   name: 'review-kit',
   title: 'Review kit',
   description: 'Reviews a pull request the way Sprocket does.',
   keywords: ['review', 'quality'],
-  source: { kind: 'path', path: 'plugins/review-kit' },
+  place: { kind: 'path', path: 'plugins/review-kit' },
   installId: null,
   state: 'ready',
   commit: COMMIT,
   problem: null,
+  counts: null,
+  serverHosts: [],
   ...over,
 });
 describe('oneLine', () => {
@@ -100,49 +102,33 @@ describe('oneLine', () => {
   });
 });
 
-describe('repositoryOf', () => {
-  it.each([
-    ['sprocket/claude-code-marketplace', 'sprocket/claude-code-marketplace'],
-    ['  sprocket/market.place_1 ', 'sprocket/market.place_1'],
-    ['https://github.com/sprocket/claude-code-marketplace', 'sprocket/claude-code-marketplace'],
-    ['https://github.com/sprocket/marketplace.git', 'sprocket/marketplace'],
-    ['http://www.github.com/sprocket/marketplace/', 'sprocket/marketplace'],
-    ['github.com/sprocket/marketplace/tree/main?x#y', 'sprocket/marketplace'],
-    ['git@github.com:sprocket/marketplace.git', 'sprocket/marketplace'],
-  ])('reads %s', (typed, repository) => {
-    expect(repositoryOf(typed)).toBe(repository);
+describe('isRepository', () => {
+  it.each(['sprocket/agent-plugins', 'sprocket/agent.plugins_1'])('takes %s', (name) => {
+    expect(isRepository(name)).toBe(true);
   });
 
   it.each([
     '',
     'sprocket',
     'sprocket/',
-    '/marketplace',
-    'sprocket/market/place',
+    '/plugins',
+    'sprocket/agent/plugins',
     'sprocket/..',
-    '-sprocket/marketplace',
-    'sprocket/market place',
-    'https://gitlab.example/sprocket/marketplace',
-    'git@gitlab.example:sprocket/marketplace.git',
-  ])('refuses %j', (typed) => {
-    expect(repositoryOf(typed)).toBeNull();
+    '-sprocket/plugins',
+    'sprocket/agent plugins',
+    'https://github.com/sprocket/plugins',
+  ])('refuses %j', (name) => {
+    expect(isRepository(name)).toBe(false);
   });
 });
 
-describe('the Add marketplace form', () => {
-  it('names what is wrong, and nothing when it can be sent', () => {
-    expect(checkMarketplace({ repository: 'sprocket/marketplace', ref: '' })).toEqual({});
-    expect(checkMarketplace({ repository: 'sprocket', ref: 'a b' })).toEqual({
-      repository: expect.stringContaining('GitHub repository'),
-      ref: expect.stringContaining('no spaces'),
-    });
-  });
-
-  it('takes a branch, a tag or a commit, or none', () => {
-    for (const ref of ['', ' main ', 'release/2', 'v1.2.0', COMMIT]) {
-      expect(refProblem(ref), ref).toBeNull();
+describe('a link typed to add plugins by', () => {
+  it('is sent as it is, unless there is none or it is longer than the API takes', () => {
+    for (const link of ['sprocket/plugins', 'https://github.com/sprocket/plugins/tree/v2/kit']) {
+      expect(linkProblem(link), link).toBeNull();
     }
-    expect(refProblem('x'.repeat(251))).not.toBeNull();
+    expect(linkProblem('  ')).toContain('GitHub address');
+    expect(linkProblem('x'.repeat(501))).toContain('500');
   });
 });
 
@@ -170,6 +156,27 @@ describe('links to GitHub', () => {
     expect(sourceUrl('sprocket/marketplace', 'main', 'plugins/x')).toBeNull();
     expect(sourceUrl('not a repository', COMMIT, 'plugins/x')).toBeNull();
   });
+
+  it('lead to the folder of one nobody read yet, as its list names it', () => {
+    const at = (place: AvailablePlugin['place']) =>
+      placeOf(entry({ place }), { repository: 'sprocket/plugins' });
+    expect(at({ kind: 'path', path: './kits/review/' })).toEqual({
+      repository: 'sprocket/plugins',
+      path: 'kits/review',
+    });
+    expect(at({ kind: 'path', path: '.' })?.path).toBe('');
+    expect(at({ kind: 'github', repository: 'sprocket/tools' })).toEqual({
+      repository: 'sprocket/tools',
+      path: '',
+    });
+    expect(at({ kind: 'unsupported', message: 'npm' })).toBeNull();
+    expect(placeUrl('sprocket/plugins', 'kits/review')).toBe(
+      'https://github.com/sprocket/plugins/tree/HEAD/kits/review',
+    );
+    expect(placeUrl('sprocket/plugins', '')).toBe('https://github.com/sprocket/plugins');
+    expect(placeUrl('sprocket/plugins', 'kits/../..')).toBe('https://github.com/sprocket/plugins');
+    expect(placeUrl('not a repository', 'kits')).toBeNull();
+  });
 });
 
 describe('a limit for reading GitHub', () => {
@@ -189,36 +196,6 @@ describe('a limit for reading GitHub', () => {
     expect(limitedUntil(limited('soon'), now)).toBeNull();
     expect(limitedUntil({ kind: 'repository-unavailable' }, now)).toBeNull();
     expect(limitedUntil(null, now)).toBeNull();
-  });
-});
-
-describe('suggestionsLeft', () => {
-  it('leaves out what the workspace added, whatever its case', () => {
-    const suggested = [
-      { repository: 'Sprocket/Marketplace', title: 'A', description: '' },
-      { repository: 'sprocket/other', title: 'B', description: '' },
-    ];
-    const added = {
-      marketplaceId: 'm-1',
-      repository: 'sprocket/marketplace',
-      title: 'A',
-      description: '',
-      visibility: 'public' as const,
-      commit: COMMIT,
-      readAt: '2026-12-01T10:00:00.000Z',
-      pluginCount: 1,
-      readCount: 1,
-      problems: [],
-      syncState: 'ok' as const,
-      syncWaiting: false,
-      syncedAt: '2026-12-01T10:00:00.000Z',
-      syncedCommit: COMMIT,
-      syncProblem: null,
-      nextSyncAt: '2026-12-02T10:00:00.000Z',
-    };
-    expect(suggestionsLeft({ suggested, marketplaces: [added] }).map((s) => s.title)).toEqual([
-      'B',
-    ]);
   });
 });
 
@@ -267,26 +244,26 @@ describe('a preview', () => {
     problems: [],
   });
   const seen = {
-    marketplaceCommit: COMMIT,
+    listCommit: COMMIT,
     plugins: [plugin('review-kit', 'a'), plugin('base', 'b')],
   };
 
   it('is approved exactly: each plugin at the commit it showed, giving what it showed', () => {
     expect(approvalOf(seen)).toEqual({
-      marketplaceCommit: COMMIT,
+      listCommit: COMMIT,
       plugins: {
         'review-kit': { commit: 'a', digest: 'd-review-kit' },
         base: { commit: 'b', digest: 'd-base' },
       },
     });
-    // A plugin may be called anything a marketplace writes.
-    const odd = approvalOf({ marketplaceCommit: COMMIT, plugins: [plugin('__proto__', 'x', 'y')] });
+    // A plugin may be called anything a list writes.
+    const odd = approvalOf({ listCommit: COMMIT, plugins: [plugin('__proto__', 'x', 'y')] });
     expect(Object.entries(odd.plugins)).toEqual([['__proto__', { commit: 'x', digest: 'y' }]]);
   });
 
   it('says what moved since, came or went', () => {
     const now = {
-      marketplaceCommit: 'other',
+      listCommit: 'other',
       plugins: [plugin('review-kit', 'a2'), plugin('more', 'm')],
     };
     const moves = movesBetween(seen, now);
@@ -294,7 +271,7 @@ describe('a preview', () => {
     expect(moves.came.map((p) => p.name)).toEqual(['more']);
     expect(moves.went.map((p) => p.name)).toEqual(['base']);
     expect(movesBetween(seen, seen)).toEqual({ moved: [], given: [], came: [], went: [] });
-    // The same commit may give agents something else, since the marketplace writes part of it.
+    // The same commit may give agents something else, since the list writes part of it.
     const given = movesBetween(seen, {
       ...seen,
       plugins: [plugin('review-kit', 'a', 'other'), plugin('base', 'b')],
@@ -354,19 +331,12 @@ describe('a preview', () => {
     expect(skillsNotGiven({ skills, carried: carried('d') })).toEqual(skills);
   });
 
-  it('of a private marketplace is its managers’ alone', () => {
-    expect(mayPreview({ canManage: false, visibility: 'public' })).toBe(true);
-    expect(mayPreview({ canManage: false, visibility: 'private' })).toBe(false);
-    expect(mayPreview({ canManage: true, visibility: 'private' })).toBe(true);
-  });
-
-  it('names the other repository an entry’s files are in', () => {
-    const marketplace = { repository: 'sprocket/claude-code-marketplace' };
-    const github = (repository: string) =>
-      entry({ source: { kind: 'github', repository, path: 'x' } });
-    expect(elsewhere(entry(), marketplace)).toBeNull();
-    expect(elsewhere(github('Sprocket/Claude-code-marketplace'), marketplace)).toBeNull();
-    expect(elsewhere(github('sprocket/tools'), marketplace)).toBe('sprocket/tools');
+  it('of a private source is its managers’ alone', () => {
+    for (const kind of ['list', 'link'] as const) {
+      expect(mayPreview({ kind }, false)).toBe(true);
+    }
+    expect(mayPreview({ kind: 'private' }, false)).toBe(false);
+    expect(mayPreview({ kind: 'private' }, true)).toBe(true);
   });
 });
 
@@ -389,10 +359,6 @@ describe('lists', () => {
       true,
     );
     expect(matchesSearch('review nothing', ['Review kit'])).toBe(false);
-    const entries = [entry(), entry({ name: 'notes', title: 'Notes', keywords: ['writing'] })];
-    expect(searchEntries(entries, 'writing').map((e) => e.name)).toEqual(['notes']);
-    expect(searchEntries(entries, 'quality').map((e) => e.name)).toEqual(['review-kit']);
-    expect(searchEntries(entries, '')).toHaveLength(2);
   });
 
   it('tell rows of one name apart', () => {
@@ -403,17 +369,22 @@ describe('lists', () => {
 });
 
 describe('entryState', () => {
-  it('is installed, unsupported, waiting for a sync, or offered', () => {
+  it('is installed, unsupported, or offered, whether or not it was opened yet', () => {
     expect(entryState(entry())).toEqual({ kind: 'offered' });
     expect(entryState(entry({ installId: 'i-1' }))).toEqual({
       kind: 'installed',
       installId: 'i-1',
     });
-    expect(entryState(entry({ source: { kind: 'unsupported', message: 'npm' } }))).toEqual({
+    expect(entryState(entry({ place: { kind: 'unsupported', message: 'npm' } }))).toEqual({
       kind: 'unsupported',
       message: 'npm',
     });
-    expect(entryState(entry({ state: 'pending', commit: null }))).toEqual({ kind: 'pending' });
+    const unread = entry({ state: 'not_read', commit: null });
+    expect(entryState(unread)).toEqual({ kind: 'offered' });
+    // Only a private source's sync reads its plugins, so nobody can open one before it does.
+    expect(waitsForSync(unread, { kind: 'private' })).toBe(true);
+    expect(waitsForSync(unread, { kind: 'list' })).toBe(false);
+    expect(waitsForSync(entry(), { kind: 'private' })).toBe(false);
   });
 
   it('says why it was refused in the API’s words, or nothing of its own', () => {
@@ -422,7 +393,7 @@ describe('entryState', () => {
       message: 'It is too large.',
     });
     expect(
-      entryState(entry({ state: 'refused', source: { kind: 'unsupported', message: 'npm' } })),
+      entryState(entry({ state: 'refused', place: { kind: 'unsupported', message: 'npm' } })),
     ).toEqual({ kind: 'unsupported', message: 'npm' });
     expect(entryState(entry({ state: 'refused' }))).toEqual({ kind: 'unsupported', message: null });
     // Installed wins: a plugin installed before its entry was refused is still opened.

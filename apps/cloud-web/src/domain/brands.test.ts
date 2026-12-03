@@ -6,22 +6,23 @@ import {
   brandOf,
   brandOfAddress,
   brandOfHost,
-  brandOfMarketplace,
   BRANDS,
-  CONSOLA_MARKETPLACE,
+  CONSOLA_SOURCE_ID,
   httpsHostOf,
   letterOf,
-  SUGGESTED_REPOSITORIES,
+  LIST_REPOSITORIES,
   TINTS,
   tintOf,
 } from './brands';
 import type { BrandFacts } from './brands';
 
 const OFFICIAL = 'anthropics/claude-plugins-official';
+const OWN = 'ConsolaDev/consola-plugins-marketplace';
+const LIST = { sourceId: 'claude', kind: 'list' } as const;
 
-/** A plugin of a marketplace Consola suggests, its files elsewhere, or of another marketplace. */
+/** A plugin of a list Consola keeps, its files elsewhere, or one from a link. */
 const plugin = (facts: Partial<BrandFacts> = {}): BrandFacts => ({
-  marketplace: { repository: OFFICIAL },
+  source: LIST,
   name: 'review-kit',
   repository: 'sprocket/review-kit',
   serverHosts: [],
@@ -29,13 +30,13 @@ const plugin = (facts: Partial<BrandFacts> = {}): BrandFacts => ({
 });
 const outside = (facts: Partial<BrandFacts> = {}): BrandFacts =>
   plugin({
-    marketplace: { repository: 'sprocket/anyones-plugins' },
+    source: { sourceId: 's-1', kind: 'link' },
     repository: 'sprocket/anyones-plugins',
     ...facts,
   });
 const idOf = (facts: BrandFacts) => brandOf(facts)?.id ?? null;
 
-describe('brandOf, of a marketplace Consola does not suggest', () => {
+describe('brandOf, of a plugin from a link or a private source', () => {
   it('gives nothing for a vendor’s repository, which a commit of anyone’s fork is served under', () => {
     expect(idOf(outside({ repository: 'stripe/agent-toolkit' }))).toBeNull();
   });
@@ -47,28 +48,23 @@ describe('brandOf, of a marketplace Consola does not suggest', () => {
     ).toBeNull();
   });
 
-  it('gives nothing for a name, in a marketplace that names itself as Consola’s', () => {
-    for (const repository of [
-      'sprocket/consola-plugins-marketplace',
-      'ConsolaDev/consola-plugins-marketplace-2',
-      'consola-dev/consola-plugins-marketplace',
-    ]) {
-      expect(idOf(outside({ marketplace: { repository }, name: 'jira' })), repository).toBeNull();
+  it('gives nothing for a name, a vendor’s repository and its server together', () => {
+    for (const kind of ['link', 'private'] as const) {
+      for (const sourceId of ['s-1', CONSOLA_SOURCE_ID, 'claude']) {
+        const facts = { source: { sourceId, kind }, name: 'jira', repository: OWN };
+        expect(idOf(outside(facts)), `${kind} ${sourceId}`).toBeNull();
+        expect(idOf(outside({ ...facts, serverHosts: ['mcp.atlassian.com'] }))).toBeNull();
+        expect(idOf(outside({ ...facts, repository: 'atlassian/plugins' }))).toBeNull();
+      }
     }
   });
 
-  it('gives nothing while the marketplace is not known', () => {
-    expect(idOf(outside({ marketplace: null, serverHosts: ['mcp.notion.com'] }))).toBeNull();
-  });
-
-  it('gives nothing for a suggested repository added at a commit, a branch or a tag', () => {
-    const marketplace = { repository: CONSOLA_MARKETPLACE, ref: 'a'.repeat(40) };
-    expect(idOf(outside({ marketplace, name: 'jira' }))).toBeNull();
-    expect(idOf(outside({ marketplace, serverHosts: ['mcp.notion.com'] }))).toBeNull();
+  it('gives nothing while the source is not known', () => {
+    expect(idOf(outside({ source: null, serverHosts: ['mcp.notion.com'] }))).toBeNull();
   });
 });
 
-describe('brandOf, of a marketplace Consola suggests', () => {
+describe('brandOf, of a list Consola keeps', () => {
   it('gives a plugin nothing for its name alone', () => {
     for (const name of ['notion', 'Notion', 'jira', 'github', 'atlassian', 'consola']) {
       expect(idOf(plugin({ name })), name).toBeNull();
@@ -105,26 +101,14 @@ describe('brandOf, of a marketplace Consola suggests', () => {
     expect(idOf(plugin({ repository: OFFICIAL, serverHosts: ['mcp.linear.app'] }))).toBe('linear');
   });
 
-  it('gives an entry of Consola’s own marketplace the logo it is named after, and only there', () => {
-    const marketplace = { repository: CONSOLA_MARKETPLACE };
+  it('gives an entry of Consola’s own list the logo it is named after, and only there', () => {
+    const source = { sourceId: CONSOLA_SOURCE_ID, kind: 'list' } as const;
     const serverHosts = ['mcp.atlassian.com'];
-    const own = { marketplace, repository: CONSOLA_MARKETPLACE };
+    const own = { source, repository: OWN };
     expect(idOf(plugin({ ...own, name: 'jira', serverHosts }))).toBe('jira');
     expect(idOf(plugin({ name: 'jira', serverHosts }))).toBe('atlassian');
     expect(idOf(plugin({ ...own, name: 'coralogix' }))).toBeNull();
     expect(idOf(plugin({ ...own, name: 'Jira' }))).toBeNull();
-  });
-});
-
-describe('brandOfMarketplace', () => {
-  it('gives one Consola suggests its owner’s logo, and no other', () => {
-    const id = (repository: string, ref?: string) =>
-      brandOfMarketplace({ repository, ref })?.id ?? null;
-    expect(id(OFFICIAL)).toBe('anthropic');
-    expect(id('consoladev/consola-plugins-marketplace')).toBe('consola');
-    expect(id('sprocket/claude-code-marketplace')).toBeNull();
-    expect(id('anthropics/other-plugins')).toBeNull();
-    expect(id(OFFICIAL, 'refs/pull/7/head')).toBeNull();
   });
 });
 
@@ -243,15 +227,17 @@ describe('httpsHostOf and brandOfAddress', () => {
 });
 
 describe('the list', () => {
-  it('knows the marketplaces the API suggests, and no other', () => {
+  it('knows the lists the API keeps, and no other, and which is Consola’s own', () => {
     const api = readFileSync(
-      join(import.meta.dirname, '../../../cloud-api/src/company/domain/plugins.ts'),
+      join(import.meta.dirname, '../../../cloud-api/src/shared/pluginLists.ts'),
       'utf8',
     );
-    const suggested = /SUGGESTED_MARKETPLACES = \[(?<list>[\s\S]*?)\] as const/.exec(api)?.groups
+    const kept = /KEPT_LISTS: readonly KeptList\[\] = \[(?<list>[\s\S]*?)\];/.exec(api)?.groups
       ?.list;
-    const repositories = [...(suggested ?? '').matchAll(/repository: '([^']+)'/g)];
-    expect(repositories.map(([, repository]) => repository)).toEqual(SUGGESTED_REPOSITORIES);
+    const all = (pattern: RegExp) => [...(kept ?? '').matchAll(pattern)].map(([, found]) => found);
+    expect(all(/repository: '([^']+)'/g)).toEqual(LIST_REPOSITORIES);
+    expect(all(/sourceId: '([^']+)'/g)).toContain(CONSOLA_SOURCE_ID);
+    expect(LIST_REPOSITORIES).toContain(OWN);
   });
 
   it('has a logo for every brand, and a brand for every logo', () => {

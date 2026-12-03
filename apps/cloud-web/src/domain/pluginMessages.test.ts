@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  fromWords,
+  installWaits,
+  isFirstSync,
+  linkedTitle,
+  listsUpdatedTitle,
+  listsUpdatedWords,
+  placeWords,
+  sourceInUse,
+  waitingWords,
   HOW_AGENTS_USE_PLUGIN_SERVERS,
   HOW_AGENTS_USE_SERVERS,
   addressFitWords,
@@ -24,8 +33,6 @@ import {
   installedWords,
   lastSyncTitle,
   listed,
-  marketplaceInUse,
-  marketplaceMeta,
   mcpStartOf,
   messageForPluginFailure,
   missingWords,
@@ -54,7 +61,6 @@ import {
   skillChange,
   skillNotes,
   sourceWords,
-  syncedCommitWords,
   syncFailed,
   syncOutcome,
   syncWords,
@@ -84,7 +90,7 @@ const summary = (title: string): PluginSummary => ({
   name: title,
   title,
   description: '',
-  marketplaceId: 'm-1',
+  sourceId: 'm-1',
   repository: 'sprocket/claude-code-marketplace',
   commit: COMMIT,
   installedAt: NOW.toISOString(),
@@ -188,6 +194,13 @@ describe('a plugin', () => {
     expect(alsoHasWords({ counts: { ...NONE, skills: 1 }, unused: [] })).toBeNull();
   });
 
+  it('says a part nobody uses in plain words, never as a file writes it', () => {
+    const unused = ['lspServers', 'outputStyles', 'userConfig', 'bin', 'monitors', 'hook modules'];
+    expect(alsoHasWords({ counts: { ...NONE, skills: 1 }, unused })).toBe(
+      'Also has language servers, output styles, settings of its own, programs, monitors and hook modules, which Consola doesn’t use.',
+    );
+  });
+
   it('says in one sentence what it is when that is all it has', () => {
     const counts = { ...NONE, commands: 3, hooks: 1 };
     expect(onlyHasWords({ counts, unused: [] })).toBe(
@@ -205,7 +218,7 @@ describe('a plugin', () => {
   it('says where each plugin it needs stands', () => {
     const dependency = { name: 'base', installId: null };
     expect(dependencyWords({ ...dependency, status: 'installed' })).toBe('Installed');
-    expect(dependencyWords({ ...dependency, status: 'available' })).toContain('has it');
+    expect(dependencyWords({ ...dependency, status: 'available' })).toContain('list has it');
     expect(dependencyWords({ ...dependency, status: 'missing' })).toContain('doesn’t have it');
     expect(dependencyWords({ ...dependency, status: 'missing', marketplace: 'sprocket' })).toBe(
       'Not installed: it is in sprocket',
@@ -235,12 +248,12 @@ describe('a preview', () => {
   const previewed = (title: string, repository = 'sprocket/claude-code-marketplace') =>
     ({ name: title, title, repository, commit: COMMIT }) as PreviewedPlugin;
 
-  it('names the marketplace as who is trusted', () => {
+  it('names the repository that lists it as who is trusted', () => {
     expect(trustWords('sprocket/claude-code-marketplace', false)).toBe(
-      'The marketplace sprocket/claude-code-marketplace lists this plugin, and your agents will follow its instructions. Install it only if you trust who writes that marketplace.',
+      'sprocket/claude-code-marketplace lists this plugin, and your agents will follow its instructions. Install it only if you trust who writes that repository.',
     );
     expect(trustWords('sprocket/claude-code-marketplace', true)).toContain(
-      'Update only if you trust who writes that marketplace.',
+      'Update only if you trust who writes that repository.',
     );
   });
 
@@ -249,13 +262,13 @@ describe('a preview', () => {
       trustWords('sprocket/claude-code-marketplace', false, get);
     expect(words({ kind: 'files' })).toBe(trustWords('sprocket/claude-code-marketplace', false));
     expect(words({ kind: 'servers', count: 1 })).toBe(
-      'The marketplace sprocket/claude-code-marketplace lists this plugin. Your agents can use its MCP server’s tools once you connect it. Install it only if you trust who writes that marketplace.',
+      'sprocket/claude-code-marketplace lists this plugin. Your agents can use its MCP server’s tools once you connect it. Install it only if you trust who writes that repository.',
     );
     expect(words({ kind: 'servers', count: 2 })).toContain(
       'Your agents can use its 2 MCP servers’ tools once you connect them.',
     );
     expect(words({ kind: 'nothing' })).toBe(
-      'The marketplace sprocket/claude-code-marketplace lists this plugin. Install it only if you trust who writes that marketplace.',
+      'sprocket/claude-code-marketplace lists this plugin. Install it only if you trust who writes that repository.',
     );
   });
 
@@ -283,7 +296,7 @@ describe('a preview', () => {
     ).toContain(
       'A and B are at new commits; C would be installed too; D would no longer be installed',
     );
-    expect(previewMovedWords(none)).toContain('the marketplace was read again');
+    expect(previewMovedWords(none)).toContain('its list was read again');
     const [a, b] = [previewed('A'), previewed('B')];
     expect(previewMovedWords({ ...none, given: [a] })).toContain(
       'A would give agents something else than you saw',
@@ -546,34 +559,54 @@ describe('what an update changes', () => {
   });
 });
 
-describe('a marketplace', () => {
-  it('says its repository, who can see it and how much it lists', () => {
-    const marketplace = {
-      repository: 'sprocket/claude-code-marketplace',
-      visibility: 'private' as const,
-      pluginCount: 1,
-      commit: COMMIT,
-      readAt: NOW.toISOString(),
-    };
-    expect(marketplaceMeta(marketplace)).toBe(
-      'sprocket/claude-code-marketplace · Private · 1 plugin',
-    );
-    expect(marketplaceMeta({ ...marketplace, ref: 'next', visibility: 'public' })).toBe(
-      'sprocket/claude-code-marketplace at next · Public · 1 plugin',
-    );
-    expect(marketplaceMeta({ ...marketplace, owner: 'Sprocket' })).toBe(
-      'sprocket/claude-code-marketplace · Private · 1 plugin · By Sprocket',
-    );
-    expect(syncedCommitWords(COMMIT)).toBe('commit 4f1c2d3');
+describe('where a plugin comes from', () => {
+  const repository = 'sprocket/agent-plugins';
+
+  it('is the list’s title, the link it was added by, or the private source', () => {
+    const at = { title: 'Kits', repository };
+    expect(fromWords({ ...at, kind: 'list' })).toBe('Kits');
+    expect(fromWords({ ...at, kind: 'link' })).toBe('sprocket/agent-plugins, added by link');
+    expect(fromWords({ ...at, kind: 'private' })).toBe('Private source sprocket/agent-plugins');
   });
 
-  it('names the plugins that keep it', () => {
-    expect(marketplaceInUse([{ title: 'A' }])).toBe(
-      'A is installed from it. Remove that plugin first.',
+  it('names a link by its repository, its folder and what it is at', () => {
+    expect(linkedTitle({ repository })).toBe('sprocket/agent-plugins');
+    expect(linkedTitle({ repository, path: 'kits/review', ref: 'v2' })).toBe(
+      'sprocket/agent-plugins/kits/review at v2',
     );
-    expect(marketplaceInUse([{ title: 'A' }, { title: 'B' }])).toBe(
+    expect(placeWords({ repository, path: '' })).toBe('sprocket/agent-plugins');
+    expect(placeWords({ repository, path: 'kits/review' })).toBe(
+      'sprocket/agent-plugins/kits/review',
+    );
+  });
+
+  it('names the plugins that keep a private source', () => {
+    expect(sourceInUse([{ title: 'A' }])).toBe('A is installed from it. Remove that plugin first.');
+    expect(sourceInUse([{ title: 'A' }, { title: 'B' }])).toBe(
       'A and B are installed from it. Remove those plugins first.',
     );
+  });
+});
+
+describe('a plugin being opened', () => {
+  const at = new Date(2026, 11, 2, 14, 5).toISOString();
+
+  it('says when one that waits goes on, and that it does so by itself', () => {
+    expect(waitingWords(at, NOW)).toBe(
+      'Consola can read only so much from GitHub an hour. It tries this one again at 14:05.',
+    );
+    for (const resumesAt of [null, 'soon']) {
+      expect(waitingWords(resumesAt, NOW)).toBe(
+        'Others are being read first. This one goes on by itself.',
+      );
+    }
+  });
+
+  it('says why Install waits, only while it does', () => {
+    expect(installWaits({ kind: 'reading' })).not.toBeNull();
+    expect(installWaits({ kind: 'waiting', resumesAt: null })).not.toBeNull();
+    expect(installWaits({ kind: 'loaded', held: null })).toBeNull();
+    expect(installWaits({ kind: 'unread' })).toBeNull();
   });
 });
 
@@ -601,15 +634,15 @@ describe('a plugin that can’t be installed', () => {
   });
 });
 
-describe('a marketplace’s sync', () => {
+describe('a source’s sync', () => {
   const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
   const ok: SyncFacts = {
+    kind: 'private',
     syncState: 'ok',
     syncWaiting: false,
     syncedAt: ago(5),
     syncProblem: null,
     nextSyncAt: null,
-    readAt: ago(5),
     readCount: 316,
     pluginCount: 316,
   };
@@ -631,20 +664,41 @@ describe('a marketplace’s sync', () => {
     expect(syncWords({ ...ok, syncedAt: ago(-2) }, NOW)).toBe('Synced just now');
   });
 
-  it('says when its list was read, before its first whole sync', () => {
-    expect(syncWords({ ...ok, syncedAt: null, readAt: ago(4) }, NOW)).toBe(
-      'List read 4 minutes ago',
-    );
-    expect(syncWords({ ...ok, syncedAt: null, readAt: 'soon' }, NOW)).toBe('Not synced yet');
+  it('says it as each kind of source is read', () => {
+    const list: SyncFacts = { ...ok, kind: 'list', readCount: null };
+    expect(syncWords(list, NOW)).toBe('List updated 5 minutes ago');
+    expect(syncWords({ ...list, kind: 'link' }, NOW)).toBe('Checked 5 minutes ago');
+    expect(syncWords({ ...ok, syncedAt: null }, NOW)).toBe('Not synced yet');
+    expect(syncWords({ ...ok, syncedAt: 'soon' }, NOW)).toBe('Not synced yet');
+    expect(syncWords({ ...list, syncState: 'syncing' }, NOW)).toBe('Syncing…');
+    expect(listsUpdatedWords(ago(4), NOW)).toBe('Lists updated 4 minutes ago');
+    expect(listsUpdatedWords('soon', NOW)).toBeNull();
+  });
+
+  it('says a list is read for the first time, and nothing like it of any other', () => {
+    const first: SyncFacts = {
+      ...ok,
+      kind: 'list',
+      readCount: null,
+      syncState: 'syncing',
+      syncedAt: null,
+    };
+    expect(isFirstSync(first)).toBe(true);
+    expect(syncWords(first, NOW)).toBe('Reading the list for the first time…');
+    expect(isFirstSync({ ...first, syncedAt: ago(5) })).toBe(false);
+    expect(isFirstSync({ ...first, kind: 'private' })).toBe(false);
+    expect(isFirstSync({ ...first, syncState: 'failed' })).toBe(false);
   });
 
   it('gives the exact time as a title', () => {
     expect(lastSyncTitle(ok, NOW)).toBe('Synced today at 11:55');
-    expect(lastSyncTitle({ ...ok, syncedAt: null }, NOW)).toBe('Its list was read today at 11:55');
+    expect(lastSyncTitle({ ...ok, kind: 'list' }, NOW)).toBe('List updated today at 11:55');
+    expect(lastSyncTitle({ ...ok, syncedAt: null }, NOW)).toBeUndefined();
     expect(lastSyncTitle({ ...ok, syncedAt: ago(60 * 24) }, NOW)).toMatch(
       /^Synced on .+ at 12:00$/,
     );
-    expect(lastSyncTitle({ ...ok, syncedAt: null, readAt: 'soon' }, NOW)).toBeUndefined();
+    expect(lastSyncTitle({ ...ok, syncedAt: 'soon' }, NOW)).toBeUndefined();
+    expect(listsUpdatedTitle(ago(5), NOW)).toBe('Lists updated today at 11:55');
   });
 
   it('says it is syncing, and how far it is', () => {
@@ -754,7 +808,7 @@ describe('connecting a plugin’s server', () => {
   const row = {
     installId: 'i-1',
     plugin: 'Tracker',
-    marketplace: 'Sprocket',
+    source: 'Sprocket',
     name: 'Tracker',
     transport: 'http' as const,
     url: 'https://api.${SPROCKET_REGION}.sprocket.example/mcp',
@@ -846,7 +900,7 @@ describe('a skill', () => {
   });
 });
 
-describe('a repository named by a plugin or a marketplace', () => {
+describe('a repository named by a plugin or a source', () => {
   it('is put on one line with what nobody sees written out', () => {
     const odd = 'sprocket/kit\u{202E}';
     expect(pluginMeta({ ...summary('Kit'), repository: odd })).toBe(
@@ -854,9 +908,7 @@ describe('a repository named by a plugin or a marketplace', () => {
     );
     expect(elsewhereWords(odd)).toBe('Its files are in sprocket/kit[U+202E]');
     expect(trustWords(odd, false)).toContain('sprocket/kit[U+202E]');
-    expect(marketplaceMeta({ repository: odd, visibility: 'public', pluginCount: 1 })).toBe(
-      'sprocket/kit[U+202E] · Public · 1 plugin',
-    );
+    expect(linkedTitle({ repository: odd })).toBe('sprocket/kit[U+202E]');
   });
 });
 
@@ -864,19 +916,18 @@ describe('what went wrong', () => {
   const problem = { path: '.claude-plugin/marketplace.json', message: 'It is not JSON.' };
   const failures: PluginFailure[] = [
     { kind: 'not-allowed' },
-    { kind: 'marketplace-not-found' },
+    { kind: 'source-not-found' },
     { kind: 'plugin-not-found' },
     { kind: 'repository-not-found' },
     { kind: 'repository-unavailable' },
     { kind: 'github-rate-limited', message: null, resetsAt: null },
-    { kind: 'marketplace-exists' },
-    { kind: 'invalid-marketplace', problems: [problem] },
+    { kind: 'invalid-source', problems: [problem] },
     { kind: 'invalid-plugin', problems: [] },
     { kind: 'plugin-moved' },
     { kind: 'already-installed' },
     { kind: 'plugin-unlisted' },
-    { kind: 'plugin-not-synced' },
-    { kind: 'marketplace-in-use', plugins: [{ installId: 'i', title: 'A' }] },
+    { kind: 'plugin-not-read' },
+    { kind: 'source-in-use', plugins: [{ installId: 'i', title: 'A' }] },
     { kind: 'plugin-needed', plugins: [{ installId: 'i', title: 'A' }] },
     { kind: 'switched' },
     { kind: 'signed-out' },
@@ -917,11 +968,11 @@ describe('what went wrong', () => {
     expect(UNTIL_LIMIT_RESETS).toBe('Available again once the limit resets');
   });
 
-  it('names the first problem of a repository that is no marketplace', () => {
+  it('names the first problem of a link that leads to no plugin', () => {
     expect(
-      messageForPluginFailure({ kind: 'invalid-marketplace', problems: [problem] }, 'connected'),
+      messageForPluginFailure({ kind: 'invalid-source', problems: [problem] }, 'connected'),
     ).toBe(
-      'That repository isn’t a marketplace Consola can read. .claude-plugin/marketplace.json: It is not JSON.',
+      'Consola can’t read plugins from there. .claude-plugin/marketplace.json: It is not JSON.',
     );
     expect(problemWords({ path: '', message: 'a\nb' })).toEqual({ where: '', what: 'a b' });
   });
