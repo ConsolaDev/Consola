@@ -938,8 +938,8 @@ export function createPluginStore(db: Database): PluginStore {
         const listings = await listingsOf(tx, key.workspaceId, [key.sourceId]);
         const listing = listings.get(key.sourceId);
         if (!listing) return null;
-        const { repository, repositoryId, ref } = row;
-        return { repository, repositoryId, ref, listing };
+        const { repository, repositoryId, ref, addedBy } = row;
+        return { repository, repositoryId, ref, addedBy, listing };
       }),
 
     async rows(key) {

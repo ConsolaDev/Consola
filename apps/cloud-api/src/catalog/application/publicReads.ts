@@ -50,15 +50,34 @@ function recorded(answer: FoldersAnswer, of: ReadOf): ReadAsAnyone<FoldersAnswer
   return copy as ReadAsAnyone<FoldersAnswer>;
 }
 
-type Spent = { calls: number; downloads: number };
-const nothingSpent = (): Spent => ({ calls: 0, downloads: 0 });
+/** `failed`: lookups of links that led to no list. */
+type Spent = { calls: number; downloads: number; failed: number };
+const nothingSpent = (): Spent => ({ calls: 0, downloads: 0, failed: 0 });
+/** What is asked for, or given back: what is not named is none. */
+type Reads = Partial<Spent>;
 
-/** What one asker, or one sync, may read. Null is the daily round, every workspace's. */
-export type Asker = string | null;
+const add = (spent: Spent, reads: Reads, times: 1 | -1) => {
+  spent.calls += times * (reads.calls ?? 0);
+  spent.downloads += times * (reads.downloads ?? 0);
+  spent.failed += times * (reads.failed ?? 0);
+};
 
 /**
- * The reads with no credential this process may make, shared out (`PUBLIC_READS`): one GitHub
- * limit serves every workspace, so one workspace's adds and Refreshes get a part of it, and once
+ * Who a read is counted for: a person, in a workspace, each by its id and nothing more. A person may
+ * make any number of workspaces, so each counts on its own. `workspace` is what waits in a queue.
+ */
+export type Asker = { workspace: string; person: string };
+/** Who asks: null is the daily round, every workspace's. */
+type AskerOrRound = Asker | null;
+
+/** A limit that stops reads for now: GitHub's, or a share of it that is spent. */
+type RateStop = Exclude<ReadStop, { kind: 'unavailable' }>;
+/** Reads taken, some of which may be given back: GitHub was not asked for them after all. */
+type Taken = { stop: null; giveBack(reads: Reads): void };
+
+/**
+ * The reads with no credential this process may make, shared out (`PUBLIC_READS`): one GitHub limit
+ * serves every workspace, so what one person, and one workspace, asks for gets a part of it, and once
  * GitHub says its limit is reached nothing is asked again until it resets. Kept in memory, an hour
  * at a time.
  */
@@ -66,9 +85,10 @@ export function createPublicQuota(clock: Clock) {
   let windowAt = Number.NEGATIVE_INFINITY;
   let round = nothingSpent();
   let askers = nothingSpent();
-  let byAsker = new Map<string, Spent>();
+  let byWorkspace = new Map<string, Spent>();
+  let byPerson = new Map<string, Spent>();
   /** Until when GitHub's own limits stop its calls, and its downloads, which it counts apart. */
-  const limitedUntil: Spent = nothingSpent();
+  const limitedUntil = { calls: 0, downloads: 0 };
 
   function windowNow(): number {
     const now = clock.nowSeconds();
@@ -76,48 +96,59 @@ export function createPublicQuota(clock: Clock) {
       windowAt = now;
       round = nothingSpent();
       askers = nothingSpent();
-      byAsker = new Map();
+      byWorkspace = new Map();
+      byPerson = new Map();
     }
     return now;
   }
 
+  const ofWorkspace = (asker: Asker) => byWorkspace.get(asker.workspace) ?? nothingSpent();
+  const ofPerson = (asker: Asker) => byPerson.get(asker.person) ?? nothingSpent();
+
   /** What stops this many reads now, or null when nothing does. */
-  function stopOf(asker: Asker, wanted: Spent): ReadStop | null {
+  function stopOf(asker: AskerOrRound, reads: Reads): RateStop | null {
     const now = windowNow();
+    const wanted = { ...nothingSpent(), ...reads };
     const until = Math.max(
       wanted.calls > 0 ? limitedUntil.calls : 0,
       wanted.downloads > 0 ? limitedUntil.downloads : 0,
     );
     if (now < until) return { kind: 'rate-limited', resetsAt: isoOf(until) };
-    const fits = (spent: Spent, most: Spent) =>
-      spent.calls + wanted.calls <= most.calls &&
-      spent.downloads + wanted.downloads <= most.downloads;
+    const fits = (spent: Spent, most: Reads) =>
+      spent.calls + wanted.calls <= (most.calls ?? 0) &&
+      spent.downloads + wanted.downloads <= (most.downloads ?? 0) &&
+      (most.failed === undefined || spent.failed + wanted.failed <= most.failed);
     const allowed =
       asker === null
         ? fits(round, PUBLIC_READS.round)
         : fits(askers, PUBLIC_READS.askers) &&
-          fits(byAsker.get(asker) ?? nothingSpent(), PUBLIC_READS.asker);
+          fits(ofWorkspace(asker), PUBLIC_READS.asker) &&
+          fits(ofPerson(asker), PUBLIC_READS.asker);
     return allowed ? null : { kind: 'spent', until: windowAt + PUBLIC_READS.seconds };
   }
 
   return {
     stopOf,
     /** Takes this many reads for the asker, or says what stops it and takes none. */
-    take(asker: Asker, wanted: Spent): ReadStop | null {
-      const stop = stopOf(asker, wanted);
-      if (stop) return stop;
-      const spend = (spent: Spent) => {
-        spent.calls += wanted.calls;
-        spent.downloads += wanted.downloads;
-      };
-      if (asker === null) spend(round);
+    take(asker: AskerOrRound, reads: Reads): { stop: RateStop } | Taken {
+      const stop = stopOf(asker, reads);
+      if (stop) return { stop };
+      const spent: Spent[] = [];
+      if (asker === null) spent.push(round);
       else {
-        const own = byAsker.get(asker) ?? nothingSpent();
-        byAsker.set(asker, own);
-        spend(own);
-        spend(askers);
+        const [workspace, person] = [ofWorkspace(asker), ofPerson(asker)];
+        byWorkspace.set(asker.workspace, workspace);
+        byPerson.set(asker.person, person);
+        spent.push(askers, workspace, person);
       }
-      return null;
+      for (const each of spent) add(each, reads, 1);
+      // Of the hour they were taken in: in the next one, nothing is there to give back to.
+      return {
+        stop: null,
+        giveBack(unused) {
+          for (const each of spent) add(each, unused, -1);
+        },
+      };
     },
     /** GitHub said its limit for reads with no credential is reached. */
     limited(what: 'calls' | 'downloads', resetsAt: string | null) {
@@ -132,7 +163,6 @@ export type PublicQuota = ReturnType<typeof createPublicQuota>;
 export const CALLS_PER_RESOLVE = 2;
 
 type Stopped = Extract<ReadStop, { kind: 'spent' }>;
-type RateStop = Exclude<ReadStop, { kind: 'unavailable' }>;
 /** The reader for one asker's one sync or add. */
 export type AnyoneReader = {
   /** A repository is asked for a ref once, whatever asks again. A private one is not there. */
@@ -152,32 +182,41 @@ export type AnyoneReader = {
 export function readsAsAnyone(
   ports: { reader: PublicRepositoryReader; clock: Clock },
   quota: PublicQuota,
-  asker: Asker,
+  asker: AskerOrRound,
 ): AnyoneReader {
   const { reader, clock } = ports;
   const asked = new Map<string, Promise<Resolved | Stopped>>();
   const own = nothingSpent();
 
-  function take(wanted: Spent): RateStop | null {
+  function take(reads: Reads): { stop: RateStop } | Taken {
     if (asker === null) {
       const most = PUBLIC_READS.roundSync;
       const over =
-        own.calls + wanted.calls > most.calls || own.downloads + wanted.downloads > most.downloads;
-      if (over) return { kind: 'spent', until: clock.nowSeconds() + PUBLIC_READS.seconds };
+        own.calls + (reads.calls ?? 0) > most.calls ||
+        own.downloads + (reads.downloads ?? 0) > most.downloads;
+      if (over) {
+        return { stop: { kind: 'spent', until: clock.nowSeconds() + PUBLIC_READS.seconds } };
+      }
     }
-    const stop = quota.take(asker, wanted);
-    if (stop === null) {
-      own.calls += wanted.calls;
-      own.downloads += wanted.downloads;
-    }
-    return stop?.kind === 'unavailable' ? null : stop;
+    const taken = quota.take(asker, reads);
+    if (taken.stop) return taken;
+    add(own, reads, 1);
+    return {
+      stop: null,
+      giveBack(unused) {
+        taken.giveBack(unused);
+        add(own, unused, -1);
+      },
+    };
   }
 
   async function resolved(repository: string, ref: string | null): Promise<Resolved | Stopped> {
-    const stop = take({ calls: CALLS_PER_RESOLVE, downloads: 0 });
-    if (stop) return stop;
+    const taken = take({ calls: CALLS_PER_RESOLVE });
+    if (taken.stop) return taken.stop;
     const found = await reader.resolve(repository, ref);
     if (found.kind === 'rate-limited') quota.limited('calls', found.resetsAt);
+    // No such repository: which commit its ref names was not asked.
+    if (found.kind === 'not-found') taken.giveBack({ calls: CALLS_PER_RESOLVE - 1 });
     // Nobody without a credential sees a private one. Were one ever answered, it is not there.
     if (found.kind === 'resolved' && found.resolved.private) return { kind: 'not-found' };
     return found;
@@ -193,14 +232,14 @@ export function readsAsAnyone(
       return asking;
     },
     async isPublic(repository) {
-      const stop = take({ calls: 1, downloads: 0 });
+      const { stop } = take({ calls: 1 });
       if (stop) return stop;
       const found = await reader.isPublic(repository);
       if (found.kind === 'rate-limited') quota.limited('calls', found.resetsAt);
       return found;
     },
     async readFolders(repository, commit, folders) {
-      const stop = take({ calls: 0, downloads: 1 });
+      const { stop } = take({ downloads: 1 });
       if (stop?.kind === 'spent') return stop;
       const answer: FoldersAnswer =
         stop?.kind === 'rate-limited'

@@ -22,8 +22,8 @@ import type { CatalogStore, FoldersAnswer, PublicContent, ReadAsAnyone } from '.
 // The use cases on the real store, over a GitHub that holds public repositories.
 
 const REPOSITORY = 'sprocket/claude-code-marketplace';
-const SPROCKET = 'sprocket';
-const UMBRELLA = 'umbrella';
+const SPROCKET = { workspace: 'sprocket', person: 'ada' };
+const UMBRELLA = { workspace: 'umbrella', person: 'grace' };
 
 let database: { db: Database; close(): Promise<void> };
 let gitHub: ReturnType<typeof fakePublicGitHub>;
@@ -556,14 +556,73 @@ describe('GitHub’s limit for reads with no credential', () => {
 
   it('is shared out among many workspaces too: the round keeps its part', async () => {
     const catalog = catalogOf();
-    for (let asker = 0; asker < 50; asker++) {
-      for (let each = 0; each < 10; each++) {
-        await catalog.lookUp(`sprocket/nowhere-${asker}-${each}`, null, '', `workspace-${asker}`);
-      }
+    for (let index = 0; index < 50; index++) {
+      gitHub.repository(`sprocket/tools-${index}`, tools(['notes']));
+      const asker = { workspace: `workspace-${index}`, person: `person-${index}` };
+      await catalog.lookUp(`sprocket/tools-${index}`, null, '', asker);
     }
-    expect(gitHub.asked.length * 2).toBe(PUBLIC_READS.askers.calls);
+    expect(gitHub.asked.filter((each) => each.startsWith('resolve '))).toHaveLength(
+      PUBLIC_READS.askers.calls / 2,
+    );
     // The round's part is its own, and the two are all GitHub allows.
     expect(PUBLIC_READS.askers.calls + PUBLIC_READS.round.calls).toBe(60);
+  });
+
+  it('is shared out among people too: many workspaces are no more to the one who made them', async () => {
+    const catalog = catalogOf();
+    let opened = 0;
+    for (let index = 0; index < 60; index++) {
+      gitHub.repository(`sprocket/tools-${index}`, tools(['notes']));
+      const asker = { workspace: `workspace-${index % 6}`, person: 'ada' };
+      const answer = await catalog.lookUp(`sprocket/tools-${index}`, null, '', asker);
+      if (answer.kind === 'found') opened += 1;
+    }
+    expect(opened).toBe(PUBLIC_READS.asker.calls / 2);
+    // Downloads too, which cost no call: a person's, wherever they ask.
+    const wide = Array.from({ length: 60 }, (_, index) => `k${index}`);
+    gitHub.repository(REPOSITORY, tools(wide));
+    wanted = [];
+    const { key } = await open(catalog, REPOSITORY, UMBRELLA);
+    let read = 0;
+    for (const [index, name] of wide.entries()) {
+      const asker = { workspace: `workspace-${index % 6}`, person: 'alan' };
+      if ((await catalog.read(key, name, asker)).state === 'ready') read += 1;
+    }
+    expect(read).toBe(PUBLIC_READS.asker.downloads);
+  });
+
+  it('is asked little of for names nobody has: one call each, and a few an hour', async () => {
+    const catalog = catalogOf();
+    const lookUp = (name: string, workspace: string, person: string) =>
+      catalog.lookUp(name, null, '', { workspace, person });
+    // As many as they like, at once or not, in as many workspaces as they like.
+    for (const workspace of ['x', 'y', 'z']) {
+      await Promise.all(
+        Array.from({ length: 10 }, (_, index) => lookUp(`nobody/none-${index}`, workspace, 'ada')),
+      );
+    }
+    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.asker.failed);
+    expect(await lookUp('nobody/none', 'w', 'ada')).toEqual({
+      kind: 'rate-limited',
+      resetsAt: new Date((now + 3600) * 1000).toISOString(),
+    });
+    // A workspace's people together have no more.
+    for (const person of ['grace', 'alan']) {
+      for (let index = 0; index < 4; index++) await lookUp('nobody/none', 'shared', person);
+    }
+    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.asker.failed);
+
+    // Of a person's calls, each that found nothing took one: the rest are lookups that found some.
+    const failed = PUBLIC_READS.asker.failed - 1;
+    for (let index = 0; index < failed; index++) await lookUp('nobody/none', 'own', 'edsger');
+    let found = 0;
+    for (let index = 0; index < 20; index++) {
+      gitHub.repository(`sprocket/tools-${index}`, tools(['notes']));
+      if ((await lookUp(`sprocket/tools-${index}`, 'own', 'edsger')).kind === 'found') found += 1;
+    }
+    expect(found).toBe((PUBLIC_READS.asker.calls - failed) / 2);
+    now += 3600;
+    expect(await lookUp('sprocket/tools-1', 'w', 'ada')).toMatchObject({ kind: 'found' });
   });
 
   it('is never used up by one list of many refs: it is got through a part a day', async () => {
@@ -925,7 +984,8 @@ describe('a repository that nobody can see any more', () => {
         return { home: 'public' as const, repository: named, commit, path: '' };
       });
       for (const [index, folder] of folders.entries()) {
-        await catalog.publicReads(`setup-${index}`).source.read([folder]);
+        const asker = { workspace: `setup-${index}`, person: `setup-${index}` };
+        await catalog.publicReads(asker).source.read([folder]);
       }
       now += 21 * HOUR;
       seen();
@@ -1289,7 +1349,8 @@ describe('opening a plugin', () => {
     // Its own part of an hour.
     const catalogToo = catalogOf();
     for (let index = 0; index < 60; index++) {
-      await catalogToo.lookUp(`sprocket/nowhere-${index}`, null, '', SPROCKET);
+      gitHub.repository(`sprocket/tools-${index}`, tools(['notes']));
+      await catalogToo.lookUp(`sprocket/tools-${index}`, null, '', SPROCKET);
     }
     expect(await catalogToo.read(key, 'branch', SPROCKET)).toEqual({
       state: 'waiting',

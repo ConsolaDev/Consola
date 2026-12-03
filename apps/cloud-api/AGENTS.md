@@ -2660,12 +2660,16 @@ installs, updates and runs read what was stored.
     (`createInstallationLimits`), and one for reads with no credential. Until
     it resets, nothing is asked with that one, and the rest go on.
   - Reads with no credential are shared out (`PUBLIC_READS`): GitHub allows 60
-    API calls an hour to a whole server, so one workspace gets 20, all of them
-    together 44, and the daily round 16: 60 in all, so neither side takes the
-    other's. A workspace's private sources use its part for the public plugins
-    they name. A GitHub token later changes the reader `compose.ts` hands the
-    catalog, for API calls only, and these numbers; downloads stay without one,
-    so "anyone can read it" is still proved.
+    API calls an hour to a whole server. One workspace gets 20 calls and 40
+    downloads, and so does one person across every workspace they make (`Asker`
+    is both ids, and nothing more). All of them together get 44, and the daily
+    round 16: 60 in all, so neither side takes the other's. A private source's
+    reads of public repositories are counted for the person who connected it. A
+    call that was not made is given back: a name nobody has costs one call, not
+    two. A lookup that leads to no list is counted too: at most 5 an hour a
+    workspace, and a person. A GitHub token later changes the reader
+    `compose.ts` hands the catalog, for API calls only, and these numbers;
+    downloads stay without one, so "anyone can read it" is still proved.
   - A workspace connects at most `PRIVATE_SOURCES_MAX` (30) and installs at most
     `INSTALLED_MAX` (200 plugins, 16 MiB of files for agents and 8 MiB of what
     was read of them), counted as they are written, under an advisory lock of

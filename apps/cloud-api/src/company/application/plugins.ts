@@ -62,6 +62,7 @@ import type {
   NewSource,
   PluginStore,
   PrivateKey,
+  PublicAsker,
   PublicKey,
   PublicListing,
   PublicPluginCatalog,
@@ -127,6 +128,12 @@ type Everything = { sources: StoredSource[]; installs: PluginInstall[] };
 
 const nowOf = (ports: { clock: { nowSeconds(): number } }): string =>
   new Date(ports.clock.nowSeconds() * 1000).toISOString();
+
+/** Who a read of what is public is counted for. */
+const askerOf = (caller: Caller): PublicAsker => ({
+  workspace: caller.workspaceId,
+  person: caller.personId,
+});
 
 const publicKeyOf = ({ repositoryId, ref, path }: PublicKey): PublicKey => ({
   repositoryId,
@@ -960,7 +967,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
     asked: { repository: string; ref: string | null; path: string },
   ): Promise<LinkAnswer> {
     const { workspaceId } = caller;
-    const found = await catalog.lookUp(asked.repository, asked.ref, asked.path, workspaceId);
+    const found = await catalog.lookUp(asked.repository, asked.ref, asked.path, askerOf(caller));
     if (found.kind === 'invalid') {
       return { kind: 'invalid-source', problems: found.problems };
     }
@@ -1009,7 +1016,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (!isAsked()) return reading('reading');
       const before = await sourceNow(caller, sourceId);
       if (!before.source) return reading('reading');
-      const read = await catalog.read(publicKeyOf(before.source), name, caller.workspaceId);
+      const read = await catalog.read(publicKeyOf(before.source), name, askerOf(caller));
       if (read.state === 'refused') {
         // What another needs and cannot be had is missing from its plan, with why.
         if (name === first) return reading('refused', { problem: read.problem });
@@ -1110,11 +1117,10 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
       const before = await sourceNow(caller, sourceId);
       if (!before.source) return { kind: 'source-not-found' };
-      const { workspaceId } = caller;
       const { repository } = before.source;
       const syncing: Promise<SyncAnswer> = before.source.private
         ? ports.syncs.refresh(privateKeyOf(before.source))
-        : catalog.refresh({ ...publicKeyOf(before.source), repository }, workspaceId);
+        : catalog.refresh({ ...publicKeyOf(before.source), repository }, askerOf(caller));
       const answer = await waitedFor(syncing);
       if (answer?.kind === 'invalid') {
         return { kind: 'invalid-source', problems: answer.problems };

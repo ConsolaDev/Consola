@@ -102,7 +102,7 @@ beforeEach(async () => {
     },
   };
   store = createPluginStore(database.db);
-  catalogState = { isLazy: false, answers: new Map() };
+  catalogState = { isLazy: false, answers: new Map(), askers: [] };
   catalog = fakeCatalog(gitHub, catalogState);
   const repositories = {
     reader: gitHub.reader,
@@ -252,6 +252,30 @@ describe('adding a marketplace', () => {
       kind: 'not-allowed',
     });
     expect(gitHub.asked).toEqual([]);
+  });
+
+  it('counts what is read of a public repository for the person who asks, in the workspace', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added(REPOSITORY, admin);
+    await plugins.read(member, id, 'notes');
+    await plugins.syncSource(owner, id);
+    const askerOf = ({ workspaceId, personId }: typeof owner) => ({
+      workspace: workspaceId,
+      person: personId,
+    });
+    expect(catalogState.askers).toEqual([admin, member, owner].map(askerOf));
+
+    // A private source's sync, whatever began it: for the person who connected it.
+    catalogState.askers = [];
+    gitHub.repository('sprocket/private', standardFiles(), {
+      private: true,
+      coveredBy: INSTALLATION,
+    });
+    const source = await added('sprocket/private', admin);
+    await refresh(owner, source);
+    now += 26 * 60 * 60;
+    await syncs.syncDue();
+    expect(catalogState.askers).toEqual([admin, admin, admin].map(askerOf));
   });
 
   it('reads a private repository with a read-only token for it alone, then revokes it', async () => {
@@ -2968,10 +2992,11 @@ describe('a person’s add or Refresh', () => {
 const LIST = KEPT_LISTS[1] ?? KEPT_LISTS[0];
 if (!LIST) throw new Error('Consola keeps no list.');
 const listKey = { repositoryId: LIST.repositoryId, ref: null, path: '' };
+const ROUND = { workspace: 'the round', person: 'nobody' };
 
 async function listLoaded(files: Record<string, string> = standardFiles()) {
   const made = gitHub.repository(LIST?.repository ?? '', files, { id: listKey.repositoryId });
-  await catalog.refresh({ ...listKey, repository: LIST?.repository ?? '' }, 'the round');
+  await catalog.refresh({ ...listKey, repository: LIST?.repository ?? '' }, ROUND);
   gitHub.askedSince();
   return made;
 }
@@ -3272,7 +3297,7 @@ describe('opening a plugin', () => {
       ...standardFiles(),
       ...pluginFilesAt('plugins/notes', 'notes', {}, 'Newer.'),
     });
-    await catalog.refresh({ ...listKey, repository: LIST.repository }, 'the round');
+    await catalog.refresh({ ...listKey, repository: LIST.repository }, ROUND);
     const unoffered = createPlugins({
       ...pluginPorts,
       catalog: {

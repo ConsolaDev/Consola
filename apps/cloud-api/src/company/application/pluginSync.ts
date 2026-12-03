@@ -296,7 +296,11 @@ async function syncStarted(
     if (answer.kind !== 'read') return await unread(answer);
 
     const list: PrivateList = { ...answer.list, installationId: opening.installationId };
-    const reads = ports.catalog.publicReads(key.workspaceId);
+    // Counted for whoever connected it: what its list names in public repositories is read for them.
+    const reads = ports.catalog.publicReads({
+      workspace: key.workspaceId,
+      person: before.addedBy,
+    });
     const entryOf = new Map(list.marketplace.plugins.map((entry) => [entry.name, entry]));
     // What is left of the workspace's room may be less than one marketplace's own.
     const left = Math.max(0, syncLimits.workspaceStored - (await store.bytesOfOthers(key)));
