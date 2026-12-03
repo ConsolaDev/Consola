@@ -5,10 +5,12 @@ import { useCheckout } from '../../stores/checkoutStore';
 import { scopeTrail } from '../../utils/scopeTrail';
 import { tildePath } from '../../utils/displayPath';
 import { renameSession } from '../../utils/sessionActions';
+import { useHeldSubagents } from '../../hooks/useHeldSubagents';
 import { SessionNameEditor } from '../SessionName/SessionNameEditor';
 import { useTabFacts } from '../SidePanel/useTabFacts';
 import { PathDisplay } from './PathDisplay';
 import { SidePanelControls } from './SidePanelControls';
+import { SubagentTrail } from './SubagentTrail';
 import { SnoozeChip } from '../Snooze/SnoozeChip';
 import './styles.css';
 
@@ -21,6 +23,9 @@ import './styles.css';
  * it: the session's own scope, not its checkout, which the info panel's
  * Folder row names and explains.
  *
+ * While the person has a subagent open, its name follows the session's, which
+ * then goes back to the conversation (and each subagent between, to itself).
+ *
  * Key it by session: the checkout is re-read on mount, because the agent on
  * screen may just have changed branch.
  */
@@ -30,6 +35,8 @@ export function SessionHeader({ workspace, session }: { workspace: Workspace; se
   const facts = useTabFacts(workspace, session);
   const scope = scopeForSession(workspace, session);
   const [isRenaming, setIsRenaming] = useState(false);
+  const subagents = useHeldSubagents(session);
+  const path = subagents?.path ?? [];
 
   return (
     <div className="workspace-view-header">
@@ -52,6 +59,12 @@ export function SessionHeader({ workspace, session }: { workspace: Workspace; se
                   onCommit={(name) => renameSession(workspace.id, session, name)}
                   onClose={() => setIsRenaming(false)}
                 />
+              ) : subagents !== null && path.length > 0 ? (
+                <SubagentTrail
+                  sessionName={session.name}
+                  path={path}
+                  onGoTo={subagents.actions.goTo}
+                />
               ) : (
                 // biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut only; keyboard renaming is F2 on the sidebar row and Rename in the ⋯ menu
                 <span className="workspace-view-session" onDoubleClick={() => setIsRenaming(true)}>
@@ -69,8 +82,8 @@ export function SessionHeader({ workspace, session }: { workspace: Workspace; se
           className="workspace-view-path"
           // The info panel's Folder row names a checkout's folder, and its
           // card explains it; only a folder outside git, which has no card,
-          // needs it printed here.
-          showPath={checkout?.kind === 'none'}
+          // needs it printed here, unless an open subagent's name needs its room.
+          showPath={checkout?.kind === 'none' && path.length === 0}
         />
       )}
       {/* Outside PathDisplay, which needs a checkout: the side panel does not. */}

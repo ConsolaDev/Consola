@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { Session } from '../../../shared/workspace';
 import { keepConversationsOf, keepSessionsOf } from '../../services/conversationRegistry';
+import type { SessionSubagents } from '../../hooks/useHeldSubagents';
 import type { TabFacts } from '../../sidePanel/tabKinds';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import type { Workspace } from '../../../shared/workspace';
@@ -17,6 +18,8 @@ import './styles.css';
 const ConversationPane = lazy(() => import('./ConversationPane'));
 /** The session's side chats (CON-262), in the side panel: loaded as the pane is, when shown. */
 const SideChatsPane = lazy(() => import('./SideChatsPane'));
+/** The rows of the info panel's Subagents section, which draw the view's avatars. */
+const SubagentRows = lazy(() => import('./SubagentRows'));
 
 /** What the pane says when its code could not load. */
 export const PANE_NOT_LOADED_WORDS =
@@ -38,6 +41,17 @@ export function SessionSideChatsPane({ facts }: { facts: TabFacts }) {
     <PaneBoundary>
       <Suspense fallback={<div className="conversation-pane-loading" />}>
         <SideChatsPane facts={facts} />
+      </Suspense>
+    </PaneBoundary>
+  );
+}
+
+/** The rows of the info panel's Subagents section. */
+export function SessionSubagentRows(props: { session: Session; subagents: SessionSubagents }) {
+  return (
+    <PaneBoundary>
+      <Suspense fallback={null}>
+        <SubagentRows {...props} />
       </Suspense>
     </PaneBoundary>
   );
