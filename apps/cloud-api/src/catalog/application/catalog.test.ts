@@ -1491,6 +1491,23 @@ describe('a list Consola keeps', () => {
     expect(states.moving).toBe('ready');
   });
 
+  it('is synced every 18 hours, so its own plugins are installed with no call at any time', async () => {
+    const { catalog } = setUp();
+    await catalog.syncDue();
+    const { commit, sync } = await listingOf(key);
+    expect(Date.parse(sync.nextSyncAt ?? '') / 1000).toBe(now + 18 * HOUR);
+    const offered: string[] = [];
+    for (let round = 0; round < 3 * 24 * 6; round++) {
+      now += 600;
+      await catalog.syncDue();
+      offered.push(...(await catalog.installable(key, ['notes'], commit, [])).keys());
+    }
+    expect(offered).toHaveLength(3 * 24 * 6);
+    // Its own calls alone, within the round's part: the list, every 18 hours.
+    const resolves = asked().filter((each) => each === `resolve ${LIST.repository}`);
+    expect(resolves).toHaveLength(1 + Math.floor((3 * 24) / 18));
+  });
+
   it('answers a link to it, or to a plugin’s own folder in it, from what is stored', async () => {
     const { catalog } = setUp();
     await catalog.syncDue();

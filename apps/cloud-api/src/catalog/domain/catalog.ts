@@ -93,6 +93,11 @@ export const NOT_PUBLIC =
  */
 export const PUBLIC_HOLDS_SECONDS = 48 * 60 * 60;
 export const PUBLIC_ASKED_AGAIN_SECONDS = 20 * 60 * 60;
+/**
+ * A list Consola keeps is synced this often, sooner than any other: its sync finds its repository
+ * public again before `PUBLIC_ASKED_AGAIN_SECONDS` are over, so its own plugins take no call to install.
+ */
+export const KEPT_SYNC_SECONDS = 18 * 60 * 60;
 
 /**
  * How many reads with no credential an hour each asker may make. GitHub allows 60 calls of its API

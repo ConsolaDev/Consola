@@ -2484,7 +2484,7 @@ format's alone (factory-spec's `Marketplace`), and the database's older names
 
 | Kind | What it is | Where its plugins show | When they are read |
 | --- | --- | --- | --- |
-| `list` | a public list Consola keeps (`KEPT_LISTS`, `shared/pluginLists.ts`) | Available, for every workspace | its own repository's with it; the rest when opened; installed ones daily |
+| `list` | a public list Consola keeps (`KEPT_LISTS`, `shared/pluginLists.ts`) | Available, for every workspace | its own repository's with it, every 18 hours; the rest when opened; installed ones every 18 hours |
 | `link` | a public repository, or a folder of one, someone linked | its own page, and what is installed | when opened; installed ones daily |
 | `private` | a private repository of the workspace | Available, in that workspace | by its sync |
 
@@ -2646,9 +2646,11 @@ installs, updates and runs read what was stored.
   is said whether or not its files are offered (`isOffered`).
 - **When a sync runs.** As an owner or admin connects a private source or
   presses Sync now (at most once in ten minutes per source, a public one's
-  whichever workspace asks); about once a day; and, for a private one, on a
-  signed push webhook for its repository (at most once a minute; a push that
-  comes sooner waits for the next round). `startPluginSyncs` (`compose.ts`,
+  whichever workspace asks); about once a day, and a kept list every 18 hours
+  (`KEPT_SYNC_SECONDS`), so that its repository was always found public within
+  20 hours and its own plugins take no call to install; and, for a private one,
+  on a signed push webhook for its repository (at most once a minute; a push
+  that comes sooner waits for the next round). `startPluginSyncs` (`compose.ts`,
   called by `main.ts` alone) runs a round at once and every ten minutes. A
   round starts with an empty listing for a kept list that has none
   (`ensureListings`), which is due: that is its first load, with a normal

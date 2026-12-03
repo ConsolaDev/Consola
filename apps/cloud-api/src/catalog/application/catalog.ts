@@ -38,6 +38,7 @@ import {
 import { noRoomWords } from '../../shared/pluginRoom.js';
 import {
   catalogKeyText,
+  KEPT_SYNC_SECONDS,
   LINKS_PER_ROUND,
   maySyncForPerson,
   mayStartForPerson,
@@ -535,7 +536,10 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       await store.saveSyncStopped(key, startedAt, { state, problem, nextSyncAt: isoOf(nextAt) });
       return { kind: 'failed', failure };
     };
-    const daily = () => nextDailySync(catalogKeyText(key), clock.nowSeconds());
+    const daily = () =>
+      keptListOf(key) === null
+        ? nextDailySync(catalogKeyText(key), clock.nowSeconds())
+        : clock.nowSeconds() + KEPT_SYNC_SECONDS;
     const lost = () =>
       failed(
         { kind: 'not-found' },
