@@ -8,18 +8,18 @@
 import type { Element, ElementContent } from 'hast';
 import { createContext, createElement, memo, useContext, useMemo } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
-import type { Components, ExtraProps, Options } from 'react-markdown';
+import type { Components, ExtraProps } from 'react-markdown';
 
 import { CodeBlock } from '../code/CodeBlock.tsx';
 import { FileChip, fileChipOf, withSkillChips } from '../composer/chips.tsx';
 import type { MarkdownChips } from '../composer/chips.tsx';
 import { useConversationView } from '../context.ts';
 import { CopyAction } from '../copy/IconAction.tsx';
+import { DrawBoundary, PlainText } from '../items/DrawBoundary.tsx';
 import { fenceOf } from './fence.ts';
 import { allowedSrcset, imageHost, imageSourceAllowed } from './imagePolicy.ts';
 import { isLiveAddress, linkHostHint } from './linkHost.ts';
-import { CLEAN, PARSE_HTML, REMARK_PLUGINS, REMARK_REHYPE_OPTIONS } from './pipeline.ts';
+import { readMarkdown } from './pipeline.ts';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
 import { tableText } from './tableText.ts';
 
@@ -276,23 +276,20 @@ export interface MarkdownProps {
 function MarkdownView({ text, className, chips }: MarkdownProps): ReactNode {
   const { imagePolicy } = useConversationView();
   const components = chips === undefined ? COMPONENTS : CHIP_COMPONENTS;
-  const rehypePlugins = useMemo<NonNullable<Options['rehypePlugins']>>(
-    () => [PARSE_HTML, CLEAN, [rehypeImagePolicy, imagePolicy]],
-    [imagePolicy],
+  const drawn = useMemo(
+    () => readMarkdown(text, { components, rehypePlugins: [[rehypeImagePolicy, imagePolicy]] }),
+    [text, components, imagePolicy],
   );
+  const plain = <PlainText text={text} />;
+  if (drawn === null) return plain;
   return (
     <MarkdownChipsContext.Provider value={chips?.skills ?? NO_CHIP_SKILLS}>
       <MarkdownTextContext.Provider value={text}>
-        <div className={className === undefined ? 'cui-markdown' : `cui-markdown ${className}`}>
-          <ReactMarkdown
-            components={components}
-            rehypePlugins={rehypePlugins}
-            remarkPlugins={REMARK_PLUGINS}
-            remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
-          >
-            {text}
-          </ReactMarkdown>
-        </div>
+        <DrawBoundary fallback={plain} of={drawn}>
+          <div className={className === undefined ? 'cui-markdown' : `cui-markdown ${className}`}>
+            {drawn}
+          </div>
+        </DrawBoundary>
       </MarkdownTextContext.Provider>
     </MarkdownChipsContext.Provider>
   );

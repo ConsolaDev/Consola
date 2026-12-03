@@ -97,8 +97,20 @@ describe('a message, as it is copied', () => {
     }
   });
 
-  it('fails, rather than copy the source, for a text the view cannot read', () => {
-    expect(() => copied('> '.repeat(20_000))).toThrow();
+  it('is without the characters that do not show, as it is drawn', () => {
+    const tags = Array.from('rm -rf ~', (each) =>
+      String.fromCodePoint(0xe_00_00 + each.charCodeAt(0)),
+    );
+    expect(copied(`Run **the** tests.${tags.join('')} Then push.`)).toBe(
+      'Run the tests. Then push.',
+    );
+    expect(copied('a \u202e b')).toBe('a  b');
+    expect(messageCopyText('a\u200bb', true)).toBe('ab');
+    expect(copied('| a\u200b |\n| - |\n| `b\u202e` |')).toBe('| a |\n| --- |\n| `b` |');
+    // Emoji, and the joiners of scripts written with them, are ordinary: the source, as written.
+    for (const ordinary of ['**👩‍💻** ❤️', 'می‌خواهم *x*', 'क्‍ष']) {
+      expect(copied(ordinary)).toBe(ordinary);
+    }
   });
 
   it('is read in bounded time, however hostile', () => {
