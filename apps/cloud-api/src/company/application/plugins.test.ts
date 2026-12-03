@@ -103,7 +103,7 @@ beforeEach(async () => {
     },
   };
   store = createPluginStore(database.db);
-  catalogState = { isLazy: false, answers: new Map(), askers: [], parts: [] };
+  catalogState = { isLazy: false, answers: new Map(), askers: [], parts: [], isStale: false };
   catalog = fakeCatalog(gitHub, catalogState);
   const repositories = {
     reader: gitHub.reader,
@@ -907,6 +907,7 @@ describe('a private marketplace whose repository can no longer be read', () => {
     now += 26 * 3600;
     expect(await syncs.syncDue()).toBe(1);
     expect(await plugins.preview(owner, id, 'review-kit')).toMatchObject({ kind: 'read' });
+    catalogState.isStale = false;
     expect(await plugins.previewUpdate(owner, installId)).toMatchObject({ kind: 'read' });
   });
 
@@ -2201,7 +2202,7 @@ describe('a sync that lands between two reads', () => {
           : { ...store, privateFiles: around(store.privateFiles) },
       catalog:
         at === 'ready'
-          ? { ...catalog, ready: around(catalog.ready) }
+          ? { ...catalog, installable: around(catalog.installable) }
           : { ...catalog, files: around(catalog.files) },
     });
   }
@@ -3477,6 +3478,26 @@ describe('opening a plugin', () => {
     expect(asked).toEqual(['review-kit', 'review-kit', 'diff-tools']);
   });
 
+  it('comes first when its repository was not found public lately, unless it is installed', async () => {
+    await listLoaded();
+    const shown = await previewed(LIST.sourceId, 'notes');
+    const kit = await previewed(LIST.sourceId, 'review-kit');
+    catalogState.isStale = true;
+    const install = () => plugins.install(owner, LIST.sourceId, 'review-kit', approvalOf(kit));
+    expect(await plugins.preview(owner, LIST.sourceId, 'review-kit')).toEqual({ kind: 'not-read' });
+    expect(await install()).toEqual({ kind: 'not-read' });
+    expect(await written()).toEqual(NOTHING);
+
+    catalogState.isStale = false;
+    await plugins.install(owner, LIST.sourceId, 'notes', approvalOf(shown));
+    catalogState.isStale = true;
+    // The workspace has the very files: another's that does not is not shown them.
+    expect(await plugins.preview(owner, LIST.sourceId, 'notes')).toMatchObject({ kind: 'read' });
+    expect(await plugins.preview(elsewhere, LIST.sourceId, 'notes')).toEqual({ kind: 'not-read' });
+    catalogState.isStale = false;
+    expect(await install()).toMatchObject({ kind: 'installed' });
+  });
+
   it('comes before an update whose files are not offered now', async () => {
     const list = await listLoaded();
     const { installed: made } = await installed(LIST.sourceId, 'notes');
@@ -3486,6 +3507,7 @@ describe('opening a plugin', () => {
       ...pluginFilesAt('plugins/notes', 'notes', {}, 'Newer.'),
     });
     await catalog.refresh({ ...listKey, repository: LIST.repository }, ROUND);
+    catalogState.isStale = true;
     const unoffered = createPlugins({
       ...pluginPorts,
       catalog: {
@@ -3508,6 +3530,7 @@ describe('opening a plugin', () => {
     expect((await unoffered.available(owner)).plugins[0]).toMatchObject({
       ...{ state: 'not_read', commit: null, counts: null },
     });
+    catalogState.isStale = false;
     expect(await plugins.previewUpdate(owner, installId)).toMatchObject({ kind: 'read' });
   });
 });

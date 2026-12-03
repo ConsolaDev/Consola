@@ -77,9 +77,10 @@ export const NOT_PUBLIC =
   'and syncs no more until it can be read again.';
 
 /**
- * A stored folder is offered to a workspace that does not have it only while its repository was
- * found public this long ago at most; a sync asks again of any not found so for a while. What is
- * installed stays as it is, whatever its repository is now.
+ * A stored folder is shown to a workspace that does not have it only while its repository was found
+ * public at most `PUBLIC_HOLDS_SECONDS` ago, and is previewed and installed only while that was at
+ * most `PUBLIC_ASKED_AGAIN_SECONDS` ago: after that it is asked again first. What is installed stays
+ * as it is, whatever its repository is now.
  */
 export const PUBLIC_HOLDS_SECONDS = 48 * 60 * 60;
 export const PUBLIC_ASKED_AGAIN_SECONDS = 20 * 60 * 60;

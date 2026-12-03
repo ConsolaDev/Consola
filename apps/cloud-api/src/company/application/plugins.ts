@@ -24,6 +24,7 @@ import {
   dependencyState,
   DEPENDENCIES_INSTALLED_MAX,
   entryOf,
+  entryStateOf,
   forRunOf,
   givenOf,
   INSTALLED_MAX,
@@ -501,18 +502,22 @@ const TOO_MANY_LINKS = tooMany(
 
 /**
  * What a plugin installed or approved now would hold, as it is stored. Only as
- * many bytes of texts are read as there is room for in one review: `room` is what is left of it.
+ * many bytes of texts are read as there is room for in one review: `room` is what is left of it. A
+ * public source's are only those whose repository was found public lately, and those the workspace
+ * has already: any other is not read, so whoever asks has it read again first. A private source's
+ * are read by its sync alone, so what it last found stands until the next one.
  */
 async function plannedOf(
   ports: PluginPorts,
   source: StoredSource,
+  installs: readonly PluginInstall[],
   names: readonly string[],
   room: { bytes: number },
 ): Promise<Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>> {
   const answers = new Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>();
   const wanted: string[] = [];
   for (const name of names) {
-    const state = offeredStateOf(source, name);
+    const state = source.private ? offeredStateOf(source, name) : entryStateOf(source, name);
     if (state === undefined) answers.set(name, { kind: 'not-read' });
     else if (state.state === 'refused') answers.set(name, invalidPlugin(state.problem));
     else wanted.push(name);
@@ -523,7 +528,14 @@ async function plannedOf(
   const { commit: listCommit } = source.listing;
   const ready: ReadonlyMap<string, ReadyEntry> = source.private
     ? await ports.store.privateReady(privateKeyOf(source), wanted, listCommit)
-    : publicReady(await ports.catalog.ready(publicKeyOf(source), wanted, listCommit));
+    : publicReady(
+        await ports.catalog.installable(
+          publicKeyOf(source),
+          wanted,
+          listCommit,
+          installs.filter(({ home }) => home === 'public'),
+        ),
+      );
   for (const name of wanted) {
     const entry = entryOf(source.listing.marketplace, name);
     const found = ready.get(name);
@@ -601,7 +613,7 @@ async function planOf(
     if (approvedFor(first) === undefined || !commits.every(isSha)) return { kind: 'moved' };
   }
   const room = { bytes: REVIEW_BYTES_MAX };
-  const main = (await plannedOf(ports, source, [first], room)).get(first);
+  const main = (await plannedOf(ports, source, all.installs, [first], room)).get(first);
   if (!main || 'kind' in main) return main ?? { kind: 'not-read' };
   if (approval && !isApproved(main)) return { kind: 'moved' };
 
@@ -630,7 +642,7 @@ async function planOf(
         } else asked.set(name, by);
       }
     }
-    const answers = await plannedOf(ports, source, [...asked.keys()], room);
+    const answers = await plannedOf(ports, source, all.installs, [...asked.keys()], room);
     level = [];
     for (const [name, by] of asked) {
       const answer = answers.get(name) ?? { kind: 'not-read' as const };

@@ -2568,8 +2568,9 @@ installs, updates and runs read what was stored.
   person who asked. If the first one's share runs out, the others read on their
   own. So no workspace holds back another's reading. Reads have lanes of their own (`READS_AT_ONCE` workspaces
   at a time), and at most `READS_WAITING_MAX` of one workspace's wait. While a
-  limit, or a GitHub that does not answer, stops a read, an older version that
-  is still offered is `ready`, shown as what it is. A row is saved only while
+  limit, or a GitHub that does not answer, stops a read, an older version whose
+  repository was found public in the last 20 hours is `ready`, shown as what it
+  is. A row is saved only while
   its list is at the commit it was read of (`saveEntry`). Its costs, held by
   `catalog.test.ts`:
 
@@ -2618,9 +2619,14 @@ installs, updates and runs read what was stored.
   kept.
 - **Only what is public now is offered.** Each stored folder keeps the id on
   GitHub of the repository it was read from. A folder whose repository was not
-  found public for two days (`PUBLIC_HOLDS_SECONDS`) is shown `not_read`, and no
-  workspace can install it. It is asked again as someone opens a plugin of it,
-  unless it was found public within 20 hours (`PUBLIC_ASKED_AGAIN_SECONDS`).
+  found public for two days (`PUBLIC_HOLDS_SECONDS`) is shown `not_read`. It is
+  asked again as someone opens a plugin of it, unless it was found public within
+  20 hours (`PUBLIC_ASKED_AGAIN_SECONDS`). A preview, an install and an update
+  take only what was found public in those 20 hours, or what the workspace has
+  installed already (`installable`); for anything else they answer 409
+  `plugin_not_read`, so the page has it read again first. A private source's
+  plugins in public repositories keep the two days, since only its sync reads
+  them.
   One that nobody can see, or whose name leads to another id, is refused then.
   What is installed stays as it is, and `updateAvailable`, only a commit's id,
   is said whether or not its files are offered (`isOffered`).

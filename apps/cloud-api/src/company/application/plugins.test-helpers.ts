@@ -232,13 +232,15 @@ export type FakeGitHub = ReturnType<typeof fakeGitHub>;
 /**
  * What a test says of the fake catalog's reading: `isLazy`, a plugin is read as someone opens it, as
  * in the real one, and otherwise with its list; `answers`, how opening a plugin goes, by its name;
- * `askers`, who each read was counted for; and `parts`, how much of each list was read.
+ * `askers`, who each read was counted for; `parts`, how much of each list was read; and `isStale`, no
+ * repository was found public lately.
  */
 export type FakeCatalogState = {
   isLazy: boolean;
   answers: Map<string, PublicReading>;
   askers: PublicAsker[];
   parts: PublicPart[];
+  isStale: boolean;
 };
 
 /**
@@ -248,7 +250,13 @@ export type FakeCatalogState = {
  */
 export function fakeCatalog(
   gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'>,
-  state: FakeCatalogState = { isLazy: false, answers: new Map(), askers: [], parts: [] },
+  state: FakeCatalogState = {
+    isLazy: false,
+    answers: new Map(),
+    askers: [],
+    parts: [],
+    isStale: false,
+  },
 ) {
   /** The plugins someone opened, where nothing is read until then. */
   const opened = new Set<string>();
@@ -442,6 +450,11 @@ export function fakeCatalog(
       return new Map(
         [...found.ready].filter(([name]) => names.includes(name) && isRead(key, name)),
       );
+    },
+    async installable(key, names, commit, held) {
+      const has = new Set(held.map(folderKey));
+      const ready = await catalog.ready(key, names, commit);
+      return new Map([...ready].filter(([, each]) => !state.isStale || has.has(folderKey(each))));
     },
     async files(key) {
       const found = contents.get(folderKey(key));

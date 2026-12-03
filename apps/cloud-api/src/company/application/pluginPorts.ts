@@ -225,6 +225,16 @@ export type PublicPluginCatalog = {
     commit: string,
   ): Promise<Map<string, Omit<ReadyEntry, 'home'>>>;
   /**
+   * Of those, the ones a workspace may install now: whose repository was found public in the last 20
+   * hours, or that it has already (`held`). Any other is read again first, which asks.
+   */
+  installable(
+    key: PublicKey,
+    names: readonly string[],
+    commit: string,
+    held: readonly ContentKey[],
+  ): Promise<Map<string, Omit<ReadyEntry, 'home'>>>;
+  /**
    * Of these public folders, by `folderKey`, those offered to a workspace that does not have them:
    * ones whose repository, the very one they were read from, anyone was found to see lately. What is
    * installed stays, whatever its repository is now.

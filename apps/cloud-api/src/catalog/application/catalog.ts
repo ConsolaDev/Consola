@@ -711,12 +711,13 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     return isPublic.has(folderKey(entry)) ? { state: 'ready' } : null;
   }
 
-  /** A stored version of an entry that may still be offered, when nothing newer can be read now. */
+  /** A stored version of an entry that may still be installed, when nothing newer can be read now. */
   async function olderOr(key: CatalogKey, name: string, otherwise: Reading): Promise<Reading> {
     const entries = (await store.listing(key, [name]))?.entries ?? {};
     const entry = Object.hasOwn(entries, name) ? entries[name] : undefined;
     if (entry?.state !== 'ready') return otherwise;
-    return (await offered([entry])).has(folderKey(entry)) ? { state: 'ready' } : otherwise;
+    const isPublic = await store.offered([entry], askedAgainAt());
+    return isPublic.has(folderKey(entry)) ? { state: 'ready' } : otherwise;
   }
 
   /**
@@ -930,6 +931,23 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       const ready = await store.ready(key, names, commit);
       const isOffered = await offered([...ready.values()]);
       return new Map([...ready].filter(([, each]) => isOffered.has(folderKey(each))));
+    },
+    /**
+     * Of those, the ones a workspace may install now: whose repository was found public in the last
+     * 20 hours, or that it has already (`held`). Any other is read again first, which asks.
+     */
+    async installable(
+      key: CatalogKey,
+      names: readonly string[],
+      commit: string,
+      held: readonly ContentKey[],
+    ) {
+      const ready = await store.ready(key, names, commit);
+      const isPublic = await store.offered([...ready.values()], askedAgainAt());
+      const has = new Set(held.map(folderKey));
+      return new Map(
+        [...ready].filter(([, each]) => isPublic.has(folderKey(each)) || has.has(folderKey(each))),
+      );
     },
     /** Which of these stored folders are offered, by `folderKey`. */
     offered,

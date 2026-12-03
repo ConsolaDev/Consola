@@ -998,8 +998,8 @@ describe('a repository that nobody can see any more', () => {
     const ask = gitHub.reader.isPublic;
     gitHub.reader.isPublic = async () => ({ kind: 'unavailable' });
     now += 47 * HOUR;
-    // There was no asking of it: what is stored is offered still, as it is.
-    expect(await catalog.read(key, 'kit', SPROCKET)).toEqual({ state: 'ready' });
+    // There was no asking of it: what is stored is shown still, and cannot be installed.
+    expect(await catalog.read(key, 'kit', SPROCKET)).toEqual({ state: 'failed' });
     expect(await shown()).toMatchObject({ kit: { isOffered: true } });
     now += 2 * HOUR;
     expect(await shown()).toMatchObject({ kit: { state: 'ready', isOffered: false } });
@@ -1574,19 +1574,50 @@ describe('opening a plugin', () => {
     expect(await catalogToo.read(key, 'branch', UMBRELLA)).toEqual(READY);
   });
 
-  it('answers a version stored earlier while a limit keeps it from being asked', async () => {
-    const { branch, catalog, key } = await setUp();
+  it('answers a version stored earlier while a newer one cannot be read', async () => {
+    const { catalog, key, listing, market, list } = await setUp();
+    expect(await catalog.read(key, 'own', SPROCKET)).toEqual(READY);
+    const commit = market.repository.main;
+    market.push({ ...list, ...pluginFiles('plugins/own', 'own', 'Newer.') });
+    now += 601;
+    await catalog.refresh(listing, SPROCKET);
+    gitHub.state.unanswered.add(REPOSITORY);
+    expect(await catalog.read(key, 'own', SPROCKET)).toEqual(READY);
+    expect((await listingOf(key)).entries.own).toMatchObject({ commit });
+    gitHub.state.unanswered.clear();
+    expect(await catalog.read(key, 'own', SPROCKET)).toEqual(READY);
+    expect((await listingOf(key)).entries.own).toMatchObject({ commit: market.repository.main });
+  });
+
+  it('answers none whose repository there is no asking of now, unless it was found public lately', async () => {
+    const { catalog, key } = await setUp();
     expect(await catalog.read(key, 'branch', SPROCKET)).toEqual(READY);
-    const commit = branch.repository.main;
-    branch.push(pluginFiles('', 'branch', 'Newer.'));
     now += 21 * HOUR;
-    gitHub.state.limitedUntil = new Date((now + 1800) * 1000).toISOString();
-    expect(await catalog.read(key, 'branch', SPROCKET)).toEqual(READY);
-    expect((await listingOf(key)).entries.branch).toMatchObject({ commit });
+    const resetsAt = new Date((now + 1800) * 1000).toISOString();
+    gitHub.state.limitedUntil = resetsAt;
+    const waiting = { state: 'waiting', resumesAt: resetsAt };
+    expect(await catalog.read(key, 'branch', SPROCKET)).toEqual(waiting);
     gitHub.state.limitedUntil = null;
     now += 1801;
     expect(await catalog.read(key, 'branch', SPROCKET)).toEqual(READY);
-    expect((await listingOf(key)).entries.branch).toMatchObject({ commit: branch.repository.main });
+  });
+
+  it('is what an install may be of, only while its repository was found public lately, or is held', async () => {
+    const { outside, catalog, key } = await setUp();
+    expect(await catalog.read(key, 'one', SPROCKET)).toEqual(READY);
+    const { commit, entries } = await listingOf(key);
+    const held = entries.one?.state === 'ready' ? [entries.one] : [];
+    const installable = async (having: ContentKey[] = []) => [
+      ...(await catalog.installable(key, ['one', 'own'], commit, having)).keys(),
+    ];
+    expect(await installable()).toEqual(['one']);
+    outside.repository.private = true;
+    now += 20 * HOUR + 1;
+    // A page still shows it, and nobody installs it without asking again.
+    expect([...(await catalog.ready(key, ['one'], commit)).keys()]).toEqual(['one']);
+    expect(await installable()).toEqual([]);
+    expect(await installable(held)).toEqual(['one']);
+    expect(await catalog.installable(key, ['one'], 'another', held)).toEqual(new Map());
   });
 
   it('keeps no word of a GitHub that did not answer', async () => {
