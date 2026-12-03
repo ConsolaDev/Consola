@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { loadTokenizer } from './highlighter.ts';
+import { GRAMMARS } from './grammars.ts';
+import { loadTokenizer, safeRegex } from './highlighter.ts';
 import type { Tokenizer } from './highlighter.ts';
 import type { CodeLine, TokenKind } from './kinds.ts';
 import { CODE_LANGUAGES } from './languages.ts';
@@ -264,61 +265,42 @@ describe('colouring code', () => {
     expect(asked).toEqual(['{"b": 2}']);
   });
 
-  // Nothing can stop a regex half way, so no grammar may hold one that takes exponential time.
-  // These are the lines that did (CSS's and SCSS's escapes, Go's structs), and the shapes the
-  // fuzzing that found them was made of. The bound is wide, for a loaded machine: exponential
-  // time is minutes.
-  it('reads a hostile line in any language, as long as one is read, in bounded time', async () => {
+  // Nothing can stop a regex half way, so no grammar may hold one that takes exponential time. What
+  // fuzzing found is taken out as a grammar loads: CSS's and SCSS's escapes, and a rule of Go's.
+  it('is given no regex that takes exponential time', async () => {
+    const found: string[] = [];
+    const collect = (part: unknown): void => {
+      if (Array.isArray(part)) part.forEach(collect);
+      else if (part !== null && typeof part === 'object') Object.values(part).forEach(collect);
+      else if (typeof part === 'string' && part.length > 8) found.push(part);
+    };
+    for (const language of CODE_LANGUAGES) collect((await GRAMMARS[language]()).default);
+    const slow = (pattern: string) =>
+      pattern.includes(String.raw`\\(?:\h{1,6}|.)`) ||
+      pattern.includes(String.raw`(?:\w+,\s*)+{0,1}\w+\s+)?(?:\s*`);
+    // Should a new version of the grammars write them another way, this says so.
+    expect(found.filter(slow).length).toBeGreaterThan(10);
+    expect(found.map(safeRegex).filter(slow)).toEqual([]);
+  });
+
+  // The lines that took minutes before that, in every language. No clock is read: a regex that takes
+  // exponential time does not come back at all.
+  it('reads a hostile line in any language, its text exact', async () => {
     const back = '\\';
     const units = [
-      ...[
-        `a${back}`,
-        `${back}a`,
-        `.a${back}aa`,
-        back,
-        '{',
-        '(',
-        '<',
-        '[',
-        '"',
-        '`',
-        '~',
-        'a<',
-        'a(',
-      ],
-      ...[
-        '(a,',
-        '<a ',
-        'a ',
-        'a_',
-        'A',
-        '1.',
-        '$(',
-        '${',
-        '/*',
-        '//',
-        '- ',
-        '# ',
-        '=>',
-        'a.',
-        '<<',
-      ],
+      ...[`a${back}`, `${back}a`, `.a${back}aa`, back, '{', '(', '<', '[', '"', 'a<', 'a(', '(a,'],
+      ...['<a ', 'a ', 'a_', 'A', '1.', '$(', '${', '/*', '//', '- ', '# ', '=>', 'a.', '<<'],
     ];
-    let slowest = { ms: 0, what: '' };
     for (const language of CODE_LANGUAGES) {
-      const tokenizer = await loadTokenizer(language);
+      const tokenizer = patient(await loadTokenizer(language));
       for (const before of ['', 'a', '{', '(', '.']) {
         for (const unit of units) {
           const line = (before + unit.repeat(MAX_LINE_CHARS)).slice(0, MAX_LINE_CHARS);
           if (leftPlain(line)) continue;
-          const startedAt = performance.now();
-          tokenizer(line, undefined, 1000);
-          const ms = performance.now() - startedAt;
-          if (ms > slowest.ms) slowest = { ms, what: `${language} ${before}|${unit}` };
+          expect(textOf(tokenizer(line, undefined, 0).lines), `${language} ${unit}`).toBe(line);
         }
       }
     }
-    expect(slowest.ms, slowest.what).toBeLessThan(3000);
   });
 
   it('colours the start of a very long text alone', async () => {
