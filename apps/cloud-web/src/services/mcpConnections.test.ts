@@ -321,21 +321,38 @@ describe('edit, grants, check and remove', () => {
     const { service, seen } = harness({
       'PATCH /api/mcp-connections/c-1': { status: 200, body: tracker },
     });
-    await service.edit(SPROCKET, 'c-1', { displayName: 'Tracker 2', apiKey: '', url: undefined });
-    expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({ displayName: 'Tracker 2' });
+    await service.edit(
+      SPROCKET,
+      'c-1',
+      { displayName: 'Tracker 2', apiKey: '', url: undefined },
+      tracker.url,
+    );
+    expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({
+      displayName: 'Tracker 2',
+      shownUrl: tracker.url,
+    });
+  });
+
+  it('says the address the form was opened with, whatever it changes', async () => {
+    const { service, seen } = harness({
+      'PATCH /api/mcp-connections/c-1': { status: 200, body: tracker },
+    });
+    await service.edit(SPROCKET, 'c-1', { apiKey: 'sk-2' }, tracker.url);
+    await service.edit(SPROCKET, 'c-1', { displayName: 'Tracker 2' }, tracker.url);
+    expect(seen.map(({ body }) => JSON.parse(body).shownUrl)).toEqual([tracker.url, tracker.url]);
   });
 
   it('says someone changed it meanwhile, so nothing was saved', async () => {
     const { service } = harness({
       'PATCH /api/mcp-connections/c-1': { status: 409, body: { error: 'connection_changed' } },
     });
-    expect(await service.edit(SPROCKET, 'c-1', { displayName: 'Tracker 2' })).toEqual({
+    expect(await service.edit(SPROCKET, 'c-1', { displayName: 'Tracker 2' }, tracker.url)).toEqual({
       kind: 'connection-changed',
     });
     const moved = harness({
       'PATCH /api/mcp-connections/c-1': { status: 409, body: { error: 'address_changed' } },
     });
-    expect(await moved.service.edit(SPROCKET, 'c-1', { apiKey: 'sk-2' })).toEqual({
+    expect(await moved.service.edit(SPROCKET, 'c-1', { apiKey: 'sk-2' }, tracker.url)).toEqual({
       kind: 'address-changed',
     });
   });
@@ -344,7 +361,7 @@ describe('edit, grants, check and remove', () => {
     const { service, seen } = harness({
       'PATCH /api/mcp-connections/c-1': { status: 200, body: tracker },
     });
-    await service.edit(SPROCKET, 'c-1', { header: '  ', displayName: 'T' });
+    await service.edit(SPROCKET, 'c-1', { header: '  ', displayName: 'T' }, tracker.url);
     expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({ displayName: 'T' });
   });
 
@@ -355,7 +372,7 @@ describe('edit, grants, check and remove', () => {
         body: { error: 'invalid_connection', problems: [] },
       },
     });
-    const answer = await service.edit(SPROCKET, 'c-1', { url: 'https://x.example' });
+    const answer = await service.edit(SPROCKET, 'c-1', { url: 'https://x.example' }, tracker.url);
     expect(answer.kind).toBe('invalid');
     expect('messages' in answer && answer.messages.form).toContain('Check');
   });

@@ -391,7 +391,12 @@ export function McpConnectionDialog({
     let latest = connection;
     const changes = changesOf(latest, draft);
     if (Object.keys(changes).length > 0) {
-      const answer = await mcpConnectionsService.edit(workspace, latest.connectionId, changes);
+      const answer = await mcpConnectionsService.edit(
+        workspace,
+        latest.connectionId,
+        changes,
+        latest.url,
+      );
       if (answer.kind !== 'edited') {
         setPending(false);
         // Nothing typed for it goes to an address the person was not shown.

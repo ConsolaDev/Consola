@@ -264,11 +264,15 @@ export type McpConnectionsService = {
     | NoClientSecret
     | Failure
   >;
-  /** Sends only what is given: a key left empty, or a field left out, stays as it is. */
+  /**
+   * Sends only what is given: a key left empty, or a field left out, stays as it is. `shownUrl` is the
+   * address the form was opened with, always sent: the API refuses an edit of another.
+   */
   edit(
     workspace: { id: string },
     connectionId: string,
     change: McpChange,
+    shownUrl: string,
   ): Promise<
     | { kind: 'edited'; connection: McpConnection }
     | Invalid
@@ -378,9 +382,9 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
       }
     },
 
-    async edit(workspace, connectionId, change) {
+    async edit(workspace, connectionId, change, shownUrl) {
       try {
-        const body: McpChange = {};
+        const body: McpChange & { shownUrl: string } = { shownUrl };
         if (change.displayName !== undefined) body.displayName = change.displayName.trim();
         if (change.url !== undefined) body.url = change.url;
         if (change.header !== undefined && change.header.trim() !== '') {
