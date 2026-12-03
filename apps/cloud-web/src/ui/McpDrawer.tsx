@@ -523,6 +523,9 @@ export function ConnectionDrawer({
           </>
         ) : undefined
       }
+      onEscape={
+        open !== null ? () => onChangeActsAs(null) : asking ? () => setAsking(false) : undefined
+      }
       onClose={onClose}
     >
       {asking && (

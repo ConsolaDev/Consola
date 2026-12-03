@@ -253,6 +253,7 @@ function ChangeActsAs({
   const [refused, setRefused] = useState<SecretProblems & { header?: string }>({});
   const form = useRef<HTMLFormElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
   const headerInput = useRef<HTMLInputElement>(null);
 
   // It takes the keyboard as it opens: on the question, or on its safe answer where it is already
@@ -266,6 +267,14 @@ function ChangeActsAs({
       at?.focus();
     }
   }, [onCancel]);
+
+  // Off while it tries, the button loses the keyboard: what failed gives it back.
+  const wasPending = useRef(false);
+  useEffect(() => {
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (wasPending.current && pending === null && lost) submitButton.current?.focus();
+    wasPending.current = pending !== null;
+  }, [pending]);
 
   const own = actAs === 'service_account' ? acts.problems() : {};
   const headerWrong =
@@ -468,6 +477,7 @@ function ChangeActsAs({
           Cancel
         </button>
         <button
+          ref={submitButton}
           type="submit"
           className="item-button primary"
           disabled={pending !== null || (actAs === null && offer.kind === 'asking')}

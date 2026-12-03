@@ -25,6 +25,7 @@ export function DetailDrawer({
   line,
   state,
   actions,
+  onEscape,
   onClose,
   children,
 }: {
@@ -34,6 +35,8 @@ export function DetailDrawer({
   /** How it stands, as `StateDot`. */
   state?: ReactNode;
   actions?: ReactNode;
+  /** What Escape answers in place of closing it: a question open in it, wherever the keyboard is. */
+  onEscape?: () => void;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -59,7 +62,7 @@ export function DetailDrawer({
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        (onEscape ?? onClose)();
       }}
       onClose={(event) => {
         if (event.target === event.currentTarget && mcpDialogClosed(event.currentTarget)) onClose();

@@ -213,6 +213,7 @@ export function McpConnectionDialog({
   const keyInput = useRef<HTMLInputElement>(null);
   const headerInput = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
 
   // Who agents act as is asked of the server once typing settles on a whole address: only for a new
   // connection, only in an owner's or admin's dialog (the API refuses anyone else). An address filled
@@ -258,6 +259,14 @@ export function McpConnectionDialog({
   useEffect(() => {
     if (focusRequest !== null) focusField(focusRequest.field);
   }, [focusRequest]);
+
+  // Off while it is sent, the button loses the keyboard: what came to nothing gives it back.
+  const wasPending = useRef(false);
+  useEffect(() => {
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (wasPending.current && !pending && lost) submitButton.current?.focus();
+    wasPending.current = pending;
+  }, [pending]);
 
   // What a new connection is added with: the secrets of the way chosen, and no other's.
   const { actAs, method, offer } = acts;
@@ -845,6 +854,7 @@ export function McpConnectionDialog({
                 Cancel
               </button>
               <button
+                ref={submitButton}
                 type="submit"
                 className="button primary"
                 disabled={pending || (current !== null && !editChanges(current, draft))}
