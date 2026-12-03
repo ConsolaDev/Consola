@@ -10,6 +10,7 @@ import type { CSSProperties } from 'react';
 
 import type { WorkStep } from '../timeline/nodes.ts';
 import { useLog } from './context.ts';
+import { cutEdges } from './cutEdges.ts';
 import { StepRow } from './StepRow.tsx';
 
 /** How near its end, in pixels, a group's box still counts as at its end. */
@@ -106,7 +107,9 @@ export function GroupRows({ group, steps, live, lone }: GroupRowsProps) {
       fit();
     });
     rows.observe(element, { childList: true });
+    const unmark = cutEdges(element);
     return () => {
+      unmark?.();
       observer.disconnect();
       rows.disconnect();
     };

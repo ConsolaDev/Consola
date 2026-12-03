@@ -3272,6 +3272,39 @@
   inset: 0 var(--space-1) auto;
 }
 
+/* Where a box that scrolls cuts something off, its edge fades. */
+@media not (forced-colors: active) {
+  .consola-conversation
+    :is(.cui-log-steps, .cui-log-output, .cui-log-code, .cui-log-diff):is(
+      [data-cut-above],
+      [data-cut-below]
+    ) {
+    --cui-cut: linear-gradient(
+      to bottom,
+      black var(--cui-cut-line, 0px),
+      transparent var(--cui-cut-line, 0px),
+      black var(--cui-cut-above, 0px),
+      black calc(100% - var(--cui-cut-below, 0px)),
+      transparent 100%
+    );
+    -webkit-mask-image: var(--cui-cut);
+    mask-image: var(--cui-cut);
+  }
+
+  .consola-conversation [data-cut-above] {
+    --cui-cut-above: 24px;
+  }
+
+  .consola-conversation [data-cut-below] {
+    --cui-cut-below: 24px;
+  }
+
+  /* The line between two parts of a panel stays whole. */
+  .consola-conversation .cui-log-panel > [data-cut-above] {
+    --cui-cut-line: 1px;
+  }
+}
+
 /* A step that stands alone has no box: what it shows is under its line. */
 .consola-conversation .cui-log-steps[data-lone] {
   max-height: none;

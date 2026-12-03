@@ -289,6 +289,42 @@ describe('a group and its rows', () => {
     expect(box.clientHeight).toBeGreaterThan(before + 20);
   });
 
+  it('fades where its box, and a long output, cut something off', async () => {
+    const { container } = await draw(
+      rowsOf(command('run', 'seq 80', { output: 'line\n'.repeat(80) })),
+    );
+    await press(container, 'seq 80');
+    const output = container.querySelector<HTMLElement>('.cui-log-output');
+    const steps = threadOf(
+      [
+        answer('say', 'Looking.'),
+        ...Array.from({ length: 60 }, (_, index) => command(`c${index}`, `echo ${index}`)),
+        question('asks', null),
+      ],
+      RUNNING,
+    );
+    const group = await draw(steps, { status: 'live' });
+    await press(group.container, 'Ran 60 commands');
+    const box = group.container.querySelector<HTMLElement>('.cui-log-steps');
+    for (const element of [output, box]) {
+      if (element === null) throw new Error('It is not drawn.');
+      const to = async (top: number) => {
+        await act(async () => {
+          element.scrollTop = top;
+        });
+        await frames(4);
+        return [element.hasAttribute('data-cut-above'), element.hasAttribute('data-cut-below')];
+      };
+      expect(await to(0)).toEqual([false, true]);
+      expect(getComputedStyle(element).maskImage).toContain('linear-gradient');
+      expect(await to(200)).toEqual([true, true]);
+      expect(await to(1_000_000)).toEqual([true, false]);
+    }
+    await group.redraw(threadOf([answer('say', 'Looking.'), command('a', 'ls')], RUNNING));
+    await press(group.container, 'ls');
+    expect(group.container.querySelector('[data-cut-above], [data-cut-below]')).toBeNull();
+  });
+
   it('draws the rows near its box alone, with the opened ones, however many there are', async () => {
     const count = 2000;
     const { source } = sourceOf();

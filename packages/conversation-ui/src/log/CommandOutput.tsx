@@ -7,10 +7,11 @@ import {
   terminalOutputSpans,
 } from '@consola/conversation-client/shared/terminal-output';
 import type { TerminalSpanStyle } from '@consola/conversation-client/shared/terminal-output';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 
 import type { WorkStep } from '../timeline/nodes.ts';
+import { cutEdges } from './cutEdges.ts';
 import { useCommandOutput } from './reads.ts';
 import type { DetailState } from './reads.ts';
 
@@ -101,6 +102,11 @@ export function CommandOutput({ step }: { readonly step: WorkStep }) {
     if (element !== null && following.current) element.scrollTop = element.scrollHeight;
   }, [text]);
 
+  const box = useCallback((element: HTMLDivElement | null) => {
+    scroller.current = element;
+    return cutEdges(element);
+  }, []);
+
   if (text === '') return <ReadingLine empty="No output." reading={reading} />;
   return (
     <>
@@ -110,7 +116,7 @@ export function CommandOutput({ step }: { readonly step: WorkStep }) {
           const { scrollHeight, scrollTop, clientHeight } = currentTarget;
           following.current = scrollHeight - scrollTop - clientHeight <= FOLLOW_SLACK_PX;
         }}
-        ref={scroller}
+        ref={box}
       >
         {truncated ? <div className="cui-log-cut">Earlier output is not shown</div> : null}
         <TerminalText text={text} />
