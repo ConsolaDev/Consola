@@ -35,7 +35,7 @@ export class SignInOutput {
 
   /** The last line with words in it, safe to show, or '' when there is none. */
   public lastWords(): string {
-    const lines = this.text.split(/\r\n|[\n\r  ]/);
+    const lines = this.text.split(/\r\n|[\n\r\u2028\u2029]/);
     // The first line of a cut text starts in its middle: it may be the rest of an address.
     const whole = this.cut ? lines.slice(1) : lines;
     for (const line of whole.reverse()) {

@@ -1,5 +1,3 @@
-import { spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
 import * as os from 'node:os';
 import { BrowserWindow, app } from 'electron';
 import type { WebContents } from 'electron';
@@ -19,7 +17,7 @@ import { consolaWindows, getWorkspaceFor } from '../window-manager';
 import { ConversationSignIn } from './ConversationSignIn';
 import type { SignInWindow } from './ConversationSignIn';
 import { HarnessSignIn } from './HarnessSignIn';
-import type { SignInProcess } from './HarnessSignIn';
+import { endSignIn, spawnSignIn } from './signInProcess';
 
 /**
  * The Electron side of signing a conversation's harness in: the calls a window makes, each
@@ -89,29 +87,4 @@ function windowOf(contents: WebContents): SignInWindow {
       return window ? getWorkspaceFor(window) : undefined;
     },
   };
-}
-
-/** The command in a process group of its own, so ending it ends whatever it started too. */
-function spawnSignIn(
-  binary: string,
-  args: readonly string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv },
-): SignInProcess {
-  return spawn(binary, [...args], {
-    ...options,
-    stdio: ['pipe', 'pipe', 'pipe'],
-    detached: process.platform !== 'win32',
-    windowsHide: true,
-  });
-}
-
-function endSignIn(child: SignInProcess, signal: 'SIGTERM' | 'SIGKILL'): void {
-  const { pid } = child as ChildProcess;
-  if (pid === undefined) return;
-  try {
-    if (process.platform === 'win32') (child as ChildProcess).kill(signal);
-    else process.kill(-pid, signal);
-  } catch {
-    // Already gone.
-  }
 }

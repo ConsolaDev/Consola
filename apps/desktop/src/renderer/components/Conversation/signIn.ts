@@ -1,19 +1,15 @@
-import type { OrchestrationV2ThreadProjection, RunId } from '@consola/conversation';
-import { currentFailure, resendCommand } from '@consola/conversation-ui';
+import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
+import { currentFailure } from '@consola/conversation-ui';
 import type { ConversationSignIn } from '@consola/conversation-ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { launchFieldsFor } from '../../../shared/harness';
 import { SIGNED_OUT } from '../../../shared/harnessSignIn';
 import type { HarnessSignInState } from '../../../shared/harnessSignIn';
 import { conversationBridge } from '../../services/conversationBridge';
-import type { SessionConversation } from '../../services/sessionConversation';
 import { useHarnessCapabilitiesStore } from '../../stores/harnessCapabilitiesStore';
 import { useHarnessStore } from '../../stores/harnessStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { conversationSignInOf } from './signInFacts';
-
-/** What Try again says of a message that is not the person's, or no longer in the thread. */
-export const CANNOT_SEND_AGAIN = "That message can't be sent again from here.";
 
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -104,23 +100,4 @@ export function useConversationSignIn(
         : undefined,
     [live, harness, state, runId, refusal, start, cancel],
   );
-}
-
-/** Sends a failed run's own message again, on the model the next message would go to. */
-export async function sendAgain(
-  conversation: Pick<SessionConversation, 'view' | 'runCommand'>,
-  runId: RunId,
-  modelSelection: ReturnType<SessionConversation['modelSelection']>,
-): Promise<void> {
-  // Read at the press: the thread may have moved on since the row was drawn.
-  const projection = conversation.view().conversation?.stream.projection ?? null;
-  const command = projection === null ? null : resendCommand(projection, runId);
-  if (command === null) throw new Error(CANNOT_SEND_AGAIN);
-  await conversation.runCommand({
-    ...command,
-    input: {
-      ...command.input,
-      ...(modelSelection === undefined ? {} : { modelSelection }),
-    },
-  });
 }

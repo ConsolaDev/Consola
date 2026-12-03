@@ -27,7 +27,8 @@ import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
-import { sendAgain, useConversationSignIn } from './signIn';
+import { sendAgain } from './sendAgain';
+import { useConversationSignIn } from './signIn';
 import { useComposerUsageLimit } from './usageLimit';
 
 /** What the pane says above the conversation when the host refused its thread. */
