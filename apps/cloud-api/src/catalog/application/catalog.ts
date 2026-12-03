@@ -36,6 +36,7 @@ import {
 import { noRoomWords } from '../../shared/pluginRoom.js';
 import {
   catalogKeyText,
+  LINKS_PER_ROUND,
   maySyncForPerson,
   NOT_PUBLIC,
   PUBLIC_ASKED_AGAIN_SECONDS,
@@ -743,11 +744,14 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       return olderOr(key, name, { state: 'waiting', resumesAt: stop.resetsAt });
     }
     if (read.left.length > 0) return olderOr(key, name, { state: 'failed' });
+    const isLink = keptListOf(key) === null;
+    const installed = new Set(isLink ? await ports.users.installedEntries(key) : []);
     const saved = await store.saveEntry(key, listing.commit, name, {
       row: read.written.get(name) ?? null,
       dropped: read.dropped.includes(name),
       mayStay: read.mayStay.includes(name),
       most: syncLimits,
+      opened: isLink ? { most: syncLimits.opened, installed } : null,
       now: isoOf(clock.nowSeconds()),
     });
     if (saved === 'moved') return { state: 'reading' };
@@ -893,23 +897,23 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     },
 
     /**
-     * The daily round: every kept list, and every other listing a workspace uses, whose sync is due,
-     * one at a time, until GitHub's limit. A kept list that was never read is due: that is its first
-     * load. How many synced.
+     * The daily round: the kept lists whose sync is due, then the links that are due and something is
+     * installed from, at most `LINKS_PER_ROUND` of them, one at a time, until GitHub's limit. A kept
+     * list that was never read is due: that is its first load. How many synced.
      */
     async syncDue(): Promise<number> {
       await ensureKept();
       const now = clock.nowSeconds();
-      const inUse = [...KEPT_KEYS, ...(await ports.users.listingsInUse())];
+      const inUse = (await ports.users.listingsInUse()).filter((each) => each.isInstalled);
       const used = new Set(inUse.map(catalogKeyText));
       const due = await store.due(isoOf(now), isoOf(now - SYNC_CUT_OFF_SECONDS));
-      const answers = await Promise.all(
-        due
-          .filter((key) => used.has(catalogKeyText(key)))
-          .map((key) =>
-            inRound(key, () => sync(key, { asker: keptListOf(key) ? 'lists' : 'links' })),
-          ),
-      );
+      const lists = due.filter((key) => keptListOf(key) !== null);
+      const links = due
+        .filter((key) => keptListOf(key) === null && used.has(catalogKeyText(key)))
+        .slice(0, LINKS_PER_ROUND);
+      const synced = (keys: readonly CatalogKey[], asker: 'lists' | 'links') =>
+        keys.map((key) => inRound(key, () => sync(key, { asker })));
+      const answers = await Promise.all([...synced(lists, 'lists'), ...synced(links, 'links')]);
       return answers.filter((answer) => answer.kind === 'synced').length;
     },
 

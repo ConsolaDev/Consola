@@ -13,7 +13,7 @@ import type { Database } from '../adapters/persistence/database.js';
 import { openCatalogDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { KEPT_LISTS } from '../../shared/pluginLists.js';
 import { PRIVATE_ELSEWHERE } from '../../shared/pluginPlace.js';
-import { PUBLIC_READS } from '../domain/catalog.js';
+import { LINKS_PER_ROUND, PUBLIC_READS } from '../domain/catalog.js';
 import type { CatalogKey, ContentKey } from '../domain/catalog.js';
 import { createCatalog } from './catalog.js';
 import { fakePublicGitHub, marketplaceFile, pluginFiles } from './catalog.test-helpers.js';
@@ -29,7 +29,7 @@ let database: { db: Database; close(): Promise<void> };
 let gitHub: ReturnType<typeof fakePublicGitHub>;
 let store: CatalogStore;
 let now: number;
-let added: Array<CatalogKey & { repository: string }>;
+let added: Array<CatalogKey & { repository: string; isInstalled?: boolean }>;
 let installed: ContentKey[];
 /** The entries some workspace installed: all of every list, unless a test says which. */
 let wanted: string[] | null;
@@ -62,7 +62,7 @@ const catalogOf = (limits: Partial<SyncLimits> = {}) =>
       reader: gitHub.reader,
       store,
       users: {
-        listingsInUse: async () => added,
+        listingsInUse: async () => added.map((each) => ({ isInstalled: true, ...each })),
         installedEntries: async () => wanted ?? gitHub.everyName(),
         contentsInUse: async () => installed,
       },
@@ -321,7 +321,7 @@ describe('a sync', () => {
       reader: gitHub.reader,
       store: { ...dying, saveSyncStopped: () => Promise.reject(new Error('the process stopped')) },
       users: {
-        listingsInUse: async () => added,
+        listingsInUse: async () => added.map((each) => ({ isInstalled: true, ...each })),
         installedEntries: async () => gitHub.everyName(),
         contentsInUse: async () => [],
       },
@@ -741,7 +741,7 @@ describe('what the catalog keeps', () => {
       reader: gitHub.reader,
       store: spying,
       users: {
-        listingsInUse: async () => added,
+        listingsInUse: async () => added.map((each) => ({ isInstalled: true, ...each })),
         installedEntries: async () => gitHub.everyName(),
         contentsInUse: async () => [],
       },
@@ -1290,6 +1290,43 @@ describe('a list Consola keeps', () => {
   });
 });
 
+describe('the daily round', () => {
+  it('syncs the kept lists first, then only so many links, and only those installed from', async () => {
+    for (const { repository, repositoryId } of KEPT_LISTS) {
+      gitHub.repository(repository, tools(['notes']), repositoryId);
+    }
+    wanted = [];
+    const catalog = catalogOf();
+    for (let index = 0; index < LINKS_PER_ROUND + 3; index++) {
+      const name = `sprocket/link-${index}`;
+      gitHub.repository(name, tools(['notes']));
+      const asker = { workspace: name, person: name };
+      const found = await catalog.lookUp(name, null, '', asker);
+      if (found.kind !== 'found') throw new Error(found.kind);
+      const { repositoryId, repository } = found;
+      const isInstalled = index !== 1;
+      added.push({ ...{ repositoryId, ref: null, path: '', repository }, isInstalled });
+    }
+    now += 26 * 3600;
+    gitHub.askedSince();
+    const resolved = () =>
+      gitHub.askedSince().flatMap((each) => (each.startsWith('resolve ') ? [each.slice(8)] : []));
+    await catalog.syncDue();
+    const first = resolved();
+    expect(first.slice(0, KEPT_LISTS.length).sort()).toEqual(
+      KEPT_LISTS.map(({ repository }) => repository).sort(),
+    );
+    expect(first).toHaveLength(KEPT_LISTS.length + LINKS_PER_ROUND);
+    now += 3600;
+    await catalog.syncDue();
+    const second = resolved();
+    // The rest have their turn the next time, and the one nothing is installed from has none.
+    expect([...first, ...second].filter((each) => each.startsWith('sprocket/')).sort()).toEqual(
+      added.flatMap((each) => (each.isInstalled ? [each.repository] : [])).sort(),
+    );
+  });
+});
+
 describe('opening a plugin', () => {
   const HOUR = 60 * 60;
   const calls = () =>
@@ -1467,7 +1504,7 @@ describe('opening a plugin', () => {
       reader: gitHub.reader,
       store: slow,
       users: {
-        listingsInUse: async () => added,
+        listingsInUse: async () => added.map((each) => ({ isInstalled: true, ...each })),
         installedEntries: async () => [],
         contentsInUse: async () => [],
       },
@@ -1494,6 +1531,41 @@ describe('opening a plugin', () => {
     expect(await reading).toEqual({ state: 'reading' });
     expect((await statesOf(key)).own).toBeUndefined();
     expect(await catalog.read(key, 'own', UMBRELLA)).toEqual(READY);
+  });
+
+  it('keeps little of what was opened from a link and nobody installed, the last opened first', async () => {
+    const names = ['a', 'b', 'c', 'd'];
+    gitHub.repository(REPOSITORY, tools(names, 'x'.repeat(200)));
+    wanted = ['b'];
+    // Room for two of them.
+    const catalog = catalogOf({ opened: 1200 });
+    const { key } = await open(catalog);
+    const openedOf = async () => Object.keys(await statesOf(key)).sort();
+    for (const name of ['a', 'b', 'c']) {
+      now += 1;
+      expect(await catalog.read(key, name, SPROCKET)).toEqual(READY);
+    }
+    // One somebody installed counts for nothing here.
+    expect(await openedOf()).toEqual(['a', 'b', 'c']);
+    now += 1;
+    expect(await catalog.read(key, 'd', SPROCKET)).toEqual(READY);
+    expect(await openedOf()).toEqual(['b', 'c', 'd']);
+    // Opened again, it is read again, and takes the place of the one opened longest ago.
+    now += 1;
+    expect(await catalog.read(key, 'a', SPROCKET)).toEqual(READY);
+    expect(await openedOf()).toEqual(['a', 'b', 'd']);
+    // However large, the one just opened stays.
+    const tiny = catalogOf({ opened: 1 });
+    expect(await tiny.read(key, 'c', SPROCKET)).toEqual(READY);
+    expect(await openedOf()).toEqual(['b', 'c']);
+    // What is dropped goes after the grace, and what is installed stays.
+    for (const wait of [1, UNUSED_GRACE_SECONDS + 1]) {
+      now += wait;
+      await catalog.cleanUp();
+    }
+    expect((await database.db.select().from(publicPlugins)).map(({ path }) => path).sort()).toEqual(
+      ['plugins/b', 'plugins/c'],
+    );
   });
 
   it('is refused in words when its list is full', async () => {

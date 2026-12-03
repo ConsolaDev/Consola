@@ -1334,22 +1334,25 @@ export function createPluginStore(db: Database): PluginStore {
 export function createPluginCatalogUse(db: Database) {
   type PublicKey = { repositoryId: number; ref: string | null; path: string };
   return {
-    async listingsInUse(): Promise<Array<PublicKey & { repository: string }>> {
+    async listingsInUse(): Promise<
+      Array<PublicKey & { repository: string; isInstalled: boolean }>
+    > {
+      const { repositoryId, ref, path, repository, workspaceId, sourceId } = pluginMarketplaces;
       const rows = await db
-        .selectDistinct({
-          repositoryId: pluginMarketplaces.repositoryId,
-          ref: pluginMarketplaces.ref,
-          path: pluginMarketplaces.path,
-          repository: pluginMarketplaces.repository,
+        .select({
+          ...{ repositoryId, ref, path },
+          // Two workspaces may hold one under two names, before and after a rename.
+          repository: sql<string>`max(${repository})`,
+          isInstalled: sql<boolean>`count(${pluginInstalls.installId}) > 0`,
         })
         .from(pluginMarketplaces)
-        .where(eq(pluginMarketplaces.private, false));
-      // Two workspaces may hold one under two names, before and after a rename.
-      return [
-        ...new Map(
-          rows.map((row) => [`${row.repositoryId} ${row.ref ?? ''} ${row.path}`, row]),
-        ).values(),
-      ];
+        .leftJoin(
+          pluginInstalls,
+          and(eq(pluginInstalls.workspaceId, workspaceId), eq(pluginInstalls.sourceId, sourceId)),
+        )
+        .where(eq(pluginMarketplaces.private, false))
+        .groupBy(repositoryId, ref, path);
+      return rows;
     },
     async installedEntries({ repositoryId, ref, path }: PublicKey): Promise<string[]> {
       const rows = await db

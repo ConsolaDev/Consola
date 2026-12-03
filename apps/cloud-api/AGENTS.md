@@ -2630,7 +2630,9 @@ installs, updates and runs read what was stored.
   called by `main.ts` alone) runs a round at once and every ten minutes. A
   round starts with an empty listing for a kept list that has none
   (`ensureListings`), which is due: that is its first load, with a normal
-  sync's states, words and next time.
+  sync's states, words and next time. Then it syncs the kept lists, and after
+  them at most `LINKS_PER_ROUND` (4) links, of those something is installed
+  from.
 - **What a public sync reads.** The list, then only the plugins some workspace
   installed where there is something to ask (the entry leads elsewhere now, or
   names a branch), and, of a kept list, the folders of its own repository, from
@@ -2701,7 +2703,10 @@ installs, updates and runs read what was stored.
   counts until it is), and each counts once, however many name it. A sync's
   downloads, its save (`withoutRoom`) and every cleanup ask it, so none can
   disagree. A public list may make the catalog keep 512 MiB of text
-  (`SYNC_LIMITS.stored`), and so may a private one. A workspace's private
+  (`SYNC_LIMITS.stored`), and so may a private one. Of a link, the plugins that
+  were opened and nobody installed hold at most 96 MiB (`SYNC_LIMITS.opened`,
+  more than the largest install with all it needs): as another is opened, those
+  opened longest ago are not read any more. A workspace's private
   marketplaces and all its installs may make Consola keep 2 GiB, wherever it
   is stored (`workspaceStored`), counted under the workspace's lock. A plugin
   there is no room for is `refused` in words, or its stored version stays when

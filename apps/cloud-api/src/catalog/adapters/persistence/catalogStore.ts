@@ -27,6 +27,7 @@ import type { FolderState, RowFacts, SyncState, WrittenRow } from '../../../shar
 import type {
   CatalogStore,
   CatalogUse,
+  EntryRead,
   PublicContent,
   RepositorySeen,
   PublicList,
@@ -396,6 +397,32 @@ async function writeRows(
     .filter(([, row]) => row.state === 'refused' || stored.has(folderKey(row.folder)))
     .map(([name, row]) => entryRow(key, name, row, now));
   await inBatches(rows, ROWS_PER_INSERT, (batch) => tx.insert(publicPluginEntries).values(batch));
+}
+
+/** Drops the rows read longest ago of what nobody installed, until they fit: never `last`'s. */
+async function makeRoom(
+  tx: Transaction,
+  key: CatalogKey,
+  last: string,
+  { most, installed }: NonNullable<EntryRead['opened']>,
+): Promise<void> {
+  const { name, bytes, state, checkedAt } = publicPluginEntries;
+  const rows = await tx
+    .select({ name, bytes })
+    .from(publicPluginEntries)
+    .where(and(itsEntries(key), eq(state, 'ready')))
+    .orderBy(asc(checkedAt));
+  const opened = rows.filter((row) => !installed.has(row.name));
+  let held = opened.reduce((total, row) => total + (row.bytes ?? 0), 0);
+  const gone: string[] = [];
+  for (const row of opened) {
+    if (held <= most) break;
+    if (row.name === last) continue;
+    gone.push(row.name);
+    held -= row.bytes ?? 0;
+  }
+  if (gone.length === 0) return;
+  await tx.delete(publicPluginEntries).where(and(itsEntries(key), inArray(name, gone)));
 }
 
 async function inBatches<T>(
@@ -915,6 +942,7 @@ export function createCatalogStore(db: Database): CatalogStore {
               .where(and(itsEntries(key), eq(publicPluginEntries.name, name)));
           }
           await writeRows(tx, key, room.written, now);
+          if (read.opened) await makeRoom(tx, key, name, read.opened);
           return 'saved' as const;
         }),
       );

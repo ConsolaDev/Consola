@@ -113,3 +113,5 @@ export const PUBLIC_READS = {
 export const READS_WAITING_MAX = 10;
 /** How many workspaces' opened plugins are read at a time. */
 export const READS_AT_ONCE = 4;
+/** How many links one daily round syncs, after the kept lists: the rest wait for the next. */
+export const LINKS_PER_ROUND = 4;

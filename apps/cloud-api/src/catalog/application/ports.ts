@@ -131,6 +131,11 @@ export type EntryRead = {
   /** Its own row stays in its place when there is no room for it. */
   mayStay: boolean;
   most: Pick<SyncLimits, 'stored' | 'workspaceStored'>;
+  /**
+   * Of a link, the most bytes its plugins nobody installed may hold: the rows read longest ago go
+   * until they fit. Null for a kept list.
+   */
+  opened: { most: number; installed: ReadonlySet<string> } | null;
   now: string;
 };
 
@@ -258,7 +263,8 @@ export type CatalogUse = { listings: readonly CatalogKey[]; contents: readonly C
 export type CatalogUsers = {
   /** The plugins of a listing some workspace installed, by the names it lists them under. */
   installedEntries(key: CatalogKey): Promise<string[]>;
-  listingsInUse(): Promise<Array<CatalogKey & { repository: string }>>;
+  /** `isInstalled`: some workspace has a plugin of it installed. */
+  listingsInUse(): Promise<Array<CatalogKey & { repository: string; isInstalled: boolean }>>;
   contentsInUse(): Promise<ContentKey[]>;
 };
 

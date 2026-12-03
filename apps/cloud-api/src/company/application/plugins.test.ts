@@ -5,7 +5,7 @@ import { createGitHubStores } from '../adapters/persistence/gitHubStores.js';
 import * as gitHubTables from '../adapters/persistence/gitHubTables.js';
 import type { OpenDatabase } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
-import { createPluginStore } from '../adapters/persistence/plugins.js';
+import { createPluginCatalogUse, createPluginStore } from '../adapters/persistence/plugins.js';
 import {
   pluginContentFiles,
   pluginInstalls,
@@ -3292,6 +3292,21 @@ describe('a link', () => {
     expect(await syncs.cleanUp()).toBe(0);
     now += 200;
     expect(await syncs.cleanUp()).toBe(1);
+  });
+
+  it('is used by the catalog’s round once any workspace has a plugin of it installed', async () => {
+    const { repository } = gitHub.repository(REPOSITORY, standardFiles());
+    gitHub.repository('sprocket/other', standardFiles());
+    const id = await added();
+    await added(REPOSITORY, elsewhere);
+    await added('sprocket/other');
+    await installed(id, 'notes');
+    await installed(id, 'diff-tools');
+    const used = await createPluginCatalogUse(database.db).listingsInUse();
+    expect(used).toHaveLength(2);
+    expect(
+      Object.fromEntries(used.map(({ repository: name, isInstalled }) => [name, isInstalled])),
+    ).toEqual({ 'sprocket/other': false, [repository.name]: true });
   });
 
   it('is answered alike for a private repository and for none, and a limit says when it ends', async () => {

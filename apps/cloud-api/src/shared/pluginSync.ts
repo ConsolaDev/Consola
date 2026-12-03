@@ -163,6 +163,12 @@ export type SyncLimits = {
   stored: number;
   /** Bytes of texts one workspace's private marketplaces and their installs may hold together. */
   workspaceStored: number;
+  /**
+   * Bytes of texts kept of the plugins opened from one link that nobody installed: as another is
+   * opened, those opened longest ago make room. More than one install can bring at most (21 plugins
+   * of 4 MiB), so what a plugin needs never pushes the plugin out.
+   */
+  opened: number;
 };
 
 /** How much of a sync's time asking where entries lead may take, and then asking what is public. */
@@ -178,6 +184,7 @@ export const SYNC_LIMITS: SyncLimits = {
   unanswered: 3,
   stored: 512 * 1024 * 1024,
   workspaceStored: 2 * 1024 * 1024 * 1024,
+  opened: 96 * 1024 * 1024,
 };
 
 /** Where a plugin's files are kept: the catalog every workspace shares, or a workspace's own. */
