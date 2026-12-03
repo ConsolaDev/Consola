@@ -2066,7 +2066,8 @@ is of leaves them out). Their old pages (`#/subagents`, `#/commands`,
   be installed first, then those that can't be, each in its source's order (`searchListed`), the
   first `ENTRIES_SHOWN` until "Show all", with a chip for each source when there is more than one
   (`sourceFilters`). Under the chips is when they were read: for All "Lists updated 4 minutes ago",
-  the oldest of them (`oldestSync`), with any list that failed; for one, its own sync. **One nobody
+  the oldest of them (`oldestSync`), with any list that failed and, for owners and admins, one Sync
+  now for every list and private source; for one, its own sync. **One nobody
   opened yet looks as any other row**, with Install: it is read as it is opened. Only a private
   source's, which that source's sync alone reads, says "Not read yet" (`waitsForSync`). One that
   can't be installed says why in one sentence (`unsupportedWords`). One search filters both lists as
@@ -2114,8 +2115,12 @@ is of leaves them out). Their old pages (`#/subagents`, `#/commands`,
   exact time as its title; a list's first, "Reading the list for the first time…"), and Sync now for
   owners and admins. Only what went wrong is amber (`syncFailed`): one a limit holds back
   (`syncWaiting`) says how much of a private source was read and that the rest follow on their own.
-  Sync now never says it worked when GitHub was not asked (`syncOutcome`, `heldWords`). While one
-  syncs, the page reads itself again every few seconds, quietly. A member is never shown a private
+  Sync now never says it worked when GitHub was not asked (`syncOutcome`, `heldWords`): what there was
+  is read first, since a page open for long may show what another sync has changed since. All's
+  Sync now (`useSyncAll`) asks for one after another, waits for those that go on, and says one result
+  (`syncedAllWords`). A press that read a list, but not some of its plugins, says only that they are
+  tried again (`part`); a source at rest does not say its list was read, so it says the API's words.
+  While one syncs, the page reads itself again every few seconds, quietly. A member is never shown a private
   source's plugins inside (`mayPreview`): only each entry's own words. Remove is a private source's
   alone (`PrivateSources`), refused in words while a plugin of it is installed. A page opened from
   another takes the keyboard to its title, once it has one, shows no ring for it, and starts at its

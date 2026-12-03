@@ -11605,7 +11605,7 @@ export interface components {
             syncedAt: string | null;
             /** @description Why its last sync did not finish, in words, or null. */
             syncProblem: string | null;
-            /** @description When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it. */
+            /** @description When it syncs next on its own, or null while a sync runs and for a link nothing is installed from, which syncs no more on its own. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it. */
             nextSyncAt: string | null;
         };
         /** @description Something that could not be read, where and why. */

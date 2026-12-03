@@ -190,8 +190,9 @@ const PluginSourceView = z
     }),
     nextSyncAt: z.union([time(), z.null()]).openapi({
       description:
-        'When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ' +
-        'ten minutes, so it may be a little past: then the next round has it.',
+        'When it syncs next on its own, or null while a sync runs and for a link nothing is ' +
+        'installed from, which syncs no more on its own. Syncs start in rounds, every ten minutes, ' +
+        'so it may be a little past: then the next round has it.',
     }),
   })
   .openapi('PluginSourceView', { description: 'Where plugins come from, as it is stored.' });

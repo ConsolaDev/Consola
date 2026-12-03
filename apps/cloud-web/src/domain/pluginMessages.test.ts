@@ -6,6 +6,7 @@ import {
   linkedTitle,
   listsUpdatedTitle,
   listsUpdatedWords,
+  partWords,
   placeWords,
   sourceInUse,
   tryAgainAtWords,
@@ -63,6 +64,8 @@ import {
   skillNotes,
   sourceWords,
   syncFailed,
+  syncAllNowWords,
+  syncedAllWords,
   syncOutcome,
   syncWords,
   textWords,
@@ -73,7 +76,7 @@ import {
   updatedNotice,
   versionWords,
 } from './pluginMessages';
-import type { SyncFacts } from './pluginMessages';
+import type { SyncedOne, SyncFacts } from './pluginMessages';
 import type {
   PluginFailure,
   PluginPartsHeld,
@@ -753,6 +756,121 @@ describe('a source’s sync', () => {
     );
   });
 
+  it('says first that a private one was read in part, when the rest went wrong', () => {
+    const failed: SyncFacts = {
+      ...waiting,
+      syncWaiting: false,
+      syncProblem: 'GitHub did not answer. One plugin is still to read: handover.',
+    };
+    expect(syncWords({ ...failed, readCount: 4, pluginCount: 5 }, NOW)).toBe(
+      'Some plugins weren’t read: GitHub did not answer. One plugin is still to read: handover. Next try at 17:20.',
+    );
+    // A list or a link does not say how many were read: why it failed is the API's to say.
+    expect(syncWords({ ...failed, kind: 'list', readCount: null }, NOW)).toBe(
+      'Last sync didn’t finish: GitHub did not answer. One plugin is still to read: handover. Next try at 17:20.',
+    );
+  });
+
+  it('says no next time of a link that nothing is installed from', () => {
+    const link: SyncFacts = { ...ok, kind: 'link', readCount: null, nextSyncAt: null };
+    expect(syncWords(link, NOW)).toBe('Checked 5 minutes ago');
+    expect(heldWords(link, NOW)).toMatch(/not read again\.$/);
+    expect(heldWords(link, NOW, true)).toBe('GitHub can’t be read right now.');
+    expect(
+      syncWords({ ...link, syncState: 'failed', syncProblem: 'GitHub did not answer.' }, NOW),
+    ).toBe('Last sync didn’t finish: GitHub did not answer.');
+  });
+
+  it('tells a list that was read, less some plugins, from one that was not', () => {
+    const list: SyncFacts = { ...ok, kind: 'list', readCount: null };
+    const failed = { ...list, syncState: 'failed', nextSyncAt: next } as const;
+    expect(syncOutcome(list, { ...failed, syncedAt: ago(0) })).toBe('part');
+    expect(syncOutcome(list, failed)).toBe('failed');
+    const own = { ...ok, readCount: 2, pluginCount: 5 };
+    expect(syncOutcome(own, { ...own, syncState: 'failed', readCount: 4 })).toBe('part');
+    expect(syncOutcome(own, { ...own, syncState: 'failed', nextSyncAt: next })).toBe('failed');
+    expect(partWords({ nextSyncAt: next }, NOW)).toBe(
+      'Some plugins weren’t read. Consola tries again at 17:20.',
+    );
+    expect(partWords({ nextSyncAt: null }, NOW)).toBe('Some plugins weren’t read.');
+  });
+
+  it('says what all of them came to, once, and never that one not read worked', () => {
+    const all = (outcomes: ReadonlyArray<[string, SyncedOne['outcome'], number?]>) =>
+      syncedAllWords(
+        outcomes.map(([name, outcome, minutes = 180]) => ({
+          ...{ name, outcome, syncedAt: ago(minutes), nextSyncAt: next },
+        })),
+        NOW,
+      );
+    expect(
+      all([
+        ['Consola', 'current'],
+        ['Claude Code', 'current'],
+      ]),
+    ).toBeNull();
+    expect(
+      all([
+        ['Consola', 'held', 3],
+        ['Claude Code', 'held', 4],
+      ]),
+    ).toBe(
+      'Consola and Claude Code were read less than ten minutes ago, so they were not read again.',
+    );
+    expect(
+      all([
+        ['Consola', 'current'],
+        ['Claude Code', 'held', 4],
+      ]),
+    ).toBe(
+      'Consola is up to date. Claude Code was read less than ten minutes ago, so it was not read again.',
+    );
+    // Not read, and nobody said why: only that is said.
+    expect(
+      all([
+        ['Consola', 'current'],
+        ['Claude Code', 'held'],
+      ]),
+    ).toBe('Consola is up to date. Claude Code was not read again just now.');
+    expect(
+      all([
+        ['Consola', 'refused'],
+        ['Claude Code', 'refused'],
+      ]),
+    ).toBe('GitHub can’t be read right now. The next sync is at 17:20.');
+    expect(
+      all([
+        ['Consola', 'current'],
+        ['Claude Code', 'part', 0],
+        ['sprocket/private-plugins', 'refused'],
+      ]),
+    ).toBe(
+      'Consola is up to date. Some plugins of Claude Code weren’t read. Consola tries again at 17:20. ' +
+        'GitHub can’t be read right now, so sprocket/private-plugins could not be. The next sync is at 17:20.',
+    );
+    expect(
+      all([
+        ['Consola', 'waiting'],
+        ['Claude Code', 'failed'],
+        ['a/one', 'current'],
+        ['a/two', 'current'],
+        ['a/three', 'current'],
+        ['a/four', 'current'],
+      ]),
+    ).toBe(
+      '4 of them are up to date. Consola was read in part. The rest follows on its own at 17:20. ' +
+        'Claude Code couldn’t be read.',
+    );
+    expect(all([['a/one\u{202E}', 'syncing']])).toBe('a/one[U+202E] is still being read.');
+  });
+
+  it('names what all of them are, for a screen reader', () => {
+    expect(syncAllNowWords([{ kind: 'list' }, { kind: 'list' }])).toBe('Sync all lists now');
+    expect(syncAllNowWords([{ kind: 'list' }, { kind: 'private' }])).toBe(
+      'Sync all lists and private sources now',
+    );
+  });
+
   it('says what Sync now came to, and never that it worked when GitHub was not asked', () => {
     expect(syncOutcome(ok, { ...ok, syncedAt: ago(0) })).toBe('current');
     expect(syncOutcome(ok, { ...ok })).toBe('held');
@@ -774,6 +892,11 @@ describe('a source’s sync', () => {
     );
     expect(heldWords({ ...waiting, nextSyncAt: ago(1) }, NOW)).toMatch(/in a few minutes\.$/);
     expect(heldWords({ ...waiting, nextSyncAt: null }, NOW)).toMatch(/not read again\.$/);
+    // Nothing says why one read long ago was not read again.
+    expect(heldWords({ ...waiting, syncedAt: ago(180) }, NOW)).toBe(
+      'It was not read again just now. The next sync is at 17:20.',
+    );
+    expect(heldWords({ ...ok, syncedAt: null }, NOW)).toBe('It was not read again just now.');
     // The daily sync to come is no answer to a press of now.
     expect(heldWords({ ...ok, nextSyncAt: next }, NOW)).toMatch(/not read again\.$/);
   });
@@ -983,6 +1106,27 @@ describe('what went wrong', () => {
       link.message,
     );
     expect(problemWords({ path: '', message: 'a\nb' })).toEqual({ where: '', what: 'a b' });
+  });
+
+  it('says whole why one more link is too many, and when another lookup may be made', () => {
+    const tooMany =
+      'A workspace has at most 30 links. One that nothing is installed from goes two hours after it was last looked up.';
+    expect(
+      messageForPluginFailure(
+        { kind: 'invalid-source', problems: [{ path: 'link', message: tooMany }] },
+        'connected',
+      ),
+    ).toBe(tooMany);
+    const resetsAt = new Date(2026, 11, 2, 12, 40);
+    const spent: PluginFailure = {
+      kind: 'github-rate-limited',
+      message: 'Consola can read only so much from GitHub an hour, and that is used up for now.',
+      resetsAt: resetsAt.toISOString(),
+    };
+    expect(messageForPluginFailure(spent, 'connected')).toBe(
+      'Consola can read only so much from GitHub an hour, and that is used up for now. Nothing changed.',
+    );
+    expect(tryAgainAtWords(resetsAt, NOW)).toBe('Try again at 12:40.');
   });
 
   it('names the plugins that need one', () => {

@@ -23,13 +23,16 @@ import {
   NO_PLUGINS_MANAGE,
   noPluginMatches,
   NOTHING_LEFT,
+  partWords,
   PLUGINS_TITLE,
   pluginsIntro,
   removedNotice,
   SEARCH_PLUGINS,
   showAllPluginsWords,
   syncFailed,
+  SYNCING,
   syncWords,
+  UP_TO_DATE,
 } from '../domain/pluginMessages';
 import { ENTRIES_SHOWN, mayPreview, oneLine } from '../domain/plugins';
 import type {
@@ -76,7 +79,16 @@ import { ReadAgain, StaleNote } from './PluginParts';
 import { InstalledRow, ListedRow } from './PluginRows';
 import { PrivateSources } from './PrivateSources';
 import type { SectionProps } from './sections';
-import { SyncButton, SyncSaid, SyncWords, useSourceSync, useSyncPresses } from './SourceSync';
+import {
+  isPart,
+  isSynced,
+  SyncButton,
+  SyncSaid,
+  SyncWords,
+  useSourceSync,
+  useSyncAll,
+  useSyncPresses,
+} from './SourceSync';
 import type { SyncPresses } from './SourceSync';
 import { useAvailablePlugins, useConnectionsHeld, useLinkedSource, usePlugins } from './usePlugins';
 import type { AvailableAnswer, LinkedAnswer } from './usePlugins';
@@ -675,7 +687,7 @@ function ListSyncs({ sources, ...shared }: SyncsProps) {
   return others.length === 0 ? (
     <ChosenSync key={first.sourceId} {...shared} source={first} />
   ) : (
-    <ListsUpdated sources={sources} />
+    <ListsUpdated {...shared} sources={sources} />
   );
 }
 
@@ -698,14 +710,24 @@ function ChosenSync({
   );
 }
 
-/** When the lists were last read, all of them, and any that could not be. */
-function ListsUpdated({ sources }: { sources: readonly PluginSource[] }) {
+/**
+ * When the lists were last read, all of them, and any that could not be, with Sync now for them and
+ * the private sources whose plugins are shown too.
+ */
+function ListsUpdated({ workspace, view, sources, presses, onChanged }: SyncsProps) {
+  const { gitHub, canManage } = view;
   const now = new Date(useNow(60_000));
+  const synced = view.sources.filter(isSynced);
+  const sync = useSyncAll({ workspace, sources: synced, presses, onSynced: onChanged });
   const read = sources.filter(({ syncedAt }) => syncedAt !== null);
   const oldest = oldestSync(read);
   const isFirst = sources.some(isFirstSync);
   const failing = sources.filter(
-    (each) => !isFirstSync(each) && (syncFailed(each) || each.syncedAt === null),
+    (each) =>
+      !isFirstSync(each) &&
+      each.syncState !== 'syncing' &&
+      !presses.of(each.sourceId).asking &&
+      (syncFailed(each) || each.syncedAt === null),
   );
   return (
     <div className="plugins-chosen">
@@ -714,6 +736,8 @@ function ListsUpdated({ sources }: { sources: readonly PluginSource[] }) {
           <LoaderCircle className="connections-spin" size={12} aria-hidden="true" />
           {FIRST_LIST}
         </span>
+      ) : sync.current || sync.running ? (
+        <span className="sync-words">{sync.running ? SYNCING : UP_TO_DATE}</span>
       ) : (
         oldest !== null && (
           <span className="sync-words" title={listsUpdatedTitle(oldest, now)}>
@@ -721,14 +745,24 @@ function ListsUpdated({ sources }: { sources: readonly PluginSource[] }) {
           </span>
         )
       )}
-      {failing.map((source) => (
-        <p key={source.sourceId} className="sync-said sync-words" data-failed={syncFailed(source)}>
-          {syncFailed(source) && <TriangleAlert size={13} aria-hidden="true" />}
-          <span>
-            {oneLine(source.title)}: {syncWords(source, now)}
-          </span>
-        </p>
-      ))}
+      {canManage && <SyncButton source={synced} sync={sync} />}
+      <SyncSaid sync={sync} gitHub={gitHub} />
+      {failing.map((source) => {
+        const part = isPart(presses.of(source.sourceId), source);
+        const failed = syncFailed(source) && !part;
+        return (
+          <p
+            key={source.sourceId}
+            className="plugins-failing sync-words"
+            data-failed={failed || undefined}
+          >
+            {failed && <TriangleAlert size={13} aria-hidden="true" />}
+            <span>
+              {oneLine(source.title)}: {part ? partWords(source, now) : syncWords(source, now)}
+            </span>
+          </p>
+        );
+      })}
     </div>
   );
 }

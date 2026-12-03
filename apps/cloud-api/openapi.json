@@ -5377,7 +5377,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it."
+            "description": "When it syncs next on its own, or null while a sync runs and for a link nothing is installed from, which syncs no more on its own. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it."
           }
         },
         "required": [

@@ -108,8 +108,10 @@
   margin-right: -8px;
 }
 
-.plugins-chosen > .sync-said {
+.plugins-chosen > .sync-said,
+.plugins-chosen > .plugins-failing {
   flex-basis: 100%;
+  margin: 0;
   text-align: right;
 }
 
@@ -125,7 +127,8 @@
     margin-left: -8px;
   }
 
-  .plugins-chosen > .sync-said {
+  .plugins-chosen > .sync-said,
+  .plugins-chosen > .plugins-failing {
     text-align: left;
   }
 }

@@ -137,6 +137,13 @@ export const CLEAR_SEARCH = 'Clear the search';
 export const OPENS_GITHUB = ' (opens GitHub in a new tab)';
 export const OPENS_TAB = ' (opens in a new tab)';
 
+/** What All's Sync now syncs, for a screen reader: every list, and every private source there is. */
+export function syncAllNowWords(sources: ReadonlyArray<Pick<PluginSource, 'kind'>>): string {
+  return sources.some(({ kind }) => kind === 'private')
+    ? 'Sync all lists and private sources now'
+    : 'Sync all lists now';
+}
+
 /** "Sync Sprocket plugins now", for a screen reader: what a row's Sync now syncs. */
 export function syncNowWords(title: string): string {
   return `Sync ${oneLine(title)} now`;
@@ -457,6 +464,8 @@ export type SyncOutcome =
   | 'syncing'
   /** A limit stopped it part-way, and it goes on by itself. */
   | 'waiting'
+  /** It was read, and GitHub did not answer for some of its plugins. */
+  | 'part'
   | 'failed'
   /** GitHub was not asked. */
   | 'held';
@@ -475,25 +484,125 @@ export function syncOutcome(before: SyncFacts, after: SyncFacts): SyncOutcome {
     before.readCount === after.readCount;
   if (isSame) return 'held';
   if (after.syncState === 'ok') return 'current';
-  return after.syncWaiting ? 'waiting' : 'failed';
+  if (after.syncWaiting) return 'waiting';
+  // Only a list that was read has a new time, and only a sync that read plugins reads more of them.
+  const wasRead =
+    before.syncedAt !== after.syncedAt || (before.readCount ?? 0) < (after.readCount ?? 0);
+  return wasRead ? 'part' : 'failed';
 }
 
+/** How long after a read the server reads the same source again for nobody. */
+const READ_LATELY_MS = 10 * 60_000;
+
+/** Whether a source is known to have been read less than ten minutes ago. */
+function readLately({ syncedAt }: Pick<SyncFacts, 'syncedAt'>, now: Date): boolean {
+  if (syncedAt === null) return false;
+  return now.getTime() - new Date(syncedAt).getTime() < READ_LATELY_MS;
+}
+
+const GITHUB_HELD = 'GitHub can’t be read right now.';
+
 /**
- * What Sync now says when nothing was read: it was read too recently, or GitHub or the limit for
- * reading it `refused`. When the next sync is, where that is soon: the daily one is no help.
+ * What Sync now says when nothing was read: it was read too recently, it waits its turn (the API
+ * does not say so, so nothing is said of why), or GitHub or the limit for reading it `refused`. When
+ * the next sync is, where that is soon: the daily one is no help.
  */
 export function heldWords(
-  sync: Pick<SyncFacts, 'nextSyncAt' | 'syncState'>,
+  sync: Pick<SyncFacts, 'nextSyncAt' | 'syncState' | 'syncedAt'>,
   now: Date,
   refused = false,
 ): string {
   const next = nextWords(sync.nextSyncAt, now);
   const held = refused
-    ? 'GitHub can’t be read right now.'
-    : 'It was read less than ten minutes ago, so it was not read again.';
+    ? GITHUB_HELD
+    : readLately(sync, now)
+      ? 'It was read less than ten minutes ago, so it was not read again.'
+      : 'It was not read again just now.';
   return next === null || (!refused && sync.syncState === 'ok')
     ? held
     : `${held} The next sync is ${next}.`;
+}
+
+/** What GitHub did not answer for, once the rest was read: nothing to see to. */
+export function partWords(sync: Pick<SyncFacts, 'nextSyncAt'>, now: Date): string {
+  const next = nextWords(sync.nextSyncAt, now);
+  const part = 'Some plugins weren’t read.';
+  return next === null ? part : `${part} Consola tries again ${next}.`;
+}
+
+/** What All's Sync now came to for one source, by the name on its chip. */
+export type SyncedOne = Pick<SyncFacts, 'nextSyncAt' | 'syncedAt'> & {
+  name: string;
+  /** `refused`: GitHub, or a limit for reading it, did not let it be read. */
+  outcome: SyncOutcome | 'refused';
+};
+
+/** How many sources a sentence names before it only counts them. */
+const SOURCES_NAMED = 3;
+
+/**
+ * What All's Sync now came to, in one line: what is up to date, then what is not and when it is tried
+ * again. Null when all of it is up to date. Why one went wrong is said where that source is.
+ */
+export function syncedAllWords(all: readonly SyncedOne[], now: Date): string | null {
+  const said = (
+    keep: (one: SyncedOne) => boolean,
+    words: (names: string, isOne: boolean, next: string | null) => string,
+  ): string[] => {
+    const kept = all.filter(keep);
+    if (kept.length === 0) return [];
+    const names =
+      kept.length > SOURCES_NAMED
+        ? `${kept.length} of them`
+        : listed(kept.map(({ name }) => oneLine(name, 60)));
+    const times = kept.flatMap(({ nextSyncAt }) => (nextSyncAt === null ? [] : [nextSyncAt]));
+    const [first] = times.sort((a, b) => Date.parse(a) - Date.parse(b));
+    return [words(names, kept.length === 1, nextWords(first ?? null, now))];
+  };
+  if (all.every(({ outcome }) => outcome === 'current')) return null;
+  const lately = (one: SyncedOne) => one.outcome === 'held' && readLately(one, now);
+  return [
+    ...said(
+      ({ outcome }) => outcome === 'current',
+      (names, isOne) => `${names} ${isOne ? 'is' : 'are'} up to date.`,
+    ),
+    ...said(
+      ({ outcome }) => outcome === 'syncing',
+      (names, isOne) => `${names} ${isOne ? 'is' : 'are'} still being read.`,
+    ),
+    ...said(
+      ({ outcome }) => outcome === 'part',
+      (names, _isOne, next) =>
+        `Some plugins of ${names} weren’t read.${next === null ? '' : ` Consola tries again ${next}.`}`,
+    ),
+    ...said(
+      ({ outcome }) => outcome === 'waiting',
+      (names, isOne, next) =>
+        `${names} ${isOne ? 'was' : 'were'} read in part. The rest follows on its own${next === null ? '' : ` ${next}`}.`,
+    ),
+    ...said(
+      lately,
+      (names, isOne) =>
+        `${names} ${isOne ? 'was' : 'were'} read less than ten minutes ago, so ${isOne ? 'it was' : 'they were'} not read again.`,
+    ),
+    ...said(
+      (one) => one.outcome === 'held' && !lately(one),
+      (names, isOne) => `${names} ${isOne ? 'was' : 'were'} not read again just now.`,
+    ),
+    ...said(
+      ({ outcome }) => outcome === 'refused',
+      (names, _isOne, next) => {
+        const held = all.every(({ outcome }) => outcome === 'refused')
+          ? GITHUB_HELD
+          : `GitHub can’t be read right now, so ${names} could not be.`;
+        return next === null ? held : `${held} The next sync is ${next}.`;
+      },
+    ),
+    ...said(
+      ({ outcome }) => outcome === 'failed',
+      (names) => `${names} couldn’t be read.`,
+    ),
+  ].join(' ');
 }
 
 const SINCE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
@@ -584,7 +693,7 @@ export function isFirstSync(sync: Pick<SyncFacts, 'kind' | 'syncState' | 'synced
  * A source's sync, on one quiet line: when it last synced, that it syncs, how much of a private one
  * was read and when the rest is, or, when something went wrong, the API's words for it, on one line, and
  * when it tries again. One that did not finish kept what it had read, so it is not said to have
- * failed.
+ * failed, and a private one that was read in part says so first.
  */
 export function syncWords(sync: SyncFacts, now: Date): string {
   const { readCount, pluginCount } = sync;
@@ -601,8 +710,8 @@ export function syncWords(sync: SyncFacts, now: Date): string {
       if (!sync.syncWaiting) {
         const problem = sync.syncProblem === null ? '' : oneLine(sync.syncProblem, 300);
         const said = problem.replace(/[.!?…]+$/u, '');
-        const failed =
-          said === '' ? 'Last sync didn’t finish.' : `Last sync didn’t finish: ${said}.`;
+        const what = isPart ? 'Some plugins weren’t read' : 'Last sync didn’t finish';
+        const failed = said === '' ? `${what}.` : `${what}: ${said}.`;
         return next === null ? failed : `${failed} Next try ${next}.`;
       }
       if (isPart) {
