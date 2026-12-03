@@ -559,6 +559,32 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
   }
 
   /**
+   * What a connection's calls carry when the one it holds is to be renewed: the new token; or, when
+   * none came in time, the one it holds, until that ends, unless its server `refused` it. It is read
+   * again first, so one of another version, or one let go of meanwhile, is never carried.
+   */
+  async function renewed(
+    sealer: BoundSealer,
+    relay: RelaySignIn,
+    connection: StoredConnection,
+    now: SignInNow,
+    asks: { waitMs: number; refused: Sealed | null; recheck: boolean },
+  ): Promise<Credential> {
+    const got = await refreshed(sealer, relay, connection, now, asks);
+    if (got.kind !== 'unavailable') return got;
+    const { workspaceId, connectionId, credentialVersion } = connection;
+    const held = await store.signInNow(workspaceId, connectionId);
+    if (held === null || held.version !== credentialVersion) return got;
+    if (held.health === 'needs_reconnect' && !asks.recheck) return got;
+    const { access } = held.secrets;
+    if (access === null || access.sealed === asks.refused) return got;
+    const ends = access.expiresAt === null ? Infinity : Date.parse(access.expiresAt) / 1000;
+    if (!(ends > ports.clock.nowSeconds())) return got;
+    const token = open(sealer, connection, access, 'access_token');
+    return token === null ? got : secretOf(token, access.sealed, access.expiresAt);
+  }
+
+  /**
    * The server answered 401 to a token got because it had answered 401 already: the connection needs
    * a person, while that token is still the one it holds.
    */
@@ -578,7 +604,8 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
      * is reconnected; `recheck`, a person's own Check or edit, tries what it holds all the same. A
      * token close to its end (`tokenFresh`) is refreshed first (or, for a service
      * account, got afresh), as is one its server `refused` (its sealed text), while it is still the
-     * one held: one saved since is answered as it is, and one with nothing to renew it needs
+     * one held; when no new one comes in time, the one held is carried until it ends, unless it was
+     * refused. One saved since is answered as it is, and one with nothing to renew it needs
      * reconnecting. One found to need reconnecting is set so, and said in one report line by ids
      * alone. One whose address, or what it acts with, changed since it was read (another
      * `credentialVersion`) is `unavailable`: what it holds now is not for the call that asked.
@@ -615,7 +642,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
         // A token that does not open is got afresh: the secret is what matters.
         if (held?.kind === 'secret') return held;
         if (ports.relay === null) return UNAVAILABLE;
-        return refreshed(sealer, ports.relay, connection, now, { waitMs, refused });
+        return renewed(sealer, ports.relay, connection, now, { waitMs, refused, recheck });
       }
       if (now.settings.oauth === null) {
         return stopped(connection, now, 'it has not been signed in to.');
@@ -628,7 +655,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
         return stopped(connection, now, SERVER_REFUSED);
       }
       if (ports.relay === null) return UNAVAILABLE;
-      return refreshed(sealer, ports.relay, connection, now, { waitMs, refused });
+      return renewed(sealer, ports.relay, connection, now, { waitMs, refused, recheck });
     },
 
     refusedAgain,

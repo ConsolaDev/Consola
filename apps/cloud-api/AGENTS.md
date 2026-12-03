@@ -2441,8 +2441,10 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   `credential_version`, and one that could not reach the service is not asked again for `REFRESH_FAILED_SECONDS` (5 s).
   Another process looks again every half second until the lease goes or ends.
   A run's caller waits `RUN_WAITS_MS` (4 s: the relay gives up on a resolve at
-  5 s) and is told `unavailable`; a Check waits 25 s. The refresh goes on, and
-  the next ask uses what it saved. A refresh the service refuses (any error in
+  5 s); a Check waits 25 s. The refresh goes on, and the next ask uses what it
+  saved. A caller no new token came for in time gets the one held, read again,
+  until that ends, unless its server refused it (`renewed`); else it is told
+  `unavailable`. That holds for a service account too. A refresh the service refuses (any error in
   words, in a 200 too) sets `needs_reconnect`, only while the token is still
   the one it began from (`needsReconnect`), and a later save that succeeds takes
   that back. A page in the way (the relay's `other`: HTML, a bare 403 or 404) is

@@ -22,6 +22,7 @@ import type {
   ProbeAnswer,
   RelaySignIn,
   TokensAnswer,
+  Waits,
 } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
 import type { McpConnectionInput, McpCredentialsInput } from './mcpConnections.js';
@@ -134,7 +135,7 @@ const relay: RelaySignIn = {
 const tokensAsked = () => asked.filter((each) => each.route === 'clientCredentials');
 const revoked = () => asked.filter((e) => e.route === 'revoke').map((e) => e.input.token);
 
-const credentials = () =>
+const credentials = (waits: Waits = systemWaits) =>
   createMcpCredentials({
     store,
     sealer,
@@ -142,7 +143,7 @@ const credentials = () =>
     configured: [],
     clock,
     ids: { newId: () => `lease-${++made}` },
-    waits: systemWaits,
+    waits,
     report: (line) => reported.push(line),
   });
 
@@ -434,6 +435,48 @@ describe('a connection that acts as a service account', () => {
     token = () => ({ kind: 'unavailable' });
     expect(await carried(id)).toMatchObject({ kind: 'unavailable' });
     expect((await found(id)).health).toBe('ok');
+  });
+
+  it('carries the token it holds until that ends, while its token address does not answer', async () => {
+    const id = await added(serviceInput);
+    now += 3600 - REFRESH_BEFORE_SECONDS;
+    for (const answer of [
+      { kind: 'unavailable' },
+      { kind: 'refused', code: 'other' },
+      { kind: 'relay_unavailable' },
+    ] satisfies TokensAnswer[]) {
+      token = () => answer;
+      expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'at-1' });
+    }
+    expect(await mcp().check(eli(), id)).toMatchObject({
+      kind: 'checked',
+      connection: { health: 'ok' },
+    });
+    // Nor does it wait for one that hangs: the ask goes on, for the next.
+    const { clientCredentials } = relay;
+    let answer: (value: TokensAnswer) => void = () => {};
+    const hangs = new Promise<TokensAnswer>((resolve) => {
+      answer = resolve;
+    });
+    relay.clientCredentials = () => hangs;
+    try {
+      const cases = credentials({ wait: async () => {} });
+      expect(await cases.secretFor(await found(id))).toMatchObject({ secret: 'at-1' });
+      answer({ kind: 'unavailable' });
+      await cases.settled();
+    } finally {
+      relay.clientCredentials = clientCredentials;
+    }
+    token = () => ({ kind: 'unavailable' });
+    // One its server refused is never sent again.
+    const refused = (await secrets(id))?.access?.sealed ?? null;
+    expect(await credentials().secretFor(await found(id), { refused })).toMatchObject({
+      kind: 'unavailable',
+    });
+    now += REFRESH_BEFORE_SECONDS - 1;
+    expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'at-1' });
+    now += 1;
+    expect(await carried(id)).toMatchObject({ kind: 'unavailable', at: 'token_address' });
   });
 
   it('says its token address did not answer, never the relay, on a Check and as it is added', async () => {
@@ -1137,6 +1180,15 @@ describe('changing who a connection acts as', () => {
     } finally {
       relay.refresh = refresh;
     }
+  });
+
+  it('carries a person’s token until it ends, while the service that renews it does not answer', async () => {
+    const id = await KINDS.oauth();
+    // The stand-in’s refresh answers nothing.
+    now += 3599;
+    expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'at-person' });
+    now += 1;
+    expect(await carried(id)).toMatchObject({ kind: 'unavailable', at: 'token_address' });
   });
 
   it('stays a person’s while a page in the way answers for their renewal, and ends on a refusal', async () => {
