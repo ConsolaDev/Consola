@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLanes } from '../../shared/lanes.js';
 import { folderKey, SYNC_CUT_OFF_SECONDS, UNUSED_GRACE_SECONDS } from '../../shared/pluginSync.js';
 import type { SyncLimits } from '../../shared/pluginSync.js';
@@ -563,8 +563,11 @@ describe('GitHub’s limit for reads with no credential', () => {
       nextSyncAt: resetsAt,
     });
     gitHub.askedSince();
-    now += 1199;
+    // Within ten minutes of that sync, it is one that just began.
     expect(await catalog.refresh(listing, UMBRELLA)).toEqual({ kind: 'busy' });
+    now += 1199;
+    const limited = { kind: 'failed', failure: { kind: 'rate-limited', resetsAt } };
+    expect(await catalog.refresh(listing, UMBRELLA)).toEqual(limited);
     expect(await catalog.lookUp('sprocket/another', null, '', UMBRELLA)).toMatchObject({
       kind: 'rate-limited',
     });
@@ -575,6 +578,53 @@ describe('GitHub’s limit for reads with no credential', () => {
     now += 1;
     expect(await catalog.syncDue()).toBe(1);
     expect((await listingOf(key)).sync.state).toBe('ok');
+  });
+
+  it('is said to a person’s Sync now, which leaves the list as it was', async () => {
+    gitHub.repository(REPOSITORY, tools(['notes']));
+    const catalog = catalogOf();
+    const { key } = await open(catalog, REPOSITORY, UMBRELLA);
+    now += 20 * 3600;
+    const { sync } = await listingOf(key);
+    for (let index = 0; index < PUBLIC_READS.asker.calls / 2; index++) {
+      gitHub.repository(`sprocket/tools-${index}`, tools(['notes']));
+      await catalog.lookUp(`sprocket/tools-${index}`, null, '', SPROCKET);
+    }
+    gitHub.askedSince();
+    const listing = { ...key, repository: REPOSITORY };
+    const resetsAt = new Date((now + 3600) * 1000).toISOString();
+    expect(await catalog.refresh(listing, SPROCKET)).toEqual({
+      kind: 'failed',
+      failure: { kind: 'rate-limited', resetsAt },
+    });
+    expect(gitHub.askedSince()).toEqual([]);
+    expect((await listingOf(key)).sync).toEqual(sync);
+    // Another’s is its own, and while it runs, the first is told it runs.
+    let goOn = () => {};
+    gitHub.state.gate = new Promise((resolve) => {
+      goOn = resolve;
+    });
+    const running = catalog.refresh(listing, UMBRELLA);
+    await vi.waitFor(async () => expect((await listingOf(key)).sync.state).toBe('syncing'));
+    expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'busy' });
+    goOn();
+    expect(await running).toMatchObject({ kind: 'synced' });
+  });
+
+  it('never marks a list as waiting for one person’s spent downloads', async () => {
+    const wide = Array.from({ length: PUBLIC_READS.asker.downloads }, (_, index) => `k${index}`);
+    gitHub.repository(REPOSITORY, tools(wide));
+    wanted = [];
+    const catalog = catalogOf();
+    const { key } = await open(catalog, REPOSITORY, UMBRELLA);
+    now += 1200;
+    for (const name of wide) await catalog.read(key, name, SPROCKET);
+    const { sync } = await listingOf(key);
+    expect(await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET)).toMatchObject({
+      kind: 'failed',
+      failure: { kind: 'rate-limited' },
+    });
+    expect((await listingOf(key)).sync).toEqual(sync);
   });
 
   it('is shared out: one workspace’s adds never use up another’s, nor the round’s', async () => {

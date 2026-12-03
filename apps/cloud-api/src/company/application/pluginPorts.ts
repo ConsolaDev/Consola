@@ -182,7 +182,7 @@ export type PublicListing = {
 export type SyncAnswer =
   /** It saved what it read: all of the list, or as much as one sync could (`cut`). */
   | { kind: 'synced'; cut: boolean }
-  /** Nothing was asked: another runs, one began a short while ago, or reads wait their turn. */
+  /** Nothing was asked: another runs, or one began a short while ago. */
   | { kind: 'busy' }
   | { kind: 'missing' }
   | { kind: 'invalid'; problems: PluginProblem[] }
@@ -211,7 +211,10 @@ export type PublicPluginCatalog = {
    * the asker may have read.
    */
   read(key: PublicKey, name: string, asker: PublicAsker): Promise<PublicReading>;
-  /** A person's Sync now, unless one began in the last ten minutes. */
+  /**
+   * A person's Sync now, unless one runs or began in the last ten minutes (`busy`). What a limit of
+   * GitHub's, or of the asker's, stops is `failed`, with until when.
+   */
   refresh(listing: PublicKey & { repository: string }, asker: PublicAsker): Promise<SyncAnswer>;
   /** As much of each as is asked for. */
   listings(parts: readonly PublicPart[]): Promise<PublicListing[]>;

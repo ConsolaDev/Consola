@@ -38,6 +38,7 @@ import {
   catalogKeyText,
   LINKS_PER_ROUND,
   maySyncForPerson,
+  mayStartForPerson,
   NOT_PUBLIC,
   PUBLIC_ASKED_AGAIN_SECONDS,
   PUBLIC_HOLDS_SECONDS,
@@ -80,6 +81,8 @@ const KEPT_KEYS: CatalogKey[] = KEPT_LISTS.map(({ repositoryId }) => ({
   ref: null,
   path: '',
 }));
+/** What a list takes to be read: which commit it is at, and its file. */
+const READS_OF_A_LIST = { calls: CALLS_PER_RESOLVE, downloads: 1 };
 /** The daily round's lane: one listing at a time, beside what people ask for. */
 const ROUND_LANE = 'catalog';
 
@@ -91,7 +94,7 @@ type RateLimitedNow = { kind: 'rate-limited'; resetsAt: string | null };
 export type SyncAnswer =
   /** It saved what it read: all of the list, or as much as it could (`cut`). */
   | { kind: 'synced'; cut: boolean }
-  /** Nothing was asked: another runs, one began in the last ten minutes, or reads wait their turn. */
+  /** Nothing was asked: another runs, one began in the last ten minutes, or the round waits its turn. */
   | { kind: 'busy' }
   | { kind: 'missing' }
   | { kind: 'invalid'; problems: PluginProblem[] }
@@ -595,11 +598,17 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     asked: { asker: AskerOrRound; given?: PublicList },
   ): Promise<SyncAnswer> {
     const { asker, given } = asked;
-    // Nothing is marked, and nothing asked, while its reads wait their turn.
-    if (!given && quota.stopOf(asker, { calls: CALLS_PER_RESOLVE })) {
-      return { kind: 'busy' };
-    }
     const now = clock.nowSeconds();
+    // Nothing is marked, and nothing asked, while its reads wait their turn.
+    const stop = given ? null : quota.stopOf(asker, READS_OF_A_LIST);
+    if (stop) {
+      // A person hears which: a sync that runs or just began, or a limit, and until when.
+      const before = typeof asker === 'string' ? null : await store.listing(key, []);
+      const isOnItsWay = before !== null && !mayStartForPerson(before.sync, now);
+      return typeof asker === 'string' || isOnItsWay
+        ? { kind: 'busy' }
+        : { kind: 'failed', failure: unreadable(stop) };
+    }
     // It waited, and the list was read again meanwhile: what is stored is newer.
     if (given && isStale(given, await store.listing(key, []))) return { kind: 'busy' };
     const started = await store.startSync(key, {
@@ -897,8 +906,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     read,
 
     /**
-     * A person's Sync now: a sync, unless one began in the last ten minutes, or what the asker, or
-     * GitHub, allows is spent: then what is stored stays as it was.
+     * A person's Sync now: a sync, unless one runs or began in the last ten minutes (`busy`), or what
+     * the asker, or GitHub, allows is spent (`failed`, with until when). Then what is stored, and how
+     * its syncs stand, stay as they were.
      */
     async refresh(listing: CatalogKey & { repository: string }, asker: Asker): Promise<SyncAnswer> {
       const { repository, ...key } = listing;

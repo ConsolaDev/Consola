@@ -1,5 +1,5 @@
 import type { Marketplace, Plugin, PluginProblem } from '@consola/factory-spec';
-import { SYNC_THROTTLE_SECONDS } from '../../shared/pluginSync.js';
+import { SYNC_CUT_OFF_SECONDS, SYNC_THROTTLE_SECONDS } from '../../shared/pluginSync.js';
 import type { SyncFacts } from '../../shared/pluginSync.js';
 
 /*
@@ -69,6 +69,15 @@ export type CatalogListing = {
 export function maySyncForPerson(sync: SyncFacts, now: number): boolean {
   if (sync.startedAt === null) return true;
   return now - Date.parse(sync.startedAt) / 1000 >= SYNC_THROTTLE_SECONDS;
+}
+
+/** The same, and no sync of it runs: one that started long ago and never finished was cut off. */
+export function mayStartForPerson(sync: SyncFacts, now: number): boolean {
+  const isRunning =
+    sync.state === 'syncing' &&
+    sync.startedAt !== null &&
+    now - Date.parse(sync.startedAt) / 1000 < SYNC_CUT_OFF_SECONDS;
+  return !isRunning && maySyncForPerson(sync, now);
 }
 
 /** What a public marketplace anyone can no longer read says. */

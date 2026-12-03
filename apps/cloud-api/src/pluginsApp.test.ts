@@ -651,8 +651,10 @@ describe('a limit for reading GitHub', () => {
       },
     });
     expect(await installed(sourceId, 'review-kit')).toHaveLength(1);
-    await tenMinutesLater();
+    // Just after a sync began, it is as it was. Later, the limit is what stops it.
     expect((await ask('POST', SYNC, { sourceId }, owner)).status).toBe(200);
+    await tenMinutesLater();
+    expect(await ask('POST', SYNC, { sourceId }, owner)).toMatchObject(limited);
     expect(gitHub.asked).toHaveLength(asked);
   });
 });

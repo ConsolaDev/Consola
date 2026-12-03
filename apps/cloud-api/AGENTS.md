@@ -2516,8 +2516,10 @@ installs, updates and runs read what was stored.
     `repository_unavailable` or `github_rate_limited`;
   - `GET /api/plugin-sources/{sourceId}`: a source and its plugins, each
     `ready`, `refused` (with why) or `not_read` (no files Consola may offer now);
-  - `POST …/sync`: syncs it now, at most once in ten minutes, and waits
-    `SYNC_WAIT_MS` (20 s);
+  - `POST …/sync`: syncs it now, and waits `SYNC_WAIT_MS` (20 s). 200 with the
+    source as it was while a sync runs or one began in the last ten minutes, and
+    503 `github_rate_limited`, with its time, when a limit stops it: GitHub's,
+    the person's or the workspace's. Then nothing is marked on the list;
   - `DELETE …`: a private source's alone: 204, or 409 `source_in_use`, naming
     the installs. A list or a link is 404 `source_not_found`;
   - `POST …/plugins/{name}/read`: how the plugin's reading stands (below);
