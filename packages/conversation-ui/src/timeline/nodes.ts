@@ -5,6 +5,7 @@
  */
 import type {
   OrchestrationV2RunAttempt,
+  OrchestrationV2RuntimeRequest,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from '@consola/conversation';
@@ -27,7 +28,12 @@ export interface WorkStep {
   readonly item: OrchestrationV2TurnItem;
   readonly source: TurnItemRef;
   readonly entry: WorkLogEntry;
+  /** How a request to the person ended, for a step that is one. */
+  readonly answer?: RequestAnswer | undefined;
 }
+
+/** How a request ended: the person allowed it, refused it, or nobody answers it any more. */
+export type RequestAnswer = 'Approved' | 'Declined' | 'Closed';
 
 export type TimelineNodeKind =
   /** A message someone sent. */
@@ -69,14 +75,34 @@ interface ItemFacts {
 
 const factsByItem = new WeakMap<OrchestrationV2TurnItem, ItemFacts>();
 
-function factsOf(row: TimelineRow): ItemFacts {
+type Request = OrchestrationV2RuntimeRequest;
+type Requests = ReadonlyMap<string, Request>;
+const NO_REQUESTS: Requests = new Map();
+
+/** How `item` ended, when it is a request: the item itself tells a refusal from no answer by none. */
+function answerOf(item: OrchestrationV2TurnItem, requests: Requests): RequestAnswer | undefined {
+  if (item.type !== 'approval_request' && item.type !== 'user_input_request') return undefined;
+  if (item.type === 'user_input_request') return 'Closed';
+  if (item.status === 'completed') return 'Approved';
+  const decision = requests.get(item.requestId)?.decision;
+  return decision === 'decline' || decision === 'cancel' ? 'Declined' : 'Closed';
+}
+
+function factsOf(row: TimelineRow, requests: Requests = NO_REQUESTS): ItemFacts {
   const { item } = row;
+  const answer = answerOf(item, requests);
   const kept = factsByItem.get(item);
-  if (kept !== undefined && kept.step.key === row.key) return kept;
+  if (kept !== undefined && kept.step.key === row.key && kept.step.answer === answer) return kept;
   const times = turnItemTimes(item);
   const tool = item.type === 'dynamic_tool' ? item : undefined;
   const facts: ItemFacts = {
-    step: { key: row.key, item, source: row.source, entry: workLogEntryOf(item) },
+    step: {
+      key: row.key,
+      item,
+      source: row.source,
+      entry: workLogEntryOf(item),
+      ...(answer === undefined ? {} : { answer }),
+    },
     startedAt: times.startedAt,
     endedAt: times.updatedAt,
     app: tool !== undefined && mcpAppFromToolItem(tool) !== undefined,
@@ -100,6 +126,10 @@ function asksThePerson(item: OrchestrationV2TurnItem, closed: ReadonlySet<string
   if (!WAITING.has(item.status) || closed.has(item.requestId)) return false;
   return item.type === 'approval_request' || item.questionAnswer === undefined;
 }
+
+/** The thread's requests, by their ids. */
+const requestsOf = (projection: OrchestrationV2ThreadProjection): Requests =>
+  new Map(projection.runtimeRequests.map((request) => [String(request.id), request] as const));
 
 /** Requests that were answered, or that nobody waits on any more. */
 export function closedRequestIds(projection: OrchestrationV2ThreadProjection): ReadonlySet<string> {
@@ -226,6 +256,7 @@ export function timelineNodes(
   options: NodeOptions,
 ): readonly TimelineNode[] {
   const closed = closedRequestIds(projection);
+  const requests = requestsOf(projection);
   const attemptOf = attemptReader(projection);
   const stopped = new Set<string>(
     projection.runs.flatMap((run) => (ENDED_RUN.has(run.status) ? [String(run.id)] : [])),
@@ -236,7 +267,7 @@ export function timelineNodes(
   const nodes: TimelineNode[] = [];
   for (const row of rows) {
     if (drawsNothing(row, stopped)) continue;
-    const facts = factsOf(row);
+    const facts = factsOf(row, requests);
     const { kind, member, foldable } = classify(row, facts, closed, options);
     nodes.push({
       kind,

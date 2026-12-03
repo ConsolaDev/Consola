@@ -10,6 +10,7 @@ import {
 import { workEntryLabel } from '@consola/conversation-client/work-log/entry';
 import {
   resolveWorkEntryToolPresentation,
+  summarizeToolGroup,
   toolGroupAction,
   toolGroupSummaryKind,
   workEntryDisplayIndicatesToolFailure,
@@ -48,8 +49,29 @@ const GROUP_ICONS: Readonly<Record<ToolGroupSummaryKind, LogIconName>> = {
   mixed: 'hammer',
 };
 
+/** Whether a step is a request to the person, which is no tool of the agent's. */
+const isRequest = ({ answer }: WorkStep): boolean => answer !== undefined;
+
+export interface GroupSummary {
+  readonly label: string;
+  /** A step of it failed. */
+  readonly failed: boolean;
+}
+
+/** What a group's line says: t3's words for its steps. A request to the person is not one. */
+export function groupSummary(steps: readonly WorkStep[]): GroupSummary {
+  const tools = steps.filter((step) => !isRequest(step));
+  if (tools.length === 0) {
+    return { label: steps.length === 1 ? '1 request' : `${steps.length} requests`, failed: false };
+  }
+  const { summary, hasFailure } = summarizeToolGroup(tools.map((step) => step.entry));
+  return { label: summary, failed: hasFailure };
+}
+
 /** The icon of a group of steps. */
-export function groupIcon(steps: readonly WorkStep[]): LogIconName {
+export function groupIcon(all: readonly WorkStep[]): LogIconName {
+  const steps = all.filter((step) => !isRequest(step));
+  if (steps.length === 0) return 'message';
   const surface = steps.findLast(({ entry }) => entry.toolSurface !== undefined)?.entry.toolSurface;
   return surface ?? GROUP_ICONS[toolGroupSummaryKind(steps.map((step) => step.entry))];
 }
@@ -89,7 +111,9 @@ export interface StepOutcome {
 
 const WENT_WELL: StepOutcome = { failed: false, words: null, spoken: null };
 
-export function stepOutcome({ entry, item }: WorkStep): StepOutcome {
+export function stepOutcome({ entry, item, answer }: WorkStep): StepOutcome {
+  // A request says how it ended as its first words (`stepLabel`).
+  if (answer !== undefined) return WENT_WELL;
   if (entry.toolLifecycleStatus === 'declined') {
     return { failed: false, words: 'declined', spoken: null };
   }
@@ -116,7 +140,18 @@ export function editCounts({ item }: WorkStep): EditCounts | null {
 }
 
 /** What a step's row says. */
-export function stepLabel({ entry, item }: WorkStep, workspaceRoot: string | undefined): string {
+export function stepLabel(
+  { entry, item, answer }: WorkStep,
+  workspaceRoot: string | undefined,
+): string {
+  if (answer !== undefined) {
+    const asked =
+      item.type === 'user_input_request'
+        ? // A question is Markdown; its line is plain words.
+          (item.questions[0]?.question ?? entry.label).replaceAll('`', '')
+        : workEntryLabel(entry, workspaceRoot);
+    return `${answer}: ${asked}`;
+  }
   if (item.type === 'subagent') return formatSubagentDisplayTitle(entry.label);
   return workEntryLabel(entry, workspaceRoot);
 }

@@ -4,10 +4,7 @@
  * images stay under them, whether the group is open or not.
  */
 import { summarizeSubagentStatuses } from '@consola/conversation-client/state/subagent-display';
-import {
-  liveThoughtLine,
-  summarizeToolGroup,
-} from '@consola/conversation-client/work-log/presentation';
+import { liveThoughtLine } from '@consola/conversation-client/work-log/presentation';
 import { useId, useLayoutEffect, useMemo, useRef } from 'react';
 
 import { useConversationView } from '../context.ts';
@@ -20,7 +17,8 @@ import { useDisclosure, useLog } from './context.ts';
 import { LogIcon } from './icons.tsx';
 import { StepImages } from './Images.tsx';
 import { LogLine } from './LogLine.tsx';
-import { groupIcon, stepIcon, stepLabel } from './present.ts';
+import { groupIcon, groupSummary, stepIcon, stepLabel } from './present.ts';
+import type { GroupSummary } from './present.ts';
 import { EditCountsView } from './StepBody.tsx';
 import { StepRow } from './StepRow.tsx';
 
@@ -29,14 +27,12 @@ const AT_END_PX = 4;
 /** A group this much taller than its box shows whole: two rows are not worth a scroll. */
 const SLACK_PX = 52;
 
-/** The text of a group's summary, and whether a step of it failed. */
-function useSummary(entry: WorkEntry): { readonly label: string; readonly failed: boolean } {
-  const { steps, subagents } = entry;
-  return useMemo(() => {
-    if (subagents) return { label: `${steps.length} subagents`, failed: false };
-    const { summary, hasFailure } = summarizeToolGroup(steps.map((step) => step.entry));
-    return { label: summary, failed: hasFailure };
-  }, [steps, subagents]);
+/** The text of a group's line, and whether a step of it failed. */
+function useSummary({ steps, subagents }: WorkEntry): GroupSummary {
+  return useMemo(
+    () => (subagents ? { label: `${steps.length} subagents`, failed: false } : groupSummary(steps)),
+    [steps, subagents],
+  );
 }
 
 /**
