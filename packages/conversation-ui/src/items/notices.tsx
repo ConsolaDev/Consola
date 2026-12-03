@@ -7,9 +7,18 @@ import { contextCompactionLabel } from '@consola/conversation-client/work-log/pr
 import { useState } from 'react';
 
 import { resetClockWords } from '../composer/usageLimit.ts';
+import {
+  AlertIcon,
+  CompactIcon,
+  ConversationIcon,
+  ForkIcon,
+  HandoffIcon,
+  StoppedIcon,
+} from '../copy/icons.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
+import { Divider } from './Divider.tsx';
 import type { ItemOf } from './messages.tsx';
-import { Disclosure, ItemHeader, ItemRow, Tag } from './parts.tsx';
+import { Disclosure, ItemHeader, ItemRow } from './parts.tsx';
 
 export function RunInterruptRequestView({
   item,
@@ -18,10 +27,12 @@ export function RunInterruptRequestView({
 }) {
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <ItemHeader label={item.message.trim() || 'Stopping the turn'} status={item.status} />
-      {item.unresponsiveAt === undefined ? null : (
-        <div className="cui-item-detail">The agent has not stopped yet.</div>
-      )}
+      <Divider
+        active={item.status === 'running' || item.status === 'pending'}
+        detail={item.unresponsiveAt === undefined ? undefined : 'The agent has not stopped yet.'}
+        icon={<StoppedIcon />}
+        label={item.message.trim() || 'Stopping the turn'}
+      />
     </ItemRow>
   );
 }
@@ -33,7 +44,7 @@ export function RunInterruptResultView({
 }) {
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <ItemHeader label={item.message.trim() || 'The turn stopped'} />
+      <Divider icon={<StoppedIcon />} label={item.message.trim() || 'The turn stopped'} />
     </ItemRow>
   );
 }
@@ -137,7 +148,12 @@ export function ErrorView({ item }: { readonly item: ItemOf<'error'> }) {
 export function CompactionView({ item }: { readonly item: ItemOf<'compaction'> }) {
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <ItemHeader label={contextCompactionLabel(item)} />
+      <Divider
+        active={item.status === 'running' || item.status === 'pending'}
+        icon={item.status === 'failed' ? <AlertIcon /> : <CompactIcon />}
+        label={contextCompactionLabel(item)}
+        tone={item.status === 'failed' ? 'danger' : 'plain'}
+      />
       {item.summary?.trim() ? (
         <Disclosure summary="Summary">
           <Markdown className="cui-muted" text={item.summary} />
@@ -157,11 +173,14 @@ const HANDOFF_STRATEGIES: Record<ItemOf<'handoff'>['strategy'], string> = {
 
 export function HandoffView({ item }: { readonly item: ItemOf<'handoff'> }) {
   const target = item.toModel ?? item.toProviderInstanceId;
+  const from = item.fromModelSelections?.map((selection) => selection.model).join(', ');
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <ItemHeader
+      <Divider
+        detail={`${from ? `from ${from}, ` : ''}with ${HANDOFF_STRATEGIES[item.strategy]}`}
+        icon={<HandoffIcon />}
         label={`Handed over to ${target}`}
-        detail={`with ${HANDOFF_STRATEGIES[item.strategy]}`}
+        tone={item.status === 'failed' ? 'danger' : 'plain'}
       />
       {item.summary?.trim() ? (
         <Disclosure summary="What was handed over">
@@ -175,9 +194,15 @@ export function HandoffView({ item }: { readonly item: ItemOf<'handoff'> }) {
 export function ForkView({ item }: { readonly item: ItemOf<'fork'> }) {
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <ItemHeader label="Forked into another conversation">
-        <Tag color="gray">{item.targetThreadId}</Tag>
-      </ItemHeader>
+      <Divider
+        icon={<ForkIcon />}
+        label={
+          // The conversation the fork made says where it came from.
+          item.threadId === item.targetThreadId
+            ? 'Forked from another conversation'
+            : 'Forked into another conversation'
+        }
+      />
     </ItemRow>
   );
 }
@@ -185,9 +210,11 @@ export function ForkView({ item }: { readonly item: ItemOf<'fork'> }) {
 export function ThreadCreatedView({ item }: { readonly item: ItemOf<'thread_created'> }) {
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <ItemHeader label={`Started a conversation on ${item.targetModel}`}>
-        <Tag color="gray">{item.targetProviderInstanceId}</Tag>
-      </ItemHeader>
+      <Divider
+        detail={item.targetProviderInstanceId}
+        icon={<ConversationIcon />}
+        label={`Started a conversation on ${item.targetModel}`}
+      />
     </ItemRow>
   );
 }

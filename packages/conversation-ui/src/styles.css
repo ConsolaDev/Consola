@@ -2432,3 +2432,506 @@
   flex-direction: column;
   min-height: 0;
 }
+
+/*
+ * Code (`code/`): the colours of what a piece of code is. Radix Themes' own scales, so each turns
+ * with the page's light or dark theme with nothing drawn again. Colour alone, never weight or
+ * style, so no text moves as the colours come.
+ */
+.consola-conversation .cui-code-keyword {
+  color: var(--purple-11);
+}
+
+.consola-conversation .cui-code-string {
+  color: var(--grass-11);
+}
+
+.consola-conversation .cui-code-escape {
+  color: var(--teal-11);
+}
+
+.consola-conversation .cui-code-constant {
+  color: var(--orange-11);
+}
+
+.consola-conversation .cui-code-function {
+  color: var(--blue-11);
+}
+
+.consola-conversation .cui-code-type {
+  color: var(--cyan-11);
+}
+
+.consola-conversation .cui-code-property {
+  color: var(--indigo-11);
+}
+
+.consola-conversation .cui-code-variable {
+  color: var(--bronze-11);
+}
+
+.consola-conversation .cui-code-tag {
+  color: var(--crimson-11);
+}
+
+.consola-conversation .cui-code-attribute {
+  color: var(--amber-11);
+}
+
+.consola-conversation :is(.cui-code-comment, .cui-code-punctuation, .cui-code-hunk) {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-code-heading {
+  color: var(--blue-11);
+}
+
+.consola-conversation .cui-code-link {
+  color: var(--accent-11);
+}
+
+.consola-conversation .cui-code-inserted {
+  color: var(--green-11);
+}
+
+.consola-conversation .cui-code-deleted {
+  color: var(--red-11);
+}
+
+/*
+ * A block of code (`code/CodeBlock.tsx`), as t3's chat frames one: what it is at the top left, its
+ * buttons at the top right. Not wrapped, it scrolls sideways.
+ */
+.consola-conversation .cui-code-block {
+  margin: 0 0 var(--space-3);
+  overflow: hidden;
+  border: 1px solid var(--gray-a4);
+  border-radius: var(--radius-4);
+  background: var(--gray-a2);
+}
+
+.consola-conversation .cui-markdown > .cui-code-block:last-child {
+  margin-bottom: 0;
+}
+
+.consola-conversation .cui-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) 0 var(--space-3);
+  user-select: none;
+}
+
+.consola-conversation .cui-code-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray-11);
+  font-family: var(--code-font-family);
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-code-title[data-file] {
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-code-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.consola-conversation .cui-code-block .cui-code-pre {
+  margin: 0;
+  padding: var(--space-1) var(--space-3) var(--space-3);
+  overflow-x: auto;
+  border-radius: 0;
+  background: none;
+  color: var(--gray-12);
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-2);
+  white-space: pre;
+  scrollbar-width: thin;
+  tab-size: 4;
+}
+
+.consola-conversation .cui-code-block .cui-code-pre code {
+  padding: 0;
+  background: none;
+  font-family: var(--code-font-family);
+  font-size: inherit;
+}
+
+.consola-conversation .cui-code-block[data-wrapped="true"] .cui-code-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A table, as t3's chat draws one: rules between rows alone, scrolling in a box of its own. */
+.consola-conversation .cui-code-table {
+  margin: 0 0 var(--space-3);
+}
+
+.consola-conversation .cui-markdown > .cui-code-table:last-child {
+  margin-bottom: 0;
+}
+
+.consola-conversation .cui-code-table .cui-table-scroll {
+  margin: 0;
+  scrollbar-width: thin;
+}
+
+.consola-conversation .cui-code-table table {
+  width: 100%;
+  overflow-wrap: normal;
+}
+
+.consola-conversation .cui-code-table :is(th, td) {
+  max-width: 24rem;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--gray-a4);
+  overflow-wrap: break-word;
+  text-align: start;
+  vertical-align: top;
+}
+
+.consola-conversation .cui-code-table :is(th, td)[align="center"] {
+  text-align: center;
+}
+
+.consola-conversation .cui-code-table :is(th, td)[align="right"] {
+  text-align: end;
+}
+
+.consola-conversation .cui-code-table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.consola-conversation .cui-code-table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.consola-conversation .cui-code-table th {
+  border-bottom-color: var(--gray-a6);
+  background: none;
+}
+
+.consola-conversation .cui-code-table-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+/* A fold in Markdown, as t3's chat draws one: rules above and below, its arrow turning. */
+.consola-conversation .cui-markdown details {
+  padding: 0;
+  border: 0;
+  border-block: 1px solid var(--gray-a4);
+  border-radius: 0;
+}
+
+.consola-conversation .cui-markdown details > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  list-style: none;
+}
+
+.consola-conversation .cui-markdown details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.consola-conversation .cui-markdown details > summary::before {
+  flex: none;
+  width: 0.4em;
+  height: 0.4em;
+  margin: 0 0.25em;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  color: var(--gray-11);
+  content: "";
+  transform: rotate(45deg);
+}
+
+.consola-conversation .cui-markdown details[open] > summary {
+  margin-bottom: 0;
+}
+
+.consola-conversation .cui-markdown details[open] > summary::before {
+  transform: rotate(135deg);
+}
+
+.consola-conversation .cui-markdown details > :not(summary) {
+  margin-inline-start: var(--space-5);
+}
+
+.consola-conversation .cui-markdown details > summary:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+  border-radius: var(--radius-1);
+}
+
+/* Inline code keeps to its sentence, and a long one wraps. */
+.consola-conversation .cui-markdown :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-2);
+  background: var(--gray-a3);
+  font-size: 0.85em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/*
+ * Messages (`items/messages.tsx`): the person's bubble, a long message folded, and the line under
+ * each with its time and its copy button, which comes on hover or with the keyboard in it.
+ */
+.consola-conversation .cui-msg-person {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.consola-conversation .cui-msg-person > .cui-user-message {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 80%;
+  margin-left: 0;
+  padding: var(--space-3);
+  border-radius: 16px;
+}
+
+.consola-conversation .cui-msg-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  margin-top: var(--space-1);
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.consola-conversation .cui-msg-meta[data-end] {
+  margin-top: 0;
+  padding-inline-end: var(--space-1);
+}
+
+.consola-conversation .cui-msg:is(:hover, :focus-within) .cui-msg-meta {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .consola-conversation .cui-msg-meta {
+    opacity: 1;
+  }
+}
+
+.consola-conversation .cui-msg-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.consola-conversation .cui-msg-ended {
+  margin-top: var(--space-2);
+}
+
+/* The small icon buttons: Radix's ghost button reaches past its box by its padding; here it does not. */
+.consola-conversation .cui-msg-action {
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-2);
+}
+
+.consola-conversation .cui-msg-action[aria-pressed="true"] {
+  background: var(--gray-a4);
+}
+
+/* A long message or plan, folded: its end fades, and the button under it opens it. */
+.consola-conversation .cui-msg-fold-body[data-folded="true"] {
+  max-height: 176px;
+  overflow: clip;
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+}
+
+.consola-conversation .cui-msg-plan .cui-msg-fold-body[data-folded="true"] {
+  max-height: 300px;
+}
+
+.consola-conversation .cui-msg-fold-button {
+  display: block;
+  margin: var(--space-2) 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gray-11);
+  font: inherit;
+  font-size: var(--font-size-1);
+  cursor: pointer;
+}
+
+.consola-conversation .cui-msg-fold-button:hover {
+  color: var(--gray-12);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.consola-conversation .cui-msg-fold-button:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+  border-radius: var(--radius-1);
+}
+
+/* New paragraphs of an answer fade in as they come; a row drawn again has nothing to fade. */
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-assistant-message[data-streaming] > .cui-markdown > * {
+    transition: opacity 400ms ease-out;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+/* A proposed plan's card: what it is, its title and its copy button, then the plan. */
+.consola-conversation .cui-msg-plan {
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: 16px;
+}
+
+.consola-conversation .cui-msg-plan-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.consola-conversation .cui-msg-plan-header .cui-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-msg-plan-actions {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.consola-conversation .cui-msg-plan .cui-msg-fold-button {
+  margin-inline: auto;
+}
+
+/* A to-do list: each step's mark, then its words. */
+.consola-conversation .cui-msg-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.consola-conversation .cui-msg-steps .cui-step-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--line-height-2);
+  color: var(--gray-9);
+}
+
+.consola-conversation .cui-msg-steps [data-step-status="running"] .cui-step-mark {
+  color: var(--accent-11);
+}
+
+.consola-conversation .cui-msg-steps [data-step-status="completed"] .cui-step-mark {
+  color: var(--green-11);
+}
+
+.consola-conversation .cui-msg-steps [data-step-status="running"] .cui-msg-step-text {
+  font-weight: 500;
+}
+
+.consola-conversation .cui-msg-steps [data-step-status="pending"] .cui-msg-step-text {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-msg-step-text {
+  min-width: 0;
+}
+
+/* A line across the conversation: what happened to it, between two rules. */
+.consola-conversation .cui-msg-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-msg-divider::before,
+.consola-conversation .cui-msg-divider::after {
+  flex: 1 1 var(--space-4);
+  height: 1px;
+  background: var(--gray-a5);
+  content: "";
+}
+
+.consola-conversation .cui-msg-divider-words {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px var(--space-2);
+  min-width: 0;
+  text-align: center;
+}
+
+.consola-conversation .cui-msg-divider[data-tone="danger"] {
+  color: var(--red-11);
+}
+
+.consola-conversation .cui-msg-divider[data-tone="danger"] .cui-item-detail {
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-msg-divider[data-active] .cui-msg-divider-words {
+    animation: cui-pulse 1.6s ease-in-out infinite;
+  }
+}
+
+/* A notification: one line, its mark, what happened and how it ended. */
+.consola-conversation .cui-msg-notification {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+  min-width: 0;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-msg-notification > svg {
+  flex: none;
+}
+
+.consola-conversation .cui-msg-notification[data-outcome="completed"] > svg {
+  color: var(--green-11);
+}
+
+.consola-conversation .cui-msg-notification[data-outcome="failed"] > svg {
+  color: var(--red-11);
+}
+
+.consola-conversation .cui-msg-notification .cui-item-label {
+  font-weight: 400;
+}

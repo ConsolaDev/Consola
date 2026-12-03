@@ -1,15 +1,29 @@
 /** What people and agents say: messages, thinking, plans, to-do lists and notifications. */
 import type { ChatAttachment, OrchestrationV2TurnItem } from '@consola/conversation';
 
+import { composerFileLinksToPlainText } from '@consola/conversation-client/shared/composer-inline-tokens';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
-import { useMemo } from 'react';
+import { useContext, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { AttachmentStrip } from '../attachments/AttachmentStrip.tsx';
 import { useConversationView } from '../context.ts';
+import { CopyAction } from '../copy/IconAction.tsx';
+import {
+  AlertIcon,
+  BellIcon,
+  StepDoneIcon,
+  StepPendingIcon,
+  StepRunningIcon,
+  StoppedIcon,
+} from '../copy/icons.tsx';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { hostPresentation } from './hostMessages.ts';
+import { Folded, MessageMeta, ShowMessageMetaContext } from './messageParts.tsx';
 import { Disclosure, formatBytes, ItemHeader, ItemRow, StatusBadge, Tag } from './parts.tsx';
+import type { ItemStatus } from './parts.tsx';
+import { readPlan } from './plan.ts';
 
 export type ItemOf<K extends OrchestrationV2TurnItem['type']> = Extract<
   OrchestrationV2TurnItem,
@@ -66,36 +80,75 @@ export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'
   const sender =
     app !== undefined ? `Sent by the ${app.server} app` : (host?.sender ?? SENDERS[item.createdBy]);
   const text = <Markdown chips={chips} text={item.text} />;
+  const sentAt = item.startedAt ?? item.updatedAt;
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <div
-        className="cui-user-message"
-        data-sender={app !== undefined ? 'mcp-app' : host === undefined ? undefined : 'host'}
-      >
-        {sender === undefined ? null : <div className="cui-item-detail">{sender}</div>}
-        {host?.lead === undefined ? null : <p className="cui-message-lead">{host.lead}</p>}
-        {host?.fold !== undefined ? (
-          <Disclosure summary={host.fold}>{text}</Disclosure>
-        ) : item.workflowScript === true ? (
-          <Disclosure summary="A workflow's script">{text}</Disclosure>
-        ) : (
-          text
-        )}
-        <Attachments attachments={item.attachments} />
-        {item.status === 'failed' ? <StatusBadge status="failed" /> : null}
+      <div className="cui-msg cui-msg-person">
+        <div
+          className="cui-user-message"
+          data-sender={app !== undefined ? 'mcp-app' : host === undefined ? undefined : 'host'}
+        >
+          {sender === undefined ? null : <div className="cui-item-detail">{sender}</div>}
+          {host?.lead === undefined ? null : <p className="cui-message-lead">{host.lead}</p>}
+          {host?.fold !== undefined ? (
+            <Disclosure summary={host.fold}>{text}</Disclosure>
+          ) : item.workflowScript === true ? (
+            <Disclosure summary="A workflow's script">{text}</Disclosure>
+          ) : (
+            <Folded less="Show less" more="Show more">
+              {text}
+            </Folded>
+          )}
+          <Attachments attachments={item.attachments} />
+          {item.status === 'failed' ? <StatusBadge status="failed" /> : null}
+        </div>
+        <MessageMeta
+          at={sentAt.epochMilliseconds}
+          end
+          label="Copy message"
+          // A file the person linked reads as its name, as its chip does.
+          text={composerFileLinksToPlainText(item.text)}
+        />
       </div>
     </ItemRow>
   );
 }
 
-export function AssistantMessageView({ item }: { readonly item: ItemOf<'assistant_message'> }) {
+/** An answer that is still being written, or waits to be. */
+const UNFINISHED: ReadonlySet<ItemStatus> = new Set(['pending', 'running', 'waiting']);
+
+export function AssistantMessageView({
+  item,
+  showMeta,
+}: {
+  readonly item: ItemOf<'assistant_message'>;
+  /** Whether a finished answer draws its line; `ShowMessageMetaContext` says so without it. */
+  readonly showMeta?: boolean | undefined;
+}) {
+  const shownByList = useContext(ShowMessageMetaContext);
+  // New paragraphs fade in as they come, but a row drawn again never fades what it already showed.
+  const [firstText] = useState(item.text);
+  const finished = !item.streaming && !UNFINISHED.has(item.status);
+  const endedAt = item.completedAt ?? item.updatedAt;
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <div className="cui-assistant-message" aria-busy={item.streaming}>
+      <div
+        aria-busy={item.streaming}
+        className="cui-msg cui-assistant-message"
+        data-streaming={(item.streaming && item.text !== firstText) || undefined}
+      >
         <Markdown text={item.text} />
         <Attachments attachments={item.attachments ?? []} />
         {item.streaming ? (
           <span aria-label="Writing" className="cui-streaming" role="status" />
+        ) : null}
+        {finished && item.status !== 'completed' ? (
+          <div className="cui-msg-ended">
+            <StatusBadge status={item.status} />
+          </div>
+        ) : null}
+        {finished && (showMeta ?? shownByList) && item.text.trim() !== '' ? (
+          <MessageMeta at={endedAt.epochMilliseconds} label="Copy message" text={item.text} />
         ) : null}
       </div>
     </ItemRow>
@@ -114,18 +167,34 @@ export function ReasoningView({ item }: { readonly item: ItemOf<'reasoning'> }) 
 }
 
 export function ProposedPlanView({ item }: { readonly item: ItemOf<'proposed_plan'> }) {
+  const { title, body } = useMemo(() => readPlan(item.markdown), [item.markdown]);
   return (
     <ItemRow kind={item.type} status={item.status} tone="request">
-      <div className="cui-card">
-        <ItemHeader label="Proposed plan" status={item.status} />
-        <Markdown text={item.markdown} />
+      <div className="cui-card cui-msg-plan">
+        <div className="cui-msg-plan-header">
+          <Tag color="gray">Plan</Tag>
+          <span className="cui-item-label">{title ?? 'Proposed plan'}</span>
+          <StatusBadge status={item.status} />
+          <span className="cui-msg-plan-actions">
+            <CopyAction label="Copy plan" text={item.markdown.trim()} />
+          </span>
+        </div>
+        <Folded less="Fold the plan" more="Show the whole plan">
+          <Markdown text={body} />
+        </Folded>
+        {item.streaming ? (
+          <span aria-label="Writing" className="cui-streaming" role="status" />
+        ) : null}
       </div>
     </ItemRow>
   );
 }
 
-const STEP_MARKS = { pending: '○', running: '◐', completed: '●' } as const;
-const STEP_LABELS = { pending: 'To do', running: 'In progress', completed: 'Done' } as const;
+const STEPS = {
+  pending: { label: 'To do', icon: <StepPendingIcon /> },
+  running: { label: 'In progress', icon: <StepRunningIcon /> },
+  completed: { label: 'Done', icon: <StepDoneIcon /> },
+} as const;
 
 export function TodoListView({ item }: { readonly item: ItemOf<'todo_list'> }) {
   const done = item.steps.filter((step) => step.status === 'completed').length;
@@ -133,13 +202,13 @@ export function TodoListView({ item }: { readonly item: ItemOf<'todo_list'> }) {
     <ItemRow kind={item.type} status={item.status} tone="work">
       <ItemHeader label="To-do list" detail={`${done} of ${item.steps.length} done`} />
       {item.explanation?.trim() ? <Markdown className="cui-muted" text={item.explanation} /> : null}
-      <ol className="cui-steps">
+      <ol className="cui-steps cui-msg-steps">
         {item.steps.map((step) => (
           <li className="cui-step" data-step-status={step.status} key={step.id}>
-            <span aria-label={STEP_LABELS[step.status]} className="cui-step-mark" role="img">
-              {STEP_MARKS[step.status]}
+            <span aria-label={STEPS[step.status].label} className="cui-step-mark" role="img">
+              {STEPS[step.status].icon}
             </span>
-            <span>{step.text}</span>
+            <span className="cui-msg-step-text">{step.text}</span>
           </li>
         ))}
       </ol>
@@ -147,25 +216,34 @@ export function TodoListView({ item }: { readonly item: ItemOf<'todo_list'> }) {
   );
 }
 
-const OUTCOMES: Record<
-  ItemOf<'notification'>['outcome'],
-  { readonly label: string; readonly color: 'green' | 'red' | 'gray' | 'blue' }
-> = {
-  completed: { label: 'Completed', color: 'green' },
-  failed: { label: 'Failed', color: 'red' },
-  cancelled: { label: 'Cancelled', color: 'gray' },
-  updated: { label: 'Updated', color: 'blue' },
-  unknown: { label: 'Unknown', color: 'gray' },
+const OUTCOMES: Record<ItemOf<'notification'>['outcome'], string> = {
+  completed: 'Finished',
+  failed: 'Failed',
+  cancelled: 'Stopped',
+  updated: 'Updated',
+  unknown: 'Finished',
 };
 
+const OUTCOME_ICONS: Partial<Record<ItemOf<'notification'>['outcome'], ReactNode>> = {
+  completed: <StepDoneIcon />,
+  failed: <AlertIcon />,
+  cancelled: <StoppedIcon />,
+};
+
+/** One line: what happened, and how it ended; more about it behind a disclosure. */
 export function NotificationView({ item }: { readonly item: ItemOf<'notification'> }) {
-  const outcome = OUTCOMES[item.outcome];
   return (
     <ItemRow kind={item.type} status={item.status} tone="work">
-      <ItemHeader label={item.summary}>
-        <Tag color={outcome.color}>{outcome.label}</Tag>
-      </ItemHeader>
-      {item.detail?.trim() ? <Markdown className="cui-muted" text={item.detail} /> : null}
+      <div className="cui-msg-notification" data-outcome={item.outcome}>
+        {OUTCOME_ICONS[item.outcome] ?? <BellIcon />}
+        <span className="cui-item-label">{item.summary}</span>
+        <span className="cui-item-detail">{OUTCOMES[item.outcome]}</span>
+      </div>
+      {item.detail?.trim() ? (
+        <Disclosure summary="Details">
+          <Markdown className="cui-muted" text={item.detail} />
+        </Disclosure>
+      ) : null}
     </ItemRow>
   );
 }
