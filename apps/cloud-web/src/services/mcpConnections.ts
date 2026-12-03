@@ -171,6 +171,9 @@ function clientSecretAnswer(error: unknown): NoClientSecret | null {
   return null;
 }
 
+/** The person's word that another site may have the secret: sent only once given. */
+const YES_TO_OTHER_SITE = { acceptsOtherSite: true } as const;
+
 /** What a connection is given to act with from now on. */
 export type NewCredentials =
   | { auth: 'api_key'; url: string; apiKey: string; header: string; scheme: McpDraft['scheme'] }
@@ -266,7 +269,13 @@ export type McpConnectionsService = {
     workspace: { id: string },
     connectionId: string,
     change: McpChange,
-  ): Promise<{ kind: 'edited'; connection: McpConnection } | Invalid | Failure>;
+  ): Promise<
+    | { kind: 'edited'; connection: McpConnection }
+    | Invalid
+    /** Someone changed it meanwhile, and nothing of this was saved. */
+    | { kind: 'connection-changed' }
+    | Failure
+  >;
   /**
    * Changes who a connection acts as, to a key or a service account. They are tried first, and one
    * that does not work changes nothing; `saveAnyway` keeps it all the same.
@@ -341,7 +350,7 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
                   scope: scope.trim(),
                   tokenHost,
                   // Sent only as the person's word, once given.
-                  ...(acceptsOtherSite ? { acceptsOtherSite } : {}),
+                  ...(acceptsOtherSite ? YES_TO_OTHER_SITE : {}),
                 }
               : { auth, ...(header === '' ? {} : { header }), scheme, apiKey };
         const answer = await onWorkspace(workspace.id, (api) =>
@@ -390,6 +399,9 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
           return { kind: 'edited', connection: data };
         }
         if (response.status === 400) return invalidOf(error) ?? UNAVAILABLE;
+        if (response.status === 409 && codeOf(error) === 'connection_changed') {
+          return { kind: 'connection-changed' };
+        }
         return sharedAnswer(answer) ?? UNAVAILABLE;
       } catch {
         return UNAVAILABLE;
@@ -415,7 +427,7 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
                 clientId: credentials.clientId,
                 clientSecret: credentials.clientSecret,
                 scope: credentials.scope.trim(),
-                ...(credentials.acceptsOtherSite ? { acceptsOtherSite: true } : {}),
+                ...(credentials.acceptsOtherSite ? YES_TO_OTHER_SITE : {}),
                 saveAnyway,
               };
         const answer = await onWorkspace(workspace.id, (api) =>

@@ -10,6 +10,7 @@ import {
   connectionHealthWords,
   credentialsWords,
   DISPLAY_NAME_HINT,
+  EDIT_CROSSED,
   FACTORIES_UNREAD,
   GRANTS_HINT,
   grantsNotSaved,
@@ -385,8 +386,17 @@ export function McpConnectionDialog({
       if (answer.kind !== 'edited') {
         setPending(false);
         refuse(
-          answer.kind === 'invalid' ? answer.messages : { form: messagesForMcpAnswer(answer) },
+          answer.kind === 'invalid'
+            ? answer.messages
+            : {
+                form:
+                  answer.kind === 'connection-changed'
+                    ? EDIT_CROSSED
+                    : messagesForMcpAnswer(answer),
+              },
         );
+        // Someone changed it meanwhile: the list shows how it is now.
+        if (answer.kind === 'connection-changed') void onSaved();
         return;
       }
       latest = answer.connection;

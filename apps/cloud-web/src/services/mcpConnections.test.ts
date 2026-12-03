@@ -325,6 +325,15 @@ describe('edit, grants, check and remove', () => {
     expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({ displayName: 'Tracker 2' });
   });
 
+  it('says someone changed it meanwhile, so nothing was saved', async () => {
+    const { service } = harness({
+      'PATCH /api/mcp-connections/c-1': { status: 409, body: { error: 'connection_changed' } },
+    });
+    expect(await service.edit(SPROCKET, 'c-1', { displayName: 'Tracker 2' })).toEqual({
+      kind: 'connection-changed',
+    });
+  });
+
   it('never sends a blank header', async () => {
     const { service, seen } = harness({
       'PATCH /api/mcp-connections/c-1': { status: 200, body: tracker },

@@ -256,6 +256,10 @@ export function headerNameHint(scheme: McpConnection['scheme']): string {
     ? 'The key goes in this header, after `Bearer `.'
     : 'The key goes in this header, as it is.';
 }
+/** Said when someone else changed a connection while this was saved. */
+export const EDIT_CROSSED =
+  'Someone else changed this connection meanwhile, so nothing was saved. Close this, look at it now, then edit it again.';
+
 /** Under an edit's key, which another address needs again. */
 export function keyEditHint(moved: boolean): string {
   return moved
