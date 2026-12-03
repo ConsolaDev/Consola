@@ -250,11 +250,11 @@ export function ConversationTimeline({
       skills,
       hostMessages,
       firstMessageId,
+      taskTitle,
       itemSource,
       onOpenFileChange,
       workspaceRoot,
       toolCallVisibility,
-      taskTitle,
     }),
     [
       imagePolicy,
@@ -264,11 +264,11 @@ export function ConversationTimeline({
       skills,
       hostMessages,
       firstMessageId,
+      taskTitle,
       itemSource,
       onOpenFileChange,
       workspaceRoot,
       toolCallVisibility,
-      taskTitle,
     ],
   );
   const { context: subagents, opensAt } = useSubagentsOf({
