@@ -10,6 +10,7 @@ import {
   hostRefusalWords,
   NO_LONGER_QUEUED,
   TURN_TAKES_NO_MESSAGE,
+  waitsOnPerson,
   USAGE_LIMIT_HOLDS_QUEUE,
   HOST_ID_PREFIX,
   hostCommandId,
@@ -155,6 +156,16 @@ describe('decideQueuedRun', () => {
     ['a provider’s notification', { ...persons, notification: true }],
   ])('refuses %s', (_, message) => {
     expect(decideQueuedRun(message)).toBe('not-the-persons');
+  });
+});
+
+describe('waitsOnPerson', () => {
+  const request = (status: string, type: string) => ({ status, responseCapability: { type } });
+  it('is a request the provider holds open, not one a message answers', () => {
+    expect(waitsOnPerson([request('pending', 'live')])).toBe(true);
+    expect(waitsOnPerson([request('resolved', 'live')])).toBe(false);
+    expect(waitsOnPerson([request('pending', 'message')])).toBe(false);
+    expect(waitsOnPerson([])).toBe(false);
   });
 });
 

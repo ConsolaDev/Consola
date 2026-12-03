@@ -53,6 +53,8 @@ import {
   RUNTIME_MODE_WAITS_FOR_TURN,
   SIDE_CHAT_COMMANDS,
   TURN_TAKES_NO_MESSAGE,
+  TURN_WAITS_ON_PERSON,
+  waitsOnPerson,
 } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { dispatchWithStoredAttachments, makeAttachmentUploads } from './attachmentUploads.ts';
@@ -145,6 +147,7 @@ export type ThreadHandle = {
     | SideChatRefused
     | QueuedRunRefused
     | NotTheTurnUnderWay
+    | TurnWaitsOnPerson
     | RuntimeModeChangeRefused
     | InstanceRefused
     | SessionClosed
@@ -448,6 +451,14 @@ export class SessionClosed extends Schema.TaggedError<SessionClosed>()('SessionC
   }
 }
 
+/** Whether a message could join the turn under way, rather than wait for it. */
+const mayJoinTurn = (
+  command: Extract<OrchestrationV2Command, { readonly type: 'message.dispatch' }>,
+): boolean =>
+  command.deliveryIntent !== undefined ||
+  command.dispatchMode.type === 'steer_active' ||
+  command.dispatchMode.type === 'restart_active';
+
 /**
  * A client's `queued-run.cancel`, `queued-run.start` or `queued-message.promote-to-steer` names a
  * queued run whose message is not a
@@ -471,6 +482,16 @@ export class NotTheTurnUnderWay extends Schema.TaggedError<NotTheTurnUnderWay>()
 ) {
   override get message(): string {
     return TURN_TAKES_NO_MESSAGE;
+  }
+}
+
+/** A client's `queued-message.promote-to-steer` names a turn that waits on the person. */
+export class TurnWaitsOnPerson extends Schema.TaggedError<TurnWaitsOnPerson>()(
+  'TurnWaitsOnPerson',
+  { commandType: Schema.String },
+) {
+  override get message(): string {
+    return TURN_WAITS_ON_PERSON;
   }
 }
 
@@ -1053,6 +1074,13 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
             ) {
               return yield* new NotTheTurnUnderWay({ commandType: command.type });
             }
+            if (
+              command.type === 'queued-message.promote-to-steer' &&
+              run?.status === 'queued' &&
+              waitsOnPerson(projection.runtimeRequests)
+            ) {
+              return yield* new TurnWaitsOnPerson({ commandType: command.type });
+            }
           }
           if (command.type === 'thread.runtime-mode.set') {
             // Read now, not from `snapshot()`, which may not hold a turn that just started.
@@ -1073,9 +1101,20 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               return yield* new RuntimeModeChangeRefused({ commandType: command.type });
             }
           }
+          // A message never joins a turn that waits on the person: it queues behind it instead.
+          let running = command;
+          if (command.type === 'message.dispatch' && mayJoinTurn(command)) {
+            const { projection } = yield* orchestrator
+              .getThreadSnapshot(target)
+              .pipe(Effect.mapError(failed('dispatch')));
+            if (projection.runs.some(isActiveRun) && waitsOnPerson(projection.runtimeRequests)) {
+              const { deliveryIntent: _, ...message } = command;
+              running = { ...message, dispatchMode: { type: 'queue_after_active' } };
+            }
+          }
           // The attachments it names are held from the moment they are resolved, and kept once
           // the orchestration has (or may have) taken the command (`dispatchWithStoredAttachments`).
-          const dispatched = yield* dispatchWithStoredAttachments(attachments, command, (stored) =>
+          const dispatched = yield* dispatchWithStoredAttachments(attachments, running, (stored) =>
             orchestrator.dispatch(stored).pipe(Effect.mapError(failed('dispatch')), toStderr),
           );
           if (!dispatched.ok) {
@@ -1084,7 +1123,14 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               reason: dispatched.message,
             });
           }
-          yield* refresh.pipe(Effect.mapError(failed('dispatch')), toStderr);
+          // The command is stored: a snapshot that could not be read now says nothing of that, and a
+          // refusal would have the client send it again as another. The next event reads it again.
+          yield* refresh.pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError('Session snapshot refresh failed.', cause),
+            ),
+            toStderr,
+          );
           return { sequence: dispatched.result.sequence };
         }),
       );

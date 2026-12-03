@@ -217,6 +217,27 @@ export const NO_LONGER_QUEUED = 'That message is no longer queued.';
 /** What a refusal to join a turn that has ended, or is stopping, reads as. */
 export const TURN_TAKES_NO_MESSAGE = 'The turn is ending, so it can take no more messages.';
 
+/** What a refusal to send a queued message into a turn that waits on the person reads as. */
+export const TURN_WAITS_ON_PERSON =
+  'The agent is waiting for your answer. Answer it first, or the message is sent after this turn.';
+
+/** What decides whether a turn waits on the person (`waitsOnPerson`). */
+export interface PendingRequest {
+  readonly status: string;
+  readonly responseCapability: { readonly type: string };
+}
+
+/**
+ * Whether a turn waits on the person: the provider holds a request open for an answer (`live`).
+ * A request answered by a message (Codex's asynchronous questions, one recovered after a restart)
+ * stops no turn, so a message may still join one.
+ */
+export function waitsOnPerson(requests: readonly PendingRequest[]): boolean {
+  return requests.some(
+    (request) => request.status === 'pending' && request.responseCapability.type === 'live',
+  );
+}
+
 /** The orchestrator's refusals of a message into a turn, each of which names an internal id. */
 const CANNOT_JOIN_TURN = [
   /^Target run \S+ (?:was not found|has no root node|is \S+ and cannot be steered)\.$/,

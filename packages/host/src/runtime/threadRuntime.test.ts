@@ -3,6 +3,7 @@ import {
   CommandId,
   MessageId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
 } from '@consola/conversation';
 import type {
@@ -736,6 +737,83 @@ describe('ThreadRuntime', () => {
     REPLAY_TIMEOUT_MS,
   );
 
+  it(
+    'tool_call_denied_write: nothing joins a turn that waits on the person',
+    () =>
+      withReplay('tool_call_denied_write', undefined, ({ spec, handle, prompt }) =>
+        Effect.gen(function* () {
+          yield* handle.dispatch(prompt).pipe(Effect.forkScoped);
+          const later = yield* waitForSnapshot(handle, (current) =>
+            current.runtimeRequests.some((request) => request.status === 'pending'),
+          );
+          const request = later.runtimeRequests.find((candidate) => candidate.status === 'pending');
+          if (request === undefined) return yield* Effect.die(new Error('no request'));
+          // Nothing joins the waiting turn: a message asked to steer queues, and one queued is
+          // not sent in.
+          const threadId = ThreadId.make(spec.sessionId);
+          const steers = [
+            ['intent', { deliveryIntent: 'steer', dispatchMode: { type: 'start_immediately' } }],
+            [
+              'active',
+              {
+                dispatchMode: {
+                  type: 'steer_active',
+                  targetRunId: later.runs[0]?.id ?? RunId.make('none'),
+                },
+              },
+            ],
+          ] as const;
+          for (const [key, mode] of steers) {
+            yield* handle.dispatch({
+              type: 'message.dispatch',
+              createdBy: 'user',
+              creationSource: 'web',
+              commandId: CommandId.make(`command:${spec.sessionId}:steer-${key}`),
+              threadId,
+              messageId: MessageId.make(`message:${spec.sessionId}:steer-${key}`),
+              text: 'Taller, not wider',
+              attachments: [],
+              ...mode,
+            });
+            const run = runOf(handle.snapshot(), `message:${spec.sessionId}:steer-${key}`);
+            expect(run?.status, key).toBe('queued');
+            expect(run?.steerWhenReadyRunId, key).toBeUndefined();
+            if (run === undefined) continue;
+            const refused = yield* handle
+              .dispatch({
+                type: 'queued-message.promote-to-steer',
+                commandId: CommandId.make(`command:${spec.sessionId}:promote-${key}`),
+                threadId,
+                queuedRunId: run.id,
+                targetRunId: later.runs[0]?.id ?? run.id,
+              })
+              .pipe(Effect.flip);
+            expect(refused).toBeInstanceOf(ThreadRuntime.TurnWaitsOnPerson);
+            yield* handle.dispatch({
+              type: 'queued-run.cancel',
+              commandId: CommandId.make(`command:${spec.sessionId}:drop-${key}`),
+              threadId,
+              runId: run.id,
+            });
+          }
+          expect(
+            handle.snapshot().runtimeRequests.find((candidate) => candidate.id === request.id)
+              ?.status,
+          ).toBe('pending');
+
+          yield* handle.dispatch({
+            type: 'runtime-request.respond',
+            commandId: CommandId.make(`command:${spec.sessionId}:respond-1`),
+            threadId,
+            requestId: request.id,
+            decision: 'decline',
+          });
+          yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
   // An ended session's record (`@consola/conversation/conversationRecord`): the thread's stored
   // events, kept in JSON, fold back to what a client watching the session folded live. Over the
   // host's socket, with t3's client, in `rpcServer.test.ts`; here, a fixture with an approval.
@@ -963,6 +1041,51 @@ describe('ThreadRuntime', () => {
               'Which file holds the parser?',
             ]);
             expect(handle.snapshot().messages).toEqual([]);
+
+            // Its queue is its own: Send now is checked against the side chat's runs, not the session's.
+            const sideRun = after?.snapshot().runs[0];
+            if (sideRun === undefined) return yield* Effect.die(new Error('no side run'));
+            const queuedId = `message:${spec.sessionId}:side-queued`;
+            yield* handle.dispatch({
+              type: 'message.dispatch',
+              createdBy: 'user',
+              creationSource: 'web',
+              commandId: CommandId.make(`command:${spec.sessionId}:side-queued`),
+              threadId: sideChatId,
+              messageId: MessageId.make(queuedId),
+              text: 'The tokenizer too',
+              attachments: [],
+              dispatchMode: { type: 'queue_after_active' },
+            });
+            const queuedSide = runOf(
+              (yield* sideChats.readable(sideChatId))?.snapshot() ?? handle.snapshot(),
+              queuedId,
+            );
+            if (queuedSide === undefined) return yield* Effect.die(new Error('not queued'));
+            yield* handle.dispatch({
+              type: 'run.interrupt',
+              commandId: CommandId.make(`command:${spec.sessionId}:side-stop`),
+              threadId: sideChatId,
+              runId: sideRun.id,
+              holdQueue: true,
+            });
+            yield* Effect.gen(function* () {
+              for (;;) {
+                const runs = (yield* sideChats.readable(sideChatId))?.snapshot().runs ?? [];
+                if (runs.find((run) => run.id === sideRun.id)?.status === 'interrupted') return;
+                yield* Effect.sleep(Duration.millis(20));
+              }
+            }).pipe(Effect.timeout(Duration.seconds(10)));
+            const promoted = yield* handle
+              .dispatch({
+                type: 'queued-message.promote-to-steer',
+                commandId: CommandId.make(`command:${spec.sessionId}:side-promote`),
+                threadId: sideChatId,
+                queuedRunId: queuedSide.id,
+                targetRunId: sideRun.id,
+              })
+              .pipe(Effect.flip);
+            expect(promoted).toBeInstanceOf(ThreadRuntime.NotTheTurnUnderWay);
 
             // A side chat that got a message stays: t3 deletes only an unused one.
             yield* handle.dispatch({

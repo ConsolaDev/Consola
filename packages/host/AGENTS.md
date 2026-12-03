@@ -493,7 +493,10 @@ type ThreadServerView = {
   host's own, a subagent's report, a provider's notification; read from a
   fresh snapshot) with `QueuedRunRefused`; a
   `queued-message.promote-to-steer` whose `targetRunId` is not the thread's
-  active run with `NotTheTurnUnderWay`; one whose `modelSelection` (a
+  active run with `NotTheTurnUnderWay`, and one into a turn that waits on the
+  person's answer (`waitsOnPerson`: a pending `live` request) with
+  `TurnWaitsOnPerson`, where a `message.dispatch` that would join it queues
+  instead; one whose `modelSelection` (a
   message's, or `thread.model-selection.set`'s) or `providerInstanceId` names a
   provider instance other than the thread's own, the one it opened on
   (`otherInstanceNamed`), with
