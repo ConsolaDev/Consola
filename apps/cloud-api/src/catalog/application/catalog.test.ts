@@ -1226,6 +1226,29 @@ describe('a list Consola keeps', () => {
     expect((await listingOf(key)).commit).not.toBe('');
   });
 
+  it('leaves unread, never refused, what one missed download was of', async () => {
+    gitHub.repository(LIST.repository, tools(['notes', 'review-kit']), LIST.repositoryId);
+    const read = gitHub.reader.readFolders;
+    let missed = 0;
+    gitHub.reader.readFolders = async (repository, sha, folders) => {
+      if (folders[0]?.path.startsWith('plugins/') && missed++ === 0) return { kind: 'unavailable' };
+      return read(repository, sha, folders);
+    };
+    const catalog = catalogOf();
+    await catalog.syncDue();
+    const { entries, sync } = await listingOf(key);
+    expect(entries).toEqual({});
+    expect(sync).toMatchObject({
+      state: 'failed',
+      problem: expect.stringMatching(/^GitHub did not answer. 2 plugins are still to read: /),
+      nextSyncAt: new Date((now + 3600) * 1000).toISOString(),
+    });
+    expect(await catalog.read(key, 'notes', SPROCKET)).toEqual({ state: 'ready' });
+    now += 3600;
+    await catalog.syncDue();
+    expect(await statesOf(key)).toEqual({ notes: 'ready', 'review-kit': 'ready' });
+  });
+
   it('is never read of another repository that has its name', async () => {
     const { list, catalog } = setUp();
     await catalog.syncDue();

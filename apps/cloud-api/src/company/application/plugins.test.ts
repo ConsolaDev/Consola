@@ -2793,6 +2793,52 @@ describe('what a workspace removed', () => {
   });
 });
 
+describe('a private source’s plugins that GitHub did not answer for', () => {
+  it('are not read, and neither is a plugin that needs one of them planned without it', async () => {
+    const { sha } = gitHub.repository('sprocket/pinned', pluginFilesAt('', 'diff-tools'));
+    const files = {
+      ...standardFiles(),
+      '.claude-plugin/marketplace.json': marketplaceFile([
+        { name: 'review-kit' },
+        { name: 'diff-tools', source: { source: 'github', repo: 'sprocket/pinned', sha } },
+        { name: 'notes' },
+      ]),
+    };
+    gitHub.repository('sprocket/private', files, { private: true, coveredBy: INSTALLATION });
+    let isSilent = true;
+    const reads = catalog.publicReads;
+    catalog.publicReads = (asker) => {
+      const made = reads(asker);
+      return {
+        ...made,
+        source: {
+          ...made.source,
+          read: async (folders) => (isSilent ? { kind: 'unavailable' } : made.source.read(folders)),
+        },
+      };
+    };
+    const id = await added('sprocket/private');
+    const states = async () =>
+      Object.fromEntries((await pluginsOf(id)).map(({ name, state }) => [name, state]));
+    expect(await states()).toEqual({
+      ...{ 'review-kit': 'ready', 'diff-tools': 'not_read', notes: 'ready' },
+    });
+    expect(await sourceOf(id)).toMatchObject({
+      ...{ pluginCount: 3, readCount: 2, syncState: 'failed', syncWaiting: false },
+      syncProblem: 'GitHub did not answer. One plugin is still to read: diff-tools.',
+    });
+    expect(await plugins.preview(owner, id, 'review-kit')).toEqual({ kind: 'not-read' });
+    isSilent = false;
+    now += 3700;
+    await syncs.syncDue();
+    expect(await states()).toMatchObject({ 'diff-tools': 'ready' });
+    expect((await previewed(id, 'review-kit')).plugins.map(({ name }) => name)).toEqual([
+      'review-kit',
+      'diff-tools',
+    ]);
+  });
+});
+
 describe('a private marketplace’s syncs', () => {
   const privately = { private: true, coveredBy: INSTALLATION };
   const OTHER_INSTALLATION = 42;

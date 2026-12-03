@@ -137,7 +137,9 @@ type EntryRow = Pick<typeof pluginEntries.$inferSelect, keyof typeof entryColumn
 
 const homeOf = (home: string | null): FolderHome => (home === 'public' ? 'public' : 'private');
 
-function entryOf(row: EntryRow): EntryState {
+/** What a row says of its entry: nothing, when GitHub did not answer for it. */
+function entryOf(row: EntryRow): EntryState | null {
+  if (row.state === 'unread') return null;
   if (row.state === 'ready' && row.repository && row.commit && row.path !== null && row.digest) {
     return {
       state: 'ready',
@@ -161,7 +163,12 @@ function listingOf(row: ListingRow, entries: readonly EntryRow[]): Listing {
     marketplace,
     pluginCount: marketplace.plugins.length,
     problems: parsed<PluginProblem[]>(row.problems, "marketplace's problems"),
-    entries: Object.fromEntries(entries.map((entry) => [entry.name, entryOf(entry)])),
+    entries: Object.fromEntries(
+      entries.flatMap((row) => {
+        const entry = entryOf(row);
+        return entry === null ? [] : [[row.name, entry]];
+      }),
+    ),
     sync: {
       state: row.syncState as SyncState,
       problem: row.syncProblem,
@@ -904,7 +911,7 @@ export function createPluginStore(db: Database): PluginStore {
       const found = new Map<string, ReadyEntry>();
       for (const row of rows) {
         const entry = entryOf(row);
-        if (entry.state !== 'ready' || row.summary === null) continue;
+        if (entry?.state !== 'ready' || row.summary === null) continue;
         const { state: _state, ...at } = entry;
         const bytes = row.bytes ?? 0;
         found.set(row.name, { ...at, bytes, summary: parsed<Plugin>(row.summary, 'plugin') });
@@ -973,7 +980,7 @@ export function createPluginStore(db: Database): PluginStore {
           return [
             row.name,
             {
-              state: entryOf(row).state,
+              state: entryOf(row)?.state ?? 'unread',
               folder,
               digest: row.digest,
               checkedAt: row.checkedAt.toISOString(),
@@ -1143,7 +1150,7 @@ export function createPluginStore(db: Database): PluginStore {
             // An entry whose folder is not stored is never served: the next sync reads it.
             .filter(
               ([, row]) =>
-                row.state === 'refused' ||
+                row.state !== 'ready' ||
                 row.folder.home === 'public' ||
                 stored.has(ownKey(row.folder)),
             )

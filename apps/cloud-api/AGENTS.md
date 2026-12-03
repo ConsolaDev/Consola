@@ -2712,6 +2712,11 @@ installs, updates and runs read what was stored.
   there is no room for is `refused` in words, or its stored version stays when
   it has one, and the marketplace names it in `problems`. What is installed is
   not touched.
+- **What GitHub did not answer for is not read, and never refused.** It says
+  nothing of a plugin: a version already stored stays as it was, and one with
+  none is kept as `unread`, which no page is shown and which only puts it behind
+  the others next time. The sync says how many are still to read and goes on in
+  an hour, and a plugin that needs one of them has no plan until it is read.
 - **A refusal about a repository is asked again.** A repository that was hidden,
   gone, or answered 404 once says nothing of a plugin's files. So its refusal is
   kept with no folder and no commit (`isUnread`), and is asked again: by the next

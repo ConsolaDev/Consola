@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_SUCH_REF, placeOf } from './pluginPlace.js';
-import { cutWords, folderKey, resetOf, stopWords, syncEntries, UNANSWERED } from './pluginSync.js';
+import { cutWords, folderKey, resetOf, stopWords, syncEntries } from './pluginSync.js';
 import type {
   AskedPlace,
   EntryToSync,
@@ -367,21 +367,51 @@ describe('syncEntries', () => {
   });
 
   describe('that GitHub does not answer', () => {
-    it('for one entry goes on with the rest, and says so of that one', async () => {
+    it('for one entry goes on with the rest, and leaves that one unread', async () => {
       const { sync } = running({
         limits: { foldersPerDownload: 1 },
         refuses: ({ path }) => (path === 'p0' || path === 'p1' ? { kind: 'unavailable' } : null),
       });
       const row = { ...rowOf('p1'), digest: 'old' };
       const read = await sync([at('p0'), at('p1', row), at('p2')]);
-      expect(read.written.get('p0')).toEqual({
-        state: 'refused',
-        problem: UNANSWERED,
-        folder: null,
-      });
+      expect(read.written.get('p0')).toEqual({ state: 'unread', folder: null });
       expect(read.unchanged).toEqual(['p1']);
       expect(read.written.get('p2')).toMatchObject({ state: 'ready' });
-      expect(read.left).toEqual([]);
+      // It is still to read, and the sync says why and goes on in an hour.
+      expect(read.left).toEqual(['p0']);
+      expect(cutWords(read, AT)).toEqual({
+        state: 'failed',
+        problem: 'GitHub did not answer. One plugin is still to read: p0.',
+        nextAt: AT + 3600,
+      });
+    });
+
+    it('says nothing of an entry refused before either, and asks of it behind the others', async () => {
+      const asked: string[] = [];
+      const ask = (name: string, answer: AskedPlace) => ({
+        ...at(name, { ...rowOf(name, '2026-12-02T09:00:00.000Z'), state: 'refused' as const }),
+        place: {
+          kind: 'ask' as const,
+          home: 'public' as const,
+          ask: async () => {
+            asked.push(name);
+            return answer;
+          },
+        },
+      });
+      const { sync } = running();
+      const silent = ask('silent', { kind: 'unavailable' });
+      expect((await sync([silent])).written.get('silent')).toEqual({
+        state: 'unread',
+        folder: null,
+      });
+      const row = { state: 'unread' as const, folder: null, digest: null };
+      const again = { ...silent, row: { ...row, checkedAt: '2026-12-02T09:30:00.000Z' } };
+      asked.length = 0;
+      // In the same round of syncs too: it was asked, and not answered.
+      const roundAt = '2026-12-02T09:15:00.000Z';
+      await sync([again, ask('other', { kind: 'folder', folder: folder('other') })], roundAt);
+      expect(asked).toEqual(['other', 'silent']);
     });
 
     it('stops asking after a few, and leaves the rest', async () => {
@@ -391,7 +421,8 @@ describe('syncEntries', () => {
       });
       const read = await sync(names(9).map((name) => at(name)));
       expect(open.reads).toHaveLength(3);
-      expect(read.left).toEqual(names(9).slice(3));
+      expect(read.left).toEqual(names(9));
+      expect([...read.written.keys()]).toEqual(names(3));
       expect(read.stop).toEqual({ kind: 'unavailable' });
     });
   });

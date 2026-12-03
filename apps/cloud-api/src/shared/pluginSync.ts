@@ -111,9 +111,6 @@ export function stopWords(stop: ReadStop, now: number): SyncStop {
   }
 }
 
-/** What an entry GitHub did not answer for says, until a sync reads it. */
-export const UNANSWERED = 'GitHub did not answer for it. The next sync tries again.';
-
 /** The most names a sync's words give of the plugins it left. */
 const NAMED_MAX = 5;
 
@@ -213,7 +210,8 @@ export type FolderState =
 
 /** An entry's stored row, as the last sync that reached it left it. */
 export type RowFacts = {
-  state: 'ready' | 'refused';
+  /** `unread`: GitHub did not answer for it, which is kept only for when that was. */
+  state: 'ready' | 'refused' | 'unread';
   /** Where it led, by `folderKey`, and which home; null when it led nowhere. */
   folder: { home: FolderHome; key: string } | null;
   digest: string | null;
@@ -271,7 +269,9 @@ export type WrittenRow<Summary> =
    * are dropped. Null when none were: its repository cannot be read, say, which may change though its
    * entry does not, so it is asked again.
    */
-  | { state: 'refused'; problem: string; folder: SyncFolder | null; bytes?: number };
+  | { state: 'refused'; problem: string; folder: SyncFolder | null; bytes?: number }
+  /** GitHub did not answer for it: it is not read, and is asked of behind the others next time. */
+  | { state: 'unread'; folder: null; bytes?: undefined };
 
 /** What one sync made of a list's entries. */
 export type EntriesRead<Summary> = {
@@ -281,7 +281,10 @@ export type EntriesRead<Summary> = {
   unchanged: string[];
   /** Entries an earlier part of the same round of syncs reached, whose rows stay. */
   reachedBefore: string[];
-  /** Entries left for the next sync. Their rows stay when the entry is still what they hold. */
+  /**
+   * Entries left for the next sync. Their rows stay when the entry is still what they hold, but for
+   * one GitHub did not answer for that was not ready: that one is not read (`written`).
+   */
   left: string[];
   /** The rows of `left` that stay. */
   leftStay: string[];
@@ -355,14 +358,25 @@ export async function syncEntries<Files, Summary>(
     noRoom: [],
     stop: null,
   };
-  // Its row stays, or one says why there is none.
-  const passOver = ({ name, row }: EntryToSync, problem: string) => {
-    if (row) result.unchanged.push(name);
-    else result.written.set(name, { state: 'refused', problem, folder: null });
+  /** There is no room for it: its row stays, or one says so. */
+  const passOver = ({ name, row }: EntryToSync) => {
+    if (row && row.state !== 'unread') result.unchanged.push(name);
+    else result.written.set(name, { state: 'refused', problem: sync.full, folder: null });
   };
-  // An entry GitHub did not answer for goes behind the others next time, so a few that it never
-  // answers for keep no other from being read.
-  const unanswered = (entry: EntryToSync) => passOver(entry, UNANSWERED);
+  let silence: ReadStop | null = null;
+  /**
+   * GitHub did not answer for it, which says nothing of it: the version it has stays, and one that
+   * has none is not read. It goes behind the others next time, so a few that GitHub never answers for
+   * keep no other from being read.
+   */
+  const unanswered = ({ name, row }: EntryToSync, stop: ReadStop) => {
+    if (row?.state === 'ready') result.unchanged.push(name);
+    else {
+      silence = stop;
+      result.written.set(name, { state: 'unread', folder: null });
+      result.left.push(name);
+    }
+  };
   const isOut = (tally: Map<FolderHome, number>, home: FolderHome) => {
     const times = (tally.get(home) ?? 0) + 1;
     tally.set(home, times);
@@ -396,7 +410,8 @@ export async function syncEntries<Files, Summary>(
       folded.push({ entry, folder: place.folder });
       continue;
     }
-    if (row !== null && sync.roundAt !== null && row.checkedAt >= sync.roundAt) {
+    const isReached = row !== null && row.state !== 'unread';
+    if (isReached && sync.roundAt !== null && row.checkedAt >= sync.roundAt) {
       result.reachedBefore.push(name);
       continue;
     }
@@ -410,7 +425,7 @@ export async function syncEntries<Files, Summary>(
       result.written.set(name, { state: 'refused', problem: asked.problem, folder: null });
     } else if (asked.kind === 'unavailable') {
       if (isOut(askTally, place.home)) askStopped.set(place.home, asked);
-      unanswered(entry);
+      unanswered(entry, asked);
     } else {
       askStopped.set(place.home, asked);
       leave(entry);
@@ -455,7 +470,7 @@ export async function syncEntries<Files, Summary>(
   const bytesOf = (state: FolderState) => (state.state === 'read' ? state.bytes : 0);
   let stored = 0;
   for (const state of states.values()) stored += bytesOf(state);
-  const unread = new Set<string>();
+  const unread = new Map<string, ReadStop>();
   const noRoom = new Set<string>();
   for (const group of groups.values()) {
     for (let at = 0; at < group.length; ) {
@@ -490,7 +505,7 @@ export async function syncEntries<Files, Summary>(
           states.set(homeKey(folder), { state: 'refused', problem, isUnread: true });
         }
       } else if (read.kind === 'unavailable') {
-        for (const folder of batch) unread.add(homeKey(folder));
+        for (const folder of batch) unread.set(homeKey(folder), read);
         if (isOut(readTally, first.home)) readStopped.set(first.home, read);
       } else readStopped.set(first.home, read);
     }
@@ -511,10 +526,11 @@ export async function syncEntries<Files, Summary>(
       continue;
     }
     if (!state || state.state === 'dropped') {
+      const stop = unread.get(homeKey(folder));
       if (noRoom.has(homeKey(folder))) {
         result.noRoom.push(name);
-        passOver(entry, sync.full);
-      } else if (unread.has(homeKey(folder))) unanswered(entry);
+        passOver(entry);
+      } else if (stop) unanswered(entry, stop);
       else leave(entry);
       continue;
     }
@@ -549,6 +565,7 @@ export async function syncEntries<Files, Summary>(
       result.written.set(name, { state: 'refused', problem: read.problem, folder, bytes });
     }
   }
-  result.stop = worstStop([...askStopped.values(), ...readStopped.values()]);
+  const stops = [...askStopped.values(), ...readStopped.values()];
+  result.stop = worstStop(silence === null ? stops : [...stops, silence]);
   return result;
 }
