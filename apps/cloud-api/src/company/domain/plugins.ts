@@ -26,15 +26,15 @@ import type {
 } from '@consola/factory-spec';
 
 /*
- * A workspace's agent plugins (CON-268): the marketplaces it added, the plugins installed from
+ * A workspace's agent plugins (CON-268): the sources it sees plugins of, the plugins installed from
  * them, and the rules that hold over both. The format is Claude Code's, which factory-spec reads.
- * Every text of a marketplace or plugin is untrusted: it was written in someone else's repository.
+ * Every text of a source or plugin is untrusted: it was written in someone else's repository.
  *
- * Only a marketplace's sync reads GitHub. What it read is stored where it belongs: a public
- * marketplace's listing and every public plugin's files once, for every workspace (what anyone
- * could read is no workspace's own), and a private marketplace's, read with the workspace's own
- * credential, in that workspace's tables. A workspace keeps which marketplaces it added and which
- * plugins it installed, each install with the commit and the entry it was approved with.
+ * What was read of GitHub is stored where it belongs: a public list and every public plugin's files
+ * once, for every workspace (what anyone could read is no workspace's own), and a private source's,
+ * read with the workspace's own credential, in that workspace's tables. A workspace keeps its private
+ * sources, the links plugins are installed from, and its installs, each with the commit and the entry
+ * it was approved with.
  */
 
 /** Where a public plugin's stored files are: by its repository, a commit and the plugin's folder. */
@@ -51,7 +51,7 @@ export type ReadyEntry = ContentKey & {
   summary: Plugin;
 };
 
-/** Where an entry of a marketplace led at its last sync, and what was found there. */
+/** Where an entry of a source led when it was last read, and what was found there. */
 export type EntryState =
   | {
       state: 'ready';
@@ -62,29 +62,34 @@ export type EntryState =
       path: string;
       /** What its folder held, as the reader digests one. */
       digest: string;
+      /**
+       * Whether its files may be shown and installed now: a private source's own always, a public
+       * repository's while it was found public lately.
+       */
+      isOffered: boolean;
     }
   /** It cannot be installed, in words; at a commit when one was read. */
   | { state: 'refused'; problem: string; commit: string | null };
 
 /**
- * A marketplace's listing as its syncs stored it: shared for a public one, the workspace's for a
- * private one. `marketplace` holds every entry's own fields as their author wrote them: internal,
- * never answered or logged.
+ * A source's list as it was last read: shared for a public one, the workspace's for a private one.
+ * `marketplace` holds every entry's own fields as their author wrote them: internal, never answered
+ * or logged.
  */
 export type Listing = {
-  /** The commit its list was last read at, and when. */
+  /** The commit its list was last read at (empty before the first), and when. */
   commit: string;
   readAt: string;
   marketplace: Marketplace;
   problems: PluginProblem[];
-  /** Each entry a sync has reached, by the entry's name; none yet, pending. */
+  /** Each entry that was read, by the entry's name. */
   entries: Record<string, EntryState>;
   sync: SyncFacts;
   /** Of a private one alone. */
   access?: RepositoryAccess;
 };
 
-/** A marketplace a workspace added, with its listing, wherever that is stored. */
+/** A source as a workspace sees it, with its listing, wherever that is stored. */
 export type StoredSource = {
   workspaceId: string;
   sourceId: string;
@@ -94,9 +99,11 @@ export type StoredSource = {
   repositoryId: number;
   /** The branch, tag or commit it is read at, or null for the repository's default branch. */
   ref: string | null;
+  /** The folder a link names, `` for the whole repository. */
+  path: string;
   /** Read with the workspace's own credential, and stored in its own tables. */
   private: boolean;
-  /** The person who added it, by id. */
+  /** The person who added it, by id: empty for a kept list no plugin is installed from. */
   addedBy: string;
   addedAt: string;
   listing: Listing;
@@ -112,12 +119,15 @@ export type SourceKind = 'list' | 'link' | 'private';
 
 /** A source's kind, worked out of where it is: nothing else says it. */
 export function sourceKindOf(
-  source: Pick<StoredSource, 'private' | 'repositoryId' | 'ref'>,
+  source: Pick<StoredSource, 'private' | 'repositoryId' | 'ref' | 'path'>,
 ): SourceKind {
   if (source.private) return 'private';
-  const { repositoryId, ref } = source;
-  return keptListOf({ repositoryId, ref, path: '' }) === null ? 'link' : 'list';
+  return keptListOf(source) === null ? 'link' : 'list';
 }
+
+/** What a page calls a source: a kept list by its own title, whatever its file says. */
+export const sourceTitleOf = (source: StoredSource): string =>
+  (source.private ? null : keptListOf(source)?.title) ?? source.listing.marketplace.name;
 
 /** How many of each a plugin brings. */
 export type PluginCounts = {
@@ -199,21 +209,21 @@ export const installFactsOf = (plugin: Plugin): InstallFacts => ({
 
 export const SYNC_CUT_OFF = 'Its last sync did not finish. It syncs again on its own.';
 
-/** How a marketplace's sync is shown: one started long ago that never finished was cut off. */
+/** How a source's sync is shown: one started long ago that never finished was cut off. */
 export function shownSync(sync: SyncFacts, now: number): SyncFacts {
   if (sync.state !== 'syncing' || sync.startedAt === null) return sync;
   if (now - Date.parse(sync.startedAt) / 1000 < SYNC_CUT_OFF_SECONDS) return sync;
   return { ...sync, state: 'failed', problem: SYNC_CUT_OFF };
 }
 
-/** What a private marketplace the workspace can no longer read refuses an install or update with. */
+/** What a private source the workspace can no longer read refuses an install or update with. */
 export const ACCESS_LOST =
   'Consola can no longer read this repository. Reconnect GitHub to install or update from it.';
 
-/** The same, as what such a marketplace says of itself. */
+/** The same, as what such a source says of itself. */
 export const NOT_COVERED = `${ACCESS_LOST} What is installed keeps working.`;
 
-/** How a private marketplace's repository was last read. */
+/** How a private source's repository was last read. */
 export type RepositoryAccess = {
   /** The GitHub installation whose token read it. */
   installationId: number;
@@ -222,7 +232,7 @@ export type RepositoryAccess = {
 };
 
 /**
- * Whether a private marketplace's repository can no longer be read, as far as what is stored says:
+ * Whether a private source's repository can no longer be read, as far as what is stored says:
  * its last sync found so, or the workspace no longer holds the installation that read it. Nothing
  * is asked of GitHub. The next sync that reads it ends this.
  */
@@ -232,8 +242,8 @@ export const isAccessLost = (
 ): boolean => access.lost || !heldInstallations.includes(access.installationId);
 
 /**
- * The most marketplaces a workspace adds and plugins it installs. Each marketplace is read every day
- * and kept, so one workspace never takes more than its part of that work.
+ * The most private sources a workspace connects and plugins it installs. Each source is read every
+ * day and kept, so one workspace never takes more than its part of that work.
  */
 export const PRIVATE_SOURCES_MAX = 30;
 export const PLUGINS_INSTALLED_MAX = 200;
@@ -266,18 +276,57 @@ export const DEPENDENCIES_INSTALLED_MAX = 20;
 
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const NAME = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
-const ADDRESS = /^https:\/\/(?:www\.)?github\.com\/([^/\s?#]+)\/([^/\s?#]+?)\/?$/i;
+const ADDRESS = /^https:\/\/(?:www\.)?github\.com\//i;
 const SHA = /^[0-9a-f]{40}$/;
 
-/** A GitHub repository as a person types it, as `owner/name`, or null when it is not one. */
-export function readRepository(text: string): string | null {
-  const trimmed = text.trim();
-  const address = ADDRESS.exec(trimmed);
-  const parts = address ? [address[1], address[2]] : trimmed.split('/');
-  if (parts.length !== 2) return null;
-  const [owner = '', written = ''] = parts;
+/** Where a link leads: a repository, a ref of it (null: the default branch) and a folder. */
+export type ReadLink =
+  | { ok: true; repository: string; ref: string | null; path: string }
+  | { ok: false; message: string };
+
+const NO_LINK =
+  'Enter a GitHub repository, like `sprocket/agent-plugins`, or the address of a plugin’s folder in one.';
+const FILE_LINK = 'Link to the plugin’s folder, not to a file in it.';
+const BAD_FOLDER = 'That is not a folder of a repository.';
+const FOLDER_MAX = 400;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** A step of an address as it was before it was escaped, or null when it does not read. */
+function unescaped(step: string): string | null {
+  try {
+    return decodeURIComponent(step);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a person types or pastes as a link: `owner/name`, or its GitHub address, each with an
+ * optional `/tree/<ref>` and a folder. A ref is one step: a branch whose name holds a `/` is none.
+ */
+export function readLink(text: string): ReadLink {
+  const refused = (message: string): ReadLink => ({ ok: false, message });
+  const bare = text.trim().replace(/[?#].*$/s, '');
+  const isAddress = ADDRESS.test(bare);
+  const [owner = '', written = '', ...rest] = bare
+    .replace(ADDRESS, '')
+    .replace(/\/$/, '')
+    .split('/');
   const name = written.endsWith('.git') ? written.slice(0, -'.git'.length) : written;
-  return OWNER.test(owner) && NAME.test(name) ? `${owner}/${name}` : null;
+  if (!OWNER.test(owner) || !NAME.test(name)) return refused(NO_LINK);
+  if (rest[0] === 'blob') return refused(FILE_LINK);
+  const isTree = rest[0] === 'tree';
+  if (isTree && rest.length < 2) return refused(NO_LINK);
+  const read = rest.map((step) => (isAddress ? unescaped(step) : step));
+  const ref = readRef(isTree ? (read[1] ?? ' ') : undefined);
+  if (!ref.ok) return refused(ref.message);
+  const steps = read.slice(isTree ? 2 : 0);
+  const isFolder = steps.every(
+    (step) => step !== null && step !== '' && step !== '.' && step !== '..' && !/[/\\]/.test(step),
+  );
+  const path = steps.join('/');
+  if (!isFolder || CONTROL.test(path) || path.length > FOLDER_MAX) return refused(BAD_FOLDER);
+  return { ok: true, repository: `${owner}/${name}`, ref: ref.ref, path };
 }
 
 /** A ref as a person types it: null for the default branch, or why it is not one. */
@@ -297,51 +346,62 @@ export function readRef(
 export const isSha = (text: string): boolean => SHA.test(text);
 
 /**
- * Whether the person may have a marketplace's repository read: anyone a public one, only who may
- * manage it a private one, since that takes the workspace's own credential.
+ * Whether the person may open a source's plugins: anyone a public one's, only who may manage it a
+ * private one's, which were read with the workspace's own credential.
  */
-export function mayReadSource(role: WorkspaceRole, marketplace: { private: boolean }): boolean {
-  return !marketplace.private || mayManageConnections(role);
+export function mayReadSource(role: WorkspaceRole, source: { private: boolean }): boolean {
+  return !source.private || mayManageConnections(role);
 }
 
 export const entryOf = (marketplace: Marketplace, name: string): MarketplaceEntry | null =>
   marketplace.plugins.find((entry) => entry.name === name) ?? null;
 
 /**
- * Where an entry of a marketplace stands: as a sync left it, refused while the marketplace's
- * repository can no longer be read, or undefined before any sync reached it.
+ * Where an entry of a source stands: as it was last read, refused while the source's repository can
+ * no longer be read or when the list itself says it is somewhere Consola never reads, or undefined
+ * when nothing was read of it.
  */
 export function entryStateOf(
-  marketplace: Pick<StoredSource, 'listing' | 'isLost'>,
+  source: Pick<StoredSource, 'listing' | 'isLost'>,
   name: string,
 ): EntryState | undefined {
-  const { entries } = marketplace.listing;
+  const { entries, marketplace } = source.listing;
   const state = Object.hasOwn(entries, name) ? entries[name] : undefined;
-  if (!state || !marketplace.isLost) return state;
-  return { state: 'refused', problem: ACCESS_LOST, commit: state.commit };
+  if (state && source.isLost) {
+    return { state: 'refused', problem: ACCESS_LOST, commit: state.commit };
+  }
+  if (state) return state;
+  const place = entryOf(marketplace, name)?.source;
+  return place?.kind === 'unsupported'
+    ? { state: 'refused', problem: place.message, commit: null }
+    : undefined;
+}
+
+/** The same, as people may see it: undefined too when its files are not offered now. */
+export function offeredStateOf(
+  source: Pick<StoredSource, 'listing' | 'isLost'>,
+  name: string,
+): EntryState | undefined {
+  const state = entryStateOf(source, name);
+  return state?.state === 'ready' && !state.isOffered ? undefined : state;
 }
 
 /**
- * The commit an update would move the install to, as its marketplace's last sync found its entry:
- * null when the marketplace no longer lists it, its entry cannot be installed now, or its folder
- * holds the same files there and its entry says the same.
+ * The commit an update would move the install to, as its entry was last read: null when its source
+ * no longer lists it, its entry cannot be installed now, or its folder holds the same files there and
+ * its entry says the same. Only a commit's id, so it is said whether or not its files are offered
+ * now: a preview of the update has them read again first.
  */
-export function updateOf(
-  install: PluginInstall,
-  marketplace: StoredSource | undefined,
-): string | null {
-  if (!marketplace) return null;
-  const now = entryStateOf(marketplace, install.name);
+export function updateOf(install: PluginInstall, source: StoredSource | undefined): string | null {
+  if (!source) return null;
+  const now = entryStateOf(source, install.name);
   if (now?.state !== 'ready') return null;
   const isSameFolder =
     now.digest === install.digest || (now.commit === install.commit && now.path === install.path);
-  const entry = entryOf(marketplace.listing.marketplace, install.name);
+  const entry = entryOf(source.listing.marketplace, install.name);
   const isSameEntry = entry === null || entryDigest(entry) === install.entryDigest;
   return isSameFolder && isSameEntry ? null : now.commit;
 }
-
-/** A plugin no sync has stored yet, in words. */
-export const NOT_READ_YET = 'Its marketplace has not stored it yet: it syncs on.';
 
 /** What a plugin needs, and whether the workspace has it. */
 export type DependencyState =
@@ -350,36 +410,36 @@ export type DependencyState =
   | { status: 'missing'; message: string };
 
 /**
- * Whether a plugin of `marketplace` has what it needs. With no marketplace named it is looked for
- * in its own; with one, in those of that name the workspace added. Only one its own marketplace
- * lists, and its last sync stored, can be installed with it.
+ * Whether a plugin of `source` has what it needs. With no marketplace named it is looked for in its
+ * own source; with one, in those whose list has that name. Only one its own source lists can be
+ * installed with it, once it is read (`available`).
  */
 export function dependencyState(
   needed: PluginDependency,
-  marketplace: StoredSource,
+  source: StoredSource,
   all: { sources: readonly StoredSource[]; installs: readonly PluginInstall[] },
 ): DependencyState {
-  const named = marketplace.listing.marketplace.name;
-  const isOwn = needed.marketplace === undefined || needed.marketplace === named;
+  const { name, marketplace } = needed;
+  const isOwn = marketplace === undefined || marketplace === source.listing.marketplace.name;
   const from = new Set(
     isOwn
-      ? [marketplace.sourceId]
+      ? [source.sourceId]
       : all.sources
-          .filter((each) => each.listing.marketplace.name === needed.marketplace)
+          .filter((each) => each.listing.marketplace.name === marketplace)
           .map((each) => each.sourceId),
   );
-  const install = all.installs.find((each) => each.name === needed.name && from.has(each.sourceId));
+  const install = all.installs.find((each) => each.name === name && from.has(each.sourceId));
   if (install) return { status: 'installed', installId: install.installId };
   if (!isOwn) {
-    return { status: 'missing', message: 'It is in another marketplace: install it from there.' };
+    return { status: 'missing', message: 'It is in another list: install it from there.' };
   }
-  if (!entryOf(marketplace.listing.marketplace, needed.name)) {
-    return { status: 'missing', message: 'The marketplace does not list it.' };
+  if (!entryOf(source.listing.marketplace, name)) {
+    return { status: 'missing', message: 'The list that has this plugin does not have it.' };
   }
-  const state = entryStateOf(marketplace, needed.name);
-  if (state === undefined) return { status: 'missing', message: NOT_READ_YET };
-  if (state.state === 'refused') return { status: 'missing', message: state.problem };
-  return { status: 'available' };
+  const state = entryStateOf(source, name);
+  return state?.state === 'refused'
+    ? { status: 'missing', message: state.problem }
+    : { status: 'available' };
 }
 
 /** The installed plugins that need this one, itself aside. */
@@ -389,10 +449,10 @@ export function neededBy(
 ): PluginInstall[] {
   return all.installs.filter((other) => {
     if (other.installId === install.installId) return false;
-    const marketplace = all.sources.find((each) => each.sourceId === other.sourceId);
-    if (!marketplace) return false;
+    const source = all.sources.find((each) => each.sourceId === other.sourceId);
+    if (!source) return false;
     return other.facts.dependencies.some((needed) => {
-      const state = dependencyState(needed, marketplace, all);
+      const state = dependencyState(needed, source, all);
       return state.status === 'installed' && state.installId === install.installId;
     });
   });
@@ -477,17 +537,28 @@ export const forRunOf = (of: Omit<ApprovedPlugin, 'path'>): PluginForRun =>
     of.entry,
   );
 
+const COMMIT_REF = /^[0-9a-f]{7,40}$/i;
+
+/** Whether a source is read at one commit, as its ref names it. */
+const isOneCommit = (ref: string | null, commits: readonly string[]): boolean =>
+  ref !== null &&
+  COMMIT_REF.test(ref) &&
+  commits.some((commit) => commit.startsWith(ref.toLowerCase()));
+
 /**
- * What a person is told of a plugin whose files are from another repository than the marketplace's:
- * whoever writes the list chooses the commit, and GitHub serves a fork's under the same name.
+ * What a person is told of a plugin whose commit Consola has not checked: GitHub serves a fork's
+ * commits under the repository's name. Whoever writes a list chooses the commit of a plugin of
+ * another repository, and whoever shares a link to one commit chooses that.
  */
-export const uncheckedCommitOf = (of: {
-  repository: string;
-  marketplaceRepository: string;
-}): string | null =>
-  sameRepository(of.repository, of.marketplaceRepository)
-    ? null
-    : `Consola has not checked that this commit is on a branch of ${of.repository}.`;
+export function uncheckedCommitOf(
+  of: { repository: string; marketplaceRepository: string; commit: string },
+  source: Pick<StoredSource, 'ref' | 'listing'>,
+): string | null {
+  const isElsewhere = !sameRepository(of.repository, of.marketplaceRepository);
+  return isElsewhere || isOneCommit(source.ref, [source.listing.commit, of.commit])
+    ? `Consola has not checked that this commit is on a branch of ${of.repository}.`
+    : null;
+}
 
 /** A skill as its plugin writes it, and as agents are given it, when they are. */
 export type SkillWritten = {

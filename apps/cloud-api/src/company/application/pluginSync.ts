@@ -285,7 +285,7 @@ async function syncStarted(
       ? { kind: 'read', list: given }
       : await readOwnList(opening.own, before.ref, isoOf(now()));
     if (answer.kind === 'invalid') {
-      const words = answer.problems[0]?.message ?? 'It is no plugin marketplace.';
+      const words = answer.problems[0]?.message ?? 'It is no list of plugins.';
       const problem = `Its list could not be read: ${words}`;
       const nextSyncAt = isoOf(nextDailySync(keyText(key), now()));
       const stopped = { state: 'failed', problem, nextSyncAt, lost: false } as const;
@@ -413,7 +413,7 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
     syncAdded: (key: PrivateKey, list: PrivateList): Promise<SyncAnswer> =>
       inLane(key, () => syncListing(key, { given: list })),
 
-    /** A person's Refresh: a sync, unless one began in the last ten minutes. */
+    /** A person's Sync now: a sync, unless one began in the last ten minutes. */
     refresh: (key: PrivateKey): Promise<SyncAnswer> =>
       inLane(key, () => syncListing(key, { notWithin: SYNC_THROTTLE_SECONDS })),
 
@@ -463,8 +463,14 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
       );
     },
 
-    /** Drops every workspace's private files that nothing uses. It waits for no sync. */
-    cleanUp: () => store.dropUnused(isoOf(clock.nowSeconds() - UNUSED_GRACE_SECONDS)),
+    /**
+     * Drops every workspace's private files that nothing uses, and the public sources looked up a
+     * while ago that nothing is installed from. It waits for no sync.
+     */
+    async cleanUp(): Promise<number> {
+      const before = isoOf(clock.nowSeconds() - UNUSED_GRACE_SECONDS);
+      return (await store.dropUnused(before)) + (await store.dropUnusedSources(before));
+    },
   };
 }
 
