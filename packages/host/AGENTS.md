@@ -607,10 +607,12 @@ type ThreadServerView = {
   client made up reads as one. A client reads one as it reads a side chat
   (`readable`, `items`: `ReadableThreads`, which both are), and writes nothing
   to it: every command naming one is `ThreadNotServed`, and no upload or MCP
-  app's request reaches one. What a subagent asks the person is asked on the
-  thread that holds its turn, never on its own (Codex's approvals and Claude's
-  approvals and questions; `subagentThreads.test.ts` answers a Codex
-  subagent's approval). Claude keeps a subagent's own subagents on the thread
+  app's request reaches one. A subagent's approvals are asked on the thread that
+  holds the turn it was started in, where they can be answered, and so are
+  Claude's questions (`subagentThreads.test.ts` answers a Codex subagent's
+  approval). Two cases are not: Claude denies a background subagent that asks
+  after that turn ended, and a Codex subagent's question is put on the
+  subagent's own thread, which nothing can answer. Claude keeps a subagent's own subagents on the thread
   whose turn they run in, beside the one that started them, and Codex keeps
   each on the thread of the one that started it. `null` for a session a program
   added threads to (an agent run's).

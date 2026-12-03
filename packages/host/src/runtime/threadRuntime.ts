@@ -291,8 +291,11 @@ export type SideChats = ReadableThreads & {
  * session's own thread or one of its side chats. None on the way may be deleted. A subagent's own
  * subagents are among them, at any depth up to `MAX_SUBAGENT_DEPTH`; another session's are not.
  *
- * They are read and never written: no command, upload or MCP app's request reaches one, and an
- * approval or a question a subagent raises is asked on its parent's thread.
+ * They are read and never written: no command, upload or MCP app's request reaches one, so nothing
+ * asked on one can be answered there. What a subagent asks while the turn that started it runs is
+ * mostly asked on the thread that holds that turn, where it can be. Two cases are not: Claude denies
+ * a background subagent that asks after that turn ended, and a Codex subagent's question is put on
+ * the subagent's own thread.
  */
 export type SubagentThreads = ReadableThreads;
 

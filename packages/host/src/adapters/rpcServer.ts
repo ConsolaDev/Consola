@@ -123,17 +123,19 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  *   (conversation-client `state/mcpApps.ts`, which `@consola/conversation-ui`'s frame runs
  *   through the app that holds the connection), for an app drawn in the session's own thread,
  *   answered by the orchestration's `McpAppRequests` (`ThreadHandle.mcpApps`).
- * - `orchestration.getTurnItem`: one item, of the session's thread, its side chats or its subagents'
- *   threads, read whole on demand (`ThreadHandle.turnItem`): what the thread's projection leaves out, for a row the person opens
- *   (conversation-client `state/itemSource.ts`) and for an MCP app's frame, which hands the app
- *   the result its tool returned (`state/mcpApps.ts`).
+ * - `orchestration.getTurnItem`: one item, of the session's thread, its side chats or its
+ *   subagents' threads, read whole on demand (`ThreadHandle.turnItem`): what the thread's
+ *   projection leaves out, for a row the person opens (conversation-client
+ *   `state/itemSource.ts`) and for an MCP app's frame, which hands the app the result its tool
+ *   returned (`state/mcpApps.ts`).
  * - `orchestration.subscribeCommandOutput`: one command's output while a client shows its row open
  *   (`ThreadHandle.commandOutput`, conversation-client `state/itemSource.ts`): the bounded tail,
  *   what it prints as it runs, then its final output. The host refused it from CON-222 until the
  *   work log drew it.
  * - `turnItems.readImage`: Consola's own (`@consola/conversation/turnItemImage`): one image of one
- *   of the items of the same threads, a chunk at a time, which a view draws under the item's row (`ThreadHandle.turnItemImage`, conversation-client `state/itemSource.ts`).
- *   The client names an item, never a path.
+ *   of the items of the same threads, a chunk at a time, which a view draws under the item's row
+ *   (`ThreadHandle.turnItemImage`, conversation-client `state/itemSource.ts`). The client names an
+ *   item, never a path.
  * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
  *   CON-232): an attachment's chunks, which conversation-client sends before the message that
  *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
@@ -684,8 +686,8 @@ const layerHandlers = (
             : runtime.sideChats.has(id).pipe(Effect.orElseSucceed(() => false));
 
       // t3's `ws.ts` `subscribeOrchestrationV2Thread`, over the session's handle (or another thread
-      // it may read: `servedThread`): a snapshot and the live events after its sequence, or a replay of what followed a client's
-      // cursor.
+      // it may read: `servedThread`): a snapshot and the live events after its sequence, or a
+      // replay of what followed a client's cursor.
       const subscribeThread = (input: OrchestrationV2SubscribeThreadInput) =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -840,8 +842,8 @@ const layerHandlers = (
       // An MCP app's requests, for an app drawn in the session's own thread: the orchestration
       // finds the app by its row, refuses a row that drew none, and reaches only the app's own
       // server, through the provider session that ran its tool. Subagents' threads and an agent
-      // run's dispatched agents' are read-only, so their apps are not served; nor is a model context kept for
-      // another thread than the session's.
+      // run's dispatched agents' are read-only, so their apps are not served; nor is a model
+      // context kept for another thread than the session's.
       const ownApp = <A>(
         input: { readonly threadId: ThreadId; readonly conversationThreadId?: ThreadId },
         request: () => Effect.Effect<A, McpAppRequestError>,
