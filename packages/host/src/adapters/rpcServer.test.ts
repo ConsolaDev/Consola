@@ -28,6 +28,8 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadStreamItem,
 } from '@consola/conversation';
+import { makeProviderReplayGate } from '@consola/harness-testing/replayGate';
+import type { ProviderReplayGate } from '@consola/harness-testing/replayGate';
 import type { ServerProvider } from '@consola/harness-core';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -315,10 +317,12 @@ const withServedReplay = <A, E>(
     readonly mcpApp?: ReplayMcpApp;
     /** The recording as the test expects it: what Claude is to be offered, say. */
     readonly recording?: (transcript: ReplayTranscript, text: string) => ReplayTranscript;
+    /** Holds the frames it names until the test lets them go. */
+    readonly gate?: ProviderReplayGate;
   } = {},
 ) =>
   Effect.gen(function* () {
-    const { mcpApp, recording } = replay;
+    const { mcpApp, recording, gate } = replay;
     const loaded = yield* loadReplay(name);
     const { variant, text, cwd } = loaded;
     const recorded =
@@ -365,6 +369,8 @@ const withServedReplay = <A, E>(
                   transcript,
                   [],
                   mcpApp === undefined ? undefined : replayMcpAnswers(mcpApp),
+                  false,
+                  gate,
                 ),
               ],
               runtimeMode: 'full-access',
@@ -1311,6 +1317,7 @@ describe('the session host, served over the core (listenSessionHost)', () => {
     REPLAY_TIMEOUT_MS,
   );
 
+  const commandEnds = makeProviderReplayGate(['user']);
   it(
     "streams a command's output while it runs, then its final output, for the session's thread and its side chats alone",
     () =>
@@ -1332,7 +1339,15 @@ describe('the session host, served over the core (listenSessionHost)', () => {
             expect(command.status).toBe('running');
             // A client that stops leaves the command, and other clients, to run on.
             yield* follow(own, command.id).pipe(Stream.take(1), Stream.runDrain);
+            // The command ends once this client has seen what it printed first.
+            let printed = '';
             const frames = yield* follow(own, command.id).pipe(
+              Stream.tap((frame) =>
+                Effect.sync(() => {
+                  printed += frame.text;
+                  if (printed.includes('stream line 1')) commandEnds.release('user');
+                }),
+              ),
               Stream.runCollect,
               Effect.timeout(Duration.seconds(30)),
             );
@@ -1382,15 +1397,8 @@ describe('the session host, served over the core (listenSessionHost)', () => {
         undefined,
         undefined,
         {
-          // The command's result comes a moment after it started, so it is followed as it runs.
-          recording: (transcript) => ({
-            ...transcript,
-            entries: transcript.entries.map((entry) =>
-              entry.type === 'emit_inbound' && entry.label === 'user'
-                ? { ...entry, afterMs: 3000 }
-                : entry,
-            ),
-          }),
+          // The command's result waits, so it is followed as it runs.
+          gate: commandEnds,
         },
       ),
     REPLAY_TIMEOUT_MS,

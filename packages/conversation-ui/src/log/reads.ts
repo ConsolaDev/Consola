@@ -14,12 +14,14 @@ import {
   turnItemNeedsDetailFetch,
   turnItemOutputText,
 } from '@consola/conversation-client/work-log/item-detail';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useConversationView } from '../context.ts';
 import type { ConversationItemSource } from '../items/itemSource.ts';
 import type { StepImage } from '../timeline/entries.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
+import { ImageStore } from './imageStore.ts';
+import type { ImageState } from './imageStore.ts';
 
 /** Where the reading of an item stands. */
 export type DetailState =
@@ -32,7 +34,8 @@ export type DetailState =
   | { readonly state: 'gone' }
   /** The app reads nothing: it was not kept with the conversation. */
   | { readonly state: 'not-kept' }
-  | { readonly state: 'failed'; readonly reason: string };
+  /** It could not be read, for `reason`; `retry` reads it once more. */
+  | { readonly state: 'failed'; readonly reason: string; readonly retry: () => void };
 
 export interface ItemDetail {
   /** The item as far as it was read. */
@@ -45,6 +48,8 @@ const LOADING: DetailState = { state: 'loading' };
 const RUNNING: DetailState = { state: 'running' };
 const GONE: DetailState = { state: 'gone' };
 const NOT_KEPT: DetailState = { state: 'not-kept' };
+
+const reasonOf = (error: unknown): string => errorDisplayMessage(error) ?? 'no reason was given.';
 
 const keptItems = new WeakMap<
   ConversationItemSource,
@@ -75,13 +80,17 @@ export function useItemDetail(step: WorkStep, wanted = true): ItemDetail {
   const needed = leftOut(item);
   const running = isOrchestrationV2WorkActive(item.status);
   const revision = turnItemDetailRevision(item);
+  const [tries, setTries] = useState(0);
+  const retry = useCallback(() => setTries((before) => before + 1), []);
   const [answer, setAnswer] = useState<{
-    readonly revision: string;
+    /** What it answers: which state of the item, and which try at reading it. */
+    readonly asked: string;
     readonly item: OrchestrationV2TurnItem | null;
     readonly reason?: string;
   } | null>(null);
   const read = wanted && needed && !running && itemSource !== undefined;
   const before = read ? kept(keptItems, itemSource).get(item) : undefined;
+  const asked = `${revision}#${tries}`;
   const { threadId, itemId } = source;
 
   useEffect(() => {
@@ -92,32 +101,26 @@ export function useItemDetail(step: WorkStep, wanted = true): ItemDetail {
         // An item of another kind is not this one; nothing it holds is drawn.
         const same = whole?.type === item.type ? whole : null;
         if (same !== null) kept(keptItems, itemSource).set(item, same);
-        if (!closed) setAnswer({ revision, item: same });
+        if (!closed) setAnswer({ asked, item: same });
       },
       (error: unknown) => {
-        if (!closed) {
-          setAnswer({
-            revision,
-            item: null,
-            reason: errorDisplayMessage(error) ?? 'no reason was given.',
-          });
-        }
+        if (!closed) setAnswer({ asked, item: null, reason: reasonOf(error) });
       },
     );
     return () => {
       closed = true;
     };
-  }, [read, before, itemSource, threadId, itemId, item, revision]);
+  }, [read, before, itemSource, threadId, itemId, item, asked]);
 
   if (!needed) return { item, reading: READY };
   if (running) return { item, reading: RUNNING };
   if (itemSource === undefined) return { item, reading: NOT_KEPT };
   if (before !== undefined) return { item: before, reading: READY };
-  if (answer === null || answer.revision !== revision) return { item, reading: LOADING };
+  if (answer === null || answer.asked !== asked) return { item, reading: LOADING };
   if (answer.item !== null) return { item: answer.item, reading: READY };
   return {
     item,
-    reading: answer.reason === undefined ? GONE : { state: 'failed', reason: answer.reason },
+    reading: answer.reason === undefined ? GONE : { state: 'failed', reason: answer.reason, retry },
   };
 }
 
@@ -128,39 +131,59 @@ export interface CommandOutput {
   readonly reading: DetailState;
 }
 
-const keptOutputs = new WeakMap<
-  ConversationItemSource,
-  WeakMap<OrchestrationV2TurnItem, CommandOutputView>
->();
+/** The outputs of one conversation's commands, as far as they were followed: the oldest first. */
+const keptOutputs = new WeakMap<ConversationItemSource, Map<string, CommandOutputView>>();
+const OUTPUTS_KEPT = 100;
 
-/** A command's output while its row is open: followed as it comes, else read once it has ended. */
+function outputsOf(source: ConversationItemSource): Map<string, CommandOutputView> {
+  const own = keptOutputs.get(source) ?? new Map<string, CommandOutputView>();
+  keptOutputs.set(source, own);
+  return own;
+}
+
+function keepOutput(source: ConversationItemSource, key: string, view: CommandOutputView): void {
+  const own = outputsOf(source);
+  own.delete(key);
+  own.set(key, view);
+  for (const oldest of own.keys()) {
+    if (own.size <= OUTPUTS_KEPT) break;
+    own.delete(oldest);
+  }
+}
+
+/**
+ * A command's output while its row is open: followed as it comes, else read once it has ended. One
+ * that was followed to its end is not asked for again.
+ */
 export function useCommandOutput(step: WorkStep): CommandOutput {
   const { itemSource } = useConversationView();
   const follow = itemSource?.commandOutput;
   const { item, source } = step;
   const { threadId, itemId } = source;
+  const key = `${threadId}/${itemId}`;
   const here = turnItemOutputText(item);
+  const before = itemSource === undefined ? undefined : outputsOf(itemSource).get(key);
   const follows = follow !== undefined && here === null;
-  const [view, setView] = useState<CommandOutputView | null>(() =>
-    itemSource === undefined ? null : (kept(keptOutputs, itemSource).get(item) ?? null),
-  );
+  const ended = before?.running === false;
+  const [tries, setTries] = useState(0);
+  const retry = useCallback(() => setTries((count) => count + 1), []);
+  const [view, setView] = useState<CommandOutputView | null>(before ?? null);
   const [problem, setProblem] = useState<string | null>(null);
-  const status = turnItemDetailRevision(item);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a command that ended is asked again, for its final output
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another try follows it again
   useEffect(() => {
-    if (!follows || follow === undefined || itemSource === undefined) return;
+    if (!follows || follow === undefined || itemSource === undefined || ended) return;
     setProblem(null);
     return follow({ threadId, itemId }, (update) => {
       if ('error' in update) {
         setProblem(update.error);
         return;
       }
-      kept(keptOutputs, itemSource).set(item, update.view);
+      keepOutput(itemSource, key, update.view);
       setProblem(null);
       setView(update.view);
     });
-  }, [follows, follow, itemSource, threadId, itemId, status]);
+  }, [follows, follow, itemSource, threadId, itemId, key, ended, tries]);
 
   const detail = useItemDetail(step, !follows);
   const final = useMemo(() => {
@@ -168,77 +191,82 @@ export function useCommandOutput(step: WorkStep): CommandOutput {
     return text === null ? null : normalizeTerminalOutput(text);
   }, [detail.item]);
 
-  if (follows) {
-    if (view === null) {
-      const reading: DetailState =
-        problem === null ? LOADING : { state: 'failed', reason: problem };
-      return { text: '', truncated: false, reading };
-    }
-    const { text, truncated } = view.output;
+  if (!follows) {
     return {
-      text,
-      truncated,
-      reading:
-        problem !== null && text === ''
-          ? { state: 'failed', reason: problem }
-          : view.running
-            ? RUNNING
-            : READY,
+      text: final?.text ?? '',
+      truncated: final?.truncated === true,
+      reading: detail.reading,
     };
   }
-  return { text: final?.text ?? '', truncated: final?.truncated === true, reading: detail.reading };
+  const { text, truncated } = view?.output ?? { text: '', truncated: false };
+  const reading: DetailState =
+    problem !== null
+      ? { state: 'failed', reason: problem, retry }
+      : view === null
+        ? LOADING
+        : view.running
+          ? RUNNING
+          : READY;
+  return { text, truncated, reading };
 }
 
-const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-const IMAGES_KEPT = 24;
-const keptImages = new WeakMap<ConversationItemSource, Map<string, Promise<Blob | null>>>();
+const imageStores = new WeakMap<ConversationItemSource, ImageStore>();
 
-function imageOf(itemSource: ConversationItemSource, image: StepImage): Promise<Blob | null> {
-  const images = keptImages.get(itemSource) ?? new Map<string, Promise<Blob | null>>();
-  keptImages.set(itemSource, images);
-  const asked = images.get(image.key);
-  if (asked !== undefined) return asked;
-  const answer = (itemSource.image?.(image.source, image.image) ?? Promise.resolve(undefined)).then(
-    (blob) => (blob !== undefined && blob.size > 0 && IMAGE_TYPES.has(blob.type) ? blob : null),
-    () => null,
+function imagesOf(source: ConversationItemSource): ImageStore {
+  const own = imageStores.get(source);
+  if (own !== undefined) return own;
+  const store = new ImageStore(
+    async (image) => source.image?.(image.source, image.image) ?? undefined,
   );
-  images.set(image.key, answer);
-  // An image that did not load may load the next time it is drawn.
-  void answer.then((blob) => {
-    if (blob === null) images.delete(image.key);
-  });
-  for (const oldest of images.keys()) {
-    if (images.size <= IMAGES_KEPT) break;
-    images.delete(oldest);
-  }
-  return answer;
+  imageStores.set(source, store);
+  return store;
 }
 
-/** Each image's bytes: undefined while it loads, null when it cannot be drawn. */
-export function useStepImages(
-  images: readonly StepImage[],
-): ReadonlyMap<string, Blob | null | undefined> {
+const NO_STORE = new ImageStore(async () => undefined);
+
+export interface StepImagesRead {
+  /** Where each image stands; none for one the app cannot read. */
+  readonly stateOf: (image: StepImage) => ImageState;
+  readonly retry: (image: StepImage) => void;
+}
+
+/** The images of some steps, each asked for once while they are drawn. */
+export function useStepImages(images: readonly StepImage[]): StepImagesRead {
   const { itemSource } = useConversationView();
-  const [loaded, setLoaded] = useState<ReadonlyMap<string, Blob | null>>(new Map());
-  // Asked again only when the images themselves change, not each time the list is made.
-  const wanted = images.map(({ key, pending }) => `${key}${pending ? '…' : ''}`).join('\n');
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `wanted` says which images these are
+  const readable = itemSource?.image !== undefined;
+  const store = itemSource === undefined || !readable ? NO_STORE : imagesOf(itemSource);
+  useSyncExternalStore(store.subscribe, () => store.version);
+  /** The images this row holds, each with the way to let it go. */
+  const held = useRef(new Map<string, () => void>());
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what one store holds is let go as another takes its place
   useEffect(() => {
-    if (itemSource?.image === undefined) return;
-    let closed = false;
+    const holding = held.current;
+    return () => {
+      for (const release of holding.values()) release();
+      holding.clear();
+    };
+  }, [store]);
+
+  useEffect(() => {
+    if (!readable) return;
+    const holding = held.current;
+    const wanted = new Set<string>();
     for (const image of images) {
       if (image.pending) continue;
-      void imageOf(itemSource, image).then((blob) => {
-        if (closed) return;
-        setLoaded((before) => new Map(before).set(image.key, blob));
-      });
+      wanted.add(image.key);
+      if (!holding.has(image.key)) holding.set(image.key, store.hold(image));
     }
-    return () => {
-      closed = true;
-    };
-  }, [itemSource, wanted]);
-  const drawn = itemSource?.image !== undefined;
-  return new Map(
-    images.map(({ key, pending }) => [key, drawn ? (pending ? undefined : loaded.get(key)) : null]),
-  );
+    for (const [key, release] of holding) {
+      if (wanted.has(key)) continue;
+      release();
+      holding.delete(key);
+    }
+  }, [store, readable, images]);
+
+  return {
+    stateOf: (image) =>
+      readable ? (store.stateOf(image.key) ?? { state: 'loading' }) : { state: 'none' },
+    retry: (image) => store.retry(image),
+  };
 }

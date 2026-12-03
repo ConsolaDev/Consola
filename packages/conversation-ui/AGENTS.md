@@ -202,8 +202,8 @@ chat draws them: one line each, opened on a press. t3's wording is
 
 - **Entries** (`timeline/entries.ts`, `timelineEntries`, pure). The list draws
   entries, made from the rows in two steps: `nodes.ts` says what each row is (a
-  message, a step, a subagent, a card), `folds.ts` says what a finished turn
-  hides. An entry is one of:
+  message, a step, a subagent, a card), `conversation-client`'s
+  `work-log/turnFolds` says what a finished turn hides. An entry is one of:
   - `item`: a message or a card, drawn by `TurnItemView`. `endsTurn` marks the
     last answer of a turn that is over.
   - `work`: the steps between two things said. One step is a row, several are a
@@ -240,32 +240,57 @@ chat draws them: one line each, opened on a press. t3's wording is
   (`log/reads.ts`) and only while it is open. A command follows
   `commandOutput`, or reads its item once it ended when the app has none. An
   answer for a row that closed is dropped. What was read is kept in memory for
-  the same item, so opening it again shows it at once. With no `itemSource` the
+  the same item, so opening it again shows it at once, and an output that came
+  to its end is not asked for again. What could not be read says why with "Try
+  again", under the output that came before it failed. With no `itemSource` the
   row says `NOT_KEPT_WORDS`, and nothing says so while it is closed.
 - **Output** keeps its terminal colours as styled spans, each `light-dark()` of
   t3's two palettes, so it follows the page with no setting. It follows its end
   while the person is there. A command and JSON go through
   `code/CodeTokens.tsx`.
+- **Every word stands out 4.5 to 1**, in light and dark. A program's own colour
+  that does not is moved towards black or white, and dimmed text is dimmed by
+  its colour, never by opacity (`log/readable.ts`). `testing/contrast.ts`
+  measures it from the colours the page computed.
+- **A change** is drawn up to 4,000 lines, 200,000 characters and 2,000 a line
+  (`cutDiff`), and says under it what is left out.
+- **A box that scrolls fades** where it cuts something off (`log/cutEdges.ts`),
+  but not under forced colours. The timeline keeps room for its scrollbar on
+  both sides, so its column stays in line with the composer's.
 - **Images** a step opened, or returned where its result is in the projection,
   stay under their entry: bytes from `itemSource.image` (PNG, JPEG, GIF or WebP
   only), drawn from `blob:` URLs the view makes and releases, opened in the
-  lightbox. A place is held while one loads, and one that cannot load is left
-  out. A tool's returned images that the projection left out show once its row
+  lightbox. Each is read once while a row draws it (`log/imageStore.ts`), and the
+  24 drawn last are kept after. A place is held while one loads; one that could
+  not be read offers "Try again" there, and what is no image is left out. A
+  tool's returned images that the projection left out show once its row
   is opened.
 - **What is open** is kept per thread in the page's memory (`log/logState.ts`,
   the last 30 threads), so it survives scrolling and a pane drawn again. A step
-  opened alone stays open when another joins it.
+  opened alone stays open when another joins it: a lone step, a live group and a
+  finished one are the same line and the same rows (`log/WorkEntry.tsx`), so an
+  opened row keeps its elements and the line keeps the keyboard.
 - **Opening stays put.** Opening or closing something stops the list following
   the end (`hold`), so what was pressed does not move; it follows again once the
-  end is in sight.
+  end is in sight. One exception: what opens below the view is brought into
+  sight as far as it fits with its own line still in sight
+  (`timeline/reveal.ts`), after the person's press alone, and for 1.5 s as its
+  words come, unless they scroll.
+- **A turn that ends stays open around what the person opened in it** while it
+  ran (`keptOpen`), until they fold it by its line. A row opened in a turn that
+  was over keeps nothing open, and nothing outlasts the page.
 - **A group's box** scrolls past `min(18rem, 50dvh)`, plus what its opened rows
   show, plus up to two rows rather than scroll for them. It follows new rows
-  while at its end, and opens at its end while the agent is there.
+  while at its end, and opens at its end while the agent is there. Past 40 rows
+  it draws the rows near what it shows, with the opened ones and the one the
+  keyboard is on, each with its place and their number (`log/GroupRows.tsx`).
+- **A group says how many of its steps failed** after its summary, in red.
 - **`toolCallVisibility`** is t3's: `showAll`, `hideSuccessful`, `hideAll`, and
   `zen`, which shows the answers alone. A hidden step is not announced.
 - **Where it differs from t3**, on purpose: descriptions as labels, the
-  checkpoint's line, notices and sign-ins kept in zen, and a step that never
-  ended still listed in its group.
+  checkpoint's line, notices and sign-ins kept in zen, a step that never ended
+  still listed in its group, a group's failed steps counted on its line, and a
+  turn that ends with something open in it (t3 folds it all the same).
 
 ## Code, messages and copying
 
@@ -1458,7 +1483,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   The work log (`log/WorkLog.browser.test.tsx`): folds and groups opened with
   Enter and Space and named for a screen reader, labels whole in the page and
   cut on the line, the time on hover and focus, a group's box and its following,
-  rows open after scrolling and a remount, a pressed row that does not move;
+  rows open after scrolling and a remount, a group of 2,000 rows drawn near its
+  box alone, a row opened below the view brought into sight and no other, a turn
+  that ends around an open row; Try again, faded edges, words that stand out;
   nothing read while closed, every state of an opened row, output in its colours
   and as text in both appearances, an edit's change and Open in Changes, a tool,
   a thought, a subagent, an answered question; the shimmer, a timer that draws

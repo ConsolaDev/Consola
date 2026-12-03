@@ -37,8 +37,9 @@ import { LogContext } from '../log/context.ts';
 import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
-import { entryRowKeys, timelineEntries } from './entries.ts';
+import { ACTIVE_RUN, entryItems, makeTimelineEntries } from './entries.ts';
 import type { TimelineEntry } from './entries.ts';
+import { revealOpened } from './reveal.ts';
 import { timelineRows } from './rows.ts';
 import type { TimelineRow } from './rows.ts';
 import { TimelineEntryView } from './TimelineEntryView.tsx';
@@ -177,25 +178,53 @@ export function ConversationTimeline({
     [projection?.thread.id],
   );
   const openFolds = useSyncExternalStore(logState.subscribe, () => logState.folds);
+  const keptOpen = useSyncExternalStore(logState.subscribe, () => logState.keptOpen);
   // A stored record has no status, and a thread its host refused runs nothing here.
   const live = status !== undefined && status !== 'failed';
   const drawsApps = appHost !== undefined;
   const drawsSandboxLinks = sandboxLinks !== undefined;
+  // Reads the thread again with what it drew last, so an entry nothing changed is the same object.
+  const [readEntries] = useState(makeTimelineEntries);
   const entries = useMemo(
     () =>
       projection === null
         ? []
-        : timelineEntries({
+        : readEntries({
             projection,
             rows,
             live,
             visibility: toolCallVisibility,
             openFolds: openFolds.size === 0 ? NO_FOLDS : openFolds,
+            keptOpen: keptOpen.size === 0 ? NO_FOLDS : keptOpen,
             drawsApps,
             drawsSandboxLinks,
           }),
-    [projection, rows, live, toolCallVisibility, openFolds, drawsApps, drawsSandboxLinks],
+    [
+      readEntries,
+      projection,
+      rows,
+      live,
+      toolCallVisibility,
+      openFolds,
+      keptOpen,
+      drawsApps,
+      drawsSandboxLinks,
+    ],
   );
+  // What the person opens in a turn that runs keeps the turn open around it once it ends.
+  useEffect(() => {
+    const running = new Set(
+      live
+        ? (projection?.runs ?? []).flatMap(({ id, status: run }) =>
+            ACTIVE_RUN.has(run) ? [String(id)] : [],
+          )
+        : [],
+    );
+    logState.follow((row) => {
+      const runId = rows.findLast(({ key }) => key === row)?.item.runId;
+      return runId === null ? running.size > 0 : running.has(String(runId));
+    });
+  }, [logState, projection, rows, live]);
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
   const originsKey = (imageOrigins ?? []).join('\n');
@@ -215,7 +244,6 @@ export function ConversationTimeline({
       itemSource,
       onOpenFileChange,
       workspaceRoot,
-      toolCallVisibility,
     }),
     [
       imagePolicy,
@@ -228,7 +256,6 @@ export function ConversationTimeline({
       itemSource,
       onOpenFileChange,
       workspaceRoot,
-      toolCallVisibility,
     ],
   );
 
@@ -278,12 +305,26 @@ export function ConversationTimeline({
     scrollToEnd(element, lastTop);
   }, []);
 
-  // What the person opens or closes stays where they pressed it: the list does not follow the end
-  // away from it. It follows again once the end is in sight (below), or on the way back to it.
+  // What the person opens or closes stays where they pressed it, but for what would open out of
+  // sight (`reveal.ts`): the list does not follow the end away from it. It follows again once the end is in sight (below), or on the way back to it.
   const hold = useCallback(() => {
     following.current = false;
   }, []);
   const log = useMemo(() => ({ state: logState, hold }), [logState, hold]);
+
+  // What opens below the view comes into sight, after the person's own press.
+  useEffect(() => {
+    const element = scroller.current;
+    return element === null ? undefined : revealOpened(element);
+  }, []);
+
+  // How wide the room kept for a scrollbar is, which its rows take from their own gutter.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    const room = (element.offsetWidth - element.clientWidth) / 2;
+    element.style.setProperty('--cui-scrollbar', `${room}px`);
+  }, []);
 
   // The view itself getting shorter or taller (a window resized, a panel opened, a composer
   // growing) keeps the end in sight too, while following.
@@ -313,8 +354,8 @@ export function ConversationTimeline({
     if (arrived.length === 0) return;
     for (const row of arrived) seen.add(row.key);
     // A step the person's setting hides is not announced either.
-    const drawn = announcesAll ? null : new Set(entries.flatMap(entryRowKeys));
-    const told = drawn === null ? arrived : arrived.filter((row) => drawn.has(row.key));
+    const drawn = announcesAll ? null : new Set(entries.flatMap(entryItems));
+    const told = drawn === null ? arrived : arrived.filter((row) => drawn.has(row.item));
     if (told.length > 0) setAnnouncement(announcementFor(told.map((row) => row.item)));
   }, [projection, rows, entries, announcesAll]);
 

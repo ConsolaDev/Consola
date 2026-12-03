@@ -11,7 +11,14 @@ export class LogState {
   folds: ReadonlySet<string> = new Set();
   /** How far each open group was scrolled, by its entry. */
   readonly scrolled = new Map<string, number>();
+  /**
+   * What the person opened in a turn that ran then, by its rows: the turn stays open around it once
+   * it ends. The same set until it changes.
+   */
+  keptOpen: ReadonlySet<string> = new Set();
   readonly #openKeys = new Set<string>();
+  /** Whether a row is in a turn that runs now. */
+  #runs: (row: string) => boolean = () => false;
   readonly #listeners = new Set<() => void>();
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -29,15 +36,32 @@ export class LogState {
       if (opened) this.#openKeys.add(key);
       else this.#openKeys.delete(key);
     }
+    // Once its turn is over, closing a row folds nothing away: only the turn's own line does.
+    const rows = keys.map((key) => key.replace(/^work:/, '')).filter((row) => this.#runs(row));
+    if (opened) this.#keep([...this.keptOpen, ...rows]);
+    else this.#keep([...this.keptOpen].filter((row) => !rows.includes(row)));
     this.#changed();
   }
 
-  setFold(id: string, opened: boolean): void {
+  /** Opens or closes a fold by its line. `rows` are the ones it was kept open for: no more. */
+  setFold(id: string, opened: boolean, rows: readonly string[] = []): void {
     const folds = new Set(this.folds);
     if (opened) folds.add(id);
     else folds.delete(id);
     this.folds = folds;
+    this.#keep([...this.keptOpen].filter((row) => !rows.includes(row)));
     this.#changed();
+  }
+
+  /** Says how to tell whether a row is in a turn that runs now. */
+  follow(runs: (row: string) => boolean): void {
+    this.#runs = runs;
+  }
+
+  #keep(rows: readonly string[]): void {
+    const next = new Set(rows);
+    if (next.size === this.keptOpen.size && rows.every((row) => this.keptOpen.has(row))) return;
+    this.keptOpen = next;
   }
 
   #changed(): void {
