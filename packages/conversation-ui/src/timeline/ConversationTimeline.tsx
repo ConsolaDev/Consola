@@ -45,6 +45,8 @@ import type { PositionMark } from './positions.ts';
 import { revealOpened } from './reveal.ts';
 import { timelineRows } from './rows.ts';
 import type { TimelineRow } from './rows.ts';
+import { movedBy } from './stay.ts';
+import type { LaidEntry } from './stay.ts';
 import { TimelineEntryView } from './TimelineEntryView.tsx';
 
 /** How near the end, in pixels, still counts as at the end. */
@@ -131,8 +133,10 @@ const NO_FOLDS: ReadonlySet<string> = new Set();
 /** The state of a thread not loaded yet: nothing is open in it. */
 const NO_THREAD = '';
 
-function atEnd(element: HTMLElement): boolean {
-  return element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK_PX;
+/** Whether the view is at the end. Where a jump left it (`jumpedTo`), only its very end is. */
+function atEnd(element: HTMLElement, jumpedTo: number): boolean {
+  const slack = Math.abs(element.scrollTop - jumpedTo) <= 1 ? 1 : FOLLOW_SLACK_PX;
+  return element.scrollHeight - element.scrollTop - element.clientHeight <= slack;
 }
 
 /** Scrolls to the end, and keeps where that left the view (`scrollTop`, as the view clamped it). */
@@ -270,6 +274,8 @@ export function ConversationTimeline({
   const following = useRef(true);
   /** Where the view last was (`scrollTop`): as a scroll event found it, or as the end left it. */
   const lastTop = useRef(0);
+  /** Where the rail last left the view: short of the end there, the view does not follow it. */
+  const jumpedTo = useRef(Number.NaN);
   /** The row the rail last went to, marked for a moment as it comes into view. */
   const [landed, setLanded] = useState<string | null>(null);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
@@ -300,7 +306,7 @@ export function ConversationTimeline({
     const element = event.currentTarget;
     const movedUp = element.scrollTop < lastTop.current;
     lastTop.current = element.scrollTop;
-    if (atEnd(element)) {
+    if (atEnd(element, jumpedTo.current)) {
       following.current = true;
       setAwayFromEnd(false);
     } else if (movedUp) {
@@ -320,7 +326,8 @@ export function ConversationTimeline({
   }, []);
 
   // What the person opens or closes stays where they pressed it, but for what would open out of
-  // sight (`reveal.ts`): the list does not follow the end away from it. It follows again once the end is in sight (below), or on the way back to it.
+  // sight (`reveal.ts`): the list does not follow the end away from it. It follows again once the
+  // end is in sight (below), or on the way back to it.
   const hold = useCallback(() => {
     following.current = false;
   }, []);
@@ -329,7 +336,8 @@ export function ConversationTimeline({
   // What opens below the view comes into sight, after the person's own press.
   useEffect(() => {
     const element = scroller.current;
-    return element === null ? undefined : revealOpened(element);
+    const frame = element?.parentElement;
+    return element === null || frame == null ? undefined : revealOpened(element, frame);
   }, []);
 
   // How wide the room kept for a scrollbar is, which its rows take from their own gutter.
@@ -350,6 +358,7 @@ export function ConversationTimeline({
     following.current = false;
     // At once: the virtualizer leaves rows unmeasured, with gaps after them, through a smooth one.
     virtualizer.scrollToIndex(mark.entryIndex, { align: 'start' });
+    jumpedTo.current = element.scrollTop;
   };
 
   // The view itself getting shorter or taller (a window resized, a panel opened, a composer
@@ -385,6 +394,29 @@ export function ConversationTimeline({
     if (told.length > 0) setAnnouncement(announcementFor(told.map((row) => row.item)));
   }, [projection, rows, entries, announcesAll]);
 
+  // What the view shows stays put when entries above it come or go (a turn that ends folds its
+  // steps), unless the view follows the end.
+  const drawn = useRef<readonly LaidEntry[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the entries are what it runs after, not what it reads
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null || following.current) return;
+    const by = movedBy(
+      drawn.current,
+      virtualizer.measurementsCache,
+      lastTop.current + JUMP_OFFSET_PX,
+    );
+    if (by === 0) return;
+    // A list that got shorter than where the view stood has already moved it to its new end.
+    const shortened = element.scrollTop >= element.scrollHeight - element.clientHeight - 1;
+    const stoodAt = shortened ? Math.max(lastTop.current, element.scrollTop) : element.scrollTop;
+    element.scrollTop = stoodAt + by;
+    jumpedTo.current += by;
+  }, [entries]);
+  useLayoutEffect(() => {
+    drawn.current = virtualItems;
+  });
+
   // After every change of what is drawn (a row added, a row measured taller), keep the end in
   // sight if the view was following it; else see whether the end came into sight by itself.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the entries and their measured size are what it runs after, not what it reads
@@ -396,7 +428,7 @@ export function ConversationTimeline({
       return;
     }
     lastTop.current = element.scrollTop;
-    const there = atEnd(element);
+    const there = atEnd(element, jumpedTo.current);
     following.current = there;
     setAwayFromEnd(!there);
   }, [totalSize, entries]);

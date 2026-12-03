@@ -165,7 +165,9 @@
 /*
  * Where the person is in the conversation (`timeline/PositionRail.tsx`): in the column's left
  * margin, so it moves nothing. With less than 48px of margin it shows only under the pointer or
- * with the keyboard, over the rows' own gutter. The bars move by `transform` alone.
+ * with the keyboard, in the rows' own gutter, its bars shorter. It keeps clear of what a row draws
+ * past its column: a line's hover (4px) and the copy button under an answer (5px). The bars move by
+ * `transform` alone.
  */
 .consola-conversation .cui-rail-layer {
   position: absolute;
@@ -251,28 +253,32 @@
   cursor: default;
 }
 
-@container (min-width: calc(52rem + 96px)) {
-  .consola-conversation .cui-rail {
-    left: 12px;
-    width: clamp(24px, (100% - var(--cui-content-width)) / 2 - 12px, 40px);
-    opacity: 1;
-  }
-
-  .consola-conversation .cui-rail-step {
-    display: block;
-  }
-}
-
 .consola-conversation .cui-rail-bar {
   position: absolute;
   left: 0;
-  width: 24px;
+  width: 11px;
   height: 4px;
   margin-top: -2px;
   border-radius: 2px;
   background: var(--gray-a7);
   transform: scaleX(var(--cui-bar-length));
   transform-origin: left;
+}
+
+@container (min-width: calc(52rem + 96px)) {
+  .consola-conversation .cui-rail {
+    left: 12px;
+    width: clamp(24px, (100% - var(--cui-content-width)) / 2 - 17px, 40px);
+    opacity: 1;
+  }
+
+  .consola-conversation .cui-rail-step {
+    display: block;
+  }
+
+  .consola-conversation .cui-rail-bar {
+    width: 24px;
+  }
 }
 
 .consola-conversation .cui-rail-bar[data-in-view] {

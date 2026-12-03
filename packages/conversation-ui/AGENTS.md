@@ -1332,18 +1332,29 @@ beyond each edge), so a long conversation scrolls without drawing every row.
 - **The position rail** (`timeline/PositionRail.tsx`, its marks from the pure
   `timeline/positions.ts`) behaves as t3's timeline minimap: it stands in the
   left margin once there are two messages, a bar per message of the person's
-  (neighbours share one where the rail is too short), found by the row that
-  draws the message, never by an item's index. Pointing previews the message
+  (neighbours share one where the rail is too short). `positionMarks(rows,
+  entries)` finds a message by the entry that draws it (its row's key), never
+  by an item's index; a turn's size and answer come from the rows, so they are
+  the same whatever is folded or hidden. Pointing previews the message
   and its turn's last answer, as plain text; a press goes there, leaving
   `JUMP_OFFSET_PX` above it and never taking the keyboard; Previous and Next
   turn stand above and below. With the keyboard the arrows, Home and End
   preview, Enter or Space goes, Escape dismisses. With under 48px of margin
-  it shows only under the pointer or with the keyboard; without a fine
-  pointer, never. The look is Consola's: a bar is longer the more its turn
-  holds (a log scale), bars swell near the pointer, the bars of
-  the turns in view are lit, a running turn's bar pulses in the accent,
-  and the message gone to is ringed for a moment. Going there leaves the end
-  as the person's own scroll does.
+  it shows only under the pointer or with the keyboard, in the rows' gutter;
+  without a fine pointer, never. It keeps clear of what a row draws past its
+  column (a line's hover, an answer's copy button). The look is Consola's: a
+  bar is longer the more its turn holds (a log scale), bars swell near the
+  pointer, the bars of the turns in view are lit, and the message gone to is
+  ringed for a moment. A running turn's bar pulses in the accent: the latest
+  message's while the list says "Working for", so between two steps too, and
+  any turn's with a step or a subagent under way; none in a stored record.
+- **Where a jump leaves the view is kept.** It leaves the end as the person's
+  own scroll does, and short of the end by less than `FOLLOW_SLACK_PX` it does
+  not follow it either (`jumpedTo`). A press on the rail ends what brings an
+  opened row into sight (`reveal.ts` listens on the frame that holds both).
+  What the view shows stays put when entries above it come or go, as a turn
+  that ends folds its steps (`timeline/stay.ts`), unless the view follows the
+  end.
 - The virtualizer's functions change with every measure, so the React
   Compiler would skip the component (`react/incompatible-library`, disabled
   there with that reason).
@@ -1501,6 +1512,12 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a thought, a subagent, an answered question; the shimmer, a timer that draws
   nothing else again, no element replaced while a turn streams; images from the
   view's own `blob:` URLs, released; announcements, and a 360px pane.
+  The position rail over the work log (`timeline/PositionRail.browser.test.tsx`):
+  a jump lands on its message with the turns above folded, open and never
+  measured, or hidden by the person's setting; it stays there through new
+  steps, short of the end too, and as a turn ends and folds above it; an opened
+  row and a jump do not fight; the running bar between steps, after a steer and
+  in a stored record; and the rail clear of the rows from 360 to 1400px.
   The composer, over a runner that records each command
   (`testing/composer.ts`): Enter sends the text as typed, Shift+Enter breaks
   the line, an input method's Enter and empty text send nothing, nor does a
