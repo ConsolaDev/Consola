@@ -169,8 +169,13 @@ describe('a group and its rows', () => {
     const { container } = await draw(thread, { status: 'live' });
     const summary = line(container, 'Ran 3 commands and changed 1 file');
     expect(summary.tagName).toBe('BUTTON');
-    // What a screen reader hears says that a step of it failed, which the line's colour does not.
-    expect(summary.textContent).toContain('a step failed');
+    // It says that a step of it failed, in words and in the colour of a failure.
+    const failed = summary.querySelector<HTMLElement>('.cui-log-outcome[data-failed]');
+    expect(failed?.textContent).toBe('· 1 failed');
+    expect(failed === null ? '' : getComputedStyle(failed).color).not.toBe(
+      getComputedStyle(summary).color,
+    );
+    expect(failed?.getBoundingClientRect().width).toBeGreaterThan(20);
     summary.focus();
     await userEvent.keyboard('{Enter}');
     await frames();
@@ -192,6 +197,29 @@ describe('a group and its rows', () => {
     expect(line(container, 'Ran 3 commands').getAttribute('aria-controls')).toBe(
       list?.parentElement?.id,
     );
+  });
+
+  it('says how many of its steps failed, whatever the setting', async () => {
+    for (const toolCallVisibility of ['showAll', 'hideSuccessful'] as const) {
+      const { container } = await draw(
+        threadOf(
+          [
+            answer('say', 'Looking.'),
+            command('one', 'pnpm test', { status: 'failed', exitCode: 1 }),
+            command('two', 'pnpm lint', { status: 'failed', exitCode: 2 }),
+            command('three', 'ls'),
+            question('asks', null),
+          ],
+          RUNNING,
+        ),
+        { status: 'live', toolCallVisibility },
+      );
+      const said = [...container.querySelectorAll('.cui-log-outcome[data-failed]')].map(
+        ({ textContent }) => textContent,
+      );
+      expect([toolCallVisibility, ...said]).toEqual([toolCallVisibility, '· 2 failed']);
+      forgetLogStates();
+    }
   });
 
   it('cuts a long label short on the line, never in its name', async () => {

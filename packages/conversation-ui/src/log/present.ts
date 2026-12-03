@@ -27,18 +27,23 @@ const isRequest = ({ answer }: WorkStep): boolean => answer !== undefined;
 
 export interface GroupSummary {
   readonly label: string;
-  /** A step of it failed. */
-  readonly failed: boolean;
+  /** How many of its steps failed. */
+  readonly failed: number;
 }
 
 /** What a group's line says: t3's words for its steps. A request to the person is not one. */
 export function groupSummary(steps: readonly WorkStep[]): GroupSummary {
   const tools = steps.filter((step) => !isRequest(step));
   if (tools.length === 0) {
-    return { label: steps.length === 1 ? '1 request' : `${steps.length} requests`, failed: false };
+    return { label: steps.length === 1 ? '1 request' : `${steps.length} requests`, failed: 0 };
   }
-  const { summary, hasFailure } = summarizeToolGroup(tools.map((step) => step.entry));
-  return { label: summary, failed: hasFailure };
+  const entries = tools.map((step) => step.entry);
+  return {
+    label: summarizeToolGroup(entries).summary,
+    failed: entries.filter(
+      (entry) => entry.itemType !== 'reasoning' && workEntryDisplayIndicatesToolFailure(entry),
+    ).length,
+  };
 }
 
 /** The icon of a group of steps. */

@@ -24,9 +24,9 @@ import type { GroupSummary } from './present.ts';
 import { EditCountsView } from './StepBody.tsx';
 import { stepLine } from './StepRow.tsx';
 
-/** The text of a group's line, and whether a step of it failed. */
+/** The text of a group's line, and how many of its steps failed. Subagents say how each went. */
 function summaryOf({ steps, subagents }: WorkEntry): GroupSummary {
-  return subagents ? { label: `${steps.length} subagents`, failed: false } : groupSummary(steps);
+  return subagents ? { label: `${steps.length} subagents`, failed: 0 } : groupSummary(steps);
 }
 
 /** The thoughts of a group that holds nothing else, whole. */
@@ -96,7 +96,11 @@ function groupLine(
             · {summarizeSubagentStatuses(steps.map((step) => step.item.status))}
           </span>
         ) : null}
-        {failed ? <span className="cui-visually-hidden">, a step failed</span> : null}
+        {failed === 0 ? null : (
+          <span className="cui-log-outcome" data-failed="">
+            · {failed} failed
+          </span>
+        )}
       </>
     ),
     icon: subagents ? 'bot' : groupIcon(steps),
