@@ -486,3 +486,11 @@ describe("Codex's profile folder (slice 3-B Task 17, Call 21)", () => {
     expect(codex.profileDir({ extraArgs: [] }, {})).toBe(path.join(os.homedir(), '.codex'));
   });
 });
+
+describe("Codex's own sign-in", () => {
+  it("is `codex login` of the harness's binary", () => {
+    expect(
+      new CodexDriver().signInCommand({ binaryPath: '/opt/sprocket/bin/codex', extraArgs: ['-c'] }),
+    ).toEqual({ binary: '/opt/sprocket/bin/codex', args: ['login'] });
+  });
+});

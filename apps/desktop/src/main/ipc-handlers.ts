@@ -277,6 +277,7 @@ import type { ActivateWorkspaceResult, WorkspaceView } from '../shared/types';
 import { automationsRetryMs, automationsTickMs } from './test-mode';
 import { automationsShown, labs } from './labs';
 import { noticeTarget } from './automations/noticeTarget';
+import { setupConversationSignIn } from './harnessSignIn/signInIpc';
 import { setupConversations } from './machineHost/conversationIpc';
 import type { Conversations } from './machineHost/conversationIpc';
 
@@ -300,6 +301,8 @@ let usageLimitService: UsageLimitService | null = null;
 let onSnoozeResume: (() => void) | null = null;
 /** Sessions' conversations on the machine host, and the host itself (`machineHost/`). */
 let conversations: Conversations | null = null;
+/** Signing a conversation's harness in, from a run that failed signed out (`harnessSignIn/`). */
+let conversationSignIn: { dispose(): void } | null = null;
 
 // The single writer for workspaces and sessions, shared by every window
 let workspaceService: WorkspaceService | null = null;
@@ -1129,6 +1132,11 @@ export function setupIpcHandlers(): boolean {
     terminalRunning: (instanceId) => terminalManager?.has(instanceId) ?? false,
     // A new conversation opens in the mode the person last chose in a conversation's switcher.
     runtimeMode: () => preferences.get().conversationRuntimeMode,
+  });
+  conversationSignIn = setupConversationSignIn({
+    workspaces,
+    harnesses,
+    terminalRunning: (instanceId) => terminalManager?.has(instanceId) ?? false,
   });
 
   const inbox = new InboxService({
@@ -3574,6 +3582,8 @@ export function cleanupIpcHandlers(): void {
   // The host itself stops at `will-quit` (`setupConversations`), once the windows are gone.
   conversations?.dispose();
   conversations = null;
+  conversationSignIn?.dispose();
+  conversationSignIn = null;
   workspaceService = null;
   // Every view reached disk as it was set, so there is nothing to flush —
   // only the reference to drop, alongside the other services.
