@@ -82,6 +82,10 @@
       "types": "./src/state/conversation.ts",
       "import": "./src/state/conversation.ts"
     },
+    "./state/item-source": {
+      "types": "./src/state/itemSource.ts",
+      "import": "./src/state/itemSource.ts"
+    },
     "./state/mcp-apps": {
       "types": "./src/state/mcpApps.ts",
       "import": "./src/state/mcpApps.ts"

@@ -699,6 +699,19 @@ view (`packages/agent-ui`) and the `client-runtime` it ran on were removed in
 42.55 (CON-223), once `cloud-web` and the desktop drew conversations with
 `conversation-ui`.
 
+A thread's wire leaves out what a tool printed, changed or returned, so a row
+reads it only once the person opens it. Both programs serve three reads, for
+the session's own thread and its side chats alone: an item whole
+(`orchestration.getTurnItem`), a command's output as it runs
+(`orchestration.subscribeCommandOutput`, offered as the capability
+`commandOutputStreaming`), and one image of an item (`turnItems.readImage`,
+Consola's own). A client names an item, never a path: the host takes an image's
+path from the item's own record, and answers only PNG, JPEG, GIF and WebP, read
+from the bytes, up to 10 MiB (`packages/host/AGENTS.md`, "An item's images").
+`@consola/conversation-client/state/item-source` is the client's side of all
+three. A command's title is the agent's own description of it, where its CLI
+gives one; an approval always shows the command itself.
+
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a
 workspace's runner: it dials the cloud app's runner socket and starts each
 session in a sandbox through `@consola/sandbox` (on E2B, from the
