@@ -642,7 +642,7 @@ what the person picks.
   onSelectionChange={setPicked}     // then modelSelection={picked} on the composer
   favourites={favourites}           // the app keeps them
   onFavouritesChange={keepFavourites}
-  runtimeMode={thread.runtimeMode}  // in the panel's foot
+  runtimeMode={thread.runtimeMode}  // beside the chip
   onRuntimeModeChange={setMode}     // optional: the permissions switcher (below)
   shortcutModifier="⌘"              // or "Ctrl+": how the shortcuts are written
 />
@@ -692,9 +692,8 @@ what the person picks.
   it alone, under the model's name with no Thinking Level heading; picking
   such a model still closes the panel, as for any model with no levels. The
   switch describes itself by the words (`aria-describedby`).
-- **The speed** sits in the panel's foot on the left, the access mode on its
-  right, where t3's chat puts it (its `ComposerPickerFooter`: `SpeedControl`,
-  then `PermissionsMenu`; t3 had `UltracodeControl` there too, which Consola
+- **The speed** sits in the panel's foot, where t3's chat puts it (its
+  `ComposerPickerFooter`; t3 had `UltracodeControl` there too, which Consola
   draws under the levels instead), as a chip that opens a switcher of its own,
   drawn as the access mode's is ("The speed" below). t3 never draws the speed
   or Ultracode in the composer's row, at any width: the row has the picker's
@@ -707,8 +706,7 @@ what the person picks.
   "Standard" and "Fast") is the speed, a bolt on a choice labelled Fast and an
   echoed one on Ultrafast; an `ultracode` boolean is Ultracode. Any harness
   that declares one of those ids gets the control; a model that declares no
-  speed has no chip in the foot (one with Ultracode alone included), and a
-  foot with neither it nor an access mode is not drawn. A press on either sets
+  speed (one with Ultracode alone included) has no foot. A press on either sets
   the option on the selection (`withOption`, off as `false`, never left out,
   so a thread that ran fast, or with Ultracode, stops). The options go out
   with the next message's `modelSelection`, as the level does, and stay on the
@@ -716,8 +714,8 @@ what the person picks.
   Ultracode a thread still holds as a Claude level (`effort: ultracode`, the
   catalog before `withUltracodeToggle`) reads as on, through harness-core's
   `withLegacyUltracodeEffort`.
-- **The access mode** (`RuntimeMode`) is in the panel's foot, as t3's chat has
-  it ("The access mode" below).
+- **The access mode** (`RuntimeMode`) is beside the chip, in the composer's row,
+  so it is always in sight ("The access mode" below).
 - **Favourites** are the app's to keep (`favourites`, `onFavouritesChange`),
   by a model's driver and slug (`ModelFavourite`), so a star holds in every
   session of that harness; `modelFavouritesOf` reads them back from an app's
@@ -740,17 +738,16 @@ what the person picks.
 
 ## The access mode
 
-`modelPicker/PermissionsControl.tsx`, in the model picker's foot, where t3's
-chat puts it (its `PermissionsMenu`; t3 also shows a chip in the composer's
-row while a thread's mode differs from the person's default, which Consola
-does not draw): what the thread may do unasked. The words are t3's
+`modelPicker/PermissionsControl.tsx`, drawn by the model picker beside its chip,
+in the composer's row, so the mode is always in sight and not only while the
+picker's panel is open (t3 put its `PermissionsMenu` in the panel's foot): what the thread may do unasked. The words are t3's
 (`modelPicker/permissions.ts`, `RUNTIME_MODE_WORDS`): Supervised
 (`approval-required`, a lock), Auto-accept edits (a pen), Auto (a shield with a
 check) and Full access (a shield struck through).
 
 - **Said, or offered.** Without `onRuntimeModeChange` the mode is said, with
   what it lets the agent do for a screen reader, and nothing is pressed (a
-  cloud session: its host offers no change). With it, the foot is a chip (the
+  cloud session: its host offers no change). With it, it is a chip (the
   mode's glyph, its name and a chevron up, named "Permissions: <mode>") that
   opens a panel above it: "Permissions", a Radix Themes `SegmentedControl` of
   the modes offered, one glyph each, named for a screen reader and described
@@ -775,17 +772,15 @@ check) and Full access (a shield struck through).
   follows the thread's projection; a refusal is said in the host's words
   (`refusalText`, as the composer says one) under it, and the panel stays.
   Escape closes it, the keyboard back on the chip.
-- The panel is a Radix Themes `Popover` of its own, nested in the picker's,
-  drawn in a portal: its content carries the root class
+- The panel is a Radix Themes `Popover` of its own, drawn in a portal: its content carries the root class
   (`.consola-conversation.cui-permissions-popover`).
 
 ## The speed
 
-`modelPicker/SpeedControl.tsx`, in the model picker's foot on the left, with
+`modelPicker/SpeedControl.tsx`, in the model picker's foot, with
 its words and pages in `modelPicker/modes.ts` (CON-262): a model's speed,
-drawn the way the access mode is ("The access mode" above), so the foot holds
-two chips alike. t3's chat drew it as a control in its foot; this puts it
-behind a chip with what each speed does. Ultracode is not here: it sits in the
+drawn the way the access mode's chip is ("The access mode" above). t3's chat drew it
+as a control in its foot; this puts it behind a chip with what each speed does. Ultracode is not here: it sits in the
 Thinking Level column ("The model picker" above), as the Claude app's Effort
 menu has it, with its words and page from the same `modes.ts`.
 
@@ -1039,7 +1034,8 @@ follows the page's theme. Status chips are Radix `Badge`s.
   which follows the page's `color-scheme`: Radix Themes sets that on the root
   from its root theme's appearance, so the rule names no element outside the
   view (a theme nested in another appearance would get the page's tint).
-- Four `@keyframes` (`cui-pulse`, a streaming answer's dot, `cui-fade-in`,
+- Five `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
+  bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
   the lightbox opening, and `cui-limit-in` and `cui-gauge-settle`, the
   usage-limit strip coming in) are page-global, as every keyframe is; they are
   prefixed so no page's own collides.
@@ -1060,10 +1056,9 @@ follows the page's theme. Status chips are Radix `Badge`s.
   app draws in it. Its outline is 2px dashed in `--accent-9`, inset
   `--space-1`, `--radius-5`; the composer's pill is a 9999px pill on the card's
   own fill, veiling what the card holds.
-- The model picker's foot holds two chips alike, the speed's
-  (`.cui-speed-chip`) on its left and the access mode's on its right (ghost,
-  26px, `--gray-11`, on `--gray-a3` under the pointer or while open), and
-  wraps on a narrow panel. The picker's own chip draws its bolt and workflow
+- The speed's chip (`.cui-speed-chip`, in the model picker's foot) and the
+  access mode's (beside the picker's chip) are drawn alike: ghost, 26px,
+  `--gray-11`, on `--gray-a3` under the pointer or while open. The picker's own chip draws its bolt and workflow
   glyph at 12px in `--gray-11`, as its level's words.
 - The Ultracode row (`.cui-model-ultracode`) sits under the levels after a
   1px `--gray-a4` divider inset as a level's row is, its row a level's height
@@ -1126,6 +1121,21 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   (`MessagesPlaceholder`): still, hidden from a screen reader (the line is
   what it hears), and drawn only after 300 ms, so a conversation that loads
   fast never flashes it.
+- **The position rail** (`timeline/PositionRail.tsx`, its marks from the pure
+  `timeline/positions.ts`) behaves as t3's timeline minimap: it stands in the
+  left margin once there are two messages, a bar per message of the person's
+  (neighbours share one where the rail is too short), found by the row that
+  draws the message, never by an item's index. Pointing previews the message
+  and its turn's last answer, as plain text; a press goes there, leaving
+  `JUMP_OFFSET_PX` above it and never taking the keyboard; Previous and Next
+  turn stand above and below. With the keyboard the arrows, Home and End
+  preview, Enter or Space goes, Escape dismisses. With under 48px of margin
+  it shows only under the pointer or with the keyboard; without a fine
+  pointer, never. The look is Consola's: a bar is longer the more its turn
+  holds (a log scale), bars swell near the pointer, the bars of
+  the turns in view are lit, a running turn's bar pulses in the accent,
+  and the message gone to is ringed for a moment. Going there leaves the end
+  as the person's own scroll does.
 - The virtualizer's functions change with every measure, so the React
   Compiler would skip the component (`react/incompatible-library`, disabled
   there with that reason).
@@ -1361,10 +1371,11 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   its page's, at their sections) and a Pi provider's (its own words, no
   page); no chip for a model that offers Ultracode and no speed, nor for one
   that offers neither, and the chip coming and going as a model is picked;
-  both chips inside the foot in a narrow panel, and no foot where the app
-  names no access mode and the model offers no speed; and a message sent from
+  the chip inside the foot in a narrow panel, and no foot where the model
+  offers no speed; and a message sent from
   a composer the picker sits in carries the speed and Ultracode with the
-  level; the access mode is said with no button, or the permissions switcher
+  level; the access mode is beside the closed picker's chip and never in its
+  panel, said with no button, or the permissions switcher
   where the app can change it, of every mode a provider that lists none
   offers or of the modes its provider lists;
   a star calls back with the favourites and fills the Favourites tab; Escape

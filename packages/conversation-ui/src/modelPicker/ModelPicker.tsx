@@ -21,14 +21,14 @@
  *   selection and the panel stays open. Tab reaches it from the levels (one stop, whose arrows move
  *   between them alone). A model with Ultracode and no levels has a column of it alone.
  * - **The speed**, in the panel's foot on the left, for a model that offers one: a chip naming
- *   it, which opens the speed switcher (`SpeedControl`), drawn as the access mode's on the right
+ *   it, which opens the speed switcher (`SpeedControl`), drawn as the access mode's
  *   is: "Standard" or "Fast" (a service tier's choices, for a harness that has tiers), with what
  *   each does. A press sets the option on the selection and closes the switcher, the keyboard
  *   back on its chip and this panel open. The picker's chip says the speed and Ultracode after
  *   the level: a bolt while a fast speed is on, a workflow glyph while Ultracode is, and in its
  *   name for a screen reader.
- * - **The access mode**, in the panel's foot on the right, as t3's has it: what the thread may do
- *   unasked (`PermissionsControl`). Only when the app says it can change it
+ * - **The access mode**, beside the chip rather than in the panel, so what the thread may do unasked
+ *   is always in sight (`PermissionsControl`). Only when the app says it can change it
  *   (`onRuntimeModeChange`) is it a chip that opens the permissions switcher; otherwise it is
  *   said, not offered.
  *
@@ -106,11 +106,11 @@ export interface ModelPickerProps {
   /** The models the person starred, as the app keeps them. Left out, there is no star. */
   readonly favourites?: readonly ModelFavourite[] | undefined;
   readonly onFavouritesChange?: ((favourites: readonly ModelFavourite[]) => void) | undefined;
-  /** The thread's access mode, said in the panel's foot; left out, the foot says none. */
+  /** The thread's access mode, said beside the chip; left out, none is. */
   readonly runtimeMode?: RuntimeMode | undefined;
   /**
    * Changes the access mode, where the host lets a running thread change it (the desktop's
-   * machine host): the foot is then the permissions switcher, of the modes the thread's provider
+   * machine host): it is then the permissions switcher, of the modes the thread's provider
    * offers (its `supportedRuntimeModes`). It settles once the host took the change and fails with
    * what refused it. Left out, the mode is said, not offered.
    */
@@ -179,43 +179,50 @@ export function ModelPicker({
   ].join(', ');
 
   return (
-    <Popover.Root
-      onOpenChange={(opening) => {
-        // Only the chip opens it through here: the panel is then the chip's to close.
-        if (opening) returnFocusRef.current = null;
-        setPanelOpen(opening);
-      }}
-      open={panelOpen}
-    >
-      <Popover.Trigger>
-        <button aria-label={chipName} className="cui-model-trigger" type="button">
-          {provider === undefined ? null : (
-            <ProviderMark driver={provider.driver} name={providerName(provider)} />
-          )}
-          <span className="cui-model-trigger-name">{name}</span>
-          {level === undefined ? null : (
-            <span className="cui-model-trigger-level">{level.label}</span>
-          )}
-          {bolt === null ? null : <BoltGlyph ultra={bolt === 'ultrafast'} />}
-          {modes?.ultracode?.on === true ? <WorkflowGlyph /> : null}
-          <ChevronGlyph />
-        </button>
-      </Popover.Trigger>
-      {panelOpen ? (
-        <ModelPickerPanel
-          close={() => setPanelOpen(false)}
-          favourites={favourites}
-          onFavouritesChange={onFavouritesChange}
+    <>
+      {runtimeMode === undefined ? null : (
+        <PermissionsControl
           onRuntimeModeChange={onRuntimeModeChange}
-          onSelectionChange={onSelectionChange}
-          providers={providers}
-          returnFocusRef={returnFocusRef}
           runtimeMode={runtimeMode}
-          selection={selection}
-          shortcutModifier={shortcutModifier}
+          runtimeModes={runtimeModesOffered(provider?.supportedRuntimeModes)}
         />
-      ) : null}
-    </Popover.Root>
+      )}
+      <Popover.Root
+        onOpenChange={(opening) => {
+          // Only the chip opens it through here: the panel is then the chip's to close.
+          if (opening) returnFocusRef.current = null;
+          setPanelOpen(opening);
+        }}
+        open={panelOpen}
+      >
+        <Popover.Trigger>
+          <button aria-label={chipName} className="cui-model-trigger" type="button">
+            {provider === undefined ? null : (
+              <ProviderMark driver={provider.driver} name={providerName(provider)} />
+            )}
+            <span className="cui-model-trigger-name">{name}</span>
+            {level === undefined ? null : (
+              <span className="cui-model-trigger-level">{level.label}</span>
+            )}
+            {bolt === null ? null : <BoltGlyph ultra={bolt === 'ultrafast'} />}
+            {modes?.ultracode?.on === true ? <WorkflowGlyph /> : null}
+            <ChevronGlyph />
+          </button>
+        </Popover.Trigger>
+        {panelOpen ? (
+          <ModelPickerPanel
+            close={() => setPanelOpen(false)}
+            favourites={favourites}
+            onFavouritesChange={onFavouritesChange}
+            onSelectionChange={onSelectionChange}
+            providers={providers}
+            returnFocusRef={returnFocusRef}
+            selection={selection}
+            shortcutModifier={shortcutModifier}
+          />
+        ) : null}
+      </Popover.Root>
+    </>
   );
 }
 
@@ -226,12 +233,10 @@ function ModelPickerPanel({
   onSelectionChange,
   favourites,
   onFavouritesChange,
-  runtimeMode,
-  onRuntimeModeChange,
   shortcutModifier,
   close,
   returnFocusRef,
-}: Omit<ModelPickerProps, 'shortcutModifier'> & {
+}: Omit<ModelPickerProps, 'shortcutModifier' | 'runtimeMode' | 'onRuntimeModeChange'> & {
   readonly shortcutModifier: string;
   readonly close: () => void;
   /** Where the keyboard goes as the panel closes, when `/model` opened it; else the chip. */
@@ -352,10 +357,6 @@ function ModelPickerPanel({
   const shownModes = current === null ? null : modelModesOf(current.model, selection);
   const shownSpeed = shownModes?.speed ?? null;
   const shownUltracode = shownModes?.ultracode ?? null;
-  // The thread's mode is its own provider's: the one the selection runs on.
-  const threadProvider =
-    current?.provider ?? providers.find((each) => each.instanceId === selection.instanceId);
-
   return (
     <Popover.Content
       // Held by the chip's right edge, which its row's end holds still: the chip grows and shrinks
@@ -515,22 +516,13 @@ function ModelPickerPanel({
           />
         )}
       </div>
-      {runtimeMode === undefined && shownSpeed === null ? null : (
+      {shownSpeed === null || current === null ? null : (
         <div className="cui-model-foot">
-          {shownSpeed === null || current === null ? null : (
-            <SpeedControl
-              driver={current.provider.driver}
-              onChange={(id, value) => onSelectionChange(withOption(selection, id, value))}
-              speed={shownSpeed}
-            />
-          )}
-          {runtimeMode === undefined ? null : (
-            <PermissionsControl
-              onRuntimeModeChange={onRuntimeModeChange}
-              runtimeMode={runtimeMode}
-              runtimeModes={runtimeModesOffered(threadProvider?.supportedRuntimeModes)}
-            />
-          )}
+          <SpeedControl
+            driver={current.provider.driver}
+            onChange={(id, value) => onSelectionChange(withOption(selection, id, value))}
+            speed={shownSpeed}
+          />
         </div>
       )}
     </Popover.Content>

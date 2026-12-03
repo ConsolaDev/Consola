@@ -1,5 +1,5 @@
 import type { RuntimeMode } from '@consola/conversation';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   ConversationComposer,
   ConversationDropArea,
@@ -23,10 +23,12 @@ import type {
   SessionConversationView,
 } from '../../services/sessionConversation';
 import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
+import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
+import { rememberedSelection, useModelPick } from './modelPicks';
 import { useComposerUsageLimit } from './usageLimit';
 
 /** What the pane says above the conversation when the host refused its thread. */
@@ -48,9 +50,10 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * own window. Nothing here listens to the page's messages: a frame can post to the window.
  *
  * The composer's bottom row holds the model picker (`ModelControls`): the thread's own provider's
- * models as the host lists them (a session keeps its harness), their thinking levels, and in its
- * foot the permissions switcher of the thread's access mode. The pick goes with the next message
- * (`modelSelection`); with none, the thread keeps its model. While its panel is open, ⌘1–9 pick
+ * models as the host lists them (a session keeps its harness), their thinking levels, and beside it
+ * the permissions switcher of the thread's access mode. The pick goes with the next message
+ * (`modelSelection`) and is remembered for its harness, so a conversation with no messages yet
+ * starts on the last one (`modelPicks.ts`); with none, the thread keeps its model. While its panel is open, ⌘1–9 pick
  * there and go no further, so the window's workspace chord (`useKeyboardShortcuts`, on `window`)
  * does not fire too. A change of the access mode goes to the machine host at once
  * (`set-runtime-mode`, which it applies from the next message), and once the host took it main
@@ -68,9 +71,9 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
 export default function ConversationPane({
   session,
 }: {
-  session: Pick<Session, 'id' | 'claudeSessionId'>;
+  session: Pick<Session, 'id' | 'claudeSessionId' | 'harnessId'>;
 }) {
-  const { id, claudeSessionId } = session;
+  const { id, claudeSessionId, harnessId } = session;
   const key = conversationKey({ id, claudeSessionId });
   const conversation = useMemo(
     () => sessionConversationFor({ id, claudeSessionId }),
@@ -80,14 +83,18 @@ export default function ConversationPane({
     if (conversation.view().access.kind === 'refused') conversation.retry();
     return showConversation(key);
   }, [key, conversation]);
-  return <ConversationView key={key} sessionId={id} conversation={conversation} />;
+  return (
+    <ConversationView key={key} sessionId={id} harnessId={harnessId} conversation={conversation} />
+  );
 }
 
 function ConversationView({
   sessionId,
+  harnessId,
   conversation,
 }: {
   sessionId: string;
+  harnessId: string;
   conversation: SessionConversation;
 }) {
   const view = useSyncExternalStore(conversation.subscribe, conversation.view);
@@ -111,12 +118,18 @@ function ConversationView({
           },
     [conversation, providerDriver, view.composerCatalog, view.freshContext],
   );
-  const [picked, setPicked] = useState<ModelPickerProps['selection'] | null>(null);
+  const [picked, setPicked] = useModelPick(sessionId, harnessId);
+  const remembered = useNewSessionPicksStore((store) => store.models[harnessId]);
   const { access } = view;
   const state = view.conversation;
   // The person's pick goes with the next message while the thread's provider still offers it;
-  // with none, the thread's model stays.
-  const modelSelection = picked === null ? undefined : conversation.modelSelection(picked);
+  // with none, a conversation with no messages yet starts on the model last picked on its harness,
+  // and any other keeps its thread's model.
+  const started = state?.stream.projection;
+  const fresh = started?.runs.length === 0 && started.messages.length === 0;
+  const threadModel = view.threadModel;
+  const wanted = picked ?? (fresh ? rememberedSelection(threadModel, remembered) : null);
+  const modelSelection = wanted === null ? undefined : conversation.modelSelection(wanted);
   // `/side` and `/btw` (CON-262): a side chat on the thread's access mode and the next message's
   // model, shown in the side panel's Side chats tab once started (the keyboard stays here).
   const sideChatsOffered = view.sideChatsOffered;
@@ -269,7 +282,7 @@ async function changeRuntimeMode(
 
 /**
  * The model picker of the composer's bottom row: the thread's own provider's models (a session
- * keeps its harness), the person's favourites (`modelFavouritesStore`) and, in its foot, the
+ * keeps its harness), the person's favourites (`modelFavouritesStore`) and, beside its chip, the
  * permissions switcher of the thread's access mode, of the modes the provider offers. Nothing
  * until the thread and its provider are known.
  */
