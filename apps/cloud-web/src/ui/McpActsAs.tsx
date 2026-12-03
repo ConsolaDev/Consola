@@ -10,10 +10,12 @@ import {
   ASK_WHO,
   CHANGE_ACTS_AS,
   CHOOSE_ACT_AS,
+  connectionHealthWords,
   credentialsWords,
   maySaveAnyway,
   needLabel,
   needOf,
+  needWhy,
   oldCredentialWords,
   SAVE_ANYWAY,
   SAVED_ANYWAY,
@@ -87,6 +89,13 @@ export function ActsAsSection({
   const identity = actsAsIdentity(connection, personOf);
   const need = needOf(connection);
   const noOne = actsAsNoOne(connection);
+  // What keeps it from working, where it acts as someone: to a member, with who to ask.
+  const why =
+    need === null || noOne
+      ? null
+      : canManage
+        ? needWhy(need, connection)
+        : connectionHealthWords(connection, 'member');
   const person = connection.actsAs === me.user.id ? me.user : { name: identity.name, image: null };
   const asked = useRef<HTMLDivElement>(null);
   const wasChanging = useRef(false);
@@ -123,7 +132,7 @@ export function ActsAsSection({
             <ActAsFace kind={identity.kind} person={person} size={32} />
             <div className="act-as-now-text">
               <span className="act-as-now-name">{identity.name}</span>
-              <span className="act-as-now-how">{identity.how}</span>
+              <span className="act-as-now-how">{why ?? identity.how}</span>
             </div>
             {canManage && (
               <div ref={asked} className="act-as-now-actions">

@@ -15,10 +15,6 @@ export type Way = { kind: 'yes' } | { kind: 'no' } | { kind: 'asking' };
 /** What a server takes beside an API key. */
 export type Ways = { signIn: Way; clientSecret: Way };
 
-export function actAsOf(auth: ServiceMethod | 'oauth'): ActAs {
-  return auth === 'oauth' ? 'person' : 'service_account';
-}
-
 /**
  * Which is chosen: what the person chose, while it can be used, else the only one that can. Null
  * while both can, or while that is not known: nothing is chosen for them.
@@ -105,9 +101,4 @@ export function secretProblems(method: ServiceMethod, secrets: Secrets): SecretP
     if (problem !== null) problems[field] = problem;
   }
   return problems;
-}
-
-/** Whether anything of a service account was typed. */
-export function keysGiven(secrets: Secrets): boolean {
-  return Object.values(secrets).some((value) => value !== '');
 }

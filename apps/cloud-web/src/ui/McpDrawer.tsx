@@ -22,6 +22,7 @@ import {
   howAgentsUse,
   isRefusedSignIn,
   mayTryAgain,
+  needOf,
   MCP_ASK_HINT,
   messagesForMcpAnswer,
   NO_RELAY_FOR_CHECK,
@@ -455,7 +456,8 @@ export function ConnectionDrawer({
   const worked = signedIn === 'connected' && !refusedNow;
   // A sign-in that worked, and whose tools were read, is said where who it acts as is.
   const quietly = worked && health === 'ok';
-  const unwell = health !== 'ok' && !noOne;
+  // What a person has to put right is said with who it acts as.
+  const unwell = health !== 'ok' && needOf(connection) === null;
   const granted = grantedTo(connection, nameOf);
   const about = aboutMcp(service, rows, plugins);
 

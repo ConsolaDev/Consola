@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  actAsNow,
-  actAsOf,
-  keysGiven,
-  methodNow,
-  methodsOf,
-  NO_SECRETS,
-  secretProblems,
-} from './mcpActAs';
+import { actAsNow, methodNow, methodsOf, NO_SECRETS, secretProblems } from './mcpActAs';
 import type { Way, Ways } from './mcpActAs';
 
 const yes: Way = { kind: 'yes' };
@@ -39,12 +31,6 @@ describe('who agents act as, from what the server takes', () => {
   it('never leaves a person chosen where they cannot sign in', () => {
     expect(actAsNow('person', ways(no, yes))).toBe('service_account');
     expect(actAsNow('person', ways(asking, asking))).toBeNull();
-  });
-
-  it('is told from how a connection proves who it is', () => {
-    expect(actAsOf('oauth')).toBe('person');
-    expect(actAsOf('api_key')).toBe('service_account');
-    expect(actAsOf('client_credentials')).toBe('service_account');
   });
 });
 
@@ -127,13 +113,5 @@ describe('what is wrong with what was typed', () => {
     for (const scope of ['read:me  read', ' read', 'read"me']) {
       expect(secretProblems('client_credentials', { ...typed, scope }).scope).toMatch(/one space/);
     }
-  });
-});
-
-describe('whether anything secret was typed', () => {
-  it('counts what its own way sends', () => {
-    expect(keysGiven(none)).toBe(false);
-    expect(keysGiven({ ...none, clientId: 'id' })).toBe(true);
-    expect(keysGiven({ ...none, apiKey: 'k' })).toBe(true);
   });
 });
