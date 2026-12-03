@@ -109,9 +109,9 @@ export type RevokeInput = ClientIdentity & {
 
 /**
  * `refused`: the endpoint said no (a status in the 400s, an error OAuth names, or an answer that
- * is none), with the error's code alone: `other` when it names none OAuth does, which may be a page
- * in the way that knows nothing of the credentials. `unavailable`: it did not answer, or said to
- * try later, so nothing is known.
+ * is none), with the error's code alone (`OAuthError`): `other_error` for one in words OAuth does not
+ * name, and `other` where there is no error, which is a page in the way that knows nothing of the
+ * credentials. `unavailable`: it did not answer, or said to try later, so nothing is known.
  */
 type Failed = { kind: 'refused'; code: OAuthError } | { kind: 'unavailable' };
 export type RegisterAnswer = ({ kind: 'registered' } & RegisteredClient) | Failed;

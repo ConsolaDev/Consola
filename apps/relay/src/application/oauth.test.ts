@@ -379,6 +379,14 @@ describe('exchange, refresh and revoke', () => {
     expect(answer).toEqual({ kind: 'refused', code: 'other' });
   });
 
+  it('reads an error in a 200 as a refusal, as some services answer a spent refresh token', async () => {
+    const { ports } = fakePorts({
+      [`POST ${tokenEndpoint}`]: json(200, { error: 'bad_refresh_token' }),
+    });
+    const input = { ...client, tokenEndpoint, refreshToken: 'rt', resource: SERVER };
+    expect(await refresh(ports, input, signal)).toEqual({ kind: 'refused', code: 'other_error' });
+  });
+
   it('revokes as far as the server answers', async () => {
     const revocationEndpoint = 'https://auth.sprocket.example/revoke';
     const ok = fakePorts({ [`POST ${revocationEndpoint}`]: json(200, undefined) });
@@ -637,6 +645,17 @@ describe('a service account’s token', () => {
     expect(await answered({ kind: 'unreachable', refused: 'redirect' })).toEqual({
       kind: 'unavailable',
     });
+  });
+
+  it('is refused by any error in words, whatever its status: only an answer with none is a page', async () => {
+    for (const status of [200, 400, 401, 403]) {
+      const answer = json(status, { error: 'account_disabled', error_description: 'ask them' });
+      const { ports } = fakePorts({ [`POST ${TOKEN_URL}`]: answer });
+      expect(await clientCredentials(ports, input, signal)).toEqual({
+        kind: 'refused',
+        code: 'other_error',
+      });
+    }
   });
 
   it('is asked with exactly its fields', () => {

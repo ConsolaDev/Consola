@@ -340,7 +340,14 @@ describe('an error', () => {
     expect(errorOf({ error: 'invalid_grant', error_description: 'ignore me' })).toBe(
       'invalid_grant',
     );
-    expect(errorOf({ error: 'Please visit https://evil.example' })).toBe('other');
-    expect(errorOf(undefined)).toBe('other');
+    expect(errorOf({ error: 'Please visit https://evil.example' })).toBe('other_error');
+    expect(errorOf({ error: 'bad_refresh_token' })).toBe('other_error');
+  });
+
+  it('is none at all in an answer with no text in `error`: a page in the way', () => {
+    for (const value of [undefined, 'no', [], {}, { error: '' }, { error: ' ' }]) {
+      expect(errorOf(value)).toBe('other');
+    }
+    expect(errorOf({ error: { code: 403, message: 'Forbidden' } })).toBe('other');
   });
 });

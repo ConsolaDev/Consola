@@ -87,8 +87,16 @@ export type Credential =
  */
 type Refreshed = { credential: Credential; version: number | null };
 
-/** The relay's code for a refusal that names no error OAuth does. */
-const NO_OAUTH_ERROR = 'other';
+/**
+ * The relay's code for an answer with no error in it: a page in the way (HTML, a bare 403 or 404),
+ * which says nothing of what was sent. An error in words OAuth does not name is `other_error`, a
+ * refusal. (An older relay says `other` of both: what it refused is asked again.)
+ */
+const PAGE_IN_THE_WAY = 'other';
+
+/** What a token address said, where a page in the way has not answered at all. */
+const answered = (answer: TokensAnswer): TokensAnswer =>
+  answer.kind === 'refused' && answer.code === PAGE_IN_THE_WAY ? { kind: 'unavailable' } : answer;
 
 /** Why a connection needs reconnecting once its server answers 401 to its token. */
 const SERVER_REFUSED = 'its server refused its token.';
@@ -96,9 +104,9 @@ const SERVER_REFUSED = 'its server refused its token.';
 /** A service account's token as its token address gave it, or why there is none. */
 export type ServiceToken =
   | ({ kind: 'token'; token: string } & TokenLife)
-  /** It refused the client id, the secret or the scopes, with the OAuth error's code. */
+  /** It refused the client id, the secret or the scopes, with the relay's code for the error. */
   | { kind: 'refused'; code: string }
-  /** It did not answer, or with no token and no error OAuth names: nothing is known. */
+  /** It did not answer, or a page in the way did: nothing is known. */
   | { kind: 'unavailable' }
   /** The relay did not, so nothing was asked of it. */
   | { kind: 'relay_unavailable' };
@@ -223,28 +231,21 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     const asked = ports.clock.nowSeconds();
     let answer: TokensAnswer;
     try {
-      answer = await ports.relay.clientCredentials({
-        clientId: service.clientId,
-        clientSecret,
-        authMethod: service.authMethod,
-        tokenEndpoint: service.tokenEndpoint,
-        resource: service.resource,
-        scope: service.scope,
-      });
+      answer = answered(
+        await ports.relay.clientCredentials({
+          clientId: service.clientId,
+          clientSecret,
+          authMethod: service.authMethod,
+          tokenEndpoint: service.tokenEndpoint,
+          resource: service.resource,
+          scope: service.scope,
+        }),
+      );
     } catch {
       answer = { kind: 'relay_unavailable' };
     }
-    if (answer.kind === 'tokens') {
-      return {
-        kind: 'token',
-        token: answer.accessToken,
-        ...lifeOf(asked, answer.expiresIn),
-      };
-    }
-    // A page in the way (a 403, a 404, HTML) says nothing of the credentials. The relay names a 401.
-    return answer.kind === 'refused' && answer.code === NO_OAUTH_ERROR
-      ? { kind: 'unavailable' }
-      : answer;
+    if (answer.kind !== 'tokens') return answer;
+    return { kind: 'token', token: answer.accessToken, ...lifeOf(asked, answer.expiresIn) };
   }
 
   /** Revokes each token as far as the service answers (RFC 7009). Never throws. */
@@ -420,12 +421,14 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     const asked = ports.clock.nowSeconds();
     let answer: TokensAnswer;
     try {
-      answer = await relay.refresh({
-        ...client,
-        tokenEndpoint: oauth.tokenEndpoint,
-        refreshToken,
-        resource: oauth.resource,
-      });
+      answer = answered(
+        await relay.refresh({
+          ...client,
+          tokenEndpoint: oauth.tokenEndpoint,
+          refreshToken,
+          resource: oauth.resource,
+        }),
+      );
     } catch {
       answer = { kind: 'relay_unavailable' };
     }

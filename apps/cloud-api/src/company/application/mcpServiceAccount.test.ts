@@ -401,10 +401,26 @@ describe('a connection that acts as a service account', () => {
     });
   });
 
-  it('is as it was when its token address answers with no error OAuth names', async () => {
+  it('needs new credentials once its token address refuses them in words OAuth does not name', async () => {
     const id = await added(serviceInput);
     now += 3600;
-    // What the relay says of a 403 page, a 404 or HTML with a 200.
+    token = () => ({ kind: 'refused', code: 'other_error' });
+    expect(await carried(id)).toMatchObject({ kind: 'needs_reconnect' });
+    expect(await viewed(id)).toMatchObject({
+      health: 'needs_reconnect',
+      reconnectReason: 'credentials_refused',
+    });
+    expect(reported.join('\n')).toContain('(other_error)');
+    expect(await mcp().replaceCredentials(dana(), id, service)).toEqual({
+      kind: 'check-failed',
+      reason: 'credentials_refused',
+    });
+  });
+
+  it('is as it was when a page in the way answers for its token address', async () => {
+    const id = await added(serviceInput);
+    now += 3600;
+    // What the relay says of a 403 page, a 404 or HTML with a 200, and an older relay of either.
     token = () => ({ kind: 'refused', code: 'other' });
     expect(await carried(id)).toMatchObject({ kind: 'unavailable' });
     expect(await found(id)).toMatchObject({ health: 'ok', reconnectReason: null });
@@ -1118,6 +1134,36 @@ describe('changing who a connection acts as', () => {
       expect(await first).toMatchObject({ secret: 'at-person-2' });
       // One that read the connection before the switch, and asks after it, gets nothing either.
       expect(await cases.secretFor(before)).toMatchObject({ kind: 'unavailable' });
+    } finally {
+      relay.refresh = refresh;
+    }
+  });
+
+  it('stays a person’s while a page in the way answers for their renewal, and ends on a refusal', async () => {
+    const id = await KINDS.oauth();
+    now += 3600;
+    const { refresh } = relay;
+    try {
+      // A 403 page, a 404 or HTML: nothing is known of the sign-in, so it is tried again.
+      relay.refresh = async () => ({ kind: 'refused', code: 'other' });
+      expect(await carried(id)).toMatchObject({ kind: 'unavailable', at: 'token_address' });
+      expect(await mcp().check(dana(), id)).toEqual({
+        kind: 'check-failed',
+        reason: 'token_unreachable',
+      });
+      expect(await found(id)).toMatchObject({ health: 'ok', reconnectReason: null });
+      relay.refresh = async () => ({
+        kind: 'tokens',
+        accessToken: 'at-person-2',
+        refreshToken: 'rt-person-2',
+        expiresIn: 3600,
+      });
+      expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'at-person-2' });
+      // `bad_refresh_token` in a 200, as the relay says any error in words OAuth does not name.
+      now += 3600;
+      relay.refresh = async () => ({ kind: 'refused', code: 'other_error' });
+      expect(await carried(id)).toMatchObject({ kind: 'needs_reconnect' });
+      expect((await found(id)).health).toBe('needs_reconnect');
     } finally {
       relay.refresh = refresh;
     }

@@ -421,7 +421,7 @@ export function readTokens(value: unknown): Tokens | null {
   return { accessToken: access, refreshToken, expiresIn };
 }
 
-/** The errors OAuth names (RFC 6749 §5.2, 7591 §3.2.2, 8707 §2): anything else is `other`. */
+/** The errors OAuth names (RFC 6749 §5.2, 7591 §3.2.2, 8707 §2). */
 export const OAUTH_ERRORS = [
   'invalid_request',
   'invalid_client',
@@ -435,12 +435,18 @@ export const OAUTH_ERRORS = [
   'invalid_client_metadata',
   'unapproved_software_statement',
 ] as const;
-export type OAuthError = (typeof OAUTH_ERRORS)[number] | 'other';
+/**
+ * One of them; `other_error`, an error in words OAuth does not name (`bad_refresh_token`), which is a
+ * refusal all the same; or `other`, no error at all: a page in the way (HTML, a bare 403 or 404),
+ * which knows nothing of what was sent.
+ */
+export type OAuthError = (typeof OAUTH_ERRORS)[number] | 'other_error' | 'other';
 
-/** The error an answer names, of those OAuth does: never a word of the server's own. */
+/** The error an answer names, as `OAuthError` says it: never a word of the server's own. */
 export function errorOf(value: unknown): OAuthError {
   const named = isObject(value) ? value.error : undefined;
-  return OAUTH_ERRORS.find((error) => error === named) ?? 'other';
+  if (typeof named !== 'string' || named.trim() === '') return 'other';
+  return OAUTH_ERRORS.find((error) => error === named) ?? 'other_error';
 }
 
 /** Whether a status says to try again later, rather than no. */

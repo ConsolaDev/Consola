@@ -435,7 +435,10 @@ export type ClientIdentity = {
   authMethod: ClientAuthMethod;
 };
 
-/** A refusal by an OAuth error's code alone, or the service said to try later. */
+/**
+ * A refusal by the relay's code for the error alone (`other` where there was no error: a page in the
+ * way), or the service did not answer, or said to try later.
+ */
 export type OAuthFailure = { kind: 'refused'; code: string } | { kind: 'unavailable' } | RelayDown;
 
 export type RegisterAnswer =

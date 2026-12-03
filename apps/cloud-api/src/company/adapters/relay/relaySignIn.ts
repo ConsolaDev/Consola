@@ -55,7 +55,7 @@ const TOKEN = /^[\x21-\x7e]{1,8192}$/;
 const SECRET = /^[\x20-\x7e]{1,8192}$/;
 /** Scopes as one text. */
 const SCOPE = /^[\x20-\x7e]{1,4096}$/;
-/** An OAuth error's code, as the relay names it (RFC 6749 §5.2, or `other`). */
+/** An error's code, as the relay names it (RFC 6749 §5.2, `other_error`, or `other` for none). */
 const ERROR_CODE = /^[a-z_]{1,64}$/;
 
 const text = (value: unknown, pattern: RegExp): value is string =>

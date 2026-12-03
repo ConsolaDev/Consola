@@ -565,9 +565,12 @@ ids, scopes and tokens named, and nothing of it logs.
   access token a header can carry, its lifetime and a refresh token
   (`readTokens`), or `refused` (a status in the 400s, or an answer that is
   none) or `unavailable` (no answer, a 408, 425, 429 or 5xx). A 401 that names
-  no error is `invalid_client`, as RFC 6749 says a 401 is; any other answer
-  that names none is `other`, which says nothing of the credentials. Asked
-  once: never repeated, since a refresh token may rotate.
+  no error is `invalid_client`, as RFC 6749 says a 401 is. Any other text in
+  `error` that OAuth does not name, whatever the status (some services answer
+  a 200 with `bad_refresh_token`), is `other_error`: a refusal. An answer with
+  no `error` is `other`: a page in the way (HTML, a bare 403 or 404), which
+  says nothing of the credentials. Asked once: never repeated, since a refresh
+  token may rotate.
 - **`revoke`**: RFC 7009, `revoked` on a 2xx, `not_revoked` otherwise.
 - **The guard, a sign-in's size and time.** Every request goes through the
   relay's one guard (`adapters/net/oauthHttp.ts`: https, public addresses, no
@@ -703,7 +706,11 @@ Between the two, a newer relay works with an older API. It reads a resolve with
 no `auth` as a key's, so it never names a refused credential to it. One thing is
 said wrong until the API follows: a Check whose server answers 401 says the
 relay did not answer, since an older API does not read the probe's
-`unauthorized`. Nothing is changed by it.
+`unauthorized`. Nothing is changed by it. An older API reads `other_error` as
+the refusal it is, and still ends a person's sign-in on `other`.
+
+An older relay says `other` for an error in words OAuth does not name too, so a
+newer API asks again where it was refused: it ends nothing it should keep.
 
 ## Tests
 

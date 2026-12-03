@@ -2442,10 +2442,11 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   Another process looks again every half second until the lease goes or ends.
   A run's caller waits `RUN_WAITS_MS` (4 s: the relay gives up on a resolve at
   5 s) and is told `unavailable`; a Check waits 25 s. The refresh goes on, and
-  the next ask uses what it saved. A refresh the service refuses sets
-  `needs_reconnect`, only while the token is still the one it began from
-  (`needsReconnect`), and a later save that succeeds takes that back. A token
-  is of one `credential_version`, so of one person or account at one address:
+  the next ask uses what it saved. A refresh the service refuses (any error in
+  words, in a 200 too) sets `needs_reconnect`, only while the token is still
+  the one it began from (`needsReconnect`), and a later save that succeeds takes
+  that back. A page in the way (the relay's `other`: HTML, a bare 403 or 404) is
+  no answer: nothing changes, and it is asked again. A token is of one `credential_version`, so of one person or account at one address:
   a caller that read another version gets `unavailable`, never a token of what
   the connection acted with before, or since. A token whose end the service never said is used until a call
   fails. A Check whose token the server answers 401 to (the relay's
@@ -2478,7 +2479,7 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   token is.
 - **No secret in an answer or a line.** No route answers a token, a code, a
   verifier or a client secret; a report line names ids, a route, a status or
-  an OAuth error's code from RFC 6749's list.
+  the relay's code for an error (one OAuth names, `other_error` or `other`).
 - **Tests.** `src/mcpSignInApp.test.ts` drives the routes through
   `composeApi` with the relay's internal door stood in for on loopback (CSRF,
   open redirect, confused deputy, the metadata document, revocation);
@@ -2520,12 +2521,13 @@ and `mcpCredentials.ts`.
   (`claimRefresh`), asked for once, saved before use, and only over the secret
   and token it began from. A new one is got when a sign-in's token would be
   (`tokenFresh`). A token address that does not answer changes nothing, and
-  neither does one that answers with no error OAuth names (a 403 or 404 page,
+  neither does a page in the way (the relay's `other`: a bare 403 or 404,
   HTML): it is asked again. A Check then says so (409 `check_failed` with
   `token_unreachable`, the reason a switch has), as it does where a sign-in's
   does not answer. One added then, or saved all the same, is `unreachable` with
-  that reason until something works. Only an error OAuth names, or a 401, sets
-  `needs_reconnect` with `credentials_refused`.
+  that reason until something works. Only a refusal sets `needs_reconnect` with
+  `credentials_refused`: a 401, or any text in `error` (`other_error` where
+  OAuth does not name it).
 - **A 401 gets one new token.** If that is refused too, the connection is
   `credentials_refused`. This holds for a Check and for a run: the relay names
   the refused credential by its hash in its next resolve (`refused`), and
