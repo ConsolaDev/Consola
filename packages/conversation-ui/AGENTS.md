@@ -1361,10 +1361,11 @@ follows the page's theme. Status chips are Radix `Badge`s.
   The label keeps its room and what follows it is cut first. The current
   step's words shimmer, or are plain `--gray-12` with
   `prefers-reduced-motion`.
-- Seven `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
+- Eight `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
   bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
   the lightbox opening, `cui-limit-in` and `cui-gauge-settle`, the
-  usage-limit strip coming in, `cui-log-shimmer`, the current step, and
+  usage-limit strip coming in, `cui-log-shimmer`, the current step's words,
+  `cui-log-ring`, the ring of what runs, and
   `cui-keyhole-breath`, a sign-in the browser has) are
   page-global, as every keyframe is; they are
   prefixed so no page's own collides.

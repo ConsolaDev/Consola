@@ -190,7 +190,7 @@ export const WsProjectsSearchEntriesRpc = Rpc.make(HOST_WS_METHODS.projectsSearc
  * attachment's upload (`@consola/conversation/attachmentUpload`), an attached image's read
  * (`@consola/conversation/attachmentRead`), an item's images
  * (`@consola/conversation/turnItemImage`) and the session's side chats
- * (`@consola/conversation/sideChats`), the last three Consola's own: a host without one refuses it.
+ * (`@consola/conversation/sideChats`), the last four Consola's own: a host without one refuses it.
  */
 export const ConversationRpcGroup = WsThreadRpcGroup.add(
   WsServerProbeRpc,
