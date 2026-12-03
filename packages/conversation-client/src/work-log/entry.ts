@@ -256,23 +256,32 @@ export function isCommandDescription(title: string | null | undefined, command: 
 
 const oneLine = (text: string): string => text.replaceAll(/\s+/gu, ' ').trim();
 
-const OPERATION_WORDS: Readonly<Record<string, string>> = {
-  add: 'Created',
-  create: 'Created',
-  delete: 'Deleted',
-  remove: 'Deleted',
-  move: 'Moved',
-  rename: 'Renamed',
+/** What an edit does to its file, and once it has. */
+const OPERATION_WORDS: Readonly<Record<string, readonly [string, string]>> = {
+  add: ['Create', 'Created'],
+  create: ['Create', 'Created'],
+  delete: ['Delete', 'Deleted'],
+  remove: ['Delete', 'Deleted'],
+  move: ['Move', 'Moved'],
+  rename: ['Rename', 'Renamed'],
 };
+const EDIT_WORDS = ['Edit', 'Edited'] as const;
+
+/** Whether an entry has not been done: it runs, waits for an answer, or was declined. */
+const notDone = ({ toolLifecycleStatus }: WorkLogEntry): boolean =>
+  toolLifecycleStatus === 'inProgress' || toolLifecycleStatus === 'declined';
 
 function fileChangeLabel(
+  entry: WorkLogEntry,
   item: Extract<OrchestrationV2TurnItem, { type: 'file_change' }>,
   workspaceRoot: string | undefined,
 ): string {
   const changes = item.changes ?? [];
   const operations = new Set<string>(changes.map((change) => change.operation));
   const [operation] = operations.size === 1 ? operations : [];
-  const words = (operation === undefined ? undefined : OPERATION_WORDS[operation]) ?? 'Edited';
+  const [does, did] =
+    (operation === undefined ? undefined : OPERATION_WORDS[operation]) ?? EDIT_WORDS;
+  const words = notDone(entry) ? does : did;
   const path = shortPath(changes[0]?.path ?? item.fileName, workspaceRoot);
   const more = changes.length > 1 ? ` +${changes.length - 1} more` : '';
   return `${words} ${path}${more}`;
@@ -290,8 +299,18 @@ function claudeMcpTool(name: string): string | null {
 
 /** What an entry's row says, on one line, with no character that does not show. */
 export function workEntryLabel(entry: WorkLogEntry, workspaceRoot: string | undefined): string {
-  return cleanLabel(entryLabel(entry, workspaceRoot));
+  const label = cleanLabel(entryLabel(entry, workspaceRoot));
+  // A search that was not made does not say that it was.
+  return SEARCHES.has(entry.itemType) && notDone(entry)
+    ? label.replace(/^Searched(?=\s|$)/u, 'Search')
+    : label;
 }
+
+const SEARCHES: ReadonlySet<WorkLogEntry['itemType']> = new Set([
+  'file_search',
+  'web_search',
+  'dynamic_tool',
+]);
 
 function entryLabel(entry: WorkLogEntry, workspaceRoot: string | undefined): string {
   const item = entry.structuredPayload;
@@ -302,7 +321,7 @@ function entryLabel(entry: WorkLogEntry, workspaceRoot: string | undefined): str
         (entry.toolLifecycleStatus === 'inProgress' ? 'Thinking' : 'Thought')
       );
     case 'file_change':
-      return fileChangeLabel(item, workspaceRoot);
+      return fileChangeLabel(entry, item, workspaceRoot);
     case 'todo_list':
     case 'subagent':
       return entry.label;

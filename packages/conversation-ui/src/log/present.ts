@@ -19,31 +19,86 @@ import {
   turnItemOutputText,
 } from '@consola/conversation-client/work-log/item-detail';
 
+import type { LiveStep } from '../timeline/entries.ts';
+import { stepWaits } from '../timeline/nodes.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
 import type { LogIconName } from './icons.tsx';
 
 /** Whether a step is a request to the person, which is no tool of the agent's. */
 const isRequest = ({ answer }: WorkStep): boolean => answer !== undefined;
 
+const isDeclined = ({ entry }: WorkStep): boolean => entry.toolLifecycleStatus === 'declined';
+const isThought = ({ entry }: WorkStep): boolean => entry.itemType === 'reasoning';
+
 export interface GroupSummary {
   readonly label: string;
   /** How many of its steps failed. */
   readonly failed: number;
+  /** How many the person, or a rule of theirs, declined. */
+  readonly declined: number;
 }
 
-/** What a group's line says: t3's words for its steps. A request to the person is not one. */
+const countOf = (count: number, one: string): string =>
+  count === 1 ? `1 ${one}` : `${count} ${one}s`;
+
+/**
+ * What a group's line says: t3's words for its steps. A request to the person is not one, nor is
+ * what was declined, which was never done.
+ */
 export function groupSummary(steps: readonly WorkStep[]): GroupSummary {
   const tools = steps.filter((step) => !isRequest(step));
   if (tools.length === 0) {
-    return { label: steps.length === 1 ? '1 request' : `${steps.length} requests`, failed: 0 };
+    return { label: countOf(steps.length, 'request'), failed: 0, declined: 0 };
   }
-  const entries = tools.map((step) => step.entry);
+  const done = tools.filter((step) => !isDeclined(step));
+  const declined = tools.length - done.length;
+  if (declined > 0 && done.every(isThought)) {
+    return { label: countOf(declined, 'step'), failed: 0, declined };
+  }
+  const entries = done.map((step) => step.entry);
   return {
     label: summarizeToolGroup(entries).summary,
     failed: entries.filter(
       (entry) => entry.itemType !== 'reasoning' && workEntryDisplayIndicatesToolFailure(entry),
     ).length,
+    declined,
   };
+}
+
+/** What a step is doing now, which its row marks: nothing for one that is over. */
+export type StepDoing = 'running' | 'waiting';
+
+/** What `step` is doing, among steps where the agent does `live`. */
+export function stepDoing(step: WorkStep, live: LiveStep | null): StepDoing | null {
+  if (live === null) return null;
+  if (stepWaits(step)) return 'waiting';
+  return live.running.includes(step) ? 'running' : null;
+}
+
+/** What a step says while it waits for the person. */
+export const waitingWords = ({ request }: WorkStep): string =>
+  request?.asks === 'answer' ? 'Waiting for your answer' : 'Waiting for your approval';
+
+/**
+ * What the line of an opened group says while the agent is in it: how many steps it holds, and how
+ * many run or wait. A thought is no step, as in t3's summaries, and the rows below say the rest.
+ */
+export function openedGroupLine(steps: readonly WorkStep[], live: LiveStep): string {
+  const counted = steps.filter((step) => !isRequest(step) && !isThought(step)).length;
+  const runs = live.running.filter((step) => !isThought(step)).length;
+  const waits = steps.filter((step) => stepDoing(step, live) === 'waiting').length;
+  const one = counted === 1;
+  const parts = [
+    runs === 0 ? null : one ? 'running' : `${runs} running`,
+    waits === 0 ? null : waits === 1 ? 'waiting for you' : `${waits} waiting for you`,
+    live.doing === 'thinking' ? 'thinking' : null,
+  ];
+  return [
+    counted === 0 && steps.some(isRequest)
+      ? countOf(steps.filter(isRequest).length, 'request')
+      : countOf(counted, 'step'),
+    ...parts.filter((part) => part !== null),
+  ].join(' · ');
 }
 
 /** The icon of a group of steps. */

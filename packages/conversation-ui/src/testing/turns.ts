@@ -21,13 +21,14 @@ import type {
   OrchestrationV2ProviderSession,
   OrchestrationV2Run,
   OrchestrationV2RunAttempt,
+  OrchestrationV2RuntimeRequest,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 
 import type { ItemOf } from '../items/messages.tsx';
-import { runOf } from './composer.ts';
+import { runOf, runtimeRequestOf } from './composer.ts';
 import { assistantMessage, FIXTURE_AT, itemBase, projectionOf, userMessage } from './items.ts';
 
 export const WORKSPACE_ROOT = '/Users/ada/code/sprocket/catalog-portal';
@@ -43,9 +44,27 @@ interface StepOptions {
   /** Seconds after the fixtures' time that it started and ended. */
   readonly at?: number;
   readonly until?: number;
+  /** The item of the harness's own it is, as Claude names one of its tool calls. */
+  readonly native?: string;
 }
 
 let ordinal = 100;
+
+/** The harness's own name for an item: Claude's, unless it says another. */
+export const nativeRef = (
+  nativeId: string,
+  {
+    driver = 'claudeAgent',
+    strength = 'strong',
+  }: {
+    readonly driver?: string;
+    readonly strength?: 'strong' | 'weak' | 'none';
+  } = {},
+): NonNullable<OrchestrationV2TurnItem['nativeItemRef']> => ({
+  driver: ProviderDriverKind.make(driver),
+  nativeId,
+  strength,
+});
 
 /** A moment `seconds` after the fixtures' time. */
 export const at = (seconds: number): DateTime.Utc => DateTime.add(FIXTURE_AT, { seconds });
@@ -60,6 +79,7 @@ function placed<I extends OrchestrationV2TurnItem>(item: I, options: StepOptions
     ...item,
     runId: options.run === undefined ? RUN_1 : options.run,
     ...(options.title === undefined ? {} : { title: options.title }),
+    ...(options.native === undefined ? {} : { nativeItemRef: nativeRef(options.native) }),
     startedAt: at(start),
     completedAt: ENDED.has(item.status) ? at(end) : null,
     updatedAt: at(end),
@@ -312,7 +332,7 @@ export const checkpoint = (
 export const approval = (
   id: string,
   status: Status,
-  options: StepOptions = {},
+  options: StepOptions & { readonly prompt?: string } = {},
 ): ItemOf<'approval_request'> =>
   placed(
     {
@@ -320,10 +340,26 @@ export const approval = (
       type: 'approval_request',
       requestId: RuntimeRequestId.make(`request-${id}`),
       requestKind: 'command',
-      prompt: 'git push origin fix/flaky-search',
+      prompt: options.prompt ?? 'git push origin fix/flaky-search',
     },
     options,
   );
+
+/** The request of the item `id`, answered with `decision` at that second, or still open. */
+export const requestOf = (
+  id: string,
+  decision?: OrchestrationV2RuntimeRequest['decision'],
+  answeredAt = 0,
+): OrchestrationV2RuntimeRequest => ({
+  ...runtimeRequestOf(`request-${id}`, decision === undefined ? 'pending' : 'resolved'),
+  ...(decision === undefined ? {} : { decision, resolvedAt: at(answeredAt) }),
+});
+
+/** `thread`, with the requests it lists. */
+export const withRequests = (
+  thread: OrchestrationV2ThreadProjection,
+  ...requests: OrchestrationV2RuntimeRequest[]
+): OrchestrationV2ThreadProjection => ({ ...thread, runtimeRequests: requests });
 
 export const question = (
   id: string,
