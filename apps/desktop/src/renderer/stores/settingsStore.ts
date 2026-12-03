@@ -22,6 +22,23 @@ export function isSidebarDensity(value: unknown): value is SidebarDensity {
 }
 
 /**
+ * Which of an agent's steps a conversation lists (conversation-ui's `toolCallVisibility`): every
+ * one, all but those that went well, none, or the answers alone.
+ */
+export type ToolCallVisibility = 'showAll' | 'hideSuccessful' | 'hideAll' | 'zen';
+
+export const TOOL_CALL_VISIBILITIES: readonly ToolCallVisibility[] = [
+  'showAll',
+  'hideSuccessful',
+  'hideAll',
+  'zen',
+];
+
+export function isToolCallVisibility(value: unknown): value is ToolCallVisibility {
+  return TOOL_CALL_VISIBILITIES.some((choice) => choice === value);
+}
+
+/**
  * Bounds for the terminal font size.
  *
  * Below 11px JetBrains Mono's hinting stops rescuing the stems on a 1x display;
@@ -83,6 +100,9 @@ interface SettingsState {
   /** One line per session, or the two-line row (`SidebarDensity`). */
   sidebarDensity: SidebarDensity;
   setSidebarDensity: (density: SidebarDensity) => void;
+  /** Which of an agent's steps every conversation lists (`ToolCallVisibility`). */
+  toolCallVisibility: ToolCallVisibility;
+  setToolCallVisibility: (visibility: ToolCallVisibility) => void;
   /** The Inbox's repository and Updated filters, per workspace id. */
   inboxFilters: Record<string, InboxFilterState>;
   /**
@@ -174,6 +194,8 @@ export const useSettingsStore = create<SettingsState>()(
       setSidebarWorkingSection: (sidebarWorkingSection) => set({ sidebarWorkingSection }),
       sidebarDensity: 'detailed',
       setSidebarDensity: (sidebarDensity) => set({ sidebarDensity }),
+      toolCallVisibility: 'showAll',
+      setToolCallVisibility: (toolCallVisibility) => set({ toolCallVisibility }),
       inboxFilters: {},
       sidebarShelfOpen: {},
       toggleSidebarShelf: (id, open) =>
@@ -230,6 +252,7 @@ export const useSettingsStore = create<SettingsState>()(
         showSidebarWorktree: state.showSidebarWorktree,
         sidebarWorkingSection: state.sidebarWorkingSection,
         sidebarDensity: state.sidebarDensity,
+        toolCallVisibility: state.toolCallVisibility,
         terminalFontSize: state.terminalFontSize,
         inboxFilters: state.inboxFilters,
         sidebarShelfOpen: state.sidebarShelfOpen,
@@ -255,6 +278,9 @@ export const useSettingsStore = create<SettingsState>()(
           sidebarDensity: isSidebarDensity(saved?.sidebarDensity)
             ? saved.sidebarDensity
             : 'detailed',
+          toolCallVisibility: isToolCallVisibility(saved?.toolCallVisibility)
+            ? saved.toolCallVisibility
+            : 'showAll',
           terminalFontSize: clampTerminalFontSize(
             saved?.terminalFontSize ?? TERMINAL_FONT_SIZE_DEFAULT,
           ),
