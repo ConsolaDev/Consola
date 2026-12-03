@@ -21,6 +21,11 @@ import { pictureHeaderOf, pictureTypeOf } from './pictureSize';
 export const LOCAL_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 /** The most pixels drawn: four bytes each, as the window decodes it. */
 export const LOCAL_IMAGE_MAX_PIXELS = 40_000_000;
+/**
+ * macOS's `O_NOFOLLOW_ANY` (`sys/fcntl.h`), which Node does not name: no link in any part of the
+ * path, so none put there since the walk is followed. Elsewhere, none at its end.
+ */
+const NO_LINKS = process.platform === 'darwin' ? 0x20_00_00_00 : (constants.O_NOFOLLOW ?? 0);
 const LOCAL_IMAGE_PATH_MAX = 4096;
 /** The most links followed on the way to a file, as a system's own limit. */
 const LINKS_MAX = 40;
@@ -124,12 +129,8 @@ async function readPicture(
     const real = await Promise.all(named.map((root) => realpath(root).catch(() => root)));
     const at = await walkInside(file, [...named, ...real]);
     if (at === null) return null;
-    // Non-blocking, so opening a pipe nobody writes to does not wait; no link at the end, since
-    // the real path has none unless it was swapped.
-    const handle = await open(
-      at,
-      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
-    );
+    // Non-blocking, so opening a pipe nobody writes to does not wait.
+    const handle = await open(at, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | NO_LINKS);
     try {
       const { size } = await handle.stat().then((stat) => (stat.isFile() ? stat : { size: 0 }));
       if (size === 0 || size > LOCAL_IMAGE_MAX_BYTES) return null;

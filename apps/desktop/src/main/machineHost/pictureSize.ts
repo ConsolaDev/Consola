@@ -28,6 +28,10 @@ function pngSize(bytes: Buffer): Size | undefined {
   return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
 }
 
+/** The segments a JPEG may hold before its frame, each with a length: tables, APPn and a comment. */
+const isJpegSegment = (marker: number) =>
+  [0xc4, 0xcc, 0xdb, 0xdd, 0xfe].includes(marker) || (marker >= 0xe0 && marker <= 0xef);
+
 function jpegSize(bytes: Buffer): Size | undefined {
   let at = 2;
   while (at + 9 <= bytes.length) {
@@ -41,6 +45,8 @@ function jpegSize(bytes: Buffer): Size | undefined {
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
       return [bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5)];
     }
+    // Any other has no length, or a scan's data after it, which a decoder would read differently.
+    if (!isJpegSegment(marker)) return undefined;
     const length = bytes.readUInt16BE(at + 2);
     if (length < 2) return undefined;
     at += 2 + length;

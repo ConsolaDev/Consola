@@ -76,7 +76,8 @@ export interface Conversations {
 
 /**
  * Where a picture a session's answer embeds may be: the person's home and temporary folders, where
- * agents leave screenshots (often in another worktree than the session's), and the session's own.
+ * agents leave screenshots (often in another worktree than the session's), and the session's own,
+ * as the person's records name it: never one the agent reported it moved to (`agentCwd`).
  */
 function imageFolders(workspaces: readonly Workspace[], sessionId: string): string[] {
   const folders = [os.homedir(), os.tmpdir()];
@@ -84,7 +85,7 @@ function imageFolders(workspaces: readonly Workspace[], sessionId: string): stri
   for (const workspace of workspaces) {
     const session = workspace.sessions.find((candidate) => candidate.id === sessionId);
     if (session === undefined) continue;
-    for (const folder of [session.cwd, session.agentCwd, ...workspace.scopes.map((s) => s.path)]) {
+    for (const folder of [session.cwd, ...workspace.scopes.map((s) => s.path)]) {
       if (folder) folders.push(folder);
     }
   }

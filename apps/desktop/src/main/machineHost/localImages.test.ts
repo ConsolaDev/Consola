@@ -189,6 +189,9 @@ describe('pictureHeaderOf', () => {
     '\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0',
     '\xff\xd8\xff',
     '\xff\xd8\xff\xe0\0\0',
+    // A marker with no length, and a scan, before a frame that says it is small.
+    '\xff\xd8\xff\xd0\0\x02\xff\xc0\0\x0b\x08\0\x01\0\x01abc',
+    '\xff\xd8\xff\xda\0\x02\xff\xc0\0\x0b\x08\0\x01\0\x01abc',
     'GIF89a',
     'GIF89a\x02\0\x03\0\0\0\0!\xf9\xff',
     'RIFF\0\0\0\0WEBPVP8X',
