@@ -121,6 +121,10 @@ export type Reading =
   /** GitHub did not answer. */
   | { state: 'failed' };
 
+/** How one reading ended, and whether only its asker's share of reads stopped it (`isShort`). */
+type Ended = { answer: Reading; isShort: boolean };
+const ended = (answer: Reading): Ended => ({ answer, isShort: false });
+
 /** A listing as a page reads it, each ready entry with whether it is offered. */
 export type ShownListing = Omit<CatalogListing, 'entries'> & {
   entries: Record<
@@ -673,7 +677,10 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
 
   // Opened plugins, in lanes of their own: a person's never waits behind a long sync.
   const runRead = createLanes(READS_AT_ONCE);
-  const reading = new Map<string, Promise<Reading>>();
+  /** The readings that started, by listing and name: whoever asks meanwhile shares one. */
+  const running = new Map<string, Promise<Ended>>();
+  /** The same of one asker's, those that wait included, so a page that asks again starts no more. */
+  const askedFor = new Map<string, Promise<Reading>>();
   const waitingOf = new Map<string, number>();
 
   /** An entry that was read, unless GitHub has to be asked of it again: then null. */
@@ -717,14 +724,14 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     return { listing, entry, toSync: entryToSync(anyone, listing, key.ref, entry, row) };
   }
 
-  async function readNow(key: CatalogKey, name: string, asker: Asker): Promise<Reading> {
+  async function readNow(key: CatalogKey, name: string, asker: Asker): Promise<Ended> {
     const anyone = readerFor(asker);
     const found = await opened(key, name, anyone);
     // Its list moved, or goes: the page asks again, and finds what is there then.
-    if (!found) return { state: 'reading' };
+    if (!found) return ended({ state: 'reading' });
     const { listing, entry, toSync } = found;
     const now = await standing(listing, toSync, name);
-    if (now) return now;
+    if (now) return ended(now);
     const source = publicSource(anyone, true);
     const read = await syncEntries<PluginFiles, Plugin>({
       entries: [toSync],
@@ -737,14 +744,15 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       full: noRoomWords('marketplace', syncLimits),
     });
     const { stop } = read;
-    if (stop?.kind === 'unavailable') return olderOr(key, name, { state: 'failed' });
+    if (stop?.kind === 'unavailable') return ended(await olderOr(key, name, { state: 'failed' }));
     if (stop?.kind === 'spent') {
-      return olderOr(key, name, { state: 'waiting', resumesAt: isoOf(stop.until) });
+      const waiting: Reading = { state: 'waiting', resumesAt: isoOf(stop.until) };
+      return { answer: await olderOr(key, name, waiting), isShort: true };
     }
     if (stop?.kind === 'rate-limited') {
-      return olderOr(key, name, { state: 'waiting', resumesAt: stop.resetsAt });
+      return ended(await olderOr(key, name, { state: 'waiting', resumesAt: stop.resetsAt }));
     }
-    if (read.left.length > 0) return olderOr(key, name, { state: 'failed' });
+    if (read.left.length > 0) return ended(await olderOr(key, name, { state: 'failed' }));
     const isLink = keptListOf(key) === null;
     const installed = new Set(isLink ? await ports.users.installedEntries(key) : []);
     const saved = await store.saveEntry(key, listing.commit, name, {
@@ -755,39 +763,75 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       opened: isLink ? { most: syncLimits.opened, installed } : null,
       now: isoOf(clock.nowSeconds()),
     });
-    if (saved === 'moved') return { state: 'reading' };
+    if (saved === 'moved') return ended({ state: 'reading' });
     const entries = (await store.listing(key, [name]))?.entries ?? {};
     const after = Object.hasOwn(entries, name) ? entries[name] : undefined;
-    if (after?.state === 'refused') return { state: 'refused', problem: after.problem };
-    return olderOr(key, name, { state: 'reading' });
+    if (after?.state === 'refused') return ended({ state: 'refused', problem: after.problem });
+    return ended(await olderOr(key, name, { state: 'reading' }));
   }
 
-  /** Reads an opened plugin once for everyone who asks meanwhile: the first of them pays. */
-  function readOpened(key: CatalogKey, name: string, asker: Asker): Promise<Reading> {
-    const text = `${catalogKeyText(key)} ${name}`;
-    const running = reading.get(text);
-    if (running) return running;
+  /** A reading that starts now: those who ask meanwhile share it. */
+  async function started(
+    key: CatalogKey,
+    text: string,
+    work: () => Promise<Ended>,
+  ): Promise<Reading> {
+    const reading = work().catch((error: unknown): Ended => {
+      ports.report?.(
+        `Reading a plugin of public listing ${catalogKeyText(key)} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
+      );
+      return ended({ state: 'failed' });
+    });
+    running.set(text, reading);
+    const { answer } = await reading;
+    if (running.get(text) === reading) running.delete(text);
+    return answer;
+  }
+
+  /** What a reading under way answers, or null: there is none, or only its asker's share ended it. */
+  async function shared(text: string): Promise<Reading | null> {
+    const reading = await running.get(text);
+    return reading && !reading.isShort ? reading.answer : null;
+  }
+
+  /**
+   * Reads an opened plugin, once for everyone who asks while it is read: the first of them pays. One
+   * that only waits its turn is nobody else's, so no workspace's queue keeps another's reading back.
+   */
+  async function inTurn(
+    key: CatalogKey,
+    name: string,
+    asker: Asker,
+    text: string,
+  ): Promise<Reading> {
+    const now = await shared(text);
+    if (now) return now;
     const { workspace } = asker;
     const waiting = waitingOf.get(workspace) ?? 0;
     if (waiting >= READS_WAITING_MAX) {
       return olderOr(key, name, { state: 'waiting', resumesAt: null });
     }
     waitingOf.set(workspace, waiting + 1);
-    const work = runRead(workspace, () => readNow(key, name, asker))
-      .catch((error: unknown): Reading => {
-        ports.report?.(
-          `Reading a plugin of public listing ${catalogKeyText(key)} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
-        );
-        return { state: 'failed' };
-      })
-      .finally(() => {
-        reading.delete(text);
-        const left = (waitingOf.get(workspace) ?? 1) - 1;
-        if (left > 0) waitingOf.set(workspace, left);
-        else waitingOf.delete(workspace);
-      });
-    reading.set(text, work);
-    return work;
+    try {
+      return await runRead(
+        workspace,
+        async () => (await shared(text)) ?? started(key, text, () => readNow(key, name, asker)),
+      );
+    } finally {
+      const left = (waitingOf.get(workspace) ?? 1) - 1;
+      if (left > 0) waitingOf.set(workspace, left);
+      else waitingOf.delete(workspace);
+    }
+  }
+
+  function readOpened(key: CatalogKey, name: string, asker: Asker): Promise<Reading> {
+    const text = `${catalogKeyText(key)} ${name}`;
+    const own = `${asker.workspace} ${asker.person ?? ''} ${text}`;
+    const asked = askedFor.get(own);
+    if (asked) return asked;
+    const reading = inTurn(key, name, asker, text).finally(() => askedFor.delete(own));
+    askedFor.set(own, reading);
+    return reading;
   }
 
   async function read(key: CatalogKey, name: string, asker: Asker): Promise<Reading> {

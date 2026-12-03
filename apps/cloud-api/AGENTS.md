@@ -2563,8 +2563,10 @@ installs, updates and runs read what was stored.
   kept, and nothing goes on without a page asking. What is stored is right, and
   nothing is asked, while the row is of the same entry, leads where the entry
   leads now (a branch: asked in the last 20 hours), and its repository was found
-  public in the last 20 hours. One reading serves everyone who asks meanwhile,
-  and the first pays. Reads have lanes of their own (`READS_AT_ONCE` workspaces
+  public in the last 20 hours. A reading that has started serves everyone who
+  asks meanwhile, and the first pays. One that waits its turn serves only the
+  person who asked. If the first one's share runs out, the others read on their
+  own. So no workspace holds back another's reading. Reads have lanes of their own (`READS_AT_ONCE` workspaces
   at a time), and at most `READS_WAITING_MAX` of one workspace's wait. While a
   limit, or a GitHub that does not answer, stops a read, an older version that
   is still offered is `ready`, shown as what it is. A row is saved only while

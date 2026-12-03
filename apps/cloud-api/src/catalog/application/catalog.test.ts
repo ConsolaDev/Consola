@@ -1435,6 +1435,80 @@ describe('opening a plugin', () => {
     expect(calls()).toEqual({ calls: 1, downloads: 1 });
   });
 
+  describe('that another workspace opened too', () => {
+    const EVIL = { workspace: 'evil', person: 'mallory' };
+    /** A workspace whose own plugins download only once `go` is called, and one of `setUp`'s catalog. */
+    const slowly = async () => {
+      const { catalog, key } = await setUp();
+      const names = Array.from({ length: 6 }, (_, index) => `slow-${index}`);
+      gitHub.repository('evil/slow', tools(names));
+      const found = await catalog.lookUp('evil/slow', null, '', EVIL);
+      if (found.kind !== 'found') throw new Error(found.kind);
+      const theirs = { repositoryId: found.repositoryId, ref: null, path: '' };
+      let go = () => {};
+      const gate = new Promise<void>((resolve) => {
+        go = resolve;
+      });
+      const read = gitHub.reader.readFolders;
+      gitHub.reader.readFolders = async (repository, ...asked) => {
+        if (repository === 'evil/slow') await gate;
+        return read(repository, ...asked);
+      };
+      gitHub.askedSince();
+      const slow = names.map((name) => catalog.read(theirs, name, EVIL));
+      return { catalog, key, slow, go };
+    };
+    const soon = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+    it('waits behind none of that workspace’s own', async () => {
+      const { catalog, key, slow, go } = await slowly();
+      await soon();
+      const queued = catalog.read(key, 'one', EVIL);
+      // A page that asks again while it waits is one reading.
+      const again = catalog.read(key, 'one', EVIL);
+      await soon();
+      expect(await Promise.race([catalog.read(key, 'one', SPROCKET), soon()])).toEqual(READY);
+      go();
+      expect(await Promise.all([queued, again])).toEqual([READY, READY]);
+      await Promise.all(slow);
+      const asked = gitHub.askedSince().filter((each) => each.includes('sprocket/outside'));
+      expect(asked).toEqual(['see sprocket/outside', 'read sprocket/outside one']);
+    });
+
+    it('is read on its own when that one ends for want of its own share', async () => {
+      const { catalog, key } = await setUp();
+      // Eighteen of their twenty calls.
+      for (let index = 0; index < 9; index++) {
+        gitHub.repository(`evil/link-${index}`, tools(['notes']));
+        await catalog.lookUp(`evil/link-${index}`, null, '', EVIL);
+      }
+      expect(await catalog.read(key, 'one', EVIL)).toEqual(READY);
+      // It asks which commit the branch names, for which they have one call left of two.
+      const both = [catalog.read(key, 'branch', EVIL), catalog.read(key, 'branch', SPROCKET)];
+      expect(await Promise.all(both)).toEqual([
+        { state: 'waiting', resumesAt: new Date((now + 3600) * 1000).toISOString() },
+        READY,
+      ]);
+    });
+
+    it('is the newer one for whoever has reads left, when an older one is all they can have', async () => {
+      const { catalog, key, branch } = await setUp();
+      expect(await catalog.read(key, 'branch', SPROCKET)).toEqual(READY);
+      branch.push(pluginFiles('', 'branch', 'Newer.'));
+      now += 20 * HOUR + 1;
+      await catalog.lookUp('sprocket/branch', null, '', { workspace: 'x', person: 'x' });
+      for (let index = 0; index < 10; index++) {
+        gitHub.repository(`evil/link-${index}`, tools(['notes']));
+        await catalog.lookUp(`evil/link-${index}`, null, '', EVIL);
+      }
+      const both = [catalog.read(key, 'branch', EVIL), catalog.read(key, 'branch', SPROCKET)];
+      expect(await Promise.all(both)).toEqual([READY, READY]);
+      expect((await listingOf(key)).entries.branch).toMatchObject({
+        commit: branch.repository.main,
+      });
+    });
+  });
+
   it('waits for a limit, and says until when', async () => {
     const { catalog, key } = await setUp();
     const resetsAt = new Date((now + 1800) * 1000).toISOString();
