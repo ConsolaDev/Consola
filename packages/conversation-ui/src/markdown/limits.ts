@@ -4,13 +4,15 @@
  * thousand deep). Nothing can stop it half way, so a text is checked first, in two steps:
  *
  * - `withinLimits` reads the source once, before it is parsed, and counts what makes the parser
- *   slow: nesting, and the marks that its inline rules compare with each other.
+ *   slow: nesting, and the marks that its rules compare with each other.
  * - `limitTree` walks the parsed tree, before its HTML is parsed, and counts what makes the HTML
- *   parser slow: depth, tags, and formatting tags left open, which it opens again in every block.
+ *   parser slow: depth, tags, and formatting tags, which it opens again in every block.
  *
- * A text over a limit is drawn as plain text instead. The limits are far above what people and
- * agents write, and code in a fence counts for nothing. What they cost at most was measured by
- * fuzzing (`limits.test.ts`, `AGENTS.md`).
+ * A text over a limit is drawn as plain text instead. Two rules keep the counts from being fooled:
+ * every line counts the same, code or not, so nothing depends on where a fence starts or ends; and
+ * nothing is ever taken off a count, so a closing mark the parser does not honour changes nothing.
+ * The limits leave room for what people and agents write, code included. What a text costs at most
+ * was measured by fuzzing (`limits.test.ts`, `AGENTS.md`).
  */
 
 /** Quotes and lists inside each other on one line. */
@@ -25,42 +27,41 @@ const MAX_TABLE_MARKS = 1200;
  * Emphasis marks and brackets of one paragraph are compared with each other, so they cost by the
  * square of how many there are: the sum of those squares, over the paragraphs.
  */
-const MAX_SQUARES = 400_000;
+const MAX_SQUARES = 640_000;
 /** A backtick looks for its pair to the end of its paragraph: backticks times letters, summed. */
-const MAX_CODE_SEARCH = 6_000_000;
-/** The same for a word with no space in it, which the rules for addresses and emails try to read. */
+const MAX_CODE_SEARCH = 12_000_000;
+/** A word with no space in it, squared: the rules for addresses and emails try to read each. */
 const MAX_WORD_SQUARES = 40_000_000;
 
-/** What a blank line counts for. */
+/** What a block of code or a table counts for, with its frame and its buttons. */
+const FRAMED = 20;
+/** What a line of words counts for, and a blank one. */
+const LINE = 0.25;
 const BLANK_LINE = 0.05;
 
 const isSpace = (code: number) => code === 32 || code === 9;
 const isDigit = (code: number) => code >= 48 && code <= 57;
+const isWord = (code: number) => isDigit(code) || ((code | 32) >= 97 && (code | 32) <= 122);
+const isInk = (code: number) => code > 32 && code < 127;
 
-/** An HTML block that only its own end closes, so a blank line does not end it. */
-const LONG_HTML = /^<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/iu;
-const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})/u;
 const TABLE_RULE = /^[\s>|:-]*-[\s|:-]*$/u;
 
-/** Whether the parser reads `text` in reasonable time. Reads it once, letter by letter. */
-export function withinLimits(text: string): boolean {
+/** Whether the parser reads `source` in reasonable time. Reads it once, letter by letter. */
+export function withinLimits(source: string): boolean {
+  // Where the parser ends a line.
+  const text = source.includes('\r') ? source.replaceAll(/\r\n?/gu, '\n') : source;
   let marks = 0;
   let tableMarks = 0;
   let squares = 0;
+  let codeSearch = 0;
   let wordSquares = 0;
-  /** Of the paragraph under way: its emphasis marks and its brackets. */
+  /** Of the paragraph under way: its emphasis marks, brackets, backticks and letters. */
   let emphasis = 0;
   let brackets = 0;
   let backticks = 0;
   let letters = 0;
-  let codeSearch = 0;
   /** The paragraph under way holds a table's rule, so each of its lines is a row. */
   let table = false;
-  /** The marks of the fence the line is in. */
-  let fence: string | null = null;
-  // Inside HTML a fence's marks are text, so only a fence that surely is one is taken for one.
-  let html = false;
-  let longHtml = false;
 
   const endParagraph = () => {
     squares += emphasis * emphasis + brackets * brackets;
@@ -71,45 +72,25 @@ export function withinLimits(text: string): boolean {
     letters = 0;
     table = false;
   };
+  const isOver = () =>
+    marks > MAX_MARKS ||
+    tableMarks > MAX_TABLE_MARKS ||
+    wordSquares > MAX_WORD_SQUARES ||
+    squares + emphasis * emphasis + brackets * brackets > MAX_SQUARES ||
+    codeSearch + backticks * letters > MAX_CODE_SEARCH;
 
   for (let start = 0; start < text.length; ) {
-    if (
-      marks > MAX_MARKS ||
-      tableMarks > MAX_TABLE_MARKS ||
-      wordSquares > MAX_WORD_SQUARES ||
-      squares + emphasis * emphasis + brackets * brackets > MAX_SQUARES ||
-      codeSearch + backticks * letters > MAX_CODE_SEARCH
-    ) {
-      return false;
-    }
+    if (isOver()) return false;
     const found = text.indexOf('\n', start);
     const end = found === -1 ? text.length : found;
-    const next = end + 1;
-
-    if (fence !== null) {
-      const line = text.slice(start, end).trimEnd();
-      const closing = line.trimStart();
-      const indent = line.length - closing.length;
-      if (
-        indent <= 3 &&
-        !line.slice(0, indent).includes('\t') &&
-        closing.startsWith(fence) &&
-        closing === (fence[0] ?? '').repeat(closing.length)
-      ) {
-        fence = null;
-      }
-      start = next;
-      continue;
-    }
 
     // The line's quotes and lists, then where its words start.
     let at = start;
     let depth = 0;
-    let bullet = false;
     for (;;) {
       while (at < end && isSpace(text.charCodeAt(at))) at += 1;
-      const code = text.charCodeAt(at);
       if (at >= end) break;
+      const code = text.charCodeAt(at);
       if (code === 62 /* > */) {
         depth += 1;
         at += 1;
@@ -124,7 +105,6 @@ export function withinLimits(text: string): boolean {
         if (mark === 46 /* . */ || mark === 41 /* ) */) after = digit + 1;
       }
       if (after === at || (after < end && !isSpace(text.charCodeAt(after)))) break;
-      if (depth === 0 && after === at + 1 && at - start <= 3 && !isDigit(code)) bullet = true;
       depth += 1;
       at = after;
     }
@@ -132,53 +112,64 @@ export function withinLimits(text: string): boolean {
     marks += depth;
 
     if (at >= end && depth === 0) {
-      // A blank line ends the paragraph.
+      // A blank line ends a paragraph, wherever it stands.
       endParagraph();
-      html = false;
       marks += BLANK_LINE;
-      start = next;
+      start = end + 1;
       continue;
     }
-    marks += 1;
-    // So does a bullet with words after it, but for one far enough in to be the paragraph's own.
-    if (bullet && at < end) endParagraph();
+    marks += LINE;
     letters += end - start;
 
-    if (text.charCodeAt(at) === 60 /* < */) {
-      html = true;
-      if (LONG_HTML.test(text.slice(at, at + 12))) longHtml = true;
-    }
-    if (!html && !longHtml && at === start) {
-      const first = text.charCodeAt(at);
-      if (first === 96 /* ` */ || first === 126 /* ~ */) {
-        const opening = FENCE.exec(text.slice(start, end))?.[1];
-        if (opening !== undefined) {
-          endParagraph();
-          marks += 1;
-          fence = opening;
-          start = next;
-          continue;
-        }
-      }
-    }
+    const first = text.charCodeAt(at);
+    // A fence's line (a block has two), a heading, an underline, a line that breaks.
+    if (
+      (first === 96 || first === 126) &&
+      text.charCodeAt(at + 1) === first &&
+      text.charCodeAt(at + 2) === first
+    ) {
+      marks += FRAMED / 2;
+    } else if (first === 35 /* # */ || first === 61 /* = */ || first === 45 /* - */) marks += 1;
+    if (isSpace(text.charCodeAt(end - 1)) || text.charCodeAt(end - 1) === 92 /* \ */) marks += 0.5;
 
-    if (!table && TABLE_RULE.test(text.slice(start, Math.min(end, start + 2000)))) table = true;
+    if (!table && TABLE_RULE.test(text.slice(start, Math.min(end, start + 2000)))) {
+      table = true;
+      marks += FRAMED / 2;
+    }
     if (table) tableMarks += 1;
 
     let word = 0;
+    /** The mark the run under way is of. */
     let run = 0;
     for (; at < end; at += 1) {
       const code = text.charCodeAt(at);
-      word = code > 32 && code < 127 ? word + 1 : 0;
-      if (
-        word > 0 &&
-        (at + 1 >= end || !(text.charCodeAt(at + 1) > 32 && text.charCodeAt(at + 1) < 127))
-      ) {
-        wordSquares += word * word;
+      if (isInk(code)) {
+        word += 1;
+        if (at + 1 >= end || !isInk(text.charCodeAt(at + 1))) {
+          wordSquares += word * word;
+          word = 0;
+        }
       }
       switch (code) {
-        case 42: // *
         case 95: // _
+          // Between two letters it is part of a word, and neither opens nor closes anything.
+          if (
+            at > start &&
+            at + 1 < end &&
+            isWord(text.charCodeAt(at - 1)) &&
+            isWord(text.charCodeAt(at + 1))
+          ) {
+            marks += 0.25;
+            run = 0;
+            continue;
+          }
+          if (run !== code) {
+            marks += 1;
+            emphasis += 1;
+          }
+          run = code;
+          continue;
+        case 42: // *
         case 126: // ~
           // A run of one mark is one mark.
           if (run !== code) {
@@ -203,6 +194,10 @@ export function withinLimits(text: string): boolean {
           marks += 1;
           tableMarks += 1;
           break;
+        case 0:
+          // Drawn as a mark of its own, which is slow to lay out.
+          marks += 0.1;
+          break;
         case 60: // <
           marks += 0.5;
           break;
@@ -223,28 +218,28 @@ export function withinLimits(text: string): boolean {
       }
       run = 0;
     }
-    start = next;
+    start = end + 1;
   }
   endParagraph();
-  return (
-    marks <= MAX_MARKS &&
-    tableMarks <= MAX_TABLE_MARKS &&
-    wordSquares <= MAX_WORD_SQUARES &&
-    squares <= MAX_SQUARES &&
-    codeSearch <= MAX_CODE_SEARCH
-  );
+  return !isOver();
 }
 
 const MAX_TREE_DEPTH = 100;
-/** What the tree costs to parse as HTML and to draw: its nodes, each with the tags open around it. */
+/** Tags that open in a text, whatever closes: at most this deep, at most this many. */
+const MAX_TAGS = 500;
+/**
+ * What the tree costs to parse as HTML and to draw: its nodes and its tags, each with the
+ * formatting tags before it, which the HTML parser may open again around it.
+ */
 const MAX_TREE_COST = 8000;
 
-/** Tags with no end of their own, which nest nothing. */
-const VOID =
-  /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr|p|li|dt|dd|tr|td|th|tbody|thead|tfoot|option)$/u;
+const TAG = /<([a-z][a-z0-9-]*)(>?)/giu;
 /** Tags the HTML parser opens again in the next block while they are left open. */
-const FORMATTING = /^(?:a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)$/u;
-const TAG = /<(\/?)([a-z][a-z0-9-]*)/giu;
+const FORMATTING = /^(?:b|big|code|em|font|i|s|small|strike|strong|tt|u)$/u;
+/** Of these it keeps one open at most: the next one closes it. */
+const LONE_FORMATTING = /^(?:a|nobr)$/u;
+/** Of tags alike, with no attributes, it opens three again at most. */
+const MAX_ALIKE = 3;
 
 /** A node of the Markdown tree, as far as it is looked at here. */
 interface TreeNode {
@@ -257,8 +252,9 @@ interface TreeNode {
 export function limitTree() {
   return (tree: TreeNode): void => {
     let cost = 0;
-    let open = 0;
+    let tags = 0;
     let formatting = 0;
+    const alike = new Map<string, number>();
     const spend = (amount: number) => {
       cost += amount;
       if (cost > MAX_TREE_COST) throw new Error('too much to draw');
@@ -268,19 +264,24 @@ export function limitTree() {
       const item = waiting.pop();
       if (item === undefined) return;
       const [node, depth] = item;
-      if (depth + open > MAX_TREE_DEPTH) throw new Error('nested too deeply');
-      spend(1 + formatting);
+      if (depth > MAX_TREE_DEPTH) throw new Error('nested too deeply');
+      spend(formatting + (node.type === 'code' || node.type === 'table' ? FRAMED : 1));
       if (node.type === 'html') {
-        for (const [, closes, named] of (node.value ?? '').matchAll(TAG)) {
-          const name = (named ?? '').toLowerCase();
-          const step = closes === '' ? 1 : -1;
-          if (FORMATTING.test(name)) formatting = Math.max(0, formatting + step);
-          if (!VOID.test(name)) open = Math.max(0, open + step);
-          if (depth + open > MAX_TREE_DEPTH) throw new Error('nested too deeply');
+        // Whatever looks like a tag's start counts as one, in a comment or an attribute too.
+        for (const [, named = '', bare] of (node.value ?? '').matchAll(TAG)) {
+          tags += 1;
+          if (tags > MAX_TAGS) throw new Error('too many tags');
+          const name = named.toLowerCase();
+          if (FORMATTING.test(name) || LONE_FORMATTING.test(name)) {
+            const most = LONE_FORMATTING.test(name) ? 1 : bare === '>' ? MAX_ALIKE : Infinity;
+            const before = alike.get(name) ?? 0;
+            alike.set(name, before + 1);
+            if (before < most) formatting += 1;
+          }
           spend(1 + formatting);
         }
       }
-      // In the text's own order, so a tag left open is known to what comes after it.
+      // In the text's own order, so a tag is known to what comes after it.
       const children = node.children ?? [];
       for (let index = children.length - 1; index >= 0; index -= 1) {
         const child = children[index];
