@@ -127,8 +127,8 @@ function sizeWords(bytes: number): string {
 /** What a plugin left out for want of room says. */
 export function noRoomWords(reason: NoRoom, most: { stored: number; workspaceStored: number }) {
   return reason === 'marketplace'
-    ? `Its marketplace holds more than the ${sizeWords(most.stored)} Consola keeps of one, so this plugin was left out.`
-    : `This workspace’s private marketplaces hold more than the ${sizeWords(most.workspaceStored)} Consola keeps for one workspace, so this plugin was left out.`;
+    ? `Its list holds more than the ${sizeWords(most.stored)} Consola keeps of one, so this plugin was left out.`
+    : `This workspace’s private sources hold more than the ${sizeWords(most.workspaceStored)} Consola keeps for one workspace, so this plugin was left out.`;
 }
 
 /** The most names the words about a marketplace give of its plugins that were left out. */

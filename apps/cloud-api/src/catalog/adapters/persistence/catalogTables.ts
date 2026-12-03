@@ -18,9 +18,11 @@ import {
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
 
 /**
- * A public marketplace as its last sync read it, by its repository's id on GitHub and the ref it is
- * read at (`ref_key`, `` for the default branch): its list (factory-spec's `Marketplace`, with every
- * entry's own fields, as JSON), its problems, and how its syncs stand: `sync_started_at` names the
+ * A public list of plugins as its last sync read it, by its repository's id on GitHub, the ref it is
+ * read at (`ref_key`, `` for the default branch) and the folder a link names, which is a list of that
+ * one plugin (`list_path`, `` for the whole repository): its list (factory-spec's `Marketplace`, with
+ * every entry's own fields, as JSON), its problems, and how its syncs stand: `commit` is empty before
+ * the first read of a list Consola keeps, `sync_started_at` names the
  * sync that runs, and `sync_round_at` is when the round of syncs that goes on began, once one left
  * some of its entries for the next. `unused_since` is when the workspaces stopped using it, or null
  * while one does.
@@ -30,6 +32,7 @@ export const publicPluginListings = pgTable(
   {
     repositoryId: bigint('repository_id', { mode: 'number' }).notNull(),
     refKey: text('ref_key').notNull(),
+    listPath: text('list_path').notNull().default(''),
     ref: text('ref'),
     repository: text('repository').notNull(),
     commit: text('commit').notNull(),
@@ -46,12 +49,15 @@ export const publicPluginListings = pgTable(
     unusedSince: at('unused_since'),
   },
   (table) => [
-    primaryKey({ name: 'public_plugin_listing_pk', columns: [table.repositoryId, table.refKey] }),
+    primaryKey({
+      name: 'public_plugin_listing_pk',
+      columns: [table.repositoryId, table.refKey, table.listPath],
+    }),
   ],
 );
 
 /**
- * Each entry of a public listing a sync has reached, and when (`checked_at`): where it led (a
+ * Each entry of a public listing that was read, and when (`checked_at`): where it led (a
  * repository, its name in lowercase, a commit and a folder), what that folder held (`digest`) and
  * what was read of it with the entry (`summary`, factory-spec's `Plugin` as JSON), or why it cannot
  * be installed (`problem`).
@@ -61,6 +67,7 @@ export const publicPluginEntries = pgTable(
   {
     repositoryId: bigint('repository_id', { mode: 'number' }).notNull(),
     refKey: text('ref_key').notNull(),
+    listPath: text('list_path').notNull().default(''),
     name: text('name').notNull(),
     state: text('state').notNull(),
     repository: text('repository'),
@@ -76,12 +83,16 @@ export const publicPluginEntries = pgTable(
   (table) => [
     primaryKey({
       name: 'public_plugin_entry_pk',
-      columns: [table.repositoryId, table.refKey, table.name],
+      columns: [table.repositoryId, table.refKey, table.listPath, table.name],
     }),
     foreignKey({
       name: 'public_plugin_entry_listing_fk',
-      columns: [table.repositoryId, table.refKey],
-      foreignColumns: [publicPluginListings.repositoryId, publicPluginListings.refKey],
+      columns: [table.repositoryId, table.refKey, table.listPath],
+      foreignColumns: [
+        publicPluginListings.repositoryId,
+        publicPluginListings.refKey,
+        publicPluginListings.listPath,
+      ],
     }).onDelete('cascade'),
   ],
 );

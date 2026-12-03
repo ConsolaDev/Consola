@@ -113,19 +113,51 @@ export type Unreadable = { kind: 'not-found' } | { kind: 'unavailable' } | RateL
 
 // The public plugin catalog, as company sees it.
 
-/** A public marketplace in the catalog: a repository, by its id on GitHub, at a ref. */
-export type PublicKey = { repositoryId: number; ref: string | null };
+/** A public list in the catalog: a repository, by its id on GitHub, at a ref, or a folder of it. */
+export type PublicKey = { repositoryId: number; ref: string | null; path: string };
 
-/** Where an entry of a public marketplace led when a sync last reached it. */
+/** Where an entry of a public list led when it was last read. */
 export type PublicEntryState =
-  | { state: 'ready'; repository: string; commit: string; path: string; digest: string }
+  | {
+      state: 'ready';
+      repository: string;
+      commit: string;
+      path: string;
+      digest: string;
+      /** Whether its repository, the very one it was read from, was found public lately. */
+      isOffered: boolean;
+    }
   | { state: 'refused'; problem: string; commit: string | null };
 
-/** A public marketplace as the catalog's syncs stored it. */
+/** How one opened plugin's reading stands. */
+export type PublicReading =
+  /** Its files are stored, and offered. */
+  | { state: 'ready' }
+  | { state: 'refused'; problem: string }
+  | { state: 'reading' }
+  /** A limit stops it: until when, or null when that is not known. */
+  | { state: 'waiting'; resumesAt: string | null }
+  /** GitHub did not answer. */
+  | { state: 'failed' };
+
+/** What a public link leads to. */
+export type LinkFound = PublicKey & {
+  kind: 'found';
+  /** As GitHub writes it now. */
+  repository: string;
+  /** The one plugin of it the link names, when it is a list's own folder. */
+  name: string | null;
+  /** The sync of a list that moved, when one was started. */
+  synced: Promise<unknown>;
+};
+
+/** A public list as the catalog's syncs stored it. */
 export type PublicListing = {
   repositoryId: number;
   repository: string;
   ref: string | null;
+  path: string;
+  /** Empty before a kept list's first read. */
   commit: string;
   readAt: string;
   marketplace: Marketplace;
@@ -152,19 +184,21 @@ export type SyncAnswer =
  */
 export type PublicPluginCatalog = {
   /**
-   * A person's add of a repository anyone can read by that name: its listing, read now when the
-   * catalog has none, and synced at most once in ten minutes. `not-found` when anyone cannot.
+   * What a link to a repository anyone can read leads to: its list, or the one plugin of a folder of
+   * it, read now when the catalog has none of it. `not-found` when anyone cannot read it.
    */
-  open(
+  lookUp(
     repository: string,
     ref: string | null,
+    path: string,
     asker: string,
-  ): Promise<
-    | { kind: 'opened'; repositoryId: number; repository: string; synced: Promise<SyncAnswer> }
-    | { kind: 'invalid'; problems: PluginProblem[] }
-    | Unreadable
-  >;
-  /** A person's Refresh: a sync, unless one began in the last ten minutes. */
+  ): Promise<LinkFound | { kind: 'invalid'; problems: PluginProblem[] } | Unreadable>;
+  /**
+   * Reads one plugin of a list that someone opened, unless what is stored is right still, on what
+   * the asker may have read.
+   */
+  read(key: PublicKey, name: string, asker: string): Promise<PublicReading>;
+  /** A person's Sync now, unless one began in the last ten minutes. */
   refresh(listing: PublicKey & { repository: string }, asker: string): Promise<SyncAnswer>;
   listings(keys: readonly PublicKey[]): Promise<PublicListing[]>;
   /**
@@ -252,10 +286,10 @@ export type PrivateContent = {
   readAt: string;
 };
 
-/** A marketplace a workspace adds. */
+/** A source as a workspace keeps it. */
 export type NewSource = Omit<StoredSource, 'listing' | 'isLost'>;
 
-/** A workspace's marketplace as it keeps it: a public one's listing is the catalog's. */
+/** A workspace's source as it keeps it: a public one's listing is the catalog's. */
 export type KeptSource = NewSource & { listing: Listing | null };
 
 /**
@@ -277,20 +311,29 @@ export type PluginStore = {
   /** What was read of every install, by its id: what a workspace may install bounds it. */
   installedPlugins(workspaceId: string): Promise<ReadonlyMap<string, Plugin>>;
   /**
-   * Adds a marketplace, with its list when it is private: `exists` when the workspace added the
-   * repository with its id already, whatever its name was then; `full` when it has `most` already,
-   * counted so that no two adds at once pass it.
+   * Adds a source, with its list when it is private. `exists`, with the source's id, when the
+   * workspace has it already, by the repository's id on GitHub and never by its name: a private one
+   * whatever its ref, a link of the same ref and folder, which then has its time again. `full` when it
+   * has `most` private ones already, counted so that no two adds at once pass it.
    */
   insertSource(
     added: NewSource,
     privateList: PrivateList | null,
     most: number,
-  ): Promise<'inserted' | 'exists' | 'full'>;
+  ): Promise<{ kind: 'inserted' | 'exists'; sourceId: string } | { kind: 'full' }>;
   /**
-   * Removes a marketplace, unless a plugin of it is installed. A private one's listing and files go
-   * in the same transaction.
+   * Removes a private source, unless a plugin of it is installed. Its listing and files go in the
+   * same transaction. A public one is `not_found`.
    */
-  removeSource(workspaceId: string, sourceId: string): Promise<'removed' | 'not_found' | 'in_use'>;
+  removePrivateSource(
+    workspaceId: string,
+    sourceId: string,
+  ): Promise<'removed' | 'not_found' | 'in_use'>;
+  /**
+   * Every workspace's: drops the public sources nothing is installed from that were looked up before
+   * `before`. How many went.
+   */
+  dropUnusedSources(before: string): Promise<number>;
   /**
    * In one transaction, the installs, and, for a private marketplace, only while its list is of
    * `commit` and the files are stored: `already_installed` when the first is installed already,
@@ -301,6 +344,8 @@ export type PluginStore = {
   insertInstalls(
     installs: readonly ApprovedInstall[],
     at: {
+      /** A kept list's source, written with the installs when the workspace has no row of it. */
+      source: NewSource | null;
       privateList: { key: PrivateKey; commit: string } | null;
       /** The installs these need, by their ids. */
       relies: readonly string[];

@@ -9,6 +9,9 @@ import type {
 } from '@consola/factory-spec';
 import type { Caller } from '../domain/caller.js';
 import { mayManageConnections } from '../domain/connections.js';
+import { KEPT_LISTS, keptListOf } from '../../shared/pluginLists.js';
+import type { KeptList } from '../../shared/pluginLists.js';
+import { sameRepository } from '../../shared/pluginPlace.js';
 import { folderKey, NEVER_SYNCED } from '../../shared/pluginSync.js';
 import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
 import {
@@ -21,7 +24,6 @@ import {
   dependencyState,
   DEPENDENCIES_INSTALLED_MAX,
   entryOf,
-  entryStateOf,
   forRunOf,
   givenOf,
   INSTALLED_MAX,
@@ -32,12 +34,13 @@ import {
   mayReadSource,
   neededBy,
   NOT_COVERED,
-  NOT_READ_YET,
-  readRepository,
+  offeredStateOf,
+  readLink,
   REVIEW_BYTES_MAX,
   serverHostsOf,
   shownSync,
   sourceKindOf,
+  sourceTitleOf,
   textAt,
   titleOf,
   uncheckedCommitOf,
@@ -50,13 +53,16 @@ import type {
   Listing,
   PluginInstall,
   ReadyEntry,
+  SourceKind,
   StoredSource,
 } from '../domain/plugins.js';
 import type {
   InstalledForRun,
   KeptSource,
+  NewSource,
   PluginStore,
   PrivateKey,
+  PublicKey,
   PublicListing,
   PublicPluginCatalog,
   SyncAnswer,
@@ -69,6 +75,7 @@ import type { PluginSyncs } from './pluginSync.js';
 import type {
   AvailablePlugin,
   DependencyView,
+  LinkAnswer,
   MissingPlugin,
   NamedInstall,
   PluginApproval,
@@ -84,24 +91,27 @@ import type {
 import type { Ids } from './ports.js';
 
 /*
- * A workspace's agent plugins (CON-268): the marketplaces it added and the plugins installed from
- * them. Every member reads; only owners and admins change anything (`mayManageConnections`). A use
- * case answers in the order it checks: the caller's role (a member is refused before anything is
- * read), the marketplace or the install, what was sent, then what is stored.
+ * A workspace's agent plugins (CON-268): the sources it sees plugins of, and the plugins installed
+ * from them. Every member reads; only owners and admins change anything (`mayManageConnections`). A
+ * use case answers in the order it checks: the caller's role (a member is refused before anything is
+ * read), the source or the install, what was sent, then what is stored.
  *
- * Only a marketplace's sync reads GitHub: as an owner or admin adds it or presses Refresh, and on
- * its own (`pluginSync.ts`, and the public plugin catalog's for a public one). Everything else reads
- * what the syncs stored: a public marketplace's listing and plugins from the catalog every workspace
- * shares, a private one's from the workspace's own tables. A person's add or Refresh waits for its
- * sync a while (`SYNC_WAIT_MS`), then answers how it stands, and the sync goes on.
+ * A source is a list Consola keeps for every workspace, a public repository or folder someone linked,
+ * or a private repository of the workspace. Three things read GitHub: a source's sync (a person's
+ * Sync now, and on its own), a link's lookup, and opening a plugin of a public source (`read`).
+ * Everything else reads what was stored: a public source's from the catalog every workspace shares,
+ * a private one's from the workspace's own tables. What asks GitHub waits a while (`SYNC_WAIT_MS`,
+ * `READ_WAIT_MS`), then answers how it stands.
  *
  * What is installed is exactly what a person saw: a preview names every plugin with its commit, and
- * the marketplace's own, and an install or update is of exactly those, with the marketplace's entry
- * as it was then, or writes nothing (`moved`). Every text is untrusted, and none is logged.
+ * the list's own, and an install or update is of exactly those, with the list's entry as it was then,
+ * or writes nothing (`moved`). Every text is untrusted, and none is logged.
  */
 
-/** How long a person's add or Refresh waits for its sync before it answers how it stands. */
+/** How long a person's Sync now, or a link's lookup, waits before it answers how it stands. */
 export const SYNC_WAIT_MS = 20_000;
+/** How long opening a plugin waits for it to be read. */
+export const READ_WAIT_MS = 8000;
 
 /** What the plugins' use cases need. */
 export type PluginPorts = RepositoryAccessPorts & {
@@ -109,7 +119,7 @@ export type PluginPorts = RepositoryAccessPorts & {
   catalog: PublicPluginCatalog;
   syncs: PluginSyncs;
   ids: Ids;
-  /** Resolves after `ms`: how long a person's add or Refresh waits for its sync. */
+  /** Resolves after `ms`: how long a person waits for what reads GitHub. */
   wait: (ms: number) => Promise<void>;
 };
 
@@ -118,9 +128,10 @@ type Everything = { sources: StoredSource[]; installs: PluginInstall[] };
 const nowOf = (ports: { clock: { nowSeconds(): number } }): string =>
   new Date(ports.clock.nowSeconds() * 1000).toISOString();
 
-const publicKeyOf = (source: { repositoryId: number; ref: string | null }) => ({
-  repositoryId: source.repositoryId,
-  ref: source.ref,
+const publicKeyOf = ({ repositoryId, ref, path }: PublicKey): PublicKey => ({
+  repositoryId,
+  ref,
+  path,
 });
 
 const privateKeyOf = (source: PrivateKey): PrivateKey => ({
@@ -128,7 +139,7 @@ const privateKeyOf = (source: PrivateKey): PrivateKey => ({
   sourceId: source.sourceId,
 });
 
-/** What an approval of a private marketplace's plugins is held to: its list, at the commit shown. */
+/** What an approval of a private source's plugins is held to: its list, at the commit shown. */
 const privateListOf = (source: StoredSource) =>
   source.private ? { key: privateKeyOf(source), commit: source.listing.commit } : null;
 
@@ -148,7 +159,7 @@ function listingOfPublic(listing: PublicListing): Listing {
   };
 }
 
-/** A listing the catalog does not hold (yet): nothing listed, and a sync to come. */
+/** A source with no listing (yet): nothing listed, and a sync to come. */
 function noListing(kept: KeptSource): Listing {
   return {
     commit: '',
@@ -194,14 +205,17 @@ function sourceView(source: StoredSource, now: number): PluginSourceView {
   const { plugins } = listing.marketplace;
   const isWaiting = sync.state === 'waiting';
   const kind = sourceKindOf(source);
-  const read = () => plugins.filter(({ name }) => entryStateOf(source, name) !== undefined).length;
+  const kept = kind === 'list' ? keptListOf(source) : null;
+  const read = () =>
+    plugins.filter(({ name }) => offeredStateOf(source, name) !== undefined).length;
   return {
     sourceId: source.sourceId,
     kind,
     repository: source.repository,
     ...(source.ref === null ? {} : { ref: source.ref }),
-    title: listing.marketplace.name,
-    description: listing.marketplace.description,
+    ...(source.path === '' ? {} : { path: source.path }),
+    title: sourceTitleOf(source),
+    description: kept?.description ?? listing.marketplace.description,
     pluginCount: plugins.length,
     readCount: kind === 'private' ? read() : null,
     problems: listing.problems,
@@ -226,7 +240,7 @@ function entriesOf(source: StoredSource, installs: readonly PluginInstall[]): Li
   const { plugins } = source.listing.marketplace;
   return plugins.map((entry) => {
     const { name, displayName, description, version, category, keywords, author } = entry;
-    const state = entryStateOf(source, name);
+    const state = offeredStateOf(source, name);
     return {
       sourceId,
       name,
@@ -303,10 +317,10 @@ function detailOf(
     ...aboutOf(plugin),
     ...partsOf(plugin, files ?? NO_FILES),
     canManage,
-    source: source.listing.marketplace.name,
+    source: sourceTitleOf(source),
     path: install.path,
     listRepository: install.marketplaceRepository,
-    uncheckedCommit: uncheckedCommitOf(install),
+    uncheckedCommit: uncheckedCommitOf(install, source),
     given: given.state,
     notGiven: given.notGiven,
     dependencies: dependenciesOf(plugin, source, all),
@@ -316,7 +330,7 @@ function detailOf(
 }
 
 function componentsOf(all: Everything, plugins: ReadonlyMap<string, Plugin>): PluginComponents {
-  const titles = new Map(all.sources.map((each) => [each.sourceId, each.listing.marketplace.name]));
+  const titles = new Map(all.sources.map((each) => [each.sourceId, sourceTitleOf(each)]));
   const components: PluginComponents = {
     skills: [],
     mcpServers: [],
@@ -367,8 +381,8 @@ export const INSIDES_PER_READ = 50;
 type Inside = Pick<AvailablePlugin, 'counts' | 'serverHosts'>;
 
 /**
- * What is inside a marketplace's ready plugins, by their names: a few facts of each, from what its
- * last sync read of it, with no file. A plugin that another sync changed after `marketplace` was
+ * What is inside a source's ready plugins, by their names: a few facts of each, from what was last
+ * read of it, with no file. A plugin that was read again after `source` was
  * read is left out, so nothing is said of a commit other than the one shown.
  */
 async function insidesOf(
@@ -377,7 +391,7 @@ async function insidesOf(
 ): Promise<Map<string, Inside>> {
   const { commit: listCommit, marketplace: list } = source.listing;
   const wanted = list.plugins.flatMap(({ name }) => {
-    const state = entryStateOf(source, name);
+    const state = offeredStateOf(source, name);
     return state?.state === 'ready' ? [{ name, key: folderKey(state), digest: state.digest }] : [];
   });
   const insides = new Map<string, Inside>();
@@ -419,9 +433,9 @@ const reading = (
   more: Partial<Omit<PluginReading, 'state'>> = {},
 ): PluginReading => ({ state, problem: null, resumesAt: null, ...more });
 
-/** How a stored plugin stands, for a page that asks for it to be read. */
+/** How a private source's plugin stands: only its source's sync reads it. */
 function storedReading(source: StoredSource, name: string): PluginReading {
-  const state = entryStateOf(source, name);
+  const state = offeredStateOf(source, name);
   if (state?.state === 'ready') return reading('ready');
   if (state?.state === 'refused') return reading('refused', { problem: state.problem });
   const { sync } = source.listing;
@@ -460,6 +474,9 @@ const TOO_MANY_PLUGINS = invalidPlugin(
 const TOO_MUCH_TO_REVIEW =
   'With the plugins before it, it is more than one review shows: install it on its own first.';
 
+const PRIVATE_FOLDER =
+  'This repository is private. Link to the repository itself: all its plugins join your list.';
+
 const TOO_MANY_SOURCES = {
   kind: 'invalid-source' as const,
   problems: [
@@ -471,7 +488,7 @@ const TOO_MANY_SOURCES = {
 };
 
 /**
- * What a plugin installed or approved now would hold, as its marketplace's syncs stored it. Only as
+ * What a plugin installed or approved now would hold, as it is stored. Only as
  * many bytes of texts are read as there is room for in one review: `room` is what is left of it.
  */
 async function plannedOf(
@@ -483,14 +500,14 @@ async function plannedOf(
   const answers = new Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>();
   const wanted: string[] = [];
   for (const name of names) {
-    const state = entryStateOf(source, name);
+    const state = offeredStateOf(source, name);
     if (state === undefined) answers.set(name, { kind: 'not-read' });
     else if (state.state === 'refused') answers.set(name, invalidPlugin(state.problem));
     else wanted.push(name);
   }
   if (wanted.length === 0) return answers;
   // Where each led and what was read of it come together, of one sync and of this very reading of
-  // the list. A sync since `marketplace` was read answers none that could be of two.
+  // the list. A sync since `source` was read answers none that could be of two.
   const { commit: listCommit } = source.listing;
   const ready: ReadonlyMap<string, ReadyEntry> = source.private
     ? await ports.store.privateReady(privateKeyOf(source), wanted, listCommit)
@@ -545,10 +562,11 @@ const publicReady = (
   new Map([...found].map(([name, entry]) => [name, { ...entry, home: 'public' }]));
 
 /**
- * Everything installing `first` brings: it, then the plugins it needs that the same marketplace
- * lists and its last sync stored, and the workspace does not have, and what those need in turn;
- * and the ones that cannot be had, with why. With an approval, it is exactly what was approved or
- * `moved`: of the same reading of the marketplace, with no plugin more, none fewer and none at
+ * Everything installing `first` brings: it, then the plugins it needs that the same source lists and
+ * the workspace does not have, and what those need in turn; and the ones that cannot be had, with
+ * why. While one of them is not read there is no plan (`not-read`): nobody installs a plugin short of
+ * what it needs only because GitHub was not read yet. With an approval, it is exactly what was
+ * approved or `moved`: of the same reading of the list, with no plugin more, none fewer and none at
  * another commit.
  */
 async function planOf(
@@ -605,10 +623,8 @@ async function planOf(
     for (const [name, by] of asked) {
       const answer = answers.get(name) ?? { kind: 'not-read' as const };
       if ('kind' in answer) {
-        const message =
-          answer.kind === 'invalid-plugin'
-            ? (answer.problems[0]?.message ?? 'It could not be read.')
-            : NOT_READ_YET;
+        if (answer.kind !== 'invalid-plugin') return { kind: 'not-read' };
+        const message = answer.problems[0]?.message ?? 'It could not be read.';
         missing.push({ name, neededBy: by, message });
       } else level.push({ ...answer, neededBy: by });
     }
@@ -640,7 +656,7 @@ function previewedPlugin(
     path: planned.path,
     visibility: planned.home === 'private' ? 'private' : 'public',
     commit: planned.commit,
-    uncheckedCommit: uncheckedCommitOf(planned),
+    uncheckedCommit: uncheckedCommitOf(planned, source),
     dependencies: dependenciesOf(plugin, source, all),
     counts: countsOf(plugin),
     carried: forRunShown(planned.given),
@@ -658,7 +674,7 @@ function previewOf(
   const plugins = plan.plugins.map((each) => previewedPlugin(each, source, all));
   return {
     sourceId: source.sourceId,
-    source: source.listing.marketplace.name,
+    source: sourceTitleOf(source),
     listRepository: source.repository,
     listCommit: source.listing.commit,
     canManage: mayManageConnections(caller.role),
@@ -668,6 +684,16 @@ function previewOf(
     missing: plan.missing,
   };
 }
+
+/** A kept list's source as it is written when something of it is installed. */
+const newSourceOf = (
+  { workspaceId, sourceId, repository, repositoryId, ref, path }: StoredSource,
+  caller: Caller,
+  ports: PluginPorts,
+): NewSource => ({
+  ...{ workspaceId, sourceId, repository, repositoryId, ref, path, private: false },
+  ...{ addedBy: caller.personId, addedAt: nowOf(ports) },
+});
 
 const installOf = (
   ports: PluginPorts,
@@ -697,22 +723,47 @@ const installOf = (
   installedAt: nowOf(ports),
 });
 
-/** A workspace's marketplaces with their listings, wherever those are stored, and its installs. */
+/** A kept list as a workspace sees it, with no row of its own until something of it is installed. */
+const madeUpSource = (workspaceId: string, list: KeptList): KeptSource => ({
+  workspaceId,
+  sourceId: list.sourceId,
+  repository: list.repository,
+  repositoryId: list.repositoryId,
+  ...{ ref: null, path: '', private: false, listing: null },
+  ...{ addedBy: '', addedAt: new Date(0).toISOString() },
+});
+
+/** The lists Consola keeps, then the private sources, then the links, each as they were added. */
+function inOrder(workspaceId: string, kept: readonly KeptSource[]): KeptSource[] {
+  const of = (kind: SourceKind) => kept.filter((each) => sourceKindOf(each) === kind);
+  const lists = of('list');
+  return [
+    ...KEPT_LISTS.map(
+      (list) =>
+        lists.find((each) => each.repositoryId === list.repositoryId) ??
+        madeUpSource(workspaceId, list),
+    ),
+    ...of('private'),
+    ...of('link'),
+  ];
+}
+
+/** What a workspace sees plugins of, each with its listing, wherever that is stored, and its installs. */
 async function everythingOf(
   ports: Pick<PluginPorts, 'store' | 'github' | 'installations'> & {
     catalog: Pick<PublicPluginCatalog, 'listings' | 'offered'>;
   },
   workspaceId: string,
 ): Promise<Everything> {
-  const { sources: kept, installs } = await ports.store.everything(workspaceId);
+  const stored = await ports.store.everything(workspaceId);
+  const kept = inOrder(workspaceId, stored.sources);
   // What the workspace holds of GitHub now: none when this server has no GitHub App.
   const asksHeld = ports.github !== null && kept.some((each) => each.private);
   const held = asksHeld ? await ports.installations.ofWorkspace(workspaceId) : [];
   const heldIds = held.map((each) => each.id);
   const publicKeys = kept.filter((each) => !each.private).map(publicKeyOf);
   const listings = await ports.catalog.listings(publicKeys);
-  // A private marketplace's entries of public repositories, like a public one's, are offered only
-  // while those are public.
+  // A private source's entries of public repositories are offered only while those are public.
   const isOffered = await ports.catalog.offered(
     kept.flatMap(({ listing }) =>
       Object.values(listing?.entries ?? {}).flatMap((entry) =>
@@ -723,10 +774,12 @@ async function everythingOf(
   const offeredOf = (listing: Listing): Listing => ({
     ...listing,
     entries: Object.fromEntries(
-      Object.entries(listing.entries).filter(
-        ([, entry]) =>
-          entry.state !== 'ready' || entry.home === 'private' || isOffered.has(folderKey(entry)),
-      ),
+      Object.entries(listing.entries).map(([name, entry]) => [
+        name,
+        entry.state === 'ready' && entry.home === 'public'
+          ? { ...entry, isOffered: isOffered.has(folderKey(entry)) }
+          : entry,
+      ]),
     ),
   });
   const sources = kept.map((each): StoredSource => {
@@ -736,34 +789,50 @@ async function everythingOf(
       return { ...each, listing: offeredOf(listing), isLost };
     }
     const found = listings.find(
-      (listing) => listing.repositoryId === each.repositoryId && listing.ref === each.ref,
+      (listing) =>
+        listing.repositoryId === each.repositoryId &&
+        listing.ref === each.ref &&
+        listing.path === each.path,
     );
     if (!found) return { ...each, listing: noListing(each), isLost: false };
     // Its name is the one its repository has now.
     const listing = listingOfPublic(found);
     return { ...each, repository: found.repository, listing, isLost: false };
   });
-  return { sources, installs };
+  return { sources, installs: stored.installs };
 }
+
+/**
+ * The kept list a link names by its repository, with no ref, so that nothing is asked of GitHub. The
+ * name only leads to the list the code holds, which is read by its repository's id: whoever holds
+ * the name now, nothing of theirs is shown.
+ */
+const keptListNamed = (repository: string): KeptList | null =>
+  KEPT_LISTS.find((each) => sameRepository(each.repository, repository)) ?? null;
 
 const GITHUB_LIMITED =
   'Consola can read only so much from GitHub an hour, and that is used up for now.';
 
+type UnreadableAnswer = Extract<
+  LinkAnswer,
+  { kind: 'repository-not-found' | 'repository-unavailable' | 'github-limited' }
+>;
+
 /** What a read GitHub, or a share of it, stopped answers. */
-function unreadableAnswer(failure: Unreadable) {
+function unreadableAnswer(failure: Unreadable): UnreadableAnswer {
   switch (failure.kind) {
     case 'not-found':
-      return { kind: 'repository-not-found' } as const;
+      return { kind: 'repository-not-found' };
     case 'unavailable':
-      return { kind: 'repository-unavailable' } as const;
+      return { kind: 'repository-unavailable' };
     case 'rate-limited': {
       const { resetsAt } = failure;
-      return { kind: 'github-limited', message: GITHUB_LIMITED, resetsAt } as const;
+      return { kind: 'github-limited', message: GITHUB_LIMITED, resetsAt };
     }
   }
 }
 
-/** An install of the workspace and the marketplace it came from, which stays while it is installed. */
+/** An install of the workspace and the source it came from, which stays while it is installed. */
 function installAndSource(
   all: Everything,
   installId: string,
@@ -802,19 +871,60 @@ export function createPlugins(ports: PluginPorts): Plugins {
     return { all, source };
   };
 
-  const detailOfSource = async (caller: Caller, source: StoredSource, all: Everything) => ({
-    canManage: mayManageConnections(caller.role),
-    source: sourceView(source, now()),
-    plugins: await availableOf(ports, caller, source, all.installs),
+  /** A source with its plugins, or the one of them a link named. */
+  const detailOfSource = async (
+    caller: Caller,
+    source: StoredSource,
+    all: Everything,
+    only: string | null = null,
+  ) => {
+    const plugins = await availableOf(ports, caller, source, all.installs);
+    return {
+      canManage: mayManageConnections(caller.role),
+      source: sourceView(source, now()),
+      plugins: only === null ? plugins : plugins.filter(({ name }) => name === only),
+    };
+  };
+
+  /** The answer of a link that led to a source, by its id: never by a name, which changes hands. */
+  async function linked(
+    caller: Caller,
+    sourceId: string,
+    only: string | null = null,
+  ): Promise<LinkAnswer> {
+    const { all, source } = await sourceNow(caller, sourceId);
+    // Gone this moment: the same link finds it again.
+    if (!source) return { kind: 'repository-unavailable' };
+    return { kind: 'found', detail: await detailOfSource(caller, source, all, only) };
+  }
+
+  const invalidLink = (message: string): LinkAnswer => ({
+    kind: 'invalid-source',
+    problems: [{ path: 'link', message }],
   });
 
-  /** A private repository an owner or admin named, read with the workspace's token, and added. */
-  async function addPrivate(caller: Caller, repository: string, ref: string | null) {
-    const opening = await openPrivateByName(ports, caller.workspaceId, repository);
+  /** A private repository an owner or admin linked, read with the workspace's token, and connected. */
+  async function connectPrivate(
+    caller: Caller,
+    { repository, ref, path }: { repository: string; ref: string | null; path: string },
+  ): Promise<LinkAnswer> {
+    const { workspaceId } = caller;
+    const opening = await openPrivateByName(ports, workspaceId, repository);
     if (opening.kind !== 'opened') return unreadableAnswer(opening);
+    const { own } = opening;
     let answer: Awaited<ReturnType<typeof readOwnList>>;
+    let isDefault = false;
     try {
-      answer = await readOwnList(opening.own, ref, nowOf(ports));
+      if (path !== '') return invalidLink(PRIVATE_FOLDER);
+      // Connected already, whatever its name was then: by its id, which GitHub gave with the name.
+      const { sources } = await store.everything(workspaceId);
+      const held = sources.find((each) => each.private && each.repositoryId === own.repositoryId);
+      if (held) return await linked(caller, held.sourceId);
+      answer = await readOwnList(own, ref, nowOf(ports));
+      if (answer.kind === 'read' && ref !== null) {
+        const found = await own.resolve(ref);
+        isDefault = found.kind === 'resolved' && found.resolved.defaultBranch === ref;
+      }
     } finally {
       await opening.close();
     }
@@ -822,62 +932,100 @@ export function createPlugins(ports: PluginPorts): Plugins {
       ports.limits.reached(opening.installationId, answer.resetsAt);
     }
     if (answer.kind === 'invalid') {
-      return { kind: 'invalid-source', problems: answer.problems } as const;
+      return { kind: 'invalid-source', problems: answer.problems };
     }
     if (answer.kind !== 'read') return unreadableAnswer(answer);
     const list = { ...answer.list, installationId: opening.installationId };
-    const key = { workspaceId: caller.workspaceId, sourceId: ports.ids.newId() };
-    const inserted = await store.insertSource(
+    const added = await store.insertSource(
       {
-        ...key,
-        repository: list.repository,
-        repositoryId: list.repositoryId,
-        ref,
-        private: true,
-        addedBy: caller.personId,
-        addedAt: nowOf(ports),
+        ...{ workspaceId, sourceId: ports.ids.newId() },
+        ...{ repository: list.repository, repositoryId: list.repositoryId },
+        ...{ ref: isDefault ? null : ref, path: '', private: true },
+        ...{ addedBy: caller.personId, addedAt: nowOf(ports) },
       },
       list,
       PRIVATE_SOURCES_MAX,
     );
-    if (inserted === 'exists') return { kind: 'exists' } as const;
-    if (inserted === 'full') return TOO_MANY_SOURCES;
-    await waitedFor(ports.syncs.syncAdded(key, list));
-    return { kind: 'added', sourceId: key.sourceId } as const;
+    if (added.kind === 'full') return TOO_MANY_SOURCES;
+    const { sourceId } = added;
+    if (added.kind === 'inserted') {
+      await waitedFor(ports.syncs.syncAdded({ workspaceId, sourceId }, list));
+    }
+    return linked(caller, sourceId);
   }
 
-  /** A repository anyone can read: the catalog's, for every workspace, and added. */
-  async function addPublic(caller: Caller, repository: string, ref: string | null) {
-    const opened = await catalog.open(repository, ref, caller.workspaceId);
-    switch (opened.kind) {
-      case 'opened':
-        break;
-      case 'invalid':
-        return { kind: 'invalid-source', problems: opened.problems } as const;
-      case 'not-found':
-      case 'unavailable':
-      case 'rate-limited':
-        return unreadableAnswer(opened);
+  /** What a link to something anyone can read leads to: a kept list, or a source of its own. */
+  async function findPublic(
+    caller: Caller,
+    asked: { repository: string; ref: string | null; path: string },
+  ): Promise<LinkAnswer> {
+    const { workspaceId } = caller;
+    const found = await catalog.lookUp(asked.repository, asked.ref, asked.path, workspaceId);
+    if (found.kind === 'invalid') {
+      return { kind: 'invalid-source', problems: found.problems };
     }
-    const sourceId = ports.ids.newId();
-    const inserted = await store.insertSource(
+    if (found.kind !== 'found') return unreadableAnswer(found);
+    await waitedFor(found.synced);
+    const list = keptListOf(found);
+    if (list) {
+      const { sources } = await everythingOf(ports, workspaceId);
+      const source = sources.find(
+        (each) => sourceKindOf(each) === 'list' && each.repositoryId === list.repositoryId,
+      );
+      return linked(caller, source?.sourceId ?? list.sourceId, found.name);
+    }
+    const added = await store.insertSource(
       {
-        workspaceId: caller.workspaceId,
-        sourceId,
-        repository: opened.repository,
-        repositoryId: opened.repositoryId,
-        ref,
-        private: false,
-        addedBy: caller.personId,
-        addedAt: nowOf(ports),
+        ...{ workspaceId, sourceId: ports.ids.newId(), repository: found.repository },
+        ...publicKeyOf(found),
+        ...{ private: false, addedBy: caller.personId, addedAt: nowOf(ports) },
       },
       null,
       PRIVATE_SOURCES_MAX,
     );
-    if (inserted === 'exists') return { kind: 'exists' } as const;
-    if (inserted === 'full') return TOO_MANY_SOURCES;
-    await waitedFor(opened.synced);
-    return { kind: 'added', sourceId } as const;
+    if (added.kind === 'full') return TOO_MANY_SOURCES;
+    return linked(caller, added.sourceId);
+  }
+
+  /** What a plugin needs that the same source lists and the workspace lacks, once it is read. */
+  async function neededOf(source: StoredSource, all: Everything, name: string) {
+    const key = publicKeyOf(source);
+    const found = (await catalog.ready(key, [name], source.listing.commit)).get(name);
+    return (found?.summary.dependencies ?? []).flatMap((needed) =>
+      dependencyState(needed, source, all).status === 'available' ? [needed.name] : [],
+    );
+  }
+
+  /** Reads a plugin of a public source, then what it needs, and what those need, while asked to. */
+  async function readAll(
+    caller: Caller,
+    sourceId: string,
+    first: string,
+    isAsked: () => boolean,
+  ): Promise<PluginReading> {
+    const taken = new Set([first]);
+    const wanted = [first];
+    for (let name = wanted.shift(); name !== undefined; name = wanted.shift()) {
+      if (!isAsked()) return reading('reading');
+      const before = await sourceNow(caller, sourceId);
+      if (!before.source) return reading('reading');
+      const read = await catalog.read(publicKeyOf(before.source), name, caller.workspaceId);
+      if (read.state === 'refused') {
+        // What another needs and cannot be had is missing from its plan, with why.
+        if (name === first) return reading('refused', { problem: read.problem });
+        continue;
+      }
+      if (read.state === 'waiting') return reading('waiting', { resumesAt: read.resumesAt });
+      if (read.state !== 'ready') return reading(read.state);
+      const { all, source } = await sourceNow(caller, sourceId);
+      if (!source) return reading('reading');
+      for (const needed of await neededOf(source, all, name)) {
+        if (taken.has(needed) || taken.size > DEPENDENCIES_INSTALLED_MAX) continue;
+        taken.add(needed);
+        wanted.push(needed);
+      }
+    }
+    return reading('ready');
   }
 
   return {
@@ -892,7 +1040,14 @@ export function createPlugins(ports: PluginPorts): Plugins {
       return {
         canManage: mayManageConnections(caller.role),
         gitHub: ports.github === null ? 'not_configured' : gitHub,
-        sources: all.sources.map((each) => sourceView(each, now())),
+        // A link shows only once a plugin of it is installed.
+        sources: all.sources
+          .filter(
+            ({ sourceId, ...each }) =>
+              sourceKindOf(each) !== 'link' ||
+              all.installs.some((install) => install.sourceId === sourceId),
+          )
+          .map((each) => sourceView(each, now())),
         plugins: all.installs.map((each) => summaryOf(each, byId.get(each.sourceId))),
         components: componentsOf(all, plugins),
       };
@@ -902,6 +1057,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const all = await everythingOf(ports, caller.workspaceId);
       const plugins: AvailablePlugin[] = [];
       for (const source of all.sources) {
+        if (sourceKindOf(source) === 'link') continue;
         plugins.push(...(await availableOf(ports, caller, source, all.installs)));
       }
       return { plugins };
@@ -909,28 +1065,24 @@ export function createPlugins(ports: PluginPorts): Plugins {
 
     async lookUpLink(caller, link) {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
-      const repository = readRepository(link);
-      if (repository === null) {
-        const message = 'Enter a GitHub repository, like `sprocket/agent-plugins`.';
-        return { kind: 'invalid-source', problems: [{ path: 'link', message }] };
+      const asked = readLink(link);
+      if (!asked.ok) return invalidLink(asked.message);
+      const list = asked.ref === null ? keptListNamed(asked.repository) : null;
+      if (list) {
+        const { all, source } = await sourceNow(caller, list.sourceId);
+        const own = source?.listing.marketplace.plugins.find(
+          (each) => each.source.kind === 'path' && each.source.path === asked.path,
+        );
+        if (source && (asked.path === '' || own)) {
+          const detail = await detailOfSource(caller, source, all, own?.name ?? null);
+          return { kind: 'found', detail };
+        }
       }
       // One the workspace covers as private is read with its token. Any other as anyone could.
-      const isCovered = await coversPrivate(ports, caller.workspaceId, repository);
-      let added = isCovered
-        ? await addPrivate(caller, repository, null)
-        : await addPublic(caller, repository, null);
-      if (!isCovered && added.kind === 'repository-not-found') {
-        added = await addPrivate(caller, repository, null);
-      }
-      if (added.kind !== 'added' && added.kind !== 'exists') return added;
-      const all = await everythingOf(ports, caller.workspaceId);
-      const source = all.sources.find(
-        (each) =>
-          (added.kind === 'added' && each.sourceId === added.sourceId) ||
-          each.repository.toLowerCase() === repository.toLowerCase(),
-      );
-      if (!source) return { kind: 'repository-unavailable' };
-      return { kind: 'found', detail: await detailOfSource(caller, source, all) };
+      const isCovered = await coversPrivate(ports, caller.workspaceId, asked.repository);
+      if (isCovered) return connectPrivate(caller, asked);
+      const found = await findPublic(caller, asked);
+      return found.kind === 'repository-not-found' ? connectPrivate(caller, asked) : found;
     },
 
     async source(caller, sourceId) {
@@ -944,7 +1096,14 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (!source) return { kind: 'source-not-found' };
       if (!mayReadSource(caller.role, source)) return { kind: 'not-allowed' };
       if (!entryOf(source.listing.marketplace, name)) return { kind: 'plugin-not-found' };
-      return { kind: 'read', reading: storedReading(source, name) };
+      if (source.private) return { kind: 'read', reading: storedReading(source, name) };
+      // Past the wait the page asks again: nothing new is started for one that does not.
+      let isAsked = true;
+      const read = readAll(caller, sourceId, name, () => isAsked);
+      const answer = await Promise.race([read, ports.wait(READ_WAIT_MS).then(() => null)]);
+      isAsked = false;
+      if (answer === null) read.catch(() => {});
+      return { kind: 'read', reading: answer ?? reading('reading') };
     },
 
     async syncSource(caller, sourceId) {
@@ -968,7 +1127,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
 
     async removeSource(caller, sourceId) {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
-      switch (await store.removeSource(caller.workspaceId, sourceId)) {
+      switch (await store.removePrivateSource(caller.workspaceId, sourceId)) {
         case 'removed':
           return { kind: 'removed' };
         case 'not_found':
@@ -1017,6 +1176,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const privateList = privateListOf(source);
       switch (
         await store.insertInstalls(installs, {
+          source: sourceKindOf(source) === 'list' ? newSourceOf(source, caller, ports) : null,
           privateList,
           relies: plan.relies,
           most: INSTALLED_MAX,
@@ -1130,8 +1290,8 @@ export function createPlugins(ports: PluginPorts): Plugins {
 
 /**
  * Every plugin installed for a workspace, in their names' order, each read only when a run's start
- * asks for it: the marketplace's entry it was approved with, and its stored files, wherever they
- * live. Nothing is asked of GitHub, and no marketplace is read: what a later sync found changes
+ * asks for it: the list's entry it was approved with, and its stored files, wherever they
+ * live. Nothing is asked of GitHub, and no source is read: what a later sync found changes
  * nothing. One whose files are not stored has none, which whoever hands them to a run says.
  */
 export async function installedPlugins(

@@ -36,7 +36,8 @@ export function fakePublicGitHub() {
         repositories.find((each) => same(each.name, repository)) ??
         repositories.find((each) => each.formerNames.some((name) => same(name, repository)));
       if (!found || found.private) return { kind: 'not-found' };
-      const sha = ref === null ? found.main : ref in found.commits ? ref : undefined;
+      const isMain = ref === null || ref === 'main';
+      const sha = isMain ? found.main : ref in found.commits ? ref : undefined;
       if (sha === undefined) return { kind: 'no-such-ref' };
       const { id, name } = found;
       return {
@@ -83,10 +84,20 @@ export function fakePublicGitHub() {
     reader,
     state,
     asked,
+    /** Every plugin the repositories' lists name, whichever list. */
+    everyName: () =>
+      repositories.flatMap(({ commits }) =>
+        Object.values(commits).flatMap((files) => {
+          const text = files['.claude-plugin/marketplace.json'];
+          if (text === undefined) return [];
+          const { plugins } = JSON.parse(text) as { plugins?: Array<{ name: string }> };
+          return (plugins ?? []).map(({ name }) => name);
+        }),
+      ),
     /** What was asked since the last time this was. */
     askedSince: () => asked.splice(0, asked.length),
-    repository(name: string, files: Record<string, string>) {
-      nextId += 1;
+    repository(name: string, files: Record<string, string>, id?: number) {
+      nextId = id ?? nextId + 1;
       const commitOf = (count: number) =>
         createHash('sha1').update(`${name} ${nextId} ${count}`).digest('hex');
       const main = commitOf(1);

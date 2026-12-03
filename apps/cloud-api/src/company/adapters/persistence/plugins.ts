@@ -33,6 +33,7 @@ import type {
 } from '../../../shared/pluginSync.js';
 import type {
   KeptSource,
+  NewSource,
   PluginStore,
   PrivateKey,
   PrivateList,
@@ -144,6 +145,8 @@ function entryOf(row: EntryRow): EntryState {
       commit: row.commit,
       path: row.path,
       digest: row.digest,
+      // Whoever reads it asks, of a public one.
+      isOffered: true,
     };
   }
   return { state: 'refused', problem: row.problem ?? '', commit: row.commit };
@@ -174,6 +177,7 @@ const marketplaceOf = (row: MarketplaceRow) => ({
   repository: row.repository,
   repositoryId: row.repositoryId,
   ref: row.ref,
+  path: row.path,
   private: row.private,
   addedBy: row.addedBy,
   addedAt: row.addedAt.toISOString(),
@@ -561,6 +565,11 @@ async function dropTextsOf(tx: Transaction, key: PrivateKey): Promise<void> {
     );
 }
 
+const sourceRow = ({ addedAt, ...source }: NewSource) => ({
+  ...source,
+  addedAt: new Date(addedAt),
+});
+
 async function addInstall(tx: Transaction, install: ApprovedInstall): Promise<boolean> {
   const inserted = await tx
     .insert(pluginInstalls)
@@ -680,20 +689,36 @@ export function createPluginStore(db: Database): PluginStore {
 
     async insertSource(added, privateList, most) {
       const { workspaceId, sourceId } = added;
-      return quietly('Adding a marketplace', () =>
+      return quietly('Adding a plugin source', () =>
         db.transaction(async (tx) => {
           await holdWorkspace(tx, workspaceId);
           const held = await tx
-            .select({ repositoryId: pluginMarketplaces.repositoryId })
+            .select()
             .from(pluginMarketplaces)
-            .where(eq(pluginMarketplaces.workspaceId, workspaceId));
-          if (held.some((each) => each.repositoryId === added.repositoryId)) {
-            return 'exists' as const;
+            .where(
+              and(
+                eq(pluginMarketplaces.workspaceId, workspaceId),
+                eq(pluginMarketplaces.private, added.private),
+              ),
+            );
+          // By its id on GitHub, never by its name: a private one once, a link by what it names.
+          const same = held.find(
+            (each) =>
+              each.repositoryId === added.repositoryId &&
+              (added.private || (each.ref === added.ref && each.path === added.path)),
+          );
+          if (same) {
+            if (!added.private) {
+              // Looked up again: it has its two hours from now.
+              await tx
+                .update(pluginMarketplaces)
+                .set({ repository: added.repository, addedAt: new Date(added.addedAt) })
+                .where(theMarketplace({ workspaceId, sourceId: same.sourceId }));
+            }
+            return { kind: 'exists' as const, sourceId: same.sourceId };
           }
-          if (held.length >= most) return 'full' as const;
-          await tx
-            .insert(pluginMarketplaces)
-            .values({ ...added, addedAt: new Date(added.addedAt) });
+          if (added.private && held.length >= most) return { kind: 'full' as const };
+          await tx.insert(pluginMarketplaces).values(sourceRow(added));
           if (added.private && privateList) {
             await tx.insert(pluginListings).values({
               workspaceId,
@@ -702,17 +727,19 @@ export function createPluginStore(db: Database): PluginStore {
               syncState: 'syncing',
             });
           }
-          return 'inserted' as const;
+          return { kind: 'inserted' as const, sourceId };
         }),
       );
     },
 
-    async removeSource(workspaceId, sourceId) {
+    async removePrivateSource(workspaceId, sourceId) {
       try {
-        // A private one's listing, entries and files are its own rows, and go with it.
+        // Its listing, entries and files are its own rows, and go with it.
         const removed = await db
           .delete(pluginMarketplaces)
-          .where(theMarketplace({ workspaceId, sourceId }))
+          .where(
+            and(theMarketplace({ workspaceId, sourceId }), eq(pluginMarketplaces.private, true)),
+          )
           .returning({ sourceId: pluginMarketplaces.sourceId });
         return removed.length > 0 ? 'removed' : 'not_found';
       } catch (error) {
@@ -722,11 +749,53 @@ export function createPluginStore(db: Database): PluginStore {
       }
     },
 
-    async insertInstalls(installs, { privateList, relies, most }) {
+    async dropUnusedSources(before) {
+      const unused = and(
+        eq(pluginMarketplaces.private, false),
+        lte(pluginMarketplaces.addedAt, new Date(before)),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(pluginInstalls)
+            .where(
+              and(
+                eq(pluginInstalls.workspaceId, pluginMarketplaces.workspaceId),
+                eq(pluginInstalls.sourceId, pluginMarketplaces.sourceId),
+              ),
+            ),
+        ),
+      );
+      const rows = await db
+        .select({
+          workspaceId: pluginMarketplaces.workspaceId,
+          sourceId: pluginMarketplaces.sourceId,
+        })
+        .from(pluginMarketplaces)
+        .where(unused);
+      let dropped = 0;
+      for (const key of rows) {
+        // Asked again with the workspace held: something of it may be installed this moment.
+        dropped += await db.transaction(async (tx) => {
+          await holdWorkspace(tx, key.workspaceId);
+          const gone = await tx
+            .delete(pluginMarketplaces)
+            .where(and(theMarketplace(key), unused))
+            .returning({ sourceId: pluginMarketplaces.sourceId });
+          return gone.length;
+        });
+      }
+      return dropped;
+    },
+
+    async insertInstalls(installs, { source, privateList, relies, most }) {
       const [first, ...needed] = installs;
       if (!first) return 'inserted';
       return writing('Installing a plugin', first.workspaceId, async (tx) => {
         await holdRelied(tx, first.workspaceId, relies);
+        // A list Consola keeps has a row only once something of it is installed.
+        if (source) {
+          await tx.insert(pluginMarketplaces).values(sourceRow(source)).onConflictDoNothing();
+        }
         await holdApproved(tx, privateList, installs);
         if (!(await addInstall(tx, first))) return 'already_installed';
         for (const each of needed) if (!(await addInstall(tx, each))) throw new Changed();
@@ -1238,28 +1307,51 @@ export function createPluginStore(db: Database): PluginStore {
 }
 
 /**
- * What the workspaces use of the public plugin catalog, by its keys alone: the public
- * marketplaces they added, with the name each had, and the public folders their installs and their
- * private marketplaces' entries are of. The ring hands it to the catalog, which drops what nobody
- * uses; it is the catalog's `CatalogUsers`, structurally, and imports nothing of the catalog.
+ * What the workspaces use of the public plugin catalog, by its keys alone: the public sources they
+ * hold, with the name each had, the plugins installed of them, and the public folders their installs
+ * and their private sources' entries are of. The ring hands it to the catalog, which drops what
+ * nobody uses; it is the catalog's `CatalogUsers`, structurally, and imports nothing of the catalog.
  */
 export function createPluginCatalogUse(db: Database) {
+  type PublicKey = { repositoryId: number; ref: string | null; path: string };
   return {
-    async listingsInUse(): Promise<
-      Array<{ repositoryId: number; ref: string | null; repository: string }>
-    > {
+    async listingsInUse(): Promise<Array<PublicKey & { repository: string }>> {
       const rows = await db
         .selectDistinct({
           repositoryId: pluginMarketplaces.repositoryId,
           ref: pluginMarketplaces.ref,
+          path: pluginMarketplaces.path,
           repository: pluginMarketplaces.repository,
         })
         .from(pluginMarketplaces)
         .where(eq(pluginMarketplaces.private, false));
-      // Two workspaces may have added one under two names, before and after a rename.
+      // Two workspaces may hold one under two names, before and after a rename.
       return [
-        ...new Map(rows.map((row) => [`${row.repositoryId} ${row.ref ?? ''}`, row])).values(),
+        ...new Map(
+          rows.map((row) => [`${row.repositoryId} ${row.ref ?? ''} ${row.path}`, row]),
+        ).values(),
       ];
+    },
+    async installedEntries({ repositoryId, ref, path }: PublicKey): Promise<string[]> {
+      const rows = await db
+        .selectDistinct({ name: pluginInstalls.name })
+        .from(pluginInstalls)
+        .innerJoin(
+          pluginMarketplaces,
+          and(
+            eq(pluginMarketplaces.workspaceId, pluginInstalls.workspaceId),
+            eq(pluginMarketplaces.sourceId, pluginInstalls.sourceId),
+          ),
+        )
+        .where(
+          and(
+            eq(pluginMarketplaces.private, false),
+            eq(pluginMarketplaces.repositoryId, repositoryId),
+            ref === null ? isNull(pluginMarketplaces.ref) : eq(pluginMarketplaces.ref, ref),
+            eq(pluginMarketplaces.path, path),
+          ),
+        );
+      return rows.map(({ name }) => name);
     },
     async contentsInUse(): Promise<ContentKey[]> {
       const installs = await db

@@ -1,5 +1,7 @@
 import { readMarketplaceFolder, readPlugin } from '@consola/factory-spec';
-import type { Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
+import type { MarketplaceEntry, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
+import { createLanes } from '../../shared/lanes.js';
+import { KEPT_LISTS, keptListOf } from '../../shared/pluginLists.js';
 import {
   cutWords,
   DAILY_SYNC_SECONDS,
@@ -19,6 +21,7 @@ import type {
   FolderSource,
   FolderState,
   ReadStop,
+  RowFacts,
   SyncLimits,
   SyncStop,
 } from '../../shared/pluginSync.js';
@@ -28,6 +31,7 @@ import {
   noRefWords,
   placeOf,
   PRIVATE_ELSEWHERE,
+  sameRepository,
 } from '../../shared/pluginPlace.js';
 import { noRoomWords } from '../../shared/pluginRoom.js';
 import {
@@ -36,27 +40,44 @@ import {
   NOT_PUBLIC,
   PUBLIC_ASKED_AGAIN_SECONDS,
   PUBLIC_HOLDS_SECONDS,
+  READS_AT_ONCE,
+  READS_WAITING_MAX,
 } from '../domain/catalog.js';
-import type { CatalogKey, CatalogListing, ContentKey, PinnedContent } from '../domain/catalog.js';
+import type {
+  CatalogEntry,
+  CatalogKey,
+  CatalogListing,
+  ContentKey,
+  PinnedContent,
+} from '../domain/catalog.js';
 import type { CatalogPorts, PublicList, Resolved } from './ports.js';
 import { CALLS_PER_RESOLVE, createPublicQuota, readsAsAnyone } from './publicReads.js';
 import type { AnyoneReader, Asker } from './publicReads.js';
 
 /*
- * The public plugin catalog's use cases (CON-268). Only a sync reads GitHub, as anyone could: a
- * public marketplace's list at its ref's commit now, where each entry leads, and the folders no
- * sync stored yet, each once for every workspace (`syncEntries`). What workspaces preview and
- * install is what was stored. A sync that cannot read it all saves what it did, whole plugins
- * only, says what it left and goes on at the next one; one that could not read the list keeps
- * what was there. A person's add or Refresh syncs a listing at most once in ten minutes, whichever
- * workspace asks, and what a workspace may have read is bounded (`createPublicQuota`).
+ * The public plugin catalog's use cases (CON-268): the lists Consola keeps for every workspace
+ * (`KEPT_LISTS`) and the public repositories and folders people link, and the plugins of both. A
+ * sync, a link's lookup and a plugin someone opens read GitHub, as anyone could, and nothing else
+ * does: what workspaces preview and install is what was stored, each folder once for every one.
  *
- * The catalog knows no workspace: who asks (`Asker`) is only a key to count by, kept in memory.
+ * - A sync, about once a day, reads a list at its ref's commit now; of its plugins, those some
+ *   workspace installed, and a kept list's own folders, which are of the archive its list came in.
+ * - Any other plugin is read when someone opens it (`read`), once for everyone who asks meanwhile.
+ *
+ * What cannot all be read is left, whole plugins only, and a list that could not be read keeps what
+ * was there. What a workspace may have read is bounded (`createPublicQuota`). The catalog knows no
+ * workspace: who asks (`Asker`) is only a key to count by, kept in memory.
  */
 
 const MANIFESTS = '.claude-plugin';
 /** A sync ends with a cleanup, unless one began this short a while ago. */
 const CLEAN_UP_SECONDS = 10 * 60;
+/** The lists Consola keeps, by the catalog's keys. */
+const KEPT_KEYS: CatalogKey[] = KEPT_LISTS.map(({ repositoryId }) => ({
+  repositoryId,
+  ref: null,
+  path: '',
+}));
 /** The daily round's lane: one listing at a time, beside what people ask for. */
 const ROUND_LANE = 'catalog';
 
@@ -74,18 +95,38 @@ export type SyncAnswer =
   | { kind: 'invalid'; problems: PluginProblem[] }
   | { kind: 'failed'; failure: Unreadable };
 
-/** A person's add of a public repository. */
-export type OpenAnswer =
-  | {
-      kind: 'opened';
-      repositoryId: number;
+/** What a person's link to something public leads to. */
+export type LookUpAnswer =
+  | (CatalogKey & {
+      kind: 'found';
       /** As GitHub writes it now. */
       repository: string;
-      /** The sync it started, or the one a short while ago: what it does, once it is done. */
-      synced: Promise<SyncAnswer>;
-    }
+      /** The one plugin of it the link names, when it is a list's own folder. */
+      name: string | null;
+      /** The sync of a list that moved, when one was started. */
+      synced: Promise<unknown>;
+    })
   | { kind: 'invalid'; problems: PluginProblem[] }
   | Unreadable;
+
+/** How one opened plugin's reading stands. */
+export type Reading =
+  | { state: 'ready' }
+  | { state: 'refused'; problem: string }
+  | { state: 'reading' }
+  /** A limit stops it: until when, or null when that is not known. */
+  | { state: 'waiting'; resumesAt: string | null }
+  /** GitHub did not answer. */
+  | { state: 'failed' };
+
+/** A listing as a page reads it, each ready entry with whether it is offered. */
+export type ShownListing = Omit<CatalogListing, 'entries'> & {
+  entries: Record<
+    string,
+    | (Extract<CatalogEntry, { state: 'ready' }> & { isOffered: boolean })
+    | Extract<CatalogEntry, { state: 'refused' }>
+  >;
+};
 
 type ListAnswer =
   | { kind: 'read'; list: PublicList }
@@ -98,14 +139,41 @@ const invalidRef = (ref: string | null): { kind: 'invalid'; problems: PluginProb
   problems: [{ path: '', message: noRefWords(ref) }],
 });
 
-/** A repository's list at the commit its ref names now, read as anyone could. */
+const NO_PLUGIN_THERE = 'That folder holds no `.claude-plugin/plugin.json`.';
+
+/** A folder's plugin as a list of that one, from the files of its `.claude-plugin` folder. */
+function listOfFolder(repository: string, path: string, files: PluginFiles) {
+  const texts = files.texts.filter((each) => each.path === 'plugin.json');
+  const parsed = readMarketplaceFolder({ texts, binaries: [] });
+  if (texts.length === 0 || !parsed.ok) {
+    const problems = texts.length === 0 ? [{ path, message: NO_PLUGIN_THERE }] : null;
+    return { ok: false as const, problems: problems ?? (parsed.ok ? [] : parsed.problems) };
+  }
+  const { marketplace, problems } = parsed;
+  return {
+    ok: true as const,
+    marketplace: {
+      ...marketplace,
+      name: `${repository}/${path}`,
+      plugins: marketplace.plugins.map((entry) => ({
+        ...entry,
+        source: { kind: 'path' as const, path },
+      })),
+    },
+    problems,
+  };
+}
+
+/** A repository's list, or a folder's, at the commit its ref names now, read as anyone could. */
 async function listAt(
   anyone: AnyoneReader,
   found: Extract<Resolved, { kind: 'resolved' }>,
+  path: string,
   readAt: string,
 ): Promise<ListAnswer> {
   const { id, repository, sha } = found.resolved;
-  const read = await anyone.readFolders(repository, sha, [{ path: MANIFESTS, keep: 'files' }]);
+  const manifests = path === '' ? MANIFESTS : `${path}/${MANIFESTS}`;
+  const read = await anyone.readFolders(repository, sha, [{ path: manifests, keep: 'files' }]);
   switch (read.kind) {
     case 'not-found':
     case 'unavailable':
@@ -122,9 +190,12 @@ async function listAt(
   const [folder] = read.folders;
   if (!folder?.ok) {
     const message = folder?.message ?? 'It was not read.';
-    return { kind: 'invalid', problems: [{ path: MANIFESTS, message }] };
+    return { kind: 'invalid', problems: [{ path: manifests, message }] };
   }
-  const parsed = readMarketplaceFolder(folder.files);
+  const parsed =
+    path === ''
+      ? readMarketplaceFolder(folder.files)
+      : listOfFolder(repository, path, folder.files);
   if (!parsed.ok) return { kind: 'invalid', problems: parsed.problems };
   const { marketplace, problems } = parsed;
   return {
@@ -179,9 +250,59 @@ async function askPlace(
   }
 }
 
+/** An entry of a list, and where it leads. */
+function entryToSync(
+  anyone: AnyoneReader,
+  list: Pick<PublicList, 'repository' | 'repositoryId' | 'commit'>,
+  listRef: string | null,
+  entry: MarketplaceEntry,
+  row: RowFacts | null,
+): EntryToSync {
+  const { name } = entry;
+  const { repository, commit } = list;
+  const place = placeOf({ repository, commit, ref: listRef }, entry.source);
+  if (place.kind === 'unsupported') {
+    return { name, row, place: { kind: 'refused', problem: place.message } };
+  }
+  const named = place.kind === 'own' ? repository : place.repository;
+  const { sha, ref, path } = place;
+  if (sha !== null) {
+    const folder = { home: 'public' as const, repository: named, commit: sha, path };
+    return { name, row, place: { kind: 'folder', folder } };
+  }
+  const ownId = place.kind === 'own' ? list.repositoryId : null;
+  const ask = () => askPlace(anyone, { repository: named, ref, path }, ownId);
+  return { name, row, place: { kind: 'ask', home: 'public', ask } };
+}
+
+/** The row as it stands, when its folder is the one its entry leads to. */
+const isOfFolder = (row: RowFacts | null, place: EntryToSync['place']): boolean =>
+  place.kind === 'folder' && row?.folder?.key === folderKey(place.folder);
+
+/**
+ * The entries a sync reads: those some workspace installed, where there is something to ask (the
+ * entry leads to another folder or commit than was read, or names a branch), and, of a list
+ * Consola keeps, every folder of its own repository, which is in the archive its list came in.
+ */
+function entriesOfSync(
+  key: CatalogKey,
+  list: PublicList,
+  entries: readonly EntryToSync[],
+  installed: ReadonlySet<string>,
+): EntryToSync[] {
+  const isKept = keptListOf(key) !== null;
+  return entries.filter(({ name, row, place }) => {
+    const isOwn =
+      place.kind === 'folder' && sameRepository(place.folder.repository, list.repository);
+    if (isKept && isOwn) return true;
+    if (!installed.has(name) || place.kind === 'refused') return false;
+    return place.kind === 'ask' || !isOfFolder(row, place);
+  });
+}
+
 /** Reads that note what they find of each repository. */
 type NotingReader = AnyoneReader & {
-  /** Whether anyone can see a repository, and which it is: asked once, whatever asks again. */
+  /** Whether anyone can see a repository, and which it is: asked once, and not again for a while. */
   idOf(repository: string): ReturnType<AnyoneReader['isPublic']>;
   /** Which repository a list was just read of, as its read found it. */
   knows(repository: string, id: number): void;
@@ -194,6 +315,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   const quota = createPublicQuota(clock);
   let cleanedAt = Number.NEGATIVE_INFINITY;
   const readerFor = (asker: Asker) => noting(readsAsAnyone(ports, quota, asker));
+  /** What was asked of GitHub since is right still, and is not asked again. */
+  const askedAgainAt = () => isoOf(clock.nowSeconds() - PUBLIC_ASKED_AGAIN_SECONDS);
 
   /** Reads that note, of each repository, whether anyone can see it now, and which one it is. */
   function noting(reads: AnyoneReader): NotingReader {
@@ -227,8 +350,16 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       readFolders: (repository, commit, folders) => reads.readFolders(repository, commit, folders),
       knows: (repository, id) => void ids.set(repository.toLowerCase(), id),
       async idOf(repository) {
-        const known = ids.get(repository.toLowerCase());
-        return known === undefined ? isPublic(repository) : { kind: 'public', id: known };
+        const name = repository.toLowerCase();
+        const known = ids.get(name);
+        if (known !== undefined) return { kind: 'public', id: known };
+        // Found public lately: what is stored of another that took the name is refused when it is
+        // asked again, and a commit's id names its files whatever repository they are read from.
+        const seen = (await store.repositoriesSeen([name])).get(name);
+        if (seen && seen.id !== null && seen.publicAt !== null && seen.publicAt >= askedAgainAt()) {
+          return { kind: 'public', id: seen.id };
+        }
+        return isPublic(repository);
       },
     };
   }
@@ -242,7 +373,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   async function askPublic(anyone: NotingReader, repositories: readonly string[], until: number) {
     const names = [...new Set(repositories.map((each) => each.toLowerCase()))];
     const seen = await store.repositoriesSeen(names);
-    const foundBefore = isoOf(clock.nowSeconds() - PUBLIC_ASKED_AGAIN_SECONDS);
+    const foundBefore = askedAgainAt();
     const askedAt = (name: string) => seen.get(name)?.askedAt ?? '';
     const leadsTo = new Map<string, number | null>();
     const wanted: string[] = [];
@@ -311,7 +442,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         const { repository, commit } = first;
         const paths = folders.map(({ path }) => path);
         const wanted = paths.map((path) => ({ path, keep: 'files' as const }));
-        // Which repository it is, asked in this very sync, so what is stored is never another's.
+        // Which repository it is, so what is stored is never another's.
         const named = await anyone.idOf(repository);
         if (named.kind === 'not-found') return { kind: 'refused', problem: PRIVATE_ELSEWHERE };
         if (named.kind !== 'public') return named;
@@ -336,36 +467,6 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       },
       files: (folder, digest) => store.files({ ...folder, digest }),
     };
-  }
-
-  function entriesToSync(
-    anyone: AnyoneReader,
-    list: PublicList,
-    before: CatalogListing,
-    rows: Awaited<ReturnType<typeof store.rows>>,
-  ): EntryToSync[] {
-    const listedBefore = new Map(
-      before.marketplace.plugins.map((entry) => [entry.name, JSON.stringify(entry)]),
-    );
-    return list.marketplace.plugins.map((entry) => {
-      const { name } = entry;
-      const same = listedBefore.get(name) === JSON.stringify(entry);
-      const row = (same ? rows.get(name) : undefined) ?? null;
-      const { repository, commit } = list;
-      const place = placeOf({ repository, commit, ref: before.ref }, entry.source);
-      if (place.kind === 'unsupported') {
-        return { name, row, place: { kind: 'refused', problem: place.message } };
-      }
-      const named = place.kind === 'own' ? repository : place.repository;
-      const { sha, ref, path } = place;
-      if (sha !== null) {
-        const folder = { home: 'public' as const, repository: named, commit: sha, path };
-        return { name, row, place: { kind: 'folder', folder } };
-      }
-      const ownId = place.kind === 'own' ? list.repositoryId : null;
-      const ask = () => askPlace(anyone, { repository: named, ref, path }, ownId);
-      return { name, row, place: { kind: 'ask', home: 'public', ask } };
-    });
   }
 
   /** Reads a listing's list, unless it was just read, and what it can of its entries, and saves it. */
@@ -405,11 +506,11 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       else if (found.kind !== 'resolved') answer = found;
       // Another repository has the name now, or the name leads to another one.
       else if (found.resolved.id !== key.repositoryId) answer = { kind: 'not-found' };
-      else answer = await listAt(anyone, found, isoOf(clock.nowSeconds()));
+      else answer = await listAt(anyone, found, key.path, isoOf(clock.nowSeconds()));
     }
     switch (answer.kind) {
       case 'invalid': {
-        const words = answer.problems[0]?.message ?? 'It is no plugin marketplace.';
+        const words = answer.problems[0]?.message ?? 'It is no list of plugins.';
         const problem = `Its list could not be read: ${words}`;
         const stopped = { state: 'failed', problem, nextSyncAt: isoOf(daily()) } as const;
         await store.saveSyncStopped(key, startedAt, stopped);
@@ -429,8 +530,21 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     anyone.knows(list.repository, list.repositoryId);
     const source = publicSource(anyone, true);
     const entryOf = new Map(list.marketplace.plugins.map((entry) => [entry.name, entry]));
+    const listedBefore = new Map(
+      before.marketplace.plugins.map((entry) => [entry.name, JSON.stringify(entry)]),
+    );
+    const rows = await store.rows(key);
+    const installed = new Set(await ports.users.installedEntries(key));
+    /** The entries the list says word for word as it did: their rows are right, or may be. */
+    const same = new Set<string>();
+    const entries = list.marketplace.plugins.map((entry) => {
+      const isSame = listedBefore.get(entry.name) === JSON.stringify(entry);
+      if (isSame) same.add(entry.name);
+      const row = (isSame ? rows.get(entry.name) : undefined) ?? null;
+      return entryToSync(anyone, list, key.ref, entry, row);
+    });
     const read = await syncEntries<PluginFiles, Plugin>({
-      entries: entriesToSync(anyone, list, before, await store.rows(key)),
+      entries: entriesOfSync(key, list, entries, installed),
       roundAt: started.roundAt,
       sources: { public: source, private: source },
       read: (name, files, folder) => pluginOf(files, entryOf.get(name), folder.path),
@@ -438,6 +552,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       limits: syncLimits,
       full: noRoomWords('marketplace', syncLimits),
     });
+    // Any other keeps its row, one read since this sync began included.
+    const reached = new Set([...read.written.keys(), ...read.unchanged]);
+    const kept = [...same].filter((name) => !reached.has(name));
     const now = clock.nowSeconds();
     const isCut = read.left.length > 0;
     const cut = isCut ? cutWords(read, now) : null;
@@ -445,7 +562,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       list,
       written: read.written,
       unchanged: read.unchanged,
-      kept: [...read.reachedBefore, ...read.leftStay],
+      kept,
       mayStay: read.mayStay,
       dropped: read.dropped,
       noRoom: read.noRoom,
@@ -492,40 +609,166 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   const sync = (key: CatalogKey, asked: { asker: Asker; given?: PublicList }) =>
     run(laneOf(asked.asker), () => syncListing(key, asked));
 
-  async function open(
-    repository: string,
-    ref: string | null,
+  /** A link to something public, or a listing that is gone (`onlyId`: of that repository alone). */
+  async function lookUp(
+    asked: { repository: string; ref: string | null; path: string },
     asker: Asker,
-    /** Only the repository with this id on GitHub will do. */
     onlyId: number | null = null,
-  ): Promise<OpenAnswer> {
+  ): Promise<LookUpAnswer> {
+    const { path } = asked;
     const anyone = readerFor(asker);
-    const found = await anyone.resolve(repository, ref);
-    if (found.kind === 'no-such-ref') return invalidRef(ref);
+    const found = await anyone.resolve(asked.repository, asked.ref);
+    if (found.kind === 'no-such-ref') return invalidRef(asked.ref);
     if (found.kind === 'not-found') return found;
     if (found.kind !== 'resolved') return unreadable(found);
-    const { id, repository: named } = found.resolved;
+    const { id, repository, sha, defaultBranch } = found.resolved;
     if (onlyId !== null && id !== onlyId) return { kind: 'not-found' };
-    const key: CatalogKey = { repositoryId: id, ref };
-    const opened = (synced: Promise<SyncAnswer>): OpenAnswer => ({
-      kind: 'opened',
-      repositoryId: id,
-      repository: named,
-      synced,
+    const ref = asked.ref === defaultBranch ? null : asked.ref;
+    const answer = (key: CatalogKey, name: string | null, synced: Promise<unknown>) => ({
+      ...key,
+      ...{ kind: 'found' as const, repository, name, synced },
     });
-    const known = await store.listing(key);
-    if (known && (await store.touchListing(key)) === 'touched') {
-      return opened(
-        maySyncForPerson(known.sync, clock.nowSeconds())
-          ? sync(key, { asker })
-          : Promise.resolve<SyncAnswer>({ kind: 'busy' }),
-      );
+
+    // A kept list, or the one plugin of it whose own folder the link names, as it is stored.
+    const list: CatalogKey = { repositoryId: id, ref, path: '' };
+    if (keptListOf(list)) {
+      const plugins = (await store.listing(list))?.marketplace.plugins ?? [];
+      const own = plugins.find(({ source }) => source.kind === 'path' && source.path === path);
+      if (path === '' || own) return answer(list, own?.name ?? null, Promise.resolve());
     }
-    const answer = await listAt(anyone, found, isoOf(clock.nowSeconds()));
-    if (answer.kind === 'invalid' || answer.kind === 'not-found') return answer;
-    if (answer.kind !== 'read') return unreadable(answer);
-    await store.createListing(key, answer.list);
-    return opened(sync(key, { asker, given: answer.list }));
+
+    const key: CatalogKey = { repositoryId: id, ref, path };
+    const known = await store.listing(key);
+    const isThere = known !== null && (await store.touchListing(key)) === 'touched';
+    const now = clock.nowSeconds();
+    if (isThere && (known.commit === sha || !maySyncForPerson(known.sync, now))) {
+      return answer(key, null, Promise.resolve());
+    }
+    const read = await listAt(anyone, found, path, isoOf(now));
+    if (read.kind === 'invalid' || read.kind === 'not-found') return read;
+    if (read.kind !== 'read') return unreadable(read);
+    if (isThere) return answer(key, null, sync(key, { asker, given: read.list }));
+    await store.createListing(key, read.list, isoOf(nextDailySync(catalogKeyText(key), now)));
+    return answer(key, null, Promise.resolve());
+  }
+
+  // Opened plugins, in lanes of their own: a person's never waits behind a long sync.
+  const runRead = createLanes(READS_AT_ONCE);
+  const reading = new Map<string, Promise<Reading>>();
+  const waitingOf = new Map<string, number>();
+
+  /** An entry that was read, unless GitHub has to be asked of it again: then null. */
+  async function standing(
+    listing: CatalogListing,
+    { row, place }: EntryToSync,
+    name: string,
+  ): Promise<Reading | null> {
+    // Nothing would be read of it.
+    if (place.kind === 'refused') return { state: 'refused', problem: place.problem };
+    const entry = Object.hasOwn(listing.entries, name) ? listing.entries[name] : undefined;
+    if (!entry || !row) return null;
+    const isAskedLately = row.checkedAt >= askedAgainAt();
+    if (entry.state === 'refused') {
+      const leads = row.folder === null || place.kind === 'ask' || isOfFolder(row, place);
+      return leads && isAskedLately ? { state: 'refused', problem: entry.problem } : null;
+    }
+    const isRight = place.kind === 'ask' ? isAskedLately : isOfFolder(row, place);
+    if (!isRight) return null;
+    const isPublic = await store.offered([entry], askedAgainAt());
+    return isPublic.has(folderKey(entry)) ? { state: 'ready' } : null;
+  }
+
+  /** A stored version of an entry that may still be offered, when nothing newer can be read now. */
+  async function olderOr(key: CatalogKey, name: string, otherwise: Reading): Promise<Reading> {
+    const entries = (await store.listing(key))?.entries ?? {};
+    const entry = Object.hasOwn(entries, name) ? entries[name] : undefined;
+    if (entry?.state !== 'ready') return otherwise;
+    return (await offered([entry])).has(folderKey(entry)) ? { state: 'ready' } : otherwise;
+  }
+
+  /** An entry of a listing with what it needs to be read, or null when the list has none of it. */
+  async function opened(key: CatalogKey, name: string, anyone: NotingReader) {
+    const listing = await store.listing(key);
+    const entry = listing?.marketplace.plugins.find((each) => each.name === name);
+    if (!listing || !entry) return null;
+    const row = (await store.rows(key)).get(name) ?? null;
+    return { listing, entry, toSync: entryToSync(anyone, listing, key.ref, entry, row) };
+  }
+
+  async function readNow(key: CatalogKey, name: string, asker: string): Promise<Reading> {
+    const anyone = readerFor(asker);
+    const found = await opened(key, name, anyone);
+    // Its list moved, or goes: the page asks again, and finds what is there then.
+    if (!found) return { state: 'reading' };
+    const { listing, entry, toSync } = found;
+    const now = await standing(listing, toSync, name);
+    if (now) return now;
+    const source = publicSource(anyone, true);
+    const read = await syncEntries<PluginFiles, Plugin>({
+      entries: [toSync],
+      roundAt: null,
+      sources: { public: source, private: source },
+      read: (_name, files, folder) => pluginOf(files, entry, folder.path),
+      nowSeconds: () => clock.nowSeconds(),
+      // GitHub not answering once is the answer: it is said, and never kept.
+      limits: { ...syncLimits, unanswered: 1 },
+      full: noRoomWords('marketplace', syncLimits),
+    });
+    const { stop } = read;
+    if (stop?.kind === 'unavailable') return olderOr(key, name, { state: 'failed' });
+    if (stop?.kind === 'spent') {
+      return olderOr(key, name, { state: 'waiting', resumesAt: isoOf(stop.until) });
+    }
+    if (stop?.kind === 'rate-limited') {
+      return olderOr(key, name, { state: 'waiting', resumesAt: stop.resetsAt });
+    }
+    if (read.left.length > 0) return olderOr(key, name, { state: 'failed' });
+    const saved = await store.saveEntry(key, listing.commit, name, {
+      row: read.written.get(name) ?? null,
+      dropped: read.dropped.includes(name),
+      mayStay: read.mayStay.includes(name),
+      most: syncLimits,
+      now: isoOf(clock.nowSeconds()),
+    });
+    if (saved === 'moved') return { state: 'reading' };
+    const entries = (await store.listing(key))?.entries ?? {};
+    const after = Object.hasOwn(entries, name) ? entries[name] : undefined;
+    if (after?.state === 'refused') return { state: 'refused', problem: after.problem };
+    return olderOr(key, name, { state: 'reading' });
+  }
+
+  /** Reads an opened plugin once for everyone who asks meanwhile: the first of them pays. */
+  function readOpened(key: CatalogKey, name: string, asker: string): Promise<Reading> {
+    const text = `${catalogKeyText(key)} ${name}`;
+    const running = reading.get(text);
+    if (running) return running;
+    const waiting = waitingOf.get(asker) ?? 0;
+    if (waiting >= READS_WAITING_MAX) {
+      return olderOr(key, name, { state: 'waiting', resumesAt: null });
+    }
+    waitingOf.set(asker, waiting + 1);
+    const work = runRead(asker, () => readNow(key, name, asker))
+      .catch((error: unknown): Reading => {
+        ports.report?.(
+          `Reading a plugin of public listing ${catalogKeyText(key)} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
+        );
+        return { state: 'failed' };
+      })
+      .finally(() => {
+        reading.delete(text);
+        const left = (waitingOf.get(asker) ?? 1) - 1;
+        if (left > 0) waitingOf.set(asker, left);
+        else waitingOf.delete(asker);
+      });
+    reading.set(text, work);
+    return work;
+  }
+
+  async function read(key: CatalogKey, name: string, asker: string): Promise<Reading> {
+    // Most are read already: that waits for nothing, and counts for nobody.
+    const found = await opened(key, name, readerFor(asker));
+    const now = found && (await standing(found.listing, found.toSync, name));
+    return now ?? readOpened(key, name, asker);
   }
 
   /** What no listing and no workspace uses, and none has for a while, goes. */
@@ -537,16 +780,15 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     ]);
     const now = clock.nowSeconds();
     return store.dropUnused(
-      { listings, contents },
+      { listings: [...KEPT_KEYS, ...listings], contents },
       { now: isoOf(now), before: isoOf(now - UNUSED_GRACE_SECONDS) },
     );
   }
 
+  const ensureKept = () => store.ensureListings(KEPT_LISTS, isoOf(clock.nowSeconds()));
+
   /** The round's syncs that wait or run, so none is asked for twice. */
   const pending = new Set<string>();
-  /** When a listing that is gone and could not be read again may be asked for next. */
-  const askAgainAt = new Map<string, number>();
-
   async function inRound(key: CatalogKey, work: () => Promise<SyncAnswer>): Promise<SyncAnswer> {
     const text = catalogKeyText(key);
     if (pending.has(text)) return { kind: 'busy' };
@@ -558,27 +800,20 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     }
   }
 
-  /** Reads again a listing a workspace uses and the catalog does not hold. */
-  async function readAgain(key: CatalogKey, repository: string): Promise<SyncAnswer> {
-    const text = catalogKeyText(key);
-    const now = clock.nowSeconds();
-    if ((askAgainAt.get(text) ?? 0) > now) return { kind: 'busy' };
-    const answer = await open(repository, key.ref, null, key.repositoryId);
-    if (answer.kind === 'opened') return answer.synced;
-    askAgainAt.set(text, now + DAILY_SYNC_SECONDS);
-    return answer.kind === 'invalid' ? answer : { kind: 'failed', failure: answer };
-  }
-
   return {
-    /**
-     * A person's add of a public repository: the one anyone can read by that name, its listing
-     * made from its list now when there is none, and synced, at most once in ten minutes.
-     */
-    open: (repository: string, ref: string | null, asker: string): Promise<OpenAnswer> =>
-      open(repository, ref, asker),
+    /** What a person's link to a public repository, or a folder of one, leads to. */
+    lookUp: (
+      repository: string,
+      ref: string | null,
+      path: string,
+      asker: string,
+    ): Promise<LookUpAnswer> => lookUp({ repository, ref, path }, asker),
+
+    /** A plugin someone opened: read from GitHub, unless what is stored is right still. */
+    read,
 
     /**
-     * A person's Refresh: a sync, unless one began in the last ten minutes, or what the asker, or
+     * A person's Sync now: a sync, unless one began in the last ten minutes, or what the asker, or
      * GitHub, allows is spent: then what is stored stays as it was.
      */
     async refresh(
@@ -586,15 +821,21 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       asker: string,
     ): Promise<SyncAnswer> {
       const { repository, ...key } = listing;
+      if (keptListOf(key)) await ensureKept();
       const answer = await sync(key, { asker });
       if (answer.kind !== 'missing') return answer;
-      const opened = await open(repository, key.ref, asker, key.repositoryId);
-      if (opened.kind === 'opened') return opened.synced;
-      return opened.kind === 'invalid' ? opened : { kind: 'failed', failure: opened };
+      // What a workspace uses and the catalog does not hold: read by its name, and only itself.
+      const found = await lookUp(
+        { repository, ref: key.ref, path: key.path },
+        asker,
+        key.repositoryId,
+      );
+      if (found.kind === 'found') return { kind: 'synced', cut: false };
+      return found.kind === 'invalid' ? found : { kind: 'failed', failure: found };
     },
 
-    /** As pages show them: an entry whose repository was not found public lately is pending. */
-    async listings(keys: readonly CatalogKey[]): Promise<CatalogListing[]> {
+    /** As pages show them, each ready entry with whether it is offered. */
+    async listings(keys: readonly CatalogKey[]): Promise<ShownListing[]> {
       const listings = await store.listings(keys);
       const isOffered = await offered(
         listings.flatMap(({ entries }) =>
@@ -604,9 +845,10 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       return listings.map((listing) => ({
         ...listing,
         entries: Object.fromEntries(
-          Object.entries(listing.entries).filter(
-            ([, each]) => each.state !== 'ready' || isOffered.has(folderKey(each)),
-          ),
+          Object.entries(listing.entries).map(([name, each]) => [
+            name,
+            each.state === 'ready' ? { ...each, isOffered: isOffered.has(folderKey(each)) } : each,
+          ]),
         ),
       }));
     },
@@ -633,23 +875,21 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     },
 
     /**
-     * The daily round: every listing a workspace uses whose sync is due, one at a time, until
-     * GitHub's limit. How many synced.
+     * The daily round: every kept list, and every other listing a workspace uses, whose sync is due,
+     * one at a time, until GitHub's limit. A kept list that was never read is due: that is its first
+     * load. How many synced.
      */
     async syncDue(): Promise<number> {
+      await ensureKept();
       const now = clock.nowSeconds();
-      const inUse = await ports.users.listingsInUse();
-      const there = new Set((await store.listingsThere(inUse)).map(catalogKeyText));
+      const inUse = [...KEPT_KEYS, ...(await ports.users.listingsInUse())];
       const used = new Set(inUse.map(catalogKeyText));
       const due = await store.due(isoOf(now), isoOf(now - SYNC_CUT_OFF_SECONDS));
-      const answers = await Promise.all([
-        ...due
+      const answers = await Promise.all(
+        due
           .filter((key) => used.has(catalogKeyText(key)))
           .map((key) => inRound(key, () => sync(key, { asker: null }))),
-        ...inUse
-          .filter((key) => !there.has(catalogKeyText(key)))
-          .map(({ repository, ...key }) => inRound(key, () => readAgain(key, repository))),
-      ]);
+      );
       return answers.filter((answer) => answer.kind === 'synced').length;
     },
 

@@ -418,8 +418,8 @@ export async function composeApi(
     publicUrl: config.publicUrl,
   });
 
-  // Agent plugins. Only a marketplace's sync reads GitHub. A public one's listing and plugins are
-  // the public plugin catalog's, read with no credential and kept once for every workspace; a
+  // Agent plugins. A public list and its plugins are the public plugin catalog's, read with no
+  // credential (by a sync, a link's lookup or opening one) and kept once for every workspace; a
   // private one's are the workspace's own, read with a token of its own GitHub installation,
   // narrowed to that repository. Each workspace's syncs wait in a lane of their own.
   const pluginStore = createPluginStore(db.company);
@@ -704,6 +704,8 @@ export async function composeApi(
           });
         }
       };
+      // One now: a list that was never read is read at once.
+      round();
       const timer = setInterval(round, PLUGIN_SYNC_ROUND_MS);
       timer.unref();
       return () => clearInterval(timer);
