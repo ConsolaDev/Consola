@@ -1025,7 +1025,8 @@ follows the page's theme. Status chips are Radix `Badge`s.
   which follows the page's `color-scheme`: Radix Themes sets that on the root
   from its root theme's appearance, so the rule names no element outside the
   view (a theme nested in another appearance would get the page's tint).
-- Four `@keyframes` (`cui-pulse`, a streaming answer's dot, `cui-fade-in`,
+- Five `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
+  bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
   the lightbox opening, and `cui-limit-in` and `cui-gauge-settle`, the
   usage-limit strip coming in) are page-global, as every keyframe is; they are
   prefixed so no page's own collides.
@@ -1112,6 +1113,21 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   (`MessagesPlaceholder`): still, hidden from a screen reader (the line is
   what it hears), and drawn only after 300 ms, so a conversation that loads
   fast never flashes it.
+- **The position rail** (`timeline/PositionRail.tsx`, its marks from the pure
+  `timeline/positions.ts`) behaves as t3's timeline minimap: it stands in the
+  left margin once there are two messages, a bar per message of the person's
+  (neighbours share one where the rail is too short), found by the row that
+  draws the message, never by an item's index. Pointing previews the message
+  and its turn's last answer, as plain text; a press goes there, leaving
+  `JUMP_OFFSET_PX` above it and never taking the keyboard; Previous and Next
+  turn stand above and below. With the keyboard the arrows, Home and End
+  preview, Enter or Space goes, Escape dismisses. With under 48px of margin
+  it shows only under the pointer or with the keyboard; without a fine
+  pointer, never. The look is Consola's: a bar is longer the more its turn
+  holds (a log scale), bars swell near the pointer, the bars of
+  the turns in view are lit, a running turn's bar pulses in the accent,
+  and the message gone to is ringed for a moment. Going there leaves the end
+  as the person's own scroll does.
 - The virtualizer's functions change with every measure, so the React
   Compiler would skip the component (`react/incompatible-library`, disabled
   there with that reason).
