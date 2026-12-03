@@ -285,6 +285,20 @@ describe('a service account', () => {
     ).toEqual({ kind: 'other-site' });
   });
 
+  it('says too many were tried, and that a check could not get its token', async () => {
+    const many = harness({
+      'POST /api/mcp-connections': { status: 429, body: { error: 'too_many_tries' } },
+    });
+    expect(await many.service.add(SPROCKET, { ...draft, ...secret })).toEqual({ kind: 'too-many' });
+    const silent = harness({
+      'POST /api/mcp-connections/c-1/check': {
+        status: 409,
+        body: { error: 'check_failed', reason: 'token_unreachable' },
+      },
+    });
+    expect(await silent.service.check(SPROCKET, 'c-1')).toEqual({ kind: 'token-unreachable' });
+  });
+
   it('reads every way a change comes to nothing', async () => {
     for (const [status, body, kind] of [
       [
@@ -295,7 +309,7 @@ describe('a service account', () => {
       [409, { error: 'check_failed', reason: 'whatever' }, { kind: 'unavailable' }],
       [409, { error: 'address_changed' }, { kind: 'address-changed' }],
       [409, { error: 'connection_changed' }, { kind: 'connection-changed' }],
-      [429, { error: 'too_many_sign_ins' }, { kind: 'too-many' }],
+      [429, { error: 'too_many_tries' }, { kind: 'too-many' }],
       [409, { error: 'workspace_switched' }, { kind: 'switched' }],
       [404, { error: 'connection_not_found' }, { kind: 'not-found' }],
       [503, { error: 'relay_unavailable' }, { kind: 'relay-unavailable' }],

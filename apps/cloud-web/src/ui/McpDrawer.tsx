@@ -13,6 +13,7 @@ import {
   actsNowWords,
   CANNOT_TITLE,
   CHECK_FAILED,
+  checkUnansweredWords,
   connectionHealthTitle,
   connectionHealthWords,
   connectionLine,
@@ -421,7 +422,13 @@ export function ConnectionDrawer({
       onShow(found);
       return;
     }
-    setFailure({ title: CHECK_FAILED, words: messagesForMcpAnswer(answer) });
+    setFailure({
+      title: CHECK_FAILED,
+      words:
+        answer.kind === 'token-unreachable'
+          ? checkUnansweredWords(connection)
+          : messagesForMcpAnswer(answer),
+    });
     if (answer.kind === 'not-found') await onChanged();
   }
 

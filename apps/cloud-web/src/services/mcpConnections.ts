@@ -261,6 +261,7 @@ export type McpConnectionsService = {
     | { kind: 'added'; connection: McpConnection }
     | Invalid
     | { kind: 'name-taken' }
+    | { kind: 'too-many' }
     | NoClientSecret
     | Failure
   >;
@@ -299,7 +300,12 @@ export type McpConnectionsService = {
   check(
     workspace: { id: string },
     connectionId: string,
-  ): Promise<{ kind: 'checked'; connection: McpConnection } | Failure>;
+  ): Promise<
+    | { kind: 'checked'; connection: McpConnection }
+    /** The address a service account's token comes from did not answer: nothing was asked or changed. */
+    | { kind: 'token-unreachable' }
+    | Failure
+  >;
   remove(workspace: { id: string }, connectionId: string): Promise<{ kind: 'removed' } | Failure>;
   loadForFactory(
     workspace: { id: string },
@@ -371,6 +377,9 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
         if (response.status === 400) return invalidOf(error) ?? UNAVAILABLE;
         if (response.status === 409 && codeOf(error) === 'name_taken') {
           return { kind: 'name-taken' };
+        }
+        if (response.status === 429 && codeOf(error) === 'too_many_tries') {
+          return { kind: 'too-many' };
         }
         return (
           (response.status === 409 ? clientSecretAnswer(error) : null) ??
@@ -449,8 +458,9 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
           return { kind: 'changed', connection: data };
         }
         if (response.status === 400) return invalidOf(error) ?? UNAVAILABLE;
-        // Too many tries, by whatever name: the status says it.
-        if (Number(response.status) === 429) return { kind: 'too-many' };
+        if (response.status === 429 && codeOf(error) === 'too_many_tries') {
+          return { kind: 'too-many' };
+        }
         if (response.status === 409) {
           const refusal: unknown = error;
           const code = codeOf(refusal);
@@ -496,6 +506,15 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
         if ('kind' in answer) return answer;
         if (answer.response.status === 200 && isConnection(answer.data)) {
           return { kind: 'checked', connection: answer.data };
+        }
+        const refusal: unknown = answer.error;
+        if (
+          answer.response.status === 409 &&
+          codeOf(refusal) === 'check_failed' &&
+          isObject(refusal) &&
+          refusal.reason === 'token_unreachable'
+        ) {
+          return { kind: 'token-unreachable' };
         }
         return sharedAnswer(answer) ?? UNAVAILABLE;
       } catch {

@@ -512,8 +512,10 @@ export function serviceAccountHealthWords(
     return `${why} ${manages ? `Press ${ENTER_CREDENTIALS}.` : again}`;
   }
   if (health === 'unreachable') {
-    const where =
-      serviceAccount === null ? '' : `, or ${serviceAccount.tokenHost} where its secret goes,`;
+    const who =
+      reconnectReason === 'token_unreachable' && serviceAccount !== null
+        ? `${serviceAccount.tokenHost}, where its secret goes, did not answer, so the server was not asked.`
+        : 'The server did not answer.';
     const fix =
       place === 'servers'
         ? 'Press Check to try again.'
@@ -522,7 +524,7 @@ export function serviceAccountHealthWords(
           : place === 'factory'
             ? `An owner or admin can check it in ${MCPS_PLACE}.`
             : 'Ask an owner or admin to check it.';
-    return `The server${where} did not answer. ${fix}`;
+    return `${who} ${fix}`;
   }
   if (health !== 'refused') return null;
   return manages
@@ -935,6 +937,14 @@ export function actsAsIdentity(
         : (name ?? 'Someone no longer in this workspace'),
     how: 'Their own sign-in',
   };
+}
+
+/** Said when a check could not get a service account's token. */
+export function checkUnansweredWords({
+  serviceAccount,
+}: Pick<McpConnection, 'serviceAccount'>): string {
+  const host = serviceAccount?.tokenHost ?? 'The address its token comes from';
+  return `${host} didn’t answer, so the server wasn’t asked and nothing changed. Try again in a moment.`;
 }
 
 /** Why a connection that acts as someone does not work, beside the button that puts it right. */

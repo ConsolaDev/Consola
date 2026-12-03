@@ -4,6 +4,7 @@ import {
   accessKeptWords,
   actsAsIdentity,
   actsNowWords,
+  checkUnansweredWords,
   clientSecretOffWords,
   connectionHealthLabel,
   connectionHealthWords,
@@ -212,13 +213,15 @@ describe('how a service account’s connection stands', () => {
     expect(connectionHealthWords(refused, 'member')).toContain('Ask an owner or admin');
   });
 
-  it('says both places that may not have answered, the server and where its secret goes', () => {
-    const words = connectionHealthWords({ ...base, health: 'unreachable' }, 'servers');
-    expect(words).toContain('auth.atlassian.com');
-    expect(words).toMatch(/press Check/i);
-    expect(connectionHealthWords({ ...base, health: 'unreachable' }, 'member')).toContain(
-      'Ask an owner or admin',
-    );
+  it('says which of the two did not answer, the server or where its secret goes', () => {
+    const silent = { ...base, health: 'unreachable' } as const;
+    expect(connectionHealthWords(silent, 'servers')).toMatch(/^The server did not answer\./);
+    const token = { ...silent, reconnectReason: 'token_unreachable' } as const;
+    const words = connectionHealthWords(token, 'servers');
+    expect(words).toMatch(/^auth\.atlassian\.com, where its secret goes, did not answer/);
+    expect(words).toMatch(/Press Check/);
+    expect(connectionHealthWords(token, 'member')).toContain('Ask an owner or admin');
+    expect(checkUnansweredWords(base)).toMatch(/^auth\.atlassian\.com didn’t answer, so/);
   });
 
   it('asks for its credentials once its address changed', () => {
