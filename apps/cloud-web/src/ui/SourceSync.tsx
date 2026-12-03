@@ -386,8 +386,15 @@ export function SyncSaid({
   silent?: boolean;
 }) {
   if (sync.failure !== null) {
+    // A limit is nothing that went wrong: it only says when to press again.
+    const isLimit = sync.failure.kind === 'github-rate-limited';
+    const role = isLimit ? 'status' : 'alert';
     return (
-      <p className="sync-said" data-failed="" role={silent ? undefined : 'alert'}>
+      <p
+        className="sync-said"
+        data-failed={isLimit ? undefined : ''}
+        role={silent ? undefined : role}
+      >
         <FailureWords failure={sync.failure} gitHub={gitHub} />
       </p>
     );
