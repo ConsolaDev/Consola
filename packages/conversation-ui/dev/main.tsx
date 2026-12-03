@@ -223,7 +223,13 @@ function DevPage() {
     setRuntimeMode(mode);
   };
   return (
-    <Theme appearance={appearance} hasBackground style={{ height: '100%' }}>
+    <Theme
+      accentColor="cyan"
+      appearance={appearance}
+      grayColor="slate"
+      hasBackground
+      style={{ height: '100%' }}
+    >
       <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
         <div style={{ padding: 8, display: 'flex', gap: 8 }}>
           <button
@@ -298,7 +304,9 @@ if (root !== null) {
     <StrictMode>
       {shown.get('view') === 'failures' ? (
         <Theme
+          accentColor="cyan"
           appearance={shown.get('appearance') === 'dark' ? 'dark' : 'light'}
+          grayColor="slate"
           hasBackground
           style={{ height: '100%' }}
         >

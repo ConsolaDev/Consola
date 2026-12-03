@@ -277,7 +277,7 @@ a.connections-entry:hover {
 }
 
 a.connections-entry:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -343,7 +343,7 @@ a.connections-entry:hover .connections-entry-go svg {
 }
 
 .connections-back:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -541,7 +541,7 @@ a.connections-entry:hover .connections-entry-go svg {
 
 .connections-ghost:focus-visible,
 .connections-notice-close:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -663,7 +663,7 @@ a.connections-entry:hover .connections-entry-go svg {
 }
 
 .connections-add:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

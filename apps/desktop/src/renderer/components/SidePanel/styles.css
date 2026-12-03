@@ -45,7 +45,7 @@
   min-height: 0;
 }
 .side-panel-tab-content:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 /* `display` above would otherwise show a tab kept mounted behind another */
@@ -125,7 +125,7 @@
   cursor: pointer;
 }
 .side-panel-tab-trigger:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 .side-panel-tab-trigger svg {
@@ -191,7 +191,7 @@
   color: var(--color-text-primary);
 }
 .side-panel-bar-button:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 

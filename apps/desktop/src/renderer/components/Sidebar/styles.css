@@ -257,7 +257,7 @@
   color: var(--color-text-primary);
 }
 .sidebar-navigation-settings:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 /* The same small sink on press as ＋ and ▾ beside it. */
@@ -404,7 +404,7 @@
 
 /* Arrow keys reach the cards like any menu item; the ring says which. */
 .navigation-density-option:focus-visible .navigation-density-frame {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 3px;
 }
 
@@ -983,7 +983,7 @@
   background: var(--color-bg-active);
 }
 .automations-nav-item:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 .automations-nav-label {
@@ -1157,7 +1157,7 @@
    edge. A pointer never shows it: the row's background already says which
    one was clicked. */
 .session-nav-item:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 
@@ -1578,7 +1578,7 @@
 }
 
 .session-settle-action:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 1px;
 }
 
@@ -1646,7 +1646,7 @@
 }
 
 .nav-row-action:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 
@@ -2092,7 +2092,7 @@ button.shelf-header:hover {
   color: var(--color-text-primary);
 }
 .shelf-header:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 
@@ -2177,7 +2177,7 @@ button.shelf-header[data-empty="true"]:hover {
   background: var(--color-bg-hover);
 }
 .tree-row-toggle:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 /* Children start where their conductor's row starts, past the chevron's
@@ -2505,7 +2505,7 @@ button.shelf-header[data-empty="true"]:hover {
 }
 
 .sidebar-scope-menu-search:focus {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 
@@ -2745,7 +2745,7 @@ button.shelf-header[data-empty="true"]:hover {
   border-color: var(--color-border-hover);
 }
 .sidebar-search-field:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 .sidebar-search-field > svg {
@@ -2825,14 +2825,14 @@ button.shelf-header[data-empty="true"]:hover {
   text-decoration: underline;
 }
 .sidebar-empty-link:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 1px;
 }
 .app-navigation-item:focus-visible,
 .sidebar-scope-filter-trigger:focus-visible,
 .sidebar-scope-filter-clear:focus-visible,
 .sidebar-section-button:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 

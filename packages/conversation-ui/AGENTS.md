@@ -1049,7 +1049,9 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - Inside `.radix-themes`, a theme of radius "none" makes `var(--radius-full)`
   0px, so a pill gives its radius literally (`9999px`).
 - Radix's `--accent-contrast` is text on an accent fill; links use
-  `--accent-11`.
+  `--accent-11`. Each app sets what the accent takes (near-black on cyan, where
+  white scores only 3:1) and `--focus-8` in its own theme, so no rule here
+  names a colour for either.
 - The elements the allowlist lets through have styles here (`details`, `kbd`,
   `sub`/`sup`, `picture`, tables, task lists): the guide of the chat this
   replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.
