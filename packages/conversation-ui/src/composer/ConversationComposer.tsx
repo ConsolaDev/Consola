@@ -1,7 +1,7 @@
 /**
  * Where the person writes, below the timeline: it sends a message, queues one while a turn runs,
- * stops a running turn, lets the queue a stop held run now or removes a queued message, and
- * answers what a turn waits on (an approval, an agent's questions), each as one of
+ * stops a running turn, lets the queue a stop held run now, sends a queued message into the
+ * running turn or removes one, and answers what a turn waits on (an approval, an agent's questions), each as one of
  * `conversation-client`'s commands through the runner the app hands in (`runner.ts`). It
  * opens no connection, and the host checks every command again: one it does not offer is refused,
  * and the composer shows the host's words.
@@ -11,6 +11,10 @@
  *   Send again for a message the host did not confirm) and Stop. While a turn runs, Stop shows
  *   alone until something is typed or attached, then Queue joins it. Each button is an icon whose
  *   name is text a screen reader reads, and a tooltip.
+ * - **Now.** While a turn runs, a message queues. Send now on a queued one, or ⌘Enter (Ctrl+Enter
+ *   off a Mac) in the box, sends it into the turn under way instead; ⌘⇧Enter, or ⌘Enter in an
+ *   empty box, sends the first queued one. Where it cannot join (`facts.canSteer`, such as a turn
+ *   that waits on the person, or a slash command), ⌘Enter queues like Enter.
  * - **Keys.** Enter sends, Shift+Enter breaks the line, and Enter while an input method composes
  *   a character is the method's, as the desktop's prompt composer reads them. The box's
  *   description says so (`KEYS_HINT`), for a screen reader; nothing draws it.
@@ -48,18 +52,19 @@
  *   the harness stopped on its limit, when it resets and how long until then, with the app's
  *   choices (`UsageLimitBanner.tsx`), announced politely through a status region of its own.
  * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
- *   thread, and a model picker is the app's), attachments in an answer to a question, steering a
- *   running turn, and editing a queued message or making it a steer (the host offers neither:
- *   remove it and write it again).
+ *   thread, and a model picker is the app's), attachments in an answer to a question, and editing
+ *   a queued message (the host does not offer it: remove it and write it again).
  */
 import type {
   ModelSelection,
   OrchestrationV2ThreadProjection,
+  RunId,
   ThreadId,
 } from '@consola/conversation';
 import {
   isClearComposerCommand,
   isSkillReloadCommand,
+  isSlashCommand,
   parseSideChatCommand,
   replaceTextRange,
 } from '@consola/conversation-client/composer-menu';
@@ -101,6 +106,7 @@ import { composerFacts } from './facts.ts';
 import type { PendingRequest, QueuedMessage } from './facts.ts';
 import { ArrowUpIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
 import { newCommandId, newMessageId } from './ids.ts';
+import { isNowModifier, SEND_FIRST_KEYS, SEND_NOW_KEYS } from './keys.ts';
 import { ComposerMenu, ComposerModelPickerContext, useComposerMenus } from './menus.tsx';
 import type { ComposerMenusSource, ComposerModelPickerOpener } from './menus.tsx';
 import { composerPlaceholder } from './placeholder.ts';
@@ -118,6 +124,9 @@ export const ENDED_LINE =
 
 /** Which keys send: the message box's description, read by a screen reader and never drawn. */
 export const KEYS_HINT = 'Enter sends, Shift+Enter starts a new line.';
+
+/** The same, while a turn runs that a message can join. */
+export const SEND_NOW_HINT = `${SEND_NOW_KEYS} sends into the current turn.`;
 
 /** What the composer says when `/side` or `/btw` started no side chat, before t3's reason. */
 export const SIDE_CHAT_NOT_STARTED = 'Side chat not started';
@@ -219,15 +228,18 @@ function Removable({
  */
 function ActionButton({
   label,
+  tip = label,
   children,
   type = 'button',
   ...props
 }: Omit<ComponentProps<typeof IconButton>, 'children' | 'size'> & {
   readonly label: string;
+  /** The tooltip, where it says more than the name. */
+  readonly tip?: string | undefined;
   readonly children: ReactNode;
 }) {
   return (
-    <Tooltip content={label}>
+    <Tooltip content={tip}>
       <IconButton {...props} size="2" type={type}>
         {children}
         <span className="cui-visually-hidden">{label}</span>
@@ -262,23 +274,86 @@ function queueHeading(count: number, held: boolean): string {
   return count === 1 ? 'Queued for after this turn' : `${count} queued for after this turn`;
 }
 
+/** What a queued message says from its Send now until the turn takes it. */
+export const SENDING_NOW_NOTE = 'Sending…';
+
+/** What Send now does, as its tooltip says it (t3's words). */
+const SEND_NOW_WORDS = {
+  'join-turn': 'Send into the current turn',
+  'skip-compaction': 'Skip compaction and send this message',
+  'run-next': 'Move this command to the front of the queue',
+} as const;
+
 /** What a queued message the host sent itself says in place of Remove. */
 export const NOT_REMOVABLE_NOTE = 'Sent by the agent run';
+
+/** Send now for the queue's messages, one command at a time. */
+interface SendNow {
+  readonly busy: boolean;
+  /** The message last sent, and the turn it was sent into: its row sends it there no more. */
+  readonly taken: { readonly runId: RunId; readonly activeRunId: RunId | null } | null;
+  /** The message last refused, with why. */
+  readonly refused: { readonly runId: RunId; readonly reason: string } | null;
+  readonly send: (queued: QueuedMessage) => void;
+}
+
+function useSendNow(
+  runCommand: ComposerCommandRunner,
+  threadId: ThreadId,
+  activeRunId: RunId | null,
+): SendNow {
+  const command = useCommand(runCommand);
+  const [taken, setTaken] = useState<SendNow['taken']>(null);
+  const [refused, setRefused] = useState<SendNow['refused']>(null);
+  const send = (queued: QueuedMessage) => {
+    if (activeRunId === null || queued.sendNow === null || queued.sendNow === 'on-its-way') return;
+    // A press again before the row went would send it twice.
+    if (taken?.runId === queued.runId && taken.activeRunId === activeRunId) return;
+    const { runId, sendNow: does } = queued;
+    void command
+      .send({
+        type: 'send-queued-now',
+        input: {
+          threadId,
+          queuedRunId: runId,
+          targetRunId: activeRunId,
+          commandId: newCommandId(),
+        },
+      })
+      .then((outcome) => {
+        // A command that only moved first stays in the queue, so its row stays as it was.
+        if (outcome.sent) {
+          setRefused(null);
+          if (does !== 'run-next') setTaken({ runId, activeRunId });
+        } else if (outcome.reason !== null) setRefused({ runId, reason: outcome.reason });
+      });
+  };
+  return { busy: command.busy, taken, refused, send };
+}
 
 /**
  * A message waiting in the queue, with Remove (`queued-run.cancel`, by the queued run that carries
  * it) when it is the person's own; one the host sent itself (an agent run's report or follow-up)
- * says so instead, since the host refuses to remove it. Once the host took its Remove, the row
+ * says so instead, since the host refuses to remove it. While a turn it can join runs, Send now
+ * sends it there (`queued-message.promote-to-steer`). Once the host took its Remove, the row
  * sends nothing more; once the host removed it, or its turn started, it goes, and the keyboard on
  * its Remove goes to the message box.
  */
 function QueuedRow({
   queued,
+  first,
+  activeRunId,
+  sendNow,
   threadId,
   runCommand,
   onRemovedWithFocus,
 }: {
   readonly queued: QueuedMessage;
+  /** The next to run: ⌘⇧Enter sends it. */
+  readonly first: boolean;
+  readonly activeRunId: RunId | null;
+  /** Sends one queued message now: the queue's one at a time, so a press and a key never race. */
+  readonly sendNow: SendNow;
   readonly threadId: ThreadId;
   readonly runCommand: ComposerCommandRunner;
   readonly onRemovedWithFocus: () => void;
@@ -286,6 +361,11 @@ function QueuedRow({
   const node = useRef<HTMLLIElement>(null);
   useReturnsFocus(node, onRemovedWithFocus);
   const remove = useCommand(runCommand);
+  // Once Send now is taken for this turn, the row goes (or says it is on its way) with the next update.
+  const sending =
+    queued.sendNow === 'on-its-way' ||
+    (sendNow.taken?.runId === queued.runId && sendNow.taken.activeRunId === activeRunId);
+  const does = queued.sendNow === 'on-its-way' ? null : queued.sendNow;
   // Taken: the row goes with the projection's next update, and a press meanwhile sends nothing.
   const [removed, setRemoved] = useState(false);
   const textId = useId();
@@ -303,6 +383,28 @@ function QueuedRow({
         <span className="cui-composer-queued-text" id={textId}>
           {queued.text}
         </span>
+        {sending ? (
+          <span className="cui-composer-hint" role="status">
+            {SENDING_NOW_NOTE}
+          </span>
+        ) : does === null ? null : (
+          <Removable className="cui-composer-send-now" onRemovedWithFocus={onRemovedWithFocus}>
+            <Tooltip content={`${SEND_NOW_WORDS[does]}${first ? ` (${SEND_FIRST_KEYS})` : ''}`}>
+              <Button
+                {...unavailable(sendNow.busy || removed)}
+                aria-describedby={textId}
+                onClick={() => {
+                  if (!removed) sendNow.send(queued);
+                }}
+                size="1"
+                type="button"
+                variant="ghost"
+              >
+                {does === 'run-next' ? 'Run next' : 'Send now'}
+              </Button>
+            </Tooltip>
+          </Removable>
+        )}
         {queued.own ? (
           <Button
             {...unavailable(remove.busy || removed)}
@@ -326,6 +428,11 @@ function QueuedRow({
           {remove.error}
         </div>
       )}
+      {sendNow.refused?.runId === queued.runId ? (
+        <div className="cui-composer-error" role="alert">
+          {sendNow.refused.reason}
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -368,6 +475,7 @@ export function ConversationComposer({
   const message = useCommand(runCommand);
   const stop = useCommand(runCommand);
   const resume = useCommand(runCommand);
+  const sendNow = useSendNow(runCommand, threadId, facts.activeRunId);
   const box = useRef<HTMLTextAreaElement>(null);
   const hintId = useId();
   const focusBox = useCallback(() => box.current?.focus(), []);
@@ -472,6 +580,7 @@ export function ConversationComposer({
   const canSend = ready && (text.length > 0 || attachments.length > 0) && !busy;
   const resending =
     draft.unconfirmed !== null &&
+    draft.unconfirmed.steerRefused !== true &&
     draft.unconfirmed.text === text &&
     carriesAttachments(draft.unconfirmed, attachments);
   const lengthProblem = lengthRefused ? tooLong(text) : null;
@@ -479,7 +588,7 @@ export function ConversationComposer({
   const submitName = resending && !message.busy ? 'Send again' : facts.running ? 'Queue' : 'Send';
 
   /** The message for `body`, as the host will be sent it: new ids, and how it runs now. */
-  const messageFor = (body: string): UnconfirmedMessage => {
+  const messageFor = (body: string, now: boolean): UnconfirmedMessage => {
     let command: StartThreadTurnInput = {
       threadId,
       commandId: newCommandId(),
@@ -491,8 +600,13 @@ export function ConversationComposer({
       },
       dispatchMode: resolveComposerDispatchMode({
         running: facts.running,
-        alternateModifier: false,
+        alternateModifier: now,
         activeTurnDefault: 'queue',
+        // A command runs as a turn of its own, and a fresh session is one: neither joins a turn.
+        canSteer:
+          facts.canSteer &&
+          !isSlashCommand({ text: body, attachments }) &&
+          !(freshAvailable && draft.freshContext === true),
       }),
     };
     // A message of attachments alone seeds the title with the first one's name: a seed is never
@@ -558,7 +672,8 @@ export function ConversationComposer({
     }
   };
 
-  const submit = async () => {
+  /** Sends what the box holds; `now`, into the turn under way where it can join. */
+  const submit = async (now = false) => {
     if (!canSend) return;
     if (tooLong(text) !== null) {
       setLengthRefused(true);
@@ -577,7 +692,8 @@ export function ConversationComposer({
     }
     // The same text and attachments again, unconfirmed, are the same message: the very command,
     // its ids included.
-    const sending = resending && draft.unconfirmed !== null ? draft.unconfirmed : messageFor(text);
+    const sending =
+      resending && draft.unconfirmed !== null ? draft.unconfirmed : messageFor(text, now);
     // This view's own `changeDraft`: the draft the message was sent from, even once unmounted.
     const settle = changeDraft;
     settle(sent(sending));
@@ -586,7 +702,15 @@ export function ConversationComposer({
       settle(confirmed(sending));
       // The agent reloads its skills on these; the menus' list of them is kept apart (t3).
       if (isSkillReloadCommand(sending.text)) menusSource?.reloadCatalog?.();
-    } else if (outcome.reason !== null) settle(refused(sending, outcome.reason));
+    } else if (outcome.reason !== null) {
+      settle(
+        refused(
+          sending,
+          outcome.reason,
+          outcome.byHost && sending.command.dispatchMode === 'steer',
+        ),
+      );
+    }
   };
 
   const onSubmit = (event: FormEvent) => {
@@ -603,9 +727,17 @@ export function ConversationComposer({
       event.preventDefault();
       return;
     }
+    if (event.key === 'Enter' && isNowModifier(event) && (event.shiftKey || !hasContent)) {
+      const next = facts.queued[0];
+      if (next !== undefined && next.sendNow !== null) {
+        event.preventDefault();
+        if (!event.repeat) sendNow.send(next);
+        return;
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
-      void submit();
+      void submit(isNowModifier(event));
     }
   };
 
@@ -666,12 +798,15 @@ export function ConversationComposer({
             </div>
           )}
           <ol className="cui-composer-queued">
-            {facts.queued.map((queued) => (
+            {facts.queued.map((queued, index) => (
               <QueuedRow
+                activeRunId={facts.activeRunId}
+                first={index === 0}
                 key={queued.runId}
                 onRemovedWithFocus={focusBox}
                 queued={queued}
                 runCommand={runCommand}
+                sendNow={sendNow}
                 threadId={threadId}
               />
             ))}
@@ -766,7 +901,7 @@ export function ConversationComposer({
             />
           </div>
           <span className="cui-visually-hidden" id={hintId}>
-            {KEYS_HINT}
+            {facts.canSteer ? `${KEYS_HINT} ${SEND_NOW_HINT}` : KEYS_HINT}
           </span>
           {/* Always on the page while live, so what the usage-limit strip says is announced. */}
           <span className="cui-visually-hidden" role="status">
@@ -834,6 +969,11 @@ export function ConversationComposer({
                   {...unavailable(!canSend)}
                   className="cui-composer-action"
                   label={submitName}
+                  tip={
+                    submitName === 'Queue' && facts.canSteer
+                      ? `Queue (${SEND_NOW_KEYS} sends it now)`
+                      : undefined
+                  }
                   type="submit"
                 >
                   {submitName === 'Queue' ? <QueueIcon /> : <ArrowUpIcon />}

@@ -1307,11 +1307,11 @@
   background: var(--gray-a3);
 }
 
-/* Remove sits at the end of its message's first line. */
+/* Send now and Remove sit at the end of its message's first line. */
 .consola-conversation .cui-composer-queued-row {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--space-4);
 }
 
 /* The person's own text, as they typed it: at most three lines of each. */
@@ -1356,7 +1356,8 @@
 }
 
 /* Send, Queue, Stop and Run now sit among their row's buttons, as if none had a box of its own. */
-.consola-conversation :is(.cui-composer-submit, .cui-composer-stop, .cui-composer-run-now) {
+.consola-conversation
+  :is(.cui-composer-submit, .cui-composer-stop, .cui-composer-run-now, .cui-composer-send-now) {
   display: contents;
 }
 

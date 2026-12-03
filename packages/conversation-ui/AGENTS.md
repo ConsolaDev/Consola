@@ -306,29 +306,31 @@ run that carries it (`QueuedMessage`).
   `@` without its `searchPaths` ("The menus", below).
 - **Commands are data.** The composer names each one as `conversation-client`'s
   `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
-  `answer-questions`, `resume-queue`, `remove-queued-message`), imported as a
+  `answer-questions`, `resume-queue`, `send-queued-now`, `remove-queued-message`), imported as a
   type only, since `operations` reaches the
   socket client; the app's runner (`ComposerCommandRunner`) runs it and settles
   once the host took it. Nothing else of the client's is run here: the
   composer reads `state/composer-dispatch` (a message queues while a turn
-  runs), `state/pending-user-input` (a question's answers from what was chosen
+  runs), `state/thread-queue` (what may join that turn), `state/pending-user-input` (a question's answers from what was chosen
   or typed) and `errors` (`errorDisplayMessage`), none of which reaches the
   socket.
 - **A refusal shows the host's words** (`refusalText`: the error's marked text,
   else its `message`), under the message box or the request it answers; the
   host refuses any command it does not offer, and a conversation that has
   ended refuses every one with its own sentence. A refusal to run the queue
-  shows under the queue's heading, and one to remove a message under that
-  message.
+  shows under the queue's heading, and one to remove or send a message under
+  that message.
 - **The composer names every id** (`composer/ids.ts`, a UUID from the page's
   `getRandomValues`, so none can take the host's own `consola-host:` prefix). A
   message the host did not confirm (refused, or not answered within the
   client's 60 seconds) stays in the box with the reason, and sending it again
   unchanged sends the very command again, ids included, so a message the host
-  did take runs once; an edit makes it a new message. The draft holds that
+  did take runs once; an edit makes it a new message. A ⌘Enter the host refused is the exception
+  (`steerRefused`): the orchestrator keeps a refusal by the command's id, so
+  sending it again makes a new message. The draft holds that
   command (`composer/draft.ts`), so the same holds across a remount when the
   app keeps the draft. The same answer to a request pressed again keeps its
-  id; another answer gets a new one. A stop, Run now and Remove are each a new
+  id; another answer gets a new one. A stop, Run now, Send now and Remove are each a new
   command each time: once the host took one, what it acted on goes.
 - **Sending.** Enter sends (the text trimmed, never empty), Shift+Enter breaks
   the line, and Enter while an input method composes is the method's, as the
@@ -343,6 +345,18 @@ run that carries it (`QueuedMessage`).
   characters) is refused before it is sent, saying it is too long (`tooLong`),
   rather than reaching the host as a frame too large for its socket. The text
   is a `<textarea>`'s, sent as typed and never drawn as HTML.
+- **Send now.** While a turn runs that can take it, each of the person's queued
+  messages has Send now (`send-queued-now`), which sends it into that turn; the
+  row then says `SENDING_NOW_NOTE` until it goes. ⌘Enter or Ctrl+Enter in the
+  box sends what is typed the same way (`dispatchMode: 'steer'`), and with
+  Shift, or in an empty box, sends the first queued message. `facts.ts` reads
+  what is offered (`sendNow`, `canSteer`, from `state/thread-queue`): nothing
+  while the turn waits on the person (an approval or a question: a message
+  never answers one by accident), once a stop was asked, for a fresh session's
+  message, or for one the host sent. A slash command joins no turn: its button
+  is Run next, and typed, it queues. Over a `/compact`, Send now skips the
+  compaction, as t3's does. Either modifier counts on every machine, since the
+  view may not read `navigator`.
 - **The queue.** Each queued message the person sent has Remove
   (`remove-queued-message`, by the run that carries it: `queued-run.cancel`),
   while a turn runs and once a stop held it, described by its own text for a
@@ -443,14 +457,13 @@ run that carries it (`QueuedMessage`).
   a new message.
 - **Not offered:** attachments in an answer to a question (the wire carries
   them, `attachmentsByQuestionId`, and the host checks them, but no card
-  offers them), editing a queued message or making it a steer (the host
-  offers neither `queued-run.edit` nor `queued-message.promote-to-steer`:
-  Remove it and write it again), `@`
+  offers them), editing a queued message (the host does not offer
+  `queued-run.edit`: Remove it and write it again), `@`
   mentions of threads, machines or models (a session's host serves its one
   thread, so a thread mention names nothing it knows, and the model is the
   app's to pick, with `ModelPicker` in `controls`, and to hand in as
-  `modelSelection`; `@` lists the session folder's files), t3's `#` pull
-  requests, and steering a running turn.
+  `modelSelection`; `@` lists the session folder's files), and t3's `#` pull
+  requests.
 
 ## The usage limit
 
