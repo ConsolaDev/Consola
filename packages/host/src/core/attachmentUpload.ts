@@ -10,6 +10,7 @@
  * attachment this host stored for its thread, as the host stored it.
  */
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from '@consola/conversation';
+import type { PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES } from '@consola/conversation';
 import {
   ATTACHMENT_MESSAGE_MAX_BYTES,
   messageAttachmentLimitRefusal,
@@ -157,7 +158,9 @@ const startsWith = (bytes: Uint8Array, signature: readonly number[], at = 0) =>
  * The image type a file's first bytes are (PNG, JPEG, GIF or WebP, the types an image is sent
  * as), or null for anything else: an SVG, HTML or a script sent under an image's name is none.
  */
-export function sniffImageType(head: Uint8Array): string | null {
+export function sniffImageType(
+  head: Uint8Array,
+): (typeof PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES)[number] | null {
   if (startsWith(head, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
   if (startsWith(head, [0xff, 0xd8, 0xff])) return 'image/jpeg';
   if (startsWith(head, [0x47, 0x49, 0x46, 0x38]) && (head[4] === 0x37 || head[4] === 0x39)) {

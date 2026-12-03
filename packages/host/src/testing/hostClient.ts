@@ -12,6 +12,7 @@ import {
   joinSocketFrameParts,
   SOCKET_FRAME_PARTS_QUERY_PARAM,
 } from '@consola/conversation/socketFrameParts';
+import { TurnItemImageRpcGroup } from '@consola/conversation/turnItemImage';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
@@ -209,3 +210,19 @@ export const connectSideChats = Effect.fn('connectSideChats')(function* (
 /** `connectSideChats` on one session of a machine host, over its Unix socket. */
 export const connectMachineSideChats = (socketPath: string, sessionId: string) =>
   connectSideChats(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);
+
+/**
+ * A raw client of the host's `turnItems.readImage` (`@consola/conversation/turnItemImage`,
+ * Consola's own beside t3's group), on a socket of its own.
+ */
+export const connectItemImages = Effect.fn('connectItemImages')(function* (
+  url: string,
+  webSockets: Layer.Layer<Socket.WebSocketConstructor> = Socket.layerWebSocketConstructorGlobal,
+) {
+  const context = yield* Layer.build(layerProtocol(url, webSockets));
+  return yield* RpcClient.make(TurnItemImageRpcGroup).pipe(Effect.provideContext(context));
+});
+
+/** `connectItemImages` on one session of a machine host, over its Unix socket. */
+export const connectMachineItemImages = (socketPath: string, sessionId: string) =>
+  connectItemImages(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);

@@ -1373,7 +1373,10 @@ describe('ClaudeAdapterV2 Auto-accept edits', () => {
         Stream.runCollect,
         Effect.forkScoped,
       );
-      const command = { command: "node -e 'console.log(42)'" };
+      const command = {
+        command: "node -e 'console.log(42)'",
+        description: 'Check the Node runtime',
+      };
       const decision = yield* Effect.promise(() =>
         canUseTool!('Bash', command, {
           signal: new AbortController().signal,
@@ -1395,6 +1398,8 @@ describe('ClaudeAdapterV2 Auto-accept edits', () => {
         approval?.turnItem.type === 'approval_request' ? approval.turnItem.prompt : undefined,
         command.command,
       );
+      // The approval never says what the command is for in the command's place.
+      assert.notInclude(JSON.stringify(approval), command.description);
 
       yield* runtime.respondToRuntimeRequest({
         requestId: event!.runtimeRequest.id,
@@ -15471,6 +15476,14 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           yield* Queue.offer(harness.sdkMessages, frame);
         }
         yield* harness.awaitTerminal(1);
+        assert.deepEqual(
+          harness.events.flatMap((event) =>
+            event.type === 'turn_item.updated' && event.turnItem.type === 'dynamic_tool'
+              ? [`${event.turnItem.toolName} ${event.turnItem.status}: ${event.turnItem.title}`]
+              : [],
+          ),
+          ['Monitor running: line monitor', 'Monitor completed: line monitor'],
+        );
 
         yield* harness.offerAndWait(wakeTurnInit);
         yield* harness.offerAndWait(
@@ -16400,6 +16413,15 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           event.type === 'command_output.delta' ? [event.chunk] : [],
         );
         assert.deepEqual(chunks, ['line 1\n']);
+        // Claude's description titles the command while it runs and after.
+        assert.deepEqual(
+          harness.events.flatMap((event) =>
+            event.type === 'turn_item.updated' && event.turnItem.type === 'command_execution'
+              ? [`${event.turnItem.status}: ${event.turnItem.title}: ${event.turnItem.input}`]
+              : [],
+          ),
+          ['running: Build: vp run build', 'completed: Build: vp run build'],
+        );
       }).pipe(
         Effect.provideService(HostProcess.Platform, 'linux'),
         Effect.provide(
