@@ -176,7 +176,7 @@ export function FailureWords({
 /**
  * Where a plugin's files are, as a link to its folder at its commit on GitHub: the commit it is
  * pinned to, which an install or an update approves. Under it, for files from another repository
- * than the marketplace's, that the commit is the marketplace's choice (`uncheckedCommit`).
+ * than its source's, that the commit is the source's choice (`uncheckedCommit`).
  */
 export function SourceLink({
   plugin,

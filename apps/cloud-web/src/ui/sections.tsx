@@ -44,8 +44,8 @@ export type Section = {
  * workspace's own is one entry here, naming the rail section it belongs to. The first is the one
  * an address naming no section opens. The factories are no section: the Agents panel lists them
  * in a group of their own, each with its pages (`FactoriesNav`, `#/factories/<id>/<page>`).
- * Customize lists what the workspace adds to its agents: Plugins, where marketplaces are added and
- * plugins installed; Skills, which lists those every installed plugin brought; and MCPs, where the
+ * Customize lists what the workspace adds to its agents: Plugins, which are found and
+ * installed there; Skills, which lists those every installed plugin brought; and MCPs, where the
  * workspace's remote MCP servers are connected and granted to its factories, the installed plugins'
  * among them.
  *

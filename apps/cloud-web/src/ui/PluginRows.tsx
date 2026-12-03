@@ -10,8 +10,8 @@ import {
   unsupportedWords,
   UPDATE_AVAILABLE,
 } from '../domain/pluginMessages';
-import { describe, entryState, oneLine } from '../domain/plugins';
-import type { AvailablePlugin, PluginSummary } from '../domain/plugins';
+import { describe, entryState, oneLine, waitsForSync } from '../domain/plugins';
+import type { AvailablePlugin, PluginSource, PluginSummary } from '../domain/plugins';
 import { hashOfMcps } from '../domain/mcpsRoute';
 import { hashOfPlugin } from '../domain/pluginsRoute';
 import { connectWords } from '../domain/pluginsBrowse';
@@ -20,7 +20,7 @@ import { ItemRow } from './ItemRow';
 import { StateDot } from './StateDot';
 
 /*
- * A plugin's row, installed or only listed, as Plugins and a marketplace's page both draw it. It
+ * A plugin's row, installed or only listed, as Plugins and what a link leads to both draw it. It
  * opens the plugin's drawer, by its address.
  */
 
@@ -88,9 +88,13 @@ function ConnectLinks({ installId, servers }: { installId: string; servers: read
   );
 }
 
-/** A plugin a marketplace lists, with Install where the person may. */
+/**
+ * A listed plugin, with Install where the person may. One nobody opened yet looks as any other: it
+ * is read as it is opened. Only a private source's waits for that source's sync.
+ */
 export function ListedRow({
   plugin,
+  source,
   brand,
   from,
   query,
@@ -98,8 +102,10 @@ export function ListedRow({
   onInstall,
 }: {
   plugin: AvailablePlugin;
+  /** Where it comes from; null while that is not known. */
+  source: PluginSource | null;
   brand: Brand | null;
-  /** Its marketplace, said where another lists a plugin of the same name. */
+  /** Its source's name, said where another lists a plugin of the same name. */
   from?: string;
   query: string;
   href: string;
@@ -107,6 +113,7 @@ export function ListedRow({
   onInstall?: () => void;
 }) {
   const state = entryState(plugin);
+  const waits = state.kind === 'offered' && source !== null && waitsForSync(plugin, source);
   return (
     <ItemRow
       tile={<BrandTile brand={brand} name={plugin.title} />}
@@ -114,11 +121,11 @@ export function ListedRow({
       line={describe(plugin.description)}
       query={query}
       href={href}
-      quiet={state.kind === 'unsupported' || state.kind === 'pending'}
+      quiet={state.kind === 'unsupported' || waits}
       beside={
         <>
           {from !== undefined && <span className="plugins-model">{from}</span>}
-          {state.kind === 'pending' && (
+          {waits && (
             <span className="plugins-model" title={ENTRY_PENDING_HINT}>
               {ENTRY_PENDING}
             </span>
@@ -135,7 +142,7 @@ export function ListedRow({
         ) : undefined
       }
       aside={
-        state.kind === 'offered' && onInstall !== undefined ? (
+        state.kind === 'offered' && !waits && onInstall !== undefined ? (
           <button
             type="button"
             className="item-button"

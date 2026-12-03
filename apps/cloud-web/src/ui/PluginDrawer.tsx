@@ -1,5 +1,5 @@
-import { RotateCw } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoaderCircle, RotateCw } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Brand } from '../domain/brands';
 import type { McpConnection } from '../domain/mcpConnections';
@@ -10,14 +10,16 @@ import {
   countsWords,
   dependencyWords,
   DETAILS_TITLE,
-  ENTRY_INSTALL,
   ENTRY_PENDING,
   ENTRY_PENDING_HINT,
   ENTRY_UNSUPPORTED,
+  fromWords,
   HOW_AGENTS_USE_SERVERS,
+  INSTALL,
   installedFact,
   installedGivenWords,
   INSTALLED_TITLE,
+  installWaits,
   LOADING_PLUGIN,
   messageForPluginFailure,
   neededByWords,
@@ -27,8 +29,10 @@ import {
   notRunWords,
   onlyHasWords,
   OPENS_TAB,
+  placeWords,
   PREVIEW_MANAGERS_ONLY,
   problemsWords,
+  READING_PLUGIN,
   REMOVE,
   removePluginQuestion,
   removeWords,
@@ -37,11 +41,15 @@ import {
   serverLinkWords,
   sourceWords,
   uncheckedWords,
+  UNREAD_HINT,
+  UNREAD_TITLE,
   UPDATE,
   UPDATE_AVAILABLE,
   updateToWords,
   siteOf,
   versionWords,
+  WAITING_TITLE,
+  waitingWords,
 } from '../domain/pluginMessages';
 import {
   bringsNothing,
@@ -49,16 +57,20 @@ import {
   entryState,
   mayPreview,
   oneLine,
+  placeOf,
+  placeUrl,
   sourceUrl,
+  waitsForSync,
 } from '../domain/plugins';
 import type {
   AvailablePlugin,
   GitHubStanding,
-  MarketplaceView,
   McpPart,
   PluginDetail,
+  PluginCounts,
   PluginFailure,
   PluginPreview,
+  PluginSource,
   PluginsView,
   PreviewedPlugin,
 } from '../domain/plugins';
@@ -69,7 +81,8 @@ import {
   mcpOfServer,
 } from '../domain/pluginsBrowse';
 import { connectableServers } from '../domain/pluginGiven';
-import { hashOfMarketplace, hashOfPlugin } from '../domain/pluginsRoute';
+import type { OpenedPlugin } from '../domain/pluginReading';
+import { hashOfLinked, hashOfPlugin, hashOfSource } from '../domain/pluginsRoute';
 import type { PluginsRoute } from '../domain/pluginsRoute';
 import { installedGiven } from '../domain/pluginUpdate';
 import { pluginsService } from '../services/plugins';
@@ -90,26 +103,37 @@ import {
   StaleNote,
   useAskFirst,
 } from './PluginParts';
+import { SyncButton, SyncSaid, SyncWords, useSourceSync } from './SourceSync';
+import type { SyncPresses } from './SourceSync';
 import { StateDot } from './StateDot';
-import type { AvailableAnswer } from './usePlugins';
+import { usePluginPreview } from './useOpenedPlugin';
+import { useNow } from './usePoll';
 import { useReading } from './useReading';
 import { useStillOpen } from './useStillOpen';
 
 type Shared = {
   workspace: { id: string };
   gitHub: GitHubStanding;
+  presses: SyncPresses;
   /** Opens an install or an update over the drawer. */
   onDialog: (mode: PluginDialogMode) => void;
   onClose: () => void;
+  /** A sync answered, or a plugin was read: the page's lists are read again. */
+  onChanged: () => void;
 };
+
+/** The listed plugins a drawer may be of, and where they come from; null until they were read. */
+export type ListedAnswer =
+  | { kind: 'loaded'; plugins: readonly AvailablePlugin[]; sources: readonly PluginSource[] }
+  | PluginFailure
+  | null;
 
 /** What the drawer is drawn from. Kept as it was while a dialog is over it. */
 export type DrawerFacts = {
   route: PluginsRoute;
   /** The workspace's plugins; null until they were read. */
   view: PluginsView | null;
-  /** Every plugin its marketplaces list, as they were last read; null until they were. */
-  available: AvailableAnswer | null;
+  listed: ListedAnswer;
   /** The workspace's MCP connections, for an owner or admin; null while not read. */
   connections: readonly McpConnection[] | null;
   /** Counts the changes made here, each of which may have changed what the drawer shows. */
@@ -118,24 +142,24 @@ export type DrawerFacts = {
 
 /**
  * One plugin, in a drawer over the list it was opened from: an installed one, with everything it
- * brought, Update and Remove, or one a marketplace lists, with what it would bring and Install. A
- * listed one that is installed, or becomes so while its drawer is open, is the installed one.
+ * brought, Update and Remove, or a listed one, with what it would bring and Install. A listed one
+ * that is installed, or becomes so while its drawer is open, is the installed one.
  */
 export function PluginDrawer({
-  facts: { route, view, available, connections, changes },
+  facts: { route, view, listed, connections, changes },
   personId,
-  onReadAvailable,
+  onReadListed,
   onRemoved,
   ...shared
 }: Shared & {
   facts: DrawerFacts;
   personId: string;
-  /** Reads the plugins the marketplaces list again, as the person asked. */
-  onReadAvailable: () => Promise<void>;
+  /** Reads the listed plugins again, as the person asked. */
+  onReadListed: () => Promise<void>;
   /** A plugin was removed, whose drawer is still open or was closed meanwhile. */
   onRemoved: (title: string, stillOpen: boolean) => void;
 }) {
-  if (route.kind === 'list' || (route.kind === 'marketplace' && route.name === null)) return null;
+  if (route.kind === 'list' || (route.kind === 'from' && route.name === null)) return null;
   const installed = (installId: string) => (
     <InstalledDrawer
       {...shared}
@@ -150,24 +174,20 @@ export function PluginDrawer({
   );
   if (route.kind === 'plugin') return installed(route.installId);
 
-  if (available === null || view === null) {
+  if (listed === null || view === null) {
     return <PlainDrawer title={LOADING_PLUGIN} onClose={shared.onClose} />;
   }
-  if (available.kind !== 'loaded') {
+  if (listed.kind !== 'loaded') {
     return (
-      <PlainDrawer
-        title={messageForPluginFailure(available, shared.gitHub)}
-        onClose={shared.onClose}
-      >
-        <ReadAgain onRetry={onReadAvailable} />
+      <PlainDrawer title={messageForPluginFailure(listed, shared.gitHub)} onClose={shared.onClose}>
+        {listed.kind !== 'source-not-found' && <ReadAgain onRetry={onReadListed} />}
       </PlainDrawer>
     );
   }
-  const plugin = available.plugins.find(
-    (each) => each.marketplaceId === route.marketplaceId && each.name === route.name,
-  );
-  const marketplace = view.marketplaces.find((each) => each.marketplaceId === route.marketplaceId);
-  if (plugin === undefined || marketplace === undefined) {
+  const { sourceId, name } = route;
+  const plugin = listed.plugins.find((each) => each.sourceId === sourceId && each.name === name);
+  const source = listed.sources.find((each) => each.sourceId === sourceId);
+  if (plugin === undefined || source === undefined) {
     return (
       <PlainDrawer
         title={messageForPluginFailure({ kind: 'plugin-not-found' }, shared.gitHub)}
@@ -176,14 +196,7 @@ export function PluginDrawer({
     );
   }
   if (plugin.installId !== null) return installed(plugin.installId);
-  return (
-    <ListedDrawer
-      {...shared}
-      plugin={plugin}
-      marketplace={marketplace}
-      canManage={view.canManage}
-    />
-  );
+  return <ListedDrawer {...shared} plugin={plugin} source={source} canManage={view.canManage} />;
 }
 
 /** A drawer that only says something: the plugin is on its way, or is gone. */
@@ -215,8 +228,10 @@ function InstalledDrawer({
   view,
   connections,
   changes,
+  presses,
   onDialog,
   onClose,
+  onChanged,
   onRemoved,
 }: Shared & {
   installId: string;
@@ -264,6 +279,10 @@ function InstalledDrawer({
   const installed = plugin === null ? null : installedGiven(plugin);
   const updatable =
     plugin !== null && (plugin.updateAvailable !== null || installed?.kind === 'again');
+  // One that gives agents nothing is not what to press first, nor its update what to see to.
+  const isIdle =
+    plugin !== null && installed?.kind === 'nothing' && connectableServers(plugin).length === 0;
+  const source = view?.sources.find((each) => each.sourceId === said.sourceId) ?? null;
 
   async function remove() {
     setPending(true);
@@ -301,7 +320,7 @@ function InstalledDrawer({
             {updatable && installed !== null && (
               <button
                 type="button"
-                className="item-button primary"
+                className={isIdle ? 'item-button' : 'item-button primary'}
                 aria-haspopup="dialog"
                 title={
                   plugin.updateAvailable === null
@@ -309,7 +328,14 @@ function InstalledDrawer({
                     : updateToWords(plugin.updateAvailable)
                 }
                 onClick={() =>
-                  onDialog({ kind: 'update', installId, title: plugin.title, installed })
+                  onDialog({
+                    kind: 'update',
+                    installId,
+                    sourceId: plugin.sourceId,
+                    name: plugin.name,
+                    title: plugin.title,
+                    installed,
+                  })
                 }
               >
                 <RotateCw size={14} aria-hidden="true" />
@@ -348,20 +374,69 @@ function InstalledDrawer({
       {plugin === null ? (
         <ItemsLoading label={LOADING_PLUGIN} rows={2} />
       ) : (
-        <InstalledBody plugin={plugin} personId={personId} connections={connections} />
+        <InstalledBody
+          plugin={plugin}
+          source={source}
+          personId={personId}
+          connections={connections}
+          sync={
+            source?.kind === 'link' && (
+              <LinkSync
+                workspace={workspace}
+                source={source}
+                presses={presses}
+                gitHub={gitHub}
+                canManage={plugin.canManage}
+                onSynced={onChanged}
+              />
+            )
+          }
+        />
       )}
     </DetailDrawer>
   );
 }
 
+/** When a link's plugins were last checked for an update, and Sync now. */
+function LinkSync({
+  workspace,
+  source,
+  presses,
+  gitHub,
+  canManage,
+  onSynced,
+}: {
+  workspace: { id: string };
+  source: PluginSource;
+  presses: SyncPresses;
+  gitHub: GitHubStanding;
+  canManage: boolean;
+  onSynced: () => void;
+}) {
+  const sync = useSourceSync({ workspace, source, presses, onSynced });
+  return (
+    <div className="plugins-link-sync">
+      <SyncWords source={source} sync={sync} />
+      {canManage && <SyncButton source={source} sync={sync} />}
+      <SyncSaid sync={sync} gitHub={gitHub} />
+    </div>
+  );
+}
+
 function InstalledBody({
   plugin,
+  source,
   personId,
   connections,
+  sync,
 }: {
   plugin: PluginDetail;
+  /** Where it comes from; null while that is not known. */
+  source: PluginSource | null;
   personId: string;
   connections: readonly McpConnection[] | null;
+  /** When what it comes from was last checked, where nothing else on the page says so. */
+  sync: ReactNode;
 }) {
   const installed = installedGiven(plugin);
   const given = installedGivenWords(installed, connectableServers(plugin).length);
@@ -379,7 +454,6 @@ function InstalledBody({
       <Held
         held={plugin}
         withheld={installed.kind !== 'given'}
-        servers={HOW_AGENTS_USE_SERVERS}
         beside={(server) => (
           <ServerLink
             installId={plugin.installId}
@@ -394,7 +468,7 @@ function InstalledBody({
       <Problems title={problemsWords(plugin.problemList.length)} problems={plugin.problemList} />
       <Details
         facts={[
-          ['From', marketplaceLink(plugin.marketplaceId, plugin.marketplace)],
+          ['From', source === null ? oneLine(plugin.source) : fromLink(source)],
           ['Version', versionWords(plugin.version)],
           ['Author', plugin.author === undefined ? null : oneLine(plugin.author, 80)],
           ['Licence', plugin.license === undefined ? null : oneLine(plugin.license, 40)],
@@ -402,7 +476,9 @@ function InstalledBody({
           ['Website', websiteOf(plugin.homepage)],
         ]}
         source={plugin}
-      />
+      >
+        {sync}
+      </Details>
     </>
   );
 }
@@ -461,47 +537,59 @@ function Needs({ plugin }: { plugin: PluginDetail }) {
   );
 }
 
-// A plugin a marketplace lists.
-
-type Preview = { kind: 'loaded'; preview: PluginPreview } | PluginFailure;
+// A listed plugin.
 
 function ListedDrawer({
   workspace,
   gitHub,
   plugin,
-  marketplace,
+  source,
   canManage,
   onDialog,
   onClose,
-}: Shared & { plugin: AvailablePlugin; marketplace: MarketplaceView; canManage: boolean }) {
-  const { marketplaceId, name, title, commit } = plugin;
+  onChanged,
+}: Shared & { plugin: AvailablePlugin; source: PluginSource; canManage: boolean }) {
+  const id = useId();
+  const { sourceId, name, title } = plugin;
   const state = entryState(plugin);
-  const looks = state.kind === 'offered' && mayPreview({ ...marketplace, canManage });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another commit is another answer.
-  const read = useCallback(
-    async (): Promise<Preview> =>
-      looks
-        ? pluginsService.preview({ id: workspace.id }, marketplaceId, name)
-        : { kind: 'plugin-not-synced' },
-    [workspace.id, marketplaceId, name, commit, looks],
-  );
-  const { state: reading, reload } = useReading(read);
-  const answer = reading?.answer ?? null;
-  const preview = answer?.kind === 'loaded' ? answer.preview : null;
-  const [first] = preview?.plugins ?? [];
-  const brand: Brand | null = brandOfListed(plugin, marketplace);
+  const looks = mayPreview(source, canManage);
+  const waits = waitsForSync(plugin, source);
+  // What can't be read is known from the list alone; anything else is read as it opens.
+  const asks = looks && !waits && plugin.place.kind !== 'unsupported';
+  const { opened, again } = usePluginPreview({ workspaceId: workspace.id, sourceId, name, asks });
+  const shown = standingOf({ asks, state: state.kind === 'unsupported' ? state : null, opened });
+  const [first] = shown.kind === 'loaded' ? shown.held.plugins : [];
+  // What was read here for the first time, the list says too: its logo, what it brings.
+  const readHere = shown.kind === 'loaded' && plugin.state !== 'ready';
+  const told = useRef(false);
+  useEffect(() => {
+    if (!readHere || told.current) return;
+    told.current = true;
+    onChanged();
+  }, [readHere, onChanged]);
+  const brand: Brand | null = brandOfListed(plugin, source);
+  const held = installWaits(shown);
+  const offers = state.kind === 'offered' || shown.kind === 'loaded';
   return (
     <DetailDrawer
       tile={<BrandTile brand={brand} name={title} size={44} />}
       title={oneLine(title)}
       line={describe(plugin.description)}
       state={
-        plugin.counts !== null && (
-          <span className="plugins-model">{countsWords(plugin.counts)}</span>
-        )
+        <span id={`${id}-standing`} className="plugins-standing" role="status">
+          {asks && shown.kind === 'reading' && plugin.counts === null ? (
+            <>
+              <LoaderCircle className="connections-spin" size={12} aria-hidden="true" />
+              {READING_PLUGIN}
+            </>
+          ) : (
+            standingWords({ shown, counts: first?.counts ?? plugin.counts, waits })
+          )}
+        </span>
       }
       actions={
-        looks &&
+        asks &&
+        offers &&
         canManage && (
           <button
             type="button"
@@ -510,58 +598,190 @@ function ListedDrawer({
               first !== undefined && givesNothing(first) ? 'item-button' : 'item-button primary'
             }
             aria-haspopup="dialog"
-            onClick={() => onDialog({ kind: 'install', marketplaceId, name, title })}
+            aria-disabled={held !== null || shown.kind !== 'loaded'}
+            aria-describedby={held === null ? undefined : `${id}-standing`}
+            title={held ?? undefined}
+            onClick={() => {
+              if (shown.kind === 'loaded') onDialog({ kind: 'install', sourceId, name, title });
+            }}
           >
-            {ENTRY_INSTALL}
+            {INSTALL}
           </button>
         )
       }
       onClose={onClose}
     >
-      {state.kind === 'unsupported' && (
-        <NoticeCard tone="plain" title={ENTRY_UNSUPPORTED}>
-          {state.message !== null && <p>{describe(state.message)}</p>}
-        </NoticeCard>
-      )}
-      {state.kind === 'pending' && (
+      <ListedFacts plugin={plugin} source={source} read={first ?? null} />
+      {waits ? (
         <NoticeCard tone="plain" title={ENTRY_PENDING}>
           <p>{ENTRY_PENDING_HINT}</p>
         </NoticeCard>
-      )}
-      {state.kind === 'offered' && !looks && (
+      ) : !looks ? (
         <p className="plugins-quiet">{PREVIEW_MANAGERS_ONLY}</p>
+      ) : (
+        <Opened shown={shown} gitHub={gitHub} onAgain={again} />
       )}
-      {looks &&
-        (answer === null ? (
-          <ItemsLoading label={LOADING_PLUGIN} rows={2} />
-        ) : first === undefined ? (
-          <div className="plugins-unread">
-            <p className="plugins-quiet" role="alert">
-              {answer.kind === 'loaded' ? null : <FailureWords failure={answer} gitHub={gitHub} />}
-            </p>
-            <ReadAgain onRetry={() => reload()} />
-          </div>
-        ) : (
-          <>
-            <Held held={first} plain servers={HOW_AGENTS_USE_SERVERS} />
-            <NotUsed held={first} />
-            <Problems title={problemsWords(first.problems.length)} problems={first.problems} />
-          </>
-        ))}
-      <Details
-        facts={[
-          ['From', marketplaceLink(marketplaceId, marketplace.title)],
-          ['Version', versionWords(plugin.version)],
-          ['Author', plugin.author === undefined ? null : oneLine(plugin.author, 80)],
-          ['Licence', first?.license === undefined ? null : oneLine(first.license, 40)],
-          ['Category', plugin.category === undefined ? null : oneLine(plugin.category, 40)],
-          ['Website', websiteOf(first?.homepage)],
-        ]}
-        source={first ?? null}
-      />
     </DetailDrawer>
   );
 }
+
+type Preview = PluginPreview;
+
+/** What a drawer shows: what opening it came to, or what the list says before it does. */
+function standingOf({
+  asks,
+  state,
+  opened,
+}: {
+  asks: boolean;
+  state: { message: string | null } | null;
+  opened: OpenedPlugin<Preview>;
+}): OpenedPlugin<Preview> {
+  const isOpen = asks && opened.kind !== 'reading';
+  return isOpen || state === null ? opened : { kind: 'refused', problem: state.message };
+}
+
+/** The one line under its name: what it brings, or why that is not known. */
+function standingWords({
+  shown,
+  counts,
+  waits,
+}: {
+  shown: OpenedPlugin<Preview>;
+  counts: PluginCounts | null;
+  waits: boolean;
+}): string {
+  if (shown.kind === 'refused') return ENTRY_UNSUPPORTED;
+  if (counts !== null) return countsWords(counts);
+  if (shown.kind === 'unread') return UNREAD_TITLE;
+  return waits || shown.kind === 'waiting' ? WAITING_TITLE : '';
+}
+
+/** What opening a listed plugin came to: what it brings, or why that can't be shown yet. */
+function Opened({
+  shown,
+  gitHub,
+  onAgain,
+}: {
+  shown: OpenedPlugin<Preview>;
+  gitHub: GitHubStanding;
+  onAgain: () => void;
+}) {
+  const now = new Date(useNow(60_000));
+  switch (shown.kind) {
+    case 'reading':
+      return (
+        <div className="plugins-reading">
+          <ItemsLoading rows={3} />
+        </div>
+      );
+    case 'waiting':
+      return (
+        <NoticeCard tone="plain" title={WAITING_TITLE}>
+          <p>{waitingWords(shown.resumesAt, now)}</p>
+        </NoticeCard>
+      );
+    case 'refused':
+      return (
+        <NoticeCard tone="plain" title={ENTRY_UNSUPPORTED}>
+          {shown.problem !== null && <p>{describe(shown.problem)}</p>}
+        </NoticeCard>
+      );
+    case 'unread':
+      return (
+        <NoticeCard tone="plain" title={UNREAD_TITLE} role="alert">
+          <p>{UNREAD_HINT}</p>
+          <ReadAgain onRetry={async () => onAgain()} />
+        </NoticeCard>
+      );
+    case 'failed':
+      return (
+        <div className="plugins-unread">
+          <p className="plugins-quiet" role="alert">
+            <FailureWords failure={shown.failure} gitHub={gitHub} />
+          </p>
+          <ReadAgain onRetry={async () => onAgain()} />
+        </div>
+      );
+    case 'loaded': {
+      const [first] = shown.held.plugins;
+      if (first === undefined) return null;
+      return (
+        <div className="plugins-arrives">
+          <Held held={first} plain />
+          <NotUsed held={first} />
+          <Problems title={problemsWords(first.problems.length)} problems={first.problems} />
+        </div>
+      );
+    }
+  }
+}
+
+/**
+ * Where a listed plugin is and who wrote it, over what it brings: what the list says first, so
+ * nothing on screen moves as the rest is read and joins its end.
+ */
+function ListedFacts({
+  plugin,
+  source,
+  read,
+}: {
+  plugin: AvailablePlugin;
+  source: PluginSource;
+  read: PreviewedPlugin | null;
+}) {
+  const place = placeOf(plugin, source);
+  const author = plugin.author ?? read?.author;
+  const version = plugin.version ?? read?.version;
+  const known: Array<FactRow & { late: boolean }> = [
+    { late: false, label: 'From', value: fromLink(source) },
+    {
+      late: plugin.author === undefined,
+      label: 'Author',
+      value: author === undefined ? null : oneLine(author, 80),
+    },
+    {
+      late: false,
+      label: 'Category',
+      value: plugin.category === undefined ? null : oneLine(plugin.category, 40),
+    },
+    { late: plugin.version === undefined, label: 'Version', value: versionWords(version) },
+    {
+      late: true,
+      label: 'Licence',
+      value: read?.license === undefined ? null : oneLine(read.license, 40),
+    },
+    { late: true, label: 'Website', value: websiteOf(read?.homepage) },
+  ];
+  const unchecked = uncheckedWords(read?.uncheckedCommit ?? null);
+  return (
+    <div className="plugins-listed-facts">
+      {(read !== null || place !== null) && (
+        <p className="plugins-source">
+          {read !== null ? (
+            <GitHubLink href={sourceUrl(read.repository, read.commit, read.path)}>
+              {sourceWords(read)}
+            </GitHubLink>
+          ) : (
+            place !== null && (
+              <GitHubLink href={placeUrl(place.repository, place.path)}>
+                {placeWords(place)}
+              </GitHubLink>
+            )
+          )}
+        </p>
+      )}
+      <FactsList
+        facts={[...known.filter(({ late }) => !late), ...known.filter(({ late }) => late)].filter(
+          ({ value }) => value !== null && value !== '',
+        )}
+      />
+      {unchecked !== null && <p className="plugins-quiet">{unchecked}</p>}
+    </div>
+  );
+}
+
+type FactRow = { label: string; value: ReactNode };
 
 // What both drawers show.
 
@@ -573,18 +793,17 @@ function Held({
   held,
   withheld,
   plain,
-  servers,
   beside,
 }: {
   held: HeldPlugin;
   withheld?: boolean;
   /** It is not installed, so no skill of it says whether agents are given it. */
   plain?: boolean;
-  /** What it takes for an agent to use one of its servers. */
-  servers: ReactNode;
   /** What stands beside a server's name. */
   beside?: (server: McpPart) => ReactNode;
 }) {
+  // Said only where there is one an agent could use: a program can't be connected.
+  const usable = connectableServers(held).length > 0;
   if (bringsNothing(held.counts)) {
     return <p className="plugins-quiet">{onlyHasWords(held) ?? BRINGS_NOTHING}</p>;
   }
@@ -596,7 +815,11 @@ function Held({
       plain={plain}
       startIn={plain === true ? 'source' : undefined}
       beside={beside}
-      notes={{ mcpServers: <p className="connections-group-purpose">{servers}</p> }}
+      notes={
+        usable
+          ? { mcpServers: <p className="connections-group-purpose">{HOW_AGENTS_USE_SERVERS}</p> }
+          : {}
+      }
     />
   );
 }
@@ -623,6 +846,7 @@ function NotUsed({ held }: { held: HeldPlugin }) {
 function Details({
   facts,
   source,
+  children,
 }: {
   facts: ReadonlyArray<readonly [label: string, value: ReactNode]>;
   source: {
@@ -631,6 +855,7 @@ function Details({
     commit: string;
     uncheckedCommit: string | null;
   } | null;
+  children?: ReactNode;
 }) {
   const unchecked = source === null ? null : uncheckedWords(source.uncheckedCommit);
   const shown: Fact[] = facts
@@ -655,14 +880,20 @@ function Details({
   return (
     <DrawerSection title={DETAILS_TITLE}>
       <FactsList facts={shown} />
+      {children}
     </DrawerSection>
   );
 }
 
-function marketplaceLink(id: string, title: string): ReactNode {
+/** Where a plugin comes from, as a link to the plugins of it. */
+function fromLink(source: PluginSource): ReactNode {
+  const { kind, sourceId } = source;
   return (
-    <a className="plugins-link" href={hashOfMarketplace(id)}>
-      {oneLine(title)}
+    <a
+      className="plugins-link"
+      href={kind === 'link' ? hashOfLinked(sourceId) : hashOfSource(sourceId)}
+    >
+      {fromWords(source)}
     </a>
   );
 }

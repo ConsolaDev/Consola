@@ -1,4 +1,4 @@
-/* A marketplace's sync (`MarketplaceSync`), and the check that draws itself when something is done. */
+/* A source's sync (`SourceSync`), and the check that draws itself when something is done. */
 
 /* The mark sits in the line, so a long one wraps under it as words do. */
 .sync-words svg {

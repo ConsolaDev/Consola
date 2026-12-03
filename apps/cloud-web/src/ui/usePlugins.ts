@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { McpConnection } from '../domain/mcpConnections';
-import type { AvailablePlugin, PluginDetail, PluginFailure, PluginsView } from '../domain/plugins';
+import type {
+  AvailablePlugin,
+  PluginDetail,
+  PluginFailure,
+  PluginSourceDetail,
+  PluginsView,
+} from '../domain/plugins';
 import { mcpConnectionsService } from '../services/mcpConnections';
 import { pluginsService } from '../services/plugins';
 import { useReading } from './useReading';
 
 export type PluginsAnswer = { kind: 'loaded'; plugins: PluginsView } | PluginFailure;
 
-/** The workspace's plugins, marketplaces and everything the plugins brought. */
+/** The workspace's plugins, where they come from and everything they brought. */
 export function usePlugins(workspaceId: string) {
   const read = useCallback(
     (): Promise<PluginsAnswer> => pluginsService.load({ id: workspaceId }),
@@ -18,11 +24,25 @@ export function usePlugins(workspaceId: string) {
 
 export type AvailableAnswer = { kind: 'loaded'; plugins: AvailablePlugin[] } | PluginFailure;
 
-/** Every plugin the workspace's marketplaces list, installed or not. */
+/** Every plugin of the lists Consola keeps and of the private sources, installed or not. */
 export function useAvailablePlugins(workspaceId: string) {
   const read = useCallback(
     (): Promise<AvailableAnswer> => pluginsService.available({ id: workspaceId }),
     [workspaceId],
+  );
+  return useReading(read);
+}
+
+export type LinkedAnswer = { kind: 'loaded'; detail: PluginSourceDetail } | PluginFailure;
+
+/** What a GitHub link leads to; not found while there is none to read (`sourceId` null). */
+export function useLinkedSource(workspaceId: string, sourceId: string | null) {
+  const read = useCallback(
+    async (): Promise<LinkedAnswer> =>
+      sourceId === null
+        ? { kind: 'source-not-found' }
+        : pluginsService.source({ id: workspaceId }, sourceId),
+    [workspaceId, sourceId],
   );
   return useReading(read);
 }

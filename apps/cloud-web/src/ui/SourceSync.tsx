@@ -12,26 +12,22 @@ import {
   UNTIL_LIMIT_RESETS,
   UP_TO_DATE,
 } from '../domain/pluginMessages';
-import type {
-  GitHubStanding,
-  MarketplaceDetail,
-  MarketplaceView,
-  PluginFailure,
-} from '../domain/plugins';
+import type { GitHubStanding, PluginFailure, PluginSource } from '../domain/plugins';
 import { pluginsService } from '../services/plugins';
 import { FailureWords, useLimited } from './PluginParts';
 import { useNow } from './usePoll';
-import './MarketplaceSync.css';
+import './SourceSync.css';
 
 /*
- * A marketplace's sync with GitHub: when it last was, and Sync now, on its page and on its row in
- * Plugins. Owners and admins sync it; a member sees the time.
+ * A source's sync with GitHub: when it last was, and Sync now, under its chip and on its row in
+ * Plugins, and in the drawer of a plugin added by link. Owners and admins sync it; a member sees
+ * the time.
  */
 
 /** How long "Up to date" stays before the time takes its place. */
 const CURRENT_MS = 2000;
 
-export type MarketplaceSync = {
+export type SourceSync = {
   /** A press, or the server, is syncing it. */
   running: boolean;
   /** It just came up to date. */
@@ -54,42 +50,42 @@ type Press = {
 
 const NO_PRESS: Press = { asking: false, current: false, said: null, failure: null };
 
-/** The presses of Sync now on a page, by marketplace. */
+/** The presses of Sync now on a page, by source. */
 export type SyncPresses = {
-  of: (marketplaceId: string) => Press;
-  change: (marketplaceId: string, change: Partial<Press>) => void;
+  of: (sourceId: string) => Press;
+  change: (sourceId: string, change: Partial<Press>) => void;
 };
 
-/** A page's presses, held once, so a marketplace shown twice on it says the same in both places. */
+/** A page's presses, held once, so a source shown twice on it says the same in both places. */
 export function useSyncPresses(): SyncPresses {
   const [presses, setPresses] = useState<ReadonlyMap<string, Press>>(new Map());
   return {
-    of: (marketplaceId) => presses.get(marketplaceId) ?? NO_PRESS,
-    change: (marketplaceId, change) =>
+    of: (sourceId) => presses.get(sourceId) ?? NO_PRESS,
+    change: (sourceId, change) =>
       setPresses((before) => {
-        const press = { ...(before.get(marketplaceId) ?? NO_PRESS), ...change };
-        return new Map(before).set(marketplaceId, press);
+        const press = { ...(before.get(sourceId) ?? NO_PRESS), ...change };
+        return new Map(before).set(sourceId, press);
       }),
   };
 }
 
-/** One marketplace's sync: what it is doing, and what a press of Sync now came to. */
-export function useMarketplaceSync({
+/** One source's sync: what it is doing, and what a press of Sync now came to. */
+export function useSourceSync({
   workspace,
-  marketplace,
+  source,
   presses,
   onSynced,
 }: {
   workspace: { id: string };
-  marketplace: MarketplaceView;
+  source: PluginSource;
   presses: SyncPresses;
   /** It was read again, whatever came of it: what the page shows of it is replaced. */
-  onSynced: (marketplace: MarketplaceDetail) => void;
-}): MarketplaceSync {
-  const { marketplaceId, syncState } = marketplace;
-  const { asking, current, said, failure } = presses.of(marketplaceId);
+  onSynced: () => void;
+}): SourceSync {
+  const { sourceId, syncState } = source;
+  const { asking, current, said, failure } = presses.of(sourceId);
   const limited = useLimited(failure);
-  const change = useEffectEvent((to: Partial<Press>) => presses.change(marketplaceId, to));
+  const change = useEffectEvent((to: Partial<Press>) => presses.change(sourceId, to));
 
   // A sync the page watched to its end is up to date too.
   const was = useRef(syncState);
@@ -105,20 +101,20 @@ export function useMarketplaceSync({
 
   async function sync() {
     if (asking || limited || syncState === 'syncing') return;
-    const now = (to: Partial<Press>) => presses.change(marketplaceId, to);
+    const now = (to: Partial<Press>) => presses.change(sourceId, to);
     now({ asking: true, said: null, failure: null });
-    const answer = await pluginsService.refreshMarketplace(workspace, marketplaceId);
-    if (answer.kind === 'refreshed') {
-      onSynced(answer.marketplace);
-      const outcome = syncOutcome(marketplace, answer.marketplace);
+    const answer = await pluginsService.sync(workspace, sourceId);
+    if (answer.kind === 'synced') {
+      onSynced();
+      const outcome = syncOutcome(source, answer.source);
       if (outcome === 'current') now({ current: true });
-      if (outcome === 'held') now({ said: heldWords(answer.marketplace, new Date()) });
+      if (outcome === 'held') now({ said: heldWords(answer.source, new Date()) });
     } else if (answer.kind === 'github-rate-limited' || answer.kind === 'repository-unavailable') {
-      // The refusal says no time: the marketplace, read again, says when it syncs next.
-      const again = await pluginsService.loadMarketplace(workspace, marketplaceId);
+      // The refusal may say no time: the source, read again, says when it syncs next.
+      const again = await pluginsService.source(workspace, sourceId);
       if (again.kind === 'loaded') {
-        onSynced(again.marketplace);
-        now({ said: heldWords(again.marketplace, new Date(), true) });
+        onSynced();
+        now({ said: heldWords(again.detail.source, new Date(), true) });
       } else {
         now({ failure: answer });
       }
@@ -132,44 +128,49 @@ export function useMarketplaceSync({
 }
 
 /**
- * Where a marketplace's sync stands, in a few words that keep up with the clock: amber only when
+ * Where a source's sync stands, in a few words that keep up with the clock: amber only when
  * something went wrong. The exact time is its title.
  */
 export function SyncWords({
-  marketplace,
+  source,
   sync,
 }: {
-  marketplace: MarketplaceView;
-  sync: Pick<MarketplaceSync, 'running' | 'current'>;
+  source: PluginSource;
+  sync: Pick<SourceSync, 'running' | 'current'>;
 }) {
   const now = new Date(useNow(60_000));
-  const failed = syncFailed(marketplace) && !sync.running;
+  const failed = syncFailed(source) && !sync.running;
   return (
     <span
       className="sync-words"
       data-failed={failed || undefined}
-      title={sync.running ? undefined : lastSyncTitle(marketplace, now)}
+      title={sync.running ? undefined : lastSyncTitle(source, now)}
     >
       {failed && <TriangleAlert size={13} aria-hidden="true" />}
       <span>
         {sync.current
           ? UP_TO_DATE
-          : sync.running && marketplace.syncState !== 'syncing'
+          : sync.running && source.syncState !== 'syncing'
             ? SYNCING
-            : syncWords(marketplace, now)}
+            : syncWords(source, now)}
       </span>
     </span>
   );
 }
 
+/** What is synced, as Sync now's name says it: a list by its title, else the repository. */
+function syncedName({ kind, title, repository }: PluginSource): string {
+  return kind === 'list' ? title : repository;
+}
+
 /** Sync now: its arrow turns while it does, and is a check for a moment once it is up to date. */
 export function SyncButton({
-  marketplace,
+  source,
   sync,
   silent = false,
 }: {
-  marketplace: MarketplaceView;
-  sync: MarketplaceSync;
+  source: PluginSource;
+  sync: SourceSync;
   /** Another of its buttons on the page tells a screen reader how it goes. */
   silent?: boolean;
 }) {
@@ -179,7 +180,7 @@ export function SyncButton({
         type="button"
         className="item-button bare sync-button"
         aria-disabled={sync.running || sync.limited}
-        aria-label={syncNowWords(marketplace.title)}
+        aria-label={syncNowWords(syncedName(source))}
         title={sync.limited ? UNTIL_LIMIT_RESETS : undefined}
         onClick={() => void sync.sync()}
       >
@@ -209,7 +210,7 @@ export function SyncSaid({
   gitHub,
   silent = false,
 }: {
-  sync: Pick<MarketplaceSync, 'said' | 'failure'>;
+  sync: Pick<SourceSync, 'said' | 'failure'>;
   gitHub: GitHubStanding;
   /** It is said elsewhere on the page too, which is where a screen reader hears it. */
   silent?: boolean;

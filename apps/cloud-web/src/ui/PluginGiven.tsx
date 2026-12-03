@@ -234,9 +234,12 @@ function WhenNear({ children }: { children: () => ReactNode }) {
 export function Changes({
   preview,
   standing,
+  gives,
 }: {
   preview: PluginUpdatePreview;
   standing: UpdateStanding;
+  /** Whether agents get something of it, or did: only then is what can't be compared a warning. */
+  gives: boolean;
 }) {
   const [plugin] = preview.plugins;
   const { carried } = preview.changes;
@@ -250,8 +253,8 @@ export function Changes({
       </h3>
       {standing.kind === 'new' &&
         standing.reasons.map((reason) => (
-          <p key={reason} className="plugins-unseen">
-            <TriangleAlert size={14} aria-hidden="true" />
+          <p key={reason} className={gives ? 'plugins-unseen' : 'plugins-quiet'}>
+            {gives && <TriangleAlert size={14} aria-hidden="true" />}
             <span>{reason}</span>
           </p>
         ))}

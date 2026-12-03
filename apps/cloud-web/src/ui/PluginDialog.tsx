@@ -1,5 +1,5 @@
 import { LoaderCircle, TriangleAlert, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { mcpDialogClosed, openMcpDialog } from '../domain/mcpConnections';
 import {
   ALREADY_INSTALLED,
@@ -9,12 +9,12 @@ import {
   CLOSE,
   countsWords,
   DONE,
+  ENTRY_UNSUPPORTED,
   HOW_AGENTS_USE_SERVERS,
   INSTALL,
   installedNotice,
   INSTALLING,
   installTitle,
-  LOADING_PLUGIN,
   missingWords,
   NOT_GIVEN_TITLE,
   NOT_INSTALLED_TITLE,
@@ -26,15 +26,20 @@ import {
   previewFacts,
   previewMovedWords,
   problemsWords,
+  READING_PLUGIN,
   TRUST_INSTALL_TITLE,
   TRUST_UPDATE_TITLE,
   trustWords,
   uncheckedWords,
+  UNREAD_HINT,
+  UNREAD_TITLE,
   UNTIL_LIMIT_RESETS,
   UPDATE,
   updatedNotice,
   updateTitle,
   UPDATING,
+  WAITING_TITLE,
+  waitingWords,
 } from '../domain/pluginMessages';
 import {
   approvalOf,
@@ -56,25 +61,31 @@ import type {
 } from '../domain/plugins';
 import { givesNothing } from '../domain/pluginsBrowse';
 import { agentsGet, connectableServers } from '../domain/pluginGiven';
+import type { OpenedPlugin } from '../domain/pluginReading';
 import { hashOfPlugin } from '../domain/pluginsRoute';
-import { standingOf } from '../domain/pluginUpdate';
+import { standingOf as standingFor } from '../domain/pluginUpdate';
 import type { InstalledGiven, UpdateStanding } from '../domain/pluginUpdate';
 import { pluginsService } from '../services/plugins';
-import { ConnectionsLoading, TryAgain } from './ConnectionParts';
-import { DrawnCheck } from './MarketplaceSync';
+import { TryAgain } from './ConnectionParts';
+import { ItemsLoading } from './ItemRow';
 import './NewFactoryDialog.css';
 import { NoticeCard } from './NoticeCard';
 import { Changes, Given } from './PluginGiven';
 import type { GivenOpen } from './PluginGiven';
 import { FailureWords, PartSections, Problems, SourceLink, useLimited } from './PluginParts';
-import { useReading } from './useReading';
+import { DrawnCheck } from './SourceSync';
+import { useOpenedPlugin } from './useOpenedPlugin';
+import { useNow } from './usePoll';
 
-/** What the dialog is for: a marketplace's plugin to look at and install, or one to update. */
+/** What the dialog is for: a listed plugin to look at and install, or an installed one to update. */
 export type PluginDialogMode =
-  | { kind: 'install'; marketplaceId: string; name: string; title: string }
+  | { kind: 'install'; sourceId: string; name: string; title: string }
   | {
       kind: 'update';
       installId: string;
+      /** Where it comes from and its name there, by which its new version is read. */
+      sourceId: string;
+      name: string;
       title: string;
       /** What it gives agents as it is installed. */
       installed: InstalledGiven;
@@ -83,7 +94,7 @@ export type PluginDialogMode =
 /** The key the dialog is mounted under, so each open starts afresh. */
 export function pluginDialogKey(mode: PluginDialogMode): string {
   return mode.kind === 'install'
-    ? `install ${mode.marketplaceId} ${mode.name}`
+    ? `install ${mode.sourceId} ${mode.name}`
     : `update ${mode.installId}`;
 }
 
@@ -91,7 +102,7 @@ type Shown =
   | { kind: 'install'; preview: PluginPreview }
   /** With how it stands against what was approved, decided once for all the dialog shows. */
   | { kind: 'update'; preview: PluginUpdatePreview; standing: UpdateStanding };
-type Answer = ({ kind: 'loaded' } & { shown: Shown }) | PluginFailure;
+type Answer = { kind: 'loaded'; held: Shown } | PluginFailure;
 
 /** What was done: what to say, where to open it, and what did not come. */
 type Done = { notice: string; installId: string | null; missing: MissingPlugin[] };
@@ -111,9 +122,10 @@ function offers(shown: Shown): boolean {
     : previewOffers(shown.preview) === 'install';
 }
 
-/** Whether any plugin of an install would give agents something. */
-function gives(shown: Shown): boolean {
-  return shown.preview.plugins.some((plugin) => !givesNothing(plugin));
+/** Whether agents get something of it: of any plugin it brings, or of what an update replaces. */
+function gives(shown: Shown, mode: PluginDialogMode): boolean {
+  const gave = mode.kind === 'update' && mode.installed.kind !== 'nothing';
+  return gave || shown.preview.plugins.some((plugin) => !givesNothing(plugin));
 }
 
 /**
@@ -145,29 +157,28 @@ export function PluginDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const done = useRef<HTMLButtonElement>(null);
-  const read = useCallback(async (): Promise<Answer> => {
+  async function read(): Promise<Answer> {
     const at = { id: workspace.id };
     if (mode.kind === 'update') {
       const answer = await pluginsService.previewUpdate(at, mode.installId);
-      return answer.kind === 'loaded'
-        ? {
-            kind: 'loaded',
-            shown: {
-              kind: 'update',
-              preview: answer.preview,
-              standing: standingOf(answer.preview, mode.installed),
-            },
-          }
-        : answer;
+      if (answer.kind !== 'loaded') return answer;
+      const { preview } = answer;
+      const standing = standingFor(preview, mode.installed);
+      return { kind: 'loaded', held: { kind: 'update', preview, standing } };
     }
-    const answer = await pluginsService.preview(at, mode.marketplaceId, mode.name);
-    return answer.kind === 'loaded'
-      ? { kind: 'loaded', shown: { kind: 'install', preview: answer.preview } }
-      : answer;
-  }, [workspace.id, mode]);
-  const preview = useReading(read);
+    const answer = await pluginsService.preview(at, mode.sourceId, mode.name);
+    if (answer.kind !== 'loaded') return answer;
+    return { kind: 'loaded', held: { kind: 'install', preview: answer.preview } };
+  }
+  const { opened, again, replace } = useOpenedPlugin({
+    id: pluginDialogKey(mode),
+    asks: true,
+    // An update is stored as its sync found it, so it is read from GitHub only if it is not.
+    readsFirst: mode.kind === 'install',
+    at: { workspaceId: workspace.id, sourceId: mode.sourceId, name: mode.name },
+    load: read,
+  });
   const [pending, setPending] = useState(false);
-  const [retrying, setRetrying] = useState(false);
   const [failure, setFailure] = useState<PluginFailure | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
   const [finished, setFinished] = useState<Done | null>(null);
@@ -185,10 +196,9 @@ export function PluginDialog({
     if (finished !== null) done.current?.focus();
   }, [finished]);
 
-  const answer = preview.state?.answer ?? null;
-  const shown = answer?.kind === 'loaded' ? answer.shown : null;
+  const shown = opened.kind === 'loaded' ? opened.held : null;
   // A limit for reading GitHub holds Try again, Install and Update until it resets.
-  const readLimited = useLimited(answer !== null && answer.kind !== 'loaded' ? answer : null);
+  const readLimited = useLimited(opened.kind === 'failed' ? opened.failure : null);
   const approveLimited = useLimited(failure);
   const updating = mode.kind === 'update';
   const title = updating ? updateTitle(mode.title) : installTitle(mode.title);
@@ -202,7 +212,7 @@ export function PluginDialog({
     const result =
       mode.kind === 'update'
         ? await pluginsService.update(workspace, mode.installId, approval)
-        : await pluginsService.install(workspace, mode.marketplaceId, mode.name, approval);
+        : await pluginsService.install(workspace, mode.sourceId, mode.name, approval);
     if (result.kind === 'installed') {
       setFinished({
         notice: installedNotice(result.answer),
@@ -220,8 +230,8 @@ export function PluginDialog({
     } else if (result.kind === 'plugin-moved') {
       const now = await read();
       if (now.kind === 'loaded') {
-        preview.replace(now);
-        setMoved(previewMovedWords(movesBetween(seen.preview, now.shown.preview)));
+        replace(now.held);
+        setMoved(previewMovedWords(movesBetween(seen.preview, now.held.preview)));
         body.current?.scrollTo({ top: 0 });
       } else {
         setFailure(now);
@@ -280,27 +290,17 @@ export function PluginDialog({
               <span>{moved}</span>
             </p>
           )}
-          <Previewed shown={shown} />
+          <Previewed shown={shown} gives={gives(shown, mode)} />
         </div>
-      ) : answer === null || answer.kind === 'loaded' ? (
-        <div className="plugins-dialog-body connections">
-          <ConnectionsLoading label={LOADING_PLUGIN} rows={1} />
-        </div>
-      ) : (
+      ) : opened.kind === 'failed' ? (
         <div className="plugins-dialog-body">
           <p className="connections-error" role="alert">
-            <FailureWords failure={answer} gitHub={gitHub} onLeave={onClose} />
+            <FailureWords failure={opened.failure} gitHub={gitHub} onLeave={onClose} />
           </p>
-          {!readLimited && (
-            <TryAgain
-              pending={retrying}
-              onPress={() => {
-                setRetrying(true);
-                void preview.reload().then(() => setRetrying(false));
-              }}
-            />
-          )}
+          {!readLimited && <TryAgain pending={false} onPress={again} />}
         </div>
+      ) : (
+        <NotShownYet opened={opened} onAgain={again} />
       )}
 
       <div className="plugins-dialog-foot">
@@ -343,7 +343,7 @@ export function PluginDialog({
                   className={[
                     'button',
                     // One that gives agents nothing is not what to press first.
-                    updating || gives(shown) ? 'primary' : '',
+                    gives(shown, mode) ? 'primary' : '',
                     approveLimited ? 'plugins-held' : '',
                   ]
                     .filter(Boolean)
@@ -366,6 +366,53 @@ export function PluginDialog({
   );
 }
 
+/** The body while it is read from GitHub, and why it can't be read or installed. */
+function NotShownYet({ opened, onAgain }: { opened: OpenedPlugin; onAgain: () => void }) {
+  const now = new Date(useNow(60_000));
+  switch (opened.kind) {
+    case 'reading':
+      return (
+        <div className="plugins-dialog-body connections">
+          <p className="plugins-standing" role="status">
+            <LoaderCircle className="connections-spin" size={12} aria-hidden="true" />
+            {READING_PLUGIN}
+          </p>
+          <div className="plugins-reading">
+            <ItemsLoading rows={2} />
+          </div>
+        </div>
+      );
+    case 'waiting':
+      return (
+        <div className="plugins-dialog-body">
+          <NoticeCard tone="plain" title={WAITING_TITLE} role="status">
+            <p>{waitingWords(opened.resumesAt, now)}</p>
+          </NoticeCard>
+        </div>
+      );
+    case 'unread':
+      return (
+        <div className="plugins-dialog-body">
+          <NoticeCard tone="plain" title={UNREAD_TITLE} role="alert">
+            <p>{UNREAD_HINT}</p>
+            <TryAgain pending={false} onPress={onAgain} />
+          </NoticeCard>
+        </div>
+      );
+    case 'refused':
+      return (
+        <div className="plugins-dialog-body">
+          <NoticeCard tone="plain" title={ENTRY_UNSUPPORTED} role="status">
+            {opened.problem !== null && <p>{describe(opened.problem)}</p>}
+          </NoticeCard>
+        </div>
+      );
+    case 'loaded':
+    case 'failed':
+      return null;
+  }
+}
+
 /** How the files of the plugin asked for start: as new where nothing can be compared. */
 function givenOpen(shown: Shown): GivenOpen {
   if (shown.kind === 'install') return 'listed';
@@ -373,8 +420,8 @@ function givenOpen(shown: Shown): GivenOpen {
 }
 
 /** The plugins a preview brings, the plugin asked for first, and what to know before going on. */
-function Previewed({ shown }: { shown: Shown }) {
-  const { plugins, missing, marketplaceRepository } = shown.preview;
+function Previewed({ shown, gives }: { shown: Shown; gives: boolean }) {
+  const { plugins, missing, listRepository } = shown.preview;
   const [first, ...others] = plugins;
   const nothing = nothingOffered(shown);
   if (first === undefined) return null;
@@ -384,14 +431,20 @@ function Previewed({ shown }: { shown: Shown }) {
     <>
       {nothing !== null && <p className="plugins-said">{nothing}</p>}
       <BlockFacts plugin={first} />
-      <NoticeCard tone="caution" title={updating ? TRUST_UPDATE_TITLE : TRUST_INSTALL_TITLE}>
+      <NoticeCard
+        // One that gives agents nothing asks for no more care than any other facts.
+        tone={gives ? 'caution' : 'plain'}
+        title={updating ? TRUST_UPDATE_TITLE : TRUST_INSTALL_TITLE}
+      >
         <p>
-          {trustWords(marketplaceRepository, updating, agentsGet(plugins))}{' '}
+          {trustWords(listRepository, updating, agentsGet(plugins))}{' '}
           {unchecked !== null && `${unchecked} `}
           {PINNED}
         </p>
       </NoticeCard>
-      {shown.kind === 'update' && <Changes preview={shown.preview} standing={shown.standing} />}
+      {shown.kind === 'update' && (
+        <Changes preview={shown.preview} standing={shown.standing} gives={gives} />
+      )}
       <PluginBlock plugin={first} main startsOpen={givenOpen(shown)} />
       {others.length > 0 && (
         <section className="plugins-others">

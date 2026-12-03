@@ -7,7 +7,7 @@ import { BRAND_MARKS } from './brandMarks';
 import './BrandTile.css';
 
 /**
- * The square a plugin, a marketplace or an MCP server wears: its vendor's logo when `brand` says
+ * The square a plugin, a source of them or an MCP server wears: its vendor's logo when `brand` says
  * whose it is (`brandOf`, `brandOfAddress` or `brandOfRepository`, never a name), else its name's
  * first letter on a quiet tint that name always gets. It is decoration: the name is beside it.
  */

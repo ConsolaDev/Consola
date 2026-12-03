@@ -1,55 +1,49 @@
-import { X } from 'lucide-react';
+import { LoaderCircle, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { mcpDialogClosed, openMcpDialog } from '../domain/mcpConnections';
 import {
-  ADD,
-  ADD_MARKETPLACE,
-  ADD_MARKETPLACE_INTRO,
-  ADDING_MARKETPLACE,
+  ADD_FROM_GITHUB,
+  CANCEL,
   CLOSE,
-  REF_HINT,
-  REPOSITORY_HINT,
+  FIND_PLUGINS,
+  FINDING_PLUGINS,
+  LINK_HINT,
+  LINK_LABEL,
   UNTIL_LIMIT_RESETS,
 } from '../domain/pluginMessages';
-import { checkMarketplace, repositoryOf } from '../domain/plugins';
-import type {
-  GitHubStanding,
-  MarketplaceProblems,
-  MarketplaceView,
-  PluginFailure,
-} from '../domain/plugins';
+import { linkProblem } from '../domain/plugins';
+import type { GitHubStanding, PluginFailure, PluginSourceDetail } from '../domain/plugins';
 import { pluginsService } from '../services/plugins';
 import { Words } from './McpConnections';
 import './NewFactoryDialog.css';
 import { FailureWords, useLimited } from './PluginParts';
 
 /**
- * Add a marketplace: a GitHub repository, and the branch, tag or commit to read it at, if any. The
- * repository is read as it is added, so one that is no marketplace, or that Consola cannot reach,
- * says so here; a private one out of reach says what GitHub connection would reach it.
+ * Add from GitHub: the address of a repository, or of a plugin's folder in one. It is looked up as
+ * it is sent, so one that leads to no plugin, or that Consola can't reach, says so here, and a
+ * private one out of reach says what GitHub connection would reach it. What it found is the page's
+ * to show (`onFound`): nothing is installed from here.
  */
-export function AddMarketplaceDialog({
+export function AddFromGitHubDialog({
   workspace,
   gitHub,
-  onAdded,
+  onFound,
   onClose,
 }: {
   workspace: { id: string };
   gitHub: GitHubStanding;
-  onAdded: (marketplace: MarketplaceView) => void;
+  onFound: (found: PluginSourceDetail) => void;
   onClose: () => void;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const repositoryInput = useRef<HTMLInputElement>(null);
-  const refInput = useRef<HTMLInputElement>(null);
-  const [repository, setRepository] = useState('');
-  const [ref, setRef] = useState('');
-  const [tried, setTried] = useState(false);
-  const [problems, setProblems] = useState<MarketplaceProblems>({});
+  const input = useRef<HTMLInputElement>(null);
+  const [link, setLink] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
   const [failure, setFailure] = useState<PluginFailure | null>(null);
   const [pending, setPending] = useState(false);
+  const limited = useLimited(failure);
 
   // Closed in a layout effect's cleanup, while it is still in the page, so it hands the keyboard
   // back to what opened it (as the MCP dialog does).
@@ -57,41 +51,39 @@ export function AddMarketplaceDialog({
     const element = dialog.current;
     if (!element) return;
     // The dialog opens on the person's own click, so the field takes the keyboard.
-    return openMcpDialog(element, repositoryInput.current);
+    return openMcpDialog(element, input.current);
   }, []);
 
   // A refusal comes back once the form is enabled again: the keyboard goes to its field.
   useEffect(() => {
-    if (failure !== null) repositoryInput.current?.focus();
+    if (failure !== null) input.current?.focus();
   }, [failure]);
 
-  function change(next: { repository: string; ref: string }) {
-    setRepository(next.repository);
-    setRef(next.ref);
-    // A limit for reading GitHub holds for any repository, so it stays said until it resets.
+  function change(next: string) {
+    setLink(next);
+    // A limit for reading GitHub holds for any address, so it stays said until it resets.
     setFailure((last) => (last?.kind === 'github-rate-limited' ? last : null));
-    if (tried) setProblems(checkMarketplace(next));
+    setProblem(null);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || limited) return;
-    setTried(true);
-    const found = checkMarketplace({ repository, ref });
-    setProblems(found);
-    const name = repositoryOf(repository);
-    if (name === null || found.repository !== undefined) return repositoryInput.current?.focus();
-    if (found.ref !== undefined) return refInput.current?.focus();
+    const found = linkProblem(link);
+    setProblem(found);
+    if (found !== null) {
+      input.current?.focus();
+      return;
+    }
     setPending(true);
     setFailure(null);
-    const answer = await pluginsService.addMarketplace(workspace, { repository: name, ref });
+    const answer = await pluginsService.lookUpLink(workspace, link);
     setPending(false);
-    if (answer.kind === 'added') onAdded(answer.marketplace);
+    if (answer.kind === 'found') onFound(answer.found);
     else setFailure(answer);
   }
 
-  const limited = useLimited(failure);
-  const described = (...ids: Array<string | false>) => ids.filter(Boolean).join(' ');
+  const said = problem !== null || failure !== null;
   return (
     <dialog
       ref={dialog}
@@ -108,7 +100,7 @@ export function AddMarketplaceDialog({
     >
       <div className="factory-dialog-head">
         <h2 id={`${id}-title`} className="factory-dialog-title">
-          {ADD_MARKETPLACE}
+          {ADD_FROM_GITHUB}
         </h2>
         <button
           type="button"
@@ -120,76 +112,42 @@ export function AddMarketplaceDialog({
           <X size={16} aria-hidden="true" />
         </button>
       </div>
-      <p className="factory-dialog-intro">{ADD_MARKETPLACE_INTRO}</p>
       <form className="form" noValidate onSubmit={(event) => void submit(event)}>
         <div className="field">
-          <label className="label" htmlFor={`${id}-repository`}>
-            Repository
+          <label className="label" htmlFor={`${id}-link`}>
+            {LINK_LABEL}
           </label>
           <input
-            ref={repositoryInput}
-            id={`${id}-repository`}
+            ref={input}
+            id={`${id}-link`}
             className="input mcp-mono"
-            value={repository}
-            placeholder="sprocket/claude-code-marketplace"
+            value={link}
+            placeholder="github.com/sprocket/agent-plugins"
+            inputMode="url"
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
             readOnly={pending}
-            aria-invalid={problems.repository !== undefined || failure !== null ? true : undefined}
-            aria-describedby={described(
-              `${id}-repository-hint`,
-              problems.repository !== undefined && `${id}-repository-error`,
-              failure !== null && `${id}-failure`,
-            )}
-            onChange={(event) => change({ repository: event.target.value, ref })}
+            aria-invalid={said || undefined}
+            aria-describedby={[`${id}-hint`, said && `${id}-said`].filter(Boolean).join(' ')}
+            onChange={(event) => change(event.target.value)}
           />
-          <p id={`${id}-repository-hint`} className="hint">
-            {REPOSITORY_HINT}
+          <p id={`${id}-hint`} className="hint">
+            {LINK_HINT}
           </p>
-          {problems.repository !== undefined && (
-            <p id={`${id}-repository-error`} className="error">
-              <Words text={problems.repository} />
+          {said && (
+            <p id={`${id}-said`} className="error" role="alert">
+              {failure !== null ? (
+                <FailureWords failure={failure} gitHub={gitHub} onLeave={onClose} />
+              ) : (
+                <Words text={problem ?? ''} />
+              )}
             </p>
           )}
         </div>
-        <div className="field">
-          <label className="label" htmlFor={`${id}-ref`}>
-            Branch, tag or commit <span className="plugins-optional">(optional)</span>
-          </label>
-          <input
-            ref={refInput}
-            id={`${id}-ref`}
-            className="input mcp-mono"
-            value={ref}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            readOnly={pending}
-            aria-invalid={problems.ref !== undefined ? true : undefined}
-            aria-describedby={described(
-              `${id}-ref-hint`,
-              problems.ref !== undefined && `${id}-ref-error`,
-            )}
-            onChange={(event) => change({ repository, ref: event.target.value })}
-          />
-          <p id={`${id}-ref-hint`} className="hint">
-            {REF_HINT}
-          </p>
-          {problems.ref !== undefined && (
-            <p id={`${id}-ref-error`} className="error">
-              {problems.ref}
-            </p>
-          )}
-        </div>
-        {failure !== null && (
-          <p id={`${id}-failure`} className="error" role="alert">
-            <FailureWords failure={failure} gitHub={gitHub} onLeave={onClose} />
-          </p>
-        )}
         <div className="actions">
           <button type="button" className="button" disabled={pending} onClick={onClose}>
-            Cancel
+            {CANCEL}
           </button>
           <button
             type="submit"
@@ -197,7 +155,8 @@ export function AddMarketplaceDialog({
             aria-disabled={pending || limited}
             title={limited ? UNTIL_LIMIT_RESETS : undefined}
           >
-            {pending ? ADDING_MARKETPLACE : ADD}
+            {pending && <LoaderCircle className="connections-spin" size={16} aria-hidden="true" />}
+            {pending ? FINDING_PLUGINS : FIND_PLUGINS}
           </button>
         </div>
       </form>
