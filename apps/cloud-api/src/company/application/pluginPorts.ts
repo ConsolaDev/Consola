@@ -156,6 +156,8 @@ export type LinkFound = PublicKey & {
   repository: string;
   /** The one plugin of it the link names, when it is a list's own folder. */
   name: string | null;
+  /** The commit GitHub has now: the stored list's, or a newer one that is not read yet. */
+  commit: string;
   /** The sync of a list that moved, when one was started. */
   synced: Promise<unknown>;
 };

@@ -137,6 +137,24 @@ describe('a public marketplace', () => {
     expect((await listingOf(key)).commit).toBe(commit);
   });
 
+  it('is answered with the commit GitHub has, whether or not its list was read there', async () => {
+    const { push, repository } = gitHub.repository(REPOSITORY, tools(['notes']));
+    const catalog = catalogOf();
+    const { key } = await open(catalog);
+    const first = repository.main;
+    const lookUp = () => catalog.lookUp(REPOSITORY, null, '', UMBRELLA);
+    expect(await lookUp()).toMatchObject({ kind: 'found', commit: first });
+    const commit = push(tools(['notes', 'review-kit']));
+    // A sync began within ten minutes, so it is not read again yet.
+    expect(await lookUp()).toMatchObject({ kind: 'found', commit });
+    expect((await listingOf(key)).commit).toBe(first);
+    now += 600;
+    const found = await lookUp();
+    expect(found).toMatchObject({ kind: 'found', commit });
+    if (found.kind === 'found') await found.synced;
+    expect((await listingOf(key)).commit).toBe(commit);
+  });
+
   it('downloads only what is not stored, and reads again only what changed', async () => {
     const { push } = gitHub.repository(REPOSITORY, tools(['notes', 'review-kit']));
     const catalog = catalogOf();

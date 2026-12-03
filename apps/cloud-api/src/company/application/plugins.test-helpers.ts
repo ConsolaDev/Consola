@@ -409,7 +409,9 @@ export function fakeCatalog(
       if (answer.kind !== 'kept') return answer;
       const { repositoryId, repository: named } = answer.listing;
       const key = { repositoryId, ref: answer.listing.ref, path };
-      return { kind: 'found', ...key, repository: named, name: null, synced: Promise.resolve() };
+      const { commit } = answer.listing;
+      const found = { kind: 'found' as const, ...key, repository: named, name: null, commit };
+      return { ...found, synced: Promise.resolve() };
     },
     async read(key, name, asker) {
       state.askers.push(asker);

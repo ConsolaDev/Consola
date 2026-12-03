@@ -3435,6 +3435,35 @@ describe('a link', () => {
     expect((await sourceOf(theirs, elsewhere)).nextSyncAt).not.toBeNull();
   });
 
+  it('is not said to be just checked when its list moved and could not be read', async () => {
+    const { push } = gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added();
+    const { syncedAt: before } = await sourceOf(id);
+    const lookUp = catalog.lookUp;
+    const commit = push({ ...standardFiles(), 'README.md': 'Newer.' });
+    // Another workspace had it synced moments ago, say, so GitHub's newer list is not read now.
+    const [stored] = await store.everything(owner.workspaceId).then((each) => each.sources);
+    const { repositoryId = 0 } = stored ?? {};
+    catalog.lookUp = async () => ({
+      ...{ kind: 'found', repositoryId, ref: null, path: '', repository: REPOSITORY, name: null },
+      ...{ commit, synced: Promise.resolve() },
+    });
+    now += 100 * 60;
+    expect(await added()).toBe(id);
+    expect((await sourceOf(id)).syncedAt).toBe(before);
+    // A workspace that never had it hears when the stored list was read.
+    const theirs = await added(REPOSITORY, elsewhere);
+    expect((await sourceOf(theirs, elsewhere)).syncedAt).toBe('2026-12-02T09:00:00.000Z');
+    // Looked up all the same, it has its two hours again.
+    now += 100 * 60;
+    expect(await syncs.cleanUp()).toBe(0);
+
+    catalog.lookUp = lookUp;
+    const asked = now;
+    await added();
+    expect(Date.parse((await sourceOf(id)).syncedAt ?? '') / 1000).toBeGreaterThan(asked);
+  });
+
   it('is used by the catalog’s round once any workspace has a plugin of it installed', async () => {
     const { repository } = gitHub.repository(REPOSITORY, standardFiles());
     gitHub.repository('sprocket/other', standardFiles());

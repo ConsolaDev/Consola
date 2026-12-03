@@ -191,6 +191,7 @@ const marketplaceOf = (row: MarketplaceRow) => ({
   private: row.private,
   addedBy: row.addedBy,
   addedAt: row.addedAt.toISOString(),
+  checkedAt: row.checkedAt?.toISOString() ?? null,
 });
 
 const { entry: _entry, plugin: _plugin, ...installColumns } = getTableColumns(pluginInstalls);
@@ -575,9 +576,10 @@ async function dropTextsOf(tx: Transaction, key: PrivateKey): Promise<void> {
     );
 }
 
-const sourceRow = ({ addedAt, ...source }: NewSource) => ({
+const sourceRow = ({ addedAt, checkedAt, ...source }: NewSource) => ({
   ...source,
   addedAt: new Date(addedAt),
+  checkedAt: checkedAt === null ? null : new Date(checkedAt),
 });
 
 async function addInstall(tx: Transaction, install: ApprovedInstall): Promise<boolean> {
@@ -738,9 +740,14 @@ export function createPluginStore(db: Database): PluginStore {
           }
           if (same) {
             // Looked up again: it has its two hours from now.
+            const { addedAt, checkedAt } = sourceRow(added);
             await tx
               .update(pluginMarketplaces)
-              .set({ repository: added.repository, addedAt: new Date(added.addedAt) })
+              .set({
+                repository: added.repository,
+                addedAt,
+                ...(checkedAt === null ? {} : { checkedAt }),
+              })
               .where(theMarketplace({ workspaceId, sourceId: same.sourceId }));
             return { kind: 'exists' as const, sourceId: same.sourceId };
           }

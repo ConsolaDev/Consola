@@ -490,6 +490,20 @@ describe('plugin sources', () => {
   const entry = (repositoryId: number, name: string) =>
     `insert into public_plugin_entry (repository_id, ref_key, name, state, checked_at) values (${repositoryId}, '', '${name}', 'refused', '2026-12-01')`;
 
+  it('keeps every plugin source as it was, with no time its list was checked', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0016_plugin_lists');
+    try {
+      await client.exec(marketplace('w1', 'link', 5));
+      await client.exec(marketplace('w1', 'own', 6, { ref: 'main', isPrivate: true }));
+      const before = (await client.query('select * from plugin_marketplace order by 2')).rows;
+      await migrateTheRest();
+      const { rows } = await client.query('select * from plugin_marketplace order by 2');
+      expect(rows).toEqual(before.map((row) => Object.assign({}, row, { checked_at: null })));
+    } finally {
+      await client.close();
+    }
+  });
+
   it('keeps each list’s plugins word for word as rows of their own, and what was read of them', async () => {
     const { client, migrateTheRest } = await migratedAsFarAs('0015_single_plugins');
     try {

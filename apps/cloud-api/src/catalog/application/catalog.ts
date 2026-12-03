@@ -111,6 +111,8 @@ export type LookUpAnswer =
       repository: string;
       /** The one plugin of it the link names, when it is a list's own folder. */
       name: string | null;
+      /** The commit GitHub has now: the stored list's, or a newer one that is not read yet. */
+      commit: string;
       /** The sync of a list that moved, when one was started. */
       synced: Promise<unknown>;
     })
@@ -713,7 +715,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     const ref = asked.ref === defaultBranch ? null : asked.ref;
     const answer = (key: CatalogKey, name: string | null, synced: Promise<unknown>) => ({
       ...key,
-      ...{ kind: 'found' as const, repository, name, synced },
+      ...{ kind: 'found' as const, repository, name, commit: sha, synced },
     });
 
     // A kept list, or the one plugin of it whose own folder the link names, as it is stored.

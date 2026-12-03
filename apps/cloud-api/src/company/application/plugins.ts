@@ -209,14 +209,16 @@ function summaryOf(install: PluginInstall, source: StoredSource | undefined): Pl
 }
 
 /**
- * When a source's list was last read. A link's is the workspace's own last lookup of it, when that is
- * later: the list is shared, and the time it was read may be another workspace's lookup.
+ * When a source's list was last read. A link's is the workspace's own last lookup that found the list
+ * to be GitHub's, when that is later: the list is shared, and the time it was read may be another
+ * workspace's lookup.
  */
 function syncedAtOf(source: StoredSource, kind: SourceKind): string | null {
-  const { listing, addedAt } = source;
+  const { listing, checkedAt } = source;
   if (kind === 'private') return listing.sync.syncedAt;
   if (listing.commit === '') return null;
-  return kind === 'link' && addedAt > listing.readAt ? addedAt : listing.readAt;
+  const isLater = kind === 'link' && checkedAt !== null && checkedAt > listing.readAt;
+  return isLater ? checkedAt : listing.readAt;
 }
 
 /**
@@ -773,7 +775,7 @@ const newSourceOf = (
   ports: PluginPorts,
 ): NewSource => ({
   ...{ workspaceId, sourceId, repository, repositoryId, ref, path, private: false },
-  ...{ addedBy: caller.personId, addedAt: nowOf(ports) },
+  ...{ addedBy: caller.personId, addedAt: nowOf(ports), checkedAt: null },
 });
 
 const installOf = (
@@ -811,7 +813,7 @@ const madeUpSource = (workspaceId: string, list: KeptList): KeptSource => ({
   repository: list.repository,
   repositoryId: list.repositoryId,
   ...{ ref: null, path: '', private: false, listing: null },
-  ...{ addedBy: '', addedAt: new Date(0).toISOString() },
+  ...{ addedBy: '', addedAt: new Date(0).toISOString(), checkedAt: null },
 });
 
 /** The lists Consola keeps, then the private sources, then the links, each as they were added. */
@@ -1079,7 +1081,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
         ...{ workspaceId, sourceId: ports.ids.newId() },
         ...{ repository: list.repository, repositoryId: list.repositoryId },
         ...{ ref: isDefault ? null : ref, path: '', private: true },
-        ...{ addedBy: caller.personId, addedAt: nowOf(ports) },
+        ...{ addedBy: caller.personId, addedAt: nowOf(ports), checkedAt: null },
       },
       list,
       sourcesMax(),
@@ -1115,11 +1117,15 @@ export function createPlugins(ports: PluginPorts): Plugins {
       );
       return linked(caller, source?.sourceId ?? list.sourceId, found.name);
     }
+    // A list that moved may not be read yet: then the time it was read says more than this lookup.
+    const [stored] = await catalog.listings([{ ...publicKeyOf(found), names: [] }]);
+    const addedAt = nowOf(ports);
     const added = await store.insertSource(
       {
         ...{ workspaceId, sourceId: ports.ids.newId(), repository: found.repository },
         ...publicKeyOf(found),
-        ...{ private: false, addedBy: caller.personId, addedAt: nowOf(ports) },
+        ...{ private: false, addedBy: caller.personId, addedAt },
+        checkedAt: stored?.commit === found.commit ? addedAt : null,
       },
       null,
       sourcesMax(),
