@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type {
   AvailablePlugin,
-  MarketplaceDetail,
-  MarketplaceView,
   PluginApproval,
   PluginCarried,
   PluginDetail,
   PluginInstalled,
   PluginPreview,
+  PluginReading,
+  PluginSource,
+  PluginSourceDetail,
   PluginSummary,
   PluginsView,
   PluginUpdated,
@@ -27,7 +28,7 @@ const summary: PluginSummary = {
   title: 'Review kit',
   description: 'Reviews a pull request.',
   version: '1.2.0',
-  marketplaceId: 'm-1',
+  sourceId: 'm-1',
   repository: REPOSITORY,
   commit: COMMIT,
   installedAt: '2026-12-01T10:00:00.000Z',
@@ -36,51 +37,33 @@ const summary: PluginSummary = {
   counts,
   problems: 0,
 };
-const marketplace: MarketplaceView = {
-  marketplaceId: 'm-1',
+const source: PluginSource = {
+  sourceId: 'm-1',
+  kind: 'private',
   repository: REPOSITORY,
   title: 'Sprocket',
   description: 'Sprocket’s plugins.',
-  visibility: 'private',
-  commit: COMMIT,
-  readAt: '2026-12-01T10:00:00.000Z',
   pluginCount: 1,
   readCount: 1,
   problems: [{ path: 'plugins/x', message: 'No such folder.' }],
   syncState: 'failed',
   syncWaiting: false,
   syncedAt: '2026-12-01T10:00:00.000Z',
-  syncedCommit: COMMIT,
   syncProblem: 'GitHub didn’t answer.',
   nextSyncAt: '2026-12-02T14:00:00.000Z',
 };
-const detail: MarketplaceDetail = {
-  ...marketplace,
-  canManage: true,
-  entries: [
-    {
-      name: 'review-kit',
-      title: 'Review kit',
-      description: '',
-      keywords: ['review'],
-      source: { kind: 'path', path: 'plugins/review-kit' },
-      installId: null,
-      state: 'ready',
-      commit: COMMIT,
-      problem: null,
-    },
-    {
-      name: 'far',
-      title: 'Far',
-      description: '',
-      keywords: [],
-      source: { kind: 'unsupported', message: 'npm' },
-      installId: null,
-      state: 'refused',
-      commit: null,
-      problem: 'It comes from npm, which Consola does not read from.',
-    },
-  ],
+const list: PluginSource = {
+  ...source,
+  sourceId: 'claude',
+  kind: 'list',
+  readCount: null,
+  syncState: 'syncing',
+  syncedAt: null,
+};
+const reading: PluginReading = {
+  state: 'waiting',
+  problem: null,
+  resumesAt: '2026-12-02T14:05:00.000Z',
 };
 const skill = {
   name: 'review',
@@ -149,10 +132,10 @@ const previewed: PreviewedPlugin = {
   problems: [],
 };
 const whole = {
-  marketplaceId: 'm-1',
-  marketplace: 'Sprocket',
-  marketplaceRepository: REPOSITORY,
-  marketplaceCommit: COMMIT,
+  sourceId: 'm-1',
+  source: 'Sprocket',
+  listRepository: REPOSITORY,
+  listCommit: COMMIT,
   canManage: true,
   name: 'review-kit',
   title: 'Review kit',
@@ -196,7 +179,7 @@ const updatePreview: PluginUpdatePreview = {
   },
 };
 const approval: PluginApproval = {
-  marketplaceCommit: COMMIT,
+  listCommit: COMMIT,
   plugins: { 'review-kit': { commit: COMMIT, digest: carried.digest } },
 };
 const updated: PluginUpdated = { updated: [summary], added: [], missing: [] };
@@ -204,9 +187,9 @@ const plugin: PluginDetail = {
   ...summary,
   canManage: true,
   keywords: [],
-  marketplace: 'Sprocket',
+  source: 'Sprocket',
   path: 'plugins/review-kit',
-  marketplaceRepository: REPOSITORY,
+  listRepository: REPOSITORY,
   uncheckedCommit: null,
   given: 'given',
   notGiven: null,
@@ -215,16 +198,15 @@ const plugin: PluginDetail = {
   ...parts,
   problemList: [],
 };
-const row = { installId: 'i-1', plugin: 'Review kit', marketplace: 'Sprocket' };
+const row = { installId: 'i-1', plugin: 'Review kit', source: 'Sprocket' };
 const { files: _files, text: _text, ...skillRow } = skill;
-const { text: _partText, ...partRow } = part;
 const available: AvailablePlugin = {
-  marketplaceId: 'm-1',
+  sourceId: 'm-1',
   name: 'review-kit',
   title: 'Review kit',
   description: 'Reviews a pull request.',
   keywords: ['review'],
-  source: { kind: 'path', path: 'plugins/review-kit' },
+  place: { kind: 'path', path: 'plugins/review-kit' },
   installId: null,
   state: 'ready',
   commit: COMMIT,
@@ -232,18 +214,19 @@ const available: AvailablePlugin = {
   counts: summary.counts,
   serverHosts: ['mcp.sprocket.example'],
 };
+const detail: PluginSourceDetail = {
+  canManage: true,
+  source: { ...list, kind: 'link', path: 'plugins/review-kit', ref: 'v2' },
+  plugins: [available, { ...available, name: 'far', state: 'not_read', commit: null }],
+};
 const view: PluginsView = {
   canManage: true,
   gitHub: 'connected',
-  marketplaces: [marketplace],
-  suggested: [{ repository: 'sprocket/more', title: 'More', description: '' }],
+  sources: [list, source],
   plugins: [summary],
   components: {
     skills: [{ ...row, ...skillRow }],
     mcpServers: [{ ...row, ...server }],
-    agents: [{ ...row, ...partRow }],
-    commands: [{ ...row, ...partRow }],
-    hooks: [{ ...row, ...hook }],
   },
 };
 const installed: PluginInstalled = { installed: [summary], missing: [] };
@@ -297,52 +280,44 @@ describe('every call', () => {
       answers: { kind: 'loaded', plugins: [available] },
     },
     {
-      name: 'addMarketplace',
-      run: (service) => service.addMarketplace(SPROCKET, { repository: REPOSITORY, ref: ' ' }),
-      sends: {
-        method: 'POST',
-        path: '/api/plugin-marketplaces',
-        body: { repository: REPOSITORY },
-      },
-      reply: { status: 201, body: marketplace },
-      answers: { kind: 'added', marketplace },
-    },
-    {
-      name: 'addMarketplace at a branch',
-      run: (service) => service.addMarketplace(SPROCKET, { repository: REPOSITORY, ref: ' next' }),
-      sends: {
-        method: 'POST',
-        path: '/api/plugin-marketplaces',
-        body: { repository: REPOSITORY, ref: 'next' },
-      },
-      reply: { status: 201, body: marketplace },
-      answers: { kind: 'added', marketplace },
-    },
-    {
-      name: 'loadMarketplace',
-      run: (service) => service.loadMarketplace(SPROCKET, 'm-1'),
-      sends: { method: 'GET', path: '/api/plugin-marketplaces/m-1' },
+      name: 'lookUpLink',
+      run: (service) => service.lookUpLink(SPROCKET, ` ${REPOSITORY} `),
+      sends: { method: 'POST', path: '/api/plugin-links', body: { link: REPOSITORY } },
       reply: { status: 200, body: detail },
-      answers: { kind: 'loaded', marketplace: detail },
+      answers: { kind: 'found', found: detail },
     },
     {
-      name: 'refreshMarketplace',
-      run: (service) => service.refreshMarketplace(SPROCKET, 'm-1'),
-      sends: { method: 'POST', path: '/api/plugin-marketplaces/m-1/refresh' },
+      name: 'source',
+      run: (service) => service.source(SPROCKET, 'm-1'),
+      sends: { method: 'GET', path: '/api/plugin-sources/m-1' },
       reply: { status: 200, body: detail },
-      answers: { kind: 'refreshed', marketplace: detail },
+      answers: { kind: 'loaded', detail },
     },
     {
-      name: 'removeMarketplace',
-      run: (service) => service.removeMarketplace(SPROCKET, 'm-1'),
-      sends: { method: 'DELETE', path: '/api/plugin-marketplaces/m-1' },
+      name: 'read',
+      run: (service) => service.read(SPROCKET, 'm-1', 'review-kit'),
+      sends: { method: 'POST', path: '/api/plugin-sources/m-1/plugins/review-kit/read' },
+      reply: { status: 200, body: reading },
+      answers: { kind: 'asked', reading },
+    },
+    {
+      name: 'sync',
+      run: (service) => service.sync(SPROCKET, 'm-1'),
+      sends: { method: 'POST', path: '/api/plugin-sources/m-1/sync' },
+      reply: { status: 200, body: source },
+      answers: { kind: 'synced', source },
+    },
+    {
+      name: 'removeSource',
+      run: (service) => service.removeSource(SPROCKET, 'm-1'),
+      sends: { method: 'DELETE', path: '/api/plugin-sources/m-1' },
       reply: { status: 204 },
       answers: { kind: 'removed' },
     },
     {
       name: 'preview',
       run: (service) => service.preview(SPROCKET, 'm-1', 'review-kit'),
-      sends: { method: 'GET', path: '/api/plugin-marketplaces/m-1/plugins/review-kit' },
+      sends: { method: 'GET', path: '/api/plugin-sources/m-1/plugins/review-kit' },
       reply: { status: 200, body: preview },
       answers: { kind: 'loaded', preview },
     },
@@ -351,7 +326,7 @@ describe('every call', () => {
       run: (service) => service.install(SPROCKET, 'm-1', 'review-kit', approval),
       sends: {
         method: 'POST',
-        path: '/api/plugin-marketplaces/m-1/plugins/review-kit/install',
+        path: '/api/plugin-sources/m-1/plugins/review-kit/install',
         body: approval,
       },
       reply: { status: 201, body: installed },
@@ -434,7 +409,7 @@ describe('a failure', () => {
 
   it.each([
     [403, { error: 'not_allowed' }, { kind: 'not-allowed' }],
-    [404, { error: 'marketplace_not_found' }, { kind: 'marketplace-not-found' }],
+    [404, { error: 'source_not_found' }, { kind: 'source-not-found' }],
     [404, { error: 'plugin_not_found' }, { kind: 'plugin-not-found' }],
     [404, { error: 'repository_not_found' }, { kind: 'repository-not-found' }],
     [503, { error: 'repository_unavailable' }, { kind: 'repository-unavailable' }],
@@ -470,14 +445,13 @@ describe('a failure', () => {
       { error: 'github_rate_limited', message: 7, resetsAt: 9 },
       { kind: 'github-rate-limited', message: null, resetsAt: null },
     ],
-    [409, { error: 'marketplace_exists' }, { kind: 'marketplace-exists' }],
-    [400, { error: 'invalid_marketplace', problems }, { kind: 'invalid-marketplace', problems }],
+    [400, { error: 'invalid_source', problems }, { kind: 'invalid-source', problems }],
     [422, { error: 'invalid_plugin', problems }, { kind: 'invalid-plugin', problems }],
     [409, { error: 'plugin_moved' }, { kind: 'plugin-moved' }],
     [409, { error: 'already_installed' }, { kind: 'already-installed' }],
     [409, { error: 'plugin_unlisted' }, { kind: 'plugin-unlisted' }],
-    [409, { error: 'plugin_not_synced' }, { kind: 'plugin-not-synced' }],
-    [409, { error: 'marketplace_in_use', plugins }, { kind: 'marketplace-in-use', plugins }],
+    [409, { error: 'plugin_not_read' }, { kind: 'plugin-not-read' }],
+    [409, { error: 'source_in_use', plugins }, { kind: 'source-in-use', plugins }],
     [409, { error: 'plugin_needed', plugins }, { kind: 'plugin-needed', plugins }],
     [400, { error: 'invalid_request' }, { kind: 'unavailable' }],
     [422, { error: 'invalid_plugin', problems: 'x' }, { kind: 'invalid-plugin', problems: [] }],
@@ -499,9 +473,11 @@ describe('what the page is handed', () => {
       { ...available, counts: { skills: 1 } },
       { ...available, counts: undefined },
       { ...available, serverHosts: [7] },
-      { ...available, source: { kind: 'npm' } },
+      { ...available, place: { kind: 'npm' } },
+      { ...available, place: { kind: 'github', repository: REPOSITORY, path: 7 } },
       { ...available, state: 'maybe' },
-      { ...available, marketplaceId: null },
+      { ...available, sourceId: null },
+      { ...available, state: 'pending' },
     ]) {
       expect(await read(plugin)).toEqual({ kind: 'unavailable' });
     }
@@ -513,34 +489,43 @@ describe('what the page is handed', () => {
       { ...view, components: withoutSkills },
       { ...view, gitHub: 'perhaps' },
       { ...view, plugins: [{ ...summary, counts: { skills: 1 } }] },
-      { ...view, marketplaces: [{ ...marketplace, problems: null }] },
-      { ...view, marketplaces: [{ ...marketplace, syncState: 'stuck' }] },
-      { ...view, marketplaces: [{ ...marketplace, nextSyncAt: 7 }] },
-      { ...view, marketplaces: [{ ...marketplace, syncWaiting: undefined }] },
-      { ...view, marketplaces: [{ ...marketplace, readCount: null }] },
+      { ...view, sources: undefined },
+      { ...view, sources: [{ ...source, kind: 'other' }] },
+      { ...view, sources: [{ ...source, problems: null }] },
+      { ...view, sources: [{ ...source, syncState: 'stuck' }] },
+      { ...view, sources: [{ ...source, nextSyncAt: 7 }] },
+      { ...view, sources: [{ ...source, syncWaiting: undefined }] },
+      { ...view, sources: [{ ...source, readCount: 'all' }] },
+      { ...view, sources: [{ ...source, path: 7 }] },
       { ...view, components: { ...view.components, mcpServers: [{ ...row, name: 'x' }] } },
     ]) {
       expect(await harness({ status: 200, body }).service.load(SPROCKET)).toEqual({
         kind: 'unavailable',
       });
     }
-    expect(
-      await harness({
-        status: 200,
-        body: { ...detail, entries: [{ ...detail.entries[0], source: { kind: 'npm' } }] },
-      }).service.loadMarketplace(SPROCKET, 'm-1'),
-    ).toEqual({ kind: 'unavailable' });
-    expect(
-      await harness({
-        status: 200,
-        body: { ...detail, entries: [{ ...detail.entries[0], state: 'maybe' }] },
-      }).service.loadMarketplace(SPROCKET, 'm-1'),
-    ).toEqual({ kind: 'unavailable' });
+    for (const body of [
+      { ...detail, plugins: [{ ...available, place: { kind: 'npm' } }] },
+      { ...detail, plugins: [{ ...available, state: 'maybe' }] },
+      { ...detail, source: { ...source, kind: 'other' } },
+    ]) {
+      const { service } = harness({ status: 200, body });
+      expect(await service.source(SPROCKET, 'm-1')).toEqual({ kind: 'unavailable' });
+      expect(await service.lookUpLink(SPROCKET, REPOSITORY)).toEqual({ kind: 'unavailable' });
+    }
+    for (const body of [
+      { ...reading, state: 'perhaps' },
+      { ...reading, resumesAt: 5 },
+      { state: 'ready' },
+    ]) {
+      expect(
+        await harness({ status: 200, body }).service.read(SPROCKET, 'm-1', 'review-kit'),
+      ).toEqual({ kind: 'unavailable' });
+    }
     for (const body of [
       { ...preview, plugins: [] },
       { ...preview, plugins: [{ ...previewed, commit: null }] },
       { ...preview, missing: undefined },
-      { ...preview, marketplaceRepository: undefined },
+      { ...preview, listRepository: undefined },
       { ...preview, plugins: [{ ...previewed, uncheckedCommit: undefined }] },
       ...[
         undefined,

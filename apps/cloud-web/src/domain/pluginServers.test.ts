@@ -6,7 +6,7 @@ import { connectionOf, pluginServerState, serverKey, serverStart } from './plugi
 const row = (over: Partial<McpRow> = {}): McpRow => ({
   installId: 'i-1',
   plugin: 'Tracker',
-  marketplace: 'Sprocket',
+  source: 'Sprocket',
   name: 'tracker',
   transport: 'http',
   url: 'https://mcp.sprocket.example/mcp',

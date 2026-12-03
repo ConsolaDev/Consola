@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { FACTORY_PAGE_LABELS } from '../domain/factoryMessages';
 import { factoryLanding, factoryRouteOfHash, hashOfFactoryPage } from '../domain/factoryNav';
+import { pluginsHashOfOldPart } from '../domain/pluginsRoute';
 import { runsHashOfOldSession } from '../domain/runsRoute';
 import { chooseSection, hashOfSection, sectionIdOfHash } from '../domain/sections';
 import { SETTINGS_SECTION_ID } from '../domain/settings';
@@ -92,8 +93,9 @@ export function Dashboard({
   invites: MyInvitation[] | null;
 }) {
   const address = useHash();
-  // An address of the Sessions section, which is gone, leads to Runs, in place of itself.
-  const moved = runsHashOfOldSession(address);
+  // An address of a section that is gone leads to where it went, in place of itself: Sessions to
+  // Runs, and Customize's Subagents, Commands and Hooks to Plugins.
+  const moved = runsHashOfOldSession(address) ?? pluginsHashOfOldPart(address);
   useEffect(() => {
     if (moved !== null) replaceHash(moved);
   }, [moved]);
@@ -225,7 +227,7 @@ export function Dashboard({
             factoryPage={openFactory?.page ?? null}
             opening={
               moved !== null
-                ? 'Opening Runs…'
+                ? `Opening ${section.label}…`
                 : factoryRoute?.kind === 'landing'
                   ? 'Opening your factories…'
                   : null

@@ -1,14 +1,13 @@
 import type { McpConnection } from './mcpConnections';
 import { brandOf, httpsHostOf } from './brands';
 import type { Brand } from './brands';
-import { entryState, matchesSearch, oneLine, sortPlugins } from './plugins';
+import { entryState, matchesSearch, oneLine, placeOf, sortPlugins } from './plugins';
 import type {
   AvailablePlugin,
   EntryState,
-  MarketplaceEntry,
-  MarketplaceView,
   McpPart,
   McpRow,
+  PluginSource,
   PluginSummary,
   PluginsView,
   PreviewedPlugin,
@@ -23,7 +22,7 @@ import { pluginServerState } from './pluginServers';
  * search keeps of both, and whose logo each wears.
  */
 
-/** The plugins there are to install: each its marketplaces list that is not installed. */
+/** The plugins there are to install: each listed one that is not installed. */
 export function notInstalled(available: readonly AvailablePlugin[]): AvailablePlugin[] {
   return available.filter((plugin) => plugin.installId === null);
 }
@@ -38,7 +37,7 @@ function namedFirst<Item extends Named>(kept: readonly Item[], query: string): I
 }
 
 /** What a search reads of a listed plugin. */
-const textsOf = (plugin: Omit<AvailablePlugin, 'source' | 'counts'> | MarketplaceEntry) => [
+const textsOf = (plugin: AvailablePlugin) => [
   plugin.name,
   plugin.title,
   plugin.description,
@@ -47,32 +46,30 @@ const textsOf = (plugin: Omit<AvailablePlugin, 'source' | 'counts'> | Marketplac
   ...plugin.keywords,
 ];
 
-/** Those that can be installed, or are, then those no sync has read yet, then those that can't be. */
+/** Those that can be installed, or are, then those that can't be. */
 const STATE_RANKS: Record<EntryState['kind'], number> = {
   installed: 0,
   offered: 0,
-  pending: 1,
-  unsupported: 2,
+  unsupported: 1,
 };
 
 /**
  * The listed plugins a search keeps: those whose name it matched first, and of those, and of the
- * rest, what can be installed first, then what is not read yet, then what can't be; else in their
- * own order.
+ * rest, what can be installed first, then what can't be; else in their own order.
  */
-export function searchListed<Item extends AvailablePlugin | MarketplaceEntry>(
-  plugins: readonly Item[],
+export function searchListed(
+  plugins: readonly AvailablePlugin[],
   query: string,
-): Item[] {
+): AvailablePlugin[] {
   const kept = plugins.filter((plugin) => matchesSearch(query, textsOf(plugin)));
-  const rankOf = (plugin: Item) => STATE_RANKS[entryState(plugin).kind];
+  const rankOf = (plugin: AvailablePlugin) => STATE_RANKS[entryState(plugin).kind];
   return namedFirst(
     kept.sort((a, b) => rankOf(a) - rankOf(b)),
     query,
   );
 }
 
-/** The installed plugins a search keeps, by title, read with what their marketplace says of them. */
+/** The installed plugins a search keeps, by title, read with what their list says of them. */
 export function searchInstalled(
   plugins: readonly PluginSummary[],
   available: readonly AvailablePlugin[],
@@ -91,22 +88,63 @@ export function searchInstalled(
   return namedFirst(kept, query);
 }
 
-/** A marketplace to filter the available plugins by, and how many of them are its. */
-export type MarketplaceFilter = { marketplaceId: string; title: string; count: number };
+/** A source to show the available plugins of, and how many of them are its. */
+export type SourceFilter = { sourceId: string; title: string; count: number };
 
-/** The marketplaces to filter by; none when there are not two to choose between. */
-export function marketplaceFilters(
-  marketplaces: readonly MarketplaceView[],
+/** How long a source's name may be on its chip. */
+const CHIP_MAX = 40;
+
+/** The sources to choose between; none when there are not two. A link's plugins are not listed. */
+export function sourceFilters(
+  sources: readonly PluginSource[],
   plugins: readonly AvailablePlugin[],
-): MarketplaceFilter[] {
-  const filters = marketplaces
-    .map(({ marketplaceId, title }) => ({
-      marketplaceId,
-      title: oneLine(title, 40),
-      count: plugins.filter((plugin) => plugin.marketplaceId === marketplaceId).length,
+): SourceFilter[] {
+  const filters = sources
+    .filter(({ kind }) => kind !== 'link')
+    .map((source) => ({
+      sourceId: source.sourceId,
+      title: sourceName(source, CHIP_MAX),
+      count: plugins.filter((plugin) => plugin.sourceId === source.sourceId).length,
     }))
     .filter(({ count }) => count > 0);
   return filters.length > 1 ? filters : [];
+}
+
+/** What a source is called: a list by its title, and a repository of someone's by its name. */
+export function sourceName(
+  source: Pick<PluginSource, 'kind' | 'title' | 'repository'>,
+  max?: number,
+): string {
+  const title = oneLine(source.title, max);
+  return source.kind === 'list' || (source.kind === 'private' && title !== '')
+    ? title
+    : oneLine(source.repository, max);
+}
+
+/**
+ * The sources whose standing is said over the plugins shown: the chosen one, or every list Consola
+ * keeps while no one is chosen.
+ */
+export function sourcesShown(
+  sources: readonly PluginSource[],
+  chosen: string | null,
+): PluginSource[] {
+  return sources.filter(({ sourceId, kind }) =>
+    chosen === null ? kind === 'list' : sourceId === chosen,
+  );
+}
+
+/**
+ * When several lists were last read: the oldest of those times, so nothing shown is older than it.
+ * Null while one of them was never read.
+ */
+export function oldestSync(sources: ReadonlyArray<Pick<PluginSource, 'syncedAt'>>): string | null {
+  let oldest: string | null = null;
+  for (const { syncedAt } of sources) {
+    if (syncedAt === null || Number.isNaN(Date.parse(syncedAt))) return null;
+    if (oldest === null || Date.parse(syncedAt) < Date.parse(oldest)) oldest = syncedAt;
+  }
+  return oldest;
 }
 
 /** What a search found, for a screen reader; null while nothing is searched. */
@@ -117,15 +155,6 @@ export function foundWords(query: string, installed: number, available: number):
 }
 
 // Logos.
-
-/** The repository a listed plugin's files are in, or null when Consola can't read them. */
-export function sourceRepository(
-  source: MarketplaceEntry['source'],
-  marketplace: Pick<MarketplaceView, 'repository'>,
-): string | null {
-  if (source.kind === 'path') return marketplace.repository;
-  return source.kind === 'github' ? source.repository : null;
-}
 
 /**
  * The hosts of a listed plugin's servers, or null where one of them has no certain host. The API names
@@ -141,30 +170,29 @@ function certainHosts({
 
 /** Whose logo a listed plugin wears. */
 export function brandOfListed(
-  plugin: Pick<AvailablePlugin, 'name' | 'source' | 'counts' | 'serverHosts'>,
-  marketplace: Pick<MarketplaceView, 'repository' | 'ref'> | null,
+  plugin: Pick<AvailablePlugin, 'name' | 'place' | 'counts' | 'serverHosts'>,
+  source: Pick<PluginSource, 'sourceId' | 'kind' | 'repository'> | null,
 ): Brand | null {
-  if (marketplace === null) return null;
+  if (source === null) return null;
   return brandOf({
-    marketplace,
+    source,
     name: plugin.name,
-    repository: sourceRepository(plugin.source, marketplace),
+    repository: placeOf(plugin, source)?.repository ?? null,
     serverHosts: certainHosts(plugin),
   });
 }
 
 /** Whose logo an installed plugin wears. */
 export function brandOfInstalled(
-  plugin: Pick<PluginSummary, 'installId' | 'name' | 'marketplaceId' | 'repository'>,
-  view: Pick<PluginsView, 'marketplaces' | 'components'>,
+  plugin: Pick<PluginSummary, 'installId' | 'name' | 'sourceId' | 'repository'>,
+  view: Pick<PluginsView, 'sources' | 'components'>,
 ): Brand | null {
   const hosts = view.components.mcpServers
     .filter((row) => row.installId === plugin.installId)
     .map((row) => httpsHostOf(row.url));
   const certain = hosts.filter((host) => host !== null);
   return brandOf({
-    marketplace:
-      view.marketplaces.find(({ marketplaceId }) => marketplaceId === plugin.marketplaceId) ?? null,
+    source: view.sources.find(({ sourceId }) => sourceId === plugin.sourceId) ?? null,
     name: plugin.name,
     repository: plugin.repository,
     serverHosts: certain.length === hosts.length ? certain : null,

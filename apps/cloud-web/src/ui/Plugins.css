@@ -1,12 +1,12 @@
-/* Customize's plugin pages (CON-268): Plugins, a marketplace's page, a plugin's drawer, Skills,
-   Subagents, Commands and Hooks, and the dialog that shows what an install or an update would
-   bring. Their rows, headers, drawer, facts and notices are the shared pieces' (`ItemRow.css`,
-   `CustomizeHeader.css`, `DetailDrawer.css`, `FactsList.css`, `NoticeCard.css`), and the dialog is
-   New factory's (`NewFactoryDialog.css`); this sheet holds only what those lack, every class
-   `plugins-`. Dense and quiet: rows with no boxes, 12px text under 14px names, one accent (links,
-   an update), and amber only for what a person has to see to. */
+/* Customize's plugin pages (CON-268): Plugins, what a link leads to, a plugin's drawer, Skills, and
+   the dialog that shows what an install or an update would bring. Their rows, headers, drawer,
+   facts and notices are the shared pieces' (`ItemRow.css`, `CustomizeHeader.css`,
+   `DetailDrawer.css`, `FactsList.css`, `NoticeCard.css`), and the dialog is New factory's
+   (`NewFactoryDialog.css`); this sheet holds only what those lack, every class `plugins-`. Dense
+   and quiet: rows with no boxes, 12px text under 14px names, one accent (links, an update), and
+   amber only for what a person has to see to. */
 
-/* ---- Plugins: its filters, its marketplaces, and the page before there is any ---- */
+/* ---- Plugins: its chips, how its sources stand, and its private sources ---- */
 
 /* As tall as the search beside it. */
 .item-button.plugins-add {
@@ -74,18 +74,6 @@
   gap: 10px;
 }
 
-/* A marketplace's repository beside its name, or under it where there is no room. */
-.item-name-line:has(> .plugins-repository) {
-  flex-wrap: wrap;
-  gap: 0 8px;
-}
-
-.plugins-repository {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .plugins-sync-line {
   color: var(--text-2);
   font-size: var(--font-size-sm);
@@ -102,7 +90,7 @@
   white-space: normal;
 }
 
-/* The sync of the marketplace its chip chose, under the chips and at their edge. */
+/* When the plugins shown were last read from GitHub, under the chips and at their edge. */
 .plugins-chosen {
   display: flex;
   flex-wrap: wrap;
@@ -142,52 +130,126 @@
   }
 }
 
-.plugins-start {
+/* On a narrow window a private source's name needs the line; its group's title says what it is. */
+@media (max-width: 640px) {
+  .plugins-private {
+    display: none;
+  }
+}
+
+/* What a row asks, or could not read, under it. */
+.plugins-under-row {
+  padding: 4px 10px 10px 44px;
+}
+
+@media (max-width: 640px) {
+  .plugins-under-row {
+    padding-left: 10px;
+  }
+}
+
+/* ---- One plugin, as it is opened: what the list says first, then what was read ---- */
+
+/* Always one line tall, so nothing under it moves as it goes from reading to what it brings. */
+.plugins-standing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+}
+
+.plugins-listed-facts {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 48px 16px 32px;
-  color: var(--text-2);
-  text-align: center;
+  gap: 14px;
 }
 
-.plugins-start > p {
-  max-width: 46ch;
+.plugins-listed-facts > p {
   margin: 0;
-  line-height: var(--line-height-normal);
 }
 
-.plugins-start-title {
-  margin: 8px 0 0;
-  color: var(--gray-12);
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+/* What it brings, on its way: where its heading and its first skills will stand. */
+.plugins-reading {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-top: 4px;
 }
 
-.plugins-start-actions {
+.plugins-reading > .item-bone {
+  width: 84px;
+  height: 14px;
+}
+
+.plugins-reading-part {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 20px;
+}
+
+.plugins-reading-part > .item-bone {
+  width: 108px;
+  height: 11px;
+}
+
+.plugins-reading-part > .item-bone + .item-bone {
+  width: 62%;
+  height: 10px;
+}
+
+/* A dialog is near its full size before what it shows arrives. */
+.plugins-dialog-body > .plugins-reading {
+  min-height: 260px;
+}
+
+.detail-notice-body > .item-button {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+
+/* When a link's plugins were last checked, under their facts. */
+.plugins-link-sync {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 12px;
+  align-items: center;
+  gap: 0 4px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
 }
 
-.plugins-start-actions .item-button {
-  min-height: 32px;
-  padding-inline: 14px;
+.plugins-link-sync > .sync-said {
+  flex-basis: 100%;
+}
+
+.plugins-arrives {
+  display: contents;
+}
+
+/* A plugin read a moment ago shows no bones at all: they wait a little, then come in softly, and
+   what was read takes their place the same way. */
+@media (prefers-reduced-motion: no-preference) {
+  .plugins-reading {
+    animation: plugins-come 160ms ease-out 200ms backwards;
+  }
+
+  .plugins-arrives > * {
+    animation: plugins-come 200ms ease-out backwards;
+  }
+}
+
+@keyframes plugins-come {
+  from {
+    opacity: 0;
+  }
 }
 
 .customize-line > p {
   margin: 0;
-}
-
-.customize-line > p + .plugins-facts {
-  margin-top: 2px;
-}
-
-.customize-line > .sync-said {
-  margin-top: 4px;
 }
 
 /* Facts on one line, parted by a middle dot: a version, who wrote it, where it came from. */
@@ -216,7 +278,7 @@
   content: "·";
 }
 
-/* Where a plugin's files are, or when a marketplace was read: a link to that commit on GitHub. */
+/* Where a plugin's files are, or what a link leads to: a link to that commit on GitHub. */
 .plugins-source {
   margin: 0;
   font-family: var(--font-mono);
@@ -283,6 +345,7 @@
   color: var(--text-2);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
+  text-wrap: pretty;
 }
 
 .plugins-optional {
@@ -536,18 +599,6 @@
   white-space: nowrap;
 }
 
-/* What a hook would run, written out, never run. */
-.plugins-row-command {
-  margin-top: 4px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--gray-a3);
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
-}
-
 /* A row's text, open: under its name, past the chevron. */
 .plugins-row-body {
   padding: 4px 10px 14px 30px;
@@ -557,7 +608,7 @@
   display: none;
 }
 
-/* A row with nothing to open: a server, a hook. */
+/* A row with nothing to open: a server. */
 .plugins-row.flat {
   display: flex;
   align-items: flex-start;
@@ -565,7 +616,7 @@
   padding: 8px 10px;
 }
 
-/* Small words beside a name: a subagent's model, an entry's version. */
+/* Small words beside a name: what a plugin brings, how long a file is. */
 .plugins-model {
   color: var(--text-2);
   font-size: var(--font-size-xs);
@@ -620,7 +671,7 @@
   outline-offset: 2px;
 }
 
-/* ---- The text of a skill, a subagent or a command ---- */
+/* ---- The text of a skill, or of any file of a plugin ---- */
 
 .plugins-text {
   display: flex;

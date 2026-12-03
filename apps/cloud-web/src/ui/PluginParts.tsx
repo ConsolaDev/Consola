@@ -13,8 +13,6 @@ import {
   gitHubLink,
   GIVEN_TO_AGENTS,
   GIVEN_TO_AGENTS_HINT,
-  hookTitle,
-  hookTypeWords,
   KEEP,
   messageForPluginFailure,
   needsWords,
@@ -37,6 +35,7 @@ import {
   TEXT_HOLDS_UNSEEN,
   TEXT_LOADING,
   TRY_AGAIN,
+  tryAgainAtWords,
   TRYING_AGAIN,
   uncheckedWords,
 } from '../domain/pluginMessages';
@@ -55,13 +54,11 @@ import { pluginServerState } from '../domain/pluginServers';
 import { holdsDeceiving } from '../domain/unseen';
 import type {
   GitHubStanding,
-  HookPart,
   McpPart,
   PluginFailure,
   PluginPart,
   PluginPartsHeld,
   PluginProblem,
-  TextPart,
 } from '../domain/plugins';
 import './ConnectionsPage.css';
 import './McpConnections.css';
@@ -160,7 +157,14 @@ export function FailureWords({
   const link = pointsAtGitHub(failure) ? gitHubLink(gitHub) : null;
   // A limit is said in the API's own words, which are text: no part of them is drawn as code.
   if (failure.kind === 'github-rate-limited') {
-    return <>{messageForPluginFailure(failure, gitHub)}</>;
+    const now = new Date();
+    const until = limitedUntil(failure, now);
+    return (
+      <>
+        {messageForPluginFailure(failure, gitHub)}
+        {until !== null && ` ${tryAgainAtWords(until, now)}`}
+      </>
+    );
   }
   return (
     <>
@@ -180,7 +184,7 @@ export function FailureWords({
 /**
  * Where a plugin's files are, as a link to its folder at its commit on GitHub: the commit it is
  * pinned to, which an install or an update approves. Under it, for files from another repository
- * than the marketplace's, that the commit is the marketplace's choice (`uncheckedCommit`).
+ * than its source's, that the commit is the source's choice (`uncheckedCommit`).
  */
 export function SourceLink({
   plugin,
@@ -330,7 +334,36 @@ export function useAskFirst() {
   return { asking, setAsking, button };
 }
 
-// The text of a skill, a subagent or a command.
+/**
+ * Hands the keyboard to `to` when what had it is gone: Try again, once what it asked for changed
+ * (`kind`) what is shown.
+ */
+export function useKeyboardKept(kind: string, to: () => HTMLElement | null | undefined): void {
+  const last = useRef(kind);
+  const hand = useEffectEvent(() => to()?.focus({ preventScroll: true }));
+  useEffect(() => {
+    if (last.current === kind) return;
+    last.current = kind;
+    if (document.activeElement === null || document.activeElement === document.body) hand();
+  }, [kind]);
+}
+
+/** What a plugin brings, on its way, in the shape of a heading over its skills. */
+export function PartsLoading() {
+  return (
+    <div className="plugins-reading" aria-hidden="true">
+      <span className="item-bone" />
+      {[0, 1].map((at) => (
+        <div key={at} className="plugins-reading-part">
+          <span className="item-bone" />
+          <span className="item-bone" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// The text of a skill, or of any file of a plugin.
 
 /** CodeMirror is loaded only once a text is opened. */
 const CodeReader = lazy(() =>
@@ -552,25 +585,9 @@ export function ServerText({
   );
 }
 
-/** A hook: when it would run, and what it would run. */
-export function HookText({ hook }: { hook: HookPart }) {
-  return (
-    <span className="plugins-row-text">
-      <span className="plugins-row-name">
-        <code className="plugins-name">{hookTitle(hook)}</code>
-      </span>
-      {hook.command === undefined ? (
-        <span className="plugins-row-description">{hookTypeWords(hook.type)}</span>
-      ) : (
-        <span className="plugins-row-command">{oneLine(hook.command, 600)}</span>
-      )}
-    </span>
-  );
-}
-
 /**
- * Everything a plugin brings, in a section for each kind it brings any of, as its page and the
- * preview before an install both show it. A skill, a subagent and a command open on their text.
+ * The skills and MCP servers a plugin brings, in a section for each it brings any of, as its page and
+ * the preview before an install both show it. A skill opens on its text.
  */
 export function PartSections({
   held,
@@ -636,11 +653,7 @@ function PartRows({
 }) {
   switch (part) {
     case 'skills':
-    case 'agents':
-    case 'commands':
-      return (
-        <TextRows held={held} part={part} startIn={startIn} withheld={withheld} plain={plain} />
-      );
+      return <SkillRows held={held} startIn={startIn} withheld={withheld} plain={plain} />;
     case 'mcpServers':
       return held.mcpServers.map((server, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: two servers may share a name; the list is read once.
@@ -648,66 +661,33 @@ function PartRows({
           <ServerText server={server} state={beside?.(server)} />
         </li>
       ));
-    case 'hooks':
-      return held.hooks.map((hook, at) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: two hooks may be alike; the list is read once.
-        <li key={at} className="plugins-row flat">
-          <HookText hook={hook} />
-        </li>
-      ));
   }
 }
 
-function TextRows({
+function SkillRows({
   held,
-  part,
   startIn,
   withheld,
-  plain,
+  plain = false,
 }: {
   held: PluginPartsHeld;
-  part: TextPart;
   startIn?: MarkdownView;
   withheld?: boolean;
   plain?: boolean;
 }) {
-  const rows: ReadonlyArray<{
-    name: string;
-    description: string;
-    path: string;
-    text: string;
-    personOnly?: boolean;
-    model?: string;
-  }> = held[part];
-  return rows.map((row, at) => (
+  return held.skills.map((skill, at) => (
     <TextRow
-      // biome-ignore lint/suspicious/noArrayIndexKey: two parts may share a name; the list is read once.
+      // biome-ignore lint/suspicious/noArrayIndexKey: two skills may share a name; the list is read once.
       key={at}
-      name={row.name}
-      description={row.description}
-      marks={<PartMark part={part} row={row} withheld={withheld} plain={plain} />}
+      name={skill.name}
+      description={skill.description}
+      marks={
+        plain && !skill.personOnly ? null : (
+          <SkillMark personOnly={skill.personOnly} withheld={withheld} />
+        )
+      }
     >
-      {() => <FileText path={textPath(part, row)} text={row.text} startIn={startIn} />}
+      {() => <FileText path={textPath(skill)} text={skill.text} startIn={startIn} />}
     </TextRow>
   ));
-}
-
-/** What a row says beside its name: a skill whether agents get it, a subagent its model. */
-export function PartMark({
-  part,
-  row,
-  withheld,
-  plain,
-}: {
-  part: TextPart;
-  row: { personOnly?: boolean; model?: string };
-  withheld?: boolean;
-  plain?: boolean;
-}) {
-  if (part === 'skills') {
-    if (plain === true && row.personOnly !== true) return null;
-    return <SkillMark personOnly={row.personOnly === true} withheld={withheld} />;
-  }
-  if (row.model === undefined) return null;
-  return <span className="plugins-model">{oneLine(row.model, 40)}</span>;
 }

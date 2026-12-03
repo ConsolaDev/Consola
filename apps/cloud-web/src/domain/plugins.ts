@@ -1,18 +1,14 @@
 import type { components } from './apiContract';
-import {
-  COMMANDS_SECTION_ID,
-  HOOKS_SECTION_ID,
-  SKILLS_SECTION_ID,
-  SUBAGENTS_SECTION_ID,
-} from './pluginsRoute';
 import type { Refusal } from './refusal';
 import type { UpdateStanding } from './pluginUpdate';
 import { oneLineOf } from './unseen';
 
 /**
- * Agent plugins as the web app sees them (CON-268): the marketplaces an owner or admin added, the
- * plugins installed from them for the whole workspace, and what those plugins bring: skills, MCP
- * servers, subagents, commands and hooks, each in a page of its own under Customize. The API is the
+ * Agent plugins as the web app sees them (CON-268): where they come from (the lists Consola keeps,
+ * a GitHub link, a private repository of the workspace), the plugins installed for the whole
+ * workspace, and what those plugins bring agents: skills and MCP servers, each in a page of its own
+ * under Customize. Agents never get a plugin's subagents,
+ * commands and hooks, so the pages only say how many there are (`OTHER_PARTS`). The API is the
  * authority on every rule here. Every name and text of a plugin is someone else's: it is shown as
  * text, on one line where it names something (`oneLine`), and never run.
  */
@@ -23,12 +19,17 @@ export type PluginsView = Schemas['PluginsView'];
 export type PluginSummary = Schemas['PluginSummary'];
 export type PluginCounts = Schemas['PluginCounts'];
 export type PluginProblem = Schemas['PluginProblem'];
-export type MarketplaceView = Schemas['MarketplaceView'];
-export type MarketplaceDetail = Schemas['MarketplaceDetail'];
-export type MarketplaceEntry = Schemas['MarketplaceEntryView'];
-export type SuggestedMarketplace = Schemas['SuggestedMarketplace'];
-/** A plugin one of the workspace's marketplaces lists, installed or not. */
+/**
+ * Where plugins come from: a list Consola keeps (`list`), a public repository or folder someone
+ * linked (`link`), or a private repository of the workspace (`private`).
+ */
+export type PluginSource = Schemas['PluginSourceView'];
+/** A source with the plugins it lists. */
+export type PluginSourceDetail = Schemas['PluginSourceDetail'];
+/** A plugin a source lists, installed or not. */
 export type AvailablePlugin = Schemas['AvailablePlugin'];
+/** How the reading of a plugin someone opened stands. */
+export type PluginReading = Schemas['PluginReading'];
 /** What installing a plugin would bring: the plugin, then each plugin it needs, each pinned. */
 export type PluginPreview = Schemas['PluginPreview'];
 /** What updating an installed plugin would do: what it adds, removes and changes first. */
@@ -36,7 +37,10 @@ export type PluginUpdatePreview = Schemas['PluginUpdatePreview'];
 export type PreviewedPlugin = Schemas['PreviewedPlugin'];
 export type MissingPlugin = Schemas['MissingPlugin'];
 export type PluginUpdated = Schemas['PluginUpdated'];
+/** A part an update adds, removes or changes. */
 export type PluginPartName = Schemas['PluginPartName'];
+/** One of a kind Consola uses. */
+export type UsedPartName = PluginPartName & { kind: 'skill' | 'mcpServer' };
 /** Everything agents would get of a plugin, and nothing else: what an approval covers. */
 export type PluginCarried = Schemas['PluginCarried'];
 export type CarriedSkill = Schemas['PluginCarriedSkill'];
@@ -50,15 +54,9 @@ export type PluginDetail = Schemas['PluginDetail'];
 export type PluginInstalled = Schemas['PluginInstalled'];
 export type PluginDependency = Schemas['PluginDependencyView'];
 export type SkillRow = Schemas['PluginSkillRow'];
-export type AgentRow = Schemas['PluginAgentRow'];
-export type CommandRow = Schemas['PluginCommandRow'];
 export type McpRow = Schemas['PluginMcpRow'];
-export type HookRow = Schemas['PluginHookRow'];
 export type SkillPart = Schemas['PluginSkillPart'];
-export type AgentPart = Schemas['PluginAgentPart'];
-export type CommandPart = Schemas['PluginCommandPart'];
 export type McpPart = Schemas['PluginMcpPart'];
-export type HookPart = Schemas['PluginHookPart'];
 
 /** Whether a private repository can be read: the workspace's GitHub connection. */
 export type GitHubStanding = PluginsView['gitHub'];
@@ -70,7 +68,7 @@ export type NamedPlugin = { installId: string; title: string };
 export type PluginFailure =
   | Refusal
   | { kind: 'not-allowed' }
-  | { kind: 'marketplace-not-found' }
+  | { kind: 'source-not-found' }
   | { kind: 'plugin-not-found' }
   /** No repository of that name the workspace can read: none, or a private one out of reach. */
   | { kind: 'repository-not-found' }
@@ -82,44 +80,39 @@ export type PluginFailure =
    * when reading may start again, null when GitHub did not say.
    */
   | { kind: 'github-rate-limited'; message: string | null; resetsAt: string | null }
-  | { kind: 'marketplace-exists' }
-  | { kind: 'invalid-marketplace'; problems: PluginProblem[] }
+  | { kind: 'invalid-source'; problems: PluginProblem[] }
   | { kind: 'invalid-plugin'; problems: PluginProblem[] }
   /** What would be installed is not exactly what the person saw. */
   | { kind: 'plugin-moved' }
   | { kind: 'already-installed' }
-  /** Its marketplace no longer lists it. */
+  /** Its source no longer lists it. */
   | { kind: 'plugin-unlisted' }
-  /** No sync of its marketplace has stored its files yet. */
-  | { kind: 'plugin-not-synced' }
-  | { kind: 'marketplace-in-use'; plugins: NamedPlugin[] }
+  /** Its files, or those of a plugin it needs, were not read from GitHub yet. */
+  | { kind: 'plugin-not-read' }
+  | { kind: 'source-in-use'; plugins: NamedPlugin[] }
   | { kind: 'plugin-needed'; plugins: NamedPlugin[] };
 
 // What a plugin brings.
 
-/** The kinds of thing a plugin brings, in the order every page lists them. */
-export const PLUGIN_PARTS = ['skills', 'mcpServers', 'agents', 'commands', 'hooks'] as const;
+/** The kinds of thing a plugin brings that Consola uses, in the order every page lists them. */
+export const PLUGIN_PARTS = ['skills', 'mcpServers'] as const;
 
 export type PluginPart = (typeof PLUGIN_PARTS)[number];
 
-/** The pages that list one kind of part across every plugin, by the section's id. */
-export const PART_SECTIONS = {
-  skills: SKILLS_SECTION_ID,
-  agents: SUBAGENTS_SECTION_ID,
-  commands: COMMANDS_SECTION_ID,
-  hooks: HOOKS_SECTION_ID,
-} as const;
+/** Its other kinds, which agents never get: only how many there are is said. */
+export const OTHER_PARTS = ['agents', 'commands', 'hooks'] as const;
 
-/** The parts whose rows open on a text: a skill's `SKILL.md`, an agent's or a command's file. */
-export type TextPart = 'skills' | 'agents' | 'commands';
+export type OtherPart = (typeof OTHER_PARTS)[number];
 
 /** What a plugin brings, as an installed one and a preview both answer it. */
-export type PluginPartsHeld = Pick<
-  PreviewedPlugin,
-  'skills' | 'mcpServers' | 'agents' | 'commands' | 'hooks'
->;
+export type PluginPartsHeld = Pick<PreviewedPlugin, PluginPart>;
 
-/** Whether it brings nothing Consola reads at all. */
+/** Whether a part an update changes is of a kind Consola uses. */
+export function isUsedPart(part: PluginPartName): part is UsedPartName {
+  return part.kind === 'skill' || part.kind === 'mcpServer';
+}
+
+/** Whether it brings nothing Consola uses: no skill and no MCP server. */
 export function bringsNothing(counts: PluginCounts): boolean {
   return PLUGIN_PARTS.every((part) => counts[part] === 0);
 }
@@ -130,18 +123,12 @@ export type NotUsedYet = {
   personOnly: number;
   /** MCP servers that run as a command, which the cloud cannot start. */
   stdio: number;
-  agents: number;
-  commands: number;
-  hooks: number;
 };
 
 export function notUsedYet(held: PluginPartsHeld): NotUsedYet {
   return {
     personOnly: held.skills.filter((skill) => skill.personOnly).length,
     stdio: held.mcpServers.filter((server) => server.transport === 'stdio').length,
-    agents: held.agents.length,
-    commands: held.commands.length,
-    hooks: held.hooks.length,
   };
 }
 
@@ -171,46 +158,30 @@ export function describe(text: string): string {
 const OWNER = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
 const NAME = /^[\w.-]{1,100}$/;
 
-/**
- * The repository a person typed or pasted, as `owner/name`: those two words, or an address of it
- * on GitHub (any page of it, or the one `git clone` takes). Null for anything else.
- */
-export function repositoryOf(text: string): string | null {
-  const typed = text.trim();
-  const path = typed
-    .replace(/^git@github\.com:/i, '')
-    .replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, '');
-  const fromAddress = path !== typed;
-  const [owner, rest, ...more] = path.split(/[?#]/)[0]?.split('/') ?? [];
-  if (owner === undefined || rest === undefined) return null;
-  if (more.some((part) => part !== '') && !fromAddress) return null;
-  const name = rest.replace(/\.git$/i, '');
-  if (!OWNER.test(owner) || !NAME.test(name) || name === '.' || name === '..') return null;
-  return `${owner}/${name}`;
+/** Whether a text is a repository's name, `owner/name`, so an address of it can be made. */
+export function isRepository(text: string): boolean {
+  const [owner = '', name = '', ...more] = text.split('/');
+  return more.length === 0 && OWNER.test(owner) && NAME.test(name) && name !== '.' && name !== '..';
 }
 
-const REF_MAX = 250;
+/** The longest link the API takes. */
+const LINK_MAX = 500;
 
-/** What is wrong with a branch, tag or commit typed, or null: one left empty is the default branch. */
-export function refProblem(ref: string): string | null {
-  const typed = ref.trim();
-  if (typed.length > REF_MAX) return `Use a name of at most ${REF_MAX} characters.`;
-  if (/[\s\p{Cc}]/u.test(typed)) return 'A branch or tag has no spaces in its name.';
+/**
+ * What is wrong with a GitHub address typed or pasted, before it is sent, or null: which repositories
+ * and folders it may be is the API's to say.
+ */
+export function linkProblem(link: string): string | null {
+  const typed = link.trim();
+  if (typed === '') return 'Enter a GitHub address, like `github.com/sprocket/agent-plugins`.';
+  if (typed.length > LINK_MAX) return `Use an address of at most ${LINK_MAX} characters.`;
   return null;
 }
 
-/** What is wrong with the Add marketplace form, by field; empty when it can be sent. */
-export type MarketplaceProblems = { repository?: string; ref?: string; form?: string };
-
-export function checkMarketplace(draft: { repository: string; ref: string }): MarketplaceProblems {
-  const problems: MarketplaceProblems = {};
-  if (repositoryOf(draft.repository) === null) {
-    problems.repository =
-      'Enter a GitHub repository, like `sprocket/claude-code-marketplace`, or its address.';
-  }
-  const ref = refProblem(draft.ref);
-  if (ref !== null) problems.ref = ref;
-  return problems;
+/** A GitHub address as the API takes it: one typed without `https://`, or with `www.`, is the same. */
+export function linkOf(typed: string): string {
+  const link = typed.trim();
+  return link.replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, 'https://github.com/');
 }
 
 /** A commit as the page names it: its first seven digits. */
@@ -220,7 +191,7 @@ export function shortCommit(commit: string): string {
 
 /** A repository's page on GitHub, or null for a name that is not one. */
 export function repositoryUrl(repository: string): string | null {
-  return repositoryOf(repository) === repository ? `https://github.com/${repository}` : null;
+  return isRepository(repository) ? `https://github.com/${repository}` : null;
 }
 
 /** A commit's page on GitHub, or null when the repository or the commit is not one. */
@@ -236,25 +207,26 @@ export function commitUrl(repository: string, commit: string): string | null {
  */
 export function sourceUrl(repository: string, commit: string, path: string): string | null {
   const url = commitUrl(repository, commit);
-  if (url === null || path === '') return url;
+  if (url === null) return url;
+  return folderUrl(repository, commit, path) ?? url;
+}
+
+/** Where a plugin nobody read yet is on GitHub: its folder as its repository has it now. */
+export function placeUrl(repository: string, path: string): string | null {
+  const url = repositoryUrl(repository);
+  return url === null ? null : (folderUrl(repository, 'HEAD', path) ?? url);
+}
+
+/** A folder of a repository at a commit, or null for none and for one whose steps are no folder's. */
+function folderUrl(repository: string, commit: string, path: string): string | null {
   const steps = path.split('/');
-  if (steps.some((step) => step === '' || step === '.' || step === '..')) return url;
+  if (steps.some((step) => step === '' || step === '.' || step === '..')) return null;
   return `https://github.com/${repository}/tree/${commit}/${steps.map(encodeURIComponent).join('/')}`;
 }
 
 /** Whether two names are the same repository's, which GitHub reads in any case. */
 export function sameRepository(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
-}
-
-/** The suggested marketplaces the workspace has not added. */
-export function suggestionsLeft(
-  view: Pick<PluginsView, 'suggested' | 'marketplaces'>,
-): SuggestedMarketplace[] {
-  return view.suggested.filter(
-    ({ repository }) =>
-      !view.marketplaces.some((added) => sameRepository(added.repository, repository)),
-  );
 }
 
 // Lists: their order, and what a search keeps.
@@ -267,15 +239,6 @@ export function sortRows<Row extends { name: string; plugin: string }>(
 ): Row[] {
   return [...rows].sort(
     (a, b) => byText.compare(a.name, b.name) || byText.compare(a.plugin, b.plugin),
-  );
-}
-
-/** Hooks in one list: by their event, then by the plugin they came from. */
-export function sortHooks<Row extends { event: string; plugin: string }>(
-  rows: readonly Row[],
-): Row[] {
-  return [...rows].sort(
-    (a, b) => byText.compare(a.event, b.event) || byText.compare(a.plugin, b.plugin),
   );
 }
 
@@ -295,23 +258,6 @@ export function matchesSearch(query: string, texts: ReadonlyArray<string | undef
   return words.every((word) => held.includes(word));
 }
 
-/** The marketplace's entries a search keeps, in the marketplace's own order. */
-export function searchEntries(
-  entries: readonly MarketplaceEntry[],
-  query: string,
-): MarketplaceEntry[] {
-  return entries.filter((entry) =>
-    matchesSearch(query, [
-      entry.name,
-      entry.title,
-      entry.description,
-      entry.category,
-      entry.author,
-      ...entry.keywords,
-    ]),
-  );
-}
-
 /** A list with fewer rows than this is read at a glance, so it offers no search. */
 export const SEARCH_FROM = 8;
 
@@ -319,28 +265,32 @@ export const SEARCH_FROM = 8;
 export const ENTRIES_SHOWN = 40;
 
 /**
- * What one entry offers: its install to open, to preview it, why it cannot be installed (in the
- * API's words, `message`, or none), or that no sync has stored its files yet.
+ * What one listed plugin offers: its install to open, to look at it and install it, or why it can't
+ * be installed (in the API's words, `message`, or none). One nobody opened yet is offered as any
+ * other: it is read as it is opened.
  */
 export type EntryState =
   | { kind: 'installed'; installId: string }
   | { kind: 'unsupported'; message: string | null }
-  | { kind: 'pending' }
   | { kind: 'offered' };
 
 export function entryState(
-  entry: Pick<MarketplaceEntry, 'installId' | 'source' | 'state' | 'problem'>,
+  entry: Pick<AvailablePlugin, 'installId' | 'place' | 'state' | 'problem'>,
 ): EntryState {
-  if (entry.installId !== null) return { kind: 'installed', installId: entry.installId };
-  if (entry.state === 'refused') {
-    const message =
-      entry.problem ?? (entry.source.kind === 'unsupported' ? entry.source.message : null);
-    return { kind: 'unsupported', message };
-  }
-  if (entry.source.kind === 'unsupported') {
-    return { kind: 'unsupported', message: entry.source.message };
-  }
-  return entry.state === 'pending' ? { kind: 'pending' } : { kind: 'offered' };
+  const { installId, place, state, problem } = entry;
+  if (installId !== null) return { kind: 'installed', installId };
+  const unread = place.kind === 'unsupported' ? place.message : null;
+  return state === 'refused' || place.kind === 'unsupported'
+    ? { kind: 'unsupported', message: problem ?? unread }
+    : { kind: 'offered' };
+}
+
+/** Whether a private source's sync has not read a plugin yet, which only that sync does. */
+export function waitsForSync(
+  entry: Pick<AvailablePlugin, 'state'>,
+  source: Pick<PluginSource, 'kind'>,
+): boolean {
+  return source.kind === 'private' && entry.state === 'not_read';
 }
 
 /** A row's own name among rows of every plugin: a plugin may bring two of one name. */
@@ -349,30 +299,27 @@ export function rowKey(row: { installId: string; path: string; name: string }): 
 }
 
 /**
- * The text of a row, from its plugin as read: the skill, subagent or command at the same place.
- * Null when the plugin no longer has it (it was updated since the list was read).
+ * The text of a skill's row, from its plugin as read: the skill at the same place. Null when the
+ * plugin no longer has it (it was updated since the list was read).
  */
 export function textOf(
-  detail: Pick<PluginDetail, 'skills' | 'agents' | 'commands'>,
-  part: TextPart,
+  detail: Pick<PluginDetail, 'skills'>,
   row: { path: string; name: string },
 ): { path: string; text: string } | null {
-  const held: ReadonlyArray<{ path: string; name: string; text: string }> = detail[part];
-  const found = held.find((item) => item.path === row.path && item.name === row.name);
+  const found = detail.skills.find((item) => item.path === row.path && item.name === row.name);
   if (found === undefined) return null;
-  return { path: textPath(part, found), text: found.text };
+  return { path: textPath(found), text: found.text };
 }
 
-/** The file a row's text is in: a skill's is its folder's `SKILL.md`. */
-export function textPath(part: TextPart, row: { path: string }): string {
-  if (part !== 'skills') return row.path;
-  return row.path === '' ? 'SKILL.md' : `${row.path}/SKILL.md`;
+/** The file a skill's text is in: its folder's `SKILL.md`. */
+export function textPath({ path }: { path: string }): string {
+  return path === '' ? 'SKILL.md' : `${path}/SKILL.md`;
 }
 
 // Approving what a preview showed.
 
-/** What a preview shows that an approval sends back: the marketplace's commit, and each plugin's. */
-export type Previewed = Pick<PluginPreview, 'marketplaceCommit' | 'plugins'>;
+/** What a preview shows that an approval sends back: the list's commit, and each plugin's. */
+export type Previewed = Pick<PluginPreview, 'listCommit' | 'plugins'>;
 
 /**
  * The approval of exactly what a preview showed: each plugin at exactly its commit, giving agents
@@ -380,7 +327,7 @@ export type Previewed = Pick<PluginPreview, 'marketplaceCommit' | 'plugins'>;
  */
 export function approvalOf(preview: Previewed): PluginApproval {
   return {
-    marketplaceCommit: preview.marketplaceCommit,
+    listCommit: preview.listCommit,
     plugins: Object.fromEntries(
       preview.plugins.map(({ name, commit, carried }) => [
         name,
@@ -446,14 +393,12 @@ export function updateOffers(
 /** The skills of a plugin that agents are not given, so its own text is where they are read. */
 export function skillsNotGiven(plugin: Pick<PreviewedPlugin, 'skills' | 'carried'>): SkillPart[] {
   const given = new Set(plugin.carried.skills.map((skill) => skill.path));
-  return plugin.skills.filter((skill) => !given.has(textPath('skills', skill)));
+  return plugin.skills.filter((skill) => !given.has(textPath(skill)));
 }
 
-/** Whether a person may ask what a plugin would bring: a private repository is its managers' to read. */
-export function mayPreview(
-  marketplace: Pick<MarketplaceDetail, 'canManage' | 'visibility'>,
-): boolean {
-  return marketplace.canManage || marketplace.visibility === 'public';
+/** Whether a person may open a plugin of a source: a private one is its managers' to look inside. */
+export function mayPreview(source: Pick<PluginSource, 'kind'>, canManage: boolean): boolean {
+  return canManage || source.kind !== 'private';
 }
 
 /**
@@ -467,14 +412,26 @@ export function limitedUntil(failure: PluginFailure | null, now: Date): Date | n
   return Number.isNaN(until.getTime()) || until.getTime() <= now.getTime() ? null : until;
 }
 
-/** Whether a problem of a plugin is that its own repository is out of reach. */
-export function elsewhere(
-  entry: Pick<MarketplaceEntry, 'source'>,
-  marketplace: Pick<MarketplaceDetail, 'repository'>,
-): string | null {
-  const { source } = entry;
-  if (source.kind !== 'github' || sameRepository(source.repository, marketplace.repository)) {
-    return null;
+/** A folder as a list writes it (`./plugins/kit/`), as its steps alone. */
+function folderOf(path: string): string {
+  return path
+    .replace(/^(?:\.?\/)+/, '')
+    .replace(/\/+$/, '')
+    .replace(/^\.$/, '');
+}
+
+/** Where a listed plugin's files are, as far as its list says, or null when Consola can't read them. */
+export function placeOf(
+  plugin: Pick<AvailablePlugin, 'place'>,
+  source: Pick<PluginSource, 'repository'>,
+): { repository: string; path: string } | null {
+  const { place } = plugin;
+  switch (place.kind) {
+    case 'path':
+      return { repository: source.repository, path: folderOf(place.path) };
+    case 'github':
+      return { repository: place.repository, path: folderOf(place.path ?? '') };
+    case 'unsupported':
+      return null;
   }
-  return source.repository;
 }

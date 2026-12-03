@@ -167,7 +167,7 @@ describe('a server that is not added', () => {
   const row: McpRow = {
     installId: 'i-1',
     plugin: 'Tracker',
-    marketplace: 'Sprocket',
+    source: 'Sprocket',
     name: 'tracker\nserver',
     transport: 'http',
     url: 'https://mcp.sprocket.example/mcp',

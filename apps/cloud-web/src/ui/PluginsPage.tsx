@@ -1,109 +1,96 @@
 import { LoaderCircle, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode, Ref } from 'react';
-import { brandOfMarketplace } from '../domain/brands';
 import type { McpConnection } from '../domain/mcpConnections';
 import {
-  ADD,
-  ADD_MARKETPLACE,
-  ADDING,
-  addWords,
-  ALL_MARKETPLACES,
+  ADD_FROM_GITHUB,
+  ALL_SOURCES,
   AVAILABLE_TITLE,
   AVAILABLE_UNREAD,
   CLEAR_SEARCH,
+  connectedSourceNotice,
   FILTER_LABEL,
+  FIRST_LIST,
   INSTALLED_TITLE,
+  isFirstSync,
+  listsUpdatedTitle,
+  listsUpdatedWords,
   LOADING_AVAILABLE,
   LOADING_PLUGINS,
-  MARKETPLACES_TITLE,
   messageForPluginFailure,
   NO_PLUGINS_ASK,
   NO_PLUGINS_LISTED,
   NO_PLUGINS_MANAGE,
   noPluginMatches,
   NOTHING_LEFT,
-  plural,
   PLUGINS_TITLE,
   pluginsIntro,
   removedNotice,
   SEARCH_PLUGINS,
   showAllPluginsWords,
-  START_ADD,
-  START_ASK,
-  START_MANAGE,
-  START_OTHER,
-  START_TITLE,
-  UNTIL_LIMIT_RESETS,
-  VISIBILITY_WORDS,
+  syncFailed,
+  syncWords,
 } from '../domain/pluginMessages';
-import {
-  describe,
-  ENTRIES_SHOWN,
-  mayPreview,
-  oneLine,
-  sameRepository,
-  suggestionsLeft,
-} from '../domain/plugins';
+import { ENTRIES_SHOWN, mayPreview, oneLine } from '../domain/plugins';
 import type {
   AvailablePlugin,
   GitHubStanding,
-  MarketplaceView,
-  PluginFailure,
+  PluginSource,
+  PluginSourceDetail,
   PluginsView,
-  SuggestedMarketplace,
 } from '../domain/plugins';
 import {
   brandOfInstalled,
   brandOfListed,
   foundWords,
-  marketplaceFilters,
   notInstalled,
+  oldestSync,
   searchInstalled,
   searchListed,
   serversToConnect,
+  sourceFilters,
+  sourceName,
+  sourcesShown,
 } from '../domain/pluginsBrowse';
 import {
   hashOfAvailable,
-  hashOfMarketplace,
+  hashOfLinked,
   hashUnder,
+  PLUGINS_HASH_LIST,
   pluginsPageKey,
   pluginsRouteKey,
   pluginsRouteOfHash,
 } from '../domain/pluginsRoute';
 import type { PluginsRoute } from '../domain/pluginsRoute';
 import { currentHash, onHashChange, openHash, replaceHash } from '../services/address';
-import { pluginsService } from '../services/plugins';
-import { AddMarketplaceDialog } from './AddMarketplaceDialog';
-import { BrandTile } from './BrandTile';
+import { AddFromGitHubDialog } from './AddFromGitHubDialog';
 import { Notice, ReadFailed } from './ConnectionParts';
 import { CustomizeHeader, SearchBox } from './CustomizeHeader';
-import { ItemGrid, ItemGroup, ItemRow, ItemsLoading, NothingFound } from './ItemRow';
-import { MarketplacePage } from './MarketplacePage';
-import {
-  SyncButton,
-  SyncSaid,
-  SyncWords,
-  useMarketplaceSync,
-  useSyncPresses,
-} from './MarketplaceSync';
-import type { SyncPresses } from './MarketplaceSync';
+import { ItemGrid, ItemGroup, ItemsLoading, NothingFound } from './ItemRow';
+import { LinkedPluginsPage } from './LinkedPluginsPage';
 import { PluginDialog, pluginDialogKey } from './PluginDialog';
 import type { PluginDialogMode } from './PluginDialog';
 import { PluginDrawer } from './PluginDrawer';
-import type { DrawerFacts } from './PluginDrawer';
-import { FailureWords, ReadAgain, StaleNote, useLimited } from './PluginParts';
+import type { DrawerFacts, ListedAnswer } from './PluginDrawer';
+import { ReadAgain, StaleNote } from './PluginParts';
 import { InstalledRow, ListedRow } from './PluginRows';
+import { PrivateSources } from './PrivateSources';
 import type { SectionProps } from './sections';
-import { useAvailablePlugins, useConnectionsHeld, usePlugins } from './usePlugins';
+import { SyncButton, SyncSaid, SyncWords, useSourceSync, useSyncPresses } from './SourceSync';
+import type { SyncPresses } from './SourceSync';
+import { useAvailablePlugins, useConnectionsHeld, useLinkedSource, usePlugins } from './usePlugins';
+import type { AvailableAnswer, LinkedAnswer } from './usePlugins';
+import { useNow } from './usePoll';
 
-/** How long the list waits to read itself again while a marketplace syncs. */
+/** How long the list waits to read itself again while a source syncs. */
 const SYNC_READ_MS = 4000;
+
+const THE_LIST: PluginsRoute = { kind: 'list', sourceId: null };
 
 /** Where the section is, which stays where it was while Settings is open over it. */
 function usePluginsRoute(): PluginsRoute {
   const hash = useSyncExternalStore(onHashChange, currentHash);
-  const last = useRef<PluginsRoute>({ kind: 'list' });
+  const last = useRef<PluginsRoute>(THE_LIST);
   const route = pluginsRouteOfHash(hash);
   if (route !== null && pluginsRouteKey(route) !== pluginsRouteKey(last.current)) {
     last.current = route;
@@ -115,9 +102,9 @@ function usePluginsRoute(): PluginsRoute {
 type OpenDialog = { mode: PluginDialogMode; over: DrawerFacts };
 
 /**
- * Customize › Plugins (CON-268): the installed plugins, the marketplaces, and every plugin they have
- * to install (`#/plugins`), or one marketplace (`#/plugins/marketplaces/<id>`),
- * with a plugin in a drawer over either (`pluginsRouteOfHash`). What both show is read once, here.
+ * Customize › Plugins (CON-268): the installed plugins and every plugin there is to install
+ * (`#/plugins`), or what a GitHub link leads to (`#/plugins/from/<sourceId>`), with a plugin in a
+ * drawer over either (`pluginsRouteOfHash`). What both show is read once, here.
  * The keyboard goes to a page's title as it opens from the other, and the page starts at its top; a
  * drawer gives it back to the row it opened from.
  */
@@ -130,7 +117,11 @@ export function PluginsPage({ me, workspace }: SectionProps) {
   const page = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const view = plugins.state?.answer.kind === 'loaded' ? plugins.state.answer.plugins : null;
-  const listed = available.state?.answer.kind === 'loaded' ? available.state.answer.plugins : null;
+  const linked = useLinkedSource(workspace.id, route.kind === 'from' ? route.sourceId : null);
+  // Which source's plugins Available shows, kept while a drawer or a link's page is open.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const presses = useSyncPresses();
   const gitHub: GitHubStanding = view?.gitHub ?? 'connected';
   // What a plugin's servers wait for, which its row and its drawer both say.
   const servers = view?.canManage === true && view.components.mcpServers.length > 0;
@@ -143,13 +134,35 @@ export function PluginsPage({ me, workspace }: SectionProps) {
 
   async function reload() {
     setChanges((count) => count + 1);
-    await Promise.all([plugins.reload(true), available.reload(true)]);
+    await Promise.all([
+      plugins.reload(true),
+      available.reload(true),
+      ...(route.kind === 'from' ? [linked.reload(true)] : []),
+    ]);
   }
 
-  // A sync that read more of a marketplace changed what there is to install, which is read again
-  // only then: the list is long, and the page looks at the syncs every few seconds.
-  const synced = view?.marketplaces
-    .map(({ marketplaceId, readCount, syncState }) => `${marketplaceId} ${readCount} ${syncState}`)
+  // An address that names a source chooses its plugins, in place; a link's are on a page of its own,
+  // and so is one of its plugins.
+  const namedSource = route.kind === 'available' || route.kind === 'list' ? route.sourceId : null;
+  const isLink = view?.sources.some(
+    ({ sourceId, kind }) => sourceId === namedSource && kind === 'link',
+  );
+  useEffect(() => {
+    if (namedSource === null || isLink === undefined) return;
+    if (isLink) {
+      replaceHash(hashOfLinked(namedSource, route.kind === 'available' ? route.name : null));
+    } else if (route.kind === 'list') {
+      setChosen(namedSource);
+      replaceHash(PLUGINS_HASH_LIST);
+    }
+  }, [route, namedSource, isLink]);
+
+  // A sync that read more of a source changed what there is to install, which is read again only
+  // then: the list is long, and the page looks at the syncs every few seconds.
+  const synced = view?.sources
+    .map(({ sourceId, readCount, syncState, syncedAt }) =>
+      [sourceId, readCount, syncState, syncedAt].join(' '),
+    )
     .join('\n');
   const lastSynced = useRef(synced);
   const readAvailable = useEffectEvent(() => void available.reload(true));
@@ -203,12 +216,37 @@ export function PluginsPage({ me, workspace }: SectionProps) {
     (drawer ?? title.current)?.focus({ preventScroll: true });
   }, [over, dialog]);
 
+  /** What a link leads to: one plugin opens, and several are shown to pick from. */
+  function found({ source, plugins: those }: PluginSourceDetail) {
+    setAdding(false);
+    void reload();
+    const { kind, sourceId } = source;
+    const [only, ...others] = those;
+    const one = others.length === 0 ? only : undefined;
+    if (kind === 'link') {
+      openHash(hashOfLinked(sourceId, one?.name ?? null));
+      return;
+    }
+    setChosen(sourceId);
+    if (kind === 'private') setNotice(connectedSourceNotice(source.repository));
+    openHash(
+      kind === 'list' && one !== undefined
+        ? hashOfAvailable(sourceId, one.name)
+        : PLUGINS_HASH_LIST,
+    );
+  }
+
   // Under a dialog the drawer stays what it was: a plugin just installed becomes the installed one's
   // drawer once the dialog closes, never over it.
   const facts: DrawerFacts = {
     route,
     view,
-    available: available.state?.answer ?? null,
+    listed: listedAnswer(
+      route,
+      view,
+      available.state?.answer ?? null,
+      linked.state?.answer ?? null,
+    ),
     connections,
     changes,
   };
@@ -224,23 +262,16 @@ export function PluginsPage({ me, workspace }: SectionProps) {
 
   return (
     <div ref={page} className="connections mcp-page plugins-page">
-      {route.kind === 'marketplace' ? (
-        <MarketplacePage
+      {route.kind === 'from' ? (
+        <LinkedPluginsPage
           key={key}
-          workspace={workspace}
-          marketplaceId={route.marketplaceId}
-          available={listed}
+          linked={linked}
           gitHub={gitHub}
           titleRef={titleRef.current}
           notice={notice}
           onDismiss={() => setNotice(null)}
           onInstall={openDialog}
-          onChanged={() => void reload()}
-          onRemoved={(name, stillOpen) => {
-            setNotice(removedNotice(name));
-            if (stillOpen) openHash(hashUnder({ kind: 'list' }));
-            void reload();
-          }}
+          onPaste={view?.canManage === true ? () => setAdding(true) : undefined}
         />
       ) : (
         <Overview
@@ -248,27 +279,46 @@ export function PluginsPage({ me, workspace }: SectionProps) {
           plugins={plugins}
           available={available}
           connections={connections}
+          presses={presses}
+          chosen={chosen}
           notice={notice}
           titleRef={titleRef.current}
+          onChoose={setChosen}
+          onAdd={() => setAdding(true)}
           onDismiss={() => {
             setNotice(null);
             title.current?.focus();
           }}
           onInstall={openDialog}
           onChanged={reload}
+          onRemovedSource={(repository) => {
+            setNotice(removedNotice(repository));
+            title.current?.focus({ preventScroll: true });
+            void reload();
+          }}
         />
       )}
       <PluginDrawer
         key={pluginsRouteKey(drawn.route)}
         facts={drawn}
         workspace={workspace}
+        presses={presses}
         personId={me.user.id}
         gitHub={gitHub}
-        onReadAvailable={() => available.reload()}
+        onReadListed={() => (route.kind === 'from' ? linked.reload() : available.reload())}
         onDialog={openDialog}
         onClose={() => replaceHash(hashUnder(route))}
+        onChanged={() => void reload()}
         onRemoved={removed}
       />
+      {adding && (
+        <AddFromGitHubDialog
+          workspace={workspace}
+          gitHub={gitHub}
+          onFound={found}
+          onClose={() => setAdding(false)}
+        />
+      )}
       {dialog !== null && (
         <PluginDialog
           key={pluginDialogKey(dialog.mode)}
@@ -283,35 +333,61 @@ export function PluginsPage({ me, workspace }: SectionProps) {
   );
 }
 
+/** The plugins a drawer may be of: a link's over its page, and every listed one over Plugins. */
+function listedAnswer(
+  route: PluginsRoute,
+  view: PluginsView | null,
+  available: AvailableAnswer | null,
+  linked: LinkedAnswer | null,
+): ListedAnswer {
+  if (route.kind === 'from') {
+    return linked?.kind === 'loaded'
+      ? { kind: 'loaded', plugins: linked.detail.plugins, sources: [linked.detail.source] }
+      : linked;
+  }
+  if (view === null || available === null) return null;
+  return available.kind === 'loaded'
+    ? { kind: 'loaded', plugins: available.plugins, sources: view.sources }
+    : available;
+}
+
 function Overview({
   workspace,
   plugins,
   available,
   connections,
+  presses,
+  chosen,
   notice,
   titleRef,
+  onChoose,
+  onAdd,
   onDismiss,
   onInstall,
   onChanged,
+  onRemovedSource,
 }: {
   workspace: { id: string; name: string };
   plugins: ReturnType<typeof usePlugins>;
   available: ReturnType<typeof useAvailablePlugins>;
   connections: readonly McpConnection[] | null;
+  presses: SyncPresses;
+  chosen: string | null;
   notice: string | null;
   titleRef: Ref<HTMLHeadingElement>;
+  onChoose: (sourceId: string | null) => void;
+  onAdd: () => void;
   onDismiss: () => void;
   onInstall: (mode: PluginDialogMode) => void;
   onChanged: () => Promise<void>;
+  onRemovedSource: (repository: string) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [adding, setAdding] = useState(false);
-  const presses = useSyncPresses();
   const { state, reload } = plugins;
   const view = state?.answer.kind === 'loaded' ? state.answer.plugins : null;
   const listed = available.state?.answer.kind === 'loaded' ? available.state.answer.plugins : null;
-  // While a marketplace syncs, the page reads where it is again now and then, quietly.
-  const syncing = view?.marketplaces.some(({ syncState }) => syncState === 'syncing') === true;
+  // While a source syncs, the page reads where it is again now and then, quietly.
+  const syncing = view?.sources.some(({ syncState }) => syncState === 'syncing') === true;
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new answer arms the next read.
   useEffect(() => {
     if (!syncing) return;
@@ -321,13 +397,6 @@ function Overview({
 
   const installed = view === null ? [] : searchInstalled(view.plugins, listed ?? [], query);
   const kept = listed === null ? null : searchListed(notInstalled(listed), query);
-  const started = view !== null && (view.marketplaces.length > 0 || view.plugins.length > 0);
-
-  /** What a marketplace just added lists joins the plugins below. */
-  function added() {
-    setAdding(false);
-    void onChanged();
-  }
 
   return (
     <>
@@ -336,7 +405,7 @@ function Overview({
         titleRef={titleRef}
         line={pluginsIntro(workspace.name)}
       >
-        {started && (
+        {view !== null && (
           <>
             <SearchBox
               label={SEARCH_PLUGINS}
@@ -349,10 +418,10 @@ function Overview({
                 type="button"
                 className="item-button plugins-add"
                 aria-haspopup="dialog"
-                onClick={() => setAdding(true)}
+                onClick={onAdd}
               >
                 <Plus size={14} aria-hidden="true" />
-                {ADD_MARKETPLACE}
+                {ADD_FROM_GITHUB}
               </button>
             )}
           </>
@@ -368,14 +437,6 @@ function Overview({
           }
           onRetry={() => reload()}
         />
-      ) : !started ? (
-        <Start
-          workspace={workspace}
-          view={view}
-          onAdd={() => setAdding(true)}
-          onAdded={added}
-          onStale={onChanged}
-        />
       ) : (
         <>
           {state.stale && <StaleNote onRetry={onChanged} />}
@@ -386,51 +447,39 @@ function Overview({
             kept={kept}
             connections={connections}
             available={available}
-            marketplaces={
-              <Marketplaces
+            chosen={chosen}
+            syncs={(sources) => (
+              <ListSyncs
                 workspace={workspace}
                 view={view}
+                sources={sources}
                 presses={presses}
-                onAdded={added}
-                onChanged={onChanged}
-              />
-            }
-            sync={({ marketplace, silent }) => (
-              <ChosenSync
-                key={marketplace.marketplaceId}
-                workspace={workspace}
-                marketplace={marketplace}
-                presses={presses}
-                gitHub={view.gitHub}
-                canManage={view.canManage}
-                silent={silent}
                 onChanged={onChanged}
               />
             )}
+            onChoose={onChoose}
             onClear={() => setQuery('')}
             onInstall={onInstall}
           />
+          {query.trim() === '' && (
+            <PrivateSources
+              workspace={workspace}
+              view={view}
+              presses={presses}
+              onChanged={onChanged}
+              onRemoved={onRemovedSource}
+            />
+          )}
         </>
-      )}
-      {adding && (
-        <AddMarketplaceDialog
-          workspace={workspace}
-          gitHub={view?.gitHub ?? 'connected'}
-          onAdded={added}
-          onClose={() => setAdding(false)}
-        />
       )}
     </>
   );
 }
 
-/** Draws a marketplace's sync beside the plugins it is chosen for; `silent` while a row says it too. */
-type DrawSync = (chosen: { marketplace: MarketplaceView; silent: boolean }) => ReactNode;
+/** Draws how the sources shown stand with GitHub, over their plugins. */
+type DrawSyncs = (sources: readonly PluginSource[]) => ReactNode;
 
-/**
- * The installed plugins, the marketplaces, then every plugin there is to install. A search keeps of
- * the two lists of plugins what it matches, and leaves the marketplaces out.
- */
+/** The installed plugins, then every plugin there is to install: of both, what a search keeps. */
 function Lists({
   view,
   query,
@@ -438,8 +487,9 @@ function Lists({
   kept,
   connections,
   available,
-  marketplaces,
-  sync,
+  chosen,
+  syncs,
+  onChoose,
   onClear,
   onInstall,
 }: {
@@ -450,8 +500,9 @@ function Lists({
   kept: readonly AvailablePlugin[] | null;
   connections: readonly McpConnection[] | null;
   available: ReturnType<typeof useAvailablePlugins>;
-  marketplaces: ReactNode;
-  sync: DrawSync;
+  chosen: string | null;
+  syncs: DrawSyncs;
+  onChoose: (sourceId: string | null) => void;
   onClear: () => void;
   onInstall: (mode: PluginDialogMode) => void;
 }) {
@@ -488,7 +539,6 @@ function Lists({
           )}
         </ItemGroup>
       )}
-      {!searching && marketplaces}
       {answer === null ? (
         <ItemGroup title={AVAILABLE_TITLE}>
           <ItemsLoading label={LOADING_AVAILABLE} rows={8} />
@@ -506,8 +556,10 @@ function Lists({
             view={view}
             query={query}
             kept={kept}
-            none={answer.plugins.length === 0 ? NO_PLUGINS_LISTED : NOTHING_LEFT}
-            sync={sync}
+            isEmpty={answer.plugins.length === 0}
+            chosen={chosen}
+            syncs={syncs}
+            onChoose={onChoose}
             onInstall={onInstall}
           />
         )
@@ -520,31 +572,34 @@ function Available({
   view,
   query,
   kept,
-  none,
-  sync,
+  isEmpty,
+  chosen: asked,
+  syncs,
+  onChoose,
   onInstall,
 }: {
   view: PluginsView;
   query: string;
   kept: readonly AvailablePlugin[];
-  /** Said when there is none. */
-  none: string;
-  sync: DrawSync;
+  /** No plugin is listed at all. */
+  isEmpty: boolean;
+  chosen: string | null;
+  syncs: DrawSyncs;
+  onChoose: (sourceId: string | null) => void;
   onInstall: (mode: PluginDialogMode) => void;
 }) {
-  const [from, setFrom] = useState<string | null>(null);
-  // All of them was asked for of one search and one marketplace: another starts short again.
+  // All of them was asked for of one search and one source: another starts short again.
   const [allOf, setAllOf] = useState<string | null>(null);
-  const filters = marketplaceFilters(view.marketplaces, kept);
-  const chosen = filters.some((filter) => filter.marketplaceId === from) ? from : null;
-  const rows = chosen === null ? kept : kept.filter((each) => each.marketplaceId === chosen);
-  const asked = `${chosen ?? ''} ${query}`;
-  const shown = allOf === asked ? rows : rows.slice(0, ENTRIES_SHOWN);
-  const marketplaces = new Map(view.marketplaces.map((each) => [each.marketplaceId, each]));
+  const filters = sourceFilters(view.sources, kept);
+  const chosen = filters.some(({ sourceId }) => sourceId === asked) ? asked : null;
+  const rows = chosen === null ? kept : kept.filter((each) => each.sourceId === chosen);
+  const of = `${chosen ?? ''} ${query}`;
+  const shown = allOf === of ? rows : rows.slice(0, ENTRIES_SHOWN);
+  const sources = new Map(view.sources.map((each) => [each.sourceId, each]));
   const titles = new Set<string>();
   const twice = new Set<string>();
   for (const { title } of kept) (titles.has(title) ? twice : titles).add(title);
-  const only = chosen === null ? undefined : marketplaces.get(chosen);
+  const syncsOf = sourcesShown(view.sources, chosen);
   return (
     <ItemGroup
       title={AVAILABLE_TITLE}
@@ -553,57 +608,51 @@ function Available({
         filters.length > 0 && (
           <fieldset className="plugins-filters">
             <legend className="sr-only">{FILTER_LABEL}</legend>
-            {[{ marketplaceId: null, title: ALL_MARKETPLACES }, ...filters].map(
-              ({ marketplaceId, title }) => (
-                <button
-                  key={marketplaceId ?? ''}
-                  type="button"
-                  className="plugins-filter"
-                  aria-pressed={chosen === marketplaceId}
-                  onClick={() => setFrom(marketplaceId)}
-                >
-                  {title}
-                </button>
-              ),
-            )}
+            {[{ sourceId: null, title: ALL_SOURCES }, ...filters].map(({ sourceId, title }) => (
+              <button
+                key={sourceId ?? ''}
+                type="button"
+                className="plugins-filter"
+                aria-pressed={chosen === sourceId}
+                onClick={() => onChoose(sourceId)}
+              >
+                {title}
+              </button>
+            ))}
           </fieldset>
         )
       }
     >
-      {only !== undefined && sync({ marketplace: only, silent: query.trim() === '' })}
-      {rows.length === 0 ? (
-        <p className="plugins-quiet">{none}</p>
-      ) : (
+      {syncs(syncsOf)}
+      {rows.length > 0 ? (
         <ItemGrid>
           {shown.map((plugin) => {
-            const marketplace = marketplaces.get(plugin.marketplaceId) ?? null;
-            const { marketplaceId, name, title } = plugin;
-            const may =
-              view.canManage &&
-              marketplace !== null &&
-              mayPreview({ canManage: view.canManage, visibility: marketplace.visibility });
+            const { sourceId, name, title } = plugin;
+            const source = sources.get(sourceId) ?? null;
+            const may = source !== null && view.canManage && mayPreview(source, view.canManage);
             return (
               <ListedRow
-                key={`${marketplaceId} ${name}`}
+                key={`${sourceId} ${name}`}
                 plugin={plugin}
-                brand={brandOfListed(plugin, marketplace)}
-                from={
-                  twice.has(title) && marketplace !== null
-                    ? oneLine(marketplace.title, 40)
-                    : undefined
-                }
+                source={source}
+                brand={brandOfListed(plugin, source)}
+                from={twice.has(title) && source !== null ? sourceName(source, 40) : undefined}
                 query={query}
-                href={hashOfAvailable(marketplaceId, name)}
+                href={hashOfAvailable(sourceId, name)}
                 onInstall={
-                  may ? () => onInstall({ kind: 'install', marketplaceId, name, title }) : undefined
+                  may ? () => onInstall({ kind: 'install', sourceId, name, title }) : undefined
                 }
               />
             );
           })}
         </ItemGrid>
+      ) : syncsOf.some(isFirstSync) ? (
+        <ItemsLoading rows={8} />
+      ) : (
+        <p className="plugins-quiet">{isEmpty ? NO_PLUGINS_LISTED : NOTHING_LEFT}</p>
       )}
       {shown.length < rows.length && (
-        <button type="button" className="item-button plugins-more" onClick={() => setAllOf(asked)}>
+        <button type="button" className="item-button plugins-more" onClick={() => setAllOf(of)}>
           {showAllPluginsWords(rows.length)}
         </button>
       )}
@@ -611,293 +660,75 @@ function Available({
   );
 }
 
-/** The marketplaces added, each with its sync, then those Consola suggests. */
-function Marketplaces({
-  workspace,
-  view,
-  presses,
-  onAdded,
-  onChanged,
-}: {
+type SyncsProps = {
   workspace: { id: string };
   view: PluginsView;
+  sources: readonly PluginSource[];
   presses: SyncPresses;
-  onAdded: () => void;
-  onChanged: () => Promise<void>;
-}) {
-  const suggestions = view.canManage ? suggestionsLeft(view) : [];
-  if (view.marketplaces.length + suggestions.length === 0) return null;
-  return (
-    <ItemGroup title={MARKETPLACES_TITLE}>
-      <ItemGrid columns={1} dense>
-        {view.marketplaces.map((marketplace) => (
-          <MarketplaceRow
-            key={marketplace.marketplaceId}
-            workspace={workspace}
-            marketplace={marketplace}
-            presses={presses}
-            gitHub={view.gitHub}
-            canManage={view.canManage}
-            onChanged={onChanged}
-          />
-        ))}
-        {suggestions.map((suggestion) => (
-          <SuggestionRow
-            key={suggestion.repository}
-            workspace={workspace}
-            suggestion={suggestion}
-            gitHub={view.gitHub}
-            onAdded={onAdded}
-            onStale={onChanged}
-          />
-        ))}
-      </ItemGrid>
-    </ItemGroup>
-  );
-}
-
-type MarketplaceProps = {
-  workspace: { id: string };
-  marketplace: MarketplaceView;
-  presses: SyncPresses;
-  gitHub: GitHubStanding;
-  canManage: boolean;
   onChanged: () => Promise<void>;
 };
 
-/** The sync of the one marketplace whose plugins are shown, over them. */
+/** When the plugins shown were last read from GitHub: a source's own sync, or all the lists'. */
+function ListSyncs({ sources, ...shared }: SyncsProps) {
+  const [first, ...others] = sources;
+  if (first === undefined) return null;
+  return others.length === 0 ? (
+    <ChosenSync key={first.sourceId} {...shared} source={first} />
+  ) : (
+    <ListsUpdated sources={sources} />
+  );
+}
+
+/** One source's sync, with Sync now; a private one's row tells a screen reader how it goes. */
 function ChosenSync({
   workspace,
-  marketplace,
+  view: { gitHub, canManage },
+  source,
   presses,
-  gitHub,
-  canManage,
-  silent,
   onChanged,
-}: MarketplaceProps & { silent: boolean }) {
-  const onSynced = () => void onChanged();
-  const sync = useMarketplaceSync({ workspace, marketplace, presses, onSynced });
+}: Omit<SyncsProps, 'sources'> & { source: PluginSource }) {
+  const sync = useSourceSync({ workspace, source, presses, onSynced: () => void onChanged() });
+  const silent = source.kind === 'private';
   return (
     <div className="plugins-chosen">
-      <SyncWords marketplace={marketplace} sync={sync} />
-      {canManage && <SyncButton marketplace={marketplace} sync={sync} silent={silent} />}
+      <SyncWords source={source} sync={sync} />
+      {canManage && <SyncButton source={source} sync={sync} silent={silent} />}
       <SyncSaid sync={sync} gitHub={gitHub} silent={silent} />
     </div>
   );
 }
 
-function MarketplaceRow({
-  workspace,
-  marketplace,
-  presses,
-  gitHub,
-  canManage,
-  onChanged,
-}: MarketplaceProps) {
-  const onSynced = () => void onChanged();
-  const sync = useMarketplaceSync({ workspace, marketplace, presses, onSynced });
+/** When the lists were last read, all of them, and any that could not be. */
+function ListsUpdated({ sources }: { sources: readonly PluginSource[] }) {
+  const now = new Date(useNow(60_000));
+  const read = sources.filter(({ syncedAt }) => syncedAt !== null);
+  const oldest = oldestSync(read);
+  const isFirst = sources.some(isFirstSync);
+  const failing = sources.filter(
+    (each) => !isFirstSync(each) && (syncFailed(each) || each.syncedAt === null),
+  );
   return (
-    <ItemRow
-      tile={
-        <BrandTile brand={brandOfMarketplace(marketplace)} name={marketplace.title} size={24} />
-      }
-      name={oneLine(marketplace.title)}
-      href={hashOfMarketplace(marketplace.marketplaceId)}
-      beside={
-        <span className="plugins-model plugins-repository">
-          {marketplace.visibility === 'private' && `${VISIBILITY_WORDS.private} · `}
-          {oneLine(marketplace.repository)}
+    <div className="plugins-chosen">
+      {isFirst ? (
+        <span className="sync-words" role="status">
+          <LoaderCircle className="connections-spin" size={12} aria-hidden="true" />
+          {FIRST_LIST}
         </span>
-      }
-      state={
-        <>
-          <span className="plugins-sync-line">
-            {/* One read in part says how many there are itself. */}
-            {marketplace.readCount >= marketplace.pluginCount && (
-              <>
-                {plural(marketplace.pluginCount, 'plugin')}
-                {' · '}
-              </>
-            )}
-            <SyncWords marketplace={marketplace} sync={sync} />
+      ) : (
+        oldest !== null && (
+          <span className="sync-words" title={listsUpdatedTitle(oldest, now)}>
+            {listsUpdatedWords(oldest, now)}
           </span>
-          <SyncSaid sync={sync} gitHub={gitHub} />
-        </>
-      }
-      aside={canManage ? <SyncButton marketplace={marketplace} sync={sync} /> : undefined}
-      asideStays
-    />
-  );
-}
-
-/** Adds one of the marketplaces Consola suggests. */
-function useAddSuggested({
-  workspace,
-  suggestion,
-  onAdded,
-  onStale,
-}: {
-  workspace: { id: string };
-  suggestion: SuggestedMarketplace | null;
-  onAdded: () => void;
-  onStale: () => Promise<void>;
-}) {
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<PluginFailure | null>(null);
-  const limited = useLimited(failure);
-
-  async function add() {
-    if (pending || limited || suggestion === null) return;
-    setPending(true);
-    setFailure(null);
-    const { repository } = suggestion;
-    const answer = await pluginsService.addMarketplace(workspace, { repository, ref: '' });
-    setPending(false);
-    if (answer.kind === 'added') {
-      onAdded();
-      return;
-    }
-    setFailure(answer);
-    if (answer.kind === 'marketplace-exists') await onStale();
-  }
-
-  return { pending, limited, failure, add };
-}
-
-function SuggestionRow({
-  workspace,
-  suggestion,
-  gitHub,
-  onAdded,
-  onStale,
-}: {
-  workspace: { id: string };
-  suggestion: SuggestedMarketplace;
-  gitHub: GitHubStanding;
-  onAdded: () => void;
-  onStale: () => Promise<void>;
-}) {
-  const { pending, limited, failure, add } = useAddSuggested({
-    workspace,
-    suggestion,
-    onAdded,
-    onStale,
-  });
-  return (
-    <ItemRow
-      tile={<BrandTile brand={brandOfMarketplace(suggestion)} name={suggestion.title} size={24} />}
-      name={oneLine(suggestion.title)}
-      beside={
-        <span className="plugins-model plugins-repository">{oneLine(suggestion.repository)}</span>
-      }
-      state={
-        <>
-          <span className="plugins-sync-line">{describe(suggestion.description)}</span>
-          {failure !== null && (
-            <p className="sync-said" data-failed="" role="alert">
-              <FailureWords failure={failure} gitHub={gitHub} />
-            </p>
-          )}
-        </>
-      }
-      aside={
-        <button
-          type="button"
-          className="item-button"
-          aria-disabled={pending || limited}
-          aria-label={addWords(suggestion.title)}
-          title={limited ? UNTIL_LIMIT_RESETS : undefined}
-          onClick={() => void add()}
-        >
-          {pending && <LoaderCircle className="connections-spin" size={14} aria-hidden="true" />}
-          {pending ? ADDING : ADD}
-        </button>
-      }
-      asideStays
-    />
-  );
-}
-
-/** Before any marketplace is added: what to do first, with Consola's own offered. */
-function Start({
-  workspace,
-  view,
-  onAdd,
-  onAdded,
-  onStale,
-}: {
-  workspace: { id: string };
-  view: PluginsView;
-  onAdd: () => void;
-  onAdded: () => void;
-  onStale: () => Promise<void>;
-}) {
-  const own = view.suggested.find((each) => brandOfMarketplace(each)?.id === 'consola');
-  const others = suggestionsLeft(view).filter(
-    (each) => own === undefined || !sameRepository(each.repository, own.repository),
-  );
-  const { pending, limited, failure, add } = useAddSuggested({
-    workspace,
-    suggestion: own ?? null,
-    onAdded,
-    onStale,
-  });
-  return (
-    <>
-      <div className="plugins-start">
-        <BrandTile
-          brand={own === undefined ? null : brandOfMarketplace(own)}
-          name={own?.title ?? PLUGINS_TITLE}
-          size={44}
-        />
-        <h2 className="plugins-start-title">{START_TITLE}</h2>
-        <p>{view.canManage ? START_MANAGE : START_ASK}</p>
-        {view.canManage && (
-          <div className="plugins-start-actions">
-            {own !== undefined && (
-              <button
-                type="button"
-                className="item-button primary"
-                aria-disabled={pending || limited}
-                title={limited ? UNTIL_LIMIT_RESETS : undefined}
-                onClick={() => void add()}
-              >
-                {pending && (
-                  <LoaderCircle className="connections-spin" size={14} aria-hidden="true" />
-                )}
-                {pending ? ADDING : START_ADD}
-              </button>
-            )}
-            <button type="button" className="item-button" aria-haspopup="dialog" onClick={onAdd}>
-              {own === undefined ? ADD_MARKETPLACE : START_OTHER}
-            </button>
-          </div>
-        )}
-        {failure !== null && (
-          <p className="plugins-unseen" role="alert">
-            <TriangleAlert size={14} aria-hidden="true" />
-            <span>
-              <FailureWords failure={failure} gitHub={view.gitHub} />
-            </span>
-          </p>
-        )}
-      </div>
-      {view.canManage && others.length > 0 && (
-        <ItemGroup title={MARKETPLACES_TITLE}>
-          <ItemGrid columns={1} dense>
-            {others.map((suggestion) => (
-              <SuggestionRow
-                key={suggestion.repository}
-                workspace={workspace}
-                suggestion={suggestion}
-                gitHub={view.gitHub}
-                onAdded={onAdded}
-                onStale={onStale}
-              />
-            ))}
-          </ItemGrid>
-        </ItemGroup>
+        )
       )}
-    </>
+      {failing.map((source) => (
+        <p key={source.sourceId} className="sync-said sync-words" data-failed={syncFailed(source)}>
+          {syncFailed(source) && <TriangleAlert size={13} aria-hidden="true" />}
+          <span>
+            {oneLine(source.title)}: {syncWords(source, now)}
+          </span>
+        </p>
+      ))}
+    </div>
   );
 }

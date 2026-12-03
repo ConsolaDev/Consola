@@ -26,6 +26,7 @@ import {
   movesWords,
   NEW_FILE,
   NO_CHANGES,
+  otherChangesWords,
   PARTS_CHANGE_TITLE,
   SHARED_HINT,
   SHARED_TITLE,
@@ -34,7 +35,7 @@ import {
   textWords,
 } from '../domain/pluginMessages';
 import type { BeforeAfter } from '../domain/pluginMessages';
-import { describe, oneLine } from '../domain/plugins';
+import { describe, isUsedPart, oneLine } from '../domain/plugins';
 import type {
   CarriedFile,
   CarriedSkill,
@@ -65,7 +66,7 @@ export function Given({
   level,
   startsOpen,
 }: {
-  plugin: Pick<PreviewedPlugin, 'carried' | 'mcpServers'>;
+  plugin: Pick<PreviewedPlugin, 'carried' | 'mcpServers' | 'counts' | 'unused'>;
   level: 3 | 4;
   startsOpen: GivenOpen;
 }) {
@@ -227,15 +228,18 @@ function WhenNear({ children }: { children: () => ReactNode }) {
 /**
  * What an update changes, first and open: what names and describes the plugin, its skills, and
  * every file agents get that is changed, added or removed, with the old text beside the new. Then
- * the other parts it holds. How it stands against what was approved (`standing`) is decided for the
+ * the skills and MCP servers it holds, and in one line that its other parts change. How it stands against what was approved (`standing`) is decided for the
  * whole dialog: one that cannot be compared says why, and its files are listed below as new.
  */
 export function Changes({
   preview,
   standing,
+  gives,
 }: {
   preview: PluginUpdatePreview;
   standing: UpdateStanding;
+  /** Whether agents get something of it, or did: only then is what can't be compared a warning. */
+  gives: boolean;
 }) {
   const [plugin] = preview.plugins;
   const { carried } = preview.changes;
@@ -249,8 +253,8 @@ export function Changes({
       </h3>
       {standing.kind === 'new' &&
         standing.reasons.map((reason) => (
-          <p key={reason} className="plugins-unseen">
-            <TriangleAlert size={14} aria-hidden="true" />
+          <p key={reason} className={gives ? 'plugins-unseen' : 'plugins-quiet'}>
+            {gives && <TriangleAlert size={14} aria-hidden="true" />}
             <span>{reason}</span>
           </p>
         ))}
@@ -389,29 +393,38 @@ function Compare({ path, before, after }: { path: string; before: string; after:
   );
 }
 
-/** The kinds of parts an update adds, removes and changes in the plugin, agents' or not. */
+/**
+ * The skills and MCP servers an update adds, removes and changes in the plugin, agents' or not, then
+ * which of its other parts change.
+ */
 function ChangedParts({ preview }: { preview: PluginUpdatePreview }) {
   const { changes } = preview;
-  const kinds = (['added', 'removed', 'changed'] as const).filter(
-    (kind) => changes[kind].length > 0,
-  );
-  if (kinds.length === 0) return null;
+  const kinds = (['added', 'removed', 'changed'] as const).flatMap((kind) => {
+    const parts = changes[kind].filter(isUsedPart);
+    return parts.length > 0 ? [{ kind, parts }] : [];
+  });
+  const others = otherChangesWords(changes);
   return (
-    <div className="plugins-change-parts">
-      <h4 className="plugins-subhead">{PARTS_CHANGE_TITLE}</h4>
-      {kinds.map((kind) => (
-        <div key={kind} className="plugins-change" data-kind={kind}>
-          <span className="plugins-change-kind">{CHANGE_WORDS[kind]}</span>
-          <ul>
-            {changes[kind].map((part, at) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: two hooks may read alike; the list is read once.
-              <li key={at}>
-                <Words text={changedPart(part)} />
-              </li>
-            ))}
-          </ul>
+    <>
+      {kinds.length > 0 && (
+        <div className="plugins-change-parts">
+          <h4 className="plugins-subhead">{PARTS_CHANGE_TITLE}</h4>
+          {kinds.map(({ kind, parts }) => (
+            <div key={kind} className="plugins-change" data-kind={kind}>
+              <span className="plugins-change-kind">{CHANGE_WORDS[kind]}</span>
+              <ul>
+                {parts.map((part, at) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: two skills may share a name; the list is read once.
+                  <li key={at}>
+                    <Words text={changedPart(part)} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
-      ))}
-    </div>
+      )}
+      {others !== null && <p className="plugins-quiet">{others}</p>}
+    </>
   );
 }

@@ -180,11 +180,17 @@ export function NothingFound({
   );
 }
 
-/** Rows on their way, in the shape they will have. */
-export function ItemsLoading({ label, rows = 4 }: { label: string; rows?: number }) {
+/** Rows on their way, in the shape they will have; `label` unless something else says so. */
+export function ItemsLoading({ label, rows = 4 }: { label?: string; rows?: number }) {
+  const isSaid = label !== undefined;
   return (
-    <div className="item-grid" data-columns={2} role="status">
-      <span className="sr-only">{label}</span>
+    <div
+      className="item-grid"
+      data-columns={2}
+      role={isSaid ? 'status' : undefined}
+      aria-hidden={!isSaid || undefined}
+    >
+      {isSaid && <span className="sr-only">{label}</span>}
       {Array.from({ length: rows }, (_, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: shapes with nothing of their own.
         <div key={at} className="item-row" aria-hidden="true">

@@ -4,8 +4,6 @@ import type {
   CarriedChanges,
   CarriedFile,
   CarriedSkill,
-  MarketplaceDetail,
-  MarketplaceView,
   MissingPlugin,
   NamedPlugin,
   PluginApproval,
@@ -16,6 +14,9 @@ import type {
   PluginPartName,
   PluginPreview,
   PluginProblem,
+  PluginReading,
+  PluginSource,
+  PluginSourceDetail,
   PluginSummary,
   PluginsView,
   PluginUpdated,
@@ -26,10 +27,10 @@ import type { ApiOptions } from './api';
 import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
 
 /*
- * Agent plugins (CON-268), from the API: the workspace's marketplaces and installed plugins, one
- * marketplace and one plugin, what a plugin or an update would bring, and adding, reading again,
- * installing, updating and removing. An install or an update sends back exactly what its preview
- * showed. Every call names the workspace the page shows, through `workspaceCalls`,
+ * Agent plugins (CON-268), from the API: where the workspace's plugins come from and those it has
+ * installed, what a GitHub link leads to, reading one plugin as it is opened, what it or an update
+ * would bring, and syncing, installing, updating and removing. An install or an update sends back
+ * exactly what its preview showed. Every call names the workspace the page shows, through `workspaceCalls`,
  * answers in domain types and never throws; anything it does not expect is `unavailable`. Nothing
  * of a plugin is logged.
  */
@@ -66,7 +67,7 @@ const isCounts = (value: unknown): boolean =>
 function isSummary(value: unknown): value is PluginSummary {
   return (
     isObject(value) &&
-    hasTexts(value, 'installId', 'name', 'title', 'description', 'marketplaceId') &&
+    hasTexts(value, 'installId', 'name', 'title', 'description', 'sourceId') &&
     hasTexts(value, 'repository', 'commit', 'installedAt', 'installedBy') &&
     isTextOrNone(value.version) &&
     isTextOrNull(value.updateAvailable) &&
@@ -77,45 +78,36 @@ function isSummary(value: unknown): value is PluginSummary {
 
 const SYNC_STATES: ReadonlySet<unknown> = new Set(['ok', 'syncing', 'failed']);
 
-function isMarketplace(value: unknown): value is MarketplaceView {
+const SOURCE_KINDS: ReadonlySet<unknown> = new Set(['list', 'link', 'private']);
+
+function isPluginSource(value: unknown): value is PluginSource {
   return (
     isObject(value) &&
-    hasTexts(value, 'marketplaceId', 'repository', 'title', 'description', 'visibility') &&
-    hasTexts(value, 'commit', 'readAt') &&
-    isTextOrNone(value.ref) &&
+    hasTexts(value, 'sourceId', 'repository', 'title', 'description') &&
+    SOURCE_KINDS.has(value.kind) &&
+    [value.ref, value.path].every(isTextOrNone) &&
     Number.isInteger(value.pluginCount) &&
-    Number.isInteger(value.readCount) &&
+    (value.readCount === null || Number.isInteger(value.readCount)) &&
     typeof value.syncWaiting === 'boolean' &&
     listOf(value.problems, isProblem) &&
     SYNC_STATES.has(value.syncState) &&
-    [value.syncedAt, value.syncedCommit, value.syncProblem, value.nextSyncAt].every(isTextOrNull)
+    [value.syncedAt, value.syncProblem, value.nextSyncAt].every(isTextOrNull)
   );
 }
 
-const isSource = (value: unknown): boolean =>
+const isPlace = (value: unknown): boolean =>
   isObject(value) &&
   ((value.kind === 'path' && isText(value.path)) ||
-    (value.kind === 'github' && isText(value.repository)) ||
+    (value.kind === 'github' && isText(value.repository) && isTextOrNone(value.path)) ||
     (value.kind === 'unsupported' && isText(value.message)));
 
-const ENTRY_STATES: ReadonlySet<unknown> = new Set(['ready', 'refused', 'pending']);
-
-const isEntry = (value: unknown): value is MarketplaceDetail['entries'][number] =>
-  isObject(value) &&
-  hasTexts(value, 'name', 'title', 'description') &&
-  listOf(value.keywords, isText) &&
-  isSource(value.source) &&
-  isTextOrNull(value.installId) &&
-  ENTRY_STATES.has(value.state) &&
-  isTextOrNull(value.commit) &&
-  isTextOrNull(value.problem) &&
-  [value.version, value.category, value.author, value.homepage].every(isTextOrNone);
+const ENTRY_STATES: ReadonlySet<unknown> = new Set(['ready', 'refused', 'not_read']);
 
 const isAvailable = (value: unknown): value is AvailablePlugin =>
   isObject(value) &&
-  hasTexts(value, 'marketplaceId', 'name', 'title', 'description') &&
+  hasTexts(value, 'sourceId', 'name', 'title', 'description') &&
   listOf(value.keywords, isText) &&
-  isSource(value.source) &&
+  isPlace(value.place) &&
   isTextOrNull(value.installId) &&
   ENTRY_STATES.has(value.state) &&
   isTextOrNull(value.commit) &&
@@ -124,12 +116,24 @@ const isAvailable = (value: unknown): value is AvailablePlugin =>
   (value.counts === null || isCounts(value.counts)) &&
   listOf(value.serverHosts, isText);
 
-const isMarketplaceDetail = (value: unknown): value is MarketplaceDetail =>
+const isSourceDetail = (value: unknown): value is PluginSourceDetail =>
   isObject(value) &&
   typeof value.canManage === 'boolean' &&
-  isTextOrNone(value.owner) &&
-  listOf(value.entries, isEntry) &&
-  isMarketplace(value);
+  isPluginSource(value.source) &&
+  listOf(value.plugins, isAvailable);
+
+const READING_STATES: ReadonlySet<unknown> = new Set([
+  'ready',
+  'refused',
+  'reading',
+  'waiting',
+  'failed',
+]);
+
+const isReading = (value: unknown): value is PluginReading =>
+  isObject(value) &&
+  READING_STATES.has(value.state) &&
+  [value.problem, value.resumesAt].every(isTextOrNull);
 
 // What a plugin brings: a part on its own, and a row of it that names its plugin.
 
@@ -164,7 +168,7 @@ const isHook = (value: unknown): value is Row =>
 const from =
   (guard: Guard<Row>) =>
   (value: unknown): value is Row =>
-    guard(value) && hasTexts(value, 'installId', 'plugin', 'marketplace');
+    guard(value) && hasTexts(value, 'installId', 'plugin', 'source');
 
 /** A part whose text came with it. */
 const withText =
@@ -175,10 +179,7 @@ const withText =
 const isComponents = (value: unknown): boolean =>
   isObject(value) &&
   listOf(value.skills, from(isSkill)) &&
-  listOf(value.mcpServers, from(isServer)) &&
-  listOf(value.agents, from(isAgent)) &&
-  listOf(value.commands, from(named)) &&
-  listOf(value.hooks, from(isHook));
+  listOf(value.mcpServers, from(isServer));
 
 const holdsParts = (value: Row): boolean =>
   listOf(value.skills, withText(isSkill)) &&
@@ -197,9 +198,6 @@ const isDependency = (value: unknown): value is Row =>
 const isNamedPlugin = (value: unknown): value is NamedPlugin =>
   isObject(value) && hasTexts(value, 'installId', 'title');
 
-const isSuggested = (value: unknown): value is Row =>
-  isObject(value) && hasTexts(value, 'repository', 'title', 'description');
-
 const GITHUB: ReadonlySet<unknown> = new Set(['connected', 'not_connected', 'not_configured']);
 
 function isPlugins(value: unknown): value is PluginsView {
@@ -207,8 +205,7 @@ function isPlugins(value: unknown): value is PluginsView {
     isObject(value) &&
     typeof value.canManage === 'boolean' &&
     GITHUB.has(value.gitHub) &&
-    listOf(value.marketplaces, isMarketplace) &&
-    listOf(value.suggested, isSuggested) &&
+    listOf(value.sources, isPluginSource) &&
     listOf(value.plugins, isSummary) &&
     isComponents(value.components)
   );
@@ -252,8 +249,7 @@ const isMissing = (value: unknown): value is MissingPlugin =>
 
 /** What every preview holds: what was read, and the plugins it would bring, the plugin first. */
 const isWhole = (value: Row): boolean =>
-  hasTexts(value, 'marketplaceId', 'marketplace', 'marketplaceRepository', 'name', 'title') &&
-  isText(value.marketplaceCommit) &&
+  hasTexts(value, 'sourceId', 'source', 'listRepository', 'listCommit', 'name', 'title') &&
   typeof value.canManage === 'boolean' &&
   listOf(value.missing, isMissing) &&
   listOf(value.plugins, isPreviewed) &&
@@ -352,7 +348,7 @@ const GIVEN_STATES: ReadonlySet<unknown> = new Set([
 const isDetail = (value: unknown): value is PluginDetail =>
   isObject(value) &&
   typeof value.canManage === 'boolean' &&
-  hasTexts(value, 'marketplace', 'path', 'marketplaceRepository') &&
+  hasTexts(value, 'source', 'path', 'listRepository') &&
   [value.uncheckedCommit, value.notGiven].every(isTextOrNull) &&
   GIVEN_STATES.has(value.given) &&
   [value.author, value.homepage, value.license].every(isTextOrNone) &&
@@ -399,8 +395,8 @@ function failureOf(answer: Answer): PluginFailure {
   switch (codeOf(error)) {
     case 'not_allowed':
       return { kind: 'not-allowed' };
-    case 'marketplace_not_found':
-      return { kind: 'marketplace-not-found' };
+    case 'source_not_found':
+      return { kind: 'source-not-found' };
     case 'plugin_not_found':
       return { kind: 'plugin-not-found' };
     case 'repository_not_found':
@@ -409,10 +405,8 @@ function failureOf(answer: Answer): PluginFailure {
       return { kind: 'repository-unavailable' };
     case 'github_rate_limited':
       return rateLimitOf(error);
-    case 'marketplace_exists':
-      return { kind: 'marketplace-exists' };
-    case 'invalid_marketplace':
-      return { kind: 'invalid-marketplace', problems: problemsOf(error) };
+    case 'invalid_source':
+      return { kind: 'invalid-source', problems: problemsOf(error) };
     case 'invalid_plugin':
       return { kind: 'invalid-plugin', problems: problemsOf(error) };
     case 'plugin_moved':
@@ -421,10 +415,10 @@ function failureOf(answer: Answer): PluginFailure {
       return { kind: 'already-installed' };
     case 'plugin_unlisted':
       return { kind: 'plugin-unlisted' };
-    case 'plugin_not_synced':
-      return { kind: 'plugin-not-synced' };
-    case 'marketplace_in_use':
-      return { kind: 'marketplace-in-use', plugins: pluginsOf(error) };
+    case 'plugin_not_read':
+      return { kind: 'plugin-not-read' };
+    case 'source_in_use':
+      return { kind: 'source-in-use', plugins: pluginsOf(error) };
     case 'plugin_needed':
       return { kind: 'plugin-needed', plugins: pluginsOf(error) };
     default:
@@ -436,36 +430,43 @@ type Workspace = { id: string };
 
 export type PluginsService = {
   load(workspace: Workspace): Promise<{ kind: 'loaded'; plugins: PluginsView } | PluginFailure>;
-  /** Every plugin the workspace's marketplaces list, installed or not. */
+  /** Every plugin of the kept lists and the private sources, installed or not. */
   available(
     workspace: Workspace,
   ): Promise<{ kind: 'loaded'; plugins: AvailablePlugin[] } | PluginFailure>;
-  /** Sends no `ref` for one left empty, which is the repository's default branch. */
-  addMarketplace(
+  /** Looks up where a GitHub link leads, which keeps it, or connects a private repository. */
+  lookUpLink(
     workspace: Workspace,
-    marketplace: { repository: string; ref: string },
-  ): Promise<{ kind: 'added'; marketplace: MarketplaceView } | PluginFailure>;
-  loadMarketplace(
+    link: string,
+  ): Promise<{ kind: 'found'; found: PluginSourceDetail } | PluginFailure>;
+  source(
     workspace: Workspace,
-    marketplaceId: string,
-  ): Promise<{ kind: 'loaded'; marketplace: MarketplaceDetail } | PluginFailure>;
-  refreshMarketplace(
+    sourceId: string,
+  ): Promise<{ kind: 'loaded'; detail: PluginSourceDetail } | PluginFailure>;
+  /** Has a plugin read from GitHub if it has to be, and answers how that stands. */
+  read(
     workspace: Workspace,
-    marketplaceId: string,
-  ): Promise<{ kind: 'refreshed'; marketplace: MarketplaceDetail } | PluginFailure>;
-  removeMarketplace(
+    sourceId: string,
+    name: string,
+  ): Promise<{ kind: 'asked'; reading: PluginReading } | PluginFailure>;
+  sync(
     workspace: Workspace,
-    marketplaceId: string,
+    sourceId: string,
+  ): Promise<{ kind: 'synced'; source: PluginSource } | PluginFailure>;
+  /** A private source's; a list or a link is never removed. */
+  removeSource(
+    workspace: Workspace,
+    sourceId: string,
   ): Promise<{ kind: 'removed' } | PluginFailure>;
   preview(
     workspace: Workspace,
-    marketplaceId: string,
+    sourceId: string,
     name: string,
   ): Promise<{ kind: 'loaded'; preview: PluginPreview } | PluginFailure>;
   /** `approval` is exactly what the preview showed. */
   install(
     workspace: Workspace,
-    marketplaceId: string,
+    sourceId: string,
     name: string,
     approval: PluginApproval,
   ): Promise<{ kind: 'installed'; answer: PluginInstalled } | PluginFailure>;
@@ -526,68 +527,68 @@ export function createPluginsService(options: ApiOptions = {}): PluginsService {
             : null,
       ),
 
-    addMarketplace: (workspace, { repository, ref }) =>
+    lookUpLink: (workspace, link) =>
       reading(
         workspace,
-        201,
-        (api) =>
-          api.POST('/api/plugin-marketplaces', {
-            body: { repository, ...(ref.trim() === '' ? {} : { ref: ref.trim() }) },
-          }),
-        (data) => (isMarketplace(data) ? { kind: 'added', marketplace: data } : null),
+        200,
+        (api) => api.POST('/api/plugin-links', { body: { link: link.trim() } }),
+        (data) => (isSourceDetail(data) ? { kind: 'found', found: data } : null),
       ),
 
-    loadMarketplace: (workspace, marketplaceId) =>
+    source: (workspace, sourceId) =>
+      reading(
+        workspace,
+        200,
+        (api) => api.GET('/api/plugin-sources/{sourceId}', { params: { path: { sourceId } } }),
+        (data) => (isSourceDetail(data) ? { kind: 'loaded', detail: data } : null),
+      ),
+
+    read: (workspace, sourceId, name) =>
       reading(
         workspace,
         200,
         (api) =>
-          api.GET('/api/plugin-marketplaces/{marketplaceId}', {
-            params: { path: { marketplaceId } },
+          api.POST('/api/plugin-sources/{sourceId}/plugins/{name}/read', {
+            params: { path: { sourceId, name } },
           }),
-        (data) => (isMarketplaceDetail(data) ? { kind: 'loaded', marketplace: data } : null),
+        (data) => (isReading(data) ? { kind: 'asked', reading: data } : null),
       ),
 
-    refreshMarketplace: (workspace, marketplaceId) =>
+    sync: (workspace, sourceId) =>
       reading(
         workspace,
         200,
         (api) =>
-          api.POST('/api/plugin-marketplaces/{marketplaceId}/refresh', {
-            params: { path: { marketplaceId } },
-          }),
-        (data) => (isMarketplaceDetail(data) ? { kind: 'refreshed', marketplace: data } : null),
+          api.POST('/api/plugin-sources/{sourceId}/sync', { params: { path: { sourceId } } }),
+        (data) => (isPluginSource(data) ? { kind: 'synced', source: data } : null),
       ),
 
-    removeMarketplace: (workspace, marketplaceId) =>
+    removeSource: (workspace, sourceId) =>
       reading(
         workspace,
         204,
-        (api) =>
-          api.DELETE('/api/plugin-marketplaces/{marketplaceId}', {
-            params: { path: { marketplaceId } },
-          }),
+        (api) => api.DELETE('/api/plugin-sources/{sourceId}', { params: { path: { sourceId } } }),
         () => ({ kind: 'removed' }),
       ),
 
-    preview: (workspace, marketplaceId, name) =>
+    preview: (workspace, sourceId, name) =>
       reading(
         workspace,
         200,
         (api) =>
-          api.GET('/api/plugin-marketplaces/{marketplaceId}/plugins/{name}', {
-            params: { path: { marketplaceId, name } },
+          api.GET('/api/plugin-sources/{sourceId}/plugins/{name}', {
+            params: { path: { sourceId, name } },
           }),
         (data) => (isPreview(data) ? { kind: 'loaded', preview: data } : null),
       ),
 
-    install: (workspace, marketplaceId, name, approval) =>
+    install: (workspace, sourceId, name, approval) =>
       reading(
         workspace,
         201,
         (api) =>
-          api.POST('/api/plugin-marketplaces/{marketplaceId}/plugins/{name}/install', {
-            params: { path: { marketplaceId, name } },
+          api.POST('/api/plugin-sources/{sourceId}/plugins/{name}/install', {
+            params: { path: { sourceId, name } },
             body: approval,
           }),
         (data) => (isInstalled(data) ? { kind: 'installed', answer: data } : null),
