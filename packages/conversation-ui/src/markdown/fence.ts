@@ -59,12 +59,27 @@ export function readInfo(info: string): Fence {
   };
 }
 
-/** The fence a code block was written with, or nothing for one that was not a fence. */
-export function fenceOf(node: Element | undefined, text: string): Fence {
+/** Where a node stands in the text it was read from. */
+export interface Placed {
+  readonly position?:
+    | {
+        readonly start: { readonly offset?: number | undefined };
+        readonly end: { readonly offset?: number | undefined };
+      }
+    | undefined;
+}
+
+/** A fence's first line after its marks, as it was written; null for a block that is no fence. */
+export function infoOf(node: Placed | undefined, text: string): string | null {
   const start = node?.position?.start.offset;
   const end = node?.position?.end.offset;
-  if (start === undefined || end === undefined) return NO_FENCE;
+  if (start === undefined || end === undefined) return null;
   const firstLine = /^[^\r\n]*/u.exec(text.slice(start, end))?.[0] ?? '';
-  const info = /^(?:`{3,}|~{3,})(.*)$/u.exec(firstLine.trimStart())?.[1];
-  return info === undefined ? NO_FENCE : readInfo(info);
+  return /^(?:`{3,}|~{3,})(.*)$/u.exec(firstLine.trimStart())?.[1] ?? null;
+}
+
+/** The fence a code block was written with, or nothing for one that was not a fence. */
+export function fenceOf(node: Element | undefined, text: string): Fence {
+  const info = infoOf(node, text);
+  return info === null ? NO_FENCE : readInfo(info);
 }

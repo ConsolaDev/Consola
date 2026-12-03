@@ -159,7 +159,7 @@ describe('for a screen reader', () => {
     const list = view.container.querySelector('.cui-timeline-rows');
     expect(list?.tagName).toBe('UL');
     expect(list?.closest('[aria-live]')).toBeNull();
-    const live = view.container.querySelector('[aria-live="polite"]');
+    const live = view.container.querySelector('.cui-timeline-frame > [aria-live="polite"]');
     // What was there when the view opened is not read out.
     expect(live?.textContent).toBe('');
 

@@ -15,7 +15,8 @@ describe('a message, as it is copied', () => {
       '# Title #\n\nUnder\n===\n\n- one\n  1. two\n- [x] done\n\n> quoted\n\n---\n',
       'One\r\n\r\nTwo\r\n',
       '```html\n<!-- kept --><style>kept</style>\n```\n\n~~~\nno language\n~~~\n\n    indented <!-- kept -->\n',
-      '```ts title="src/search.ts"\nconst a = 1;\n```\n\n```ts src/search.ts\nconst a = 1;\n```\n',
+      '```c++\nint a;\n```\n\n> ``` objective-c \n> int a;\n> ```\n',
+      '[One](https://sprocket.test/a?b=c) <mail@sprocket.test> [`code`](http://sprocket.test)',
       '```\nnever closed <!-- kept -->',
       '| a | b |\n| :-- | --: |\n| `c` | [d](https://sprocket.test/d) |\n',
       '[a link](https://sprocket.test) and https://sprocket.test and <https://sprocket.test>',
@@ -44,15 +45,19 @@ describe('a message, as it is copied', () => {
       ['a reference', '[One][two]\n\n[two]: https://sprocket.test "hidden"', 'One'],
       ['an image', 'One ![](https://sprocket.test/hidden.png) two', null],
       ['a link’s title', '[One](https://sprocket.test "hidden") two', 'One two'],
+      ['a link with no words', '[](<hidden words>) two', 'two'],
+      ['a fragment with no words', '[](#hidden) two', 'two'],
+      ['a relative link', '[One](<hidden words>)', 'One'],
+      ['a web link with no words', '[](https://sprocket.test/hidden) two', 'two'],
+      ['a link of words nobody sees', '[\u200b\u00ad](https://sprocket.test/hidden)', null],
+      ['another scheme', '[One](javascript:hidden)', 'One'],
       ['a fence’s other words', '```ts hidden words\nconst a = 1;\n```', 'const a = 1;'],
+      ['a fence’s title', '```ts title="hidden.ts"\nconst a = 1;\n```', 'const a = 1;'],
+      ['a fence’s entity', '```ts&quot;hidden\nconst a = 1;\n```', 'const a = 1;'],
+      ['a fence’s escape', String.raw`~~~ts\"hidden`.concat('\nconst a = 1;\n~~~'), 'const a = 1;'],
       [
-        'a fence’s words past its title',
-        '```ts title="a.ts" hidden\nconst a = 1;\n```',
-        'const a = 1;',
-      ],
-      [
-        'a language with a title drawn',
-        '```hidden title="a.ts"\nconst a = 1;\n```',
+        'a long word for a language',
+        `\`\`\`${'hidden'.repeat(6)}\nconst a = 1;\n\`\`\``,
         'const a = 1;',
       ],
       ['a row’s cells past its table', '| a |\n| - |\n| b | hidden |', '| a |\n| --- |\n| b |'],
@@ -77,16 +82,13 @@ describe('a message, as it is copied', () => {
     expect(messageCopyText('Fix [search.ts](src/catalog/search.ts) now', true)).toBe(
       'Fix search.ts now',
     );
-    expect(copied('See [search.ts](src/catalog/search.ts) now')).toBe(
-      'See [search.ts](src/catalog/search.ts) now',
-    );
     // Each name would make a comment or a tag of the line it stands on: the text that is drawn is
     // copied, which is the name and the words after it, as the view shows them.
     for (const [text, drawn] of [
       ['[<!--](src/%3C!--) shown', '<!-- shown'],
       ['[<div](src/%3Cdiv) shown', '<div shown'],
     ] as const) {
-      expect(copied(text), text).toBe(text);
+      expect(copied(text), text).toBe(drawn);
       expect(messageCopyText(text, true), text).toBe(drawn);
     }
   });

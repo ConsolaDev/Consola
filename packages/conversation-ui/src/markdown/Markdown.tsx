@@ -17,8 +17,8 @@ import type { MarkdownChips } from '../composer/chips.tsx';
 import { useConversationView } from '../context.ts';
 import { CopyAction } from '../copy/IconAction.tsx';
 import { fenceOf } from './fence.ts';
-import { allowedSrcset, imageHost, imageSourceAllowed, webAddress } from './imagePolicy.ts';
-import { linkHostHint } from './linkHost.ts';
+import { allowedSrcset, imageHost, imageSourceAllowed } from './imagePolicy.ts';
+import { isLiveAddress, linkHostHint } from './linkHost.ts';
 import { CLEAN, PARSE_HTML, REMARK_PLUGINS, REMARK_REHYPE_OPTIONS } from './pipeline.ts';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
 import { tableText } from './tableText.ts';
@@ -67,8 +67,6 @@ type LinkProps = ComponentProps<'a'> &
     readonly 'data-footnote-backref'?: unknown;
   };
 
-const isMail = (href: string) => /^mailto:/i.test(href.trim());
-
 function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
   if (href?.startsWith('#')) {
     const footnote =
@@ -103,7 +101,7 @@ function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
   }
   // A link goes only to an address written out in full, or to an email: a relative one, or one
   // a page reads against its own address, does not say where it goes.
-  if (href === undefined || (webAddress(href) === null && !isMail(href))) {
+  if (href === undefined || !isLiveAddress(href)) {
     return (
       <span className="cui-link-dead" title={href}>
         {children}

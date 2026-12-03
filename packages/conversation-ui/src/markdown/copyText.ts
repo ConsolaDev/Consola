@@ -3,26 +3,27 @@
  * view draws all of it, and the text the view draws when it does not.
  *
  * The view draws all of a message whose tree holds plain Markdown alone (`isPlain`, an allowlist).
- * Anything else can hold text nobody sees (raw HTML of any kind, a definition, a link's title, a
- * fence's words the frame leaves out, a table's cells past its columns), so nothing of its source
- * is copied. The tree is the view's own, from the pipeline that draws it (`pipeline.ts`).
+ * Anything else can hold text nobody sees (raw HTML of any kind, a definition, a link with no
+ * words, a fence's words past its language, a table's cells past its columns), so nothing of its
+ * source is copied. The tree is the view's own, from the pipeline that draws it (`pipeline.ts`).
  */
 import { composerFileLinksToPlainText } from '@consola/conversation-client/shared/composer-inline-tokens';
 import type { Element, Root } from 'hast';
 import ReactMarkdown from 'react-markdown';
 
-import { codeLanguage } from '../code/languages.ts';
-import { readInfo } from './fence.ts';
+import { infoOf } from './fence.ts';
+import type { Placed } from './fence.ts';
+import { isLiveAddress } from './linkHost.ts';
 import { CLEAN, PARSE_HTML, REMARK_PLUGINS, REMARK_REHYPE_OPTIONS } from './pipeline.ts';
 import { tableText } from './tableText.ts';
 
 /** A node of the Markdown tree, as far as it is looked at here. */
-interface MarkdownNode {
+interface MarkdownNode extends Placed {
   readonly type: string;
   readonly children?: readonly MarkdownNode[];
+  readonly value?: string;
+  readonly url?: string;
   readonly title?: string | null;
-  readonly lang?: string | null;
-  readonly meta?: string | null;
   readonly align?: readonly unknown[] | null;
 }
 
@@ -32,31 +33,34 @@ const PLAIN_TYPES = new Set([
   'link',
 ]);
 
-/** Whether a code block's frame draws every word of its fence's first line. */
-function drawsInfo({ lang, meta }: MarkdownNode): boolean {
-  const language = lang ?? '';
-  const words = meta ?? '';
-  const { language: drawnLanguage, title } = readInfo(`${language} ${words}`);
-  if (words === '') return title === null && (drawnLanguage ?? '') === language;
-  // With a title drawn, the language is not: it may be no more than one that is known.
-  return (
-    title !== null &&
-    codeLanguage(language) !== null &&
-    [title, `title="${title}"`, `file="${title}"`, `filename="${title}"`].includes(words)
-  );
-}
+/** A fence's first line that says its language in one word, and nothing else. */
+const ONE_WORD = /^[ \t]*(?:[A-Za-z0-9+#._-]{1,32})?[ \t]*$/u;
+const NOT_SEEN = /[\s\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
+
+const wordsOf = (node: MarkdownNode): string =>
+  node.value ?? node.children?.map(wordsOf).join('') ?? '';
+
+/**
+ * Whether the view draws a link's words, and its address as a live link. The address's path and
+ * query are then copied without being drawn: that is what copying a link is, and its host is drawn
+ * beside it (a decision, `AGENTS.md`).
+ */
+const isPlainLink = (node: MarkdownNode): boolean =>
+  (node.title ?? '') === '' &&
+  isLiveAddress(node.url ?? '') &&
+  wordsOf(node).replaceAll(NOT_SEEN, '') !== '';
 
 /** Whether the view draws all a tree was written as: plain Markdown, and nothing else anywhere. */
-function isPlain(node: MarkdownNode): boolean {
+function isPlain(node: MarkdownNode, source: string): boolean {
   if (!PLAIN_TYPES.has(node.type)) return false;
-  if (node.type === 'link' && (node.title ?? '') !== '') return false;
-  if (node.type === 'code' && !drawsInfo(node)) return false;
+  if (node.type === 'link' && !isPlainLink(node)) return false;
+  if (node.type === 'code' && !ONE_WORD.test(infoOf(node, source) ?? '')) return false;
   if (node.type === 'table') {
     const columns = node.align?.length ?? 0;
     // A row's cells past the table's columns are not drawn.
     if (node.children?.some((row) => (row.children?.length ?? 0) > columns)) return false;
   }
-  return node.children?.every(isPlain) ?? true;
+  return node.children?.every((child) => isPlain(child, source)) ?? true;
 }
 
 /** Elements that stand on lines of their own. */
@@ -102,7 +106,7 @@ function read(markdown: string): Read {
     remarkPlugins: [
       ...REMARK_PLUGINS,
       () => (tree: MarkdownNode) => {
-        answer.plain = isPlain(tree);
+        answer.plain = isPlain(tree, markdown);
       },
     ],
     remarkRehypeOptions: REMARK_REHYPE_OPTIONS,

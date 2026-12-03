@@ -236,12 +236,16 @@ How text is drawn, as t3's chat draws it, in Consola's look.
     the cleaned tree, never the source.
   - A message's copy, whoever wrote it, and a plan's, is `messageCopyText` (`markdown/copyText.ts`)
     and nothing else. It is the Markdown as it was written, byte for byte, when the tree the view
-    draws from holds plain Markdown alone (an allowlist of node types: prose, lists, quotes, code,
-    tables, links with no title). Anything else (raw HTML of any kind, a definition, a footnote,
-    an image, a link's title, a fence's words the frame leaves out, cells past a table's columns)
-    can hold text nobody sees, so the copy is the text the view draws. A file the person linked
-    reads as its name first, and the text that makes is the one checked and copied. A text the
-    view could not read either is not copied ("Could not copy").
+    draws from holds plain Markdown alone: an allowlist of node types (prose, lists, quotes, code,
+    tables, links), where a fence says one word at most (its language), a link has words that
+    show, an address the view draws as a live link and no title, and a table's rows have no more
+    cells than it has columns. Anything else (raw HTML of any kind, a definition, a footnote, an
+    image, a fence's title) can hold text nobody sees, so the copy is the text the view draws. A
+    file the person linked reads as its name first, and the text that makes is the one checked
+    and copied. A text the view could not read either is not copied ("Could not copy").
+  - **Decided:** a full `http(s)` link's path and query are copied though they are not drawn. That
+    is what copying a link is, its host is drawn beside it, and dropping addresses would make
+    copying an answer useless.
 - **The clipboard** is reached by `copy/useCopy.ts` alone, which only writes to it and never throws
   (the boundary test). `CopyAction` (`copy/IconAction.tsx`) is the button: its name stays the same,
   its icon and tooltip say "Copied" for 1.2 s, and a polite live region says it to a screen reader.
