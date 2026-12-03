@@ -1201,9 +1201,12 @@ socket is running any binary as the person, so:
   letting the conversation go ends every follow. It follows what is open and
   the last `SUBAGENTS_KEPT_FOLLOWED` left. The header and the info panel read
   it through the registry (`useHeldSubagents`), which never opens a
-  conversation. The composer is away meanwhile: its draft is held, and text
-  pasted for it brings the conversation back. Going back puts the keyboard on
-  the subagent's row. While the conversation waits for an approval or an
+  conversation. The composer is away meanwhile: its draft and a half-filled
+  answer to a question are held (`composerDrafts.ts`), and text pasted for it
+  brings the conversation back. Going back puts the keyboard on the subagent's
+  row; a pane shown again with a subagent open puts it on that one's list. One
+  press is one step: a held key's repeats and a double-click's second press do
+  nothing to what took the first one's place. While the conversation waits for an approval or an
   answer, a strip in the subagent's view says so and goes there. A side chat's
   subagents open in place. `subagents.spec.ts` runs it in the real app on the
   real host over a replay; the website's demo holds recorded ones.

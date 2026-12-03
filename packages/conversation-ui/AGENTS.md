@@ -100,6 +100,11 @@ the app keeps that text apart and adds it once the host has answered: the
 host's confirmation empties the box only of the very text it sent, so text
 added meanwhile would leave the sent message in the box, to be sent twice.
 
+A half-filled answer to an agent's questions is the card's own too, unless the app passes
+`questionDrafts` and `onQuestionDraftsChange` (`composer/questionDrafts.ts`). The app then keeps it
+by the request that asked, for the last `QUESTION_DRAFTS_KEPT` requests. The composer drops one once
+a thread that is caught up says its request waits for no answer.
+
 The composer takes no `imageOrigins`: a question's text is drawn with the
 image policy of the `ConversationViewContext` around it, which by default
 loads no image. An app that allows images in questions too wraps the
@@ -898,7 +903,13 @@ Consola's look (Linear, "Agent UI · Spec: Subagents in the conversation, as t3 
   come back again. The list follows its end again only two frames later, once the rows around it are
   measured: what came meanwhile is still guessed at until then, and the end would look in sight.
 - **Focus.** `takeFocus` puts the keyboard on the way back, once, as the view mounts. An app sets it
-  only when the person opened the subagent, and not on the way back up from a nested one.
+  only when the person opened the subagent, and not on the way back up from a nested one. A view the
+  app shows again (a tab switched back to) takes it to its list instead: the timeline's `autoFocus`.
+- **One press is one step.** A key held down goes on repeating where the keyboard went, so the row,
+  the group, the way back, Open parent and the strip's button ignore a repeated Enter or Space
+  (`heldKeys.ts`), and the composer sends and picks nothing on a repeated Enter. The second press of
+  a double-click lands on what took the first one's place (Send, where Open parent was), so the
+  stage drops it there (`SubagentStage`).
 - **Everything in it is untrusted**: titles, progress, answers and model names are text with no
   character that does not show (`cleanLabel`), isolated from the text around them
   (`unicode-bidi`), and only the task and the thread are Markdown.
