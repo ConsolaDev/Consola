@@ -138,6 +138,13 @@ export {
   typed,
   type UnconfirmedMessage,
 } from './composer/draft.ts';
+export {
+  NO_QUESTION_DRAFTS,
+  QUESTION_DRAFTS_KEPT,
+  type QuestionDraft,
+  type QuestionDrafts,
+  type QuestionDraftsUpdate,
+} from './composer/questionDrafts.ts';
 export { attachFiles, composerAttachmentOf } from './composer/attachments.tsx';
 export {
   ConversationDropArea,
