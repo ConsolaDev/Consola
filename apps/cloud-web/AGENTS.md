@@ -1929,7 +1929,7 @@ answer holds a key, and the page never keeps one.
   closes it): the well-known services as logos to start from, the name, the
   name in files (suggested, `suggestMcpName`), the address, who agents act as
   (below; an edit has only an API key's own field, write-only, empty to keep
-  it, and how it is sent), the
+  it unless the address changed, and how it is sent), the
   owner, and who may use it (each factory None, Read or Read and write, none
   by default; a factory's own Read or Read and write, Read by default). For a
   server that is known already, a plugin's or a well-known one, the name, the
@@ -1964,9 +1964,12 @@ answer holds a key, and the page never keeps one.
   - A service account is given by an API key, which can always be tried, or by a
     client ID and secret where the server takes them, the one its service
     recommends first (`methodsOf`); once something is typed, the way it is typed
-    for stays. Each says the one host it is sent to, with a warning where a
-    secret's is another site than the server's (`otherTokenSiteWarning`). A
-    pasted key is never called a service account's: agents act as whoever it
+    for stays. Each says the one host it is sent to. Where a secret's is another
+    site than the server's it warns (`otherTokenSiteWarning`) and asks the person
+    to tick that they trust the server (`trustWords`): no button sends it before
+    that, Save it anyway included (`maySend`, checked where each is sent), and the
+    tick counts only for that server and host, asked again once the server answers
+    again. A pasted key is never called a service account's: agents act as whoever it
     belongs to. "How to get one" is the catalogue's, by the server's address.
   - Choosing the person drops every secret typed (`withAuth`). Before they leave,
     it says whose account which server will use, by host and never by the name
