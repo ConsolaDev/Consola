@@ -2700,11 +2700,15 @@ installs, updates and runs read what was stored.
     API calls an hour to a whole server. What people ask for has 44 of them. One
     workspace gets at most 20 calls and 40 downloads, and so does one person
     across every workspace they make (`Asker` is both ids, and nothing more).
-    What nobody asked for has the other 16 and takes nothing of people's part:
-    the daily round, and a private source's syncs from a push, a change of
-    access or its own daily turn. One workspace gets 4 of them, and 4 are left
-    for the lists Consola keeps, so those always come first. A sync that finds
-    none left waits for its next turn. A private source's reads of public
+    What nobody asked for has the other 16 and takes nothing of people's part.
+    They are two parts, and neither takes from the other: 12 are the daily
+    round's (2 calls for each kept list, which no link takes, and for each of
+    the 4 links of a round), and 4 are the private sources' syncs from a push, a
+    change of access or their own daily turn, at most 2 a workspace. One person
+    with two workspaces may take all 4 of those, and slow other workspaces'
+    private syncs down: that is accepted, since it stops no list, link or
+    person, and a person's own Sync now counts for that person. A sync that
+    finds none left waits for its next turn. A private source's reads of public
     repositories count for the person who asked for that sync, and never for
     another. A call that was not made is given back: a name nobody has costs one
     call, not two. A lookup that leads to no list is counted too: at most 5 an

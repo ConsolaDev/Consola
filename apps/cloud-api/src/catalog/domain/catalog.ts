@@ -98,9 +98,10 @@ export const PUBLIC_ASKED_AGAIN_SECONDS = 20 * 60 * 60;
  * How many reads with no credential an hour each asker may make. GitHub allows 60 calls of its API
  * an hour to a server with none, for every workspace together, so they are shared out: what a
  * workspace's people open, look up and sync gets a few (`asker`), and so does a person across every
- * workspace they make. All of those together leave some for what nobody asked for (`round`: the daily
- * round, and syncs a push began), and the two add up to the 60, so neither keeps the other from its
- * part. A download is not one of GitHub's calls, and is
+ * workspace they make. All of those together leave some for what nobody asked for: the daily round of
+ * public lists (`round`) and workspaces' private syncs (`automatic`: a push, a change of access, their
+ * own daily turn). The three add up to the 60, so none keeps another from its part. A download is not
+ * one of GitHub's calls, and is
  * counted apart, and so are lookups that led to no list (`failed`): names nobody has cost everyone's
  * share little. A token for the calls alone would change these numbers and the reader the ring hands
  * in, and nothing else.
@@ -110,13 +111,15 @@ export const PUBLIC_READS = {
   /** One workspace, and one person, each. */
   asker: { calls: 20, downloads: 40, failed: 5 },
   askers: { calls: 44, downloads: 600 },
-  round: { calls: 16, downloads: 300 },
+  /** The daily round: for each kept list, and for each link of one round, the two calls of a list. */
+  round: { calls: 12, downloads: 240 },
   /** What one listing's sync may use of the round's, so no one list takes all of it. */
-  roundSync: { calls: 12, downloads: 100 },
-  /** Of the round's, what is left for the lists Consola keeps: nothing else takes it. */
-  kept: { calls: 4, downloads: 40 },
-  /** Of the round's, one workspace's syncs that nobody asked for (a push, its own daily round). */
-  automatic: { calls: 4, downloads: 20 },
+  roundSync: { calls: 8, downloads: 100 },
+  /** Of the round's, the links': the rest is left for the lists Consola keeps. */
+  links: { calls: 8, downloads: 200 },
+  /** Every workspace's private syncs that nobody asked for, and one workspace's of those. */
+  automatic: { calls: 4, downloads: 60 },
+  automaticOfWorkspace: { calls: 2, downloads: 20 },
 };
 
 /** How many of one workspace's opened plugins may wait to be read at once. */

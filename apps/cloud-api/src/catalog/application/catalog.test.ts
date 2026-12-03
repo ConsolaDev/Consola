@@ -656,8 +656,12 @@ describe('GitHub’s limit for reads with no credential', () => {
     expect(gitHub.asked.filter((each) => each.startsWith('resolve '))).toHaveLength(
       PUBLIC_READS.askers.calls / 2,
     );
-    // The round's part is its own, and the two are all GitHub allows.
-    expect(PUBLIC_READS.askers.calls + PUBLIC_READS.round.calls).toBe(60);
+    // Each part is its own, and together they are all GitHub allows.
+    const { askers, round, automatic } = PUBLIC_READS;
+    expect(askers.calls + round.calls + automatic.calls).toBe(60);
+    // A round has reads for every kept list, then for all the links it syncs.
+    expect(round.calls).toBe((KEPT_LISTS.length + LINKS_PER_ROUND) * 2);
+    expect(PUBLIC_READS.links.calls).toBe(LINKS_PER_ROUND * 2);
   });
 
   it('is shared out among people too: many workspaces are no more to the one who made them', async () => {
@@ -683,7 +687,7 @@ describe('GitHub’s limit for reads with no credential', () => {
     expect(read).toBe(PUBLIC_READS.asker.downloads);
   });
 
-  it('counts what nobody asked for in the round’s part, never in people’s, and a little a workspace', async () => {
+  it('counts a private source’s own syncs in a part of theirs, never in people’s or the round’s', async () => {
     const [list] = KEPT_LISTS;
     if (!list) throw new Error('Consola keeps no list.');
     for (const { repository, repositoryId } of KEPT_LISTS) {
@@ -702,26 +706,33 @@ describe('GitHub’s limit for reads with no credential', () => {
       }
       return calls;
     };
+    const links = Array.from({ length: LINKS_PER_ROUND }, (_, index) => `sprocket/link-${index}`);
+    for (const repository of links) {
+      gitHub.repository(repository, tools(['notes']));
+      const asker = { workspace: repository, person: repository };
+      const found = await catalog.lookUp(repository, null, '', asker);
+      if (found.kind !== 'found') throw new Error(found.kind);
+      added.push({ repositoryId: found.repositoryId, ref: null, path: '', repository });
+    }
+    now += 26 * 3600;
     // Pushes to the private sources of as many workspaces as someone makes.
-    let automatic = 0;
+    let pushed = 0;
     for (let index = 0; index < 20; index++) {
       const calls = await callsOf(`pushed-${index}`, null);
-      expect(calls).toBeLessThanOrEqual(PUBLIC_READS.automatic.calls);
-      automatic += calls;
+      expect(calls).toBeLessThanOrEqual(PUBLIC_READS.automaticOfWorkspace.calls);
+      pushed += calls;
     }
-    const { round, kept } = PUBLIC_READS;
-    expect(automatic).toBe(round.calls - kept.calls);
+    expect(pushed).toBe(PUBLIC_READS.automatic.calls);
 
-    // The lists Consola keeps still sync, and people have all of theirs.
-    gitHub.askedSince();
-    expect(await catalog.syncDue()).toBe(KEPT_LISTS.length);
+    // The lists Consola keeps, and all a round's links, still sync, and people have all of theirs.
+    expect(await catalog.syncDue()).toBe(KEPT_LISTS.length + LINKS_PER_ROUND);
     expect((await listingOf({ ...list, ref: null, path: '' })).sync.state).toBe('ok');
     let people = 0;
     for (const person of ['ada', 'grace', 'alan']) people += await callsOf(person, person);
     expect(people).toBe(PUBLIC_READS.askers.calls);
     // It waits for its next turn.
     now += PUBLIC_READS.seconds;
-    expect(await callsOf('pushed-0', null)).toBe(PUBLIC_READS.automatic.calls);
+    expect(await callsOf('pushed-0', null)).toBe(PUBLIC_READS.automaticOfWorkspace.calls);
   });
 
   it('is asked little of for names nobody has: one call each, and a few an hour', async () => {
@@ -787,7 +798,7 @@ describe('GitHub’s limit for reads with no credential', () => {
     }
     expect(Object.keys(await statesOf(key))).toHaveLength(30);
     expect((await listingOf(key)).sync.state).toBe('ok');
-    expect(rounds).toBeLessThan(6);
+    expect(rounds).toBeLessThan(10);
   });
 });
 
