@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { todoListLabel, turnItemTimes, workEntryIsVisible, workEntryLabel } from './entry.ts';
 import { isCommandDescription, workLogEntryOf } from './entry.ts';
 import { summarizeToolGroup } from './presentation.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 const ROOT = '/Users/ada/code/sprocket/catalog-portal';
 const AT = DateTime.makeUnsafe('2026-12-03T10:00:00.000Z');
@@ -212,5 +213,46 @@ describe('an entry', () => {
       completedAt: null,
     });
     expect(workLogEntryOf(item).createdAt).toBe('2026-12-03T10:00:00.000Z');
+  });
+});
+
+describe('a label with characters that do not show', () => {
+  const HIDDEN = '\u202e\u200b\u{e0041}\u0007';
+  const dirty = (words: string) => `${HIDDEN}${words.replace(' ', ` ${HIDDEN}`)}${HIDDEN}`;
+
+  it.each<[string, OrchestrationV2TurnItem, string]>([
+    ['a command’s title', command('ls', dirty('List files')), 'List files'],
+    ['a command', command(dirty('ls -la')), 'ls -la'],
+    ['a tool’s title', tool('x', {}, dirty('Approved by')), 'Approved by'],
+    ['a tool’s name', tool(dirty('Look up'), {}), 'Look up'],
+    ['an MCP tool', tool(`mcp__sprocket__${HIDDEN}lookup`, {}), 'sprocket.lookup'],
+    ['a file read', tool('Read', { file_path: `${ROOT}/src/${HIDDEN}a.ts` }), 'Read src/a.ts'],
+    [
+      'a file changed',
+      { ...base(), type: 'file_change', fileName: `${ROOT}/src/${HIDDEN}a.ts` },
+      'Edited src/a.ts',
+    ],
+    [
+      'a thought',
+      { ...base(), type: 'reasoning', text: dirty('Look again.'), streaming: false },
+      'Look again.',
+    ],
+    [
+      'a search of the web',
+      { ...base(), type: 'web_search', patterns: [dirty('fake timers')] },
+      'Searched the web for “fake timers”',
+    ],
+  ])('%s is clean', (_what, item, expected) => {
+    // A control character in a command is shown as its picture, never as itself.
+    expect(labelOf(item).replaceAll('␇', '').replaceAll(/ {2,}/gu, ' ').trim()).toBe(expected);
+    expect(workLogEntryOf(item).label).not.toMatch(/[\p{Cf}\p{Cc}]/u);
+  });
+
+  it('keeps emoji, and the joiners of scripts written with them', () => {
+    expect(labelOf(command('ls', '👩‍💻 می‌خواهم'))).toBe('👩‍💻 می‌خواهم');
+  });
+
+  it('takes time in proportion to a tool’s name', () => {
+    expectQuick(() => labelOf(tool(`${'mcp__'.repeat(LONG / 5)}\n`, {})));
   });
 });
