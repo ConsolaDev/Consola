@@ -296,16 +296,35 @@ How text is drawn, as t3's chat draws it, in Consola's look.
   as it grows and is drawn again, and so is "gave up". After three such blocks the language stays
   plain. Fuzzing every grammar found two kinds of regex that take exponential time, in CSS and
   SCSS and in Go; `safeRegex` replaces them as a grammar loads. The slowest line it found after
-  that takes about 100 ms. `tokens.test.ts` reads hostile lines in every language with a bound:
-  run it when Shiki's version moves.
+  that takes about 100 ms. `tokens.test.ts` checks that no grammar keeps one, and reads hostile
+  lines in every language: run it when Shiki's version moves.
 - **A code block in Markdown** (`code/CodeBlock.tsx`) is a frame with its language, or the file its
   fence names, a wrap switch (on at first, as t3's) and a copy button. The fence's first line is
   read from the item's text at the block's place (`markdown/fence.ts`), so the allowlist lets
   nothing more through for it. A `<pre>` that holds more than one `<code>` is drawn as it is.
+- **A hostile message cannot hold the page, or take the pane down.** A message over the budget is
+  drawn as plain text, under a line that says so (`PlainText`), and copied as that text.
+  - **The budget** (`markdown/limits.ts`, `MAX_…`). `withinLimits` reads the source once before it
+    is parsed: 4,000 marks in all (a line of words is 0.25, emphasis, a bullet or a backtick 1, a
+    bracket 0.5, a code block or a table 20), quotes and lists 40 deep on a line, 1,200 pipes and
+    rows of tables, and three sums of squares (emphasis and brackets by paragraph, backticks by
+    the paragraph's letters, long words). `limitTree` walks the parsed tree before its HTML is
+    parsed: 100 deep, 800 tags, and a cost of 8,000 (nodes, tags and table cells, each with the
+    formatting tags before it).
+  - **Nothing can fool it.** Every line counts, code or not, whatever ends it (`\r` too), and
+    nothing is ever taken off a count, so a fence or a closing tag the parser reads another way
+    changes nothing. An answer with several hundred lines of code passes; far more is plain.
+  - **What it costs at most.** Of some 2,800 fuzzed texts of up to 100,000 characters
+    (`testing/markdownShapes.ts`, and random mixes of them), the slowest one took about 200 ms of
+    CPU to parse, where 100,000 characters of plain prose take up to 175 ms. Before the limits one
+    took 45 s. This is settled: widen it only for a text seen to be slow.
+  - **A view that throws** leaves its item's plain text (`items/DrawBoundary.tsx`, in
+    `TurnItemView` and in `Markdown`), and is tried again once the item changes.
 - **What a copy holds.**
   - A code block's copy is the block's own text, exactly what is drawn, with no character left
-    out. When it holds characters that do not show (`code/hidden.ts`: control characters,
-    zero-width ones, variation selectors, fillers, tags, marks that turn the text), the frame says
+    out. When it holds characters that do not show (harness-core's `shared/hiddenCharacters`, the
+    one rule labels use too: control characters, zero-width ones, variation selectors, fillers,
+    tags, marks that turn the text, half characters), the frame says
     "Holds hidden characters", and copying stays the person's choice. An emoji's own joiners, and
     a joiner between letters of a script written with them (Persian, Hindi), are ordinary.
   - A table's copy is its drawn rows and cells as a Markdown table (`markdown/tableText.ts`), from
@@ -319,8 +338,9 @@ How text is drawn, as t3's chat draws it, in Consola's look.
     cells than it has columns. Anything else (raw HTML of any kind, a definition, a footnote, an
     image, a fence's title, a byte order mark) can hold text nobody sees, so the copy is the text
     the view draws. A file the person linked reads as its name first, and the text that makes is
-    the one checked and copied. A text the view could not read either is not copied ("Could not
-    copy").
+    the one checked and copied. A text with
+    characters that do not show is copied as the text that is drawn, without them; so is a
+    table.
   - **Decided:** a full `http(s)` link's path and query are copied though they are not drawn. That
     is what copying a link is, its host is drawn beside it, and dropping addresses would make
     copying an answer useless.
@@ -330,8 +350,10 @@ How text is drawn, as t3's chat draws it, in Consola's look.
   `IconAction` is the small icon button, in the composer's style.
 - **Messages** (`items/messages.tsx`, `items/messageParts.tsx`). A person's message is a bubble,
   folded with "Show more" once it is 352 px tall; the keyboard going to what the fold hides opens
-  it. Under it, and under a finished answer, a line with its time and a copy button comes on hover
-  or with the keyboard in it (always on a touch screen); its place is always kept. A time says the
+  it. A line with its time and a copy button comes on hover or with the keyboard in the message
+  (always on a touch screen), and takes no room, so nothing moves: a person's stands in the free
+  space beside the bubble, an answer's in the 16px between rows (the row above a step gets those
+  16px, 7 more than another would). It covers no text and no other row's button. A time says the
   clock today, the day too otherwise, and the whole date as its tooltip (`items/times.ts`).
 - **Which answer has its line** is the list's to say: `TimelineEntryView` sets
   `ShowMessageMetaContext` to the entry's `endsTurn`, so only a turn's last answer has one. Drawn
