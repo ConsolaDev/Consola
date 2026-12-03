@@ -31,6 +31,12 @@ import {
   revealCreatedScope,
   revealSessionScope,
 } from './sessionActions';
+import {
+  conversationKey,
+  holdConversation,
+  keepConversationsOf,
+} from '../services/conversationRegistry';
+import type { HeldSubagents } from '../services/conversationSubagents';
 import { terminalBridge } from '../services/terminalBridge';
 import { windowBridge } from '../services/windowBridge';
 import { useAutomationsStore } from '../stores/automationsStore';
@@ -429,6 +435,35 @@ describe('pasteIntoSession', () => {
       expect(composerDraftOf(conversation.id).text).toBe('Fix the flaky test'),
     );
     expect(terminalBridge.paste).not.toHaveBeenCalled();
+  });
+
+  it("shows a conversation's composer again when a subagent was in its place", () => {
+    const workspace = createWorkspaceRecord('Catalog', '/catalog-portal', false, 'default-agent');
+    const conversation = {
+      ...createSessionRecord({
+        workspaceId: workspace.id,
+        harnessId: 'default-agent',
+        model: undefined,
+        scopeId: workspace.scopes[0].id,
+        name: 'Conversation',
+        instanceId: 'in-a-subagent',
+      }),
+      onMachineHost: true as const,
+    };
+    workspace.sessions.push(conversation);
+    useWorkspaceStore.setState({ workspaces: [workspace] });
+    const leave = vi.fn();
+    holdConversation(conversationKey(conversation), {
+      sessionId: conversation.id,
+      subagents: { leave } as unknown as HeldSubagents,
+      close: () => {},
+    });
+    try {
+      pasteIntoSession('in-a-subagent', 'Fix the flaky test');
+      expect(leave).toHaveBeenCalledWith({ takeKeyboard: false });
+    } finally {
+      keepConversationsOf(new Set());
+    }
   });
 
   it("says so when the conversation's draft cannot load, rather than losing the text quietly", async () => {

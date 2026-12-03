@@ -6,6 +6,7 @@ import { showToast } from '../stores/toastStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import type { Session } from '../stores/workspaceStore';
 import { providerBridge } from '../services/providerBridge';
+import { conversationKey, heldConversation } from '../services/conversationRegistry';
 import { terminalBridge } from '../services/terminalBridge';
 import { windowBridge } from '../services/windowBridge';
 import { forgetSessionLocally } from './forgetSession';
@@ -281,7 +282,8 @@ export function restartSession(instanceId: string): void {
  * send, never sent on their behalf: a Fix, a code selection, a page's
  * screenshot. A terminal session's CLI gets it typed at its prompt; a
  * conversation on the machine host, which has no terminal, gets it at the end
- * of its composer's draft (42.40). Keyed by instance, as the panes that call
+ * of its composer's draft (42.40), and comes back on screen if a subagent of
+ * it was shown, which has no composer to show the text in. Keyed by instance, as the panes that call
  * it hold only that. The draft's module is loaded only for a conversation,
  * so a window of terminals never loads the conversation's view; when it fails
  * to load, the text is lost, and a toast says so.
@@ -296,6 +298,7 @@ export function pasteIntoSession(instanceId: string, text: string): void {
     return;
   }
   const sessionId = conversation.id;
+  heldConversation(conversationKey(conversation))?.subagents?.leave({ takeKeyboard: false });
   void import('../components/Conversation/composerDrafts')
     .then(({ pasteIntoComposerDraft }) => pasteIntoComposerDraft(sessionId, text))
     .catch((error: unknown) => {

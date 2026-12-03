@@ -1,10 +1,14 @@
 const FRONT_TAB = '.side-panel-tab-trigger[data-state="active"]';
 /**
  * Where a session's conversation takes the keyboard: its CLI's terminal (never a session shell,
- * which is a terminal too) or, for a conversation on the machine host, its message box.
+ * which is a terminal too) or, for a conversation on the machine host, its message box. A subagent
+ * open in the conversation's place has none, so its timeline takes it, which scrolls by its keys.
  */
-export const CONVERSATION_INPUT =
-  '[data-conversation-terminal] .terminal-surface textarea, [data-conversation-pane] .cui-composer textarea';
+export const CONVERSATION_INPUT = [
+  '[data-conversation-terminal] .terminal-surface textarea',
+  '[data-conversation-pane] .cui-composer textarea',
+  '[data-conversation-pane] .cui-agent-view .cui-timeline',
+].join(', ');
 
 /**
  * Where the keyboard goes when a tab or group that had it closes: from the
