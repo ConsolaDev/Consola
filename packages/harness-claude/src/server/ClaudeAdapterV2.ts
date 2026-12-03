@@ -6,6 +6,7 @@ import {
 import { makeProviderTextDeltaCoalescer } from '@consola/harness-core/server/ProviderTextDeltaCoalescer';
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from './ClaudeTaskOutputTail.ts';
 import {
+  commandDescription,
   dynamicToolTitle,
   formatReadToolLabel,
   formatSearchToolLabel,
@@ -8047,6 +8048,13 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                     : undefined,
               })
             : undefined;
+          // Claude says what a command is for (`description`): its row's title while it runs and
+          // after. An approval of the command still shows the command itself.
+          const commandTitle =
+            input.classification.itemType === 'command_execution' ||
+            input.classification.normalizedName === 'monitor'
+              ? commandDescription(nativeToolInput)
+              : undefined;
           const itemBase = {
             ...(input.toolNonExecutionKind === undefined
               ? {}
@@ -8066,6 +8074,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               readPath !== undefined
                 ? formatReadToolLabel(readPath)
                 : (searchTitle ??
+                  commandTitle ??
                   dynamicToolTitle(input.toolName, nativeToolInput) ??
                   input.presentation?.title ??
                   null),

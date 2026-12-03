@@ -92,6 +92,42 @@ describe('openCodeToolTurnItem', () => {
     expect(item).toMatchObject({ type: 'file_change', fileName: 'src/index.ts', ...expected });
   });
 
+  it.each([
+    { named: null, input: { description: ' Run the\ntests ' }, title: 'Run the tests' },
+    { named: 'Run tests', input: { description: 'Run the tests' }, title: 'Run the tests' },
+    { named: 'Run tests', input: {}, title: 'Run tests' },
+    { named: null, input: {}, title: null },
+  ])(
+    'titles a command with what its call says it is for ($named, $input)',
+    ({ named, input, title }) => {
+      const item = openCodeToolTurnItem(
+        {
+          id: TurnItemId.make('bash-item'),
+          threadId: ThreadId.make('thread'),
+          runId: null,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 0,
+          status: 'pending',
+          title: named,
+          startedAt: null,
+          completedAt: null,
+          updatedAt: DateTime.makeUnsafe('2026-11-04T00:00:00Z'),
+        },
+        {
+          name: 'bash',
+          input: { command: 'pnpm test', ...input },
+          output: undefined,
+          completedMetadata: undefined,
+        },
+      );
+      expect(item).toMatchObject({ type: 'command_execution', input: 'pnpm test', title });
+    },
+  );
+
   it('splits grep output into one result per matched line', () => {
     const item = openCodeToolTurnItem(
       {

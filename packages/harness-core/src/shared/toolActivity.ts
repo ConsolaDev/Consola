@@ -92,6 +92,44 @@ export function dynamicToolTitle(
   }
 }
 
+/** The longest command description a title carries, in characters (code points). */
+export const COMMAND_DESCRIPTION_MAX_LENGTH = 200;
+
+/** More than any description says, so an endless one costs little to read. */
+const COMMAND_DESCRIPTION_SCAN_LENGTH = 4096;
+
+/**
+ * What an agent says a command is for: the `description` of the tool call that ran it (Claude's
+ * `Bash` and `Monitor`, OpenCode's `bash`), as a title on one line. Whitespace becomes single
+ * spaces; control, invisible formatting (`\p{Cf}`: a right-to-left override, a zero-width space)
+ * and lone surrogate characters are dropped; and a longer one ends in `…`. Undefined for a call
+ * with none.
+ *
+ * The agent wrote it, so it is a label and never a fact: an approval shows the command itself.
+ */
+export function commandDescription(input: unknown): string | undefined {
+  const description = asRecord(input)?.description;
+  if (typeof description !== 'string') return undefined;
+  const line = description
+    .slice(0, COMMAND_DESCRIPTION_SCAN_LENGTH)
+    .replaceAll(/\s+/gu, ' ')
+    .replaceAll(/[\p{Cc}\p{Cf}\p{Cs}]/gu, '')
+    .replaceAll(/ +/gu, ' ')
+    .trim();
+  if (line === '') return undefined;
+  const characters = Array.from(line);
+  if (
+    characters.length <= COMMAND_DESCRIPTION_MAX_LENGTH &&
+    description.length <= COMMAND_DESCRIPTION_SCAN_LENGTH
+  ) {
+    return line;
+  }
+  return `${characters
+    .slice(0, COMMAND_DESCRIPTION_MAX_LENGTH - 1)
+    .join('')
+    .trimEnd()}…`;
+}
+
 function recordHasKeys(
   value: Record<string, unknown> | undefined,
 ): value is Record<string, unknown> {
