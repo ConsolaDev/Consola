@@ -72,7 +72,7 @@ function AnsweredQuestion({
   readonly answer: NonNullable<ItemOf<'user_input_request'>['questionAnswer']>;
 }) {
   const step = stepOf(item);
-  const [open, toggle] = useDisclosure(step.key);
+  const [opened, toggle] = useDisclosure(step.key);
   const id = useId();
   // The question is Markdown; its line is plain words.
   const asked = getQuestionTextPreview(answer).replaceAll('`', '') || step.entry.label;
@@ -85,10 +85,10 @@ function AnsweredQuestion({
         icon="message"
         label={asked}
         onToggle={toggle}
-        open={open}
+        opened={opened}
         time={step.entry.createdAt}
       />
-      {open ? (
+      {opened ? (
         <div className="cui-log-body" id={id}>
           <StepBody step={step} />
         </div>

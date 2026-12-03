@@ -148,7 +148,7 @@ export interface FoldInput {
   /** The thread's latest run. */
   readonly latestRunId: RunId | null;
   /** Runs that stay open: under way, or failed. */
-  readonly open: ReadonlySet<string>;
+  readonly unfolded: ReadonlySet<string>;
   readonly liveSubagents: ReadonlySet<string>;
   readonly retained: ReadonlySet<string>;
 }
@@ -234,7 +234,7 @@ function turnLabel(stopped: boolean, elapsedMs: number): string {
 }
 
 export function turnFolds(input: FoldInput): ReadonlyMap<string, TurnFold> {
-  const { nodes, latestRunId, open, liveSubagents, retained } = input;
+  const { nodes, latestRunId, unfolded, liveSubagents, retained } = input;
   const runs = new Map(input.runs.map((run) => [String(run.id), run] as const));
   const stopRequested = new Set<string>();
   for (const { item } of nodes) {
@@ -249,7 +249,7 @@ export function turnFolds(input: FoldInput): ReadonlyMap<string, TurnFold> {
       run?.status === 'interrupted' || (stopRequested.has(id) && run?.status !== 'completed');
     // A turn the person stopped stays open until another starts.
     if (stopped && (latestRunId === null || latestRunId === id)) continue;
-    if (open.has(id) || runlessFailed.has(id) || turn.streaming) continue;
+    if (unfolded.has(id) || runlessFailed.has(id) || turn.streaming) continue;
 
     const answerAt = turn.answer === null ? turn.nodes.length : turn.nodes.indexOf(turn.answer);
     const lastCompaction = turn.nodes.findLast((node) => node.kind === 'compaction')?.key;

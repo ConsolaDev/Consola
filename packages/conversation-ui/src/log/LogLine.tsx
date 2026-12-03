@@ -15,7 +15,7 @@ export interface LogLineProps {
   readonly detail?: ReactNode;
   readonly failed?: boolean | undefined;
   /** Set on a line that opens. */
-  readonly open?: boolean | undefined;
+  readonly opened?: boolean | undefined;
   readonly onToggle?: (() => void) | undefined;
   /** The id of what it opens, while that is drawn. */
   readonly controls?: string | undefined;
@@ -32,7 +32,7 @@ export function LogLine({
   label,
   detail,
   failed = false,
-  open = false,
+  opened = false,
   onToggle,
   controls,
   time,
@@ -65,9 +65,9 @@ export function LogLine({
   if (onToggle === undefined) return <div className="cui-log-line">{content}</div>;
   return (
     <button
-      aria-controls={open ? controls : undefined}
+      aria-controls={opened ? controls : undefined}
       aria-description={clock === '' ? undefined : clock}
-      aria-expanded={open}
+      aria-expanded={opened}
       className="cui-log-line"
       onClick={onToggle}
       type="button"

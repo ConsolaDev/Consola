@@ -137,11 +137,11 @@ function ThoughtLine({ text }: { readonly text: string }) {
 
 function LiveEntry({ entry, live }: { readonly entry: WorkEntry; readonly live: LiveStep }) {
   const { workspaceRoot } = useConversationView();
-  const [open, toggle] = useDisclosure(entry.key);
+  const [opened, toggle] = useDisclosure(entry.key);
   const id = useId();
   const { step, thought } = live;
   const words =
-    thought === null || open || thought.item.type !== 'reasoning'
+    thought === null || opened || thought.item.type !== 'reasoning'
       ? ''
       : liveThoughtLine(thought.item.text);
   // A thought that is said on the line above is not said twice.
@@ -155,11 +155,11 @@ function LiveEntry({ entry, live }: { readonly entry: WorkEntry; readonly live: 
         icon={thinks || step === null ? 'brain' : stepIcon(step)}
         label={thinks || step === null ? THINKING : stepLabel(step, workspaceRoot)}
         onToggle={toggle}
-        open={open}
+        opened={opened}
         shimmer
         time={step?.entry.createdAt}
       />
-      {open ? (
+      {opened ? (
         <div className="cui-log-group" id={id}>
           <OpenGroup entry={entry} />
         </div>
@@ -169,7 +169,7 @@ function LiveEntry({ entry, live }: { readonly entry: WorkEntry; readonly live: 
 }
 
 function GroupEntry({ entry }: { readonly entry: WorkEntry }) {
-  const [open, toggle] = useDisclosure(entry.key);
+  const [opened, toggle] = useDisclosure(entry.key);
   const id = useId();
   const { label, failed } = useSummary(entry);
   const [first] = entry.steps;
@@ -190,11 +190,11 @@ function GroupEntry({ entry }: { readonly entry: WorkEntry }) {
         icon={entry.subagents ? 'bot' : groupIcon(entry.steps)}
         label={label}
         onToggle={toggle}
-        open={open}
+        opened={opened}
         shimmer={entry.subagents && entry.live !== null}
         time={first?.entry.createdAt}
       />
-      {open ? (
+      {opened ? (
         <div className="cui-log-group" id={id}>
           <OpenGroup entry={entry} />
         </div>

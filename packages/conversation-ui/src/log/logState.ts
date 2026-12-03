@@ -11,7 +11,7 @@ export class LogState {
   folds: ReadonlySet<string> = new Set();
   /** How far each open group was scrolled, by its entry. */
   readonly scrolled = new Map<string, number>();
-  readonly #open = new Set<string>();
+  readonly #openKeys = new Set<string>();
   readonly #listeners = new Set<() => void>();
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -20,21 +20,21 @@ export class LogState {
   };
 
   isOpen(key: string): boolean {
-    return this.#open.has(key);
+    return this.#openKeys.has(key);
   }
 
   /** Opens or closes `keys` together. */
-  setOpen(keys: readonly string[], open: boolean): void {
+  setOpen(keys: readonly string[], opened: boolean): void {
     for (const key of keys) {
-      if (open) this.#open.add(key);
-      else this.#open.delete(key);
+      if (opened) this.#openKeys.add(key);
+      else this.#openKeys.delete(key);
     }
     this.#changed();
   }
 
-  setFold(id: string, open: boolean): void {
+  setFold(id: string, opened: boolean): void {
     const folds = new Set(this.folds);
-    if (open) folds.add(id);
+    if (opened) folds.add(id);
     else folds.delete(id);
     this.folds = folds;
     this.#changed();

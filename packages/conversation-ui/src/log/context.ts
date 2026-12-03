@@ -28,10 +28,10 @@ export function useDisclosure(
   others: readonly string[] = [],
 ): readonly [boolean, () => void] {
   const { state, hold } = useLog();
-  const open = useSyncExternalStore(state.subscribe, () => state.isOpen(key));
+  const opened = useSyncExternalStore(state.subscribe, () => state.isOpen(key));
   const toggle = useCallback(() => {
     hold();
     state.setOpen([key, ...others], !state.isOpen(key));
   }, [state, hold, key, others]);
-  return [open, toggle];
+  return [opened, toggle];
 }

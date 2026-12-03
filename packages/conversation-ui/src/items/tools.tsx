@@ -64,7 +64,7 @@ export function SubagentView({ item }: { readonly item: ItemOf<'subagent'> }) {
 /** What a turn changed, on one line that stays after its answer. */
 export function CheckpointView({ item }: { readonly item: ItemOf<'checkpoint'> }) {
   const { workspaceRoot } = useConversationView();
-  const [open, toggle] = useDisclosure(`${item.threadId}/${item.id}`);
+  const [opened, toggle] = useDisclosure(`${item.threadId}/${item.id}`);
   const id = useId();
   const total = item.filesTotal?.count ?? item.files.length;
   const opens = item.files.length > 0;
@@ -75,9 +75,9 @@ export function CheckpointView({ item }: { readonly item: ItemOf<'checkpoint'> }
         icon="pen"
         label={count(total, 'file changed', 'files changed')}
         onToggle={opens ? toggle : undefined}
-        open={open && opens}
+        opened={opened && opens}
       />
-      {open && opens ? (
+      {opened && opens ? (
         <div className="cui-log-body" id={id}>
           <div className="cui-log-panel">
             <ul className="cui-log-files">

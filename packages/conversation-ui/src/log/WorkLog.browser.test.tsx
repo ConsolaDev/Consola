@@ -1,0 +1,741 @@
+/**
+ * The work log in a real page: one line per step, groups and folds opened with the keyboard, what
+ * an opened row reads and draws (and that a closed one reads nothing), the turn under way, images,
+ * and that nothing an agent or a program wrote becomes markup.
+ */
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from '@consola/conversation';
+import {
+  applyCommandOutputFrame,
+  EMPTY_COMMAND_OUTPUT,
+} from '@consola/conversation-client/state/command-output';
+import { act } from 'react';
+import type { ComponentProps } from 'react';
+import { userEvent } from 'vite-plus/test/browser';
+import { describe, expect, it, vi } from 'vite-plus/test';
+
+import type { CommandOutputUpdate, ConversationItemSource } from '../items/itemSource.ts';
+import { frames, render } from '../testing/render.tsx';
+import type { Appearance } from '../testing/render.tsx';
+import {
+  answer,
+  checkpoint,
+  command,
+  edit,
+  failure,
+  prompt,
+  question,
+  readImage,
+  run,
+  RUN_1,
+  subagent,
+  thought,
+  threadOf,
+  tool,
+  WORKSPACE_ROOT,
+} from '../testing/turns.ts';
+import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
+import { NOT_KEPT_WORDS } from './CommandOutput.tsx';
+import { forgetLogStates } from './logState.ts';
+import { workedFor } from './TurnLines.tsx';
+
+type Props = Partial<ComponentProps<typeof ConversationTimeline>>;
+
+const draw = async (
+  projection: OrchestrationV2ThreadProjection,
+  props: Props = {},
+  options: { appearance?: Appearance; height?: number } = {},
+) => {
+  const ui = (next: OrchestrationV2ThreadProjection, more: Props = {}) => (
+    <ConversationTimeline projection={next} workspaceRoot={WORKSPACE_ROOT} {...props} {...more} />
+  );
+  const view = await render(ui(projection), options);
+  await frames();
+  return {
+    container: view.container,
+    redraw: async (next: OrchestrationV2ThreadProjection, more: Props = {}) => {
+      await view.rerender(ui(next, more));
+      await frames();
+    },
+  };
+};
+
+const buttons = (container: HTMLElement) => [
+  ...container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'),
+];
+
+/** The line that says `words`. */
+function line(container: HTMLElement, words: string): HTMLButtonElement {
+  const found = buttons(container).find((button) => button.textContent?.includes(words));
+  if (found === undefined) {
+    throw new Error(`No line says ${words}: ${container.textContent}`);
+  }
+  return found;
+}
+
+const press = async (container: HTMLElement, words: string) => {
+  await act(async () => line(container, words).click());
+  await frames();
+};
+
+/** What an app reads, answered by hand, with every ask kept. */
+function sourceOf(items: Readonly<Record<string, Partial<OrchestrationV2TurnItem> | null>> = {}) {
+  const asked: string[] = [];
+  const followed: string[] = [];
+  const stopped: string[] = [];
+  const senders = new Map<string, (update: CommandOutputUpdate) => void>();
+  const source: ConversationItemSource = {
+    item: async ({ itemId }) => {
+      asked.push(itemId);
+      const item = items[itemId];
+      if (item === undefined) throw new Error('The host is restarting.');
+      return item as OrchestrationV2TurnItem | null;
+    },
+    commandOutput: ({ itemId }, onChange) => {
+      followed.push(itemId);
+      senders.set(itemId, onChange);
+      return () => stopped.push(itemId);
+    },
+  };
+  let view = EMPTY_COMMAND_OUTPUT;
+  /** Sends a command's next words, or its last. */
+  const print = async (itemId: string, text: string, running = true) => {
+    view = applyCommandOutputFrame(view, { kind: 'append', text, truncated: false, running });
+    await act(async () => senders.get(itemId)?.({ view }));
+    await frames();
+  };
+  return { source, asked, followed, stopped, senders, print };
+}
+
+const FAILED = [run(RUN_1, 'failed', { to: 9 })];
+const RUNNING = [run(RUN_1, 'running')];
+/** Steps as rows of their own: those of a run that failed. */
+const rowsOf = (...items: OrchestrationV2TurnItem[]) =>
+  threadOf([...items, failure('broke')], FAILED);
+
+describe('a finished turn', () => {
+  const turn = threadOf(
+    [
+      prompt('ask', 'Fix it.'),
+      command('a', 'git status', { at: 2 }),
+      command('b', 'pnpm test', { at: 4 }),
+      answer('end', 'Fixed.', { at: 760 }),
+      checkpoint('changed', ['src/a.ts', 'src/b.ts']),
+    ],
+    [run(RUN_1, 'completed', { from: 0, to: 760 })],
+  );
+
+  it('is its answer and the files it changed, and opens and closes with the keyboard', async () => {
+    const { container } = await draw(turn);
+    expect(container.textContent).toContain('Fixed.');
+    expect(container.textContent).not.toContain('Ran 2 commands');
+    const fold = line(container, 'Worked for 12m 40s');
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    fold.focus();
+    await userEvent.keyboard('{Enter}');
+    await frames();
+    expect(line(container, 'Worked for').getAttribute('aria-expanded')).toBe('true');
+    expect(container.textContent).toContain('Ran 2 commands');
+    // The keyboard stays on the line it pressed.
+    expect(document.activeElement).toBe(line(container, 'Worked for'));
+    await userEvent.keyboard(' ');
+    await frames();
+    expect(container.textContent).not.toContain('Ran 2 commands');
+
+    await press(container, '2 files changed');
+    expect(container.textContent).toContain('src/b.ts');
+  });
+
+  it('draws the same without a host: a stored record', async () => {
+    const { container } = await draw(turn, { status: undefined, itemSource: undefined });
+    expect(line(container, 'Worked for 12m 40s')).toBeDefined();
+  });
+});
+
+describe('a group and its rows', () => {
+  const steps = [
+    command('find', `cd ${WORKSPACE_ROOT} && grep -rn "sleep(" ${WORKSPACE_ROOT}/src`, {
+      title: 'Find the tests that sleep',
+    }),
+    thought('why', 'The **timer** is the suspect. It waits.'),
+    command('plain', `cd ${WORKSPACE_ROOT} && cat ${WORKSPACE_ROOT}/src/clock.ts`),
+    edit('change', `${WORKSPACE_ROOT}/src/clock.ts`, { additions: 3, deletions: 1 }),
+    command('bad', 'pnpm test', { status: 'failed', exitCode: 1, title: 'Run the suite' }),
+  ];
+  const thread = threadOf([answer('say', 'Looking.'), ...steps, question('asks', null)], RUNNING);
+
+  it('is one summary line, which a screen reader opens to a list of named rows', async () => {
+    const { container } = await draw(thread, { status: 'live' });
+    const summary = line(container, 'Ran 3 commands and changed 1 file');
+    expect(summary.tagName).toBe('BUTTON');
+    // What a screen reader hears says that a step of it failed, which the line's colour does not.
+    expect(summary.textContent).toContain('a step failed');
+    summary.focus();
+    await userEvent.keyboard('{Enter}');
+    await frames();
+    const list = container.querySelector('.cui-log-steps');
+    expect(list?.tagName).toBe('UL');
+    expect(list?.getAttribute('aria-label')).toBe('Steps');
+    const rows = [...(list?.querySelectorAll(':scope > li') ?? [])];
+    const words = rows.map((row) => row.querySelector('.cui-log-words')?.textContent);
+    expect(words).toEqual([
+      'Find the tests that sleep',
+      'The timer is the suspect.',
+      'cat src/clock.ts',
+      'Edited src/clock.ts+3−1, 3 lines added, 1 removed',
+      'Run the suite· exit 1',
+    ]);
+    expect(rows[4]?.querySelector('[data-failed]')).not.toBeNull();
+    // One line each, as tall as the mock's.
+    for (const row of rows) expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(28);
+    expect(line(container, 'Ran 3 commands').getAttribute('aria-controls')).toBe(
+      list?.parentElement?.id,
+    );
+  });
+
+  it('cuts a long label short on the line, never in its name', async () => {
+    const words = 'Read the failure text builder and every one of its callers. '.repeat(6).trim();
+    const { container } = await render(
+      <div style={{ width: 360, height: 600 }}>
+        <ConversationTimeline projection={rowsOf(command('long', 'ls', { title: words }))} />
+      </div>,
+    );
+    await frames();
+    const label = container.querySelector<HTMLElement>('.cui-log-label');
+    expect(label?.textContent).toBe(words);
+    expect(label?.scrollWidth).toBeGreaterThan(label?.clientWidth ?? 0);
+    const list = container.querySelector<HTMLElement>('.cui-timeline');
+    expect(list?.scrollWidth).toBe(list?.clientWidth);
+  });
+
+  it('shows its time on hover, and with the keyboard on it', async () => {
+    const { container } = await draw(rowsOf(command('one', 'ls')));
+    const row = line(container, 'ls');
+    const time = row.querySelector<HTMLElement>('time');
+    expect(time && getComputedStyle(time).display).toBe('none');
+    expect(row.getAttribute('aria-description')).toBe(time?.textContent);
+    await userEvent.hover(row);
+    expect(time && getComputedStyle(time).display).not.toBe('none');
+    await userEvent.unhover(row);
+    await userEvent.tab();
+    expect(document.activeElement).toBe(row);
+    expect(time && getComputedStyle(time).display).not.toBe('none');
+  });
+
+  it('scrolls in a box of its own, and follows new rows at its end', async () => {
+    const many = (count: number, last: 'running' | 'completed' = 'running') =>
+      threadOf(
+        [
+          prompt('ask', 'Fix it.'),
+          ...Array.from({ length: count }, (_, index) =>
+            command(`c${index}`, `echo ${index}`, {
+              status: index === count - 1 ? last : 'completed',
+            }),
+          ),
+        ],
+        RUNNING,
+      );
+    const { container, redraw } = await draw(many(60), { status: 'live' }, { height: 700 });
+    await press(container, 'echo 59');
+    const box = container.querySelector<HTMLElement>('.cui-log-steps');
+    if (box === null) throw new Error('The group has no box');
+    expect(box.clientHeight).toBeLessThanOrEqual(288);
+    expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+    // Opened where the agent is, so at its end.
+    const fromEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight;
+    expect(fromEnd()).toBeLessThanOrEqual(2);
+    await redraw(many(64));
+    expect(fromEnd()).toBeLessThanOrEqual(2);
+    // Scrolled up, it stays.
+    await act(async () => {
+      box.scrollTop = 0;
+      box.dispatchEvent(new Event('scroll'));
+    });
+    await redraw(many(70));
+    expect(box.scrollTop).toBe(0);
+    // An opened row's height is added to the box's.
+    const before = box.clientHeight;
+    await act(async () => box.querySelector<HTMLButtonElement>('button')?.click());
+    await frames();
+    expect(box.clientHeight).toBeGreaterThan(before + 20);
+  });
+
+  it('stays open as rows scroll out and back, and when the pane is drawn again', async () => {
+    const long = [
+      command('top', 'ls', { title: 'The first step' }),
+      ...Array.from({ length: 60 }, (_, index) =>
+        answer(`a${index}`, `Words ${index}. `.repeat(40)),
+      ),
+      failure('broke'),
+    ];
+    const thread_ = threadOf(long, FAILED);
+    const { container, redraw } = await draw(thread_);
+    const scroller = container.querySelector<HTMLElement>('.cui-timeline');
+    const scroll = async (top: number) => {
+      await act(async () => {
+        if (scroller !== null) scroller.scrollTop = top;
+      });
+      await frames(8);
+    };
+    await scroll(0);
+    await press(container, 'The first step');
+    expect(container.textContent).toContain(NOT_KEPT_WORDS);
+    await scroll(20_000);
+    expect(container.textContent).not.toContain('The first step');
+    await scroll(0);
+    expect(container.textContent).toContain(NOT_KEPT_WORDS);
+    await redraw(thread_, { key: 'another pane' } as Props);
+    await act(async () => {
+      const list = container.querySelector<HTMLElement>('.cui-timeline');
+      if (list !== null) list.scrollTop = 0;
+    });
+    await frames(8);
+    expect(container.textContent).toContain(NOT_KEPT_WORDS);
+  });
+
+  it('keeps a row where it was pressed, at the end of the conversation', async () => {
+    const words = Array.from({ length: 12 }, (_, index) =>
+      answer(`w${index}`, 'Words. '.repeat(60)),
+    );
+    const thread_ = threadOf(
+      [...words, command('last', 'seq 80', { output: 'line\n'.repeat(80) }), failure('broke')],
+      FAILED,
+    );
+    const { container } = await draw(thread_);
+    const top = () => Math.round(line(container, 'seq 80').getBoundingClientRect().top);
+    const before = top();
+    await press(container, 'seq 80');
+    await frames(8);
+    expect(Math.abs(top() - before)).toBeLessThanOrEqual(1);
+    expect(container.querySelector('.cui-to-end')).not.toBeNull();
+    await press(container, 'seq 80');
+    await frames(8);
+    expect(container.querySelector('.cui-to-end')).toBeNull();
+  });
+});
+
+describe('what an opened row reads', () => {
+  it('is nothing while it is closed, a command’s output while it is open, and no more once it closes', async () => {
+    const { source, asked, followed, stopped, print } = sourceOf();
+    const { container } = await draw(rowsOf(command('run', 'pnpm test')), { itemSource: source });
+    expect([asked, followed]).toEqual([[], []]);
+    await press(container, 'pnpm test');
+    expect(followed).toEqual(['run']);
+    expect(container.textContent).toContain('Loading…');
+    await print('run', '\u001B[32m✓ passed\u001B[0m\n');
+    expect(container.querySelector('.cui-log-output')?.textContent).toContain('✓ passed');
+    expect(stopped).toEqual([]);
+    await press(container, 'pnpm test');
+    expect(stopped).toEqual(['run']);
+    expect(container.querySelector('.cui-log-output')).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it('stops with the pane', async () => {
+    const { source, stopped } = sourceOf();
+    const { container, redraw } = await draw(rowsOf(command('run', 'ls')), { itemSource: source });
+    await press(container, 'ls');
+    await redraw(threadOf([]));
+    expect(stopped).toEqual(['run']);
+  });
+
+  it('is drawn in its own colours, as text, in both appearances', async () => {
+    const colours: string[] = [];
+    for (const appearance of ['light', 'dark'] as const) {
+      // Both panes show one thread, and what is open in it is the same in both.
+      forgetLogStates();
+      const { source, print } = sourceOf();
+      const { container } = await draw(
+        rowsOf(command('run', 'ls')),
+        { itemSource: source },
+        { appearance },
+      );
+      await press(container, 'ls');
+      await print(
+        'run',
+        '\u001B[31mred\u001B[0m <img src=x onerror="globalThis.__pwned = 1">',
+        false,
+      );
+      const output = container.querySelector('.cui-log-output');
+      const span = output?.querySelector('span');
+      expect(span?.textContent).toBe('red');
+      colours.push(span === null || span === undefined ? '' : getComputedStyle(span).color);
+      expect(output?.textContent).toContain('<img src=x');
+      expect(output?.querySelector('img')).toBeNull();
+    }
+    expect(colours[0]).not.toBe(colours[1]);
+    expect(colours).not.toContain('');
+  });
+
+  it('follows its end while the person is there', async () => {
+    const { source, print } = sourceOf();
+    const thread_ = threadOf(
+      [prompt('ask', 'Go.'), command('run', 'pnpm test', { status: 'running' })],
+      RUNNING,
+    );
+    const { container } = await draw(thread_, { itemSource: source, status: 'live' });
+    await press(container, 'pnpm test');
+    expect(container.textContent).toContain('Loading…');
+    await print('run', 'a line\n'.repeat(100));
+    const output = container.querySelector<HTMLElement>('.cui-log-output');
+    if (output === null) throw new Error('The command has no output');
+    const fromEnd = () => output.scrollHeight - output.scrollTop - output.clientHeight;
+    expect(output.scrollHeight).toBeGreaterThan(output.clientHeight);
+    expect(fromEnd()).toBeLessThanOrEqual(2);
+    await print('run', 'more\n'.repeat(20));
+    expect(fromEnd()).toBeLessThanOrEqual(2);
+    await act(async () => {
+      output.scrollTop = 0;
+      output.dispatchEvent(new Event('scroll'));
+    });
+    await print('run', 'more\n'.repeat(20));
+    expect(output.scrollTop).toBe(0);
+  });
+
+  it('says when there was none, when it cannot be read, and when it is gone', async () => {
+    const { source, print, senders } = sourceOf({ gone: null });
+    const thread_ = rowsOf(
+      command('silent', 'true'),
+      command('broken', 'false-start'),
+      tool('gone', 'lookup', { id: 1 }),
+      tool('unreadable', 'look-again', { id: 2 }),
+    );
+    const { container } = await draw(thread_, { itemSource: source });
+    for (const words of ['true', 'false-start', 'lookup', 'look-again']) {
+      await press(container, words);
+    }
+    await print('silent', '', false);
+    await act(async () => senders.get('broken')?.({ error: 'the host is gone.' }));
+    await frames();
+    expect(container.textContent).toContain('No output.');
+    expect(container.textContent).toContain('Could not load this: the host is gone.');
+    expect(container.textContent).toContain('This is no longer available.');
+    expect(container.textContent).toContain('Could not load this: The host is restarting.');
+  });
+
+  it('is the item, once, when the app follows no output, and only after the command ended', async () => {
+    const whole = { ...command('run', 'ls'), outputOmitted: false, output: 'a.ts\nb.ts' };
+    const { source, asked } = sourceOf({ run: whole });
+    const { item } = source;
+    const running = threadOf(
+      [prompt('ask', 'Go.'), command('run', 'ls', { status: 'running' })],
+      RUNNING,
+    );
+    const { container, redraw } = await draw(running, { itemSource: { item }, status: 'live' });
+    await press(container, 'ls');
+    expect(container.textContent).toContain('Still running');
+    expect(asked).toEqual([]);
+    await redraw(threadOf([prompt('ask', 'Go.'), command('run', 'ls'), failure('broke')], FAILED));
+    await expect.poll(() => container.textContent).toContain('b.ts');
+    expect(asked).toEqual(['run']);
+    await press(container, 'ls');
+    await press(container, 'ls');
+    expect(container.textContent).toContain('b.ts');
+    expect(asked).toEqual(['run']);
+  });
+
+  it('is not kept with a stored record, which only an opened row says', async () => {
+    const thread_ = rowsOf(command('run', 'ls'), tool('call', 'lookup', { id: 1 }));
+    const { container } = await draw(thread_);
+    expect(container.textContent).not.toContain(NOT_KEPT_WORDS);
+    await press(container, 'ls');
+    expect(container.textContent).toContain(NOT_KEPT_WORDS);
+    // The command itself is there all the same.
+    expect(container.querySelector('.cui-log-code')?.textContent).toBe('ls');
+  });
+
+  it('is an edit’s change, with a way to the app’s own view of it where there is one', async () => {
+    const diffStr = '@@ -1,2 +1,2 @@\n a\n-<b>old</b>\n+<b>new</b>\n';
+    const item = edit('change', `${WORKSPACE_ROOT}/src/clock.ts`);
+    const { source, asked } = sourceOf({ change: { ...item, diffStr } });
+    const onOpenFileChange = vi.fn();
+    const { container, redraw } = await draw(rowsOf(item), {
+      itemSource: source,
+      onOpenFileChange,
+    });
+    await press(container, 'Edited src/clock.ts');
+    await expect.poll(() => container.querySelector('.cui-log-diff')?.textContent).toContain('new');
+    expect(asked).toEqual(['change']);
+    const kinds = [...container.querySelectorAll('.cui-log-diff-line')].map((each) =>
+      each.getAttribute('data-kind'),
+    );
+    expect(kinds).toEqual(['hunk', 'context', 'remove', 'add']);
+    expect(container.querySelector('.cui-log-diff b')).toBeNull();
+    const toChanges = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Open in Changes',
+    );
+    await act(async () => toChanges?.click());
+    expect(onOpenFileChange).toHaveBeenCalledWith({
+      threadId: item.threadId,
+      itemId: item.id,
+      path: `${WORKSPACE_ROOT}/src/clock.ts`,
+    });
+    await redraw(rowsOf(item), { onOpenFileChange: undefined });
+    expect(container.textContent).not.toContain('Open in Changes');
+  });
+
+  it('is a tool’s input and result', async () => {
+    const call = tool('call', 'sprocket.lookup_ticket', { ticket: 'CAT-42', full: true });
+    const { source } = sourceOf({
+      call: { ...call, outputOmitted: false, output: 'CAT-42: <i>flaky</i>' },
+    });
+    const { container } = await draw(rowsOf(call), { itemSource: source });
+    await press(container, 'sprocket.lookup_ticket');
+    const args = container.querySelector('.cui-log-args');
+    expect(args?.textContent).toBe('ticketCAT-42fulltrue');
+    await expect
+      .poll(() => container.querySelector('.cui-log-output')?.textContent)
+      .toBe('CAT-42: <i>flaky</i>');
+    expect(container.querySelector('.cui-log-output i')).toBeNull();
+  });
+
+  it('is a thought, and a subagent’s task and answer, as Markdown', async () => {
+    const thread_ = rowsOf(
+      thought('why', 'The **timer** is the suspect.\n\n<script>globalThis.__pwned = 1</script>'),
+      subagent('child', 'Subagent: Find timers', { result: 'Two tests **sleep**.' }),
+    );
+    const { container } = await draw(thread_);
+    await press(container, 'The timer is the suspect.');
+    expect(line(container, 'Thought')).toBeDefined();
+    expect(container.querySelector('.cui-log-prose strong')?.textContent).toBe('timer');
+    expect(container.querySelector('script')).toBeNull();
+    await press(container, 'Find timers');
+    expect(container.textContent).toContain('Its task');
+    expect(container.textContent).toContain('Its answer');
+    expect((globalThis as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+
+  it('is the whole of an answered question', async () => {
+    const { container } = await draw(threadOf([question('asked', 'Only catalog-portal')]));
+    const asked = line(container, 'Change only catalog-portal, or its shared helpers too?');
+    expect(asked.textContent).toContain('Only catalog-portal');
+    await press(container, 'Change only');
+    expect(container.querySelector('.cui-log-answer')?.textContent).toBe('Only catalog-portal');
+  });
+});
+
+describe('a turn under way', () => {
+  const asked = prompt('ask', 'Fix it.');
+  const doing = (id: string, title: string, status: 'running' | 'completed') =>
+    command(id, 'ls', { title, status });
+
+  it('shimmers on the step it is on, under the thought it came from', async () => {
+    const thread_ = threadOf(
+      [asked, thought('why', 'The timer waits. So.'), doing('a', 'Read the clock', 'running')],
+      RUNNING,
+    );
+    const { container } = await draw(thread_, { status: 'live' });
+    const live = line(container, 'Read the clock');
+    expect(live.querySelector('.cui-log-thought')?.textContent).toBe('The timer waits.');
+    const shimmer = live.querySelector<HTMLElement>('.cui-log-shimmer');
+    expect(shimmer?.textContent).toBe('Read the clock');
+    expect(shimmer && getComputedStyle(shimmer).animationName).toBe('cui-log-shimmer');
+    // Opened, the thought is a row of its own, and is not said twice.
+    await press(container, 'Read the clock');
+    expect(container.querySelector('.cui-log-thought')).toBeNull();
+    expect(container.querySelectorAll('.cui-log-step')).toHaveLength(2);
+  });
+
+  it('says how long it works, by the second, and draws nothing else again', async () => {
+    const started = Math.floor((Date.now() - Date.parse('2026-11-28T10:00:00.000Z')) / 1000);
+    const thread_ = threadOf(
+      [asked, answer('said', 'Looking.')],
+      [run(RUN_1, 'running', { from: started - 252 })],
+    );
+    const { container } = await draw(thread_, { status: 'live' });
+    const words = () => container.querySelector('.cui-log-turn')?.textContent;
+    expect(words()).toMatch(/^Working for 4m 1\ds$/);
+    const first = words();
+    const changed: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const { target } of records) {
+        const around = target instanceof Element ? target : target.parentElement;
+        changed.push(around?.closest('.cui-log-turn') === null ? 'elsewhere' : 'the line');
+      }
+    });
+    observer.observe(container, { subtree: true, childList: true, characterData: true });
+    await expect.poll(words, { timeout: 5000 }).not.toBe(first);
+    observer.disconnect();
+    expect(new Set(changed)).toEqual(new Set(['the line']));
+    expect([workedFor(900), workedFor(59_900), workedFor(760_000)]).toEqual([
+      '0s',
+      '59s',
+      '12m 40s',
+    ]);
+  });
+
+  it('never draws a step again as another element while it streams', async () => {
+    const { container, redraw } = await draw(
+      threadOf([asked, doing('a', 'Step one', 'running')], RUNNING),
+      { status: 'live' },
+    );
+    const row = () => container.querySelector('[data-entry-kind="work"]');
+    const turn = () => container.querySelector('.cui-timeline-row[data-index="1"]');
+    const [workRow, turnRow] = [row(), turn()];
+    await redraw(
+      threadOf(
+        [asked, doing('a', 'Step one', 'completed'), doing('b', 'Step two', 'running')],
+        RUNNING,
+      ),
+    );
+    expect(row()).toBe(workRow);
+    await redraw(
+      threadOf(
+        [
+          asked,
+          doing('a', 'Step one', 'completed'),
+          doing('b', 'Step two', 'completed'),
+          answer('end', 'Done.'),
+        ],
+        RUNNING,
+      ),
+    );
+    expect(row()).toBe(workRow);
+    expect(line(container, 'Ran 2 commands')).toBeDefined();
+    await redraw(
+      threadOf(
+        [
+          asked,
+          doing('a', 'Step one', 'completed'),
+          doing('b', 'Step two', 'completed'),
+          answer('end', 'Done.'),
+        ],
+        [run(RUN_1, 'completed', { to: 760 })],
+      ),
+    );
+    // "Working for" became "Worked for" in place.
+    expect(turn()).toBe(turnRow);
+    expect(turnRow?.textContent).toContain('Worked for 12m 40s');
+  });
+
+  it('keeps open what the person opened, as another step joins it', async () => {
+    const { source } = sourceOf();
+    const { container, redraw } = await draw(
+      threadOf([asked, doing('a', 'Step one', 'running')], RUNNING),
+      { status: 'live', itemSource: source },
+    );
+    await press(container, 'Step one');
+    expect(container.querySelector('.cui-log-code')).not.toBeNull();
+    await redraw(
+      threadOf(
+        [asked, doing('a', 'Step one', 'completed'), doing('b', 'Step two', 'running')],
+        RUNNING,
+      ),
+    );
+    expect(container.querySelector('.cui-log-steps .cui-log-code')).not.toBeNull();
+  });
+
+  it('hides the steps the person’s setting hides', async () => {
+    const thread_ = threadOf([asked, doing('a', 'Step one', 'running')], RUNNING);
+    const { container } = await draw(thread_, { status: 'live', toolCallVisibility: 'hideAll' });
+    expect(container.textContent).not.toContain('Step one');
+    expect(container.textContent).toContain('Thinking');
+  });
+});
+
+describe('images', () => {
+  const png = async (): Promise<Blob> => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 40;
+    canvas.height = 20;
+    return new Promise((resolve) =>
+      canvas.toBlob((blob) => resolve(blob ?? new Blob()), 'image/png'),
+    );
+  };
+
+  it('are drawn under their steps from URLs the view made, and opened in the lightbox', async () => {
+    const made: string[] = [];
+    const released: string[] = [];
+    const create = URL.createObjectURL.bind(URL);
+    const revoke = URL.revokeObjectURL.bind(URL);
+    const creating = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      const url = create(blob);
+      made.push(url);
+      return url;
+    });
+    const revoking = vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      released.push(url);
+      revoke(url);
+    });
+    const asked: string[] = [];
+    const blob = await png();
+    const itemSource: ConversationItemSource = {
+      item: async () => null,
+      image: async ({ itemId }) => {
+        asked.push(itemId);
+        if (itemId === 'markup') return new Blob(['<svg/>'], { type: 'image/svg+xml' });
+        return itemId === 'missing' ? undefined : blob;
+      },
+    };
+    const thread_ = threadOf(
+      [
+        prompt('ask', 'Look.'),
+        readImage('one', '/tmp/shots/one.png'),
+        readImage('missing', '/tmp/shots/missing.png'),
+        readImage('markup', '/tmp/shots/markup.png'),
+        readImage('opening', '/tmp/shots/opening.png', { status: 'running' }),
+      ],
+      RUNNING,
+    );
+    const { container, redraw } = await draw(thread_, { itemSource, status: 'live' });
+    await expect.poll(() => container.querySelectorAll('.cui-log-image').length).toBe(1);
+    // One that is still opened keeps its place, and is not asked for.
+    await expect.poll(() => container.querySelectorAll('.cui-log-image-place').length).toBe(1);
+    expect(asked.sort()).toEqual(['markup', 'missing', 'one']);
+    const image = container.querySelector<HTMLImageElement>('.cui-log-image-drawn');
+    expect(image?.src.startsWith('blob:')).toBe(true);
+    expect(made).toContain(image?.src);
+    await act(async () => container.querySelector<HTMLButtonElement>('.cui-log-image')?.click());
+    await frames();
+    expect(document.querySelector('.cui-lightbox-caption')?.textContent).toBe('one.png');
+    await userEvent.keyboard('{Escape}');
+    await frames();
+    expect(document.querySelector('.cui-lightbox')).toBeNull();
+    await redraw(threadOf([]));
+    expect(released).toEqual(expect.arrayContaining(made));
+    creating.mockRestore();
+    revoking.mockRestore();
+  });
+
+  it('are not drawn where the app reads none', async () => {
+    const { container } = await draw(rowsOf(readImage('one', '/tmp/shots/one.png')));
+    expect(container.querySelector('.cui-log-images')).toBeNull();
+  });
+});
+
+describe('in the timeline', () => {
+  it('is announced as before, an item at a time', async () => {
+    const first = [prompt('ask', 'Fix it.')];
+    const { container, redraw } = await draw(threadOf(first, RUNNING), { status: 'live' });
+    const live = container.querySelector('[aria-live="polite"]');
+    await redraw(threadOf([...first, command('a', 'ls', { title: 'List the files' })], RUNNING));
+    await expect.poll(() => live?.textContent).toBe('A command ran: List the files.');
+    const rows = [...container.querySelectorAll('.cui-timeline-row')];
+    expect(rows.map((row) => row.getAttribute('aria-posinset'))).toEqual(['1', '2', '3']);
+    expect(rows.every((row) => row.getAttribute('aria-setsize') === '3')).toBe(true);
+  });
+
+  it('fits a narrow pane', async () => {
+    const thread_ = threadOf(
+      [
+        prompt('ask', 'Fix it.'),
+        edit('e', `${WORKSPACE_ROOT}/src/a/very/long/path/to/one/of/the/files.test.ts`),
+        command('a', `cat ${'x'.repeat(300)}`, { output: 'y'.repeat(400) }),
+        failure('broke'),
+      ],
+      FAILED,
+    );
+    const { container } = await render(
+      <div style={{ width: 360, height: 600 }}>
+        <ConversationTimeline projection={thread_} workspaceRoot={WORKSPACE_ROOT} />
+      </div>,
+    );
+    await frames();
+    await press(container, 'cat xxx');
+    await press(container, 'Edited');
+    const list = container.querySelector<HTMLElement>('.cui-timeline');
+    expect(list?.scrollWidth).toBe(list?.clientWidth);
+  });
+});

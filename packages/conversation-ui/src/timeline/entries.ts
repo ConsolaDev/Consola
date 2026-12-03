@@ -323,7 +323,7 @@ export function timelineEntries(input: TimelineEntriesInput): readonly TimelineE
         nodes,
         runs: projection.runs,
         latestRunId: deriveLatestThreadRun(projection)?.runId ?? null,
-        open: new Set([
+        unfolded: new Set([
           ...active,
           ...failed,
           // A record cut off in the middle of a turn: nobody knows how it ended.

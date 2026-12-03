@@ -43,11 +43,11 @@ function StepRowView({ step, opensWith = NO_KEYS, shimmer = false }: StepRowProp
   const [opened, toggle] = useDisclosure(step.key, opensWith);
   const id = useId();
   const opens = stepOpens(step);
-  const open = opens && opened;
+  const shown = opens && opened;
   const outcome = stepOutcome(step);
-  const doing = open ? null : subagentLine(step);
+  const doing = shown ? null : subagentLine(step);
   return (
-    <div className="cui-log-step" data-open={open || undefined} data-step-kind={step.item.type}>
+    <div className="cui-log-step" data-open={shown || undefined} data-step-kind={step.item.type}>
       <LogLine
         controls={id}
         detail={
@@ -60,13 +60,13 @@ function StepRowView({ step, opensWith = NO_KEYS, shimmer = false }: StepRowProp
         failed={outcome.failed}
         icon={stepIcon(step)}
         // A thought that is open says itself below.
-        label={open && step.item.type === 'reasoning' ? THOUGHT : stepLabel(step, workspaceRoot)}
+        label={shown && step.item.type === 'reasoning' ? THOUGHT : stepLabel(step, workspaceRoot)}
         onToggle={opens ? toggle : undefined}
-        open={open}
+        opened={shown}
         shimmer={shimmer}
         time={step.entry.createdAt}
       />
-      {open ? (
+      {shown ? (
         <div className="cui-log-body" id={id}>
           <StepBody step={step} />
         </div>

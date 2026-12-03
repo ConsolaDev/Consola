@@ -68,8 +68,8 @@ function leftOut(item: OrchestrationV2TurnItem): boolean {
   return turnItemNeedsDetailFetch(item);
 }
 
-/** A step's item, read whole while its row is open. */
-export function useItemDetail(step: WorkStep): ItemDetail {
+/** A step's item, read whole while its row is open, unless it is told not to. */
+export function useItemDetail(step: WorkStep, wanted = true): ItemDetail {
   const { item, source } = step;
   const { itemSource } = useConversationView();
   const needed = leftOut(item);
@@ -80,7 +80,7 @@ export function useItemDetail(step: WorkStep): ItemDetail {
     readonly item: OrchestrationV2TurnItem | null;
     readonly reason?: string;
   } | null>(null);
-  const read = needed && !running && itemSource !== undefined;
+  const read = wanted && needed && !running && itemSource !== undefined;
   const before = read ? kept(keptItems, itemSource).get(item) : undefined;
   const { threadId, itemId } = source;
 
@@ -162,7 +162,7 @@ export function useCommandOutput(step: WorkStep): CommandOutput {
     });
   }, [follows, follow, itemSource, threadId, itemId, status]);
 
-  const detail = useItemDetail(step);
+  const detail = useItemDetail(step, !follows);
   const final = useMemo(() => {
     const text = turnItemOutputText(detail.item);
     return text === null ? null : normalizeTerminalOutput(text);
