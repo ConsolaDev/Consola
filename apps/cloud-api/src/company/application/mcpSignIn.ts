@@ -346,14 +346,11 @@ export function createMcpSignIn(ports: McpSignInPorts) {
     const unkept = () =>
       ports.later(async () => {
         const now = await store.signInNow(workspaceId, connectionId).catch(() => null);
-        const held = (['refresh_token', 'access_token'] as const).map((purpose) => {
-          const { access = null, refresh = null } = now?.secrets ?? {};
-          const secret = purpose === 'access_token' ? access : refresh;
-          return (
-            secret && sealer.open(secret.sealed, sealBinding(workspaceId, connectionId, purpose))
-          );
-        });
-        const gone = given.filter(({ token }) => !held.includes(token));
+        const { access = null, refresh = null } = now?.secrets ?? {};
+        const opened = (secret: StoredSecret | null, purpose: 'access_token' | 'refresh_token') =>
+          secret && sealer.open(secret.sealed, sealBinding(workspaceId, connectionId, purpose));
+        const held = new Set([opened(refresh, 'refresh_token'), opened(access, 'access_token')]);
+        const gone = given.filter(({ token }) => !held.has(token));
         await ports.credentials.revokeTokens(oauth, client, gone);
       });
     const seal = (
