@@ -1109,8 +1109,8 @@ every status.
   composer's bottom row (`controls`, `ModelControls` in `SessionChat.tsx`),
   while a session with no run runs (an agent run says its model instead, see
   "Agent runs", so no page shows the picker today): a chip naming the model the next message runs on,
-  which opens the panel of its models, their thinking levels and the thread's
-  access mode (`conversation-ui`'s `AGENTS.md`, "The model picker").
+  which opens the panel of its models, and their thinking levels, with
+  the thread's access mode beside it (`conversation-ui`'s `AGENTS.md`, "The model picker").
   - **One provider.** A session keeps its harness, so the service hands the
     page the thread's own provider instance as its host lists it
     (`SessionChatView.provider`: `providerOf`, over the config the host
@@ -1124,8 +1124,8 @@ every status.
     only the options that model offers with a value it takes, so a thinking
     level goes only with a model that has one. With no pick, nothing is sent
     and the thread keeps its model and options.
-  - **The access mode** (`SessionChatView.runtimeMode`) is said in the
-    panel's foot, in t3's words (Supervised, Full access…), never offered:
+  - **The access mode** (`SessionChatView.runtimeMode`) is said beside
+    the picker's chip, in t3's words (Supervised, Full access…), never offered:
     the session host takes no change of a running thread's mode (only the
     desktop's machine host does, from its permissions switcher), since a
     cloud session's mode is to be set by its factory, not in its chat, and an
