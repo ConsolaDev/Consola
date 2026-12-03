@@ -13,6 +13,7 @@ import {
   FIRST_LIST,
   INSTALLED_TITLE,
   isFirstSync,
+  listProblems,
   listsUpdatedTitle,
   listsUpdatedWords,
   LOADING_AVAILABLE,
@@ -29,6 +30,7 @@ import {
   removedNotice,
   SEARCH_PLUGINS,
   showAllPluginsWords,
+  sourceProblems,
   syncFailed,
   SYNCING,
   syncWords,
@@ -75,7 +77,7 @@ import { PluginDialog, pluginDialogKey } from './PluginDialog';
 import type { PluginDialogMode } from './PluginDialog';
 import { PluginDrawer } from './PluginDrawer';
 import type { DrawerFacts, ListedAnswer } from './PluginDrawer';
-import { ReadAgain, StaleNote } from './PluginParts';
+import { Problems, ReadAgain, StaleNote } from './PluginParts';
 import { InstalledRow, ListedRow } from './PluginRows';
 import { PrivateSources } from './PrivateSources';
 import type { SectionProps } from './sections';
@@ -644,6 +646,7 @@ function Available({
             const { sourceId, name, title } = plugin;
             const source = sources.get(sourceId) ?? null;
             const may = source !== null && view.canManage && mayPreview(source, view.canManage);
+            const bySync = source?.kind === 'private';
             return (
               <ListedRow
                 key={`${sourceId} ${name}`}
@@ -654,7 +657,9 @@ function Available({
                 query={query}
                 href={hashOfAvailable(sourceId, name)}
                 onInstall={
-                  may ? () => onInstall({ kind: 'install', sourceId, name, title }) : undefined
+                  may
+                    ? () => onInstall({ kind: 'install', sourceId, name, title, bySync })
+                    : undefined
                 }
               />
             );
@@ -708,6 +713,10 @@ function ChosenSync({
       <SyncWords source={source} sync={sync} />
       {canManage && <SyncButton source={source} sync={sync} silent={silent} />}
       <SyncSaid sync={sync} gitHub={gitHub} silent={silent} />
+      {/* A private source's are on its row. */}
+      {source.kind === 'list' && (
+        <Problems title={sourceProblems(source.problems.length)} problems={source.problems} />
+      )}
     </div>
   );
 }
@@ -765,6 +774,9 @@ function ListsUpdated({ workspace, view, sources, presses, onChanged }: SyncsPro
           </p>
         );
       })}
+      {sources.map((source) => (
+        <Problems key={source.sourceId} title={listProblems(source)} problems={source.problems} />
+      ))}
     </div>
   );
 }

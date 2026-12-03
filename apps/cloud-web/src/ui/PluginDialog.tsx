@@ -39,7 +39,7 @@ import {
   updatedNotice,
   updateTitle,
   UPDATING,
-  WAITING_TITLE,
+  waitingTitle,
   waitingWords,
 } from '../domain/pluginMessages';
 import {
@@ -87,7 +87,7 @@ import { useNow } from './usePoll';
 
 /** What the dialog is for: a listed plugin to look at and install, or an installed one to update. */
 export type PluginDialogMode =
-  | { kind: 'install'; sourceId: string; name: string; title: string }
+  | { kind: 'install'; sourceId: string; name: string; title: string; bySync: boolean }
   | {
       kind: 'update';
       installId: string;
@@ -95,6 +95,8 @@ export type PluginDialogMode =
       sourceId: string;
       name: string;
       title: string;
+      /** A private source's, which its sync alone reads. */
+      bySync: boolean;
       /** What it gives agents as it is installed. */
       installed: InstalledGiven;
     };
@@ -323,7 +325,7 @@ export function PluginDialog({
           }
         >
           {seen !== null && <Moved words={READ_ANEW} />}
-          <NotShownYet opened={opened} onAgain={again} />
+          <NotShownYet opened={opened} bySync={mode.bySync} onAgain={again} />
         </div>
       )}
 
@@ -401,7 +403,15 @@ function Moved({ words }: { words: string }) {
 }
 
 /** The body while it is read from GitHub, and why it can't be read or installed. */
-function NotShownYet({ opened, onAgain }: { opened: OpenedPlugin; onAgain: () => void }) {
+function NotShownYet({
+  opened,
+  bySync,
+  onAgain,
+}: {
+  opened: OpenedPlugin;
+  bySync: boolean;
+  onAgain: () => void;
+}) {
   const now = new Date(useNow(60_000));
   switch (opened.kind) {
     case 'reading':
@@ -416,8 +426,8 @@ function NotShownYet({ opened, onAgain }: { opened: OpenedPlugin; onAgain: () =>
       );
     case 'waiting':
       return (
-        <NoticeCard tone="plain" title={WAITING_TITLE} role="status">
-          <p>{waitingWords(opened.resumesAt, now)}</p>
+        <NoticeCard tone="plain" title={waitingTitle(bySync)} role="status">
+          <p>{waitingWords(opened.resumesAt, now, bySync)}</p>
         </NoticeCard>
       );
     case 'unread':

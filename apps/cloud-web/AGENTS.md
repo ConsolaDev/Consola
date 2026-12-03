@@ -2066,8 +2066,8 @@ is of leaves them out). Their old pages (`#/subagents`, `#/commands`,
   be installed first, then those that can't be, each in its source's order (`searchListed`), the
   first `ENTRIES_SHOWN` until "Show all", with a chip for each source when there is more than one
   (`sourceFilters`). Under the chips is when they were read: for All "Lists updated 4 minutes ago",
-  the oldest of them (`oldestSync`), with any list that failed and, for owners and admins, one Sync
-  now for every list and private source; for one, its own sync. **One nobody
+  the oldest of them (`oldestSync`), with any list that failed, what of a list could not be read and,
+  for owners and admins, one Sync now for every list and private source; for one, its own sync. **One nobody
   opened yet looks as any other row**, with Install: it is read as it is opened. Only a private
   source's, which that source's sync alone reads, says "Not read yet" (`waitsForSync`). One that
   can't be installed says why in one sentence (`unsupportedWords`). One search filters both lists as
@@ -2108,7 +2108,8 @@ is of leaves them out). Their old pages (`#/subagents`, `#/commands`,
   once with what the list says, its one line under the name says how it stands, what it brings takes
   the place of its shape, and what only reading told stands at the end, so nothing on screen moves
   (`ListedPlace`, `ReadFacts`). Install is off until it is read. A limit says when it goes on, and it
-  goes on by itself; GitHub not answering says so, with Try again. One that is `ready` and whose
+  goes on by itself; a private source's plugin, whose row may say it is ready, waits for that source's
+  sync when one it needs is not read (`bySync`); GitHub not answering says so, with Try again. One that is `ready` and whose
   preview then is not is asked for a few times more, then says so, with Try again (`previewAgainIn`).
   An update is read the same way only when its preview says it was not (`plugin-not-read`).
 - **A sync is shown where its source is** (`ui/SourceSync.tsx`: under its chip, on a private source's

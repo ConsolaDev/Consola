@@ -143,7 +143,7 @@ function Loaded({
                   href={hashOfLinked(sourceId, name)}
                   onInstall={
                     canManage
-                      ? () => onInstall({ kind: 'install', sourceId, name, title })
+                      ? () => onInstall({ kind: 'install', sourceId, name, title, bySync: false })
                       : undefined
                   }
                 />

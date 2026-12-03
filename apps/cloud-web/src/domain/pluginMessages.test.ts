@@ -4,12 +4,14 @@ import {
   installWaits,
   isFirstSync,
   linkedTitle,
+  listProblems,
   listsUpdatedTitle,
   listsUpdatedWords,
   partWords,
   placeWords,
   sourceInUse,
   tryAgainAtWords,
+  waitingTitle,
   waitingWords,
   HOW_AGENTS_USE_PLUGIN_SERVERS,
   HOW_AGENTS_USE_SERVERS,
@@ -609,6 +611,25 @@ describe('a plugin being opened', () => {
     }
   });
 
+  it('says a private source’s plugin waits for that source’s sync, not for GitHub', () => {
+    expect(waitingWords(at, NOW, true)).toBe(
+      'This plugin, or one it needs, isn’t read yet. Its private source’s next sync reads it, at 14:05.',
+    );
+    expect(waitingWords(null, NOW, true)).toBe(
+      'This plugin, or one it needs, isn’t read yet. Its private source’s next sync reads it.',
+    );
+    expect(waitingTitle(true)).not.toBe(waitingTitle(false));
+  });
+
+  it('names the list whose problems it shows, beside others', () => {
+    const problems = [
+      { path: '', message: 'The newest version of review-kit could not be read yet.' },
+    ];
+    expect(listProblems({ title: 'Claude Code', problems })).toBe(
+      'Claude Code: 1 thing in its list couldn’t be read',
+    );
+  });
+
   it('says why Install waits, only while it does', () => {
     expect(installWaits({ kind: 'reading' })).not.toBeNull();
     expect(installWaits({ kind: 'waiting', resumesAt: null })).not.toBeNull();
@@ -1137,11 +1158,11 @@ describe('what went wrong', () => {
     const resetsAt = new Date(2026, 11, 2, 12, 40);
     const spent: PluginFailure = {
       kind: 'github-rate-limited',
-      message: 'Consola can read only so much from GitHub an hour, and that is used up for now.',
+      message: 'Too many links that lead nowhere.',
       resetsAt: resetsAt.toISOString(),
     };
     expect(messageForPluginFailure(spent, 'connected')).toBe(
-      'Consola can read only so much from GitHub an hour, and that is used up for now. Nothing changed.',
+      'Too many links that lead nowhere. Nothing changed.',
     );
     expect(tryAgainAtWords(resetsAt, NOW)).toBe('Try again at 12:40.');
   });

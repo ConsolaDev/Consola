@@ -756,6 +756,11 @@ export function sourceProblems(count: number): string {
   return `${plural(count, 'thing')} in its list couldn’t be read`;
 }
 
+/** The same of one of several lists, which it names: "Claude Code: 1 thing in its list …". */
+export function listProblems(source: Pick<PluginSource, 'title' | 'problems'>): string {
+  return `${oneLine(source.title)}: ${sourceProblems(source.problems.length)}`;
+}
+
 /** A problem on one line: where it is, then what. */
 export function problemWords(problem: PluginProblem): { where: string; what: string } {
   return { where: oneLine(problem.path, 200), what: describe(problem.message) };
@@ -782,13 +787,26 @@ export const LINK_GONE = 'This link wasn’t used for a while. Paste it again to
 // Opening a plugin, which reads it from GitHub when nobody has.
 
 export const READING_PLUGIN = 'Reading it from GitHub…';
-export const WAITING_TITLE = 'Waiting for GitHub';
 const WAITING_FOR_OTHERS = 'Others are being read first. This one goes on by itself.';
 export const UNREAD_TITLE = 'GitHub didn’t answer';
 export const UNREAD_HINT = 'This plugin couldn’t be read. Nothing changed.';
 
-/** Why one waits, and when it goes on: by itself while it is open. */
-export function waitingWords(resumesAt: string | null, now: Date): string {
+/** What one that waits is waiting for, as its title. */
+export function waitingTitle(bySync: boolean): string {
+  return bySync ? 'Waiting for a sync' : 'Waiting for GitHub';
+}
+
+/**
+ * Why one waits, and when it goes on: by itself while it is open. A private source's is read by that
+ * source's sync alone (`bySync`), and may wait for a plugin it needs.
+ */
+export function waitingWords(resumesAt: string | null, now: Date, bySync = false): string {
+  if (bySync) {
+    const next = nextWords(resumesAt, now);
+    const waits =
+      'This plugin, or one it needs, isn’t read yet. Its private source’s next sync reads it';
+    return next === null ? `${waits}.` : `${waits}, ${next}.`;
+  }
   const at = resumesAt === null ? null : atWords(resumesAt, now);
   if (at === null) return WAITING_FOR_OTHERS;
   return `Consola can read only so much from GitHub an hour. It tries this one again ${at}.`;

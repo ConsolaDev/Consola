@@ -49,7 +49,8 @@ import {
   updateToWords,
   siteOf,
   versionWords,
-  WAITING_TITLE,
+  sourceProblems,
+  waitingTitle,
   waitingWords,
 } from '../domain/pluginMessages';
 import {
@@ -337,6 +338,7 @@ function InstalledDrawer({
                     sourceId: plugin.sourceId,
                     name: plugin.name,
                     title: plugin.title,
+                    bySync: source?.kind === 'private',
                     installed,
                   })
                 }
@@ -422,6 +424,7 @@ function LinkSync({
       <SyncWords source={source} sync={sync} />
       {canManage && <SyncButton source={source} sync={sync} />}
       <SyncSaid sync={sync} gitHub={gitHub} />
+      <Problems title={sourceProblems(source.problems.length)} problems={source.problems} />
     </div>
   );
 }
@@ -557,6 +560,7 @@ function ListedDrawer({
   const state = entryState(plugin);
   const looks = mayPreview(source, canManage);
   const waits = waitsForSync(plugin, source);
+  const bySync = source.kind === 'private';
   // What can't be read is known from the list alone; anything else is read as it opens.
   const asks = looks && !waits && plugin.place.kind !== 'unsupported';
   const { opened, again } = usePluginPreview({ workspaceId: workspace.id, sourceId, name, asks });
@@ -613,7 +617,10 @@ function ListedDrawer({
             title={held ?? undefined}
             onClick={() => {
               if (shown.kind !== 'loaded') return;
-              onDialog({ kind: 'install', sourceId, name, title: first?.title ?? title });
+              onDialog({
+                ...{ kind: 'install', sourceId, name, bySync },
+                title: first?.title ?? title,
+              });
             }}
           >
             {INSTALL}
@@ -630,7 +637,7 @@ function ListedDrawer({
       ) : !looks ? (
         <p className="plugins-quiet">{PREVIEW_MANAGERS_ONLY}</p>
       ) : (
-        <Opened plugin={plugin} shown={shown} gitHub={gitHub} onAgain={again} />
+        <Opened plugin={plugin} shown={shown} bySync={bySync} gitHub={gitHub} onAgain={again} />
       )}
     </DetailDrawer>
   );
@@ -671,11 +678,14 @@ function standingWords({
 function Opened({
   plugin,
   shown,
+  bySync,
   gitHub,
   onAgain,
 }: {
   plugin: AvailablePlugin;
   shown: OpenedPlugin<Preview>;
+  /** It is of a private source, which its sync alone reads. */
+  bySync: boolean;
   gitHub: GitHubStanding;
   onAgain: () => void;
 }) {
@@ -685,8 +695,8 @@ function Opened({
       return <PartsLoading />;
     case 'waiting':
       return (
-        <NoticeCard tone="plain" title={WAITING_TITLE}>
-          <p>{waitingWords(shown.resumesAt, now)}</p>
+        <NoticeCard tone="plain" title={waitingTitle(bySync)}>
+          <p>{waitingWords(shown.resumesAt, now, bySync)}</p>
         </NoticeCard>
       );
     case 'refused':
