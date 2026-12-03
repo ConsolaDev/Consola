@@ -68,6 +68,14 @@ describe('what may be sent into the running turn', () => {
     expect(facts.queued.map((message) => message.sendNow)).toEqual(['join-turn', 'run-next']);
   });
 
+  it('offers it from the start, before the CLI has started the turn', () => {
+    const facts = composerFacts(runningThread([queued], { turnStatus: 'none' }));
+    expect(facts.canSteer).toBe(true);
+    expect(facts.queued[0]?.sendNow).toBe('join-turn');
+    const cannot = composerFacts(runningThread([queued], { turnStatus: 'none', steers: false }));
+    expect(cannot.queued[0]?.sendNow).toBeNull();
+  });
+
   // Each differs from the turn above by the one thing its name says.
   it.each([
     ['a turn whose agent is done (waiting)', { runStatus: 'waiting' }],

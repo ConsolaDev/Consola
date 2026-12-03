@@ -723,6 +723,24 @@ describe('the queue behind a turn', () => {
     expect(queuedRows(container)).toHaveLength(1);
   });
 
+  it('says a message is on its way from the press, and offers it again once refused', async () => {
+    let refuse: (() => void) | undefined;
+    const runner = recordingRunner(
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(refusal('The current turn can take no more messages.'));
+        }),
+    );
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    sendNowIn(queuedRows(container)[0])?.click();
+    await expect.poll(() => queuedRows(container)[0]?.textContent).toContain('Sending…');
+    expect(queuedRows(container)[1]?.textContent).not.toContain('Sending…');
+    await expect.poll(() => refuse).toBeDefined();
+    refuse?.();
+    await expect.poll(() => sendNowIn(queuedRows(container)[0])).toBeDefined();
+    expect(queuedRows(container)[0]?.textContent).not.toContain('Sending…');
+  });
+
   it("offers no Send now on a held queue, and shows the host's words when it refuses one", async () => {
     const runner = recordingRunner(async () => {
       throw refusal('The current turn can take no more messages.');

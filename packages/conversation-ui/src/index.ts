@@ -41,6 +41,7 @@ export {
   KEEP_SESSION_WORDS,
   SIDE_CHAT_NOT_STARTED,
 } from './composer/ConversationComposer.tsx';
+export type { ComposerKeys } from './composer/keys.ts';
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
 export { ASK_ANYTHING, composerPlaceholder, QUEUE_FOR_AFTER_TURN } from './composer/placeholder.ts';
 export {

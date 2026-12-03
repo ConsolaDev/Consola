@@ -8,6 +8,12 @@ export const isNowModifier = (event: {
   readonly ctrlKey: boolean;
 }): boolean => event.metaKey !== event.ctrlKey;
 
-/** How the two shortcuts are written. */
-export const SEND_NOW_KEYS = '⌘/Ctrl+Enter';
-export const SEND_FIRST_KEYS = '⌘/Ctrl+Shift+Enter';
+/** Which machine's keys a shortcut is written with; the app that knows says so (`keys`). */
+export type ComposerKeys = 'mac' | 'other';
+
+/** How the two shortcuts are written: as the machine's own, or as both where it is not known. */
+export function sendNowKeys(keys: ComposerKeys | undefined): { now: string; first: string } {
+  if (keys === 'mac') return { now: '⌘↵', first: '⌘⇧↵' };
+  const modifier = keys === 'other' ? 'Ctrl' : '⌘/Ctrl';
+  return { now: `${modifier}+Enter`, first: `${modifier}+Shift+Enter` };
+}

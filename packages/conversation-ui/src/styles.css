@@ -1473,57 +1473,194 @@
   gap: 2px;
 }
 
-.consola-conversation .cui-composer-queue {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+/*
+ * The queue: a tab on the message box, as the usage limit's strip is, since its messages came out
+ * of the box and wait there. Its bottom tucks under the box's top edge, which is drawn over it; over
+ * a usage-limit strip it stands by itself.
+ */
+.consola-conversation.cui-composer > .cui-composer-queue {
+  position: relative;
+  width: calc(100% - 2 * var(--space-4));
+  max-width: calc(var(--cui-composer-width) - 2 * var(--space-4));
+  margin-bottom: calc(-1 * var(--space-2) - 1px);
+  padding: var(--space-1) 0 calc(var(--space-1) + 1px);
+  border: 1px solid var(--gray-a4);
+  border-bottom: 0;
+  border-radius: var(--radius-5) var(--radius-5) 0 0;
+  background: var(--gray-a2);
+  background-clip: padding-box;
+}
+
+.consola-conversation.cui-composer
+  > .cui-composer-queue:has(+ .cui-composer-form > .cui-usage-limit) {
+  margin-bottom: 0;
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--gray-a4);
+  border-radius: var(--radius-5);
 }
 
 .consola-conversation .cui-composer-queued {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* The heading, with Run now beside it while a stop holds the queue. */
+/* What a held queue waits for, with Run now beside it. */
 .consola-conversation .cui-composer-queue-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+}
+
+.consola-conversation .cui-composer-queue-words {
+  min-width: 0;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
 }
 
 .consola-conversation .cui-composer-queued-message {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-2);
-  background: var(--gray-a3);
+  padding: 2px var(--space-2) 2px var(--space-3);
 }
 
-/* Send now and Remove sit at the end of its message's first line. */
+.consola-conversation .cui-composer-queued-message + .cui-composer-queued-message {
+  border-top: 1px solid var(--gray-a3);
+}
+
+/* Its place, its text, then what can be done with it, all on one line's middle. */
 .consola-conversation .cui-composer-queued-row {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-4);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
 }
 
-/* The person's own text, as they typed it: at most three lines of each. */
+.consola-conversation .cui-composer-queued-place {
+  flex: none;
+  min-width: 2.25em;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The person's own text, as they typed it: at most two lines of each. */
 .consola-conversation .cui-composer-queued-text {
   display: -webkit-box;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--gray-11);
+  color: var(--gray-12);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.consola-conversation .cui-composer-queued-message > .cui-composer-error {
+  padding-bottom: var(--space-1);
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+/* A pill, its radius said literally: a theme's own can be none. */
+.consola-conversation .cui-composer-queued-send {
+  flex: none;
+  gap: 2px;
+  padding-inline: var(--space-1) var(--space-2);
+  border-radius: 9999px;
+}
+
+.consola-conversation .cui-composer-queued-send > svg,
+.consola-conversation .cui-composer-queued-rise > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.consola-conversation .cui-composer-queue-run {
+  flex: none;
+  border-radius: 9999px;
+}
+
+/* A ghost's margin reaches past its box; here it is a 24px square in the row. */
+.consola-conversation .cui-composer-queued-remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0 0 0 calc(-1 * var(--space-1));
+  padding: 0;
+}
+
+.consola-conversation .cui-composer-queued-sending {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding-inline: var(--space-1) var(--space-2);
+  color: var(--accent-11);
+  font-size: var(--font-size-1);
+  line-height: var(--space-5);
+}
+
+.consola-conversation .cui-composer-queued-rise {
+  display: inline-flex;
+  overflow: hidden;
+}
+
+/*
+ * The message's way: it rises out of the box as it queues, the arrow lifts under the pointer, and
+ * once sent the arrow keeps rising until the turn takes it.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-composer-queued-row {
+    animation: cui-queued-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .consola-conversation .cui-composer-queued-send > svg {
+    transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .consola-conversation .cui-composer-queued-send:hover > svg,
+  .consola-conversation .cui-composer-queued-send:focus-visible > svg {
+    transform: translateY(-1.5px);
+  }
+
+  .consola-conversation .cui-composer-queued-rise > svg {
+    animation: cui-queued-rise 1100ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+}
+
+@keyframes cui-queued-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cui-queued-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  45%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
 
 .consola-conversation .cui-composer-error {

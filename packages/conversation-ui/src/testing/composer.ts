@@ -141,7 +141,8 @@ export function runningThread(
   change: {
     readonly items?: readonly OrchestrationV2TurnItem[] | undefined;
     readonly runStatus?: OrchestrationV2Run['status'] | undefined;
-    readonly turnStatus?: 'running' | 'completed' | undefined;
+    /** `none`: the run reads as running, and its CLI has not started the turn yet. */
+    readonly turnStatus?: 'running' | 'completed' | 'none' | undefined;
     readonly steers?: boolean | undefined;
     readonly steersDuringCompaction?: boolean | undefined;
   } = {},
@@ -176,13 +177,16 @@ export function runningThread(
         },
       }),
     ],
-    providerTurns: [
-      partial({
-        runAttemptId: attemptId,
-        providerThreadId,
-        status: change.turnStatus ?? 'running',
-      }),
-    ],
+    providerTurns:
+      change.turnStatus === 'none'
+        ? []
+        : [
+            partial({
+              runAttemptId: attemptId,
+              providerThreadId,
+              status: change.turnStatus ?? 'running',
+            }),
+          ],
   };
 }
 

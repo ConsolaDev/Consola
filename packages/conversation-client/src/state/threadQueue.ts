@@ -109,9 +109,17 @@ export function deriveThreadQueueSteering(
     projection.providerTurns.some(
       (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === 'running',
     );
+  // A run reads as running some seconds before its CLI has started the turn (Claude's takes about
+  // seven). t3 offers nothing then, though its orchestrator keeps a message until the turn starts,
+  // as it does one sent while the run still reads as starting; so it is offered here too.
+  const awaitingTurn =
+    activeRun.status === 'running' &&
+    activeRun.activeAttemptId !== null &&
+    !projection.providerTurns.some((turn) => turn.runAttemptId === activeRun.activeAttemptId);
   // Before the session attaches, a message can wait for its turn to start.
   const joinable =
-    (starting && (capabilities === undefined || supportsSteering(capabilities))) ||
+    ((starting || awaitingTurn) &&
+      (capabilities === undefined || supportsSteering(capabilities))) ||
     (turnRunning && capabilities !== undefined && supportsSteering(capabilities));
   const compactions = projection.turnItems.filter(
     (item) => item.type === 'compaction' && item.runId === activeRun.id,

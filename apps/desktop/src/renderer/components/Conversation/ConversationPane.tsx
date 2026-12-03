@@ -223,6 +223,7 @@ function ConversationView({
             onDraftChange={changeDraft}
             allowAttachments
             autoFocus
+            keys={isMac ? 'mac' : 'other'}
             menus={state.phase === 'live' ? composerMenus : undefined}
             usageLimit={usageLimit}
             controls={

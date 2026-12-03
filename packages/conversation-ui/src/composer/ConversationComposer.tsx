@@ -104,9 +104,10 @@ import { DROP_FILES_WORDS, useDropArea, useFileDrag } from './dropArea.tsx';
 import type { DropReceiver } from './dropArea.tsx';
 import { composerFacts, TURN_TAKES_NO_MESSAGE } from './facts.ts';
 import type { PendingRequest, QueuedMessage } from './facts.ts';
-import { ArrowUpIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
+import { ArrowUpIcon, CrossIcon, PaperclipIcon, QueueIcon, StopIcon } from './icons.tsx';
 import { newCommandId, newMessageId } from './ids.ts';
-import { isNowModifier, SEND_FIRST_KEYS, SEND_NOW_KEYS } from './keys.ts';
+import { isNowModifier, sendNowKeys } from './keys.ts';
+import type { ComposerKeys } from './keys.ts';
 import { ComposerMenu, ComposerModelPickerContext, useComposerMenus } from './menus.tsx';
 import type { ComposerMenusSource, ComposerModelPickerOpener } from './menus.tsx';
 import { composerPlaceholder } from './placeholder.ts';
@@ -126,7 +127,7 @@ export const ENDED_LINE =
 export const KEYS_HINT = 'Enter sends, Shift+Enter starts a new line.';
 
 /** The same, while a turn runs that a message can join. */
-export const SEND_NOW_HINT = `${SEND_NOW_KEYS} sends into the current turn.`;
+export const SEND_NOW_HINT = 'Command or Control with Enter sends into the current turn.';
 
 /** What the composer says when `/side` or `/btw` started no side chat, before t3's reason. */
 export const SIDE_CHAT_NOT_STARTED = 'Side chat not started';
@@ -164,6 +165,8 @@ export interface ConversationComposerProps {
   readonly onDraftChange?: ((update: DraftUpdate) => void) | undefined;
   /** Takes the keyboard as it mounts. Only when the person asked for it (a new conversation). */
   readonly autoFocus?: boolean | undefined;
+  /** Whose keys the tooltips write the shortcuts with; both, where the app does not say. */
+  readonly keys?: ComposerKeys | undefined;
   /**
    * Lets the person attach files to a message (pick, paste or drop): only where the host stores
    * uploads (`@consola/host` does). Off by default.
@@ -290,6 +293,8 @@ export const NOT_REMOVABLE_NOTE = 'Sent by the agent run';
 /** Send now for the queue's messages, one command at a time. */
 interface SendNow {
   readonly busy: boolean;
+  /** The message on its way to the host: its row says so from the press on. */
+  readonly onItsWay: RunId | null;
   /** The message last sent, and the turn it was sent into: its row sends it there no more. */
   readonly taken: { readonly runId: RunId; readonly activeRunId: RunId | null } | null;
   /** The message last refused, with why. */
@@ -305,11 +310,15 @@ function useSendNow(
   const command = useCommand(runCommand);
   const [taken, setTaken] = useState<SendNow['taken']>(null);
   const [refused, setRefused] = useState<SendNow['refused']>(null);
+  const [onItsWay, setOnItsWay] = useState<RunId | null>(null);
   const send = (queued: QueuedMessage) => {
     if (activeRunId === null || queued.sendNow === null || queued.sendNow === 'on-its-way') return;
     // A press again before the row went would send it twice.
     if (taken?.runId === queued.runId && taken.activeRunId === activeRunId) return;
     const { runId, sendNow: does } = queued;
+    if (command.busy) return;
+    if (does !== 'run-next') setOnItsWay(runId);
+    setRefused(null);
     void command
       .send({
         type: 'send-queued-now',
@@ -322,13 +331,13 @@ function useSendNow(
       })
       .then((outcome) => {
         // A command that only moved first stays in the queue, so its row stays as it was.
+        setOnItsWay(null);
         if (outcome.sent) {
-          setRefused(null);
           if (does !== 'run-next') setTaken({ runId, activeRunId });
         } else if (outcome.reason !== null) setRefused({ runId, reason: outcome.reason });
       });
   };
-  return { busy: command.busy, taken, refused, send };
+  return { busy: command.busy, onItsWay, taken, refused, send };
 }
 
 /**
@@ -341,7 +350,9 @@ function useSendNow(
  */
 function QueuedRow({
   queued,
-  first,
+  position,
+  alone,
+  keys,
   activeRunId,
   sendNow,
   threadId,
@@ -349,8 +360,11 @@ function QueuedRow({
   onRemovedWithFocus,
 }: {
   readonly queued: QueuedMessage;
-  /** The next to run: ⌘⇧Enter sends it. */
-  readonly first: boolean;
+  /** Its place in the queue, from 0: the first is the next to run, and ⌘⇧Enter sends it. */
+  readonly position: number;
+  /** The queue holds nothing else. */
+  readonly alone: boolean;
+  readonly keys: ComposerKeys | undefined;
   readonly activeRunId: RunId | null;
   /** Sends one queued message now: the queue's one at a time, so a press and a key never race. */
   readonly sendNow: SendNow;
@@ -361,9 +375,10 @@ function QueuedRow({
   const node = useRef<HTMLLIElement>(null);
   useReturnsFocus(node, onRemovedWithFocus);
   const remove = useCommand(runCommand);
-  // Once Send now is taken for this turn, the row goes (or says it is on its way) with the next update.
+  // From the press on; once it is taken for this turn, the row goes with the next update.
   const sending =
     queued.sendNow === 'on-its-way' ||
+    sendNow.onItsWay === queued.runId ||
     (sendNow.taken?.runId === queued.runId && sendNow.taken.activeRunId === activeRunId);
   const does = queued.sendNow === 'on-its-way' ? null : queued.sendNow;
   // Taken: the row goes with the projection's next update, and a press meanwhile sends nothing.
@@ -380,45 +395,63 @@ function QueuedRow({
   return (
     <li className="cui-composer-queued-message" ref={node}>
       <div className="cui-composer-queued-row">
+        {/* The list says the order to a screen reader; here the eye reads it. */}
+        {queued.held && alone ? null : (
+          <span aria-hidden="true" className="cui-composer-queued-place">
+            {position === 0 && !queued.held ? 'Next' : position + 1}
+          </span>
+        )}
         <span className="cui-composer-queued-text" id={textId}>
           {queued.text}
         </span>
         {sending ? (
-          <span className="cui-composer-hint" role="status">
+          <span className="cui-composer-queued-sending" role="status">
+            <span aria-hidden="true" className="cui-composer-queued-rise">
+              <ArrowUpIcon />
+            </span>
             {SENDING_NOW_NOTE}
           </span>
         ) : does === null ? null : (
           <Removable className="cui-composer-send-now" onRemovedWithFocus={onRemovedWithFocus}>
-            <Tooltip content={`${SEND_NOW_WORDS[does]}${first ? ` (${SEND_FIRST_KEYS})` : ''}`}>
+            <Tooltip
+              content={`${SEND_NOW_WORDS[does]}${position === 0 ? ` (${sendNowKeys(keys).first})` : ''}`}
+            >
               <Button
                 {...unavailable(sendNow.busy || removed)}
                 aria-describedby={textId}
+                className="cui-composer-queued-send"
+                {...(position === 0 ? {} : { color: 'gray' as const })}
                 onClick={() => {
                   if (!removed) sendNow.send(queued);
                 }}
                 size="1"
                 type="button"
-                variant="ghost"
+                variant="soft"
               >
+                <ArrowUpIcon />
                 {does === 'run-next' ? 'Run next' : 'Send now'}
               </Button>
             </Tooltip>
           </Removable>
         )}
         {queued.own ? (
-          <Button
-            {...unavailable(remove.busy || removed)}
-            aria-describedby={textId}
-            color="gray"
-            onClick={() => {
-              void onRemove();
-            }}
-            size="1"
-            type="button"
-            variant="ghost"
-          >
-            Remove
-          </Button>
+          <Tooltip content="Remove">
+            <IconButton
+              {...unavailable(remove.busy || removed)}
+              aria-describedby={textId}
+              className="cui-composer-queued-remove"
+              color="gray"
+              onClick={() => {
+                void onRemove();
+              }}
+              size="1"
+              type="button"
+              variant="ghost"
+            >
+              <CrossIcon />
+              <span className="cui-visually-hidden">Remove</span>
+            </IconButton>
+          </Tooltip>
         ) : (
           <span className="cui-composer-hint">{NOT_REMOVABLE_NOTE}</span>
         )}
@@ -447,6 +480,7 @@ export function ConversationComposer({
   draft: heldDraft,
   onDraftChange,
   autoFocus = false,
+  keys,
   allowAttachments = false,
   controls,
   menus: menusSource,
@@ -772,47 +806,6 @@ export function ConversationComposer({
           <RequestCard request={request} runCommand={runCommand} threadId={threadId} />
         </Removable>
       ))}
-      {facts.queued.length === 0 ? null : (
-        <section aria-label="Queued messages" className="cui-composer-queue">
-          <div className="cui-composer-queue-head">
-            <div className="cui-item-detail">
-              {queueHeading(facts.queued.length, facts.queueHeld)}
-            </div>
-            {facts.queueHeld ? (
-              <Removable className="cui-composer-run-now" onRemovedWithFocus={focusBox}>
-                <Button
-                  {...unavailable(resume.busy)}
-                  onClick={runQueueNow}
-                  size="1"
-                  type="button"
-                  variant="soft"
-                >
-                  Run now
-                </Button>
-              </Removable>
-            ) : null}
-          </div>
-          {resume.error === null ? null : (
-            <div className="cui-composer-error" role="alert">
-              {resume.error}
-            </div>
-          )}
-          <ol className="cui-composer-queued">
-            {facts.queued.map((queued, index) => (
-              <QueuedRow
-                activeRunId={facts.activeRunId}
-                first={index === 0}
-                key={queued.runId}
-                onRemovedWithFocus={focusBox}
-                queued={queued}
-                runCommand={runCommand}
-                sendNow={sendNow}
-                threadId={threadId}
-              />
-            ))}
-          </ol>
-        </section>
-      )}
       {freshBanner ? (
         <section aria-label="Fresh session" className="cui-composer-fresh" role="status">
           <div className="cui-composer-fresh-text">
@@ -833,6 +826,51 @@ export function ConversationComposer({
           </Button>
         </section>
       ) : null}
+      {facts.queued.length === 0 ? null : (
+        <section aria-label="Queued messages" className="cui-composer-queue">
+          {/* Each row says its place, so only a queue that waits on the person needs more words. */}
+          <div className={facts.queueHeld ? 'cui-composer-queue-head' : 'cui-visually-hidden'}>
+            <div className="cui-composer-queue-words">
+              {queueHeading(facts.queued.length, facts.queueHeld)}
+            </div>
+            {facts.queueHeld ? (
+              <Removable className="cui-composer-run-now" onRemovedWithFocus={focusBox}>
+                <Button
+                  {...unavailable(resume.busy)}
+                  className="cui-composer-queue-run"
+                  onClick={runQueueNow}
+                  size="1"
+                  type="button"
+                  variant="soft"
+                >
+                  Run now
+                </Button>
+              </Removable>
+            ) : null}
+          </div>
+          {resume.error === null ? null : (
+            <div className="cui-composer-error" role="alert">
+              {resume.error}
+            </div>
+          )}
+          <ol className="cui-composer-queued">
+            {facts.queued.map((queued, index) => (
+              <QueuedRow
+                activeRunId={facts.activeRunId}
+                alone={facts.queued.length === 1}
+                key={queued.runId}
+                keys={keys}
+                onRemovedWithFocus={focusBox}
+                position={index}
+                queued={queued}
+                runCommand={runCommand}
+                sendNow={sendNow}
+                threadId={threadId}
+              />
+            ))}
+          </ol>
+        </section>
+      )}
       <form
         {...(area === null ? ownDropHandlers : {})}
         aria-busy={busy}
@@ -971,7 +1009,7 @@ export function ConversationComposer({
                   label={submitName}
                   tip={
                     submitName === 'Queue' && facts.canSteer
-                      ? `Queue (${SEND_NOW_KEYS} sends it now)`
+                      ? `Queue (${sendNowKeys(keys).now} sends it now)`
                       : undefined
                   }
                   type="submit"

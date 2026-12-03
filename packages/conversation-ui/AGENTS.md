@@ -347,7 +347,9 @@ run that carries it (`QueuedMessage`).
   is a `<textarea>`'s, sent as typed and never drawn as HTML.
 - **Send now.** While a turn runs that can take it, each of the person's queued
   messages has Send now (`send-queued-now`), which sends it into that turn; the
-  row then says `SENDING_NOW_NOTE` until it goes. ⌘Enter or Ctrl+Enter in the
+  row says `SENDING_NOW_NOTE` from the press until it goes. It is offered from the
+  turn's start: a run reads as running some seconds before its CLI starts the
+  turn, and the orchestrator keeps a message sent then until it does. ⌘Enter or Ctrl+Enter in the
   box sends what is typed the same way (`dispatchMode: 'steer'`), and with
   Shift, or in an empty box, sends the first queued message. `facts.ts` reads
   what is offered (`sendNow`, `canSteer`, from `state/thread-queue`): nothing
@@ -1034,11 +1036,22 @@ follows the page's theme. Status chips are Radix `Badge`s.
   which follows the page's `color-scheme`: Radix Themes sets that on the root
   from its root theme's appearance, so the rule names no element outside the
   view (a theme nested in another appearance would get the page's tint).
-- Five `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
+- Seven `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
   bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
   the lightbox opening, and `cui-limit-in` and `cui-gauge-settle`, the
-  usage-limit strip coming in) are page-global, as every keyframe is; they are
+  usage-limit strip coming in, and `cui-queued-in` and `cui-queued-rise`, a queued
+  message coming in and on its way) are page-global, as every keyframe is; they are
   prefixed so no page's own collides.
+- The queue (`.cui-composer-queue`) is a tab on the card too, with the card's
+  own lift and outline, inset and tucked as the strip is; over a strip it stands
+  by itself. Its rows are 32px, a hairline between them: the message's place
+  ("Next", then 2, 3, hidden from a screen reader, which the list tells), its
+  text (`--gray-12`, two lines at most), Send now as a soft pill, in the accent
+  on the first row alone, and Remove as a 24px cross. A held queue alone has a heading. A row rises in as it queues
+  (`cui-queued-in`), Send now's arrow lifts under the pointer or the keyboard,
+  and a message on its way keeps an arrow rising (`cui-queued-rise`), none of it
+  with `prefers-reduced-motion`. The tooltips write the shortcuts with the keys
+  the app names (`keys`), or both where it names none.
 - Attachments, in the composer's card and in a message, are 64px tall
   (`--cui-attachment-size`), in pixels, never rems: a thumbnail cover-fitted
   in its square, `--radius-4` (8px at the apps' radius) with a `--gray-a5`

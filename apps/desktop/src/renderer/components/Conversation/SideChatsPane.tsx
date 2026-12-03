@@ -6,6 +6,7 @@ import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation'
 import type { Session } from '../../../shared/workspace';
 import { sessionConversationFor } from '../../services/sessionConversation';
 import type { SideChatFollow } from '../../services/sessionConversation';
+import { isMac } from '../../utils/platform';
 
 /** What a side chat's own composer says of `/side`: side chats do not nest (t3's words). */
 export const SIDE_CHATS_DO_NOT_NEST = 'Side chats cannot start side chats.';
@@ -104,6 +105,7 @@ export default function SideChatsPane({
                 status: thread?.status ?? null,
                 runCommand: conversation.runCommand,
                 allowAttachments: true,
+                keys: isMac ? 'mac' : 'other',
                 menus: phase === 'live' ? menus : undefined,
                 'aria-label': 'Message to the side chat',
               }
