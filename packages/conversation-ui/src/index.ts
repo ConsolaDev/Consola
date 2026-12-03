@@ -102,6 +102,25 @@ export {
   SideChatView,
   type SideChatViewProps,
 } from './sideChats/SideChatView.tsx';
+export { SubagentAvatar, type SubagentAvatarProps } from './subagents/SubagentAvatar.tsx';
+export { SubagentElapsed, type SubagentElapsedProps } from './subagents/SubagentElapsed.tsx';
+export {
+  elapsedWords,
+  isSubagentActive,
+  type SubagentMoment,
+  type SubagentStatus,
+  subagentStatusWord,
+  type SubagentTiming,
+} from './subagents/status.ts';
+export { subagentTimingOf } from './subagents/runless.ts';
+export { SubagentStage, type SubagentStageProps } from './subagents/SubagentStage.tsx';
+export { SubagentView, type SubagentViewProps } from './subagents/SubagentView.tsx';
+export {
+  OPEN_PARENT,
+  RUNS_ON_ITS_OWN,
+  SubagentBar,
+  type SubagentBarProps,
+} from './subagents/SubagentBar.tsx';
 export { ComposerChips, FileChip, SkillChip } from './composer/chips.tsx';
 export {
   type ComposerAttachment,

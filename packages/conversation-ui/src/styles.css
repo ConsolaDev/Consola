@@ -3515,3 +3515,777 @@
   outline: 2px solid var(--focus-8);
   outline-offset: 2px;
 }
+
+/*
+ * ---------------------------------------------------------------------------------------------
+ * Subagents (`subagents/`), after t3's chat: a row with an avatar whose ring is the status, a group
+ * of them, and a subagent's own thread in its parent's place.
+ * ---------------------------------------------------------------------------------------------
+ *
+ * The avatar is a root of its own, so an app may draw it anywhere (its info panel does).
+ */
+.consola-conversation.cui-agent-avatar {
+  --cui-agent-size: 24px;
+  display: inline-block;
+  flex: none;
+  width: var(--cui-agent-size);
+  height: var(--cui-agent-size);
+  min-height: 0;
+  vertical-align: middle;
+}
+
+.consola-conversation .cui-agent-body {
+  position: absolute;
+  inset: 0;
+}
+
+.consola-conversation .cui-agent-face {
+  position: absolute;
+  inset: 12.5%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--gray-a3);
+}
+
+.consola-conversation .cui-agent-face .cui-provider-mark,
+.consola-conversation .cui-agent-face .cui-provider-mark > svg {
+  width: calc(var(--cui-agent-size) * 0.5);
+  height: calc(var(--cui-agent-size) * 0.5);
+}
+
+.consola-conversation .cui-agent-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.consola-conversation .cui-agent-track {
+  stroke: var(--gray-a5);
+  stroke-width: 1.5;
+}
+
+/* The arc is a quarter of the ring; a whole ring is the same line, closed. */
+.consola-conversation .cui-agent-arc {
+  stroke: var(--accent-9);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 26 74;
+  opacity: 0;
+}
+
+.consola-conversation.cui-agent-avatar:is([data-state="working"], [data-state="waiting"])
+  .cui-agent-arc {
+  opacity: 1;
+}
+
+.consola-conversation.cui-agent-avatar[data-state="done"] .cui-agent-arc {
+  stroke: var(--green-9);
+  stroke-dasharray: 100 0;
+  opacity: 0.6;
+}
+
+.consola-conversation.cui-agent-avatar[data-closing] .cui-agent-arc {
+  opacity: 1;
+}
+
+.consola-conversation.cui-agent-avatar[data-state="failed"] .cui-agent-arc {
+  stroke: var(--red-9);
+  stroke-dasharray: 100 0;
+  opacity: 1;
+}
+
+.consola-conversation.cui-agent-avatar[data-state="stopped"] .cui-agent-arc {
+  stroke: var(--gray-a8);
+  stroke-dasharray: 100 0;
+  opacity: 1;
+}
+
+/* The check or the cross sits in a bite taken out of the avatar, so it reads on any background. */
+.consola-conversation .cui-agent-badge {
+  position: absolute;
+  right: -6.25%;
+  bottom: -6.25%;
+  width: 41.667%;
+  height: 41.667%;
+  overflow: visible;
+  fill: var(--green-9);
+  stroke: none;
+}
+
+.consola-conversation .cui-agent-badge > path {
+  fill: none;
+  stroke: white;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100 200;
+}
+
+.consola-conversation.cui-agent-avatar[data-state="failed"] .cui-agent-badge {
+  fill: var(--red-9);
+}
+
+.consola-conversation.cui-agent-avatar[data-badge] .cui-agent-body {
+  --cui-agent-bite: 25.5%;
+  --cui-agent-mask: radial-gradient(
+    circle at 85.4% 85.4%,
+    transparent var(--cui-agent-bite),
+    black calc(var(--cui-agent-bite) + 2%)
+  );
+  -webkit-mask-image: var(--cui-agent-mask);
+  mask-image: var(--cui-agent-mask);
+}
+
+/* Registered, so the bite opens as its check comes rather than before it. */
+@property --cui-agent-bite {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-agent-arc {
+    transition: opacity 300ms ease-out;
+  }
+
+  .consola-conversation.cui-agent-avatar:is([data-state="working"], [data-closing])
+    .cui-agent-turn {
+    animation: cui-agent-turn 1.8s linear infinite;
+  }
+
+  /* Seen to finish: the arc runs on until it meets itself, then the check is drawn. */
+  .consola-conversation.cui-agent-avatar[data-closing] .cui-agent-arc {
+    transition:
+      stroke-dasharray 640ms cubic-bezier(0.16, 1, 0.3, 1),
+      stroke 420ms ease-out 120ms;
+  }
+
+  .consola-conversation.cui-agent-avatar[data-closing] .cui-agent-body {
+    transition: --cui-agent-bite 320ms cubic-bezier(0.16, 1, 0.3, 1) 340ms;
+  }
+
+  .consola-conversation.cui-agent-avatar[data-closing] .cui-agent-badge {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: cui-agent-badge 320ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both;
+  }
+
+  .consola-conversation.cui-agent-avatar[data-closing] .cui-agent-badge > path {
+    animation: cui-agent-check 260ms cubic-bezier(0.25, 1, 0.5, 1) 480ms both;
+  }
+}
+
+@keyframes cui-agent-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes cui-agent-badge {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes cui-agent-check {
+  from {
+    stroke-dashoffset: 104;
+  }
+}
+
+@media (forced-colors: active) {
+  .consola-conversation .cui-agent-track {
+    stroke: GrayText;
+  }
+
+  .consola-conversation.cui-agent-avatar[data-state] .cui-agent-arc {
+    stroke: CanvasText;
+    opacity: 1;
+  }
+
+  .consola-conversation.cui-agent-avatar:is([data-state="working"], [data-state="waiting"])
+    .cui-agent-arc {
+    stroke: Highlight;
+    stroke-width: 2.5;
+  }
+
+  .consola-conversation.cui-agent-avatar:is(
+      [data-state="queued"],
+      [data-state="idle"],
+      [data-state="unfinished"]
+    )
+    .cui-agent-arc {
+    opacity: 0;
+  }
+
+  .consola-conversation .cui-agent-badge,
+  .consola-conversation.cui-agent-avatar[data-state="failed"] .cui-agent-badge {
+    fill: CanvasText;
+  }
+
+  .consola-conversation .cui-agent-badge > path {
+    stroke: Canvas;
+  }
+}
+
+/* A row: its words start where a log line's do, its avatar stands on their icons' column. */
+.consola-conversation .cui-agent-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: calc(100% + 24px);
+  min-width: 0;
+  margin: 0 -12px;
+  padding: 5px 12px 5px 6px;
+  border: 0;
+  border-radius: var(--radius-4);
+  background: none;
+  color: var(--gray-11);
+  font: inherit;
+  text-align: left;
+}
+
+.consola-conversation button.cui-agent-row {
+  cursor: pointer;
+}
+
+.consola-conversation button.cui-agent-row:is(:hover, [data-state="open"]) {
+  background: var(--gray-a2);
+}
+
+.consola-conversation button.cui-agent-row:active {
+  background: var(--gray-a3);
+}
+
+.consola-conversation button.cui-agent-row:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -2px;
+}
+
+.consola-conversation .cui-agent-words {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.consola-conversation .cui-agent-title {
+  overflow: hidden;
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+/* One line, kept to its place: the words before and the words after share it. */
+.consola-conversation .cui-agent-now {
+  display: grid;
+  min-width: 0;
+  height: 16px;
+  overflow: hidden;
+  font-size: var(--font-size-1);
+  line-height: 16px;
+}
+
+.consola-conversation .cui-agent-now-words {
+  display: flex;
+  grid-area: 1 / 1;
+  min-width: 0;
+  unicode-bidi: isolate;
+  white-space: pre;
+}
+
+.consola-conversation :is(.cui-agent-now-head, .cui-agent-now-tail) {
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The end of a path, its file's name, is the last to be cut. */
+.consola-conversation .cui-agent-now-head {
+  flex: 0 1000 auto;
+}
+
+.consola-conversation .cui-agent-now-tail {
+  flex: 0 1 auto;
+}
+
+.consola-conversation :is(.cui-agent-state, .cui-agent-dot, .cui-agent-count) {
+  flex: none;
+}
+
+.consola-conversation
+  :is(.cui-agent-item[data-state="failed"] .cui-agent-state, .cui-agent-now [data-failed]) {
+  color: var(--red-11);
+}
+
+.consola-conversation .cui-agent-now-out {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-agent-now-in {
+    animation: cui-agent-now-in 220ms cubic-bezier(0.25, 1, 0.5, 1) both;
+  }
+
+  .consola-conversation .cui-agent-now-out {
+    display: flex;
+    animation: cui-agent-now-out 160ms ease-in both;
+  }
+}
+
+@keyframes cui-agent-now-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+
+@keyframes cui-agent-now-out {
+  to {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+}
+
+.consola-conversation .cui-agent-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+}
+
+.consola-conversation .cui-agent-no-arrow {
+  width: 16px;
+}
+
+.consola-conversation .cui-agent-row[aria-expanded="true"] .cui-log-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation button.cui-agent-row:not([aria-expanded]):hover .cui-log-chevron {
+    transform: translateX(2px);
+  }
+}
+
+/* The row the person came back to: lit, and let go. */
+.consola-conversation .cui-agent-row[data-lit] {
+  animation: cui-agent-lit 1.4s ease-out both;
+}
+
+@keyframes cui-agent-lit {
+  0%,
+  30% {
+    background: var(--accent-a3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .consola-conversation .cui-agent-row[data-lit] {
+    animation-timing-function: step-end;
+  }
+}
+
+/* Several: avatars side by side, each with a bite taken out where the next one stands. */
+.consola-conversation .cui-agent-stack {
+  display: flex;
+  flex: none;
+}
+
+.consola-conversation .cui-agent-stack > * + * {
+  margin-left: -5px;
+}
+
+.consola-conversation .cui-agent-stack > :not(:last-child) {
+  --cui-agent-mask: radial-gradient(circle at 31px 50%, transparent 13px, black 13.5px);
+  -webkit-mask-image: var(--cui-agent-mask);
+  mask-image: var(--cui-agent-mask);
+}
+
+.consola-conversation .cui-agent-more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--gray-a5);
+  border-radius: 9999px;
+  color: var(--gray-11);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
+}
+
+.consola-conversation .cui-agent-group > .cui-agent-row {
+  gap: var(--space-2);
+}
+
+/* Their rows, in one box; their times and arrows stay under the group's. */
+.consola-conversation .cui-agent-box {
+  margin: 4px -12px;
+  padding: 3px;
+  border: 1px solid var(--gray-a4);
+  border-radius: calc(var(--radius-4) + 4px);
+  list-style: none;
+}
+
+.consola-conversation .cui-agent-box .cui-agent-row {
+  width: 100%;
+  margin: 0;
+  padding-inline: 2px 8px;
+}
+
+.consola-conversation .cui-agent-box .cui-log-body {
+  margin-inline: 32px 8px;
+}
+
+/* The hover card. */
+.consola-conversation.cui-agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  height: auto;
+  color: var(--gray-12);
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+.consola-conversation .cui-agent-card-head {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.consola-conversation .cui-agent-card-title {
+  display: -webkit-box;
+  min-width: 0;
+  padding-top: 2px;
+  overflow: hidden;
+  font-size: var(--font-size-2);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-2);
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.consola-conversation .cui-agent-card-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.consola-conversation .cui-agent-card-facts > div {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
+.consola-conversation .cui-agent-card-facts dt {
+  flex: none;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-agent-card-facts dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+
+.consola-conversation .cui-agent-card-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.consola-conversation
+  .cui-agent-card-facts
+  dd
+  > :is(.cui-agent-card-effort, span:nth-child(n + 2)) {
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-agent-card-facts dd > .cui-agent-card-model {
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-agent-card-word[data-state="done"] {
+  color: var(--green-11);
+}
+
+.consola-conversation .cui-agent-card-word[data-state="failed"] {
+  color: var(--red-11);
+}
+
+.consola-conversation .cui-agent-card-word:is([data-state="working"], [data-state="waiting"]) {
+  color: var(--accent-11);
+}
+
+.consola-conversation .cui-agent-card-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--gray-a4);
+  color: var(--gray-11);
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+
+/* Where a conversation and its subagents take each other's place. */
+.consola-conversation.cui-agent-stage {
+  flex: 1 1 auto;
+}
+
+.consola-conversation.cui-agent-view {
+  flex: 1 1 auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation.cui-agent-stage[data-way] {
+    --cui-agent-from: 12px;
+    animation: cui-agent-enter 180ms cubic-bezier(0.25, 1, 0.5, 1);
+  }
+
+  .consola-conversation.cui-agent-stage[data-way="back"] {
+    --cui-agent-from: -12px;
+  }
+}
+
+@keyframes cui-agent-enter {
+  from {
+    opacity: 0;
+    transform: translateX(var(--cui-agent-from));
+  }
+}
+
+/* Whose subagent it is: a line across the top, with the way back in the middle of it. */
+.consola-conversation .cui-timeline-lead {
+  box-sizing: border-box;
+  padding: 0 var(--space-4);
+}
+
+.consola-conversation .cui-agent-of {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: var(--cui-content-width);
+  height: 100%;
+  margin: 0 auto;
+}
+
+.consola-conversation .cui-agent-of::before,
+.consola-conversation .cui-agent-of::after {
+  flex: 1 1 var(--space-4);
+  height: 1px;
+  background: var(--gray-a4);
+  content: "";
+}
+
+.consola-conversation .cui-agent-of-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--gray-a5);
+  border-radius: 9999px;
+  background: none;
+  color: var(--gray-11);
+  font: inherit;
+  font-size: var(--font-size-1);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.consola-conversation .cui-agent-of-button > svg {
+  flex: none;
+}
+
+.consola-conversation .cui-agent-of-words {
+  flex: none;
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.consola-conversation .cui-agent-of-title {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+}
+
+.consola-conversation .cui-agent-of-button:hover {
+  border-color: var(--gray-a6);
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-agent-of-button:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 1px;
+}
+
+/* Its task: one line in a message's bubble. */
+.consola-conversation .cui-msg-person > .cui-agent-task {
+  padding: 0;
+  overflow: hidden;
+}
+
+.consola-conversation .cui-agent-task-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--gray-11);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.consola-conversation .cui-agent-task-line > :is(svg, .cui-agent-task-word) {
+  flex: none;
+}
+
+.consola-conversation .cui-agent-task-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray-12);
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-agent-task-line:hover {
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-agent-task-line:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -2px;
+  border-radius: 16px;
+}
+
+.consola-conversation .cui-agent-task-line[aria-expanded="true"] .cui-log-chevron {
+  transform: rotate(90deg);
+}
+
+.consola-conversation .cui-agent-task-text {
+  max-height: min(24rem, 50dvh);
+  padding: var(--space-1) var(--space-3) var(--space-3);
+  overflow: auto;
+}
+
+/* The bar in the composer's place. */
+.consola-conversation .cui-agent-bar {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  container: cui-agent-bar / inline-size;
+}
+
+.consola-conversation .cui-agent-bar-words {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+  min-width: 0;
+}
+
+.consola-conversation .cui-agent-bar-who {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-agent-bar-model {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+}
+
+.consola-conversation :is(.cui-agent-bar-effort, .cui-agent-bar-status, .cui-agent-bar-note) {
+  flex: none;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-agent-bar-status {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Radix's ghost button reaches past its box by its padding; here it keeps to the bar. */
+.consola-conversation .cui-agent-bar-button {
+  flex: none;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 32px;
+  margin: 0;
+  padding-inline: var(--space-2);
+  color: var(--gray-12);
+}
+
+@container cui-agent-bar (max-width: 560px) {
+  .consola-conversation .cui-agent-bar-words {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .consola-conversation .cui-agent-bar-who {
+    max-width: 100%;
+  }
+
+  .consola-conversation .cui-agent-bar-status {
+    font-size: var(--font-size-1);
+    line-height: 16px;
+  }
+}
+
+@container cui-agent-bar (max-width: 400px) {
+  .consola-conversation .cui-agent-bar-note {
+    display: none;
+  }
+}

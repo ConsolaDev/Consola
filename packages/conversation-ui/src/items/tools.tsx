@@ -13,6 +13,9 @@ import { useConversationView } from '../context.ts';
 import { SandboxLinkCard } from '../links/SandboxLinkCard.tsx';
 import { useDisclosure } from '../log/context.ts';
 import { LogLine } from '../log/LogLine.tsx';
+import { isSubagentStep } from '../subagents/agents.ts';
+import { SubagentRow } from '../subagents/SubagentRow.tsx';
+import { stepOf } from '../timeline/nodes.ts';
 import type { ItemOf } from './messages.tsx';
 import { count, ItemRow } from './parts.tsx';
 import { StepItem } from './StepItem.tsx';
@@ -57,8 +60,13 @@ export function DynamicToolView({ item }: { readonly item: ItemOf<'dynamic_tool'
   return <StepItem item={item} />;
 }
 
-export function SubagentView({ item }: { readonly item: ItemOf<'subagent'> }) {
-  return <StepItem item={item} />;
+export function SubagentItemView({ item }: { readonly item: ItemOf<'subagent'> }) {
+  const step = stepOf(item);
+  return (
+    <ItemRow kind={item.type} status={item.status} tone="work">
+      {isSubagentStep(step) ? <SubagentRow step={step} /> : null}
+    </ItemRow>
+  );
 }
 
 /** What a turn changed, on one line that stays after its answer. */

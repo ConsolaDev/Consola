@@ -56,6 +56,8 @@ export interface ConversationViewSettings {
   readonly workspaceRoot?: string | undefined;
   /** Which tool rows are drawn (t3's setting); every one by default. */
   readonly toolCallVisibility?: ToolCallVisibility | undefined;
+  /** The thread's first message is a subagent's task, of this name: one line until it is opened. */
+  readonly taskTitle?: string | undefined;
 }
 
 const DEFAULT_SETTINGS: ConversationViewSettings = { imagePolicy: NO_IMAGES };
