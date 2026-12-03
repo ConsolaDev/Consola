@@ -652,6 +652,38 @@ describe('a turn under way', () => {
     expect(new Set(changed)).toEqual(new Set(['the line']));
   });
 
+  it('draws no other row again as its words come', async () => {
+    const thread_ = threadOf(
+      [
+        asked,
+        command('a', 'git status', { at: 1 }),
+        answer('b', 'Looking.', { at: 2 }),
+        command('c', 'pnpm test', { at: 3 }),
+        command('d', 'pnpm lint', { at: 4 }),
+        answer('e', 'It', { at: 5, streaming: true, status: 'running' }),
+      ],
+      RUNNING,
+    );
+    const { container, redraw } = await draw(thread_, { status: 'live' });
+    // Every line of the log reads its time as it is drawn.
+    const parse = vi.spyOn(Date, 'parse');
+    const items = [...thread_.visibleTurnItems];
+    const last = items.pop();
+    for (const text of ['It is', 'It is the clock.']) {
+      if (last?.item.type !== 'assistant_message') throw new Error('The answer is last.');
+      await redraw({
+        ...thread_,
+        visibleTurnItems: [...items, { ...last, item: { ...last.item, text } }],
+      });
+    }
+    const read = parse.mock.calls.map(([time]) => time);
+    parse.mockRestore();
+    expect(container.textContent).toContain('It is the clock.');
+    for (const second of [1, 3, 4]) {
+      expect(read).not.toContain(`2026-11-28T10:00:0${second}.000Z`);
+    }
+  });
+
   it('never draws a step again as another element while it streams', async () => {
     const { container, redraw } = await draw(
       threadOf([asked, doing('a', 'Step one', 'running')], RUNNING),
