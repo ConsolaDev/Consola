@@ -70,9 +70,11 @@ function FailureMessage({ message }: { readonly message: string }) {
 function FailureDetails({
   message,
   code,
+  children,
 }: {
   readonly message: string | null;
   readonly code: string | null;
+  readonly children?: ReactNode;
 }) {
   if (message === null && code === null) return null;
   return (
@@ -83,6 +85,7 @@ function FailureDetails({
         </p>
       )}
       {code === null ? null : <Preformatted text={code} />}
+      {children}
     </Disclosure>
   );
 }
@@ -118,10 +121,10 @@ function FailureRow({
             <div className="cui-failure-words">
               <div className="cui-failure-title">{title}</div>
               {line === undefined ? null : <div className="cui-failure-line">{line}</div>}
-              {children}
             </div>
             {actions}
           </div>
+          {children}
         </div>
       </div>
     </ItemRow>
@@ -187,7 +190,8 @@ function useTryAgain(runId: RunId, onTryAgain: ((runId: RunId) => Promise<void>)
   return { busy, refusal, run } satisfies TryAgain;
 }
 
-const TRY_AGAIN = 'Try again';
+/** Names what it sends: beside a sign-in, "try again" reads as signing in again. */
+const RESEND = 'Resend message';
 const SENDING = 'Sending…';
 
 function Refusal({ tryAgain }: { readonly tryAgain: TryAgain | null }) {
@@ -199,8 +203,11 @@ function Refusal({ tryAgain }: { readonly tryAgain: TryAgain | null }) {
   );
 }
 
-/** The quiet second choice, for a person who signed in somewhere else. */
-function TryAgainAside({
+/**
+ * For a person who signed in somewhere else, beside the command that does it. Folded away, so Sign
+ * in is the one move in sight.
+ */
+function ResendAside({
   tryAgain,
   main,
 }: {
@@ -210,18 +217,20 @@ function TryAgainAside({
   const node = useRef<HTMLButtonElement>(null);
   useKeyboardHandover(node, main);
   return (
-    <Button
-      {...unavailable(tryAgain.busy)}
-      className="cui-failure-aside"
-      color="gray"
-      onClick={tryAgain.run}
-      ref={node}
-      size="1"
-      type="button"
-      variant="ghost"
-    >
-      {tryAgain.busy ? SENDING : TRY_AGAIN}
-    </Button>
+    <div className="cui-failure-aside">
+      <span>Already signed in?</span>
+      <Button
+        {...unavailable(tryAgain.busy)}
+        color="gray"
+        onClick={tryAgain.run}
+        ref={node}
+        size="1"
+        type="button"
+        variant="soft"
+      >
+        {tryAgain.busy ? SENDING : RESEND}
+      </Button>
+    </div>
   );
 }
 
@@ -241,9 +250,7 @@ function signInWords(signIn: ConversationSignIn, state: ConversationSignInState)
       return {
         title: 'You’re signed in',
         line:
-          state.account === undefined
-            ? 'Your message is ready to send again.'
-            : `as ${state.account}`,
+          state.account === undefined ? 'Your message is ready to resend.' : `as ${state.account}`,
       };
     case 'failed':
       return { title: `${signIn.agent} is signed out`, line: state.words };
@@ -252,8 +259,8 @@ function signInWords(signIn: ConversationSignIn, state: ConversationSignInState)
         title: `${signIn.agent} is signed out`,
         line:
           signIn.profile === undefined || signIn.profile === signIn.agent
-            ? 'Sign in, then send your message again.'
-            : `Sign in to the ${signIn.profile} profile, then send your message again.`,
+            ? 'Sign in, then resend your message.'
+            : `Sign in to the ${signIn.profile} profile, then resend your message.`,
       };
   }
 }
@@ -296,7 +303,7 @@ function SignInFailureView({
     else signIn.start();
   };
   const label =
-    phase === 'waiting' ? 'Cancel' : signedIn ? (sending ? SENDING : TRY_AGAIN) : 'Sign in';
+    phase === 'waiting' ? 'Cancel' : signedIn ? (sending ? SENDING : RESEND) : 'Sign in';
   // Signed in with no way to send from here, there is nothing left to press.
   const hasMain = !signedIn || tryAgain !== null;
 
@@ -316,9 +323,6 @@ function SignInFailureView({
             >
               {label}
             </Button>
-            {tryAgain !== null && (phase === 'signed_out' || phase === 'failed') ? (
-              <TryAgainAside main={main} tryAgain={tryAgain} />
-            ) : null}
           </div>
         ) : null
       }
@@ -336,7 +340,9 @@ function SignInFailureView({
     >
       <Refusal tryAgain={tryAgain} />
       {phase === 'signed_out' || phase === 'failed' ? (
-        <FailureDetails code={item.failure.code} message={item.failure.message} />
+        <FailureDetails code={item.failure.code} message={item.failure.message}>
+          {tryAgain === null ? null : <ResendAside main={main} tryAgain={tryAgain} />}
+        </FailureDetails>
       ) : null}
       <SignInStatus words={`${title}. ${line}`} />
     </FailureRow>
@@ -415,7 +421,7 @@ function TryAgainAction({ runId }: { readonly runId: RunId }) {
         type="button"
         variant="soft"
       >
-        {tryAgain.busy ? SENDING : TRY_AGAIN}
+        {tryAgain.busy ? SENDING : RESEND}
       </Button>
       <Refusal tryAgain={tryAgain} />
     </div>

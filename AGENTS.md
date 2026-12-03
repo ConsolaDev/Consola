@@ -1177,7 +1177,7 @@ socket is running any binary as the person, so:
   that could not be rebuilt or a folder not there yet may not last);
   `unavailable` is tried again with backoff.
 - **Signing in from a failed run.** A run that failed because its agent is
-  signed out offers Sign in on its row, and then Try again (conversation-ui's
+  signed out offers Sign in on its row, and then Resend message (conversation-ui's
   `ConversationSignIn`, `useConversationSignIn`). The window names the session
   and the failed run; main finds the harness in its own records and runs its
   CLI's own sign-in (`HarnessDriver.signInCommand`, `main/harnessSignIn/`),

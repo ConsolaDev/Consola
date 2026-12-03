@@ -208,9 +208,11 @@ colour. A `system_notice` is a quiet line with the same icon column (`items/noti
   (`ConversationSignIn`: who, which profile, where the sign-in stands, start and cancel). Without
   it (cloud-web, where the person cannot sign the machine in) the row says the host's words and
   offers no sign-in.
-- **Try again** is the app's `onTryAgain(runId)`, which sends `resendCommand(projection, runId)`:
+- **Resend message** is the app's `onTryAgain(runId)`, which sends `resendCommand(projection, runId)`:
   the person's own message as a new one, null for a host's, an agent's or an app's message. It is
-  offered where it may help (`mayTryAgain`), never for a usage limit.
+  offered where it may help (`mayTryAgain`), never for a usage limit. It names the message since
+  "try again" beside Sign in reads as signing in again. While signed out, Sign in is the one move in
+  sight; resending is under Details, for a person who signed in somewhere else.
 - **Nothing is pressed for the person.** Signing in and sending again are two presses. A press
   within `PRESS_GUARD_MS` of a step's change counts for neither step, since the main button is one
   button whose words change.

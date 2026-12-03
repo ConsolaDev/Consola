@@ -319,7 +319,7 @@
   transform: translateY(-0.2em) rotate(45deg);
 }
 
-/* The words, then the moves at the right, the main one at the edge; on a narrow pane, below. */
+/* The words, then the move at the right; on a narrow pane, below. */
 .consola-conversation .cui-failure-body {
   container-type: inline-size;
   min-width: 0;
@@ -362,7 +362,6 @@
 .consola-conversation .cui-failure-actions {
   display: flex;
   flex: none;
-  flex-direction: row-reverse;
   align-items: center;
   gap: var(--space-2) var(--space-4);
   /* A size 1 button is taller than the title's line: centred on it. */
@@ -375,14 +374,18 @@
   }
 
   .consola-conversation .cui-failure-actions {
-    flex-direction: row;
     margin-top: 0;
   }
 }
 
-/* Radix's ghost button reaches past its box by its padding; here it keeps to the row. */
+/* Under the details: for a person who signed in somewhere else. */
 .consola-conversation .cui-failure-aside {
-  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  color: var(--gray-11);
 }
 
 .consola-conversation .cui-failure-refusal {

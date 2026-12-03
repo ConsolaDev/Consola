@@ -2,7 +2,7 @@ import type { RunId } from '@consola/conversation';
 import { resendCommand } from '@consola/conversation-ui';
 import type { SessionConversation } from '../../services/sessionConversation';
 
-/** What Try again says of a message that is not the person's, or no longer in the thread. */
+/** What Resend message says of a message that is not the person's, or no longer in the thread. */
 export const CANNOT_SEND_AGAIN = "That message can't be sent again from here.";
 
 /** Sends a failed run's own message again, on the model the next message would go to. */

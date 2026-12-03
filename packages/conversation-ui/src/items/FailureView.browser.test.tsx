@@ -67,6 +67,15 @@ const row = (container: HTMLElement) =>
   container.querySelector('[data-item-kind="error"]') as HTMLElement;
 const buttons = (container: HTMLElement) =>
   [...row(container).querySelectorAll('button')].map((button) => button.textContent);
+/** The buttons a person sees before they unfold anything. */
+const buttonsInSight = (container: HTMLElement) =>
+  [...row(container).querySelectorAll('button')]
+    .filter((button) => button.checkVisibility())
+    .map((button) => button.textContent);
+const unfold = (container: HTMLElement) =>
+  act(async () => {
+    row(container).querySelector('summary')?.click();
+  });
 const buttonNamed = (container: HTMLElement, name: string) =>
   [...row(container).querySelectorAll('button')].find(
     (button) => button.textContent === name,
@@ -93,10 +102,12 @@ describe('a run that failed signed out', () => {
     await frames();
     expect(row(container).textContent).toContain('Claude is signed out');
     expect(row(container).textContent).toContain(
-      'Sign in to the Personal profile, then send your message again.',
+      'Sign in to the Personal profile, then resend your message.',
     );
-    expect(buttons(container)).toEqual(['Sign in', 'Try again']);
     const details = row(container).querySelector('details') as HTMLDetailsElement;
+    // One move in sight: sending again without signing in is for who signed in elsewhere.
+    expect(buttonsInSight(container)).toEqual(['Sign in']);
+    expect(details.textContent).toContain('Already signed in?Resend message');
     expect(details.open).toBe(false);
     expect(details.querySelector('code')?.textContent).toBe('claude auth login');
     expect(details.textContent).toContain(PROVIDER_SIGNED_OUT_CODE);
@@ -110,24 +121,24 @@ describe('a run that failed signed out', () => {
       />,
     );
     await frames();
-    expect(row(container).textContent).toContain('Sign in, then send your message again.');
+    expect(row(container).textContent).toContain('Sign in, then resend your message.');
   });
 
   it.each([
     [{ phase: 'waiting' }, 'Finish signing in', ['Cancel']],
-    [{ phase: 'signed_in', account: 'sam@sprocket.test' }, 'as sam@sprocket.test', ['Try again']],
     [
-      { phase: 'failed', words: 'The browser closed.' },
-      'The browser closed.',
-      ['Sign in', 'Try again'],
+      { phase: 'signed_in', account: 'sam@sprocket.test' },
+      'as sam@sprocket.test',
+      ['Resend message'],
     ],
+    [{ phase: 'failed', words: 'The browser closed.' }, 'The browser closed.', ['Sign in']],
   ] as const)('draws %o', async (state, words, offered) => {
     const { container } = await render(
       <ConversationTimeline projection={failedThread()} {...at(state)} />,
     );
     await frames();
     expect(row(container).textContent).toContain(words);
-    expect(buttons(container)).toEqual(offered);
+    expect(buttonsInSight(container)).toEqual(offered);
     expect(row(container).querySelector('.cui-failure')?.getAttribute('data-unlocked')).toBe(
       String(state.phase === 'signed_in'),
     );
@@ -172,7 +183,7 @@ describe('a run that failed signed out', () => {
     await settle();
 
     await rerender(draw({ phase: 'signed_in' }));
-    expect(buttonNamed(container, 'Try again')).toBe(main);
+    expect(buttonNamed(container, 'Resend message')).toBe(main);
     expect(main.ownerDocument.activeElement).toBe(main);
     await act(async () => main.click());
     expect(onTryAgain).not.toHaveBeenCalled();
@@ -187,7 +198,7 @@ describe('a run that failed signed out', () => {
     expect(onTryAgain).toHaveBeenCalledTimes(1);
   });
 
-  it('says what refused a try, and lets the person try again', async () => {
+  it('says what refused a resend, and lets the person press it again', async () => {
     const onTryAgain = vi
       .fn<(runId: RunId) => Promise<void>>()
       .mockRejectedValueOnce(new Error('The host did not take it.'))
@@ -200,11 +211,12 @@ describe('a run that failed signed out', () => {
       />,
     );
     await frames();
-    await press(buttonNamed(container, 'Try again'));
+    await unfold(container);
+    await press(buttonNamed(container, 'Resend message'));
     expect(row(container).querySelector('[role="alert"].cui-failure-refusal')?.textContent).toBe(
       'The host did not take it.',
     );
-    await press(buttonNamed(container, 'Try again'));
+    await press(buttonNamed(container, 'Resend message'));
     expect(onTryAgain).toHaveBeenCalledTimes(2);
     expect(row(container).querySelector('.cui-failure-refusal')).toBeNull();
   });
@@ -216,7 +228,8 @@ describe('a run that failed signed out', () => {
     );
     const { container, rerender } = await render(draw({ phase: 'signed_out' }));
     await frames();
-    act(() => buttonNamed(container, 'Try again').focus());
+    await unfold(container);
+    act(() => buttonNamed(container, 'Resend message').focus());
     await rerender(draw({ phase: 'waiting' }));
     const main = buttonNamed(container, 'Cancel');
     expect(main.ownerDocument.activeElement).toBe(main);
@@ -229,7 +242,7 @@ describe('a run that failed signed out', () => {
       <ConversationTimeline projection={projection} {...props} />,
     );
     await frames();
-    act(() => buttonNamed(container, 'Try again').focus());
+    act(() => buttonNamed(container, 'Resend message').focus());
     await rerender(<ConversationTimeline projection={movedOn(projection)} {...props} />);
     await frames();
     expect(row(container).textContent).toBe('Claude was signed out');
@@ -280,7 +293,7 @@ describe('any other failure', () => {
     expect(row(container).querySelector('details')?.textContent).toContain('api_error');
   });
 
-  it('offers to try a dropped connection again, and never a usage limit', async () => {
+  it('offers to resend after a dropped connection, and never at a usage limit', async () => {
     const onTryAgain = async () => undefined;
     const dropped = await render(
       <ConversationTimeline
@@ -294,7 +307,7 @@ describe('any other failure', () => {
       />,
     );
     await frames();
-    expect(buttons(dropped.container)).toEqual(['Try again']);
+    expect(buttons(dropped.container)).toEqual(['Resend message']);
     const limited = await render(
       <ConversationTimeline
         onTryAgain={onTryAgain}

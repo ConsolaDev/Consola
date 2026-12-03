@@ -65,8 +65,8 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  *
  * A run that failed because its agent is signed out offers Sign in on its row
  * (`useConversationSignIn`): main runs the CLI's own sign-in for the session's harness, which opens
- * the person's browser, and the row then offers Try again, which sends that run's message again
- * (`sendAgain`). Nothing is started or sent but on the person's press.
+ * the person's browser, and the row then offers Resend message, which sends that run's message
+ * again (`sendAgain`). Nothing is started or sent but on the person's press.
  *
  * `/side` and `/btw` (CON-262) start a side chat of the thread through the conversation
  * (`startSideChat`), in the thread's access mode and on the next message's model, and bring the
