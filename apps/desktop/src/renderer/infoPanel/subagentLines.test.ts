@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { glanceOf, runningNote, sessionWord, SUBAGENT_ROWS } from './subagentLines';
+import { glanceOf, runningNote, SUBAGENT_ROWS } from './subagentLines';
 
 const rows = (count: number, active: readonly number[] = []) =>
   Array.from({ length: count }, (_, id) => ({ id, active: active.includes(id) }));
@@ -35,12 +35,5 @@ describe('what the section says', () => {
   it('counts those that run, and says nothing of none', () => {
     expect(runningNote(0)).toBeUndefined();
     expect(runningNote(2)).toBe('2 running');
-  });
-
-  it("says a session's state in a subagent's words", () => {
-    expect(sessionWord('working')).toBe('Working');
-    expect(sessionWord('needs-attention')).toBe('Waiting');
-    expect(sessionWord('ready')).toBe('Idle');
-    expect(sessionWord(undefined)).toBe('Idle');
   });
 });

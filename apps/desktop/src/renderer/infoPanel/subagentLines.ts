@@ -1,5 +1,3 @@
-import type { Attention } from '../../shared/attention';
-
 /** The most rows the Subagents section draws before "Show all". */
 export const SUBAGENT_ROWS = 6;
 /** How many that do not run any more it draws beside those that do, when there are more. */
@@ -25,12 +23,3 @@ export function glanceOf<T>(list: readonly T[], isActive: (row: T) => boolean): 
 /** The heading's note: how many run, or nothing. */
 export const runningNote = (running: number): string | undefined =>
   running === 0 ? undefined : `${running} running`;
-
-/** A session's word, as a subagent's row says one; nothing while it rests. */
-const SESSION_WORDS: Partial<Record<Attention, string>> = {
-  working: 'Working',
-  'needs-attention': 'Waiting',
-};
-
-export const sessionWord = (attention: Attention | undefined): string =>
-  (attention && SESSION_WORDS[attention]) ?? 'Idle';

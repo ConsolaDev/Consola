@@ -8,13 +8,15 @@ import {
 } from '@consola/conversation-ui';
 import type { Session } from '../../../shared/workspace';
 import type { SessionSubagents } from '../../hooks/useHeldSubagents';
-import { glanceOf, sessionWord } from '../../infoPanel/subagentLines';
-import { useSessionAttention } from '../../stores/attentionStore';
+import { glanceOf } from '../../infoPanel/subagentLines';
 import { InfoRow } from '../InfoPanel/InfoRow';
 
 const ICON_SIZE = 14;
 /** Wider than a row's icon, so its ring shows, and no wider than their column's room. */
 const AVATAR_SIZE = 18;
+
+/** A conversation's state, in a subagent's words. */
+const CONVERSATION_WORDS = { working: 'Working', waiting: 'Waiting', idle: 'Idle' } as const;
 
 type Row = SessionSubagents['list'][number];
 
@@ -51,12 +53,11 @@ export default function SubagentRows({
 
 /** The conversation or the subagent that started the one shown: where Open parent goes. */
 function ParentRow({ session, subagents }: { session: Session; subagents: SessionSubagents }) {
-  const attention = useSessionAttention(session.id);
   const parent = subagents.path.at(-2);
   const name = parent?.title ?? session.name;
   const word =
     parent === undefined
-      ? sessionWord(attention)
+      ? CONVERSATION_WORDS[subagents.conversation]
       : parent.record && subagentStatusWord(parent.record.status);
   return (
     <InfoRow

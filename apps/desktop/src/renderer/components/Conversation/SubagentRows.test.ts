@@ -12,7 +12,6 @@ vi.mock('@consola/conversation-ui', async (load) => ({
   SubagentAvatar: () => null,
   SubagentElapsed: () => '1m 05s',
 }));
-vi.mock('../../stores/attentionStore', () => ({ useSessionAttention: () => 'working' }));
 
 const session = { id: 's-1', name: 'Fix the flaky test' } as Session;
 
@@ -43,6 +42,7 @@ const draw = (subagents: Partial<SessionSubagents>) =>
         path: [],
         list: [],
         running: 0,
+        conversation: 'working',
         returnTo: null,
         takesKeyboard: false,
         actions,

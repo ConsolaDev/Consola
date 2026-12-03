@@ -53,6 +53,8 @@ export interface ConversationSubagentsView {
   readonly list: readonly ThreadSubagent[];
   /** How many of `list` are at work. */
   readonly running: number;
+  /** How the conversation itself stands: at work, or waiting for the person's answer. */
+  readonly conversation: 'working' | 'waiting' | 'idle';
   /** The subagent the person has just come back from, until its row has been found. */
   readonly returnTo: ThreadId | null;
   /** The person's own step brought what is shown, so it takes the keyboard (`shown`). */
@@ -101,9 +103,18 @@ export const NO_SUBAGENTS: ConversationSubagentsView = {
   path: [],
   list: NO_ROWS,
   running: 0,
+  conversation: 'idle',
   returnTo: null,
   takesKeyboard: false,
 };
+
+const WORKS: ReadonlySet<string> = new Set(['preparing', 'starting', 'running']);
+
+function standing(projection: Projected | null): ConversationSubagentsView['conversation'] {
+  const runs = projection?.runs ?? [];
+  if (runs.some((run) => run.status === 'waiting')) return 'waiting';
+  return runs.some((run) => WORKS.has(run.status)) ? 'working' : 'idle';
+}
 
 const sameRow = (a: ThreadSubagent, b: ThreadSubagent): boolean =>
   a.id === b.id &&
@@ -227,6 +238,7 @@ export function makeConversationSubagents(ports: SubagentPorts): ConversationSub
         list === view.list
           ? view.running
           : list.filter((each) => isOrchestrationV2WorkActive(each.status)).length,
+      conversation: standing(ports.projection()),
       returnTo: next.returnTo === undefined ? view.returnTo : next.returnTo,
       takesKeyboard: next.takesKeyboard ?? view.takesKeyboard,
     };
@@ -234,6 +246,7 @@ export function makeConversationSubagents(ports: SubagentPorts): ConversationSub
       shown.offered === view.offered &&
       shown.path === view.path &&
       shown.list === view.list &&
+      shown.conversation === view.conversation &&
       shown.returnTo === view.returnTo &&
       shown.takesKeyboard === view.takesKeyboard
     ) {

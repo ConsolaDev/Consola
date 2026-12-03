@@ -28,7 +28,7 @@ const record = (name: string, fields: Record<string, unknown> = {}) =>
     ...fields,
   }) as unknown as Subagents[number];
 
-const projectionOf = (...subagents: Subagents[number][]) =>
+const projectionOf = (...subagents: Array<Subagents[number]>) =>
   ({ runs: [], subagents }) as unknown as OrchestrationV2ThreadProjection;
 
 type Followed = FollowedThread & {
@@ -117,6 +117,22 @@ describe("a conversation's subagents", () => {
     // The row that did not change is the same object.
     expect(subagents.view().list[1]).toBe(before.list[1]);
     expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it('say how the conversation itself stands, as its turns do', () => {
+    const { subagents, main } = setup();
+    const turns = (...statuses: string[]) =>
+      main({
+        runs: statuses.map((status, index) => ({ id: `run-${index}`, status })),
+        subagents: [],
+      } as unknown as OrchestrationV2ThreadProjection);
+    expect(subagents.view().conversation).toBe('idle');
+    turns('completed', 'running');
+    expect(subagents.view().conversation).toBe('working');
+    turns('completed', 'waiting');
+    expect(subagents.view().conversation).toBe('waiting');
+    turns('completed', 'queued');
+    expect(subagents.view().conversation).toBe('idle');
   });
 
   it('open into a path, and each level is gone back to with the row to find', () => {
