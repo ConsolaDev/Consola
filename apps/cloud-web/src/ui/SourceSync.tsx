@@ -1,6 +1,7 @@
 import { RotateCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
+  hasUnread,
   heldWords,
   lastSyncTitle,
   partWords,
@@ -121,6 +122,7 @@ export function useSourceSync({
   onSynced: () => void;
 }): SourceSync {
   const { sourceId, syncState } = source;
+  const isUnread = hasUnread(source);
   const press = presses.of(sourceId);
   const { asking, current, said, failure } = press;
   const part = isPart(press, source);
@@ -130,9 +132,9 @@ export function useSourceSync({
   // A sync the page watched to its end is up to date too.
   const was = useRef(syncState);
   useEffect(() => {
-    if (was.current === 'syncing' && syncState === 'ok') change({ current: true });
+    if (was.current === 'syncing' && syncState === 'ok' && !isUnread) change({ current: true });
     was.current = syncState;
-  }, [syncState]);
+  }, [syncState, isUnread]);
 
   async function sync() {
     if (asking || limited || syncState === 'syncing') return;
@@ -151,7 +153,11 @@ export function useSourceSync({
       onSynced();
       const outcome = syncOutcome(before, answer.source);
       if (outcome === 'current') now({ current: true });
-      if (outcome === 'part') now({ part: answer.source.nextSyncAt });
+      if (outcome === 'part' && syncFailed(answer.source)) {
+        now({ part: answer.source.nextSyncAt });
+      } else if (outcome === 'part') {
+        now({ said: partWords(answer.source, new Date()) });
+      }
       if (outcome === 'held') now({ said: heldWords(answer.source, new Date()) });
     } else if (answer.kind === 'github-rate-limited' || answer.kind === 'repository-unavailable') {
       onSynced();

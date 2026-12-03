@@ -813,6 +813,15 @@ describe('a source’s sync', () => {
     const own = { ...ok, readCount: 2, pluginCount: 5 };
     expect(syncOutcome(own, { ...own, syncState: 'failed', readCount: 4 })).toBe('part');
     expect(syncOutcome(own, { ...own, syncState: 'failed', nextSyncAt: next })).toBe('failed');
+    // A list that was read, but not the newest version of a plugin the workspace has.
+    const message = 'The newest version of review-kit could not be read yet.';
+    const read = { ...list, syncedAt: ago(0) };
+    expect(syncOutcome(list, { ...read, problems: [{ path: '', message }] })).toBe('part');
+    expect(syncOutcome(list, { ...read, problems: [] })).toBe('current');
+    // What is wrong with the list itself was read, and stays until its writer mends it.
+    expect(syncOutcome(list, { ...read, problems: [{ path: 'plugins[3]', message }] })).toBe(
+      'current',
+    );
     expect(partWords({ nextSyncAt: next }, NOW)).toBe(
       'Some plugins weren’t read. Consola tries again at 17:20.',
     );

@@ -474,7 +474,10 @@ export type SyncOutcome =
  * What Sync now came to. The API answers the same whether it read GitHub or not, so an answer with
  * nothing new means it was not read.
  */
-export function syncOutcome(before: SyncFacts, after: SyncFacts): SyncOutcome {
+export function syncOutcome(
+  before: SyncFacts,
+  after: SyncFacts & { problems?: readonly PluginProblem[] },
+): SyncOutcome {
   if (after.syncState === 'syncing') return 'syncing';
   const isSame =
     before.syncState === after.syncState &&
@@ -483,12 +486,21 @@ export function syncOutcome(before: SyncFacts, after: SyncFacts): SyncOutcome {
     before.nextSyncAt === after.nextSyncAt &&
     before.readCount === after.readCount;
   if (isSame) return 'held';
-  if (after.syncState === 'ok') return 'current';
+  if (after.syncState === 'ok') return hasUnread(after) ? 'part' : 'current';
   if (after.syncWaiting) return 'waiting';
   // Only a list that was read has a new time, and only a sync that read plugins reads more of them.
   const wasRead =
     before.syncedAt !== after.syncedAt || (before.readCount ?? 0) < (after.readCount ?? 0);
   return wasRead ? 'part' : 'failed';
+}
+
+/**
+ * Whether the newest version of a plugin the workspace installed from a source could not be read: the
+ * API says so among the source's problems, of no place in its list. Anything else there is wrong with
+ * the list itself, which was read.
+ */
+export function hasUnread({ problems = [] }: { problems?: readonly PluginProblem[] }): boolean {
+  return problems.some(({ path }) => path === '');
 }
 
 /** How long after a read the server reads the same source again for nobody. */
