@@ -133,7 +133,10 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `CONSOLA_TEST_MCP_APP=<file>`, or for the MCP app fixture, every instance's
   CLI answers its MCP connection for the stand-in server, as
   `replaySession.ts` does: the machine host's app document route's test and
-  the desktop's `mcp-app.spec.ts` use it),
+  the desktop's `mcp-app.spec.ts` use it; and with
+  `CONSOLA_TEST_TOOL_CALLS=<file>` its Claude makes the tool calls that file
+  holds before it answers, `toolCallReplay.ts`, as the desktop's
+  `open-in-changes.spec.ts` asks),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as a client folds the live stream, with

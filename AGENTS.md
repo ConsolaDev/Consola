@@ -1086,8 +1086,10 @@ socket is running any binary as the person, so:
   - An edit's row offers Open in Changes while that tab applies to the session
     (`openFileInChanges`). The path is the agent's text, so it is only compared:
     it must be inside the checkout, and git, asked at the press, must list it as
-    changed. Then the Changes tab opens on that file. For any other path a toast
-    says why and nothing opens. It takes no keyboard; a press in a side chat the
+    changed. Then the Changes tab opens on that file, whose header is held at the
+    top of the list while the diffs load, until the person moves the list
+    (`GitReviewDiffList`, for every asker). For any other path a toast says why
+    and nothing opens. It takes no keyboard; a press in a side chat the
     Changes tab then covers hands the keyboard to that tab.
   - Settings › Appearance › Tool steps in conversations
     (`settingsStore.toolCallVisibility`, Show all by default) says which steps
@@ -1285,6 +1287,8 @@ socket is running any binary as the person, so:
   then a finished turn that folds to its answer and unfolds, its command's row
   opened to its output (the `command_output_streaming` fixture); a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.
+  `open-in-changes.spec.ts` opens an edit's file in Changes there, over a
+  replay whose Claude makes the edits it names (`CONSOLA_TEST_TOOL_CALLS`).
   `mcp-app.spec.ts` runs the same host over its MCP app replay
   (`CONSOLA_E2E_REPLAY`, `CONSOLA_TEST_MCP_APP`), whose app's document is a
   probe: drawn from main's scheme at an opaque origin, it reads no cookie,
