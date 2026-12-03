@@ -64,7 +64,7 @@ function StepRowView({ step, opensWith = NO_KEYS, shimmer = false }: StepRowProp
         onToggle={opens ? toggle : undefined}
         opened={shown}
         shimmer={shimmer}
-        time={step.entry.createdAt}
+        time={Date.parse(step.entry.createdAt)}
       />
       {shown ? (
         <div className="cui-log-body" id={id}>

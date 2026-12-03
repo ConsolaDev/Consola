@@ -37,6 +37,10 @@ export {
   type HostMessagePresentation,
   type HostMessagePresenter,
 } from './items/hostMessages.ts';
+export { ShowMessageMetaContext } from './items/messageParts.tsx';
+export { CodeBlock, type CodeBlockProps } from './code/CodeBlock.tsx';
+export { CodeTokens, type CodeTokensProps } from './code/CodeTokens.tsx';
+export { type CodeLanguage, codeLanguage, languageOfPath } from './code/languages.ts';
 export type {
   CommandOutputUpdate,
   ConversationItemSource,

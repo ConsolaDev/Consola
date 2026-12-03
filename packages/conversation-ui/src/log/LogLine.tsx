@@ -4,9 +4,9 @@
  */
 import type { ReactNode } from 'react';
 
+import { useSaidAt } from '../items/times.ts';
 import { ChevronIcon, LogIcon } from './icons.tsx';
 import type { LogIconName } from './icons.tsx';
-import { clockTime } from './present.ts';
 
 export interface LogLineProps {
   readonly icon: LogIconName;
@@ -19,8 +19,8 @@ export interface LogLineProps {
   readonly onToggle?: (() => void) | undefined;
   /** The id of what it opens, while that is drawn. */
   readonly controls?: string | undefined;
-  /** When it happened, as an ISO time. */
-  readonly time?: string | undefined;
+  /** When it happened, in epoch milliseconds. */
+  readonly time?: number | undefined;
   /** Something is under way: the label shimmers. */
   readonly shimmer?: boolean | undefined;
   /** A line of its own above this one, in the same button. */
@@ -39,7 +39,7 @@ export function LogLine({
   shimmer = false,
   above,
 }: LogLineProps) {
-  const clock = time === undefined ? '' : clockTime(time);
+  const said = useSaidAt(time);
   const content = (
     <>
       {above}
@@ -52,9 +52,9 @@ export function LogLine({
           {detail}
         </span>
         <span className="cui-log-end">
-          {clock === '' ? null : (
-            <time aria-hidden="true" className="cui-log-time" dateTime={time}>
-              {clock}
+          {said === null ? null : (
+            <time aria-hidden="true" className="cui-log-time" dateTime={said.iso} title={said.full}>
+              {said.label}
             </time>
           )}
           {onToggle === undefined ? null : <ChevronIcon />}
@@ -66,7 +66,7 @@ export function LogLine({
   return (
     <button
       aria-controls={opened ? controls : undefined}
-      aria-description={clock === '' ? undefined : clock}
+      aria-description={said?.label}
       aria-expanded={opened}
       className="cui-log-line"
       onClick={onToggle}

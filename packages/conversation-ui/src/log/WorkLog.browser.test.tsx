@@ -369,6 +369,26 @@ describe('what an opened row reads', () => {
     expect(colours).not.toContain('');
   });
 
+  it('is under its command in colour, which stays as the output comes', async () => {
+    const { source, print } = sourceOf();
+    const { container } = await draw(
+      threadOf(
+        [prompt('ask', 'Fix it.'), command('a', 'pnpm test "$NAME" # all', { status: 'running' })],
+        RUNNING,
+      ),
+      { itemSource: source, status: 'live' },
+    );
+    await press(container, 'pnpm test');
+    const coloured = () => container.querySelector('.cui-log-code .cui-code-function');
+    await expect.poll(coloured, { timeout: 30_000 }).not.toBeNull();
+    const first = coloured();
+    expect(first?.textContent).toContain('pnpm');
+    expect(container.querySelector('.cui-log-code')?.textContent).toBe('pnpm test "$NAME" # all');
+    for (const text of ['one\n', 'two\n', '{"three": 3}\n']) await print('a', text);
+    expect(container.querySelector('.cui-log-output')?.textContent).toContain('two');
+    expect(coloured()).toBe(first);
+  });
+
   it('follows its end while the person is there', async () => {
     const { source, print } = sourceOf();
     const thread_ = threadOf(
@@ -642,7 +662,9 @@ describe('a turn under way', () => {
         RUNNING,
       ),
     );
-    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe('');
+    expect(container.querySelector('.cui-timeline-frame > [aria-live="polite"]')?.textContent).toBe(
+      '',
+    );
   });
 });
 
@@ -720,12 +742,42 @@ describe('in the timeline', () => {
   it('is announced as before, an item at a time', async () => {
     const first = [prompt('ask', 'Fix it.')];
     const { container, redraw } = await draw(threadOf(first, RUNNING), { status: 'live' });
-    const live = container.querySelector('[aria-live="polite"]');
+    const live = container.querySelector('.cui-timeline-frame > [aria-live="polite"]');
     await redraw(threadOf([...first, command('a', 'ls', { title: 'List the files' })], RUNNING));
     await expect.poll(() => live?.textContent).toBe('A command ran: List the files.');
     const rows = [...container.querySelectorAll('.cui-timeline-row')];
     expect(rows.map((row) => row.getAttribute('aria-posinset'))).toEqual(['1', '2', '3']);
     expect(rows.every((row) => row.getAttribute('aria-setsize') === '3')).toBe(true);
+  });
+
+  it('has a copy button and a time under a turn’s last answer alone', async () => {
+    const { container } = await draw(
+      threadOf(
+        [
+          prompt('ask', 'Fix it.'),
+          answer('first', 'Looking.', { at: 2 }),
+          command('a', 'ls', { at: 4 }),
+          answer('end', 'Fixed.', { at: 60 }),
+        ],
+        [run(RUN_1, 'completed', { from: 0, to: 60 })],
+      ),
+    );
+    const metas = () =>
+      [...container.querySelectorAll('.cui-assistant-message')].map(
+        (message) =>
+          `${message.textContent?.includes('Fixed.') === true ? 'last' : 'other'}: ${message.querySelector('.cui-msg-meta') === null ? 'no' : 'line'}`,
+      );
+    expect(metas()).toEqual(['last: line']);
+    await press(container, 'Worked for');
+    expect(metas()).toEqual(['other: no', 'last: line']);
+  });
+
+  it('has none while the turn runs', async () => {
+    const { container } = await draw(
+      threadOf([prompt('ask', 'Fix it.'), answer('first', 'Looking.')], RUNNING),
+      { status: 'live' },
+    );
+    expect(container.querySelector('.cui-assistant-message .cui-msg-meta')).toBeNull();
   });
 
   it('fits a narrow pane', async () => {

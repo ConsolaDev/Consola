@@ -1,3 +1,4 @@
+import { ShowMessageMetaContext } from '../items/messageParts.tsx';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { McpSignInGroupView } from '../items/notices.tsx';
 import { FoldView, ThinkingView, WorkingView } from '../log/TurnLines.tsx';
@@ -19,6 +20,11 @@ export function TimelineEntryView({ entry }: { readonly entry: TimelineEntry }) 
     case 'attempt_fold':
       return <FoldView entry={entry} />;
     default:
-      return <TurnItemView item={entry.item} />;
+      return (
+        // Only a turn's last answer has its copy button and its time.
+        <ShowMessageMetaContext.Provider value={entry.endsTurn === true}>
+          <TurnItemView item={entry.item} />
+        </ShowMessageMetaContext.Provider>
+      );
   }
 }

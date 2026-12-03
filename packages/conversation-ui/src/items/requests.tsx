@@ -86,7 +86,7 @@ function AnsweredQuestion({
         label={asked}
         onToggle={toggle}
         opened={opened}
-        time={step.entry.createdAt}
+        time={Date.parse(step.entry.createdAt)}
       />
       {opened ? (
         <div className="cui-log-body" id={id}>

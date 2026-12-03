@@ -108,7 +108,11 @@ export default defineConfig({
             'remark-gfm',
             'rehype-raw',
             'rehype-sanitize',
+            '@shikijs/primitive',
+            '@shikijs/engine-javascript',
           ],
+          // Each grammar is a module of its own with no dependency, loaded as it is asked for.
+          exclude: ['@shikijs/langs'],
         },
         test: {
           name: 'browser',

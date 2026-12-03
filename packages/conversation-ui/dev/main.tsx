@@ -12,7 +12,9 @@
  * sit in a `ConversationDropArea`, so files dragged anywhere over them attach; the composer starts
  * with two images and a file attached, and the last message sent carries two images and a file,
  * each image a screenshot drawn on a canvas as the page loads, opening the lightbox. The page's
- * address can pick the first view (`?appearance=dark&turn=idle&mode=full-access`).
+ * address can pick the first view (`?appearance=dark&turn=idle&mode=full-access`), and
+ * `?items=text` draws a conversation of text alone: code, tables, long messages, plans, to-do
+ * lists and the lines between them.
  */
 import '@radix-ui/themes/styles.css';
 import '../src/styles.css';
@@ -51,6 +53,7 @@ import {
   projectionOf,
   userMessage,
 } from '../src/testing/items.ts';
+import { TEXT_ITEMS } from '../src/testing/textItems.ts';
 
 /**
  * A screenshot of a made-up app, drawn on a canvas: a sidebar, a header and a few cards in
@@ -148,7 +151,7 @@ const SENT_IMAGES: OrchestrationV2TurnItem = {
   ],
 };
 
-const items: OrchestrationV2TurnItem[] = [
+const FIXTURES: OrchestrationV2TurnItem[] = [
   ...Object.values(ITEM_FIXTURES),
   MCP_APP_TOOL,
   {
@@ -165,6 +168,9 @@ const items: OrchestrationV2TurnItem[] = [
   ),
   SENT_IMAGES,
 ];
+const shown = new URLSearchParams(globalThis.location.search);
+/** Every kind, or a conversation of text alone (`?items=text`). */
+const items = shown.get('items') === 'text' ? TEXT_ITEMS : FIXTURES;
 const queued = queuedMessage('run-sprocket-2', 2, 'Then open a pull request for it');
 /** Everything of the fixtures': a turn running, a message queued, an approval and questions. */
 const asking = {
@@ -185,7 +191,6 @@ type Turn = keyof typeof TURNS;
 const TURN_NAMES: readonly Turn[] = ['asking', 'running', 'idle'];
 const isTurn = (name: string | null): name is Turn => name !== null && Object.hasOwn(TURNS, name);
 
-const shown = new URLSearchParams(globalThis.location.search);
 const named = shown.get('turn');
 const firstTurn: Turn = isTurn(named) ? named : 'asking';
 const firstMode: RuntimeMode =

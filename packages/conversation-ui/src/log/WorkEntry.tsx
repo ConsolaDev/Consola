@@ -158,7 +158,7 @@ function LiveEntry({ entry, live }: { readonly entry: WorkEntry; readonly live: 
         onToggle={toggle}
         opened={opened}
         shimmer
-        time={step?.entry.createdAt}
+        time={step === null ? undefined : Date.parse(step.entry.createdAt)}
       />
       {opened ? (
         <div className="cui-log-group" id={id}>
@@ -193,7 +193,7 @@ function GroupEntry({ entry }: { readonly entry: WorkEntry }) {
         onToggle={toggle}
         opened={opened}
         shimmer={entry.subagents && entry.live !== null}
-        time={first?.entry.createdAt}
+        time={first === undefined ? undefined : Date.parse(first.entry.createdAt)}
       />
       {opened ? (
         <div className="cui-log-group" id={id}>

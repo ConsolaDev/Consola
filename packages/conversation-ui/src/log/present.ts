@@ -139,10 +139,3 @@ export function stepOpens({ item }: WorkStep): boolean {
       return turnItemHasDetail(item);
   }
 }
-
-/** A time as a row shows it on hover: the clock alone. */
-export function clockTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(date);
-}
