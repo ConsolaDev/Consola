@@ -60,9 +60,11 @@ const connection = (
     scheme: 'bearer',
     auth: 'api_key',
     oauth: null,
+    serviceAccount: null,
   },
   health: 'unchecked',
   reconnectReason: null,
+  credentialVersion: 0,
   connectedBy: 'person-dana',
   connectedAt: '2026-11-29T10:00:00.000Z',
 });
@@ -223,6 +225,7 @@ describe('the connection store', () => {
       scheme: 'raw' as const,
       auth: 'api_key' as const,
       oauth: null,
+      serviceAccount: null,
     };
     expect(
       await store.updateMcp(W, 'c1', { displayName: 'Renamed', settings, secret: secret('two') }),
@@ -337,6 +340,7 @@ describe('the connection store', () => {
         scheme: 'bearer',
         auth: 'api_key',
         oauth: null,
+        serviceAccount: null,
       },
       health: 'needs_reconnect',
     };
@@ -402,6 +406,7 @@ const signedIn = (id: string): StoredConnection => ({
     scheme: 'bearer',
     auth: 'oauth',
     oauth: null,
+    serviceAccount: null,
   },
 });
 
@@ -509,7 +514,7 @@ describe('a connection that signs in', () => {
     });
     expect(await store.findMcp(W, 'c1')).toMatchObject({
       health: 'needs_reconnect',
-      settings: { auth: 'oauth', oauth: null },
+      settings: { auth: 'oauth', oauth: null, serviceAccount: null },
     });
   });
 

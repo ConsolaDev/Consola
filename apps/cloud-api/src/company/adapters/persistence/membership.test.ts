@@ -101,6 +101,7 @@ describe('leaving a workspace, in company’s tables', () => {
       scheme: 'bearer' as const,
       auth: 'oauth' as const,
       oauth: null,
+      serviceAccount: null,
     };
     const sealed = (text: string) => ({ sealed: `v2.${text}` as Sealed, keyId: 'k' });
     await store.insertMcp({
@@ -113,6 +114,7 @@ describe('leaving a workspace, in company’s tables', () => {
         settings,
         health: 'unchecked',
         reconnectReason: null,
+        credentialVersion: 0,
         connectedBy: 'person-dana',
         connectedAt: '2026-12-02T10:00:00.000Z',
       },

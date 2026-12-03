@@ -7,7 +7,8 @@ import type {
   StoredSecret,
   TokensToSave,
 } from '../../application/connectionPorts.js';
-import { MCP_PROVIDER } from '../../domain/mcpConnections.js';
+import { MCP_AUTH_KINDS, MCP_PROVIDER } from '../../domain/mcpConnections.js';
+import { readServiceAccount } from '../../domain/mcpServiceAccount.js';
 import { readOAuthSettings } from '../../domain/mcpSignIn.js';
 import type { PendingSignIn } from '../../domain/mcpSignIn.js';
 import type {
@@ -66,6 +67,17 @@ function readSettings(text: string): McpSettings {
       scheme: 'bearer',
       auth: 'oauth',
       oauth: readOAuthSettings(record.oauth),
+      serviceAccount: null,
+    };
+  }
+  if (record.auth === 'client_credentials') {
+    return {
+      url: typeof record.url === 'string' ? record.url : '',
+      header: 'authorization',
+      scheme: 'bearer',
+      auth: 'client_credentials',
+      oauth: null,
+      serviceAccount: readServiceAccount(record.serviceAccount),
     };
   }
   return {
@@ -74,6 +86,7 @@ function readSettings(text: string): McpSettings {
     scheme: record.scheme === 'raw' ? 'raw' : 'bearer',
     auth: 'api_key',
     oauth: null,
+    serviceAccount: null,
   };
 }
 
@@ -86,8 +99,13 @@ function settingsParse(text: string): boolean {
       typeof value.url === 'string' &&
       typeof value.header === 'string' &&
       (value.scheme === 'bearer' || value.scheme === 'raw') &&
-      (value.auth === undefined || value.auth === 'api_key' || value.auth === 'oauth') &&
-      (value.oauth === undefined || value.oauth === null || readOAuthSettings(value.oauth) !== null)
+      (value.auth === undefined || MCP_AUTH_KINDS.some((kind) => kind === value.auth)) &&
+      (value.oauth === undefined ||
+        value.oauth === null ||
+        readOAuthSettings(value.oauth) !== null) &&
+      (value.serviceAccount === undefined ||
+        value.serviceAccount === null ||
+        readServiceAccount(value.serviceAccount) !== null)
     );
   } catch {
     return false;
@@ -149,6 +167,7 @@ function connectionOf(row: ConnectionRow): StoredConnection {
     settings: readSettings(row.settings),
     health,
     reconnectReason: health === 'needs_reconnect' ? row.reconnectReason : null,
+    credentialVersion: row.credentialVersion,
     connectedBy: row.connectedBy,
     connectedAt: row.connectedAt.toISOString(),
   };

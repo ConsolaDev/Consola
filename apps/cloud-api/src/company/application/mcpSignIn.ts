@@ -1,6 +1,11 @@
 import type { Caller } from '../domain/caller.js';
 import { mayManageConnections } from '../domain/connections.js';
-import { mcpUrlProblem, sealBinding, signInBinding } from '../domain/mcpConnections.js';
+import {
+  mcpUrlProblem,
+  sealBinding,
+  signInBinding,
+  signedInSettings,
+} from '../domain/mcpConnections.js';
 import {
   MCP_CLIENT_NAME,
   MCP_SIGN_IN_CALLBACK_PATH,
@@ -33,6 +38,9 @@ import type {
   SignInStateSigner,
   StoredSecret,
 } from './connectionPorts.js';
+import type { NoClientCredentialsReason } from '../domain/mcpServiceAccount.js';
+import { wellKnownServer } from '../domain/mcpWellKnown.js';
+import type { WellKnownKey } from '../domain/mcpWellKnown.js';
 import { endsAt } from './mcpCredentials.js';
 import type { McpCredentials } from './mcpCredentials.js';
 import type { Clock, MembershipReader } from './ports.js';
@@ -93,9 +101,23 @@ const NOT_CONFIGURED = { kind: 'not-configured' } as const;
 const RELAY_NOT_CONFIGURED = { kind: 'relay-not-configured' } as const;
 const RELAY_UNAVAILABLE = { kind: 'relay-unavailable' } as const;
 
+/** Whether a server takes a service account's client id and secret, and where the secret goes. */
+export type ClientCredentialsOption =
+  | { offered: true; tokenHost: string; sameSite: boolean }
+  | { offered: false; reason: NoClientCredentialsReason };
+
+/** What is known of a server's API keys: the usual header where nothing is. */
+export type ApiKeyOption = {
+  header: string;
+  scheme: 'bearer' | 'raw';
+  known: { key: WellKnownKey; link: string; readOn: string } | null;
+};
+
+type OtherWays = { clientCredentials: ClientCredentialsOption; apiKey: ApiKeyOption };
+
 export type SignInOptions =
-  | { kind: 'options'; offered: true; signInHost: string; sameSite: boolean }
-  | { kind: 'options'; offered: false; reason: NoSignInReason }
+  | ({ kind: 'options'; offered: true; signInHost: string; sameSite: boolean } & OtherWays)
+  | ({ kind: 'options'; offered: false; reason: NoSignInReason } & OtherWays)
   | { kind: 'invalid'; message: string }
   | typeof NOT_ALLOWED
   | typeof NOT_CONFIGURED
@@ -105,8 +127,6 @@ export type SignInOptions =
 export type SignInStart =
   | { kind: 'started'; url: string }
   | { kind: 'no-sign-in'; reason: NoSignInReason }
-  /** The connection holds an API key: it is removed and added again to sign in. */
-  | { kind: 'not-oauth' }
   /** The connection's address is not the one the person was shown: it moved meanwhile. */
   | { kind: 'address-changed' }
   /** The server now signs people in at another host than the one the person was shown. */
@@ -150,6 +170,14 @@ export class SignInNotKept extends Error {
     super('A sign-in could not be kept.', { cause });
     this.name = 'SignInNotKept';
   }
+}
+
+/** What is known of keys at exactly this address, or the header a key usually goes in. */
+function apiKeyOption(url: string): ApiKeyOption {
+  const known = wellKnownServer(url);
+  if (known === null) return { header: 'authorization', scheme: 'bearer', known: null };
+  const { header, scheme, key, link, readOn } = known;
+  return { header, scheme, known: { key, link, readOn } };
 }
 
 /** A code as an authorization response may carry it: visible ASCII, of a sane length. */
@@ -304,7 +332,7 @@ export function createMcpSignIn(ports: McpSignInPorts) {
         return end('not_allowed');
       }
       saved = await store.saveSignIn(workspaceId, connectionId, {
-        settings: { ...connection.settings, oauth },
+        settings: signedInSettings(connection.settings.url, oauth),
         tokens: {
           access: seal(accessToken, 'access_token'),
           accessExpiresAt: endsAt(now, answer.expiresIn),
@@ -359,10 +387,16 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       if (problem !== null) return { kind: 'invalid', message: problem };
       const found = await ready.relay.discover(url);
       if (found.kind === 'relay_unavailable') return RELAY_UNAVAILABLE;
-      if (found.kind === 'none') return { kind: 'options', offered: false, reason: found.reason };
+      const others = {
+        clientCredentials: { offered: false, reason: 'not_offered' },
+        apiKey: apiKeyOption(url),
+      } as const;
+      if (found.kind === 'none') {
+        return { kind: 'options', offered: false, reason: found.reason, ...others };
+      }
       if (chooseClient(found, { metadataDocument, configured: ports.configured }) === null) {
         const reason = noClientReason(found, { metadataDocument });
-        return { kind: 'options', offered: false, reason };
+        return { kind: 'options', offered: false, reason, ...others };
       }
       const signIn = new URL(found.authorizationEndpoint);
       return {
@@ -370,6 +404,7 @@ export function createMcpSignIn(ports: McpSignInPorts) {
         offered: true,
         signInHost: signIn.host,
         sameSite: ports.sameSite(signIn.hostname, new URL(url).hostname),
+        ...others,
       };
     },
 
@@ -390,7 +425,6 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       const { workspaceId, personId, sessionId } = caller;
       const connection = await store.findMcp(workspaceId, connectionId);
       if (connection === null) return NOT_FOUND;
-      if (connection.settings.auth !== 'oauth') return { kind: 'not-oauth' };
       if (connection.settings.url !== shown.url) return { kind: 'address-changed' };
       if (!mayStart(personId)) return { kind: 'too-many' };
 

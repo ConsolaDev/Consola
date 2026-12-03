@@ -1,0 +1,2 @@
+ALTER TABLE "connection_sign_in" ADD COLUMN "credential_version" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "connection" ADD COLUMN "credential_version" integer DEFAULT 0 NOT NULL;

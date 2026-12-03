@@ -46,6 +46,7 @@ const stored = (
   settings: settingsOf({ ...draft, name }),
   health: 'ok',
   reconnectReason: null,
+  credentialVersion: 0,
   connectedBy: 'u1',
   connectedAt: '2026-11-29T00:00:00Z',
 });
@@ -182,6 +183,7 @@ describe('settingsOf and credentialHeaders', () => {
       scheme: 'bearer',
       auth: 'api_key',
       oauth: null,
+      serviceAccount: null,
     });
     expect(credentialHeaders(settingsOf(draft), 'k')).toEqual({ authorization: 'Bearer k' });
   });

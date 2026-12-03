@@ -1,6 +1,8 @@
 import type { AgentServer, TeamAgent } from '@consola/factory-spec';
 import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
 import { isOwnServerName } from '@consola/runner-protocol';
+import { serviceAccountProblems } from './mcpServiceAccount.js';
+import type { ServiceAccountSettings } from './mcpServiceAccount.js';
 import type { OAuthSettings } from './mcpSignIn.js';
 
 /** The `provider` an MCP connection's sealed key and rows carry. */
@@ -14,8 +16,11 @@ export type ConnectionAccess = 'read' | 'write';
  */
 export type ConnectionHealth = 'unchecked' | 'ok' | 'unreachable' | 'refused' | 'needs_reconnect';
 
-/** Why a connection needs reconnecting, when the page says more than that: who it acted as left. */
-export const RECONNECT_REASONS = ['person_left'] as const;
+/**
+ * Why a connection needs reconnecting, when the page says more than that: who it acted as left, or
+ * its service account's credentials, or the token they gave, were refused.
+ */
+export const RECONNECT_REASONS = ['person_left', 'credentials_refused'] as const;
 export type ReconnectReason = (typeof RECONNECT_REASONS)[number];
 
 export type McpTool = {
@@ -27,16 +32,19 @@ export type McpTool = {
 };
 
 /**
- * How a connection proves who it is to its server: an API key an admin pasted (`api_key`), or the
- * tokens of an admin's own sign-in at the service (`oauth`, CON-270), which act as that person.
+ * How a connection proves who it is to its server: an API key an admin pasted (`api_key`), which
+ * acts as whoever it belongs to; the tokens of an admin's own sign-in at the service (`oauth`,
+ * CON-270), which act as that person; or a service account's client id and secret, exchanged for a
+ * token (`client_credentials`).
  */
-export const MCP_AUTH_KINDS = ['api_key', 'oauth'] as const;
+export const MCP_AUTH_KINDS = ['api_key', 'oauth', 'client_credentials'] as const;
 export type McpAuthKind = (typeof MCP_AUTH_KINDS)[number];
 
 /**
- * How a connection reaches its server. `header` is lowercase. A signed-in connection sends its
- * access token as `Authorization: Bearer`, and keeps its sign-in in `oauth` once it has one (null
- * before its first sign-in finishes, and after its address changed).
+ * How a connection reaches its server. `header` is lowercase. One that signs in, or acts as a
+ * service account, sends its access token as `Authorization: Bearer`. A sign-in is kept in `oauth`
+ * (null before the first finishes, and after the address changed), a service account in
+ * `serviceAccount` (null after the address changed); each is null for any other kind.
  */
 export type McpSettings = {
   url: string;
@@ -44,6 +52,7 @@ export type McpSettings = {
   scheme: 'bearer' | 'raw';
   auth: McpAuthKind;
   oauth: OAuthSettings | null;
+  serviceAccount: ServiceAccountSettings | null;
 };
 
 export type McpDraft = {
@@ -52,13 +61,25 @@ export type McpDraft = {
   url: string;
   header?: string;
   scheme?: 'bearer' | 'raw';
-  /** `api_key` unless said: a connection that signs in takes no key. */
+  /** `api_key` unless said: a connection that signs in, or acts as a service account, takes none. */
   auth?: McpAuthKind;
   apiKey: string;
+  /** A service account's credentials, for `client_credentials` alone. */
+  clientId?: string | undefined;
+  clientSecret?: string | undefined;
+  scope?: string | undefined;
 };
 
 export type DraftProblem = {
-  field: 'name' | 'displayName' | 'url' | 'header' | 'apiKey';
+  field:
+    | 'name'
+    | 'displayName'
+    | 'url'
+    | 'header'
+    | 'apiKey'
+    | 'clientId'
+    | 'clientSecret'
+    | 'scope';
   message: string;
 };
 
@@ -80,6 +101,11 @@ export type StoredConnection = {
   health: ConnectionHealth;
   /** Why it is `needs_reconnect`, or null: nothing more to say, or it is not. */
   reconnectReason: ReconnectReason | null;
+  /**
+   * Counts the times a person replaced what it acts with, or its address: what began before the
+   * last of them (a sign-in, a check of other credentials) changes nothing.
+   */
+  credentialVersion: number;
   connectedBy: string;
   connectedAt: string;
 };
@@ -151,9 +177,18 @@ const KEY_CHARACTER_WORDS =
   'A key holds letters, digits, symbols and spaces only: remove the character you pasted with it.';
 
 const NAME_WORDS = 'Use lowercase letters, digits and dashes, starting with a letter, e.g. slack.';
-const SIGNS_IN_KEY_WORDS = 'A connection that signs in takes no API key: leave it out.';
-const SIGNS_IN_HEADER_WORDS =
-  'A connection that signs in sends its token as `Authorization: Bearer`: leave the header out.';
+const TOKEN_KEY_WORDS: Record<'oauth' | 'client_credentials', string> = {
+  oauth: 'A connection that signs in takes no API key: leave it out.',
+  client_credentials: 'A connection with a client ID and secret takes no API key: leave it out.',
+};
+const TOKEN_HEADER_WORDS: Record<'oauth' | 'client_credentials', string> = {
+  oauth:
+    'A connection that signs in sends its token as `Authorization: Bearer`: leave the header out.',
+  client_credentials:
+    'A connection with a client ID and secret sends its token as `Authorization: Bearer`: leave the header out.',
+};
+const SIGNS_IN_CLIENT_WORDS = 'A connection that signs in takes no client ID: leave it out.';
+const KEYED_CLIENT_WORDS = 'A connection with an API key takes no client ID: leave it out.';
 const ownNameWords = (name: string) =>
   `\`${name}\` is Consola's own tools; name this server something else.`;
 
@@ -216,16 +251,27 @@ export function mcpDraftProblems(draft: McpDraft, policy: { loopback: boolean })
   }
   const url = urlProblem(draft.url, policy.loopback);
   if (url !== null) problems.push({ field: 'url', message: url });
-  if (draft.auth === 'oauth') {
+  if (draft.auth === 'oauth' || draft.auth === 'client_credentials') {
     // Its token goes as `Authorization: Bearer`, so it takes no key and no other header.
     if (
       (draft.header !== undefined && draft.header.toLowerCase() !== 'authorization') ||
       (draft.scheme !== undefined && draft.scheme !== 'bearer')
     ) {
-      problems.push({ field: 'header', message: SIGNS_IN_HEADER_WORDS });
+      problems.push({ field: 'header', message: TOKEN_HEADER_WORDS[draft.auth] });
     }
-    if (draft.apiKey !== '') problems.push({ field: 'apiKey', message: SIGNS_IN_KEY_WORDS });
+    if (draft.apiKey !== '') {
+      problems.push({ field: 'apiKey', message: TOKEN_KEY_WORDS[draft.auth] });
+    }
+    const { clientId = '', clientSecret = '', scope = '' } = draft;
+    if (draft.auth === 'client_credentials') {
+      problems.push(...serviceAccountProblems({ clientId, clientSecret, scope }));
+    } else if (clientId !== '' || clientSecret !== '' || scope !== '') {
+      problems.push({ field: 'clientId', message: SIGNS_IN_CLIENT_WORDS });
+    }
     return problems;
+  }
+  if ([draft.clientId, draft.clientSecret, draft.scope].some((each) => (each ?? '') !== '')) {
+    problems.push({ field: 'clientId', message: KEYED_CLIENT_WORDS });
   }
   if (draft.header !== undefined) {
     const header = headerProblem(draft.header);
@@ -245,16 +291,23 @@ export function mcpDraftProblems(draft: McpDraft, policy: { loopback: boolean })
   return problems;
 }
 
-/** A draft's settings: a signed-in connection's sign-in is added once it finishes. */
+/** How a connection whose token goes as `Authorization: Bearer` reaches its server, holding none. */
+const tokenSettings = (url: string, auth: McpAuthKind): McpSettings => ({
+  url,
+  header: 'authorization',
+  scheme: 'bearer',
+  auth,
+  oauth: null,
+  serviceAccount: null,
+});
+
+/**
+ * A draft's settings: a sign-in is added once it finishes, and a service account once the server's
+ * token address is known.
+ */
 export function settingsOf(draft: McpDraft): McpSettings {
-  if (draft.auth === 'oauth') {
-    return {
-      url: draft.url,
-      header: 'authorization',
-      scheme: 'bearer',
-      auth: 'oauth',
-      oauth: null,
-    };
+  if (draft.auth === 'oauth' || draft.auth === 'client_credentials') {
+    return tokenSettings(draft.url, draft.auth);
   }
   return {
     url: draft.url,
@@ -262,16 +315,30 @@ export function settingsOf(draft: McpDraft): McpSettings {
     scheme: draft.scheme ?? 'bearer',
     auth: 'api_key',
     oauth: null,
+    serviceAccount: null,
   };
 }
+
+/** The settings of a connection at `url` that signs in as `oauth` says. */
+export const signedInSettings = (url: string, oauth: OAuthSettings): McpSettings => ({
+  ...tokenSettings(url, 'oauth'),
+  oauth,
+});
+
+/** The settings of a connection at `url` that acts as `serviceAccount`. */
+export const serviceAccountSettings = (
+  url: string,
+  serviceAccount: ServiceAccountSettings,
+): McpSettings => ({ ...tokenSettings(url, 'client_credentials'), serviceAccount });
 
 export function credentialHeaders(settings: McpSettings, apiKey: string): Record<string, string> {
   return { [settings.header]: settings.scheme === 'bearer' ? `Bearer ${apiKey}` : apiKey };
 }
 
 /**
- * What a connection keeps sealed: an API key (`api_token`), or a sign-in's access and refresh
- * tokens and, for a client the issuer registered, that client's secret.
+ * What a connection keeps sealed: an API key (`api_token`); a sign-in's access and refresh tokens
+ * and, for a client the issuer registered, that client's secret; or a service account's client
+ * secret, and the access token it last got with it.
  */
 export type SecretPurpose = 'api_token' | 'access_token' | 'refresh_token' | 'client_secret';
 

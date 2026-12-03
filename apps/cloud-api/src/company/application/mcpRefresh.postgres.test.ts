@@ -42,6 +42,7 @@ const settings = {
   scheme: 'bearer' as const,
   auth: 'oauth' as const,
   oauth,
+  serviceAccount: null,
 };
 const moved = { ...settings, url: MOVED, oauth: null };
 
@@ -139,6 +140,7 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
         settings,
         health: 'ok',
         reconnectReason: null,
+        credentialVersion: 0,
         connectedBy: 'person-eli',
         connectedAt: new Date().toISOString(),
       },

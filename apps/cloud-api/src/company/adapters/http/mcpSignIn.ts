@@ -66,8 +66,15 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
                 offered: true as const,
                 signInHost: answer.signInHost,
                 sameSite: answer.sameSite,
+                clientCredentials: answer.clientCredentials,
+                apiKey: answer.apiKey,
               }
-            : { offered: false as const, reason: answer.reason },
+            : {
+                offered: false as const,
+                reason: answer.reason,
+                clientCredentials: answer.clientCredentials,
+                apiKey: answer.apiKey,
+              },
           200,
         );
       case 'invalid':
@@ -99,8 +106,6 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
         return c.json({ error: 'sign_in_moved' } as const, 409);
       case 'too-many':
         return c.json({ error: 'too_many_sign_ins' } as const, 429);
-      case 'not-oauth':
-        return c.json({ error: 'not_oauth' } as const, 409);
       case 'no-sign-in':
         return c.json({ error: 'no_sign_in', reason: answer.reason } as const, 409);
       case 'registration-refused':

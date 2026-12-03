@@ -10,6 +10,7 @@ import {
   patchMcpConnection,
   postMcpConnection,
   postMcpConnectionCheck,
+  putMcpConnectionCredentials,
   putMcpConnectionGrants,
 } from './mcpConnectionsContract.js';
 
@@ -18,6 +19,7 @@ export const MCP_CONNECTION_ROUTES = [
   listMcpConnections,
   postMcpConnection,
   patchMcpConnection,
+  putMcpConnectionCredentials,
   putMcpConnectionGrants,
   postMcpConnectionCheck,
   deleteMcpConnection,
@@ -68,6 +70,14 @@ export function registerMcpConnectionRoutes(app: OpenAPIHono, deps: McpConnectio
         return c.json(FACTORY_NOT_FOUND, 404);
       case 'name-taken':
         return c.json({ error: 'name_taken' } as const, 409);
+      case 'no-client-credentials':
+        return c.json({ error: 'no_client_credentials', reason: answer.reason } as const, 409);
+      case 'token-host-moved':
+        return c.json({ error: 'token_host_moved' } as const, 409);
+      case 'relay-not-configured':
+        return c.json({ error: 'relay_not_configured' } as const, 503);
+      case 'relay-unavailable':
+        return c.json({ error: 'relay_unavailable' } as const, 503);
       case 'not-configured':
         return c.json(NOT_CONFIGURED, 503);
     }
@@ -89,6 +99,41 @@ export function registerMcpConnectionRoutes(app: OpenAPIHono, deps: McpConnectio
         return c.json(NOT_ALLOWED, 403);
       case 'not-found':
         return c.json(CONNECTION_NOT_FOUND, 404);
+      case 'not-configured':
+        return c.json(NOT_CONFIGURED, 503);
+    }
+  });
+
+  app.openapi({ ...putMcpConnectionCredentials, middleware: [caller] as const }, async (c) => {
+    c.header('cache-control', 'no-store');
+    const answer = await connections.replaceCredentials(
+      c.var.caller,
+      c.req.valid('param').connectionId,
+      c.req.valid('json'),
+    );
+    switch (answer.kind) {
+      case 'replaced':
+        return c.json(answer.connection, 200);
+      case 'invalid':
+        return c.json({ error: 'invalid_connection', problems: answer.problems } as const, 400);
+      case 'check-failed':
+        return c.json({ error: 'check_failed', reason: answer.reason } as const, 409);
+      case 'address-changed':
+        return c.json({ error: 'address_changed' } as const, 409);
+      case 'connection-changed':
+        return c.json({ error: 'connection_changed' } as const, 409);
+      case 'no-client-credentials':
+        return c.json({ error: 'no_client_credentials', reason: answer.reason } as const, 409);
+      case 'token-host-moved':
+        return c.json({ error: 'token_host_moved' } as const, 409);
+      case 'not-allowed':
+        return c.json(NOT_ALLOWED, 403);
+      case 'not-found':
+        return c.json(CONNECTION_NOT_FOUND, 404);
+      case 'relay-not-configured':
+        return c.json({ error: 'relay_not_configured' } as const, 503);
+      case 'relay-unavailable':
+        return c.json({ error: 'relay_unavailable' } as const, 503);
       case 'not-configured':
         return c.json(NOT_CONFIGURED, 503);
     }

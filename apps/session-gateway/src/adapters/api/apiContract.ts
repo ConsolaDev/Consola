@@ -6872,7 +6872,7 @@ export interface paths {
         put?: never;
         /**
          * Connect an MCP server
-         * @description Seals the key, saves the connection and its grants and, when a relay is configured, has it read the server’s tools. A server the relay cannot read is kept, its health saying why; with no relay, or one that does not answer, it stays `unchecked`. Only an owner or admin may.
+         * @description Seals the key, saves the connection and its grants and, when a relay is configured, has it read the server’s tools. A server the relay cannot read is kept, its health saying why; with no relay, or one that does not answer, it stays `unchecked`. With `client_credentials`, the relay first asks the server afresh for its token address: one on another host than `tokenHost` is refused, nothing is sent there and nothing is saved. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -6950,7 +6950,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace, or the owning factory, has a connection of the name (`name_taken`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The workspace, or the owning factory, has a connection of the name (`name_taken`). Or, for `client_credentials`, the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Nothing was saved. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -6959,6 +6959,14 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "name_taken";
+                        } | {
+                            /** @enum {string} */
+                            error: "token_host_moved";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_client_credentials";
+                            /** @enum {string} */
+                            reason: "not_offered" | "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "unsupported" | "unsafe_address" | "unreachable";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -6980,13 +6988,19 @@ export interface paths {
                         };
                     };
                 };
-                /** @description MCP connections are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal an API key with. */
+                /** @description No relay is configured (`relay_not_configured`), the relay did not answer (`relay_unavailable`), or there is no `CONNECTION_SECRETS_KEY` (`connections_not_configured`). The first two only for `client_credentials`, whose token address the relay asks for. Nothing was saved. */
                 503: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
+                            /** @enum {string} */
+                            error: "relay_not_configured";
+                        } | {
+                            /** @enum {string} */
+                            error: "relay_unavailable";
+                        } | {
                             /** @enum {string} */
                             error: "connections_not_configured";
                         };
@@ -7228,6 +7242,169 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/api/mcp-connections/{connectionId}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change who an MCP connection acts as: a key, or a service account
+         * @description Replaces what the connection acts with, whichever it held, on the same connection: its id, name, owner, grants and plugin stay. The new credentials are checked with the server first, and a failed check changes nothing and says why; `saveAnyway` saves them all the same. What they replace is forgotten at once, and revoked as far as the service answers. Runs under way go on with the new credentials, within a minute. To act as a person instead, start a sign-in (`POST /api/mcp-connections/{connectionId}/sign-in`): the old credentials work until it finishes. Only an owner or admin may.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    connectionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["McpCredentials"];
+                };
+            };
+            responses: {
+                /** @description The connection, with its new credentials and the tools they list. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["McpConnection"];
+                    };
+                };
+                /** @description A field is not acceptable (`invalid_connection`, each named). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidMcpConnection"] | {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace has no connection with that id, whether or not another workspace does. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "connection_not_found";
+                        };
+                    };
+                };
+                /** @description Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "check_failed";
+                            /** @enum {string} */
+                            reason: "unreachable" | "unauthorized" | "refused" | "not_mcp" | "too_large" | "credentials_refused" | "token_unreachable";
+                        } | {
+                            /** @enum {string} */
+                            error: "address_changed";
+                        } | {
+                            /** @enum {string} */
+                            error: "connection_changed";
+                        } | {
+                            /** @enum {string} */
+                            error: "token_host_moved";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_client_credentials";
+                            /** @enum {string} */
+                            reason: "not_offered" | "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "unsupported" | "unsafe_address" | "unreachable";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description No relay is configured (`relay_not_configured`), the relay did not answer (`relay_unavailable`), or there is no `CONNECTION_SECRETS_KEY` (`connections_not_configured`). Nothing changed. A key is saved with no relay only by `saveAnyway`. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "relay_not_configured";
+                        } | {
+                            /** @enum {string} */
+                            error: "relay_unavailable";
+                        } | {
+                            /** @enum {string} */
+                            error: "connections_not_configured";
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/mcp-connections/{connectionId}/grants": {
@@ -7601,8 +7778,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Whether an MCP server offers a sign-in
-         * @description Has the relay ask the server at `url` how it is signed in to (its 401, its protected resource metadata, its authorization server’s), and says whether Consola can sign in there. Only an owner or admin may: it has the relay connect to an address they type.
+         * How an MCP server may be connected
+         * @description Has the relay ask the server at `url` how it is signed in to (its 401, its protected resource metadata, its authorization server’s), and says, for a person’s sign-in, a service account’s client ID and secret, and an API key, whether Consola can connect it that way. Only an owner or admin may: it has the relay connect to an address they type.
          */
         post: {
             parameters: {
@@ -7617,7 +7794,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Whether it offers a sign-in Consola can use. */
+                /** @description Each way, and why not where it cannot be. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -7736,7 +7913,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in to an MCP connection
-         * @description Begins a sign-in to a connection that signs in, as the person asking: its client chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier kept sealed, and a state signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `/api/mcp-connections/oauth/callback`. The body is what the person was shown before they said yes (the connection’s address and the sign-in page’s host); either one different now is refused, so nobody signs in somewhere they were not told of. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.
+         * @description Begins a sign-in to a connection, as the person asking, whatever it acts as now: what it holds works until the sign-in finishes, which replaces it at once, unless its credentials were changed meanwhile. Its client is chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier is kept sealed, and a state is signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `/api/mcp-connections/oauth/callback`. The body is what the person was shown before they said yes (the connection’s address and the sign-in page’s host); either one different now is refused, so nobody signs in somewhere they were not told of. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -7816,7 +7993,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7828,9 +8005,6 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "sign_in_moved";
-                        } | {
-                            /** @enum {string} */
-                            error: "not_oauth";
                         } | {
                             /** @enum {string} */
                             error: "no_sign_in";
@@ -7909,7 +8083,7 @@ export interface paths {
         };
         /**
          * Where a service sends a person back after signing in
-         * @description The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page, at the connection it was for once the sign-in was found to be this person’s and session’s own, with how it ended in `?mcp=`: one of `connected`, `denied`, `refused`, `bad_state`, `expired`, `signed_out`, `not_allowed`, `issuer_mismatch`, `connection_changed`, `unavailable`, `not_saved`, `not_configured`.
+         * @description The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still be at the same address, with the credentials it had when the sign-in began. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page, at the connection it was for once the sign-in was found to be this person’s and session’s own, with how it ended in `?mcp=`: one of `connected`, `denied`, `refused`, `bad_state`, `expired`, `signed_out`, `not_allowed`, `issuer_mismatch`, `connection_changed`, `unavailable`, `not_saved`, `not_configured`.
          */
         get: {
             parameters: {
@@ -11339,20 +11513,28 @@ export interface components {
             /** @enum {string} */
             scheme: "bearer" | "raw";
             /**
-             * @description How it proves who it is: an API key (`api_key`), or a person’s sign-in at the service (`oauth`).
+             * @description How it proves who it is, and so who it acts as in the service: whoever an API key belongs to, which Consola does not know (`api_key`); the person who signed in (`oauth`, `actsAs`); or a service account, by its client ID and secret (`client_credentials`, `serviceAccount`).
              * @enum {string}
              */
-            auth: "api_key" | "oauth";
-            /** @description The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null for an API key, or before anyone signed in. */
+            auth: "api_key" | "oauth" | "client_credentials";
+            /** @description The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null before anyone signed in, and for an API key or a service account, which act as no person Consola knows of. */
             actsAs: string | null;
+            /** @description The service account it acts as (`client_credentials`); null for any other, and for one whose address changed since its credentials were saved, until they are entered again. */
+            serviceAccount: {
+                clientId: string;
+                /** @description The host its client secret is sent to, as it was shown when the credentials were saved. It never changes by itself. */
+                tokenHost: string;
+                /** @description The scopes it asks for, separated by a space, or null for none by name. */
+                scope: string | null;
+            } | null;
             owner: components["schemas"]["McpOwner"];
             /**
-             * @description How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, or enters its key again.
+             * @description How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, enters its credentials again, or finds by Check that they work after all.
              * @enum {string}
              */
             health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
-            /** @description Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`). */
-            reconnectReason: "person_left" | null;
+            /** @description Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`). */
+            reconnectReason: ("person_left" | "credentials_refused") | null;
             /** @description What the last check read, or null before any check read tools. */
             tools: {
                 names: {
@@ -11393,10 +11575,10 @@ export interface components {
         /** @description What is wrong with one field of a connection. */
         McpDraftProblem: {
             /** @enum {string} */
-            field: "name" | "displayName" | "url" | "header" | "apiKey";
+            field: "name" | "displayName" | "url" | "header" | "apiKey" | "clientId" | "clientSecret" | "scope";
             message: string;
         };
-        /** @description A server to connect. `name` is what agents’ files call it (a lowercase name of at most 64 characters); `header` defaults to `authorization` and `scheme` to `bearer`. The key is sealed before it is stored and never answered. */
+        /** @description A server to connect. `name` is what agents’ files call it (a lowercase name of at most 64 characters); `header` defaults to `authorization` and `scheme` to `bearer`. The key or the client secret is sealed before it is stored and never answered. */
         McpConnectionDraft: {
             name: string;
             displayName: string;
@@ -11405,13 +11587,19 @@ export interface components {
             /** @enum {string} */
             scheme?: "bearer" | "raw";
             /**
-             * @description `api_key` (the default) keeps `apiKey`; `oauth` takes none, and is signed in to afterwards (`POST /api/mcp-connections/{connectionId}/sign-in`).
+             * @description `api_key` (the default) keeps `apiKey`; `oauth` takes none, and is signed in to afterwards (`POST /api/mcp-connections/{connectionId}/sign-in`); `client_credentials` keeps `clientId` and `clientSecret`, with the token address of the server’s own metadata, which must be on `tokenHost`.
              * @default api_key
              * @enum {string}
              */
-            auth: "api_key" | "oauth";
+            auth: "api_key" | "oauth" | "client_credentials";
             /** @default  */
             apiKey: string;
+            clientId?: string;
+            clientSecret?: string;
+            /** @description Scopes to ask for, separated by one space. Left out or empty, none by name. */
+            scope?: string;
+            /** @description For `client_credentials`: the host the client secret goes to, as `sign-in-options` answered it and the person was shown it. */
+            tokenHost?: string;
             /**
              * @default {
              *       "kind": "workspace"
@@ -11432,7 +11620,7 @@ export interface components {
                 access: "read" | "write";
             }[];
         };
-        /** @description What to change. The `name` and the owner stay. Naming the address, header, scheme or a new key checks the connection again. */
+        /** @description What to change. The `name` and the owner stay. Naming the address, header, scheme or a new key checks the connection again. One that signs in or acts as a service account takes no key, header or scheme here; another address forgets its sign-in or its credentials. */
         McpConnectionChange: {
             displayName?: string;
             url?: string;
@@ -11441,6 +11629,39 @@ export interface components {
             scheme?: "bearer" | "raw";
             /** @description A new key. Left out or empty, the key it has is kept. */
             apiKey?: string;
+        };
+        /** @description What a connection acts with from now on. `saveAnyway` saves credentials the check could not use, as adding a connection does. */
+        McpCredentials: components["schemas"]["McpKeyCredentials"] | components["schemas"]["McpServiceAccountCredentials"];
+        /** @description An API key to act with: as whoever it belongs to. `header` defaults to `authorization` and `scheme` to `bearer`. */
+        McpKeyCredentials: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            auth: "api_key";
+            /** @description The connection’s address, as the person was shown it. */
+            url: string;
+            apiKey: string;
+            header?: string;
+            /** @enum {string} */
+            scheme?: "bearer" | "raw";
+            saveAnyway?: boolean;
+        };
+        /** @description A service account to act as: its client ID and secret. */
+        McpServiceAccountCredentials: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            auth: "client_credentials";
+            /** @description The connection’s address, as the person was shown it. */
+            url: string;
+            /** @description The host the client secret goes to, as `sign-in-options` answered it. */
+            tokenHost: string;
+            clientId: string;
+            clientSecret: string;
+            scope?: string;
+            saveAnyway?: boolean;
         };
         /** @description The factories that may use the connection, as a whole. A factory’s own connection keeps its one grant, for its factory. */
         McpGrantsChange: {
@@ -11468,20 +11689,28 @@ export interface components {
             /** @enum {string} */
             scheme: "bearer" | "raw";
             /**
-             * @description How it proves who it is: an API key (`api_key`), or a person’s sign-in at the service (`oauth`).
+             * @description How it proves who it is, and so who it acts as in the service: whoever an API key belongs to, which Consola does not know (`api_key`); the person who signed in (`oauth`, `actsAs`); or a service account, by its client ID and secret (`client_credentials`, `serviceAccount`).
              * @enum {string}
              */
-            auth: "api_key" | "oauth";
-            /** @description The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null for an API key, or before anyone signed in. */
+            auth: "api_key" | "oauth" | "client_credentials";
+            /** @description The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null before anyone signed in, and for an API key or a service account, which act as no person Consola knows of. */
             actsAs: string | null;
+            /** @description The service account it acts as (`client_credentials`); null for any other, and for one whose address changed since its credentials were saved, until they are entered again. */
+            serviceAccount: {
+                clientId: string;
+                /** @description The host its client secret is sent to, as it was shown when the credentials were saved. It never changes by itself. */
+                tokenHost: string;
+                /** @description The scopes it asks for, separated by a space, or null for none by name. */
+                scope: string | null;
+            } | null;
             owner: components["schemas"]["McpOwner"];
             /**
-             * @description How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, or enters its key again.
+             * @description How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, enters its credentials again, or finds by Check that they work after all.
              * @enum {string}
              */
             health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
-            /** @description Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`). */
-            reconnectReason: "person_left" | null;
+            /** @description Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`). */
+            reconnectReason: ("person_left" | "credentials_refused") | null;
             /** @description What the last check read, or null before any check read tools. */
             tools: {
                 names: {
@@ -11518,8 +11747,10 @@ export interface components {
             code: "not_connected" | "needs_reconnect" | "tools_unread" | "unknown_tool" | "write_needs_grant" | "no_read_only_tools";
             message: string;
         };
-        /** @description Whether a server offers a sign-in Consola can use, as the relay read it: if not, the connection takes an API key. */
+        /** @description The ways a server may be connected, as the relay read it: whether it offers a sign-in Consola can use (`offered`), whether it takes a service account’s client ID and secret, and what is known of its API keys. */
         McpSignInOptions: {
+            clientCredentials: components["schemas"]["McpClientCredentialsOption"];
+            apiKey: components["schemas"]["McpApiKeyOption"];
             /** @enum {boolean} */
             offered: true;
             /** @description The host of the service’s sign-in page: whose account the server will use. A start sends it back. */
@@ -11527,6 +11758,8 @@ export interface components {
             /** @description Whether that host and the server’s are one site (one registrable domain, by the Public Suffix List). Two sites may be run by different people. */
             sameSite: boolean;
         } | {
+            clientCredentials: components["schemas"]["McpClientCredentialsOption"];
+            apiKey: components["schemas"]["McpApiKeyOption"];
             /** @enum {boolean} */
             offered: false;
             /**
@@ -11534,6 +11767,41 @@ export interface components {
              * @enum {string}
              */
             reason: "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "no_pkce" | "unsupported" | "unsafe_address" | "unreachable" | "no_client" | "needs_public_address";
+        };
+        /** @description Whether a server takes a service account’s client ID and secret. */
+        McpClientCredentialsOption: {
+            /** @enum {boolean} */
+            offered: true;
+            /** @description The host the client secret goes to, from the server’s own metadata. Adding and changing credentials send it back. */
+            tokenHost: string;
+            /** @description Whether that host and the server’s are one site, as for a sign-in. */
+            sameSite: boolean;
+        } | {
+            /** @enum {boolean} */
+            offered: false;
+            /**
+             * @description Why not: the service it signs in with lists no client credentials (`not_offered`), it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), or it did not answer (`unreachable`).
+             * @enum {string}
+             */
+            reason: "not_offered" | "no_sign_in" | "resource_mismatch" | "issuer_mismatch" | "unsupported" | "unsafe_address" | "unreachable";
+        };
+        /** @description An API key can always be tried: no server says whether it takes one. The header and scheme are the service’s where they are known, and the usual ones otherwise. */
+        McpApiKeyOption: {
+            header: string;
+            /** @enum {string} */
+            scheme: "bearer" | "raw";
+            /** @description What Consola knows of keys at this exact address, or null for nothing. */
+            known: {
+                /**
+                 * @description Whose the key is at this service: a service account’s (`service_account_key`), a token an owner makes for the MCP server (`mcp_token`), a team’s (`team_key`), or its documentation names a sign-in alone (`none_documented`).
+                 * @enum {string}
+                 */
+                key: "service_account_key" | "mcp_token" | "team_key" | "none_documented";
+                /** @description The vendor’s page that says so. */
+                link: string;
+                /** @description The day that page was read. */
+                readOn: string;
+            } | null;
         };
         /** @description The server’s address. */
         McpSignInOptionsAsk: {
@@ -12217,6 +12485,13 @@ export interface components {
             token: string;
             /** @description The server's name, as the agent's file writes it and the relay's path holds it. */
             server: string;
+            /** @description The server answered 401 to this credential as the relay connected. Still the one held, a token is renewed, once; one refused again makes the connection need reconnecting. Any other credential is answered as it is. */
+            refused?: {
+                /** @description The SHA-256, in hex, of the headers refused, as JSON: which credential it was. */
+                credential: string;
+                /** @description Whether it was the new one answered for an earlier refusal. */
+                again: boolean;
+            };
         };
         /** @description Calls agents made through the relay, never their arguments or results. */
         RelayCalls: {

@@ -1,5 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { RECONNECT_REASONS } from '../../domain/mcpConnections.js';
+import { CHECK_FAILURES, NO_CLIENT_CREDENTIALS_REASONS } from '../../domain/mcpServiceAccount.js';
+import { WELL_KNOWN_KEYS } from '../../domain/mcpWellKnown.js';
 import {
   MCP_CLIENT_METADATA_PATH,
   MCP_SIGN_IN_CALLBACK_PATH,
@@ -16,14 +18,19 @@ import { callerFailures, changeFailures } from './caller.js';
  * granted to, and a factory's page of them. `mcpConnections.ts` implements these routes.
  *
  * Every route is behind `requireCaller`, so it spreads `callerFailures`, or `changeFailures` for
- * a change. Answers are strict objects, and none has a field for a key: `apiKey` is accepted in
- * the bodies of `POST` and `PATCH` and never answered. Without `CONNECTION_SECRETS_KEY` a
+ * a change. Answers are strict objects, and none has a field for a key or a secret: `apiKey` and
+ * `clientSecret` are accepted in bodies and never answered. Without `CONNECTION_SECRETS_KEY` a
  * connection cannot be added, changed or checked (503 `connections_not_configured`).
  *
  * A connection may sign in instead of holding a key (CON-270): whether a server offers it, a
  * sign-in's start, its callback and Consola's Client ID Metadata Document are declared here too.
  * The callback and the document take no session: a service's redirect and its fetch reach them.
  * No answer holds a token, a code, a verifier or a client secret.
+ *
+ * Or it may act as a service account (`client_credentials`): a client id and secret, exchanged for
+ * a token at the address the server's own metadata names. Who a connection acts as is changed on
+ * the same connection: to a key or a service account by its credentials' route, to a person by
+ * signing in.
  */
 
 const failure = <const Code extends string>(code: Code) =>
@@ -71,6 +78,21 @@ const notConfigured = json(
   'MCP connections are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal an API key with.',
 );
 
+const relayFailures = (description: string) =>
+  json(
+    z.union([
+      failure('relay_not_configured'),
+      failure('relay_unavailable'),
+      failure('connections_not_configured'),
+    ]),
+    `No relay is configured (\`relay_not_configured\`), the relay did not answer (\`relay_unavailable\`), or there is no \`CONNECTION_SECRETS_KEY\` (\`connections_not_configured\`). ${description}`,
+  );
+
+const noClientCredentials = z.strictObject({
+  error: z.literal('no_client_credentials'),
+  reason: z.enum(NO_CLIENT_CREDENTIALS_REASONS),
+});
+
 const time = () => z.string().openapi({ format: 'date-time' });
 
 const ConnectionId = z.string().openapi({ param: { name: 'connectionId', in: 'path' } });
@@ -83,14 +105,26 @@ const DISPLAY_NAME_MAX = 100;
 const URL_MAX = 2048;
 const HEADER_MAX = 64;
 const KEY_MAX = 4096;
+const CLIENT_ID_MAX = 512;
+const SCOPE_MAX = 1000;
+const HOST_MAX = 300;
 /** Generous: a body this long has no use, so it is refused before a use case reads it. */
 const ID_MAX = 200;
 
 const MCP_HEALTHS = ['unchecked', 'ok', 'unreachable', 'refused', 'needs_reconnect'] as const;
 const MCP_ACCESS = ['read', 'write'] as const;
 const MCP_SCHEMES = ['bearer', 'raw'] as const;
-const MCP_AUTH = ['api_key', 'oauth'] as const;
-const MCP_DRAFT_FIELDS = ['name', 'displayName', 'url', 'header', 'apiKey'] as const;
+const MCP_AUTH = ['api_key', 'oauth', 'client_credentials'] as const;
+const MCP_DRAFT_FIELDS = [
+  'name',
+  'displayName',
+  'url',
+  'header',
+  'apiKey',
+  'clientId',
+  'clientSecret',
+  'scope',
+] as const;
 const MCP_PROBLEM_CODES = [
   'not_connected',
   'needs_reconnect',
@@ -130,20 +164,38 @@ export const McpConnection = z
     scheme: z.enum(MCP_SCHEMES),
     auth: z.enum(MCP_AUTH).openapi({
       description:
-        'How it proves who it is: an API key (`api_key`), or a person’s sign-in at the service (`oauth`).',
+        'How it proves who it is, and so who it acts as in the service: whoever an API key belongs to, which Consola does not know (`api_key`); the person who signed in (`oauth`, `actsAs`); or a service account, by its client ID and secret (`client_credentials`, `serviceAccount`).',
     }),
     actsAs: z.union([z.string(), z.null()]).openapi({
       description:
-        'The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null for an API key, or before anyone signed in.',
+        'The id of the person whose sign-in it acts as, in the service, for every run of the agents granted it; null before anyone signed in, and for an API key or a service account, which act as no person Consola knows of.',
     }),
+    serviceAccount: z
+      .union([
+        z.strictObject({
+          clientId: z.string(),
+          tokenHost: z.string().openapi({
+            description:
+              'The host its client secret is sent to, as it was shown when the credentials were saved. It never changes by itself.',
+          }),
+          scope: z.union([z.string(), z.null()]).openapi({
+            description: 'The scopes it asks for, separated by a space, or null for none by name.',
+          }),
+        }),
+        z.null(),
+      ])
+      .openapi({
+        description:
+          'The service account it acts as (`client_credentials`); null for any other, and for one whose address changed since its credentials were saved, until they are entered again.',
+      }),
     owner: McpOwner,
     health: z.enum(MCP_HEALTHS).openapi({
       description:
-        'How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, or enters its key again.',
+        'How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, enters its credentials again, or finds by Check that they work after all.',
     }),
     reconnectReason: z.union([z.enum(RECONNECT_REASONS), z.null()]).openapi({
       description:
-        'Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`).',
+        'Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`).',
     }),
     tools: z
       .union([
@@ -271,9 +323,18 @@ const McpConnectionDraft = z
     scheme: z.enum(MCP_SCHEMES).optional(),
     auth: z.enum(MCP_AUTH).default('api_key').openapi({
       description:
-        '`api_key` (the default) keeps `apiKey`; `oauth` takes none, and is signed in to afterwards (`POST /api/mcp-connections/{connectionId}/sign-in`).',
+        '`api_key` (the default) keeps `apiKey`; `oauth` takes none, and is signed in to afterwards (`POST /api/mcp-connections/{connectionId}/sign-in`); `client_credentials` keeps `clientId` and `clientSecret`, with the token address of the server’s own metadata, which must be on `tokenHost`.',
     }),
     apiKey: z.string().max(KEY_MAX).default(''),
+    clientId: z.string().max(CLIENT_ID_MAX).optional(),
+    clientSecret: z.string().max(KEY_MAX).optional(),
+    scope: z.string().max(SCOPE_MAX).optional().openapi({
+      description: 'Scopes to ask for, separated by one space. Left out or empty, none by name.',
+    }),
+    tokenHost: z.string().max(HOST_MAX).optional().openapi({
+      description:
+        'For `client_credentials`: the host the client secret goes to, as `sign-in-options` answered it and the person was shown it.',
+    }),
     owner: z
       .union([
         z.strictObject({ kind: z.literal('workspace') }),
@@ -285,8 +346,8 @@ const McpConnectionDraft = z
   .openapi('McpConnectionDraft', {
     description:
       'A server to connect. `name` is what agents’ files call it (a lowercase name of at most ' +
-      '64 characters); `header` defaults to `authorization` and `scheme` to `bearer`. The key is ' +
-      'sealed before it is stored and never answered.',
+      '64 characters); `header` defaults to `authorization` and `scheme` to `bearer`. The key or ' +
+      'the client secret is sealed before it is stored and never answered.',
   });
 
 const McpConnectionChange = z
@@ -305,7 +366,8 @@ const McpConnectionChange = z
   .openapi('McpConnectionChange', {
     description:
       'What to change. The `name` and the owner stay. Naming the address, header, scheme or a ' +
-      'new key checks the connection again.',
+      'new key checks the connection again. One that signs in or acts as a service account takes ' +
+      'no key, header or scheme here; another address forgets its sign-in or its credentials.',
   });
 
 const McpGrantsChange = z
@@ -337,7 +399,9 @@ export const postMcpConnection = createRoute({
   description:
     'Seals the key, saves the connection and its grants and, when a relay is configured, has it ' +
     'read the server’s tools. A server the relay cannot read is kept, its health saying why; ' +
-    'with no relay, or one that does not answer, it stays `unchecked`. Only an owner or admin may.',
+    'with no relay, or one that does not answer, it stays `unchecked`. With `client_credentials`, ' +
+    'the relay first asks the server afresh for its token address: one on another host than ' +
+    '`tokenHost` is refused, nothing is sent there and nothing is saved. Only an owner or admin may.',
   request: body(McpConnectionDraft),
   responses: {
     ...changeFailures,
@@ -346,11 +410,15 @@ export const postMcpConnection = createRoute({
     403: managersOnly,
     404: factoryNotFound,
     409: conflict(
-      'The workspace, or the owning factory, has a connection of the name (`name_taken`).',
+      'The workspace, or the owning factory, has a connection of the name (`name_taken`). Or, for `client_credentials`, the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Nothing was saved.',
       failure('name_taken'),
+      failure('token_host_moved'),
+      noClientCredentials,
     ),
     415: unsupportedMediaType,
-    503: notConfigured,
+    503: relayFailures(
+      'The first two only for `client_credentials`, whose token address the relay asks for. Nothing was saved.',
+    ),
   },
 });
 
@@ -370,6 +438,73 @@ export const patchMcpConnection = createRoute({
     404: connectionNotFound,
     415: unsupportedMediaType,
     503: notConfigured,
+  },
+});
+
+const McpKeyCredentials = z
+  .strictObject({
+    auth: z.literal('api_key'),
+    url: z.string().max(URL_MAX).openapi({
+      description: 'The connection’s address, as the person was shown it.',
+    }),
+    apiKey: z.string().max(KEY_MAX),
+    header: z.string().max(HEADER_MAX).optional(),
+    scheme: z.enum(MCP_SCHEMES).optional(),
+    saveAnyway: z.boolean().optional(),
+  })
+  .openapi('McpKeyCredentials', {
+    description:
+      'An API key to act with: as whoever it belongs to. `header` defaults to `authorization` and `scheme` to `bearer`.',
+  });
+
+const McpServiceAccountCredentials = z
+  .strictObject({
+    auth: z.literal('client_credentials'),
+    url: z.string().max(URL_MAX).openapi({
+      description: 'The connection’s address, as the person was shown it.',
+    }),
+    tokenHost: z.string().max(HOST_MAX).openapi({
+      description: 'The host the client secret goes to, as `sign-in-options` answered it.',
+    }),
+    clientId: z.string().max(CLIENT_ID_MAX),
+    clientSecret: z.string().max(KEY_MAX),
+    scope: z.string().max(SCOPE_MAX).optional(),
+    saveAnyway: z.boolean().optional(),
+  })
+  .openapi('McpServiceAccountCredentials', {
+    description: 'A service account to act as: its client ID and secret.',
+  });
+
+const McpCredentials = z
+  .discriminatedUnion('auth', [McpKeyCredentials, McpServiceAccountCredentials])
+  .openapi('McpCredentials', {
+    description:
+      'What a connection acts with from now on. `saveAnyway` saves credentials the check could not use, as adding a connection does.',
+  });
+
+export const putMcpConnectionCredentials = createRoute({
+  method: 'put',
+  path: '/api/mcp-connections/{connectionId}/credentials',
+  summary: 'Change who an MCP connection acts as: a key, or a service account',
+  description:
+    'Replaces what the connection acts with, whichever it held, on the same connection: its id, name, owner, grants and plugin stay. The new credentials are checked with the server first, and a failed check changes nothing and says why; `saveAnyway` saves them all the same. What they replace is forgotten at once, and revoked as far as the service answers. Runs under way go on with the new credentials, within a minute. To act as a person instead, start a sign-in (`POST /api/mcp-connections/{connectionId}/sign-in`): the old credentials work until it finishes. Only an owner or admin may.',
+  request: { params: connectionParams, ...body(McpCredentials) },
+  responses: {
+    ...changeFailures,
+    200: json(McpConnection, 'The connection, with its new credentials and the tools they list.'),
+    400: invalidConnection,
+    403: managersOnly,
+    404: connectionNotFound,
+    409: conflict(
+      'Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person.',
+      z.strictObject({ error: z.literal('check_failed'), reason: z.enum(CHECK_FAILURES) }),
+      failure('address_changed'),
+      failure('connection_changed'),
+      failure('token_host_moved'),
+      noClientCredentials,
+    ),
+    415: unsupportedMediaType,
+    503: relayFailures('Nothing changed. A key is saved with no relay only by `saveAnyway`.'),
   },
 });
 
@@ -450,9 +585,62 @@ export const getFactoryMcpConnections = createRoute({
 
 // Signing in (CON-270).
 
+const McpClientCredentialsOption = z
+  .union([
+    z.strictObject({
+      offered: z.literal(true),
+      tokenHost: z.string().openapi({
+        description:
+          'The host the client secret goes to, from the server’s own metadata. Adding and changing credentials send it back.',
+      }),
+      sameSite: z.boolean().openapi({
+        description: 'Whether that host and the server’s are one site, as for a sign-in.',
+      }),
+    }),
+    z.strictObject({
+      offered: z.literal(false),
+      reason: z.enum(NO_CLIENT_CREDENTIALS_REASONS).openapi({
+        description:
+          'Why not: the service it signs in with lists no client credentials (`not_offered`), it asks for no sign-in (`no_sign_in`), its metadata names another server (`resource_mismatch`) or another issuer (`issuer_mismatch`), metadata Consola cannot use (`unsupported`), an address that is not https or not public (`unsafe_address`), or it did not answer (`unreachable`).',
+      }),
+    }),
+  ])
+  .openapi('McpClientCredentialsOption', {
+    description: 'Whether a server takes a service account’s client ID and secret.',
+  });
+
+const McpApiKeyOption = z
+  .strictObject({
+    header: z.string(),
+    scheme: z.enum(MCP_SCHEMES),
+    known: z
+      .union([
+        z.strictObject({
+          key: z.enum(WELL_KNOWN_KEYS).openapi({
+            description:
+              'Whose the key is at this service: a service account’s (`service_account_key`), a token an owner makes for the MCP server (`mcp_token`), a team’s (`team_key`), or its documentation names a sign-in alone (`none_documented`).',
+          }),
+          link: z.string().openapi({ description: 'The vendor’s page that says so.' }),
+          readOn: z.string().openapi({ description: 'The day that page was read.' }),
+        }),
+        z.null(),
+      ])
+      .openapi({
+        description: 'What Consola knows of keys at this exact address, or null for nothing.',
+      }),
+  })
+  .openapi('McpApiKeyOption', {
+    description:
+      'An API key can always be tried: no server says whether it takes one. The header and scheme are the service’s where they are known, and the usual ones otherwise.',
+  });
+
+/** The other two ways in, beside a sign-in. */
+const otherWays = { clientCredentials: McpClientCredentialsOption, apiKey: McpApiKeyOption };
+
 const McpSignInOptions = z
   .union([
     z.strictObject({
+      ...otherWays,
       offered: z.literal(true),
       signInHost: z.string().openapi({
         description:
@@ -464,6 +652,7 @@ const McpSignInOptions = z
       }),
     }),
     z.strictObject({
+      ...otherWays,
       offered: z.literal(false),
       reason: z.enum(NO_SIGN_IN_REASONS).openapi({
         description:
@@ -473,25 +662,15 @@ const McpSignInOptions = z
   ])
   .openapi('McpSignInOptions', {
     description:
-      'Whether a server offers a sign-in Consola can use, as the relay read it: if not, the connection takes an API key.',
+      'The ways a server may be connected, as the relay read it: whether it offers a sign-in Consola can use (`offered`), whether it takes a service account’s client ID and secret, and what is known of its API keys.',
   });
-
-const relayFailures = (description: string) =>
-  json(
-    z.union([
-      failure('relay_not_configured'),
-      failure('relay_unavailable'),
-      failure('connections_not_configured'),
-    ]),
-    `No relay is configured (\`relay_not_configured\`), the relay did not answer (\`relay_unavailable\`), or there is no \`CONNECTION_SECRETS_KEY\` (\`connections_not_configured\`). ${description}`,
-  );
 
 export const postMcpSignInOptions = createRoute({
   method: 'post',
   path: '/api/mcp-connections/sign-in-options',
-  summary: 'Whether an MCP server offers a sign-in',
+  summary: 'How an MCP server may be connected',
   description:
-    'Has the relay ask the server at `url` how it is signed in to (its 401, its protected resource metadata, its authorization server’s), and says whether Consola can sign in there. Only an owner or admin may: it has the relay connect to an address they type.',
+    'Has the relay ask the server at `url` how it is signed in to (its 401, its protected resource metadata, its authorization server’s), and says, for a person’s sign-in, a service account’s client ID and secret, and an API key, whether Consola can connect it that way. Only an owner or admin may: it has the relay connect to an address they type.',
   request: body(
     z
       .strictObject({ url: z.string().max(URL_MAX) })
@@ -499,7 +678,7 @@ export const postMcpSignInOptions = createRoute({
   ),
   responses: {
     ...changeFailures,
-    200: json(McpSignInOptions, 'Whether it offers a sign-in Consola can use.'),
+    200: json(McpSignInOptions, 'Each way, and why not where it cannot be.'),
     400: json(
       z.union([
         z.strictObject({ error: z.literal('invalid_address'), message: z.string() }),
@@ -519,7 +698,7 @@ export const postMcpSignIn = createRoute({
   path: '/api/mcp-connections/{connectionId}/sign-in',
   summary: 'Sign in to an MCP connection',
   description:
-    'Begins a sign-in to a connection that signs in, as the person asking: its client chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier kept sealed, and a state signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `' +
+    'Begins a sign-in to a connection, as the person asking, whatever it acts as now: what it holds works until the sign-in finishes, which replaces it at once, unless its credentials were changed meanwhile. Its client is chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier is kept sealed, and a state is signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `' +
     MCP_SIGN_IN_CALLBACK_PATH +
     '`. The body is what the person was shown before they said yes (the connection’s address and the sign-in page’s host); either one different now is refused, so nobody signs in somewhere they were not told of. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.',
   request: {
@@ -553,10 +732,9 @@ export const postMcpSignIn = createRoute({
     403: managersOnly,
     404: connectionNotFound,
     409: conflict(
-      'The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or it holds an API key (`not_oauth`): remove it and add it again to sign in. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address).',
+      'The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address).',
       failure('address_changed'),
       failure('sign_in_moved'),
-      failure('not_oauth'),
       z.strictObject({ error: z.literal('no_sign_in'), reason: z.enum(NO_SIGN_IN_REASONS) }),
       z.strictObject({
         error: z.literal('registration_refused'),
@@ -577,7 +755,7 @@ export const getMcpSignInCallback = createRoute({
   path: MCP_SIGN_IN_CALLBACK_PATH,
   summary: 'Where a service sends a person back after signing in',
   description:
-    'The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still sign in at the same address. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page, at the connection it was for once the sign-in was found to be this person’s and session’s own, with how it ended in `?mcp=`: one of ' +
+    'The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still be at the same address, with the credentials it had when the sign-in began. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page, at the connection it was for once the sign-in was found to be this person’s and session’s own, with how it ended in `?mcp=`: one of ' +
     `${MCP_SIGN_IN_RESULTS.map((result) => `\`${result}\``).join(', ')}.`,
   responses: {
     302: {

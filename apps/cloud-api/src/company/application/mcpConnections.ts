@@ -28,6 +28,8 @@ import type {
   StoredConnection,
   ToolList,
 } from '../domain/mcpConnections.js';
+import { tokenHostOf } from '../domain/mcpServiceAccount.js';
+import type { CheckFailure, NoClientCredentialsReason } from '../domain/mcpServiceAccount.js';
 import type {
   BoundSealer,
   ConnectionStore,
@@ -106,8 +108,10 @@ export type McpConnectionView = {
   scheme: 'bearer' | 'raw';
   /** How it proves who it is: an API key, or a person's sign-in. */
   auth: McpAuthKind;
-  /** The person whose sign-in it acts as, by id; null for an API key, or before a sign-in. */
+  /** The person whose sign-in it acts as, by id; null for any other kind, or before a sign-in. */
   actsAs: string | null;
+  /** The service account it acts as, with no secret; null for any other kind. */
+  serviceAccount: { clientId: string; tokenHost: string; scope: string | null } | null;
   owner: Owner;
   health: ConnectionHealth;
   /** Why it needs reconnecting, when the page says more than that; null otherwise. */
@@ -174,6 +178,48 @@ const NOT_FOUND = { kind: 'not-found' } as const;
 const NOT_CONFIGURED = { kind: 'not-configured' } as const;
 const FACTORY_NOT_FOUND = { kind: 'factory-not-found' } as const;
 
+/** Why a service account's credentials could not be sent anywhere: nothing was sent, or saved. */
+export type NoServiceAccount =
+  | { kind: 'no-client-credentials'; reason: NoClientCredentialsReason }
+  /** The server's token address is on another host than the one the person was shown. */
+  | { kind: 'token-host-moved' }
+  | { kind: 'relay-not-configured' }
+  | { kind: 'relay-unavailable' };
+
+/** What a connection acts with from now on, as a person sent it. */
+export type McpCredentialsInput =
+  | {
+      auth: 'api_key';
+      url: string;
+      apiKey: string;
+      header?: string | undefined;
+      scheme?: 'bearer' | 'raw' | undefined;
+      saveAnyway?: boolean | undefined;
+    }
+  | {
+      auth: 'client_credentials';
+      url: string;
+      tokenHost: string;
+      clientId: string;
+      clientSecret: string;
+      scope?: string | undefined;
+      saveAnyway?: boolean | undefined;
+    };
+
+export type McpReplacing =
+  | { kind: 'replaced'; connection: McpConnectionView }
+  | { kind: 'invalid'; problems: DraftProblem[] }
+  /** The new credentials could not be used, and `saveAnyway` was not asked: nothing changed. */
+  | { kind: 'check-failed'; reason: CheckFailure }
+  /** The connection's address is not the one the person was shown. */
+  | { kind: 'address-changed' }
+  /** Someone changed its credentials or address while these were checked. */
+  | { kind: 'connection-changed' }
+  | NoServiceAccount
+  | typeof NOT_ALLOWED
+  | typeof NOT_FOUND
+  | typeof NOT_CONFIGURED;
+
 export type McpAdding =
   | { kind: 'added'; connection: McpConnectionView }
   | { kind: 'invalid'; problems: DraftProblem[] }
@@ -182,6 +228,7 @@ export type McpAdding =
   | typeof FACTORY_NOT_FOUND
   /** A connection of the workspace, or of the owning factory, has the name already. */
   | { kind: 'name-taken' }
+  | NoServiceAccount
   /** No `CONNECTION_SECRETS_KEY`: the key cannot be sealed. */
   | typeof NOT_CONFIGURED;
 
@@ -262,6 +309,14 @@ function viewOf(
     scheme: settings.scheme,
     auth: settings.auth,
     actsAs: settings.auth === 'oauth' ? (actsAs.get(connection.connectionId) ?? null) : null,
+    serviceAccount:
+      settings.serviceAccount === null
+        ? null
+        : {
+            clientId: settings.serviceAccount.clientId,
+            tokenHost: tokenHostOf(settings.serviceAccount),
+            scope: settings.serviceAccount.scope,
+          },
     owner: ownerOf(connection),
     health: connection.health,
     reconnectReason: connection.reconnectReason,
@@ -579,6 +634,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
           settings,
           health: 'unchecked',
           reconnectReason: null,
+          credentialVersion: 0,
           connectedBy: personId,
           connectedAt: at,
         },
@@ -673,6 +729,16 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       }
       const connection = await viewFor(caller, connectionId);
       return connection === null ? NOT_FOUND : { kind: 'edited', connection };
+    },
+
+    /** Replaces what a connection acts with. (The contract's commit: not built yet.) */
+    // oxlint-disable-next-line typescript/require-await -- built in the next commit
+    async replaceCredentials(
+      _caller: Caller,
+      _connectionId: string,
+      _input: McpCredentialsInput,
+    ): Promise<McpReplacing> {
+      return NOT_CONFIGURED;
     },
 
     /**

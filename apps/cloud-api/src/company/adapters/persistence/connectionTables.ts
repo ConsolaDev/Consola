@@ -48,6 +48,8 @@ export const connections = pgTable(
     health: text('health').$type<ConnectionHealth>().notNull().default('unchecked'),
     /** Why it is `needs_reconnect`, when that is known and worth saying; gone once signed in again. */
     reconnectReason: text('reconnect_reason').$type<ReconnectReason>(),
+    /** Counts the times a person replaced what it acts with, or its address. */
+    credentialVersion: integer('credential_version').notNull().default(0),
     connectedBy: text('connected_by').notNull(),
     connectedAt: at('connected_at').notNull(),
   },
@@ -187,6 +189,8 @@ export const connectionSignIns = pgTable(
     personId: text('person_id').notNull(),
     authSessionId: text('auth_session_id').notNull(),
     url: text('url').notNull(),
+    /** The connection's `credential_version` then: one replaced since finishes nothing. */
+    credentialVersion: integer('credential_version').notNull().default(0),
     settings: text('settings').notNull(),
     verifier: text('verifier').$type<Sealed>().notNull(),
     clientSecret: text('client_secret').$type<Sealed>(),
