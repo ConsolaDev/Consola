@@ -443,7 +443,6 @@ describe('a run whose server answers 401 to a service account’s token', () => 
       servers: [{ name: 'tracker', connectionId, tools: ['list_tickets'], bare: false }],
       createdAt: new Date(now * 1000).toISOString(),
     };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fields `resolve` reads
     const session = { workspaceId: W, status: 'running' } as CloudSession;
     return createRelayRuns({
       store: {
