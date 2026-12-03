@@ -39,6 +39,7 @@ import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
 import { entryItems, makeTimelineEntries } from './entries.ts';
 import type { TimelineEntry } from './entries.ts';
+import { revealOpened } from './reveal.ts';
 import { timelineRows } from './rows.ts';
 import type { TimelineRow } from './rows.ts';
 import { TimelineEntryView } from './TimelineEntryView.tsx';
@@ -287,12 +288,18 @@ export function ConversationTimeline({
     scrollToEnd(element, lastTop);
   }, []);
 
-  // What the person opens or closes stays where they pressed it: the list does not follow the end
-  // away from it. It follows again once the end is in sight (below), or on the way back to it.
+  // What the person opens or closes stays where they pressed it, but for what would open out of
+  // sight (`reveal.ts`): the list does not follow the end away from it. It follows again once the end is in sight (below), or on the way back to it.
   const hold = useCallback(() => {
     following.current = false;
   }, []);
   const log = useMemo(() => ({ state: logState, hold }), [logState, hold]);
+
+  // What opens below the view comes into sight, after the person's own press.
+  useEffect(() => {
+    const element = scroller.current;
+    return element === null ? undefined : revealOpened(element);
+  }, []);
 
   // The view itself getting shorter or taller (a window resized, a panel opened, a composer
   // growing) keeps the end in sight too, while following.

@@ -1,0 +1,58 @@
+/**
+ * Brings what the person just opened into sight: a line at the end of the view opens below it,
+ * where nothing would show. It scrolls only after their own press, only as far as what opened fits
+ * under its line, and stops as soon as they scroll or press again.
+ */
+
+/** How long after the press what opened may still grow, as its words are read. */
+const GROWS_FOR_MS = 1500;
+/** Room left under it, in pixels. */
+const ROOM_PX = 8;
+/** What says the person moves the view themselves. */
+const MOVES = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+
+/** Moves `scroller` so `body` shows, as far as it fits with `line` still in sight. */
+function bringIntoSight(scroller: HTMLElement, line: Element, body: Element): void {
+  const view = scroller.getBoundingClientRect();
+  const under = body.getBoundingClientRect().bottom + ROOM_PX - view.bottom;
+  const over = line.getBoundingClientRect().top - view.top;
+  const by = Math.min(under, over);
+  if (by > 0) scroller.scrollTop += by;
+}
+
+/** Follows the presses in `scroller` that open something. Answers the way to stop. */
+export function revealOpened(scroller: HTMLElement): () => void {
+  let stop = () => {};
+  const stopped = () => stop();
+
+  const follow = (line: Element) => {
+    const body = document.getElementById(line.getAttribute('aria-controls') ?? '');
+    if (body === null) return;
+    const observer = new ResizeObserver(() => bringIntoSight(scroller, line, body));
+    observer.observe(body);
+    const timer = setTimeout(stopped, GROWS_FOR_MS);
+    stop = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      stop = () => {};
+    };
+  };
+
+  const onClick = ({ target }: MouseEvent) => {
+    stop();
+    if (!(target instanceof Element)) return;
+    const line = target.closest('button[aria-expanded="false"]');
+    if (line === null) return;
+    // It is drawn by the next frame.
+    const frame = requestAnimationFrame(() => follow(line));
+    stop = () => cancelAnimationFrame(frame);
+  };
+
+  scroller.addEventListener('click', onClick);
+  for (const move of MOVES) scroller.addEventListener(move, stopped, { passive: true });
+  return () => {
+    stop();
+    scroller.removeEventListener('click', onClick);
+    for (const move of MOVES) scroller.removeEventListener(move, stopped);
+  };
+}

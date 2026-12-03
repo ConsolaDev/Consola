@@ -397,24 +397,83 @@ describe('a group and its rows', () => {
     expect(container.textContent).toContain(NOT_KEPT_WORDS);
   });
 
-  it('keeps a row where it was pressed, at the end of the conversation', async () => {
+  describe('that the person opens', () => {
     const words = Array.from({ length: 12 }, (_, index) =>
       answer(`w${index}`, 'Words. '.repeat(60)),
     );
-    const thread_ = threadOf(
+    const last = threadOf(
       [...words, command('last', 'seq 80', { output: 'line\n'.repeat(80) }), failure('broke')],
       FAILED,
     );
-    const { container } = await draw(thread_);
-    const top = () => Math.round(line(container, 'seq 80').getBoundingClientRect().top);
-    const before = top();
-    await press(container, 'seq 80');
-    await frames(8);
-    expect(Math.abs(top() - before)).toBeLessThanOrEqual(1);
-    expect(container.querySelector('.cui-to-end')).not.toBeNull();
-    await press(container, 'seq 80');
-    await frames(8);
-    expect(container.querySelector('.cui-to-end')).toBeNull();
+    const box = (element: Element | null | undefined) => {
+      if (element == null) throw new Error('It is not drawn.');
+      return element.getBoundingClientRect();
+    };
+
+    it('shows what it opens, as far as it fits, with its own line in sight', async () => {
+      for (const height of [600, 150]) {
+        const { container } = await draw(last, {}, { height });
+        const view = () => box(container.querySelector('.cui-timeline'));
+        const before = box(line(container, 'seq 80')).top;
+        expect(before).toBeGreaterThan(view().top);
+        await press(container, 'seq 80');
+        await frames(12);
+        const row = box(line(container, 'seq 80'));
+        const body = box(container.querySelector('.cui-log-body'));
+        expect(row.top).toBeGreaterThanOrEqual(view().top);
+        expect(row.top).toBeLessThan(before);
+        // All of it where there is room, else its line at the top and as much as fits under it.
+        if (height === 600) expect(body.bottom).toBeLessThanOrEqual(view().bottom);
+        else expect(row.top - view().top).toBeLessThan(2);
+        await press(container, 'seq 80');
+        forgetLogStates();
+      }
+    });
+
+    it('brings what comes next into sight, until the person scrolls', async () => {
+      const { source, print } = sourceOf();
+      const { container } = await draw(
+        threadOf([...words, command('run', 'seq 80'), failure('broke')], FAILED),
+        { itemSource: source },
+        { height: 400 },
+      );
+      const scroller = container.querySelector<HTMLElement>('.cui-timeline');
+      if (scroller === null) throw new Error('No timeline');
+      await press(container, 'seq 80');
+      await frames(8);
+      // What comes a moment later is brought into sight too.
+      await print('run', 'line\n'.repeat(10));
+      await frames(8);
+      const body = () => box(container.querySelector('.cui-log-body'));
+      expect(body().bottom).toBeLessThanOrEqual(box(scroller).bottom);
+      // The person scrolls away: nothing pulls them back.
+      await act(async () => {
+        scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
+        scroller.scrollTop -= 40;
+      });
+      await frames(4);
+      const top = scroller.scrollTop;
+      await print('run', 'line\n'.repeat(10));
+      await frames(8);
+      expect(scroller.scrollTop).toBe(top);
+    });
+
+    it('stays where it was pressed when all of it is in sight', async () => {
+      const { container } = await draw(
+        threadOf([command('first', 'ls', { output: 'a' }), ...words, failure('broke')], FAILED),
+      );
+      const scroller = container.querySelector<HTMLElement>('.cui-timeline');
+      if (scroller === null) throw new Error('No timeline');
+      await act(async () => {
+        scroller.scrollTop = 0;
+      });
+      await frames(8);
+      const top = box(line(container, 'ls')).top;
+      await press(container, 'ls');
+      await frames(12);
+      expect(Math.abs(box(line(container, 'ls')).top - top)).toBeLessThanOrEqual(1);
+      expect(scroller.scrollTop).toBe(0);
+    });
   });
 });
 
