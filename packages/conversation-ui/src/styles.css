@@ -2766,7 +2766,8 @@
 .consola-conversation .cui-assistant-message > .cui-msg-meta {
   position: absolute;
   top: 100%;
-  left: 0;
+  /* Its icon under the first letter, its button a little wider. */
+  left: -5px;
   height: 16px;
 }
 
