@@ -5464,6 +5464,44 @@ describe('PiAdapterV2', () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each(['accept', 'acceptForSession', 'decline'] as const)(
+    "keeps the person's decision beside a confirmation they answered: %s",
+    (decision) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection('default'),
+          runtimePolicy,
+        });
+        yield* fake.emit({
+          type: 'extension_ui_request',
+          id: 'ui-trust',
+          method: 'confirm',
+          title: 'Run project extensions?',
+          message: 'This project has .pi/extensions.',
+        });
+        const pending = yield* takeEvent(
+          (event) =>
+            event.type === 'runtime_request.updated' && event.runtimeRequest.status === 'pending',
+        );
+        const requestId =
+          pending.type === 'runtime_request.updated' ? pending.runtimeRequest.id : undefined;
+        yield* runtime.respondToRuntimeRequest({ requestId: requestId!, decision });
+        const resolved = yield* takeEvent(
+          (event) =>
+            event.type === 'runtime_request.updated' && event.runtimeRequest.status === 'resolved',
+        );
+        assert.equal(
+          resolved.type === 'runtime_request.updated'
+            ? resolved.runtimeRequest.decision
+            : undefined,
+          decision,
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect('cancels startup dialogs when Pi exits before a turn exists', () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;

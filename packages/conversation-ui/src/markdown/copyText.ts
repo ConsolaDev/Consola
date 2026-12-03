@@ -8,13 +8,16 @@
  * source is copied. The tree is the view's own, from the pipeline that draws it (`pipeline.ts`).
  */
 import { composerFileLinksToPlainText } from '@consola/conversation-client/shared/composer-inline-tokens';
+import {
+  holdsHiddenCharacters,
+  withoutHiddenCharacters,
+} from '@consola/harness-core/shared/hiddenCharacters';
 import type { Element, Root } from 'hast';
-import ReactMarkdown from 'react-markdown';
 
 import { infoOf } from './fence.ts';
 import type { Placed } from './fence.ts';
 import { webAddress } from './imagePolicy.ts';
-import { CLEAN, PARSE_HTML, REMARK_PLUGINS, REMARK_REHYPE_OPTIONS } from './pipeline.ts';
+import { readMarkdown } from './pipeline.ts';
 import { tableText } from './tableText.ts';
 
 /** A node of the Markdown tree, as far as it is looked at here. */
@@ -116,40 +119,34 @@ interface Read {
   readonly drawn: string;
 }
 
-/** Reads a text as the view does. Throws when the view could not read it either. */
+/** Reads a text as the view does. A text it draws as plain text is all of it drawn, as it is. */
 function read(markdown: string): Read {
   const answer = { plain: false, drawn: '' };
-  // A function of its options with no state: nothing of what it answers is drawn here.
-  ReactMarkdown({
-    children: markdown,
+  const elements = readMarkdown(markdown, {
     remarkPlugins: [
-      ...REMARK_PLUGINS,
       () => (tree: MarkdownNode) => {
-        // A byte order mark moves every place in the tree by one, so what is read there would be wrong.
-        answer.plain = !markdown.includes('\ufeff') && isPlain(tree, markdown);
+        answer.plain = isPlain(tree, markdown);
       },
     ],
-    remarkRehypeOptions: REMARK_REHYPE_OPTIONS,
     rehypePlugins: [
-      PARSE_HTML,
-      CLEAN,
       () => (tree: Root) => {
         answer.drawn = textOfTree(tree).trim();
       },
     ],
   });
-  return answer;
+  return elements === null ? { plain: true, drawn: markdown } : answer;
 }
 
 /**
  * The text every copy of a message is made by, whoever wrote it (a person, an agent, an app, the
  * host) and wherever it stands (a bubble, an answer, a plan). In a message with the composer's
  * chips, a linked file reads as its name, as its chip does: first, so the text that is checked is
- * the text that is copied.
+ * the text that is copied. A text that holds characters that do not show is copied without them,
+ * as it is drawn (a code block's own copy keeps its text exact, and warns).
  */
 export function messageCopyText(text: string, withChips: boolean): string {
   const source = withChips ? composerFileLinksToPlainText(text) : text;
   const asWritten = read(source);
-  if (asWritten.plain) return source;
-  return source === text ? asWritten.drawn : read(text).drawn;
+  if (asWritten.plain && !holdsHiddenCharacters(source)) return source;
+  return withoutHiddenCharacters(source === text ? asWritten.drawn : read(text).drawn);
 }

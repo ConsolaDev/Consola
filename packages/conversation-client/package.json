@@ -154,6 +154,10 @@
       "types": "./src/work-log/entry.ts",
       "import": "./src/work-log/entry.ts"
     },
+    "./work-log/icons": {
+      "types": "./src/work-log/icons.ts",
+      "import": "./src/work-log/icons.ts"
+    },
     "./work-log/item-detail": {
       "types": "./src/work-log/itemDetail.ts",
       "import": "./src/work-log/itemDetail.ts"
@@ -173,6 +177,10 @@
     "./work-log/turn": {
       "types": "./src/work-log/turn.ts",
       "import": "./src/work-log/turn.ts"
+    },
+    "./work-log/turn-folds": {
+      "types": "./src/work-log/turnFolds.ts",
+      "import": "./src/work-log/turnFolds.ts"
     },
     "./work-log/user-input": {
       "types": "./src/work-log/userInput.ts",

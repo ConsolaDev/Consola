@@ -18,6 +18,7 @@ import {
 } from '@consola/conversation-client/work-log/item-detail';
 import { getQuestionAnswerText } from '@consola/conversation-client/work-log/user-input';
 import { Button } from '@radix-ui/themes';
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 
 import { CodeTokens } from '../code/CodeTokens.tsx';
@@ -29,8 +30,9 @@ import { Markdown } from '../markdown/Markdown.tsx';
 import { stepImages } from '../timeline/entries.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
 import { CommandOutput, ReadingLine } from './CommandOutput.tsx';
-import { diffLines, MAX_DIFF_LINES, replacementLines } from './diff.ts';
-import type { DiffLine } from './diff.ts';
+import { cutDiff, diffLines, replacementLines } from './diff.ts';
+import type { CutDiff, DiffLine } from './diff.ts';
+import { cutEdges } from './cutEdges.ts';
 import { StepImages } from './Images.tsx';
 import { editCounts } from './present.ts';
 import { useItemDetail } from './reads.ts';
@@ -67,7 +69,7 @@ function CommandBody({ step }: { readonly step: StepOf<'command_execution'> }) {
   const command = commandDisplayText(input);
   return (
     <div className="cui-log-panel">
-      <pre className="cui-log-code">
+      <pre className="cui-log-code" ref={cutEdges}>
         <PlainText language={commandHighlightLanguage(command)} text={command} />
       </pre>
       <CommandOutput step={step} />
@@ -102,7 +104,7 @@ function ToolBody({ step }: { readonly step: StepOf<'dynamic_tool'> }) {
         </dl>
       )}
       {call.argsText === null ? null : (
-        <pre className="cui-log-code">
+        <pre className="cui-log-code" ref={cutEdges}>
           <ValueText text={call.argsText} />
         </pre>
       )}
@@ -112,7 +114,7 @@ function ToolBody({ step }: { readonly step: StepOf<'dynamic_tool'> }) {
           reading={reading}
         />
       ) : (
-        <pre className="cui-log-output">
+        <pre className="cui-log-output" ref={cutEdges}>
           <ValueText text={output} />
         </pre>
       )}
@@ -121,12 +123,22 @@ function ToolBody({ step }: { readonly step: StepOf<'dynamic_tool'> }) {
   );
 }
 
+/** What was left out, in words, or null for nothing. */
+function cutWords({ missing, shortened }: CutDiff): string | null {
+  const words = [
+    missing === 0 ? null : `${count(missing, 'more line', 'more lines')} not shown`,
+    shortened === 0 ? null : `${count(shortened, 'long line', 'long lines')} cut short`,
+  ].filter((each) => each !== null);
+  return words.length === 0 ? null : `… ${words.join(', ')}`;
+}
+
 function DiffText({ lines }: { readonly lines: readonly DiffLine[] }) {
-  const drawn = lines.slice(0, MAX_DIFF_LINES);
+  const cut = useMemo(() => cutDiff(lines), [lines]);
+  const words = cutWords(cut);
   return (
-    <pre className="cui-log-diff">
+    <pre className="cui-log-diff" ref={cutEdges}>
       <code>
-        {drawn.map(({ kind, text }, index) => (
+        {cut.lines.map(({ kind, text }, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a change's lines never reorder; each is its place
           <span className="cui-log-diff-line" data-kind={kind} key={index}>
             {text}
@@ -134,11 +146,7 @@ function DiffText({ lines }: { readonly lines: readonly DiffLine[] }) {
           </span>
         ))}
       </code>
-      {lines.length > drawn.length ? (
-        <span className="cui-cut">
-          {`… ${count(lines.length - drawn.length, 'more line', 'more lines')} not shown`}
-        </span>
-      ) : null}
+      {words === null ? null : <span className="cui-cut">{words}</span>}
     </pre>
   );
 }
@@ -173,7 +181,7 @@ function EditBody({ step }: { readonly step: StepOf<'file_change'> }) {
   const { item: whole, reading } = useItemDetail(step);
   const { onOpenFileChange, workspaceRoot } = useConversationView();
   const item = whole.type === 'file_change' ? whole : step.item;
-  const lines = editLines(item);
+  const lines = useMemo(() => editLines(item), [item]);
   const paths =
     item.changes !== undefined && item.changes.length > 0
       ? item.changes.map(({ path, oldPath }) => ({ path, oldPath }))
@@ -181,8 +189,9 @@ function EditBody({ step }: { readonly step: StepOf<'file_change'> }) {
   return (
     <div className="cui-log-panel">
       <ul className="cui-log-files">
-        {paths.map(({ path, oldPath }) => (
-          <li key={path}>
+        {paths.map(({ path, oldPath }, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: an edit's files never reorder, and one may come twice
+          <li key={index}>
             <span className="cui-log-path">
               {oldPath === undefined ? null : `${shortPath(oldPath, workspaceRoot)} → `}
               {shortPath(path, workspaceRoot)}
@@ -215,7 +224,7 @@ function FileSearchBody({ item }: { readonly item: ItemOf<'file_search'> }) {
   return (
     <div className="cui-log-panel">
       {item.pattern === undefined ? null : (
-        <pre className="cui-log-code">
+        <pre className="cui-log-code" ref={cutEdges}>
           <PlainText text={item.pattern} />
         </pre>
       )}
@@ -236,8 +245,9 @@ function FileSearchBody({ item }: { readonly item: ItemOf<'file_search'> }) {
                 ) : null}
                 {matches.length === 0 ? null : (
                   <div className="cui-log-matches">
-                    {matches.map(({ line, column, preview }) => (
-                      <div key={`${line}:${column ?? ''}`}>
+                    {matches.map(({ line, preview }, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: matches never reorder, and one may come twice
+                      <div key={index}>
                         <span className="cui-log-line-number">{line}</span>
                         <span>{preview?.trim() ?? ''}</span>
                       </div>
@@ -261,7 +271,7 @@ function WebSearchBody({ item }: { readonly item: ItemOf<'web_search'> }) {
   return (
     <div className="cui-log-panel">
       {item.patterns === undefined || item.patterns.length === 0 ? null : (
-        <pre className="cui-log-code">
+        <pre className="cui-log-code" ref={cutEdges}>
           <PlainText text={item.patterns.join('\n')} />
         </pre>
       )}
@@ -320,7 +330,7 @@ function Part({ title, children }: { readonly title: string; readonly children: 
 function ApprovalBody({ item }: { readonly item: ItemOf<'approval_request'> }) {
   return (
     <div className="cui-log-panel">
-      <pre className="cui-log-code">
+      <pre className="cui-log-code" ref={cutEdges}>
         <PlainText text={item.prompt ?? ''} />
       </pre>
       {item.reason?.trim() ? <div className="cui-log-note">{item.reason}</div> : null}

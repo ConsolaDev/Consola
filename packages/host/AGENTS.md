@@ -991,7 +991,9 @@ image, never a path. It gets the bytes a chunk at a time
   and still the file that was looked at. Its first bytes must be PNG, JPEG, GIF
   or WebP, whatever its name says (no SVG), and it holds at most 10 MiB
   (`PROVIDER_SEND_TURN_MAX_IMAGE_BYTES`). An image in a result is checked the
-  same way.
+  same way, and decoded once for all its chunks: a thread keeps at most four of
+  them, until the last chunk is read or five seconds pass (`OutputImages`). A
+  reading from the start decodes it anew.
 - **Anything else is `not-found`**, in the same words, so the answer says
   nothing about another thread or a file. `failed` is the host's own failure to
   read its record.

@@ -5,6 +5,7 @@ import { useConversationView } from '../context.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
 import { useDisclosure } from './context.ts';
 import { LogLine } from './LogLine.tsx';
+import type { LogLineProps } from './LogLine.tsx';
 import { stepIcon, stepLabel, stepOpens, stepOutcome, subagentLine } from './present.ts';
 import type { StepOutcome } from './present.ts';
 import { EditCountsView, StepBody } from './StepBody.tsx';
@@ -28,44 +29,51 @@ function Outcome({ outcome }: { readonly outcome: StepOutcome }) {
 /** The label of a thought that is open. */
 const THOUGHT = 'Thought';
 
-const NO_KEYS: readonly string[] = [];
+/** What a step's own line says. */
+export function stepLine(
+  step: WorkStep,
+  { shown, workspaceRoot }: { readonly shown: boolean; readonly workspaceRoot: string | undefined },
+): LogLineProps {
+  const outcome = stepOutcome(step);
+  const doing = shown ? null : subagentLine(step);
+  return {
+    detail: (
+      <>
+        {doing === null ? null : <span className="cui-log-outcome">· {doing}</span>}
+        <EditCountsView step={step} />
+        <Outcome outcome={outcome} />
+      </>
+    ),
+    failed: outcome.failed,
+    icon: stepIcon(step),
+    // A thought that is open says itself below.
+    label: shown && step.item.type === 'reasoning' ? THOUGHT : stepLabel(step, workspaceRoot),
+    opened: shown,
+    time: Date.parse(step.entry.createdAt),
+  };
+}
 
 export interface StepRowProps {
   readonly step: WorkStep;
-  /** What opens with it: the group it may grow into while its turn runs. */
-  readonly opensWith?: readonly string[] | undefined;
-  /** It is where the agent is. */
-  readonly shimmer?: boolean | undefined;
+  /** Its line is drawn with it: not where the line above it is its own. */
+  readonly line?: boolean | undefined;
 }
 
-function StepRowView({ step, opensWith = NO_KEYS, shimmer = false }: StepRowProps) {
+function StepRowView({ step, line = true }: StepRowProps) {
   const { workspaceRoot } = useConversationView();
-  const [opened, toggle] = useDisclosure(step.key, opensWith);
+  const [opened, toggle] = useDisclosure(step.key);
   const id = useId();
   const opens = stepOpens(step);
   const shown = opens && opened;
-  const outcome = stepOutcome(step);
-  const doing = shown ? null : subagentLine(step);
   return (
     <div className="cui-log-step" data-open={shown || undefined} data-step-kind={step.item.type}>
-      <LogLine
-        controls={id}
-        detail={
-          <>
-            {doing === null ? null : <span className="cui-log-outcome">· {doing}</span>}
-            <EditCountsView step={step} />
-            <Outcome outcome={outcome} />
-          </>
-        }
-        failed={outcome.failed}
-        icon={stepIcon(step)}
-        // A thought that is open says itself below.
-        label={shown && step.item.type === 'reasoning' ? THOUGHT : stepLabel(step, workspaceRoot)}
-        onToggle={opens ? toggle : undefined}
-        opened={shown}
-        shimmer={shimmer}
-        time={Date.parse(step.entry.createdAt)}
-      />
+      {line ? (
+        <LogLine
+          {...stepLine(step, { shown, workspaceRoot })}
+          controls={id}
+          onToggle={opens ? toggle : undefined}
+        />
+      ) : null}
       {shown ? (
         <div className="cui-log-body" id={id}>
           <StepBody step={step} />

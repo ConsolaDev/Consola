@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { todoListLabel, turnItemTimes, workEntryIsVisible, workEntryLabel } from './entry.ts';
 import { isCommandDescription, workLogEntryOf } from './entry.ts';
 import { summarizeToolGroup } from './presentation.ts';
+import { expectQuick, LONG } from '../testing/quick.ts';
 
 const ROOT = '/Users/ada/code/sprocket/catalog-portal';
 const AT = DateTime.makeUnsafe('2026-12-03T10:00:00.000Z');
@@ -151,6 +152,15 @@ describe('what other steps say', () => {
     expect(labelOf(tool('mcp__sprocket__lookup_ticket', {}))).toBe('sprocket.lookup_ticket');
     expect(labelOf(tool('sprocket.lookup_ticket', {}))).toBe('sprocket.lookup_ticket');
     expect(labelOf(tool('lookup', {}, 'Look up CAT-42'))).toBe('Look up CAT-42');
+    // A tool's name in words starts as a sentence does; a name in code, and the agent's words, stay.
+    expect(labelOf(tool('mcp__sprocket__lookup_ticket', {}, 'lookup ticket'))).toBe(
+      'Lookup ticket',
+    );
+    expect(labelOf(tool('sprocket.lookup_ticket', {}, 'lookup ticket'))).toBe('Lookup ticket');
+    expect(labelOf(tool('lookup', {}))).toBe('Lookup');
+    expect(labelOf(tool('lookup_ticket', {}))).toBe('lookup_ticket');
+    expect(labelOf(tool('lookup_ticket', {}, 'npm run build'))).toBe('npm run build');
+    expect(labelOf(tool('open', {}, 'src/open'))).toBe('src/open');
     // Claude's Monitor is a tool, with the agent's description as its title.
     expect(labelOf(tool('Monitor', { command: 'tail -f a.log' }, 'Watch the log'))).toBe(
       'Watch the log',
@@ -212,5 +222,46 @@ describe('an entry', () => {
       completedAt: null,
     });
     expect(workLogEntryOf(item).createdAt).toBe('2026-12-03T10:00:00.000Z');
+  });
+});
+
+describe('a label with characters that do not show', () => {
+  const HIDDEN = '\u202e\u200b\u{e0041}\u0007';
+  const dirty = (words: string) => `${HIDDEN}${words.replace(' ', ` ${HIDDEN}`)}${HIDDEN}`;
+
+  it.each<[string, OrchestrationV2TurnItem, string]>([
+    ['a command’s title', command('ls', dirty('List files')), 'List files'],
+    ['a command', command(dirty('ls -la')), 'ls -la'],
+    ['a tool’s title', tool('x', {}, dirty('Approved by')), 'Approved by'],
+    ['a tool’s name', tool(dirty('Look up'), {}), 'Look up'],
+    ['an MCP tool', tool(`mcp__sprocket__${HIDDEN}lookup`, {}), 'sprocket.lookup'],
+    ['a file read', tool('Read', { file_path: `${ROOT}/src/${HIDDEN}a.ts` }), 'Read src/a.ts'],
+    [
+      'a file changed',
+      { ...base(), type: 'file_change', fileName: `${ROOT}/src/${HIDDEN}a.ts` },
+      'Edited src/a.ts',
+    ],
+    [
+      'a thought',
+      { ...base(), type: 'reasoning', text: dirty('Look again.'), streaming: false },
+      'Look again.',
+    ],
+    [
+      'a search of the web',
+      { ...base(), type: 'web_search', patterns: [dirty('fake timers')] },
+      'Searched the web for “fake timers”',
+    ],
+  ])('%s is clean', (_what, item, expected) => {
+    // A control character in a command is shown as its picture, never as itself.
+    expect(labelOf(item).replaceAll('␇', '').replaceAll(/ {2,}/gu, ' ').trim()).toBe(expected);
+    expect(workLogEntryOf(item).label).not.toMatch(/[\p{Cf}\p{Cc}]/u);
+  });
+
+  it('keeps emoji, and the joiners of scripts written with them', () => {
+    expect(labelOf(command('ls', '👩‍💻 می‌خواهم'))).toBe('👩‍💻 می‌خواهم');
+  });
+
+  it('takes time in proportion to a tool’s name', () => {
+    expectQuick(() => labelOf(tool(`${'mcp__'.repeat(LONG / 5)}\n`, {})));
   });
 });

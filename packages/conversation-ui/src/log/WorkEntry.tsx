@@ -4,11 +4,8 @@
  * images stay under them, whether the group is open or not.
  */
 import { summarizeSubagentStatuses } from '@consola/conversation-client/state/subagent-display';
-import {
-  liveThoughtLine,
-  summarizeToolGroup,
-} from '@consola/conversation-client/work-log/presentation';
-import { useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { liveThoughtLine } from '@consola/conversation-client/work-log/presentation';
+import { useId, useMemo } from 'react';
 
 import { useConversationView } from '../context.ts';
 import { ItemRow } from '../items/parts.tsx';
@@ -16,91 +13,20 @@ import { Markdown } from '../markdown/Markdown.tsx';
 import { THINKING } from '../timeline/entries.ts';
 import type { LiveStep, WorkEntry } from '../timeline/entries.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
-import { useDisclosure, useLog } from './context.ts';
+import { useDisclosure } from './context.ts';
+import { GroupRows } from './GroupRows.tsx';
 import { LogIcon } from './icons.tsx';
 import { StepImages } from './Images.tsx';
 import { LogLine } from './LogLine.tsx';
-import { groupIcon, stepIcon, stepLabel } from './present.ts';
+import type { LogLineProps } from './LogLine.tsx';
+import { groupIcon, groupSummary, stepIcon, stepLabel, stepOpens } from './present.ts';
+import type { GroupSummary } from './present.ts';
 import { EditCountsView } from './StepBody.tsx';
-import { StepRow } from './StepRow.tsx';
+import { stepLine } from './StepRow.tsx';
 
-/** How near its end, in pixels, a group's box still counts as at its end. */
-const AT_END_PX = 4;
-/** A group this much taller than its box shows whole: two rows are not worth a scroll. */
-const SLACK_PX = 52;
-
-/** The text of a group's summary, and whether a step of it failed. */
-function useSummary(entry: WorkEntry): { readonly label: string; readonly failed: boolean } {
-  const { steps, subagents } = entry;
-  return useMemo(() => {
-    if (subagents) return { label: `${steps.length} subagents`, failed: false };
-    const { summary, hasFailure } = summarizeToolGroup(steps.map((step) => step.entry));
-    return { label: summary, failed: hasFailure };
-  }, [steps, subagents]);
-}
-
-/**
- * A group's rows in a box of their own, which scrolls past `min(18rem, 50dvh)` plus what its opened
- * rows show. It follows the rows that come while it is at its end.
- */
-function GroupRows({ entry }: { readonly entry: WorkEntry }) {
-  const { steps, key, live } = entry;
-  const { state } = useLog();
-  const box = useRef<HTMLUListElement>(null);
-  const atEnd = useRef(live !== null);
-
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (element === null) return;
-    const before = state.scrolled.get(key);
-    if (before !== undefined) {
-      element.scrollTop = before;
-      atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight <= AT_END_PX;
-    }
-    const fit = () => {
-      let opened = 0;
-      for (const body of element.querySelectorAll<HTMLElement>('.cui-log-body')) {
-        opened += body.offsetHeight;
-      }
-      element.style.setProperty('--cui-log-opened', `${opened}px`);
-      element.style.setProperty('--cui-log-slack', '0px');
-      const over = element.scrollHeight - element.clientHeight;
-      if (over > 0 && over <= SLACK_PX) element.style.setProperty('--cui-log-slack', `${over}px`);
-      if (atEnd.current) element.scrollTop = element.scrollHeight;
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    for (const row of element.children) observer.observe(row);
-    const rows = new MutationObserver(() => {
-      for (const row of element.children) observer.observe(row);
-      fit();
-    });
-    rows.observe(element, { childList: true });
-    return () => {
-      observer.disconnect();
-      rows.disconnect();
-    };
-  }, [state, key]);
-
-  return (
-    <ul
-      aria-label="Steps"
-      className="cui-log-steps"
-      onScroll={({ currentTarget }) => {
-        const { scrollTop, scrollHeight, clientHeight } = currentTarget;
-        atEnd.current = scrollHeight - scrollTop - clientHeight <= AT_END_PX;
-        // Left at its end, it opens at its end, however much came since.
-        state.scrolled.set(key, atEnd.current ? Number.MAX_SAFE_INTEGER : scrollTop);
-      }}
-      ref={box}
-    >
-      {steps.map((step) => (
-        <li key={step.key}>
-          <StepRow step={step} />
-        </li>
-      ))}
-    </ul>
-  );
+/** The text of a group's line, and how many of its steps failed. Subagents say how each went. */
+function summaryOf({ steps, subagents }: WorkEntry): GroupSummary {
+  return subagents ? { label: `${steps.length} subagents`, failed: 0 } : groupSummary(steps);
 }
 
 /** The thoughts of a group that holds nothing else, whole. */
@@ -118,14 +44,6 @@ function Thoughts({ steps }: { readonly steps: readonly WorkStep[] }) {
 
 const isThought = (step: WorkStep): boolean => step.item.type === 'reasoning';
 
-function OpenGroup({ entry }: { readonly entry: WorkEntry }) {
-  return entry.steps.every(isThought) ? (
-    <Thoughts steps={entry.steps} />
-  ) : (
-    <GroupRows entry={entry} />
-  );
-}
-
 /** The thought the agent's step came from, on the line above it. */
 function ThoughtLine({ text }: { readonly text: string }) {
   return (
@@ -136,10 +54,14 @@ function ThoughtLine({ text }: { readonly text: string }) {
   );
 }
 
-function LiveEntry({ entry, live }: { readonly entry: WorkEntry; readonly live: LiveStep }) {
-  const { workspaceRoot } = useConversationView();
-  const [opened, toggle] = useDisclosure(entry.key);
-  const id = useId();
+/** The line of a group the agent is in: the step it is on, under the thought it came from. */
+function liveLine(
+  live: LiveStep,
+  {
+    opened,
+    workspaceRoot,
+  }: { readonly opened: boolean; readonly workspaceRoot: string | undefined },
+): LogLineProps {
   const { step, thought } = live;
   const words =
     thought === null || opened || thought.item.type !== 'reasoning'
@@ -147,84 +69,91 @@ function LiveEntry({ entry, live }: { readonly entry: WorkEntry; readonly live: 
       : liveThoughtLine(thought.item.text);
   // A thought that is said on the line above is not said twice.
   const thinks = step === null || (words !== '' && step.key === thought?.key);
-  return (
-    <>
-      <LogLine
-        above={words === '' ? undefined : <ThoughtLine text={words} />}
-        controls={id}
-        detail={thinks || step === null ? null : <EditCountsView step={step} />}
-        icon={thinks || step === null ? 'brain' : stepIcon(step)}
-        label={thinks || step === null ? THINKING : stepLabel(step, workspaceRoot)}
-        onToggle={toggle}
-        opened={opened}
-        shimmer
-        time={step === null ? undefined : Date.parse(step.entry.createdAt)}
-      />
-      {opened ? (
-        <div className="cui-log-group" id={id}>
-          <OpenGroup entry={entry} />
-        </div>
-      ) : null}
-    </>
-  );
+  return {
+    above: words === '' ? undefined : <ThoughtLine text={words} />,
+    detail: thinks || step === null ? null : <EditCountsView step={step} />,
+    icon: thinks || step === null ? 'brain' : stepIcon(step),
+    label: thinks || step === null ? THINKING : stepLabel(step, workspaceRoot),
+    opened,
+    shimmer: true,
+    time: step === null ? undefined : Date.parse(step.entry.createdAt),
+  };
 }
 
-function GroupEntry({ entry }: { readonly entry: WorkEntry }) {
-  const [opened, toggle] = useDisclosure(entry.key);
-  const id = useId();
-  const { label, failed } = useSummary(entry);
-  const [first] = entry.steps;
-  return (
-    <>
-      <LogLine
-        controls={id}
-        detail={
-          <>
-            {entry.subagents ? (
-              <span className="cui-log-outcome">
-                · {summarizeSubagentStatuses(entry.steps.map((step) => step.item.status))}
-              </span>
-            ) : null}
-            {failed ? <span className="cui-visually-hidden">, a step failed</span> : null}
-          </>
-        }
-        icon={entry.subagents ? 'bot' : groupIcon(entry.steps)}
-        label={label}
-        onToggle={toggle}
-        opened={opened}
-        shimmer={entry.subagents && entry.live !== null}
-        time={first === undefined ? undefined : Date.parse(first.entry.createdAt)}
-      />
-      {opened ? (
-        <div className="cui-log-group" id={id}>
-          <OpenGroup entry={entry} />
-        </div>
-      ) : null}
-    </>
-  );
+/** The line of a group the agent has left, and of subagents: what its steps were. */
+function groupLine(
+  entry: WorkEntry,
+  { label, failed }: GroupSummary,
+  opened: boolean,
+): LogLineProps {
+  const { steps, subagents, live } = entry;
+  const [first] = steps;
+  return {
+    detail: (
+      <>
+        {subagents ? (
+          <span className="cui-log-outcome">
+            · {summarizeSubagentStatuses(steps.map((step) => step.item.status))}
+          </span>
+        ) : null}
+        {failed === 0 ? null : (
+          <span className="cui-log-outcome" data-failed="">
+            · {failed} failed
+          </span>
+        )}
+      </>
+    ),
+    icon: subagents ? 'bot' : groupIcon(steps),
+    label,
+    opened,
+    shimmer: subagents && live !== null,
+    time: first === undefined ? undefined : Date.parse(first.entry.createdAt),
+  };
 }
 
-/** A group's own key, which a lone step opens with, so it stays open once another step joins it. */
-function useGroupKeys(key: string): readonly string[] {
-  return useMemo(() => [key], [key]);
-}
+const NO_KEYS: readonly string[] = [];
 
+/**
+ * One line, and under it what it opens. A lone step, a group the agent is in and one it has left
+ * are the same two elements, so what the person opened and where the keyboard is outlast the
+ * change from one to the next.
+ */
 export function WorkEntryView({ entry }: { readonly entry: WorkEntry }) {
-  const { steps, live } = entry;
-  const groupKeys = useGroupKeys(entry.key);
+  const { workspaceRoot } = useConversationView();
+  const { key, steps, live, subagents } = entry;
   const [only] = steps;
   const lone = steps.length === 1 && only !== undefined ? only : null;
   // One step is a row of its own, but for one that failed while the agent goes on.
   const row = lone !== null && live?.step !== null ? lone : null;
+  // A lone step opens the group it may grow into with it.
+  const groupKeys = useMemo(() => (row === null ? NO_KEYS : [key]), [row, key]);
+  const [pressed, toggle] = useDisclosure(row === null ? key : row.key, groupKeys);
+  const opens = row === null || stepOpens(row);
+  const opened = opens && pressed;
+  const inIt = row === null && !subagents ? live : null;
+  const summary = useMemo(
+    () => (row === null && inIt === null ? summaryOf(entry) : null),
+    [row, inIt, entry],
+  );
+  const id = useId();
+  const line =
+    row !== null
+      ? { ...stepLine(row, { shown: opened, workspaceRoot }), shimmer: live !== null }
+      : inIt !== null
+        ? liveLine(inIt, { opened, workspaceRoot })
+        : groupLine(entry, summary ?? summaryOf(entry), opened);
   return (
     <ItemRow kind={lone === null ? 'work' : lone.item.type}>
-      {row !== null ? (
-        <StepRow opensWith={groupKeys} shimmer={live !== null} step={row} />
-      ) : live === null || entry.subagents ? (
-        <GroupEntry entry={entry} />
-      ) : (
-        <LiveEntry entry={entry} live={live} />
-      )}
+      <LogLine {...line} controls={id} onToggle={opens ? toggle : undefined} />
+      {opened ? (
+        <div className="cui-log-group" data-lone={row !== null || undefined} id={id}>
+          {row === null && steps.every(isThought) ? (
+            <Thoughts steps={steps} />
+          ) : (
+            <GroupRows group={key} live={live !== null} lone={row !== null} steps={steps} />
+          )}
+        </div>
+      ) : null}
       {entry.images.length === 0 ? null : <StepImages images={entry.images} />}
     </ItemRow>
   );

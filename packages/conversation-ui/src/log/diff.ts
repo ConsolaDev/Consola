@@ -9,6 +9,9 @@ export interface DiffLine {
 
 /** The most lines drawn of one change. */
 export const MAX_DIFF_LINES = 4000;
+/** The most characters drawn of one change, and of one line of it. */
+export const MAX_DIFF_CHARS = 200_000;
+export const MAX_LINE_CHARS = 2000;
 /** Unchanged lines kept on either side of a replacement. */
 const CONTEXT = 3;
 
@@ -64,4 +67,32 @@ export function replacementLines(before: string, after: string): readonly DiffLi
     ...next.slice(start, next.length - end).map((text): DiffLine => ({ kind: 'add', text })),
     ...context(old.slice(old.length - end, Math.min(old.length, old.length - end + CONTEXT))),
   ];
+}
+
+/** A change as far as it is drawn, with what is left out of it. */
+export interface CutDiff {
+  readonly lines: readonly DiffLine[];
+  /** How many lines are not drawn. */
+  readonly missing: number;
+  /** How many of those drawn are cut short. */
+  readonly shortened: number;
+}
+
+/** As much of a change as a page can draw: a generated file can be one line of megabytes. */
+export function cutDiff(all: readonly DiffLine[]): CutDiff {
+  const lines: DiffLine[] = [];
+  let room = MAX_DIFF_CHARS;
+  let shortened = 0;
+  for (const line of all.slice(0, MAX_DIFF_LINES)) {
+    const long = line.text.length > MAX_LINE_CHARS;
+    const text = long
+      ? // A character outside the basic plane is two units: never half of one.
+        line.text.slice(0, MAX_LINE_CHARS).replace(/[\ud800-\udbff]$/u, '')
+      : line.text;
+    if (text.length > room) break;
+    room -= text.length;
+    if (long) shortened += 1;
+    lines.push(long ? { kind: line.kind, text } : line);
+  }
+  return { lines, missing: all.length - lines.length, shortened };
 }

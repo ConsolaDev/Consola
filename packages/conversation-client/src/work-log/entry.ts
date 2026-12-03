@@ -7,6 +7,7 @@
  * what it did to its file; and a path is shortened by `shortPath`.
  */
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
+import { cleanLabel } from '@consola/harness-core/shared/hiddenCharacters';
 import {
   classifyToolActivity,
   collectToolFilePaths,
@@ -27,6 +28,7 @@ import {
   toolGroupAction,
 } from './presentation.ts';
 import type { WorkLogPresentationEntry, WorkLogToolLifecycleStatus } from './presentation.ts';
+import { toolNameLabel } from './toolName.ts';
 import { extractToolActivityPresentation } from './toolPresentation.ts';
 
 export interface WorkLogEntry extends WorkLogPresentationEntry {
@@ -95,8 +97,20 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>)
     : undefined;
 
-/** The entry of `item`: the same item always makes an equal entry. */
+/**
+ * The entry of `item`: the same item always makes an equal entry. Its words are an agent's or a
+ * program's, so no label of it holds characters that do not show (`cleanLabel`).
+ */
 export function workLogEntryOf(item: OrchestrationV2TurnItem): WorkLogEntry {
+  const entry = entryOf(item);
+  return {
+    ...entry,
+    label: cleanLabel(entry.label),
+    ...(entry.toolTitle === undefined ? {} : { toolTitle: cleanLabel(entry.toolTitle) }),
+  };
+}
+
+function entryOf(item: OrchestrationV2TurnItem): WorkLogEntry {
   const title = item.title?.trim() || null;
   const common = {
     id: item.id,
@@ -264,11 +278,22 @@ function fileChangeLabel(
   return `${words} ${path}${more}`;
 }
 
-// An MCP tool as Claude names it: `mcp__<server>__<tool>`.
-const CLAUDE_MCP_TOOL = /^mcp__(.+?)__(.+)$/u;
+const CLAUDE_MCP = 'mcp__';
 
-/** What an entry's row says, on one line. */
+/** An MCP tool as Claude names it (`mcp__<server>__<tool>`), as `server.tool`. */
+function claudeMcpTool(name: string): string | null {
+  if (!name.startsWith(CLAUDE_MCP)) return null;
+  const end = name.indexOf('__', CLAUDE_MCP.length + 1);
+  const tool = end === -1 ? '' : name.slice(end + 2);
+  return tool === '' ? null : `${name.slice(CLAUDE_MCP.length, end)}.${tool}`;
+}
+
+/** What an entry's row says, on one line, with no character that does not show. */
 export function workEntryLabel(entry: WorkLogEntry, workspaceRoot: string | undefined): string {
+  return cleanLabel(entryLabel(entry, workspaceRoot));
+}
+
+function entryLabel(entry: WorkLogEntry, workspaceRoot: string | undefined): string {
   const item = entry.structuredPayload;
   switch (item.type) {
     case 'reasoning':
@@ -319,17 +344,18 @@ export function workEntryLabel(entry: WorkLogEntry, workspaceRoot: string | unde
       }
     }
     const title = dynamicToolTitle(item.toolName, item.input, item.title);
-    if (title !== undefined) return title;
-    const mcp = item.title?.trim() ? null : CLAUDE_MCP_TOOL.exec(item.toolName ?? '');
-    if (mcp !== null) return `${mcp[1]}.${mcp[2]}`;
+    if (title !== undefined) return toolNameLabel(title, item.toolName);
+    const mcp = item.title?.trim() ? null : claudeMcpTool(item.toolName ?? '');
+    if (mcp !== null) return mcp;
   }
   if (item.type === 'approval_request' && item.prompt?.trim()) {
     return withShortPaths(item.prompt.replaceAll(/\s+/gu, ' ').trim(), workspaceRoot);
   }
-  return withShortPaths(
+  const label = withShortPaths(
     normalizeCompactToolLabel(entry.label).replaceAll(/\s+/gu, ' ') || entry.label,
     workspaceRoot,
   );
+  return item.type === 'dynamic_tool' ? toolNameLabel(label, item.toolName) : label;
 }
 
 /** Whether an entry has something to say in a log: a thought with no words yet has not. */

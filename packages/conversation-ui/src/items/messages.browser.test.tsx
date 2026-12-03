@@ -6,10 +6,28 @@
 import { act } from 'react';
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { page } from 'vite-plus/test/browser';
 
-import { assistantMessage, ITEM_FIXTURES, itemBase, userMessage } from '../testing/items.ts';
+import {
+  assistantMessage,
+  ITEM_FIXTURES,
+  itemBase,
+  projectionOf,
+  userMessage,
+} from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import { LONG_MESSAGE, TEXT_ITEMS } from '../testing/textItems.ts';
+import {
+  answer,
+  checkpoint,
+  command,
+  prompt,
+  run,
+  RUN_1,
+  RUN_2,
+  threadOf,
+} from '../testing/turns.ts';
+import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
 import { FOLD_FROM_PX, ShowMessageMetaContext } from './messageParts.tsx';
 import { AssistantMessageView } from './messages.tsx';
 import { TurnItemView } from './TurnItemView.tsx';
@@ -259,4 +277,190 @@ describe('the lines between messages', () => {
     expect(first?.textContent).toBe(second?.textContent);
     expect(first?.title).toBe(second?.title);
   });
+});
+
+describe("a message's line", () => {
+  /** Two turns that are over, each with its answer. */
+  const turns = (...between: OrchestrationV2TurnItem[]) => (
+    <ConversationTimeline
+      projection={threadOf(
+        [
+          prompt('ask', 'Fix it, and say what was wrong with the search.'),
+          answer('end', 'Fixed.', { at: 5 }),
+          ...between,
+          prompt('next', 'Thanks.', { run: RUN_2, at: 10 }),
+          answer('late', 'Any time.', { run: RUN_2, at: 12 }),
+        ],
+        [
+          run(RUN_1, 'completed', { from: 0, to: 6 }),
+          run(RUN_2, 'completed', { ordinal: 2, from: 10, to: 13 }),
+        ],
+      )}
+      status="live"
+    />
+  );
+  const rowOf = (container: HTMLElement, words: string) => {
+    const row = [...container.querySelectorAll<HTMLElement>('.cui-timeline-row')].find((each) =>
+      each.textContent?.includes(words),
+    );
+    if (row === undefined) throw new Error(`No row says ${words}.`);
+    return row;
+  };
+  const box = (element: Element) => element.getBoundingClientRect();
+
+  it('takes no room: the gap under a message is the same with it and without', async () => {
+    const { container } = await render(turns());
+    await frames();
+    const asked = rowOf(container, 'Fix it').querySelector('.cui-user-message');
+    const said = rowOf(container, 'Fixed.').querySelector('.cui-markdown');
+    const next = rowOf(container, 'Thanks.').querySelector('.cui-user-message');
+    if (asked === null || said === null || next === null) throw new Error('Nothing drawn.');
+    expect(rowOf(container, 'Fixed.').querySelector('.cui-msg-meta')).not.toBeNull();
+    expect(box(next).top - box(said).bottom).toBeCloseTo(16, 0);
+    expect(box(rowOf(container, 'Fix it')).height).toBeCloseTo(box(asked).height + 16, 0);
+  });
+
+  it('moves nothing, covers nothing, and can be pressed and reached by the keyboard', async () => {
+    for (const width of [780, 360]) {
+      await page.viewport(width, 700);
+      for (const between of [
+        [],
+        [command('a', 'ls', { at: 6 })],
+        [checkpoint('changed', ['a.ts'])],
+      ]) {
+        const { container, rerender } = await render(turns(...between), { height: 600 });
+        await frames();
+        const tops = () =>
+          [...container.querySelectorAll('.cui-timeline-row')].map((row) => box(row).top);
+        const before = tops();
+        for (const words of ['Fix it', 'Fixed.', 'Any time.']) {
+          const what = `${words} at ${width}`;
+          const row = rowOf(container, words);
+          const meta = row.querySelector<HTMLElement>('.cui-msg-meta');
+          const button = row.querySelector<HTMLButtonElement>('.cui-msg-meta button');
+          if (meta === null || button === null) throw new Error(`No line: ${what}.`);
+          await act(async () => button.focus({ preventScroll: true }));
+          await expect.poll(() => getComputedStyle(meta).opacity).toBe('1');
+          expect(tops(), what).toEqual(before);
+          // Its own middle is what a press there reaches.
+          const at = box(button);
+          const pressed = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+          expect(button.contains(pressed), what).toBe(true);
+          // It is over no text, and over no other row's bubble or button.
+          for (const other of container.querySelectorAll(
+            '.cui-markdown, .cui-user-message, .cui-log-line, .cui-log-turn-button',
+          )) {
+            const area = box(other);
+            const line = box(meta);
+            const apart =
+              line.right <= area.left + 0.5 ||
+              line.left >= area.right - 0.5 ||
+              line.bottom <= area.top + 0.5 ||
+              line.top >= area.bottom - 0.5;
+            expect(apart, `${what}, over ${other.className}: ${other.textContent}`).toBe(true);
+          }
+          await act(async () => button.blur());
+        }
+        const list = container.querySelector('.cui-timeline');
+        expect(list?.scrollWidth).toBe(list?.clientWidth);
+        await rerender(null);
+        // The next one is drawn in its place, at the top of the page.
+        container.remove();
+      }
+    }
+  });
+
+  it('leaves the list’s own button above the rows', async () => {
+    const { container } = await render(
+      <ConversationTimeline
+        projection={projectionOf(
+          Array.from({ length: 30 }, (_, index) =>
+            userMessage(`m${index}`, index, `Message ${index}`),
+          ),
+        )}
+        status="live"
+      />,
+      { height: 300 },
+    );
+    await frames();
+    const scroller = container.querySelector<HTMLElement>('.cui-timeline');
+    await act(async () => scroller?.scrollTo({ top: 40 }));
+    await frames();
+    const button = container.querySelector('.cui-to-end');
+    if (button === null) throw new Error('No button.');
+    const at = box(button);
+    expect(
+      button.contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)),
+    ).toBe(true);
+  });
+});
+
+describe('every text', () => {
+  /** A colour as it is seen over what is behind it, in 0–255. */
+  function seen(colours: readonly string[]): readonly number[] {
+    const canvas = document.createElement('canvas');
+    const pen = canvas.getContext('2d', { willReadFrequently: true });
+    if (pen === null) throw new Error('No canvas.');
+    for (const colour of ['#fff', ...colours]) {
+      pen.fillStyle = colour;
+      pen.fillRect(0, 0, 1, 1);
+    }
+    return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  }
+  const brightness = (rgb: readonly number[]) => {
+    const [red = 0, green = 0, blue = 0] = rgb.map((each) => {
+      const part = each / 255;
+      return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  function contrast(element: Element): number {
+    const behind: string[] = [];
+    for (let each: Element | null = element; each !== null; each = each.parentElement) {
+      behind.unshift(getComputedStyle(each).backgroundColor);
+    }
+    const back = brightness(seen(behind));
+    const front = brightness(seen([...behind, getComputedStyle(element).color]));
+    return (Math.max(back, front) + 0.05) / (Math.min(back, front) + 0.05);
+  }
+
+  for (const appearance of ['light', 'dark'] as const) {
+    it(`reads on a ${appearance} page: 4.5 to 1 at least`, async () => {
+      const problems: string[] = [];
+      for (const item of [
+        ...TEXT_ITEMS,
+        assistantMessage('hidden', 90, '```ts\nconst a\u200b = 1;\n```'),
+      ]) {
+        const { container, rerender } = await render(
+          <div className="consola-conversation">
+            <TurnItemView item={item} />
+          </div>,
+          { appearance },
+        );
+        await frames(2);
+        if (item.id === 'text-code') {
+          await expect
+            .poll(() => container.querySelectorAll('[class^="cui-code-"]:is(span)').length, {
+              timeout: 30_000,
+            })
+            .toBeGreaterThan(25);
+        }
+        for (const element of container.querySelectorAll(
+          '.cui-msg-time, .cui-code-title, .cui-msg-fold-button, .cui-item-detail, .cui-item-label, .cui-log-label, .cui-log-time, .cui-msg-step-text, .cui-code-hidden, .cui-markdown p, .cui-markdown li, .cui-markdown td, .cui-markdown th, .cui-markdown code, .cui-code-pre span, summary',
+        )) {
+          if (element.textContent?.trim() === '' || element.closest('[data-active]') !== null) {
+            continue;
+          }
+          const ratio = contrast(element);
+          if (ratio < 4.5) {
+            problems.push(
+              `${element.className || element.tagName} "${element.textContent?.slice(0, 20)}" ${ratio.toFixed(2)}`,
+            );
+          }
+        }
+        await rerender(null);
+      }
+      expect([...new Set(problems)]).toEqual([]);
+    });
+  }
 });

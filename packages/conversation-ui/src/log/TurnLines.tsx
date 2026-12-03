@@ -2,7 +2,7 @@
  * The lines about a turn as a whole: "Working for 4m 12s" while it runs, the line it folds to once
  * it is over, and "Thinking" while nothing else is under way.
  */
-import { formatDuration } from '@consola/conversation-client/shared/duration';
+import { workedFor } from '@consola/conversation-client/work-log/turn';
 import { useEffect, useState } from 'react';
 
 import { ItemRow } from '../items/parts.tsx';
@@ -10,12 +10,6 @@ import type { FoldEntry, ThinkingEntry, WorkingEntry } from '../timeline/entries
 import { useLog } from './context.ts';
 import { ChevronIcon } from './icons.tsx';
 import { LogLine } from './LogLine.tsx';
-
-/** Whole seconds, then minutes and seconds. */
-export function workedFor(milliseconds: number): string {
-  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
-  return seconds < 60 ? `${seconds}s` : formatDuration(seconds * 1000);
-}
 
 /** The time since `from`, by the second. It draws itself again, and nothing around it. */
 function Elapsed({ from }: { readonly from: number }) {
@@ -57,7 +51,7 @@ export function FoldView({ entry }: { readonly entry: FoldEntry }) {
           className="cui-log-turn-button"
           onClick={() => {
             hold();
-            state.setFold(entry.foldId, !entry.open);
+            state.setFold(entry.foldId, !entry.open, entry.kept);
           }}
           type="button"
         >

@@ -83,7 +83,7 @@ const GO_ONE_LINE_STRUCT = String.raw`(?<=\{)((?:\s*(?:(?:\w+,\s*)+{0,1}\w+\s+)?
  *   names in one, since the hex digits after the first are letters of the name anyway.
  * - Go's rule for a struct written on one line nests a repeat in a repeat. It matches nothing.
  */
-function safeRegex(pattern: string): string {
+export function safeRegex(pattern: string): string {
   if (pattern.startsWith(GO_ONE_LINE_STRUCT)) return '(?!)';
   return pattern.replaceAll(String.raw`\\(?:\h{1,6}|.)`, String.raw`\\.`);
 }

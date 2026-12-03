@@ -7,10 +7,12 @@ import {
   terminalOutputSpans,
 } from '@consola/conversation-client/shared/terminal-output';
 import type { TerminalSpanStyle } from '@consola/conversation-client/shared/terminal-output';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 
 import type { WorkStep } from '../timeline/nodes.ts';
+import { cutEdges } from './cutEdges.ts';
+import { readable } from './readable.ts';
 import { useCommandOutput } from './reads.ts';
 import type { DetailState } from './reads.ts';
 
@@ -20,15 +22,28 @@ const FOLLOW_SLACK_PX = 8;
 /** What an opened row says when there is nothing kept to show. */
 export const NOT_KEPT_WORDS = 'The output was not kept with the conversation.';
 
+/** Reads what could not be read once more. */
+export const TRY_AGAIN = 'Try again';
+
 const colour = (light: string | undefined, dark: string | undefined): string | undefined =>
   light === undefined || dark === undefined ? undefined : `light-dark(${light}, ${dark})`;
 
-/** One span's look in both appearances: the page's own picks which one is drawn. */
+/**
+ * One span's look in both appearances: the page's own picks which one is drawn. A dimmed span is
+ * dimmed by its colour, never by its opacity, as far as its words still stand out.
+ */
 function spanStyle(light: TerminalSpanStyle, dark: TerminalSpanStyle): CSSProperties {
-  const color = colour(light.color, dark.color);
+  const { opacity, ...plain } = light;
+  const dim = opacity !== undefined;
+  const drawn = (style: TerminalSpanStyle, appearance: 'light' | 'dark') =>
+    style.color === undefined
+      ? undefined
+      : readable(style.color, { appearance, background: style.backgroundColor, dim });
+  const color =
+    colour(drawn(light, 'light'), drawn(dark, 'dark')) ?? (dim ? 'var(--cui-log-dim)' : undefined);
   const backgroundColor = colour(light.backgroundColor, dark.backgroundColor);
   return {
-    ...light,
+    ...plain,
     ...(color === undefined ? {} : { color }),
     ...(backgroundColor === undefined ? {} : { backgroundColor }),
   };
@@ -76,7 +91,10 @@ export function ReadingLine({
     case 'failed':
       return (
         <div className="cui-log-note" data-tone="danger">
-          Could not load this: {reading.reason}
+          Could not load this: {reading.reason}{' '}
+          <button className="cui-log-retry" onClick={reading.retry} type="button">
+            {TRY_AGAIN}
+          </button>
         </div>
       );
     default:
@@ -95,18 +113,27 @@ export function CommandOutput({ step }: { readonly step: WorkStep }) {
     if (element !== null && following.current) element.scrollTop = element.scrollHeight;
   }, [text]);
 
+  const box = useCallback((element: HTMLDivElement | null) => {
+    scroller.current = element;
+    return cutEdges(element);
+  }, []);
+
   if (text === '') return <ReadingLine empty="No output." reading={reading} />;
   return (
-    <div
-      className="cui-log-output"
-      onScroll={({ currentTarget }) => {
-        const { scrollHeight, scrollTop, clientHeight } = currentTarget;
-        following.current = scrollHeight - scrollTop - clientHeight <= FOLLOW_SLACK_PX;
-      }}
-      ref={scroller}
-    >
-      {truncated ? <div className="cui-log-cut">Earlier output is not shown</div> : null}
-      <TerminalText text={text} />
-    </div>
+    <>
+      <div
+        className="cui-log-output"
+        onScroll={({ currentTarget }) => {
+          const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+          following.current = scrollHeight - scrollTop - clientHeight <= FOLLOW_SLACK_PX;
+        }}
+        ref={box}
+      >
+        {truncated ? <div className="cui-log-cut">Earlier output is not shown</div> : null}
+        <TerminalText text={text} />
+      </div>
+      {/* What came before it failed stays. */}
+      {reading.state === 'failed' ? <ReadingLine empty={null} reading={reading} /> : null}
+    </>
   );
 }

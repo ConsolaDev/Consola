@@ -1,5 +1,4 @@
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
-import type { ToolCallVisibility } from '@consola/conversation-client/work-log/presentation';
 import type { ChatAttachment } from '@consola/conversation';
 import { createContext, useContext } from 'react';
 
@@ -56,8 +55,6 @@ export interface ConversationViewSettings {
   readonly onOpenFileChange?: ((change: OpenFileChange) => void) | undefined;
   /** The folder the session works in, which paths are shortened against. */
   readonly workspaceRoot?: string | undefined;
-  /** Which tool rows are drawn (t3's setting); every one by default. */
-  readonly toolCallVisibility?: ToolCallVisibility | undefined;
 }
 
 const DEFAULT_SETTINGS: ConversationViewSettings = { imagePolicy: NO_IMAGES };

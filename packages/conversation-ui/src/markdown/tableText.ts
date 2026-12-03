@@ -2,6 +2,7 @@
  * A drawn table as Markdown, for its copy button: its rows and cells read from the cleaned tree,
  * never from the message's source, which can hold text the table does not show.
  */
+import { withoutHiddenCharacters } from '@consola/harness-core/shared/hiddenCharacters';
 import type { Element, ElementContent } from 'hast';
 
 const ROW_GROUPS = new Set(['thead', 'tbody', 'tfoot']);
@@ -17,6 +18,7 @@ const rowsOf = (table: Element): readonly Element[] =>
 
 const ALIGNMENTS: Readonly<Record<string, string>> = { left: ':--', center: ':-:', right: '--:' };
 
+/** What a cell draws: none of it hidden. */
 const plainText = (node: ElementContent): string =>
   node.type === 'text'
     ? node.value
@@ -47,7 +49,7 @@ function inline(node: ElementContent): string {
 
 /** A cell on one line. */
 const cellText = (cell: Element): string =>
-  cell.children.map(inline).join('').replaceAll(/\s+/gu, ' ').trim();
+  withoutHiddenCharacters(cell.children.map(inline).join('')).replaceAll(/\s+/gu, ' ').trim();
 
 export function tableText(table: Element): string {
   const rows = rowsOf(table).map((row) =>
