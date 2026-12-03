@@ -357,8 +357,9 @@ function ChangeActsAs({
       setRefused(wrong);
       goTo(wrong);
       const [other] = Object.values(rest);
-      if (other !== undefined)
+      if (other !== undefined) {
         setFailure({ title: NOTHING_CHANGED, words: other, saveAnyway: false });
+      }
       return;
     }
     setFailure({

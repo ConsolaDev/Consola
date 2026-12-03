@@ -97,15 +97,18 @@ The app is built in layers, and imports point inward only.
   and the dialog's form, `newMcpDraft`, `draftOf`, `suggestMcpName`,
   `headerChoiceOf`, `withOwner`, `withAccess`, `grantsChanged`, and how the
   dialog mounts, opens and closes: `mcpDialogKey`, `openMcpDialog`,
-  `mcpDialogClosed`, and the MCPs page's id, `MCPS_SECTION_ID`; signing in
-  to one: `withAuth`, `asksForSignIn`, `offerFor`, `SignInOffer`,
-  `readMcpSignInResult`, `isSignInAddress`), the well-known
+  `mcpDialogClosed`, and the MCPs page's id, `MCPS_SECTION_ID`; what a server
+  takes: `asksForSignIn`, `offerFor`, `SignInOffer`, `waysOf`, `tokenTo`; who
+  a connection acts as: `withAuth`, `authOf`, `actsAsNoOne`, `startOn`,
+  `readMcpSignInResult`, `isSignInAddress`), who agents act as and what a
+  service account is given by (`mcpActAs.ts`: `actAsNow`, `methodNow`,
+  `secretProblems`), the well-known
   services the dialog can start from (`mcpCatalogue.ts`: `MCP_CATALOGUE`,
   `catalogueAddress`, `draftFromCatalogue`; not the API's public plugin
   catalog), the MCPs page's two lists (`mcpList.ts`) and addresses
   (`mcpsRoute.ts`) and their sentences (`mcpConnectionMessages.ts`, the
-  page's name in them `MCPS_PLACE`, and a sign-in's: `accountUseWords`,
-  `otherSiteWarning`, `actsAsWords`, `signInResultWords`, `noSignInWords`; see "MCP
+  page's name in them `MCPS_PLACE`, and who agents act as: `accountUseWords`,
+  `otherSiteWarning`, `actsAsIdentity`, `credentialsWords`, `signInResultWords`; see "MCP
   connections"); agent plugins (`plugins.ts`: the
   contract's types, `PLUGIN_PARTS`, `oneLine`, `linkProblem`,
   `sourceUrl`, the lists' order and search, `entryState`,
@@ -233,8 +236,8 @@ The app is built in layers, and imports point inward only.
   loads only once there is a conversation to show (live, or from an ended
   session's record), and which shows `AgentRunReport` until then (see "A run's
   session"), Customize's `McpsPage.tsx` with
-  `McpConnections.tsx`, `McpRows.tsx`, `McpDrawer.tsx`, `McpTools.tsx` and
-  `McpConnectionDialog.tsx` (see "MCP connections"), Customize's plugin pages
+  `McpConnections.tsx`, `McpRows.tsx`, `McpDrawer.tsx`, `McpActsAs.tsx`, `ActAs.tsx`
+  (with `useActAs.ts`), `McpTools.tsx` and `McpConnectionDialog.tsx` (see "MCP connections"), Customize's plugin pages
   (`PluginsPage.tsx` with
   `LinkedPluginsPage`, `PluginDrawer`, `PluginDialog`, `AddFromGitHubDialog`,
   `PluginRows`, `PrivateSources`, `SourceSync`, what agents get of one, `PluginGiven.tsx`,
@@ -1575,7 +1578,7 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactorySession.css`, `ui/FactoryDefinition.css`,
   `ui/NewFactoryDialog.css`,
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
-  `ui/McpConnections.css`, `ui/Plugins.css`, `ui/CodeReader.css`,
+  `ui/ActAs.css`, `ui/McpConnections.css`, `ui/Plugins.css`, `ui/CodeReader.css`,
   `ui/MarkdownViewToggle.css`,
   `ui/GeneralPage.css`,
   `ui/ConnectionsPage.css`,
@@ -1874,8 +1877,8 @@ plainly (`not-configured`).
 
 ## MCP connections
 
-Remote MCP servers an owner or admin connects by address and API key, or by
-signing in to them (below), for the workspace or one factory (CON-228, the
+Remote MCP servers an owner or admin connects by address, acting as a service
+account or as a person (below), for the workspace or one factory (CON-228, the
 Linear design "Cloud · Design: MCP connections for agents in sandboxes",
 §5.5). The API is the authority on
 everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
@@ -1888,8 +1891,9 @@ answer holds a key, and the page never keeps one.
   lists (`domain/mcpList.ts`), a server in one of them, once. **Added** is each
   connection the person sees (`addedMcps`): its logo, its name, its host (and
   the factory whose own it is) and how it stands (`connectionState`: Connected,
-  Sign in again, Key needed…), with the one thing it waits for at its right
-  (`needOf`: Sign in, Enter key) or Manage. **Available** is what is not added
+  Sign in again, Key needed, Credentials refused…), with the one thing it waits
+  for at its right (`needOf`, `needLabel`: Set up, Sign in again, Enter key, Enter
+  credentials), which opens it on the question of who agents act as, or Manage. **Available** is what is not added
   (`availableMcps`): the servers installed plugins name that can be connected,
   plugins that name one address sharing a row, then the well-known services no
   plugin names, then those that can't be connected, each with Connect for
@@ -1903,12 +1907,14 @@ answer holds a key, and the page never keeps one.
   is room) has an address of its own (`domain/mcpsRoute.ts`):
   `#/mcps/<connectionId>`, `#/mcps/plugins/<installId>/<name>` and
   `#/mcps/services/<id>`, the last two leading to the connection once there is
-  one (`mcpAt`). A connection's says its health in words when it is not ok, its
+  one (`mcpAt`). A connection's says who it acts as (below), its health in
+  words when it is not ok and no person can put it right there, its
   tools as chips (`ToolChips`: read-only, then those that can change things)
-  with when they were read, who it is granted to, what sharing it means, and
-  its facts; for owners and admins Check (never where nobody signed in yet,
-  `mayCheck`), Edit, its sign-in and Remove, the last two asking first, in
-  place, where Escape answers and goes no further. Check is off, saying why, on a server with no relay (`relayConfigured`). A server that
+  with when they were read, who it is granted to, and
+  its facts; for owners and admins Check (never where it acts as no one,
+  `mayCheck`), Edit, Change and Remove, the last two asking
+  in place, where Escape answers (`DetailDrawer`'s `onEscape`, wherever the
+  keyboard is) and goes no further. Check is off, saying why, on a server with no relay (`relayConfigured`). A server that
   is not added says what to weigh first (`trustServerWords`, by its host). What a
   server is, which may stand beside its vendor's logo, is said in Consola's own words for a
   well-known service, else as the plugin's that names it (`aboutMcp`: "The Jira plugin says: …"). Under
@@ -1921,14 +1927,16 @@ answer holds a key, and the page never keeps one.
 - **The dialog** (`ui/McpConnectionDialog.tsx`, a native modal `<dialog>`
   drawn as New factory's, at the page's root so a reload behind it never
   closes it): the well-known services as logos to start from, the name, the
-  name in files (suggested, `suggestMcpName`), the address, how it is signed in
-  to (below), the API key (a password field, write-only: empty in an edit keeps
-  it), how the key is sent (`Authorization: Bearer`, or another header), the
+  name in files (suggested, `suggestMcpName`), the address, who agents act as
+  (below; an edit has only an API key's own field, write-only, empty to keep
+  it, and how it is sent), the
   owner, and who may use it (each factory None, Read or Read and write, none
   by default; a factory's own Read or Read and write, Read by default). For a
   server that is known already, a plugin's or a well-known one, the name, the
   name in files, the address and the owner are one summary with Change (`Known`),
-  so the factories, the warning and the button fit at 860px. Its address is
+  so what the question asks for, five factories and the button fit at 860px; its
+  buttons stay in sight however long it is, and it opens at the top of the place
+  it would fill, so what unfolds in it moves nothing above. Its address is
   always shown whole, and it opens into its fields when one of them is refused
   or its address has a part to fill in. An edit sends only what changed
   (`changesOf`), then the grants when they did,
@@ -1942,46 +1950,53 @@ answer holds a key, and the page never keeps one.
   is still closed as it arrives (`mcpDialogClosed`): `close()` queues the
   event, so the one its own effect's cleanup sends under StrictMode arrives
   after the effect opened it again, and must not unmount it.
-- **Signing in** (CON-270; `apps/cloud-api/AGENTS.md`, "Signing in to an
-  MCP server"). The Add dialog asks the API, once typing settles on a whole
-  address (`asksForSignIn`), whether the server offers a sign-in Consola can
-  use (`signInOptions`: the relay asks it), and says how that stands on one line
-  under the address, whose room it keeps (`SignInStatus`, `offerOf`). No key is
-  asked for until the server answered, unless the person chose a key. Where it
-  offers a sign-in, "Sign in with Notion" is the dialog's main button
-  (`signInWithLabel`: the vendor whose host the server's is, else that
-  host), chosen for the person until they choose, and "Use an API key instead"
-  a quiet link beside it; where it does not, the key's form, with why
-  (`noSignInWords`); where it could not be asked, the key's form, with why
-  (`signInUnknownWords`). Try again asks the same address again where that could
-  end otherwise (`mayAskAgain`). An answer counts only for the address it was
-  asked for (`offerFor`), and one that offers no sign-in puts the form back on
-  the key, whatever was chosen for another address. Choosing a
-  sign-in drops a key typed and its header (`withAuth`), so none is sent.
-  Before the person leaves, the dialog says whose account which server will
-  use, by host and never by the name shown (`accountUseWords`: "You sign in at
-  <sign-in host>. The server at <server's host> then uses your account there,
-  …"), and
-  warns, naming both, when the API says they are not one site
-  (`otherSiteWarning`); while the server is asked, the button is off. It adds the connection, starts the sign-in (`startSignIn`, with the
-  address and host shown, which the API refuses if either changed:
-  `address-changed`, `sign-in-moved`) and sends the browser to the
-  service's page (`goToSignIn`, only an https page, or loopback in
-  development: `isSignInAddress`). One that cannot start leaves the
-  connection listed, saying why. A connection that signs in says who it acts as
-  (`actsAsWords`, the members' names read beside the list, someone no longer
-  in the workspace said so), with Sign in or Sign in again for owners and admins,
-  which asks the server first where its people sign in now, then the person,
-  in place, with the same sentence and warning; its health says what
-  its sign-in needs (`connectionHealthWords`), and why when the person it acted
-  as left (`reconnectReason`). The API sends the person back
+- **Who agents act as** (CON-270; `apps/cloud-api/AGENTS.md`, "Signing in to
+  an MCP server" and what follows it) is one question, the same in the Add dialog
+  and in a connection's drawer (`ActAsForm`, its state in `useActAs`): a
+  **service account** or **the person**, two cards that are radios, always both
+  shown. The API is asked what the server takes (`signInOptions`: the relay asks
+  it) once typing settles on a whole address; while it is, a card keeps its room
+  with bones in it. The one the server can't do is off and says why
+  (`signInOffWords`, `clientSecretOffWords`). Nothing is chosen for the person
+  where both can be used; where only one can, it is (`actAsNow`). An answer counts
+  only for the address it was asked for (`offerFor`), and Try again asks the same
+  address again where that could end otherwise (`mayAskAgain`).
+  - A service account is given by an API key, which can always be tried, or by a
+    client ID and secret where the server takes them, the one its service
+    recommends first (`methodsOf`); once something is typed, the way it is typed
+    for stays. Each says the one host it is sent to, with a warning where a
+    secret's is another site than the server's (`otherTokenSiteWarning`). A
+    pasted key is never called a service account's: agents act as whoever it
+    belongs to. "How to get one" is the catalogue's, by the server's address.
+  - Choosing the person drops every secret typed (`withAuth`). Before they leave,
+    it says whose account which server will use, by host and never by the name
+    shown (`accountUseWords`), and warns, naming both, when the API says they are
+    not one site (`otherSiteWarning`). The dialog adds the connection, starts the
+    sign-in (`startSignIn`, with the address and host shown, which the API refuses
+    if either changed: `address-changed`, `sign-in-moved`) and sends the browser to
+    the service's page (`goToSignIn`, only an https page, or loopback in
+    development: `isSignInAddress`). One that cannot start leaves the connection
+    listed, saying why.
+  - A connection's drawer says who it **acts as** (`ActsAsSection`,
+    `actsAsIdentity`): a person by name, or one no longer in the workspace, a
+    service account, whoever its key belongs to, or no one. Where it acts as no one
+    both ways are offered there and then; where it waits for something, that comes
+    first, with why (`needWhy`). Change asks the question in place, says who keeps
+    their access (`accessKeptWords`) and what happens to what it used
+    (`oldCredentialWords`), and tries new credentials first
+    (`setCredentials`): what does not work changes nothing, says which host refused
+    (`credentialsWords`), and may be saved all the same (`maySaveAnyway`). A change
+    that worked is said quietly under it (`actsNowWords`). A sentence that a
+    service account is better stands only beside the button that does it.
+
+  A sign-in ends back on the page. The API sends the person back
   to `/?mcp=<result>#/mcps/<connectionId>`, or `#/mcps` where it may not name
   the connection. The page reads the result (`takeMcpSignInResult`, which clears
   it a moment later, so StrictMode's second run of the effect reads it too) and
   says it in words (`signInResultWords`), a result this build does not know as
   `unknown`, never shown raw: at the top of the connection's drawer until it
   closes, with Try again where another sign-in could end otherwise
-  (`mayTryAgain`), or on the page when the address names no connection. Anyone
+  (`mayTryAgain`), or under who it acts as when it worked and its tools were read, or on the page when the address names no connection. Anyone
   may write an address that says a sign-in worked, so that is believed only over
   a connection that signs in and acts as the person looking (`signInResultFor`),
   and never on the page itself. One whose server then refused the new token says
@@ -1992,9 +2007,11 @@ answer holds a key, and the page never keeps one.
 - **Well-known services** (`domain/mcpCatalogue.ts`, `MCP_CATALOGUE`, a short
   list of the page's own: not the API's public plugin catalog, which holds
   plugins synced from GitHub, nor Connections' catalogue): Atlassian,
-  Notion, Miro and Coralogix (with its regions), each its name, address, the
-  ways it takes, what it is for and who may connect it, read on each vendor's
-  documentation and public metadata on 2026-12-02. Available lists those that
+  Notion, Miro and Coralogix (with its regions), each its name, address, what it
+  is for, who may connect it, and what a service account is there, with the steps
+  to get one and the vendor's own page (`serviceAccount`), read on each vendor's
+  documentation and public metadata on 2026-12-02 and 2026-12-03. Claim nothing
+  there that the vendor's page does not say. Available lists those that
   are not added, and "Start from" in the Add dialog fills the form from one
   (`draftFromCatalogue`); nothing else about them is special: the API
   asks each server how it is signed in to, as for any address. The list is not
@@ -2018,9 +2035,8 @@ answer holds a key, and the page never keeps one.
   default, and the header and scheme of its one placeholder header, the
   dialog's own `Authorization: Bearer` otherwise; never a key). One that can't
   be connected says why (a program, SSE, no address, not `https`). The dialog offers the
-  server's sign-in as for any address, asked only while the address keeps the
-  plugin's rules, and signing in is the main way there too, whether or not the
-  plugin names a key; choosing the key puts the plugin's header back
+  same question as for any address, the server asked only while the address keeps the
+  plugin's rules; choosing the key puts the plugin's header back
   (`withAuth`).
   The dialog holds the address to the plugin's (`pluginAddressProblem`): a
   part inside the host takes one label, the whole host a host name, the

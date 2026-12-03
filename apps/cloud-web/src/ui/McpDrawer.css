@@ -54,6 +54,14 @@
   overflow-wrap: anywhere;
 }
 
+/* A long one keeps to a few lines; its title says it whole. */
+.mcps-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
 .mcps-address {
   display: flex;
   align-items: flex-start;

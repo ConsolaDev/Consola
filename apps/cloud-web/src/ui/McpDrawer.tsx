@@ -387,7 +387,6 @@ export function ConnectionDrawer({
   const place: McpHealthPlace = !canManage ? 'member' : noRelay ? 'servers-no-relay' : 'servers';
   const [pending, setPending] = useState<'check' | 'remove' | null>(null);
   const [asking, setAsking] = useState(false);
-  const signsIn = connection.auth === 'oauth';
   const noOne = actsAsNoOne(connection);
   // The question of who agents act as, open; it goes with the drawer.
   const [changing, setChanging] = useState<ActsAsStart | null>(null);
@@ -493,13 +492,21 @@ export function ConnectionDrawer({
     const { clientId, scope } = connection.serviceAccount;
     facts.push({
       label: CLIENT_ID_FACT,
-      value: <code className="mcps-mono">{oneLine(clientId, 512)}</code>,
+      value: (
+        <code className="mcps-mono mcps-clamped" title={clientId}>
+          {oneLine(clientId, 512)}
+        </code>
+      ),
       wide: true,
     });
     if (scope !== null) {
       facts.push({
         label: 'Scopes',
-        value: <code className="mcps-mono">{scope}</code>,
+        value: (
+          <code className="mcps-mono mcps-clamped" title={scope}>
+            {scope}
+          </code>
+        ),
         wide: true,
       });
     }
