@@ -180,7 +180,46 @@ const clockTurn = (ago: number) => {
 interface State {
   readonly live: boolean;
   readonly make: () => OrchestrationV2ThreadProjection;
+  /** What comes after it, one change at a time. */
+  readonly next?: ReadonlyArray<() => OrchestrationV2ThreadProjection>;
 }
+
+/** The owner's turn, from its first step to its end: how many steps ended, and what runs then. */
+const slowTurn = (done: number, running: boolean, ending?: 'says' | 'over') => () => {
+  const from = now() - 29;
+  const titles = ['Run the slow script', 'Run the tests', 'Read the report', 'List what changed'];
+  const steps = titles.slice(0, done + (running ? 1 : 0)).map((title, index) =>
+    command(`slow-${index}`, index === 0 ? 'sh slow.sh' : `node step-${index}.js`, {
+      at: from + 12 + index * 3,
+      until: from + 14 + index * 3,
+      title,
+      status: index < done ? 'completed' : 'running',
+      ...(index < done ? { output: 'first line\nsecond line\nthird line' } : {}),
+    }),
+  );
+  const words = answer('end', 'Both ran, and the tests pass.', {
+    at: from + 27,
+    streaming: ending === 'says',
+    status: ending === 'says' ? 'running' : 'completed',
+  });
+  return threadOf(
+    [
+      prompt('ask', 'Run sh slow.sh in the foreground, then node test.js.', { at: from }),
+      thought(
+        'why',
+        'I’m going to run sh slow.sh in the foreground and then node test.js. If it fails, I will read its report.',
+        { at: from + 2, until: from + 4 },
+      ),
+      ...steps,
+      ...(ending === undefined ? [] : [words]),
+    ],
+    [
+      ending === 'over'
+        ? run(RUN_1, 'completed', { from, to: from + 29 })
+        : run(RUN_1, 'running', { from }),
+    ],
+  );
+};
 
 export const STATES = {
   live: {
@@ -204,6 +243,42 @@ export const STATES = {
         ],
         [run(RUN_1, 'running', { from: now() - 252 })],
       ),
+  },
+  inPlace: {
+    live: true,
+    make: slowTurn(0, true),
+    next: [
+      slowTurn(1, false),
+      slowTurn(1, true),
+      slowTurn(2, false),
+      slowTurn(3, true),
+      slowTurn(4, false, 'says'),
+      slowTurn(4, false, 'over'),
+    ],
+  },
+  doneAndRunning: { live: true, make: slowTurn(2, true) },
+  settled: { live: true, make: slowTurn(4, false, 'says'), next: [slowTurn(4, false, 'over')] },
+  manyRunning: {
+    live: true,
+    make: () => {
+      const { from, opening, runs } = clockTurn(80);
+      const titles = ['Lint', 'Types', 'Unit tests', 'Browser tests', 'Build', 'Docs'];
+      return threadOf(
+        [
+          ...opening,
+          command('a1', 'git status', { at: from + 5, title: 'Look at what changed', output: 'M' }),
+          command('a2', 'pnpm install', { at: from + 6, title: 'Install', output: 'Done' }),
+          ...titles.map((title, index) =>
+            command(`quiet-${index}`, `pnpm ${title}`, {
+              at: from + 10 + index * 5,
+              title,
+              status: 'running',
+            }),
+          ),
+        ],
+        runs,
+      );
+    },
   },
   waitingApproval: {
     live: true,
