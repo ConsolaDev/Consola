@@ -1461,7 +1461,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   The work log (`log/WorkLog.browser.test.tsx`): folds and groups opened with
   Enter and Space and named for a screen reader, labels whole in the page and
   cut on the line, the time on hover and focus, a group's box and its following,
-  rows open after scrolling and a remount, a pressed row that does not move;
+  rows open after scrolling and a remount, a group of 2,000 rows drawn near its
+  box alone, a row opened below the view brought into sight and no other, a turn
+  that ends around an open row; Try again, faded edges, words that stand out;
   nothing read while closed, every state of an opened row, output in its colours
   and as text in both appearances, an edit's change and Open in Changes, a tool,
   a thought, a subagent, an answered question; the shimmer, a timer that draws
