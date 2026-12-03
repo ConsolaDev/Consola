@@ -258,7 +258,14 @@ export function headerNameHint(scheme: McpConnection['scheme']): string {
 }
 /** Said when someone else changed a connection while this was saved. */
 export const EDIT_CROSSED =
-  'Someone else changed this connection meanwhile, so nothing was saved. Close this, look at it now, then edit it again.';
+  'Someone else changed this connection meanwhile, so nothing was saved. Any key you typed was cleared.';
+/** Said when its address is not the one the form was opened with. */
+export const EDIT_MOVED =
+  'This connection’s address changed meanwhile, so nothing was saved. Any key you typed was cleared.';
+/** Opens the form, or the question, again on the connection as it is now. */
+export const SHOW_AGAIN = 'Show it again';
+/** Said when it could not be read again. */
+export const SHOW_AGAIN_FAILED = 'It couldn’t be read again. Try again in a moment.';
 
 /** Under an edit's key, which another address needs again. */
 export function keyEditHint(moved: boolean): string {
@@ -555,8 +562,7 @@ export function signInStartWords(
 }
 
 /** Said when a connection moved while the person was choosing: nothing went anywhere. */
-const ADDRESS_CHANGED =
-  'This connection’s address changed meanwhile, so nothing was sent. Look at its address now, then try again.';
+const ADDRESS_CHANGED = 'This connection’s address changed meanwhile, so nothing was sent.';
 
 /** Why the credentials just typed changed nothing. */
 export function credentialsWords(
@@ -577,9 +583,9 @@ export function credentialsWords(
     case 'address-changed':
       return ADDRESS_CHANGED;
     case 'connection-changed':
-      return 'Someone else changed who it acts as meanwhile, so nothing of yours was saved. Look at it now, then try again.';
+      return 'Someone else changed who it acts as meanwhile, so nothing of yours was saved. What you typed was cleared.';
     case 'token-host-moved':
-      return 'This server would now have the secret sent somewhere else than you were told, so it wasn’t sent. Look at where, then try again.';
+      return 'This server would now have the secret sent somewhere else than you were told, so it wasn’t sent, and what you typed was cleared. Look at where, then enter it again.';
     case 'other-site':
       return 'This server’s secret goes to another site, so it wasn’t sent. Say that you trust it, then try again.';
     case 'too-many':

@@ -17,6 +17,8 @@ import {
   mcpConnectionChecked,
   mcpDialogClosed,
   mcpDialogKey,
+  forgetsSecrets,
+  isCrossed,
   maySend,
   mcpFormProblems,
   needsTrust,
@@ -695,6 +697,27 @@ describe('a key and another address', () => {
     expect(mcpFormProblems(held, true, held.url)).toEqual({});
     // A sign-in or a service account has no key to give again: the API forgets what it holds.
     expect(mcpFormProblems({ ...moved, auth: 'oauth' }, true, held.url)).toEqual({});
+  });
+});
+
+describe('a connection someone else changed meanwhile', () => {
+  it('lets go of every secret typed, and shows itself again before anything more is sent', () => {
+    for (const kind of ['connection-changed', 'address-changed']) {
+      expect(isCrossed({ kind })).toBe(true);
+      expect(forgetsSecrets({ kind })).toBe(true);
+    }
+  });
+
+  it('lets go of a secret that would now go to another host', () => {
+    expect(forgetsSecrets({ kind: 'token-host-moved' })).toBe(true);
+    expect(isCrossed({ kind: 'token-host-moved' })).toBe(false);
+  });
+
+  it('keeps what was typed where nothing moved, to try again', () => {
+    for (const kind of ['check-failed', 'other-site', 'relay-unavailable', 'too-many', 'invalid']) {
+      expect(forgetsSecrets({ kind })).toBe(false);
+      expect(isCrossed({ kind })).toBe(false);
+    }
   });
 });
 

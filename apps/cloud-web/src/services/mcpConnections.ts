@@ -272,8 +272,9 @@ export type McpConnectionsService = {
   ): Promise<
     | { kind: 'edited'; connection: McpConnection }
     | Invalid
-    /** Someone changed it meanwhile, and nothing of this was saved. */
+    /** Someone changed it, or its address is not the one the form was opened with: nothing saved. */
     | { kind: 'connection-changed' }
+    | { kind: 'address-changed' }
     | Failure
   >;
   /**
@@ -399,8 +400,10 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
           return { kind: 'edited', connection: data };
         }
         if (response.status === 400) return invalidOf(error) ?? UNAVAILABLE;
-        if (response.status === 409 && codeOf(error) === 'connection_changed') {
-          return { kind: 'connection-changed' };
+        if (response.status === 409) {
+          const code = codeOf(error);
+          if (code === 'connection_changed') return { kind: 'connection-changed' };
+          if (code === 'address_changed') return { kind: 'address-changed' };
         }
         return sharedAnswer(answer) ?? UNAVAILABLE;
       } catch {

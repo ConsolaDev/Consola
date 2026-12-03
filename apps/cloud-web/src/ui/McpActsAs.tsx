@@ -21,6 +21,7 @@ import {
   SAVED_ANYWAY,
   SERVICE_ACCOUNT_STAYS,
   SIGN_IN,
+  SHOW_AGAIN,
   SIGN_IN_FAILED,
   signInStartWords,
   submitWords,
@@ -30,6 +31,8 @@ import {
 import {
   actsAsNoOne,
   draftOf,
+  forgetsSecrets,
+  isCrossed,
   keyHeaderProblem,
   startOn,
   withKeyOption,
@@ -103,6 +106,8 @@ export function ActsAsSection({
         ? needWhy(need, connection)
         : connectionHealthWords(connection, 'member');
   const person = connection.actsAs === me.user.id ? me.user : { name: identity.name, image: null };
+  // Counts the questions asked: one shown again starts from nothing typed.
+  const [round, setRound] = useState(0);
   const asked = useRef<HTMLDivElement>(null);
   const wasChanging = useRef(false);
 
@@ -118,6 +123,7 @@ export function ActsAsSection({
     <DrawerSection title={ACTS_AS_TITLE}>
       {changing !== null ? (
         <ChangeActsAs
+          key={round}
           me={me}
           workspaceId={workspaceId}
           connection={connection}
@@ -131,6 +137,10 @@ export function ActsAsSection({
             onShow(changed);
           }}
           onReload={onReload}
+          onAgain={async () => {
+            await onReload();
+            setRound((last) => last + 1);
+          }}
         />
       ) : (
         <>
@@ -217,7 +227,14 @@ export function ActsAsSection({
  * Why a change came to nothing, and whether what was typed may be kept all the same. `sentTo` is what
  * it was sent to: it is said no longer once that is another server, host or way.
  */
-type Failure = { title: string; words: string; saveAnyway: boolean; sentTo?: string };
+type Failure = {
+  title: string;
+  words: string;
+  saveAnyway: boolean;
+  sentTo?: string;
+  /** The connection is not the one the question was opened on: it is asked again before more. */
+  crossed?: boolean;
+};
 
 /**
  * Who a connection acts as, changed in place: the question, who keeps their access, what happens to
@@ -235,6 +252,7 @@ function ChangeActsAs({
   onClose,
   onChanged,
   onReload,
+  onAgain,
 }: {
   me: Me;
   workspaceId: string;
@@ -245,14 +263,17 @@ function ChangeActsAs({
   onClose: () => void;
   onChanged: (connection: McpConnection, words: string) => void;
   onReload: () => Promise<void>;
+  /** Reads the connection again and asks the question afresh. */
+  onAgain: () => Promise<void>;
 }) {
-  const { url, connectionId } = connection;
+  // The connection as it was when the question opened, whatever is read since: what is sent is for
+  // the address the person was shown, and the API refuses another.
+  const [opened] = useState(connection);
+  const { url, connectionId } = opened;
   const stillOpen = useStillOpen();
   const [header, setHeader] = useState<KeyHeader>(() => {
-    const { header: name, scheme } = draftOf(connection);
-    return connection.auth === 'api_key'
-      ? { header: name, scheme }
-      : { header: '', scheme: 'bearer' };
+    const { header: name, scheme } = draftOf(opened);
+    return opened.auth === 'api_key' ? { header: name, scheme } : { header: '', scheme: 'bearer' };
   });
   const acts = useActAs({
     workspaceId,
@@ -294,6 +315,7 @@ function ChangeActsAs({
     wasPending.current = pending !== null;
   }, [pending]);
 
+  const crossed = failure?.crossed === true;
   const own = actAs === 'service_account' ? acts.problems() : {};
   const headerWrong =
     actAs === 'service_account' && method === 'api_key' ? keyHeaderProblem(header) : null;
@@ -334,15 +356,17 @@ function ChangeActsAs({
       title: SIGN_IN_FAILED,
       words: signInStartWords(answer.kind === 'started' ? { kind: 'unsafe-address' } : answer),
       saveAnyway: false,
+      crossed: isCrossed(answer),
     });
     // What was shown no longer holds: the server is asked again, and the connection read again.
     if (answer.kind === 'sign-in-moved') acts.askAgain();
-    if (answer.kind === 'not-found' || answer.kind === 'address-changed') await onReload();
+    if (answer.kind === 'not-found') await onReload();
   }
 
   async function save(saveAnyway: boolean) {
-    // No button sends a secret to another site without the person's word for it.
-    if (!acts.maySend) return;
+    // No button sends a secret to another site without the person's word for it, nor from a question
+    // that no longer holds.
+    if (!acts.maySend || crossed) return;
     setPending(saveAnyway ? 'anyway' : 'change');
     const answer = await mcpConnectionsService.setCredentials(
       { id: workspaceId },
@@ -387,8 +411,14 @@ function ChangeActsAs({
       }
       return;
     }
+    // Nothing typed for it goes somewhere the person was not shown.
+    if (forgetsSecrets(answer)) {
+      acts.forget();
+      setTried(false);
+    }
     setFailure({
       title: NOTHING_CHANGED,
+      crossed: isCrossed(answer),
       words: credentialsWords(answer, { url, method, tokenHost: token?.tokenHost ?? null }),
       saveAnyway: maySaveAnyway(answer, method),
       // What was tried is of what it was sent to; that it would go elsewhere is of what is next.
@@ -401,18 +431,12 @@ function ChangeActsAs({
     ) {
       acts.askAgain();
     }
-    if (
-      answer.kind === 'not-found' ||
-      answer.kind === 'address-changed' ||
-      answer.kind === 'connection-changed'
-    ) {
-      await onReload();
-    }
+    if (answer.kind === 'not-found') await onReload();
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending !== null || !acts.maySend) return;
+    if (pending !== null || crossed || !acts.maySend) return;
     settle();
     setTried(true);
     if (actAs === null) {
@@ -431,8 +455,8 @@ function ChangeActsAs({
       ? failure
       : null;
   const kept = [
-    accessKeptWords(connection.grants, nameOf),
-    actAs === null ? null : oldCredentialWords(connection, actAs, personOf),
+    accessKeptWords(opened.grants, nameOf),
+    actAs === null ? null : oldCredentialWords(opened, actAs, personOf),
   ].filter((words) => words !== null);
 
   return (
@@ -477,7 +501,7 @@ function ChangeActsAs({
           },
         }}
         keyHint={null}
-        disabled={pending !== null}
+        disabled={pending !== null || crossed}
         onChoose={(_: ActAs) => settle()}
       />
       {shownFailure !== null && (
@@ -485,6 +509,18 @@ function ChangeActsAs({
           {shownFailure.words !== '' && (
             <p>
               <Words text={shownFailure.words} />
+            </p>
+          )}
+          {shownFailure.crossed && (
+            <p>
+              <button
+                type="button"
+                className="mcp-link"
+                disabled={pending !== null}
+                onClick={() => void onAgain()}
+              >
+                {SHOW_AGAIN}
+              </button>
             </p>
           )}
           {shownFailure.saveAnyway && (
@@ -523,7 +559,10 @@ function ChangeActsAs({
           type="submit"
           className="item-button primary"
           disabled={
-            pending !== null || !acts.maySend || (actAs === null && offer.kind === 'asking')
+            pending !== null ||
+            crossed ||
+            !acts.maySend ||
+            (actAs === null && offer.kind === 'asking')
           }
         >
           {pending === 'change' && (

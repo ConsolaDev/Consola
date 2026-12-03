@@ -332,6 +332,12 @@ describe('edit, grants, check and remove', () => {
     expect(await service.edit(SPROCKET, 'c-1', { displayName: 'Tracker 2' })).toEqual({
       kind: 'connection-changed',
     });
+    const moved = harness({
+      'PATCH /api/mcp-connections/c-1': { status: 409, body: { error: 'address_changed' } },
+    });
+    expect(await moved.service.edit(SPROCKET, 'c-1', { apiKey: 'sk-2' })).toEqual({
+      kind: 'address-changed',
+    });
   });
 
   it('never sends a blank header', async () => {

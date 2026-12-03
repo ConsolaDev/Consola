@@ -11,6 +11,7 @@ import {
   credentialsWords,
   DISPLAY_NAME_HINT,
   EDIT_CROSSED,
+  EDIT_MOVED,
   FACTORIES_UNREAD,
   GRANTS_HINT,
   grantsNotSaved,
@@ -27,9 +28,12 @@ import {
   NO_FACTORIES_TO_GRANT,
   NO_RELAY_FOR_CHECK,
   NOT_GRANTED_HINT,
+  NOTHING_CHANGED,
   OWN_ACCESS_HINT,
   OWNER_HINT,
   ownerWords,
+  SHOW_AGAIN,
+  SHOW_AGAIN_FAILED,
   signInStartWords,
   submitWords,
   toolsReadWords,
@@ -45,6 +49,7 @@ import {
   draftOf,
   editChanges,
   fillInWords,
+  forgetsSecrets,
   grantsChanged,
   headerChoiceOf,
   mcpDialogClosed,
@@ -77,6 +82,7 @@ import { ActAsForm } from './ActAs';
 import { BrandTile } from './BrandTile';
 import { Words } from './McpConnections';
 import { ToolChips } from './McpTools';
+import { NoticeCard } from './NoticeCard';
 import { useActAs } from './useActAs';
 import { useStillOpen } from './useStillOpen';
 import './NewFactoryDialog.css';
@@ -192,6 +198,8 @@ export function McpConnectionDialog({
     editing || (draft.name !== '' && service === undefined),
   );
   const [tried, setTried] = useState(false);
+  // Why what the form was opened on is no more: nothing is sent from it until it is shown again.
+  const [crossed, setCrossed] = useState<string | null>(null);
   // What the API said is wrong, until something changes.
   const [refused, setRefused] = useState<McpProblems>({});
   const [pending, setPending] = useState(false);
@@ -367,6 +375,7 @@ export function McpConnectionDialog({
           tokenHost: acts.token?.tokenHost ?? null,
         }),
       });
+      if (forgetsSecrets(answer)) acts.forget();
       // What was shown of the server no longer holds: it is asked again.
       if (
         answer.kind === 'token-host-moved' ||
@@ -385,18 +394,15 @@ export function McpConnectionDialog({
       const answer = await mcpConnectionsService.edit(workspace, latest.connectionId, changes);
       if (answer.kind !== 'edited') {
         setPending(false);
-        refuse(
-          answer.kind === 'invalid'
-            ? answer.messages
-            : {
-                form:
-                  answer.kind === 'connection-changed'
-                    ? EDIT_CROSSED
-                    : messagesForMcpAnswer(answer),
-              },
-        );
-        // Someone changed it meanwhile: the list shows how it is now.
-        if (answer.kind === 'connection-changed') void onSaved();
+        // Nothing typed for it goes to an address the person was not shown.
+        if (forgetsSecrets(answer)) setDraft((last) => ({ ...last, apiKey: '' }));
+        if (answer.kind === 'connection-changed') setCrossed(EDIT_CROSSED);
+        else if (answer.kind === 'address-changed') setCrossed(EDIT_MOVED);
+        else {
+          refuse(
+            answer.kind === 'invalid' ? answer.messages : { form: messagesForMcpAnswer(answer) },
+          );
+        }
         return;
       }
       latest = answer.connection;
@@ -424,9 +430,32 @@ export function McpConnectionDialog({
     setSaved(latest);
   }
 
+  /** Opens the form again on the connection as it is now, nothing typed kept. */
+  async function showAgain(connectionId: string) {
+    setPending(true);
+    const answer = await mcpConnectionsService.load(workspace);
+    setPending(false);
+    const fresh =
+      answer.kind === 'loaded'
+        ? answer.connections.connections.find((each) => each.connectionId === connectionId)
+        : undefined;
+    if (fresh === undefined) {
+      setCrossed(
+        answer.kind === 'loaded' ? messagesForMcpAnswer({ kind: 'not-found' }) : SHOW_AGAIN_FAILED,
+      );
+      return;
+    }
+    setCurrent(fresh);
+    setDraft(draftOf(fresh));
+    setTried(false);
+    setRefused({});
+    setCrossed(null);
+    void onSaved();
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !acts.maySend) return;
+    if (pending || crossed !== null || !acts.maySend) return;
     setTried(true);
     setRefused({});
     const problems = formProblems();
@@ -458,7 +487,7 @@ export function McpConnectionDialog({
   const title = saved
     ? `${editing ? 'Saved' : 'Added'} ${saved.displayName}`
     : mode.kind === 'edit'
-      ? `Edit ${mode.connection.displayName}`
+      ? `Edit ${current?.displayName ?? mode.connection.displayName}`
       : start !== undefined
         ? `Connect ${start.draft.displayName}`
         : folded
@@ -466,6 +495,8 @@ export function McpConnectionDialog({
           : 'Add an MCP';
   // The service the form was started from, while it still carries its name.
   const chosen = MCP_CATALOGUE.find((entry) => entry.name === draft.displayName);
+  // Nothing is typed while it is sent, nor into a form that no longer holds.
+  const off = pending || crossed !== null;
   // The regions its address takes, and the one chosen.
   const regions: Regions | null =
     start !== undefined || chosen?.regions === undefined
@@ -473,7 +504,7 @@ export function McpConnectionDialog({
       : {
           all: chosen.regions,
           chosen: region[chosen.id] ?? chosen.regions[0] ?? '',
-          disabled: pending,
+          disabled: off,
           onChoose: (value) => {
             setRegion((last) => ({ ...last, [chosen.id]: value }));
             change({ ...draft, url: draftFromCatalogue(draft, chosen, value).url });
@@ -568,11 +599,7 @@ export function McpConnectionDialog({
             ))}
           <form ref={form} className="form" noValidate onSubmit={(event) => void submit(event)}>
             {!editing && start === undefined && !folded && (
-              <fieldset
-                className="field"
-                disabled={pending}
-                aria-describedby={`${id}-catalogue-hint`}
-              >
+              <fieldset className="field" disabled={off} aria-describedby={`${id}-catalogue-hint`}>
                 <legend className="label">Start from</legend>
                 <div className="mcp-services">
                   {MCP_CATALOGUE.map((entry) => (
@@ -619,7 +646,7 @@ export function McpConnectionDialog({
               <Known
                 draft={draft}
                 owner={ownerWords(draft.owner, ownerName(draft.owner))}
-                disabled={pending}
+                disabled={off}
                 takesKeyboard={picked}
                 regions={regions}
                 onChange={() => {
@@ -642,7 +669,7 @@ export function McpConnectionDialog({
                       value={draft.displayName}
                       placeholder="Linear"
                       autoComplete="off"
-                      disabled={pending}
+                      disabled={off}
                       onChange={(event) => {
                         const displayName = event.target.value;
                         change({
@@ -670,7 +697,7 @@ export function McpConnectionDialog({
                       autoComplete="off"
                       spellCheck={false}
                       readOnly={editing}
-                      disabled={pending}
+                      disabled={off}
                       onChange={(event) => {
                         setNameTyped(event.target.value !== '');
                         change({ ...draft, name: event.target.value });
@@ -696,7 +723,7 @@ export function McpConnectionDialog({
                     placeholder="https://mcp.example.com/mcp"
                     autoComplete="off"
                     spellCheck={false}
-                    disabled={pending}
+                    disabled={off}
                     onChange={(event) => change({ ...draft, url: event.target.value })}
                   />
                   <div id={`${id}-url-hint`} className="mcp-address-hint">
@@ -731,7 +758,7 @@ export function McpConnectionDialog({
                     data-lpignore="true"
                     data-bwignore
                     spellCheck={false}
-                    disabled={pending}
+                    disabled={off}
                     onChange={(event) => change({ ...draft, apiKey: event.target.value })}
                   />
                   <p id={`${id}-apiKey-hint`} className="hint">
@@ -740,7 +767,7 @@ export function McpConnectionDialog({
                   {fieldError('apiKey')}
                 </div>
 
-                <fieldset className="field" disabled={pending}>
+                <fieldset className="field" disabled={off}>
                   <legend className="label">How the key is sent</legend>
                   <div className="mcp-choice">
                     <label>
@@ -810,7 +837,7 @@ export function McpConnectionDialog({
                   onChange: ({ header, scheme }) => change({ ...draft, header, scheme }),
                 }}
                 keyHint={start?.keyHint ?? null}
-                disabled={pending}
+                disabled={off}
                 onChoose={() => setRefused({})}
               />
             )}
@@ -835,7 +862,7 @@ export function McpConnectionDialog({
                   className="input select"
                   value={draft.owner.kind === 'workspace' ? '' : draft.owner.factoryId}
                   aria-describedby={`${id}-owner-hint`}
-                  disabled={pending}
+                  disabled={off}
                   onChange={(event) =>
                     change(
                       withOwner(
@@ -864,13 +891,28 @@ export function McpConnectionDialog({
               <OwnAccess
                 factoryId={draft.owner.factoryId}
                 draft={draft}
-                disabled={pending}
+                disabled={off}
                 onChange={change}
               />
             ) : (
-              <Grants factories={factories} draft={draft} disabled={pending} onChange={change} />
+              <Grants factories={factories} draft={draft} disabled={off} onChange={change} />
             )}
 
+            {crossed !== null && current !== null && (
+              <NoticeCard tone="bad" title={NOTHING_CHANGED} role="alert">
+                <p>{crossed}</p>
+                <p>
+                  <button
+                    type="button"
+                    className="mcp-link"
+                    disabled={pending}
+                    onClick={() => void showAgain(current.connectionId)}
+                  >
+                    {SHOW_AGAIN}
+                  </button>
+                </p>
+              </NoticeCard>
+            )}
             {messages.form && (
               <p className="error" role="alert">
                 <Words text={messages.form} />
@@ -886,7 +928,10 @@ export function McpConnectionDialog({
                 type="submit"
                 className="button primary"
                 disabled={
-                  pending || !acts.maySend || (current !== null && !editChanges(current, draft))
+                  pending ||
+                  crossed !== null ||
+                  !acts.maySend ||
+                  (current !== null && !editChanges(current, draft))
                 }
               >
                 {pending

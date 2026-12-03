@@ -622,6 +622,19 @@ export function withAuth(draft: McpDraft, auth: McpAuth, start?: McpStart): McpD
   return { ...draft, auth, header: start.draft.header, scheme: start.draft.scheme };
 }
 
+/**
+ * Whether the connection is not the one the form was opened on: its address, or who it acts as, was
+ * changed meanwhile. Nothing more is sent from that form: it is shown again, as the connection is now.
+ */
+export function isCrossed({ kind }: { kind: string }): boolean {
+  return kind === 'connection-changed' || kind === 'address-changed';
+}
+
+/** Whether an answer lets go of the secrets typed: they would go somewhere the person was not shown. */
+export function forgetsSecrets(answer: { kind: string }): boolean {
+  return isCrossed(answer) || answer.kind === 'token-host-moved';
+}
+
 /** Where a client secret would go: to `tokenHost`, for the server at `url`. */
 export type SecretTo = { url: string; tokenHost: string; sameSite: boolean };
 
