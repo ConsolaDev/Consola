@@ -37,7 +37,7 @@ describe('an edit counted from its patch', () => {
             oldLines: 1,
             newStart: 41,
             newLines: 0,
-            lines: ['--- a comment', '\\ No newline at end of file'],
+            lines: ['--- a comment', String.raw`\ No newline at end of file`],
           },
         ],
       };

@@ -4599,9 +4599,7 @@ const CLAUDE_EXIT_CODE_LINE = /^Exit code ([1-9]\d{0,2})(?:\r?\n(?<rest>[\s\S]*)
 const CLAUDE_INTERRUPTED_NOTE = /^\[Request interrupted by user/m;
 
 /** The exit code of a failed command, where Claude says one in its own form. */
-function claudeFailedCommandExitCode(
-  toolResult: ClaudeToolResultContentBlock,
-): number | undefined {
+function claudeFailedCommandExitCode(toolResult: ClaudeToolResultContentBlock): number | undefined {
   if (toolResult.type !== 'tool_result' || toolResult.is_error !== true) return undefined;
   const { content } = toolResult;
   const first = Array.isArray(content) ? content[0] : undefined;
