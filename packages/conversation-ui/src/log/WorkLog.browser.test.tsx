@@ -37,7 +37,7 @@ import {
   WORKSPACE_ROOT,
 } from '../testing/turns.ts';
 import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
-import { NOT_KEPT_WORDS } from './CommandOutput.tsx';
+import { NOT_KEPT_WORDS, TRY_AGAIN } from './CommandOutput.tsx';
 import { forgetLogStates } from './logState.ts';
 
 type Props = Partial<ComponentProps<typeof ConversationTimeline>>;
@@ -434,6 +434,78 @@ describe('what an opened row reads', () => {
     expect(container.textContent).toContain('Could not load this: The host is restarting.');
   });
 
+  it('is read once more when the person asks, or opens the row again', async () => {
+    const items: Record<string, Partial<OrchestrationV2TurnItem> | null> = {};
+    const { source, asked, followed, print, senders } = sourceOf(items);
+    const { container } = await draw(
+      rowsOf(command('run', 'ls'), tool('call', 'lookup', { id: 1 })),
+      { itemSource: source },
+    );
+    const tryAgain = async () => {
+      const retry = [...container.querySelectorAll('button')].find(
+        ({ textContent }) => textContent === TRY_AGAIN,
+      );
+      await act(async () => retry?.click());
+      await frames();
+    };
+    // The host is not there: the row says so, and asks again only when told to.
+    await press(container, 'lookup');
+    await frames();
+    expect(container.textContent).toContain('The host is restarting.');
+    expect(asked).toEqual(['call']);
+    await tryAgain();
+    expect(asked).toEqual(['call', 'call']);
+    expect(container.textContent).toContain('The host is restarting.');
+    // It is back.
+    items.call = { ...tool('call', 'lookup', { id: 1 }), outputOmitted: false, output: 'found it' };
+    await press(container, 'lookup');
+    await press(container, 'lookup');
+    await expect.poll(() => container.textContent).toContain('found it');
+    expect(asked).toEqual(['call', 'call', 'call']);
+    expect(container.textContent).not.toContain(TRY_AGAIN);
+
+    await press(container, 'ls');
+    await act(async () => senders.get('run')?.({ error: 'the host is gone.' }));
+    await frames();
+    await tryAgain();
+    expect(followed).toEqual(['run', 'run']);
+    expect(container.textContent).not.toContain('the host is gone.');
+    await print('run', 'a.ts', false);
+    expect(container.textContent).toContain('a.ts');
+  });
+
+  it('keeps the output that came before it failed, with the failure under it', async () => {
+    const { source, print, senders } = sourceOf();
+    const { container } = await draw(
+      threadOf([prompt('ask', 'Go.'), command('run', 'pnpm test', { status: 'running' })], RUNNING),
+      { itemSource: source, status: 'live' },
+    );
+    await press(container, 'pnpm test');
+    await print('run', 'ok 1 - starts');
+    await act(async () => senders.get('run')?.({ error: 'the connection closed.' }));
+    await frames();
+    expect(container.querySelector('.cui-log-output')?.textContent).toContain('ok 1 - starts');
+    expect(container.textContent).toContain('Could not load this: the connection closed.');
+    expect(container.textContent).toContain(TRY_AGAIN);
+  });
+
+  it('is not asked for again once its final output came', async () => {
+    const { source, followed, stopped, print } = sourceOf();
+    const { container, redraw } = await draw(
+      threadOf([prompt('ask', 'Go.'), command('run', 'ls', { status: 'running' })], RUNNING),
+      { itemSource: source, status: 'live' },
+    );
+    await press(container, 'ls');
+    await print('run', 'a.ts', false);
+    expect(stopped).toEqual(['run']);
+    // The item ends after its output did, and the row is closed and opened again.
+    await redraw(threadOf([prompt('ask', 'Go.'), command('run', 'ls'), failure('broke')], FAILED));
+    await press(container, 'ls');
+    await press(container, 'ls');
+    expect(container.textContent).toContain('a.ts');
+    expect(followed).toEqual(['run']);
+  });
+
   it('is the item, once, when the app follows no output, and only after the command ended', async () => {
     const whole = { ...command('run', 'ls'), outputOmitted: false, output: 'a.ts\nb.ts' };
     const { source, asked } = sourceOf({ run: whole });
@@ -724,6 +796,40 @@ describe('images', () => {
     expect(released).toEqual(expect.arrayContaining(made));
     creating.mockRestore();
     revoking.mockRestore();
+  });
+
+  it('are read once each while their group grows, and one that failed again when asked', async () => {
+    const asked: string[] = [];
+    const blob = await png();
+    let down = true;
+    const itemSource: ConversationItemSource = {
+      item: async () => null,
+      image: async ({ itemId }) => {
+        asked.push(itemId);
+        if (itemId === 'image-0' && down) throw new Error('The host is restarting.');
+        return blob;
+      },
+    };
+    const groupOf = (count: number) =>
+      threadOf(
+        [
+          prompt('ask', 'Look.'),
+          ...Array.from({ length: count }, (_, index) =>
+            readImage(`image-${index}`, `/tmp/shots/${index}.png`),
+          ),
+        ],
+        RUNNING,
+      );
+    const { container, redraw } = await draw(groupOf(1), { itemSource, status: 'live' });
+    for (const count of [10, 25, 40]) await redraw(groupOf(count), { itemSource, status: 'live' });
+    await expect.poll(() => container.querySelectorAll('.cui-log-image').length).toBe(39);
+    expect(asked).toHaveLength(40);
+    const failed = container.querySelector<HTMLButtonElement>('button.cui-log-image-place');
+    expect(failed?.getAttribute('aria-label')).toBe(`${TRY_AGAIN}: 0.png`);
+    down = false;
+    await act(async () => failed?.click());
+    await expect.poll(() => container.querySelectorAll('.cui-log-image').length).toBe(40);
+    expect(asked).toHaveLength(41);
   });
 
   it('are not drawn where the app reads none', async () => {

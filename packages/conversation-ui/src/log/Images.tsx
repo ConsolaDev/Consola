@@ -10,57 +10,71 @@ import { ZoomInIcon } from '../attachments/icons.tsx';
 import { AttachmentLightbox } from '../attachments/Lightbox.tsx';
 import type { LightboxImage } from '../attachments/Lightbox.tsx';
 import type { StepImage } from '../timeline/entries.ts';
+import { TRY_AGAIN } from './CommandOutput.tsx';
 import { useStepImages } from './reads.ts';
 
 export function StepImages({ images }: { readonly images: readonly StepImage[] }) {
-  const loaded = useStepImages(images);
+  const { stateOf, retry } = useStepImages(images);
   const [shown, setShown] = useState<number | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const drawn: LightboxImage[] = [];
-  for (const { key, name } of images) {
-    const file = loaded.get(key);
-    if (file !== null && file !== undefined) drawn.push({ key, name, source: { file } });
-  }
-  const held = images.filter(({ key }) => loaded.get(key) !== null);
-  if (held.length === 0) return null;
+  const placed = images.flatMap((image) => {
+    const read = stateOf(image);
+    return read.state === 'none' ? [] : [{ image, read }];
+  });
+  const drawn: LightboxImage[] = placed.flatMap(({ image, read }) =>
+    read.state === 'ready'
+      ? [{ key: image.key, name: image.name, source: { file: read.blob } }]
+      : [],
+  );
+  if (placed.length === 0) return null;
   const showing = shown !== null && shown < drawn.length ? shown : null;
   return (
     <>
       <ul aria-label="Images" className="cui-log-images">
-        {held.map(({ key, name }) => {
-          const index = drawn.findIndex((image) => image.key === key);
-          const image = drawn[index];
-          return (
-            <li key={key}>
-              {image === undefined ? (
-                <span className="cui-log-image-place" role="img" aria-label={`Loading ${name}`} />
-              ) : (
-                <button
-                  aria-label={`Preview ${name}`}
-                  className="cui-log-image"
-                  onClick={() => setShown(index)}
-                  ref={(node) => {
-                    if (node === null) return;
-                    buttons.current.set(key, node);
-                    return () => {
-                      buttons.current.delete(key);
-                    };
-                  }}
-                  type="button"
-                >
-                  <AttachmentImage
-                    alt={name}
-                    className="cui-log-image-drawn"
-                    source={image.source}
-                  />
-                  <span aria-hidden="true" className="cui-log-image-zoom">
-                    <ZoomInIcon />
-                  </span>
-                </button>
-              )}
-            </li>
-          );
-        })}
+        {placed.map(({ image, read }) => (
+          <li key={image.key}>
+            {read.state === 'ready' ? (
+              <button
+                aria-label={`Preview ${image.name}`}
+                className="cui-log-image"
+                onClick={() => setShown(drawn.findIndex((each) => each.key === image.key))}
+                ref={(node) => {
+                  if (node === null) return;
+                  buttons.current.set(image.key, node);
+                  return () => {
+                    buttons.current.delete(image.key);
+                  };
+                }}
+                type="button"
+              >
+                <AttachmentImage
+                  alt={image.name}
+                  className="cui-log-image-drawn"
+                  source={{ file: read.blob }}
+                />
+                <span aria-hidden="true" className="cui-log-image-zoom">
+                  <ZoomInIcon />
+                </span>
+              </button>
+            ) : read.state === 'failed' ? (
+              <button
+                aria-label={`${TRY_AGAIN}: ${image.name}`}
+                className="cui-log-image-place"
+                data-failed=""
+                onClick={() => retry(image)}
+                type="button"
+              >
+                {TRY_AGAIN}
+              </button>
+            ) : (
+              <span
+                aria-label={`Loading ${image.name}`}
+                className="cui-log-image-place"
+                role="img"
+              />
+            )}
+          </li>
+        ))}
       </ul>
       {showing === null ? null : (
         <AttachmentLightbox

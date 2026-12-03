@@ -20,6 +20,9 @@ const FOLLOW_SLACK_PX = 8;
 /** What an opened row says when there is nothing kept to show. */
 export const NOT_KEPT_WORDS = 'The output was not kept with the conversation.';
 
+/** Reads what could not be read once more. */
+export const TRY_AGAIN = 'Try again';
+
 const colour = (light: string | undefined, dark: string | undefined): string | undefined =>
   light === undefined || dark === undefined ? undefined : `light-dark(${light}, ${dark})`;
 
@@ -76,7 +79,10 @@ export function ReadingLine({
     case 'failed':
       return (
         <div className="cui-log-note" data-tone="danger">
-          Could not load this: {reading.reason}
+          Could not load this: {reading.reason}{' '}
+          <button className="cui-log-retry" onClick={reading.retry} type="button">
+            {TRY_AGAIN}
+          </button>
         </div>
       );
     default:
@@ -97,16 +103,20 @@ export function CommandOutput({ step }: { readonly step: WorkStep }) {
 
   if (text === '') return <ReadingLine empty="No output." reading={reading} />;
   return (
-    <div
-      className="cui-log-output"
-      onScroll={({ currentTarget }) => {
-        const { scrollHeight, scrollTop, clientHeight } = currentTarget;
-        following.current = scrollHeight - scrollTop - clientHeight <= FOLLOW_SLACK_PX;
-      }}
-      ref={scroller}
-    >
-      {truncated ? <div className="cui-log-cut">Earlier output is not shown</div> : null}
-      <TerminalText text={text} />
-    </div>
+    <>
+      <div
+        className="cui-log-output"
+        onScroll={({ currentTarget }) => {
+          const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+          following.current = scrollHeight - scrollTop - clientHeight <= FOLLOW_SLACK_PX;
+        }}
+        ref={scroller}
+      >
+        {truncated ? <div className="cui-log-cut">Earlier output is not shown</div> : null}
+        <TerminalText text={text} />
+      </div>
+      {/* What came before it failed stays. */}
+      {reading.state === 'failed' ? <ReadingLine empty={null} reading={reading} /> : null}
+    </>
   );
 }

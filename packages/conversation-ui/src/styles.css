@@ -3481,6 +3481,35 @@
   width: 160px;
 }
 
+/* One that could not be read: its place offers to read it again. */
+.consola-conversation .cui-log-image-place[data-failed] {
+  background: none;
+  color: var(--gray-11);
+  font: inherit;
+  font-size: var(--font-size-1);
+  cursor: pointer;
+}
+
+.consola-conversation .cui-log-image-place[data-failed]:hover {
+  background: var(--gray-a2);
+}
+
+.consola-conversation .cui-log-retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-11);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.consola-conversation :is(.cui-log-retry, .cui-log-image-place):focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+}
+
 .consola-conversation .cui-log-image {
   min-width: 60px;
   max-width: 100%;
