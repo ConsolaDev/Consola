@@ -520,7 +520,7 @@ export const putMcpConnectionCredentials = createRoute({
   path: '/api/mcp-connections/{connectionId}/credentials',
   summary: 'Change who an MCP connection acts as: a key, or a service account',
   description:
-    'Replaces what the connection acts with, whichever it held, on the same connection: its id, name, owner, grants and plugin stay. The new credentials are checked with the server first, and a failed check changes nothing and says why; `saveAnyway` saves them all the same. What they replace is forgotten at once, and a person’s sign-in revoked as far as the service answers; a service account’s token runs out by itself. Runs under way go on with the new credentials, within a minute. To act as a person instead, start a sign-in (`POST /api/mcp-connections/{connectionId}/sign-in`): the old credentials work until it finishes. Only an owner or admin may.',
+    'Replaces what the connection acts with, whichever it held, on the same connection: its id, name, owner, grants and plugin stay. The new credentials are checked with the server first, and a failed check changes nothing and says why; `saveAnyway` saves them all the same. What they replace is forgotten at once, and a person’s sign-in revoked as far as the service answers; a service account’s token runs out by itself. Runs under way go on with the new credentials, within a minute. To act as a person instead, start a sign-in (`POST /api/mcp-connections/{connectionId}/sign-in`): the old credentials work until it finishes and the server takes it. Only an owner or admin may.',
   request: { params: connectionParams, ...body(McpCredentials) },
   responses: {
     ...changeFailures,
@@ -741,7 +741,7 @@ export const postMcpSignIn = createRoute({
   path: '/api/mcp-connections/{connectionId}/sign-in',
   summary: 'Sign in to an MCP connection',
   description:
-    'Begins a sign-in to a connection, as the person asking, whatever it acts as now: what it holds works until the sign-in finishes, which replaces it at once, unless its credentials were changed meanwhile. Its client is chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier is kept sealed, and a state is signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `' +
+    'Begins a sign-in to a connection, as the person asking, whatever it acts as now: what it holds works until the sign-in finishes and the server lists its tools to it, which then replaces it, unless its credentials were changed meanwhile. Its client is chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier is kept sealed, and a state is signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `' +
     MCP_SIGN_IN_CALLBACK_PATH +
     '`. The body is what the person was shown before they said yes (the connection’s address and the sign-in page’s host); either one different now is refused, so nobody signs in somewhere they were not told of. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.',
   request: {
@@ -798,7 +798,7 @@ export const getMcpSignInCallback = createRoute({
   path: MCP_SIGN_IN_CALLBACK_PATH,
   summary: 'Where a service sends a person back after signing in',
   description:
-    'The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still be at the same address, with the credentials it had when the sign-in began. Then the relay exchanges the code, and the tokens are sealed and kept. It redirects to the web app’s MCPs page, at the connection it was for once the sign-in was found to be this person’s and session’s own, with how it ended in `?mcp=`: one of ' +
+    'The redirect URI of every MCP sign-in, reached by a browser redirect from the service with `code`, `state` and `iss`, or `error`. It never answers JSON. It reads the session itself: the state must be the app’s, and the sign-in it names this person’s and session’s own and unused; `iss` must name the issuer the sign-in began with; the person must still be an owner or admin; the connection must still be at the same address, with the credentials it had when the sign-in began. Then the relay exchanges the code. A connection that acts with something already keeps it, and the new tokens are given up, unless the server lists its tools to them: `server_refused` where it refused them, `server_unchecked` where they could not be tried. Otherwise the tokens are sealed and kept. It redirects to the web app’s MCPs page, at the connection it was for once the sign-in was found to be this person’s and session’s own, with how it ended in `?mcp=`: one of ' +
     `${MCP_SIGN_IN_RESULTS.map((result) => `\`${result}\``).join(', ')}.`,
   responses: {
     302: {

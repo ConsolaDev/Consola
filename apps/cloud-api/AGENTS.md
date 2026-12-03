@@ -2395,11 +2395,17 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   (`member`, read live); the connection still has the
   address and the credentials it had (`credentialVersion`).
   Then the relay exchanges the code (with the verifier, the redirect URI and
-  the resource), the person's role is read again, and the tokens are sealed and
+  the resource). A connection that already holds a key, a sign-in or a client
+  secret keeps it until its server lists its tools to the new token
+  (`trySignIn`): a vendor shows a key or a client secret once, so one is never
+  lost to a sign-in that does not work. A server that refuses the token ends
+  `server_refused`; one that could not be asked, or listed nothing Consola can
+  read, ends `server_unchecked`. Either way nothing is saved and the new tokens
+  are revoked, but for one the connection still holds. Otherwise the person's role is read again, and the tokens are sealed and
   saved in one transaction, only while both still hold
   (`saveSignIn`). `member` is read once more after the save: someone
-  who left as it was saved has it forgotten (`forgetPerson`). Then the
-  server's tools are read. It always redirects to
+  who left as it was saved has it forgotten (`forgetPerson`). Then the tools of
+  a connection that held nothing are read, whatever they come to. It always redirects to
   `<PUBLIC_URL>/?mcp=<result>#/mcps` (`MCPS_PAGE`), a result from
   `MCP_SIGN_IN_RESULTS`, and nowhere else: nothing of the request goes into the
   address. Once the sign-in was taken as this person's and session's own, its
@@ -2557,8 +2563,9 @@ owners and admins may, behind the origin check.
   says why (409 `check_failed`, `CHECK_FAILURES`). `saveAnyway` saves it all the
   same, as adding a connection does. The address the person saw comes back too
   (409 `address_changed`).
-- **A sign-in replaces what is held only when it finishes.** Until then the old
-  one works.
+- **A sign-in replaces what is held only once its server takes it** (above, the
+  callback). Until then the old one works, and it stays when the server refuses
+  the new one or cannot be asked.
 - **Ten tries in ten minutes a person**, as sign-ins are limited
   (`personLimit.ts`, in memory, per API process): changing credentials and
   adding a service account's are counted together, and one more is 429

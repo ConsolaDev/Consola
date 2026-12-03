@@ -829,7 +829,8 @@ export function createConnectionStore(db: Database): ConnectionStore {
       return { settings, health, version, secrets: signInSecretsOf(secrets) };
     },
 
-    async saveSignIn(workspaceId, connectionId, { version, settings, tokens, clientSecret }) {
+    async saveSignIn(workspaceId, connectionId, change) {
+      const { version, settings, tokens, clientSecret, outcome = null } = change;
       return locking(async (tx) => {
         const row = await lockedConnection(tx, workspaceId, connectionId);
         if (row === null) return { kind: 'not_found' };
@@ -853,6 +854,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
           );
         }
         await tx.insert(connectionSecrets).values(rows);
+        if (outcome !== null) await writeOutcome(tx, { ...row, reconnectReason: null }, outcome);
         return { kind: 'saved', replaced };
       });
     },

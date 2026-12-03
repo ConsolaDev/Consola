@@ -250,7 +250,8 @@ export type ConnectionStore = {
   signInNow(workspaceId: string, connectionId: string): Promise<SignInNow | null>;
   /**
    * Finishes a sign-in, in one transaction: the connection's settings (its sign-in), its tokens
-   * and client secret in place of whatever it had (`replaced`), and its health `unchecked`; only
+   * and client secret in place of whatever it had (`replaced`), and what its server said to it
+   * (`outcome`), or its health `unchecked` where that is null; only
    * while the connection is at `settings.url`, the address the sign-in was for, with the
    * `credentialVersion` it began at (`version`), under its row's lock (`not_found` otherwise: one
    * that moved, or whose credentials were replaced, meanwhile keeps them and gets no token).
@@ -263,6 +264,7 @@ export type ConnectionStore = {
       settings: McpSettings;
       tokens: TokensToSave;
       clientSecret: StoredSecret | null;
+      outcome?: CheckOutcome | null;
     },
   ): Promise<{ kind: 'saved'; replaced: ForgottenSignIn | null } | { kind: 'not_found' }>;
   /**

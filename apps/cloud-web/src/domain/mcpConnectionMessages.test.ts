@@ -307,9 +307,9 @@ describe('signing in (CON-270)', () => {
       const words = signInResultWords(result);
       expect(words.length).toBeGreaterThan(10);
       expect(words).not.toContain('_');
-      expect(signInResultTitle(result)).toBe(
-        result === 'connected' ? 'Signed in' : 'The sign-in didn’t finish',
-      );
+      const title = signInResultTitle(result);
+      if (result === 'connected') expect(title).toBe('Signed in');
+      else expect(title).toMatch(/^(The sign-in didn’t finish|You signed in, but .+)$/);
     }
   });
 

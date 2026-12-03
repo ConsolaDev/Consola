@@ -12,6 +12,7 @@ import {
   howSentWords,
   howToGetOf,
   maySaveAnyway,
+  mayTryAgain,
   needLabel,
   needOf,
   needWhy,
@@ -19,6 +20,9 @@ import {
   otherTokenSiteWarning,
   serverNameOf,
   signInOffWords,
+  signInResultTitle,
+  signInResultWords,
+  stillActsWords,
   submitWords,
   trustWords,
   whereSecretGoes,
@@ -122,14 +126,75 @@ describe('what a change keeps and lets go of', () => {
       'Once this works, Consola forgets Dana Sprocket’s sign-in.',
     );
     expect(oldCredentialWords(oauth, 'person', () => null)).toBe(
-      'Once you have signed in, Consola forgets the sign-in it has.',
+      'Once your sign-in works, Consola forgets the sign-in it has.',
     );
     expect(oldCredentialWords(key, 'person', person)).toBe(
-      'Once you have signed in, Consola forgets its old key.',
+      'Once your sign-in works, Consola forgets its old key.',
     );
     expect(oldCredentialWords({ ...key, ...account }, 'service_account', person)).toBe(
       'Once this works, Consola forgets its old client ID and secret.',
     );
+  });
+});
+
+describe('who it still acts as, once a sign-in replaced nothing', () => {
+  const person = () => 'Dana Sprocket';
+  const key = {
+    auth: 'api_key',
+    actsAs: null,
+    serviceAccount: null,
+    health: 'ok',
+    reconnectReason: null,
+  } as const;
+  const serviceAccount = { clientId: 'a', tokenHost: 'auth.sprocket.example', scope: null };
+  const account = { ...key, auth: 'client_credentials', serviceAccount } as const;
+  const oauth = { ...key, auth: 'oauth', actsAs: 'p-1' } as const;
+
+  it('is said by what it holds', () => {
+    expect(stillActsWords(key, person, 'p-2')).toBe(
+      'Nothing changed: agents still act as whoever its key belongs to.',
+    );
+    expect(stillActsWords(account, person, 'p-2')).toBe(
+      'Nothing changed: agents still act as the service account.',
+    );
+    expect(stillActsWords(oauth, person, 'p-2')).toBe(
+      'Nothing changed: agents still act as Dana Sprocket.',
+    );
+    expect(stillActsWords(oauth, person, 'p-1')).toBe('Nothing changed: agents still act as you.');
+    expect(stillActsWords(oauth, () => undefined, 'p-2')).toBe(
+      'Nothing changed: agents still act as the person who signed in.',
+    );
+  });
+
+  it('is never said of one that does not work: it says what it still needs', () => {
+    const needs = { health: 'needs_reconnect' } as const;
+    expect(stillActsWords({ ...key, ...needs }, person, 'p-2')).toBe(
+      'Nothing changed: it still needs a key that works.',
+    );
+    expect(stillActsWords({ ...account, ...needs }, person, 'p-2')).toBe(
+      'Nothing changed: it still needs a client ID and secret that work.',
+    );
+    expect(stillActsWords({ ...oauth, ...needs }, person, 'p-2')).toBe(
+      'Nothing changed: it still needs a sign-in that works.',
+    );
+  });
+
+  it('says a sign-in its server refused, and one that could not be tried, each with what to do', () => {
+    const still = stillActsWords(account, person, 'p-2');
+    expect(signInResultTitle('server_refused', account)).toBe(
+      'You signed in, but the server refused it',
+    );
+    expect(signInResultWords('server_refused', account, still)).toBe(
+      'Nothing changed: agents still act as the service account. The server’s admin may have to allow Consola, or give your account access, before you can use it here.',
+    );
+    expect(mayTryAgain('server_refused')).toBe(false);
+    expect(signInResultTitle('server_unchecked', account)).toBe(
+      'You signed in, but Consola couldn’t try it',
+    );
+    expect(signInResultWords('server_unchecked', account, still)).toBe(
+      'Consola couldn’t read the server’s tools as you. Nothing changed: agents still act as the service account. Try again in a moment.',
+    );
+    expect(mayTryAgain('server_unchecked')).toBe(true);
   });
 });
 

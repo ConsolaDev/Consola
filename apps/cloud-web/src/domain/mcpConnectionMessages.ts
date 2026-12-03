@@ -411,6 +411,7 @@ export function signInActionLabel(actsAs: string | null): string {
 export function mayTryAgain(result: McpSignInResult | 'unknown'): boolean {
   switch (result) {
     case 'connected':
+    case 'server_refused':
     case 'not_allowed':
     case 'not_configured':
     case 'signed_out':
@@ -423,11 +424,13 @@ export function mayTryAgain(result: McpSignInResult | 'unknown'): boolean {
 /**
  * How a sign-in ended, as the page says once it is sent back (`?mcp=`). `connection` is the one it
  * was for, as the page read it since: a sign-in that worked says whether its tools were read. One
- * whose server then turned it away is not to be begun again: it would end the same.
+ * whose server then turned it away is not to be begun again: it would end the same. `still` is who it
+ * goes on acting as (`stillActsWords`), for one that replaced nothing.
  */
 export function signInResultWords(
   result: McpSignInResult | 'unknown',
   connection: ConnectionHealthFacts | null = null,
+  still: string | null = null,
 ): string {
   switch (result) {
     case 'connected':
@@ -454,6 +457,10 @@ export function signInResultWords(
       return 'The service that answered wasn’t the one the sign-in began with, so Consola refused it and nothing changed.';
     case 'connection_changed':
       return 'The connection was removed, or its address or who it acts as changed meanwhile, so nothing changed.';
+    case 'server_refused':
+      return `${still ?? NOTHING_CHANGED_SAID} The server’s admin may have to allow Consola, or give your account access, before you can use it here.`;
+    case 'server_unchecked':
+      return `Consola couldn’t read the server’s tools as you. ${still ?? NOTHING_CHANGED_SAID} Try again in a moment.`;
     case 'unavailable':
       return 'The relay or the service didn’t answer, and nothing changed. Try again in a moment.';
     case 'not_saved':
@@ -463,6 +470,38 @@ export function signInResultWords(
     case 'unknown':
       return 'The sign-in ended in a way this page doesn’t know. Try again if this connection still needs signing in.';
   }
+}
+
+/** Said where who a connection acts as is not known. */
+const NOTHING_CHANGED_SAID = 'Nothing changed.';
+
+/**
+ * Who a connection goes on acting as, once a sign-in replaced nothing; or, where what it holds does
+ * not work, what it still needs.
+ */
+export function stillActsWords(
+  connection: ConnectionHealthFacts,
+  personOf: (personId: string) => string | null | undefined,
+  meId: string,
+): string {
+  const { auth, actsAs } = connection;
+  if (needOf(connection) !== null) {
+    const held = HELD_WORDS[auth];
+    const need = auth === 'client_credentials' ? `${held} that work` : `${held} that works`;
+    return `Nothing changed: it still needs a ${need}.`;
+  }
+  const name = actsAs === null ? undefined : personOf(actsAs);
+  const who =
+    auth === 'api_key'
+      ? 'whoever its key belongs to'
+      : auth === 'client_credentials'
+        ? 'the service account'
+        : actsAs === meId
+          ? 'you'
+          : typeof name === 'string'
+            ? oneLine(name, 60)
+            : 'the person who signed in';
+  return `Nothing changed: agents still act as ${who}.`;
 }
 
 /** Whether the server turned away the sign-in a connection holds. */
@@ -883,7 +922,7 @@ export function oldCredentialWords(
         : 'the sign-in it has'
       : `its old ${HELD_WORDS[auth]}`;
   return to === 'person'
-    ? `Once you have signed in, Consola forgets ${old}.`
+    ? `Once your sign-in works, Consola forgets ${old}.`
     : `Once this works, Consola forgets ${old}.`;
 }
 
@@ -1067,15 +1106,17 @@ export const MCPS_UNREAD_TITLE = 'The connections couldn’t be read';
 /** How a connection stands just after its server refused the person's new sign-in. */
 export const REFUSED_JUST_NOW = 'Refused by the server';
 
+const SERVER_REFUSED_TITLE = 'You signed in, but the server refused it';
+
 /** How a sign-in the API sent the person back from ended, as its notice's title. */
 export function signInResultTitle(
   result: McpSignInResult | 'unknown',
   connection: ConnectionHealthFacts | null = null,
 ): string {
+  if (result === 'server_refused') return SERVER_REFUSED_TITLE;
+  if (result === 'server_unchecked') return 'You signed in, but Consola couldn’t try it';
   if (result !== 'connected') return 'The sign-in didn’t finish';
-  return connection !== null && isRefusedSignIn(connection)
-    ? 'You signed in, but the server refused it'
-    : 'Signed in';
+  return connection !== null && isRefusedSignIn(connection) ? SERVER_REFUSED_TITLE : 'Signed in';
 }
 
 // One MCP, in its drawer.

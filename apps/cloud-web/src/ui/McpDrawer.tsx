@@ -36,6 +36,7 @@ import {
   removeQuestion,
   signInResultTitle,
   signInResultWords,
+  stillActsWords,
   TOOLS_AFTER_ACTS_AS,
   TOOLS_AFTER_CONNECT,
   TOOLS_CHANGED,
@@ -592,7 +593,13 @@ export function ConnectionDrawer({
           title={signInResultTitle(signedIn, connection)}
           role={worked ? 'status' : 'alert'}
         >
-          <p>{signInResultWords(signedIn, connection)}</p>
+          <p>
+            {signInResultWords(
+              signedIn,
+              connection,
+              stillActsWords(connection, personOf, me.user.id),
+            )}
+          </p>
           {mayTryAgain(signedIn) && canManage && (
             <div className="mcps-ask-actions">
               <button
@@ -624,7 +631,7 @@ export function ConnectionDrawer({
           connection={connection}
           canManage={canManage}
           held={held}
-          quietSignIn={refusedNow}
+          quietSignIn={refusedNow || signedIn === 'server_refused'}
           said={actsSaid ?? (quietly ? actsNowWords('oauth') : null)}
           changing={open}
           nameOf={nameOf}

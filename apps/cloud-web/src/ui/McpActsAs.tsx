@@ -240,7 +240,7 @@ type Failure = {
  * Who a connection acts as, changed in place: the question, who keeps their access, what happens to
  * what it used, and one button. New credentials are tried first; what does not work changes nothing,
  * says why, and may be saved all the same. A sign-in leaves for the service's page, and what the
- * connection used works until it finishes. Escape answers it and goes no further.
+ * connection used stays until the server takes the new one. Escape answers it and goes no further.
  */
 function ChangeActsAs({
   me,

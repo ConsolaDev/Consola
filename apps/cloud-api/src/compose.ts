@@ -628,6 +628,7 @@ export async function composeApi(
       sameSite,
       credentials: mcpCredentials,
       later,
+      trySignIn: (...asked) => mcpConnections.trySignIn(...asked),
       afterSignIn: (target) => mcpConnections.afterSignIn(target),
       report,
     }),

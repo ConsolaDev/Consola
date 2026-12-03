@@ -1,5 +1,6 @@
 import type { Caller } from '../domain/caller.js';
 import { mayManageConnections } from '../domain/connections.js';
+import type { McpSettings, StoredConnection } from '../domain/mcpConnections.js';
 import {
   mcpUrlProblem,
   sealBinding,
@@ -30,6 +31,7 @@ import type {
 import type {
   BoundSealer,
   ClientIdentity,
+  CheckOutcome,
   ConnectionStore,
   Later,
   RelaySignIn,
@@ -43,7 +45,7 @@ import type { NoClientCredentialsReason } from '../domain/mcpServiceAccount.js';
 import { wellKnownServer } from '../domain/mcpWellKnown.js';
 import type { WellKnownKey } from '../domain/mcpWellKnown.js';
 import { lifeOf } from './mcpCredentials.js';
-import type { McpCredentials } from './mcpCredentials.js';
+import type { McpCredentials, RevokedToken } from './mcpCredentials.js';
 import { createPersonLimit } from './personLimit.js';
 import type { Clock, MembershipReader } from './ports.js';
 
@@ -63,9 +65,11 @@ import type { Clock, MembershipReader } from './ports.js';
  *    and session's own, and is taken once (so a code is spent once), `iss` names the issuer it
  *    began with, the person is still an owner or admin, the connection is still at the same address
  *    with the credentials it had then (its `credentialVersion`: one switched meanwhile keeps what it
- *    was switched to); then the relay exchanges the code, the person is asked about again, and the tokens
- *    are sealed and saved before the server's tools are read. Tokens the app does not keep, and
- *    those a new sign-in replaced, are revoked as far as the service answers, after the answer.
+ *    was switched to); then the relay exchanges the code. A connection that acts with something
+ *    already keeps it until the server lists its tools to the new token: one it refuses, or that could
+ *    not be tried, replaces nothing. The person is asked about again, and the tokens are sealed and
+ *    saved; a connection that had nothing to act with has its tools read after. Tokens the app does not
+ *    keep, and those a new sign-in replaced, are revoked as far as the service answers, after the answer.
  *
  * Every request of it goes out through the relay's guard: the app never connects to a server or
  * its authorization server. No token, code, verifier or client secret is in an answer or a report
@@ -95,6 +99,12 @@ export type McpSignInPorts = {
   credentials: Pick<McpCredentials, 'revoke' | 'revokeTokens'>;
   /** Runs what need not hold the answer up, once it is sent. */
   later: Later;
+  /** Reads the server's tools with a sign-in's token that would replace what a connection holds. Saves nothing. */
+  trySignIn: (
+    connection: StoredConnection,
+    settings: McpSettings,
+    token: string,
+  ) => Promise<TriedSignIn>;
   /** Reads the server's tools with the new token, once a sign-in is saved: the connection's Check. */
   afterSignIn: (target: { workspaceId: string; connectionId: string }) => Promise<void>;
   report: (line: string) => void;
@@ -105,6 +115,14 @@ const NOT_FOUND = { kind: 'not-found' } as const;
 const NOT_CONFIGURED = { kind: 'not-configured' } as const;
 const RELAY_NOT_CONFIGURED = { kind: 'relay-not-configured' } as const;
 const RELAY_UNAVAILABLE = { kind: 'relay-unavailable' } as const;
+
+/** What a server said to a sign-in's token, before it replaces anything. */
+export type TriedSignIn =
+  | { kind: 'works'; outcome: CheckOutcome }
+  /** It takes the token no more than a stranger's, or lets its person do nothing. */
+  | { kind: 'refused' }
+  /** It did not answer, the relay did not, or it answered as no MCP server Consola can use. */
+  | { kind: 'not-checked' };
 
 /** Whether a server takes a service account's client id and secret, and where the secret goes. */
 export type ClientCredentialsOption =
@@ -226,6 +244,12 @@ export function createMcpSignIn(ports: McpSignInPorts) {
     connectionId,
   });
 
+  /** Whether a connection holds something to act with: a key, a sign-in, or a client secret. */
+  async function holdsAnything(workspaceId: string, connectionId: string): Promise<boolean> {
+    const held = (await store.signInNow(workspaceId, connectionId))?.secrets;
+    return [held?.key, held?.access, held?.clientSecret].some((each) => (each ?? null) !== null);
+  }
+
   /** The callback of a sign-in just taken: from here it is this person's and session's own. */
   async function finishTaken(
     { relay, sealer }: { relay: RelaySignIn; sealer: BoundSealer },
@@ -304,16 +328,29 @@ export function createMcpSignIn(ports: McpSignInPorts) {
     }
     if (answer.kind !== 'tokens') return end('unavailable');
     const { accessToken, refreshToken } = answer;
-    /** Gives up what the service just gave: the app keeps none of it. */
+    const given: RevokedToken[] = [
+      ...(refreshToken === null
+        ? []
+        : [{ token: refreshToken, tokenKind: 'refresh_token' as const }]),
+      { token: accessToken, tokenKind: 'access_token' },
+    ];
+    /**
+     * Gives up what the service just gave: the app keeps none of it, but for a token the connection
+     * still holds, which a service may hand out again.
+     */
     const unkept = () =>
-      ports.later(() =>
-        ports.credentials.revokeTokens(oauth, client, [
-          ...(refreshToken === null
-            ? []
-            : [{ token: refreshToken, tokenKind: 'refresh_token' as const }]),
-          { token: accessToken, tokenKind: 'access_token' },
-        ]),
-      );
+      ports.later(async () => {
+        const now = await store.signInNow(workspaceId, connectionId).catch(() => null);
+        const held = (['refresh_token', 'access_token'] as const).map((purpose) => {
+          const { access = null, refresh = null } = now?.secrets ?? {};
+          const secret = purpose === 'access_token' ? access : refresh;
+          return (
+            secret && sealer.open(secret.sealed, sealBinding(workspaceId, connectionId, purpose))
+          );
+        });
+        const gone = given.filter(({ token }) => !held.includes(token));
+        await ports.credentials.revokeTokens(oauth, client, gone);
+      });
     const seal = (
       secret: string,
       purpose: 'access_token' | 'refresh_token' | 'client_secret',
@@ -321,8 +358,26 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       sealed: sealer.seal(secret, sealBinding(workspaceId, connectionId, purpose)),
       keyId: sealer.keyId,
     });
+    const settings = signedInSettings(connection.settings.url, oauth);
     let saved: Awaited<ReturnType<ConnectionStore['saveSignIn']>>;
+    /** What its server said, where it was asked before the sign-in replaced anything. */
+    let outcome: CheckOutcome | null = null;
     try {
+      // What it holds may be shown once and never again (a key, a client secret), so it stays until
+      // the new sign-in is seen to work.
+      if (await holdsAnything(workspaceId, connectionId)) {
+        const tried = await ports.trySignIn(connection, settings, accessToken);
+        if (tried.kind !== 'works') {
+          unkept();
+          ports.report(
+            `A sign-in to MCP connection ${connectionId} (workspace ${workspaceId}) replaced nothing: ${
+              tried.kind === 'refused' ? 'its server refused it' : 'its server could not be asked'
+            }.`,
+          );
+          return end(tried.kind === 'refused' ? 'server_refused' : 'server_unchecked');
+        }
+        outcome = tried.outcome;
+      }
       // Asked again: the service took its time, and someone out by now connects nothing.
       if (!(await mayManage())) {
         unkept();
@@ -330,7 +385,8 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       }
       saved = await store.saveSignIn(workspaceId, connectionId, {
         version: pending.credentialVersion,
-        settings: signedInSettings(connection.settings.url, oauth),
+        settings,
+        outcome,
         tokens: {
           access: { ...seal(accessToken, 'access_token'), ...lifeOf(now, answer.expiresIn) },
           refresh: refreshToken === null ? null : seal(refreshToken, 'refresh_token'),
@@ -360,6 +416,7 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       });
       return end('not_allowed');
     }
+    if (outcome !== null) return end('connected');
     try {
       await ports.afterSignIn({ workspaceId, connectionId });
     } catch {
@@ -419,8 +476,9 @@ export function createMcpSignIn(ports: McpSignInPorts) {
     /**
      * Begins a sign-in to a connection, as the caller, and answers the address of the sign-in page,
      * where the browser goes. Whatever the connection acts as now (a key, a service account, or a
-     * sign-in: Reconnect) works until the new sign-in finishes, which replaces it, as whoever asks
-     * now; unless it was given other credentials meanwhile, which then stay.
+     * sign-in: Reconnect) works until the new sign-in finishes and its server takes it, which
+     * replaces it, as whoever asks now; unless it was given other credentials meanwhile, which then
+     * stay.
      * `shown` is what the person was told before they said yes: whose account (`signInHost`) the
      * server at which address (`url`) will use. Either one different now is refused, so a server
      * or an edit cannot send them somewhere else in between. A sign-in the person began to it

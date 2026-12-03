@@ -53,6 +53,7 @@ import type {
 } from './connectionPorts.js';
 import { seenFactory } from './factories.js';
 import type { Credential, McpCredentials } from './mcpCredentials.js';
+import type { TriedSignIn } from './mcpSignIn.js';
 import { createPersonLimit } from './personLimit.js';
 import type { Clock, FactoryStore, Ids, MembershipReader, TeamStore } from './ports.js';
 
@@ -86,9 +87,9 @@ import type { Clock, FactoryStore, Ids, MembershipReader, TeamStore } from './po
  * did not keep. It is short-lived, and another connection of the account may hold the same one.
  *
  * Who a connection acts as is changed on the same connection (`replaceCredentials`, and a sign-in):
- * its id, its name in files, its owner, its grants and the plugin it comes from stay. A key or a
- * service account's credentials are checked with the server before they replace what is held, and
- * every write is made only over the connection as it was read (`credentialVersion`), so two changes
+ * its id, its name in files, its owner, its grants and the plugin it comes from stay. A key, a
+ * service account's credentials or a sign-in is checked with the server before it replaces what is
+ * held, and every write is made only over the connection as it was read (`credentialVersion`), so two changes
  * at once, or a check that began before one, never mix. The checks take their time, so the person's
  * role is read again just before such a change, or a connection added, is saved, and once more
  * after: one by someone removed or demoted meanwhile is not kept.
@@ -1229,6 +1230,22 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       if (removed.kind === 'not_found') return NOT_FOUND;
       revokeLater(removed.signIn);
       return { kind: 'removed' };
+    },
+
+    /**
+     * Reads the server's tools with a sign-in's token that would replace what `stored` holds
+     * (`settings`, as it would be). Nothing is saved: what it read is the sign-in's to save with itself.
+     */
+    async trySignIn(
+      stored: StoredConnection,
+      settings: McpSettings,
+      token: string,
+    ): Promise<TriedSignIn> {
+      const { problem, outcome } = await tryCredentials(stored, settings, token);
+      if (problem === null) return { kind: 'works', outcome };
+      return problem === 'unauthorized' || problem === 'refused'
+        ? { kind: 'refused' }
+        : { kind: 'not-checked' };
     },
 
     /** Reads a signed-in connection's tools with its new token, once its sign-in is saved. */

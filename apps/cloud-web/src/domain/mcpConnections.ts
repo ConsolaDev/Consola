@@ -725,6 +725,8 @@ export const MCP_SIGN_IN_RESULTS = [
   'not_allowed',
   'issuer_mismatch',
   'connection_changed',
+  'server_refused',
+  'server_unchecked',
   'unavailable',
   'not_saved',
   'not_configured',

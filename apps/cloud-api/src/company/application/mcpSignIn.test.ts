@@ -232,6 +232,7 @@ function signInWith(overrides: Partial<McpSignInPorts> = {}) {
     sameSite,
     credentials: credentialsWith(overrides.configured),
     later,
+    trySignIn: (...asked) => mcp.trySignIn(...asked),
     afterSignIn: (target) => mcp.afterSignIn(target),
     report: (line) => reported.push(line),
     ...overrides,

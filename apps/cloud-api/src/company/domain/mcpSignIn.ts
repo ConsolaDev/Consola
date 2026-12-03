@@ -305,6 +305,10 @@ export const MCP_SIGN_IN_RESULTS = [
   'issuer_mismatch',
   /** The connection is gone, or its address or what it acts with was changed since. */
   'connection_changed',
+  /** The person signed in, and the connection's server refused them: it keeps what it acted with. */
+  'server_refused',
+  /** The person signed in, and the server's tools could not be read: it keeps what it acted with. */
+  'server_unchecked',
   /** The relay did not answer, or the service said to try later. */
   'unavailable',
   /** The service said yes, and the app could not keep it: its own database failed. */

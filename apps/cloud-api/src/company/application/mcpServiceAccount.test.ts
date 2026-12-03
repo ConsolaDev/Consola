@@ -186,6 +186,7 @@ const signIn = () =>
     sameSite,
     credentials: credentials(),
     later,
+    trySignIn: (...asked) => mcp().trySignIn(...asked),
     afterSignIn: (target) => mcp().afterSignIn(target),
     report: (line) => reported.push(line),
   });
@@ -770,6 +771,10 @@ describe('changing who a connection acts as', () => {
     },
   };
   type Kind = keyof typeof KINDS;
+  const OUT: Array<[string, () => void]> = [
+    ['removed', () => membership.remove(W, 'person-eli')],
+    ['demoted', () => membership.put(W, 'person-eli', 'member')],
+  ];
   const CARRIES: Record<Kind, string> = {
     api_key: 'sk-sprocket-1',
     client_credentials: 'at-',
@@ -855,6 +860,111 @@ describe('changing who a connection acts as', () => {
     ).toMatchObject({ kind: 'replaced', connection: { auth: 'client_credentials' } });
   });
 
+  const DANAS: TokensAnswer = {
+    kind: 'tokens',
+    accessToken: 'at-dana',
+    refreshToken: 'rt-dana',
+    expiresIn: 3600,
+  };
+  /** Dana signs in to `id`, and the server answers her token so: how it ended. */
+  async function danaSignsIn(id: string, answer: ProbeAnswer) {
+    const { exchange } = relay;
+    relay.exchange = async () => DANAS;
+    probe = (header) => (header.includes('dana') ? answer : LISTED);
+    probed = [];
+    try {
+      return await (await begun(id, dana()))();
+    } finally {
+      relay.exchange = exchange;
+      probe = () => LISTED;
+    }
+  }
+
+  it.each<[Kind, ProbeAnswer, string]>([
+    ['api_key', { kind: 'unauthorized', message: '' }, 'server_refused'],
+    ['client_credentials', { kind: 'unauthorized', message: '' }, 'server_refused'],
+    ['oauth', { kind: 'unauthorized', message: '' }, 'server_refused'],
+    ['client_credentials', { kind: 'refused', message: '' }, 'server_refused'],
+    ['api_key', { kind: 'unreachable', message: '' }, 'server_unchecked'],
+    ['client_credentials', { kind: 'relay_unavailable' }, 'server_unchecked'],
+    ['oauth', { kind: 'not_mcp', message: '' }, 'server_unchecked'],
+    ['oauth', { kind: 'too_large', message: '' }, 'server_unchecked'],
+  ])(
+    'from %s to a person whose token the server answers %o keeps what it held',
+    async (from, answer, result) => {
+      const id = await KINDS[from]();
+      const before = JSON.stringify([await found(id), await secrets(id), await viewed(id)]);
+      const held = await carried(id);
+      expect(await danaSignsIn(id, answer)).toBe(result);
+      expect(probed).toEqual([{ authorization: 'Bearer at-dana' }]);
+      expect(JSON.stringify([await found(id), await secrets(id), await viewed(id)])).toBe(before);
+      expect(await carried(id)).toEqual(held);
+      // What the service gave is given up, and it can be tried again.
+      await Promise.all(after);
+      expect(revoked()).toEqual(['rt-dana', 'at-dana']);
+      expect(reported.join('\n')).not.toMatch(/at-dana|rt-dana/);
+      expect(await danaSignsIn(id, LISTED)).toBe('connected');
+      expect(await viewed(id)).toMatchObject({
+        auth: 'oauth',
+        actsAs: 'person-dana',
+        health: 'ok',
+      });
+      // Its tools were read once, before it was saved.
+      expect(probed).toEqual([{ authorization: 'Bearer at-dana' }]);
+    },
+  );
+
+  it('to a person never gives up a token the connection still holds', async () => {
+    const id = await KINDS.oauth();
+    // The service gives Dana's sign-in the very tokens it gave before.
+    probe = () => ({ kind: 'unauthorized', message: '' });
+    expect(await (await begun(id, dana()))()).toBe('server_refused');
+    await Promise.all(after);
+    expect(revoked()).toEqual([]);
+    probe = () => LISTED;
+    expect(await carried(id)).toMatchObject({ secret: 'at-person' });
+  });
+
+  it('to a person, of one that had nobody, saves the sign-in, whatever the server says of it', async () => {
+    const id = await added({ ...base, ...workspace, auth: 'oauth' });
+    expect(await danaSignsIn(id, { kind: 'unreachable', message: '' })).toBe('connected');
+    expect(await viewed(id)).toMatchObject({ actsAs: 'person-dana', health: 'unreachable' });
+    const other = await added({ ...base, ...workspace, name: 'other', auth: 'oauth' });
+    expect(await danaSignsIn(other, { kind: 'refused', message: '' })).toBe('connected');
+    expect(await viewed(other)).toMatchObject({ actsAs: 'person-dana', health: 'refused' });
+  });
+
+  it('to a person is not made over what another change saved while the server was asked', async () => {
+    const id = await KINDS.client_credentials();
+    meanwhile = async () => {
+      meanwhile = async () => {};
+      await mcp().replaceCredentials(eli(), id, { ...key, apiKey: 'sk-eli' });
+    };
+    expect(await danaSignsIn(id, LISTED)).toBe('connection_changed');
+    expect(await carried(id)).toMatchObject({ secret: 'sk-eli' });
+    await Promise.all(after);
+    expect(revoked()).toEqual(['rt-dana', 'at-dana']);
+  });
+
+  it.each(OUT)(
+    'to a person is not made by someone %s while the server was asked',
+    async (_, out) => {
+      const id = await KINDS.api_key();
+      const { exchange } = relay;
+      const finish = await begun(id);
+      meanwhile = async () => out();
+      relay.exchange = async () => DANAS;
+      try {
+        expect(await finish()).toBe('not_allowed');
+      } finally {
+        relay.exchange = exchange;
+      }
+      expect(await carried(id)).toMatchObject({ secret: 'sk-sprocket-0' });
+      await Promise.all(after);
+      expect(revoked()).toEqual(['rt-dana', 'at-dana']);
+    },
+  );
+
   it('is not made at an address, or a token host, the person was not shown', async () => {
     const id = await KINDS.api_key();
     const elsewhere = 'https://mcp.cobalt.example/mcp';
@@ -869,11 +979,6 @@ describe('changing who a connection acts as', () => {
       kind: 'not-allowed',
     });
   });
-
-  const OUT: Array<[string, () => void]> = [
-    ['removed', () => membership.remove(W, 'person-eli')],
-    ['demoted', () => membership.put(W, 'person-eli', 'member')],
-  ];
 
   it('to a service account of another site’s token host is made only once that is accepted', async () => {
     const id = await added({
