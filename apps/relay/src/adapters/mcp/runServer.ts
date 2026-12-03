@@ -138,6 +138,19 @@ const idOf = (body: unknown): string | number | null =>
     ? body.id
     : null;
 
+/**
+ * The request a message says is to stop (`notifications/cancelled`, which names no id of its own), or
+ * null for any other message.
+ */
+function cancelledBy(body: unknown): string | number | null {
+  if (typeof body !== 'object' || body === null || !('method' in body) || 'id' in body) return null;
+  if (body.method !== 'notifications/cancelled' || !('params' in body)) return null;
+  const { params } = body;
+  if (typeof params !== 'object' || params === null || !('requestId' in params)) return null;
+  const { requestId } = params;
+  return typeof requestId === 'string' || typeof requestId === 'number' ? requestId : null;
+}
+
 /** The first characters of a session's id, for a log line. */
 const short = (id: string | undefined): string => (id ?? '-').slice(0, 8);
 
@@ -373,6 +386,10 @@ export function createRunServer(options: {
       ended();
       return rpcError(500, idOf(body), ErrorCode.InternalError, 'The relay failed to answer.');
     }
+    // The SDK answers nothing to a request that was stopped, and would leave its answer open: the
+    // session would never be idle, nor close.
+    const stopped = cancelledBy(body);
+    if (stopped !== null) held.transport.closeSSEStream(stopped);
     return heardEnding(response, ended);
   };
 
@@ -520,12 +537,18 @@ export function createRunServer(options: {
       const held = id === null ? undefined : sessions.get(id);
       if (
         id !== null &&
-        (held === undefined ||
-          held.ending ||
-          held.server !== server ||
-          held.tokenHash !== hash(token))
+        (held === undefined || held.server !== server || held.tokenHash !== hash(token))
       ) {
         return noSession();
+      }
+      // One that is closing waits for its open calls, so it still hears that one is to stop.
+      if (held?.ending) {
+        if (request.method !== 'POST') return noSession();
+        const read = await jsonOf(request, LIMITS.initializeBytes);
+        const cancels = read.kind === 'json' && cancelledBy(read.value) !== null;
+        return cancels && held.closing === undefined
+          ? serve(held, request, read.value)
+          : noSession();
       }
       // The JSON a POST carries, read here so the SDK is handed it parsed, after the relay has
       // seen what it asks: up to a session's cap, or an `initialize`'s small one with none.

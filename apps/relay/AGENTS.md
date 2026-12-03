@@ -408,7 +408,8 @@ session, a 401 marking the server failed):
   for the token's end or a person's Check.
 - **A session that closes cuts off nothing.** A service account's token refused
   in it, or a connection whose address or credential changed, has it take no new
-  request (its next is a 404, and the CLI opens another) and end its server's
+  request (its next is a 404, and the CLI opens another) but
+  `notifications/cancelled`, which stops a call still open, and end its server's
   session once the calls open in it have ended, each within `LIMITS.callMs`: a
   write cut off is one nobody knows the end of. Access taken away (a 404 or a
   410, the sweep's recheck included) ends it at once, as does the relay

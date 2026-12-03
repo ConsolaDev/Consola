@@ -265,7 +265,12 @@ describe('who it acts as now', () => {
     ).toMatchObject({ name: 'No one now', how: 'The person it acted as left the workspace.' });
     expect(
       actsAsIdentity({ ...bearer, auth: 'client_credentials', actsAs: null }, person),
-    ).toMatchObject({ kind: 'no-one', name: 'No one now' });
+    ).toMatchObject({
+      kind: 'no-one',
+      name: 'No one now',
+      // Its address changed, or who saved its credentials was no longer an admin: the page cannot tell.
+      how: 'Consola no longer holds who it acted as.',
+    });
   });
 
   it('is said once it changed, and never claims more than is known', () => {

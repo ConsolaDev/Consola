@@ -969,7 +969,7 @@ export function actsAsIdentity(
       ? {
           kind: 'no-one',
           name: 'No one now',
-          how: 'Its address changed, so Consola forgot who it acted as.',
+          how: 'Consola no longer holds who it acted as.',
         }
       : {
           kind: 'service_account',

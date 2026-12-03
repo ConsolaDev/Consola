@@ -431,6 +431,56 @@ describe('the run server', () => {
     expect(server.size).toBe(0);
   });
 
+  it('lets a call still open in a session that is closing be stopped, and nothing else in', async () => {
+    const { server, state } = setUp();
+    const { client, transport } = await agent(server);
+    let called: () => void = () => {};
+    const open = new Promise<void>((resolve) => {
+      called = resolve;
+    });
+    let stopped = false;
+    state.call = (_name, _args, signal) =>
+      new Promise((resolve) => {
+        signal.addEventListener('abort', () => {
+          stopped = true;
+          resolve(new Refusal('not_granted', 'Stopped.'));
+        });
+        // The door ends the session: its server no longer takes the credential.
+        state.sessions[0]?.events.ended();
+        called();
+      });
+    const stop = new AbortController();
+    const call = client
+      .callTool({ name: 'list_issues', arguments: {} }, undefined, { signal: stop.signal })
+      .catch((error: unknown) => error);
+    await open;
+    const headers = { ...bearer(TOKEN), 'mcp-session-id': transport.sessionId ?? '' };
+    const cancels = {
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: 99 },
+    };
+    for (const [path, token, body] of [
+      ['/mcp/linear', TOKEN, { jsonrpc: '2.0', id: 9, method: 'tools/list', params: {} }],
+      ['/mcp/linear', TOKEN, { ...cancels, id: 9 }],
+      ['/mcp/linear', TOKEN, { jsonrpc: '2.0', method: 'notifications/initialized' }],
+      ['/mcp/linear', OTHER, cancels],
+      ['/mcp/sentry', TOKEN, cancels],
+    ] as const) {
+      const answer = await ask(server, path, { headers: { ...headers, ...bearer(token) }, body });
+      expect(answer.status).toBe(404);
+    }
+    expect((await ask(server, '/mcp/linear', { headers, body: cancels })).status).toBe(202);
+    expect([stopped, state.sessions[0]?.closed]).toEqual([false, false]);
+    // The agent stops its call: the SDK's client sends the same notification, with its id.
+    stop.abort();
+    await call;
+    await new Promise((settled) => setTimeout(settled, 20));
+    expect(stopped).toBe(true);
+    expect(state.sessions[0]?.closed).toBe(true);
+    expect(server.size).toBe(0);
+  });
+
   it('ends a session idle for ten minutes, and asks the door again for those in use', async () => {
     const clock = fakeClock();
     const { server, state } = setUp(clock);
