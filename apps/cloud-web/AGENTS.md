@@ -110,7 +110,8 @@ The app is built in layers, and imports point inward only.
   contract's types, `PLUGIN_PARTS`, `oneLine`, `repositoryOf`,
   `checkMarketplace`, `sourceUrl`, the lists' order and search, `entryState`,
   `textOf`, and an install's approval, `approvalOf` and `movesBetween`), where
-  their pages are (`pluginsRoute.ts`), a plugin's MCP servers against the
+  their pages are (`pluginsRoute.ts`, with where old addresses lead,
+  `pluginsHashOfOldPart`), a plugin's MCP servers against the
   workspace's connections (`pluginServers.ts`: `pluginServerState`,
   `connectionOf`, `sharedWith`, `serverKey`, `serverStart`), an address a
   plugin leaves parts of to fill in (`placeholders.ts`, `pluginAddress.ts`:
@@ -238,7 +239,7 @@ The app is built in layers, and imports point inward only.
   `PluginRows`, `MarketplaceSync`, what agents get of one, `PluginGiven.tsx`,
   the pieces they share, `PluginParts.tsx`, a file's text to read,
   `CodeReader.tsx`, and the hooks `usePlugins.ts` and `useReading.ts`; and
-  `PluginPartPages.tsx`: Skills, Subagents, Commands and Hooks; see
+  `SkillsPage.tsx`; see
   "Plugins"), and
   its Factories group
   `FactoriesNav.tsx` with `FactoryTile`, `useFactories`, `NewFactoryDialog`
@@ -1401,8 +1402,8 @@ and the page sits on a sheet beside it:
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
   section's pages, laid out as the desktop's sidebar: for Agents, Overview
   and Runs, then the Factories group (see "Factories"); for
-  Customize, Plugins, Skills, MCPs (see "MCP connections"), Subagents,
-  Commands and Hooks (see "Plugins"); under a head
+  Customize, Plugins, Skills (see "Plugins") and MCPs (see "MCP
+  connections"); under a head
   row that holds the toggle's place and the section's name. A hairline parts
   it from the rail while it shows, fading at its ends (`.panel::before`, in
   `--line`); hidden, the sheet's own edge does. The C and the toggle share the
@@ -2043,7 +2044,16 @@ which every page shows its controls by. Every page reads what the API
 stored: only an owner's or admin's Add and Sync now read GitHub while they
 wait, so a preview loads at once. Every call goes through `pluginsService`
 (`services/plugins.ts`), which names the workspace and reads each answer
-strictly. Six pages under Customize, in this order:
+strictly. Three pages under Customize, in this order: Plugins, Skills and MCPs.
+
+**Agents never get a plugin's subagents, commands and hooks**, so no page lists
+them. Where a plugin has any, its drawer and its dialog say so in one line, with
+the other parts Consola doesn't use (`alsoHasWords`), and a plugin with nothing
+else is said to give agents nothing (`onlyHasWords`). The API still reads, stores
+and answers them, and the contract and `pluginsService` still hold them, since
+they will be used again later; an approval never covered them (what its digest
+is of leaves them out). Their old pages (`#/subagents`, `#/commands`,
+`#/hooks`) lead to Plugins in place (`pluginsHashOfOldPart`, `Dashboard`).
 
 - **Plugins** (`#/plugins`, `ui/PluginsPage.tsx`): Installed, Marketplaces, then Available, whose
   list is long, so the syncs are above it. An
@@ -2068,8 +2078,8 @@ strictly. Six pages under Customize, in this order:
   address (`pluginsRouteOfHash`): an installed one is `#/plugins/<installId>` and a listed one
   `#/plugins/available/<marketplaceId>/<name>`, over Plugins, and any plugin of a marketplace
   `#/plugins/marketplaces/<id>/<name>`, over its marketplace. Closing it goes back to that page
-  (`hashUnder`), in place, so no drawer is left in the history. It shows what the plugin brings,
-  what of that does nothing in Consola yet, and its facts with its folder at its commit on GitHub
+  (`hashUnder`), in place, so no drawer is left in the history. It shows the skills and MCP
+  servers it brings, what of that does nothing in Consola yet, and its facts with its folder at its commit on GitHub
   (`sourceUrl`); an installed one has Update and Remove (asked in place) for owners and admins, a
   listed one Install and what its preview says. Each server that can be connected, or is, links
   to itself on MCPs (`mcpOfServer`). It reads its plugin again after every change made here
@@ -2123,7 +2133,7 @@ strictly. Six pages under Customize, in this order:
   many files and how much text, or why there are none, then each skill's files
   and the shared ones in groups that fold, each file by its whole path, opening
   in Source. The MCP servers it names that can be connected (`connectableServers`)
-  are listed under them, and never among what agents don't get, which folds under that name: a
+  are listed under them, and never among the skills and servers agents don't get, which fold under that name: a
   plugin that brings only servers says so, and "Agents get nothing" is said of one that gives
   neither, the same plugins whose Install is not the main button (`givesNothing`). What is needed
   and would not come is last. What the list holds is the API's `carried`, whole,
@@ -2132,7 +2142,8 @@ strictly. Six pages under Customize, in this order:
 - **An update lists what it changes first, open** (`Changes`): what names and
   describes the plugin, each skill with what agents are told of it, and every
   file changed (the old text beside the new, the lines that differ marked),
-  added and removed. How it stands against what was approved is decided once,
+  added and removed, then the skills and MCP servers that change, and in one line
+  that its subagents, commands or hooks do (`otherChangesWords`). How it stands against what was approved is decided once,
   by `updateStanding` (`domain/pluginUpdate.ts`), for the whole dialog. "Nothing
   agents get changes" shows only for `same`: the API says `unchanged`, the
   before is known, every list came and is empty, and agents get something from
@@ -2151,15 +2162,14 @@ strictly. Six pages under Customize, in this order:
   would not show says why with what would fix it: connect GitHub, or have the
   connection cover it, linked to Settings › Connections' GitHub page, which
   closes the dialog on the way.
-- **Skills, MCPs, Subagents, Commands and Hooks**: what every installed plugin
-  brought, one list each (`PluginPartPages.tsx`; MCPs is "MCP connections"'s
-  page, its plugins' servers in Available), each row naming its plugin
-  (a link), with a search from eight rows. A skill says "Given to agents" or
-  "Only a person can run this". A row of a skill, subagent or command opens on
-  its text, read then, once per plugin (`usePluginTexts`). An empty list says
-  what would fill it, with a link to Plugins.
+- **Skills** (`SkillsPage.tsx`) lists the skills every installed plugin brought,
+  each row naming its plugin (a link), with a search from eight rows. A row says
+  "Given to agents" or "Only a person can run this", and opens on its text, read
+  then, once per plugin (`usePluginTexts`). An empty list says what would fill
+  it, with a link to Plugins. The plugins' MCP servers are on MCPs, in its
+  Available.
 - **A plugin's text is someone else's.** It is shown as text, never run, never
-  logged. On a row, a name, a description, an address or a hook's command is
+  logged. On a row, a name, a description or an address is
   one line (`oneLine`) with every character a person cannot see written out
   (`[U+202E]`, `writeOutUnseen`), never dropped. A file is read in
   `CodeReader` (CodeMirror, read only), which marks each such character
