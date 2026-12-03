@@ -276,7 +276,7 @@ describe('a list', () => {
     expect(
       parts
         .map(({ path, marketplace }) => [path, marketplace.plugins.map((each) => each.name)])
-        .sort(),
+        .sort(([a = ''], [b = '']) => (a < b ? -1 : 1)),
     ).toEqual([
       ['', ['p1']],
       ['folder', ['p7']],
