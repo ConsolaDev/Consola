@@ -552,8 +552,8 @@ function firstOf(times: ReadonlyArray<string | null>): string | null {
 const SOURCES_NAMED = 3;
 
 /**
- * What All's Sync now came to, in one line: what is up to date, then what is not and when it is tried
- * again. Null when all of it is up to date. Why one went wrong is said where that source is.
+ * What All's Sync now came to, in one line: what is up to date, then what is not. Null when all of it
+ * is up to date. Why one went wrong, and when it is tried again, is said where that source is.
  */
 export function syncedAllWords(all: readonly SyncedOne[], now: Date): string | null {
   const said = (
@@ -584,8 +584,7 @@ export function syncedAllWords(all: readonly SyncedOne[], now: Date): string | n
     ),
     ...said(
       ({ outcome }) => outcome === 'part',
-      (names, _isOne, next) =>
-        `Some plugins of ${names} weren’t read.${next === null ? '' : ` Consola tries again ${next}.`}`,
+      (names) => `Some plugins of ${names} weren’t read.`,
     ),
     ...said(
       ({ outcome }) => outcome === 'waiting',
@@ -606,7 +605,7 @@ export function syncedAllWords(all: readonly SyncedOne[], now: Date): string | n
       (names, _isOne, next) => {
         const held = all.every(({ outcome }) => outcome === 'refused')
           ? GITHUB_HELD
-          : `GitHub can’t be read right now, so ${names} could not be.`;
+          : `${names} couldn’t be read from GitHub right now.`;
         if (next !== null) return `${held} The next sync is ${next}.`;
         const again = nextWords(firstOf(all.map(({ againAt }) => againAt ?? null)), now);
         return again === null ? held : `${held} Try again ${again}.`;

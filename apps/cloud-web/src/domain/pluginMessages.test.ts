@@ -848,8 +848,8 @@ describe('a source’s sync', () => {
         ['sprocket/private-plugins', 'refused'],
       ]),
     ).toBe(
-      'Consola is up to date. Some plugins of Claude Code weren’t read. Consola tries again at 17:20. ' +
-        'GitHub can’t be read right now, so sprocket/private-plugins could not be. The next sync is at 17:20.',
+      'Consola is up to date. Some plugins of Claude Code weren’t read. ' +
+        'sprocket/private-plugins couldn’t be read from GitHub right now. The next sync is at 17:20.',
     );
     expect(
       all([
@@ -874,7 +874,7 @@ describe('a source’s sync', () => {
       ...{ name: 'Claude Code', outcome: 'current', syncedAt: ago(0), nextSyncAt: next },
     };
     expect(syncedAllWords([limited, current], NOW)).toBe(
-      'Claude Code is up to date. GitHub can’t be read right now, so Consola could not be. Try again at 17:20.',
+      'Claude Code is up to date. Consola couldn’t be read from GitHub right now. Try again at 17:20.',
     );
     expect(syncedAllWords([{ ...limited, againAt: null }], NOW)).toBe(
       'GitHub can’t be read right now.',

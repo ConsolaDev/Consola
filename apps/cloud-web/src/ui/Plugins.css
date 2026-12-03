@@ -96,7 +96,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 0 4px;
+  gap: 2px 4px;
   min-height: 28px;
   margin-top: -6px;
   color: var(--text-2);
@@ -113,13 +113,14 @@
   flex-basis: 100%;
   margin: 0;
   text-align: right;
+  text-wrap: balance;
 }
 
 /* Where the chips wrap they start at the left, and so does what is said under them. */
 @media (max-width: 640px) {
   .plugins-chosen {
     justify-content: flex-start;
-    gap: 0 12px;
+    gap: 2px 12px;
     margin-top: -2px;
   }
 
