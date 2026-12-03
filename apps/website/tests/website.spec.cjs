@@ -544,8 +544,23 @@ test('a subagent of a recorded thread opens in its place, and says the thread wa
   await expect(view.locator('.cui-agent-waits')).toContainText(
     'The conversation waits for your answer',
   );
-  await view.getByRole('button', { name: 'Open the conversation' }).click();
+  // With a draft in the composer, a key held on it only goes there: it sends nothing.
+  await view.getByRole('button', { name: 'Open parent' }).click();
+  const message = pane.getByRole('textbox', { name: 'Message' });
+  await message.fill('Not sent yet');
+  await pane.getByRole('button', { name: 'Open Review the commit' }).click();
+  await view.getByRole('button', { name: 'Open the conversation' }).focus();
+  for (let press = 0; press < 5; press += 1) {
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(60);
+  }
+  await page.keyboard.up('Enter');
   await expect(view).toHaveCount(0);
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue('Not sent yet');
+  // The demo refuses a message while the approval waits, in words: none was sent.
+  await expect(pane).not.toContainText('Answer it first');
+  await message.fill('');
   await pane.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(pane).toContainText('Pushed fix/flaky-search');
   await pane

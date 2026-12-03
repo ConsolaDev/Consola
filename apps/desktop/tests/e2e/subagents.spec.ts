@@ -159,6 +159,8 @@ test('a subagent opens in the conversation’s place, and the way back finds it 
     await sessionRow(page, 'Read the settings').click();
     await expect(view).toBeVisible();
     await expect(header(page).locator('[aria-current="page"]')).toHaveText('Read package.json');
+    // Shown again, it takes the keyboard, as the pane's composer does: to its list.
+    await expect(view.locator('.cui-timeline')).toBeFocused();
 
     // Back: the row it was opened from has the keyboard, and the composer its draft.
     await view.getByRole('button', { name: 'Open parent' }).click();
@@ -174,6 +176,55 @@ test('a subagent opens in the conversation’s place, and the way back finds it 
     await header(page).getByRole('button', { name: 'Read the settings' }).click();
     await expect(view).toHaveCount(0);
     await expect(pane(page).getByRole('button', { name: 'Open Read tsconfig.json' })).toBeFocused();
+
+    // A double-click on the panel's first subagent opens it: its second press is not the parent's,
+    // which takes that row's place.
+    await section(page).getByRole('button', { name: 'Open Read package.json' }).dblclick();
+    await expect(section(page).getByRole('button', { name: /^Back to/ })).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(view).toBeVisible();
+    // Nor is the parent's the subagent's, on the way back.
+    await section(page)
+      .getByRole('button', { name: /^Back to/ })
+      .dblclick();
+    await page.waitForTimeout(400);
+    await expect(view).toHaveCount(0);
+    // And a double-click on the header's way back renames nothing, not even for a moment.
+    await section(page).getByRole('button', { name: 'Open Read package.json' }).click();
+    await page.evaluate(() => {
+      const seen = window as unknown as { renamed: boolean };
+      seen.renamed = false;
+      new MutationObserver(() => {
+        if (document.querySelector('.session-header-rename-input')) seen.renamed = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await header(page).getByRole('button', { name: 'Read the settings' }).dblclick();
+    await page.waitForTimeout(400);
+    await expect(view).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { renamed: boolean }).renamed)).toBe(
+      false,
+    );
+
+    // A key held down opens once, and goes back once, whatever takes the keyboard meanwhile.
+    const hold = async (key: string) => {
+      for (let press = 0; press < 5; press += 1) {
+        await page.keyboard.down(key);
+        await page.waitForTimeout(60);
+      }
+      await page.keyboard.up(key);
+    };
+    await section(page).getByRole('button', { name: 'Open Read package.json' }).focus();
+    await hold('Enter');
+    await expect(view).toBeVisible();
+    await hold('Enter');
+    await expect(view).toHaveCount(0);
+    await pane(page).getByRole('button', { name: 'Open Read package.json' }).focus();
+    await hold('Enter');
+    await expect(view).toBeVisible();
+    await header(page).getByRole('button', { name: 'Read the settings' }).focus();
+    await hold('Enter');
+    await expect(view).toHaveCount(0);
+    await expect(composerOf(page)).toHaveValue(DRAFT);
 
     // The session's name is renamed where it stands, as before.
     await header(page).locator('.workspace-view-session').dblclick();
