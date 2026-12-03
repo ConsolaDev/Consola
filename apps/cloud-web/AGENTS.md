@@ -2118,6 +2118,8 @@ is of leaves them out). Their old pages (`#/subagents`, `#/commands`,
   exact time as its title; a list's first, "Reading the list for the first time…"), and Sync now for
   owners and admins. Only what went wrong is amber (`syncFailed`): one a limit holds back
   (`syncWaiting`) says how much of a private source was read and that the rest follow on their own.
+  An installed plugin whose newest version could not be read yet is said quietly (`SourceFindings`);
+  what is wrong with a list itself folds under it.
   Sync now never says it worked when GitHub was not asked (`syncOutcome`, `heldWords`): what there was
   is read first, since a page open for long may show what another sync has changed since. All's
   Sync now (`useSyncAll`) asks for one after another, waits for those that go on, and says one result

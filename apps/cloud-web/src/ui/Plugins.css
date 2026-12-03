@@ -110,13 +110,16 @@
 
 .plugins-chosen > .sync-said,
 .plugins-chosen > .plugins-failing,
+.plugins-chosen > .plugins-finding,
 .plugins-chosen > .plugins-problems,
+.plugins-link-sync > .plugins-finding,
 .plugins-link-sync > .plugins-problems {
   flex-basis: 100%;
 }
 
 .plugins-chosen > .sync-said,
 .plugins-chosen > .plugins-failing,
+.plugins-chosen > .plugins-finding,
 .plugins-chosen > .plugins-problems {
   margin: 0;
   text-align: right;
@@ -125,6 +128,13 @@
 
 .plugins-chosen > .plugins-problems li {
   justify-content: flex-end;
+}
+
+.plugins-finding {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
 }
 
 /* Where the chips wrap they start at the left, and so does what is said under them. */
@@ -141,6 +151,7 @@
 
   .plugins-chosen > .sync-said,
   .plugins-chosen > .plugins-failing,
+  .plugins-chosen > .plugins-finding,
   .plugins-chosen > .plugins-problems {
     text-align: left;
   }

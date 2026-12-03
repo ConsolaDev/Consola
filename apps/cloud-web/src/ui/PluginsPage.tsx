@@ -13,7 +13,6 @@ import {
   FIRST_LIST,
   INSTALLED_TITLE,
   isFirstSync,
-  listProblems,
   listsUpdatedTitle,
   listsUpdatedWords,
   LOADING_AVAILABLE,
@@ -30,7 +29,6 @@ import {
   removedNotice,
   SEARCH_PLUGINS,
   showAllPluginsWords,
-  sourceProblems,
   syncFailed,
   SYNCING,
   syncWords,
@@ -77,7 +75,7 @@ import { PluginDialog, pluginDialogKey } from './PluginDialog';
 import type { PluginDialogMode } from './PluginDialog';
 import { PluginDrawer } from './PluginDrawer';
 import type { DrawerFacts, ListedAnswer } from './PluginDrawer';
-import { Problems, ReadAgain, StaleNote } from './PluginParts';
+import { ReadAgain, SourceFindings, StaleNote } from './PluginParts';
 import { InstalledRow, ListedRow } from './PluginRows';
 import { PrivateSources } from './PrivateSources';
 import type { SectionProps } from './sections';
@@ -714,9 +712,7 @@ function ChosenSync({
       {canManage && <SyncButton source={source} sync={sync} silent={silent} />}
       <SyncSaid sync={sync} gitHub={gitHub} silent={silent} />
       {/* A private source's are on its row. */}
-      {source.kind === 'list' && (
-        <Problems title={sourceProblems(source.problems.length)} problems={source.problems} />
-      )}
+      {source.kind === 'list' && <SourceFindings source={source} />}
     </div>
   );
 }
@@ -775,7 +771,7 @@ function ListsUpdated({ workspace, view, sources, presses, onChanged }: SyncsPro
         );
       })}
       {sources.map((source) => (
-        <Problems key={source.sourceId} title={listProblems(source)} problems={source.problems} />
+        <SourceFindings key={source.sourceId} source={source} name={source.title} />
       ))}
     </div>
   );

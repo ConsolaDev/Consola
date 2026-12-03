@@ -768,9 +768,25 @@ export function sourceProblems(count: number): string {
   return `${plural(count, 'thing')} in its list couldn’t be read`;
 }
 
-/** The same of one of several lists, which it names: "Claude Code: 1 thing in its list …". */
-export function listProblems(source: Pick<PluginSource, 'title' | 'problems'>): string {
-  return `${oneLine(source.title)}: ${sourceProblems(source.problems.length)}`;
+/**
+ * What a source says of itself: that the newest version of a plugin the workspace installed could not
+ * be read yet, which asks for nothing (`hasUnread`), and what is wrong with its list.
+ */
+export function sourceFindings({ problems }: Pick<PluginSource, 'problems'>): {
+  unread: string | null;
+  problems: PluginProblem[];
+} {
+  const unread = problems.filter(({ path }) => path === '');
+  const [first] = unread;
+  return {
+    unread:
+      first === undefined
+        ? null
+        : unread.length === 1
+          ? describe(first.message)
+          : `The newest versions of ${unread.length} plugins could not be read yet. What is installed keeps working.`,
+    problems: problems.filter(({ path }) => path !== ''),
+  };
 }
 
 /** A problem on one line: where it is, then what. */

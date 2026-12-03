@@ -4,11 +4,12 @@ import {
   installWaits,
   isFirstSync,
   linkedTitle,
-  listProblems,
   listsUpdatedTitle,
   listsUpdatedWords,
   partWords,
   placeWords,
+  sourceFindings,
+  sourceProblems,
   sourceInUse,
   tryAgainAtWords,
   waitingTitle,
@@ -621,13 +622,20 @@ describe('a plugin being opened', () => {
     expect(waitingTitle(true)).not.toBe(waitingTitle(false));
   });
 
-  it('names the list whose problems it shows, beside others', () => {
+  it('says calmly what could not be read yet, and apart from that what is wrong with the list', () => {
+    const own =
+      'The newest version of review-kit could not be read yet. What is installed keeps working.';
     const problems = [
-      { path: '', message: 'The newest version of review-kit could not be read yet.' },
+      { path: 'plugins[3]', message: 'It has no source.' },
+      { path: '', message: own },
     ];
-    expect(listProblems({ title: 'Claude Code', problems })).toBe(
-      'Claude Code: 1 thing in its list couldn’t be read',
+    expect(sourceFindings({ problems })).toEqual({ unread: own, problems: [problems[0]] });
+    expect(sourceFindings({ problems: [] })).toEqual({ unread: null, problems: [] });
+    const two = [...problems, { path: '', message: 'The newest version of handover could not…' }];
+    expect(sourceFindings({ problems: two }).unread).toBe(
+      'The newest versions of 2 plugins could not be read yet. What is installed keeps working.',
     );
+    expect(sourceProblems(1)).toBe('1 thing in its list couldn’t be read');
   });
 
   it('says why Install waits, only while it does', () => {

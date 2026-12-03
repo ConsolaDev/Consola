@@ -14,7 +14,6 @@ import {
   PLUGINS_TITLE,
   SEARCH_PLUGINS,
   showAllPluginsWords,
-  sourceProblems,
 } from '../domain/pluginMessages';
 import { ENTRIES_SHOWN, SEARCH_FROM } from '../domain/plugins';
 import type { GitHubStanding, PluginSourceDetail } from '../domain/plugins';
@@ -24,7 +23,7 @@ import { Notice, ReadFailed } from './ConnectionParts';
 import { CustomizeHeader, SearchBox } from './CustomizeHeader';
 import { ItemGrid, ItemGroup, ItemsLoading, NothingFound } from './ItemRow';
 import type { PluginDialogMode } from './PluginDialog';
-import { BackTo, Problems, StaleNote } from './PluginParts';
+import { BackTo, SourceFindings, StaleNote } from './PluginParts';
 import { ListedRow } from './PluginRows';
 import type { useLinkedSource } from './usePlugins';
 
@@ -119,7 +118,7 @@ function Loaded({
       </CustomizeHeader>
       {notice !== null && <Notice good message={notice} onDismiss={onDismiss} />}
       {stale && <StaleNote onRetry={onRetry} />}
-      <Problems title={sourceProblems(source.problems.length)} problems={source.problems} />
+      <SourceFindings source={source} />
       {plugins.length === 0 ? (
         <p className="plugins-quiet">{NO_ENTRIES}</p>
       ) : kept.length === 0 ? (

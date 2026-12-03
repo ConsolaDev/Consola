@@ -49,7 +49,6 @@ import {
   updateToWords,
   siteOf,
   versionWords,
-  sourceProblems,
   waitingTitle,
   waitingWords,
 } from '../domain/pluginMessages';
@@ -106,6 +105,7 @@ import {
   StaleNote,
   useAskFirst,
   useKeyboardKept,
+  SourceFindings,
 } from './PluginParts';
 import { SyncButton, SyncSaid, SyncWords, useSourceSync } from './SourceSync';
 import type { SyncPresses } from './SourceSync';
@@ -424,7 +424,7 @@ function LinkSync({
       <SyncWords source={source} sync={sync} />
       {canManage && <SyncButton source={source} sync={sync} />}
       <SyncSaid sync={sync} gitHub={gitHub} />
-      <Problems title={sourceProblems(source.problems.length)} problems={source.problems} />
+      <SourceFindings source={source} />
     </div>
   );
 }

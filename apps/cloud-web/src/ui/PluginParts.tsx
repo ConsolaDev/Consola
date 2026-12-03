@@ -30,6 +30,8 @@ import {
   serverWords,
   showAllWords,
   shownWords,
+  sourceFindings,
+  sourceProblems,
   sourceWords,
   TEXT_EMPTY,
   TEXT_HOLDS_UNSEEN,
@@ -59,6 +61,7 @@ import type {
   PluginPart,
   PluginPartsHeld,
   PluginProblem,
+  PluginSource,
 } from '../domain/plugins';
 import './ConnectionsPage.css';
 import './McpConnections.css';
@@ -220,6 +223,18 @@ export function useLimited(failure: PluginFailure | null): boolean {
     return () => clearTimeout(timer);
   }, [until]);
   return until !== null;
+}
+
+/** What a list or a link says of itself, under when it was last read; `name` says which, beside others. */
+export function SourceFindings({ source, name }: { source: PluginSource; name?: string }) {
+  const { unread, problems } = sourceFindings(source);
+  const named = (words: string) => (name === undefined ? words : `${oneLine(name)}: ${words}`);
+  return (
+    <>
+      {unread !== null && <p className="plugins-finding">{named(unread)}</p>}
+      <Problems title={named(sourceProblems(problems.length))} problems={problems} />
+    </>
+  );
 }
 
 /** What could not be read, folded under one line. */
