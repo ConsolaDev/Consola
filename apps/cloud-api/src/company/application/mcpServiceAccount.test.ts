@@ -416,9 +416,61 @@ describe('a connection that acts as a service account', () => {
     const id = await added(serviceInput);
     now += 3600;
     token = () => ({ kind: 'unavailable' });
-    expect(await carried(id)).toEqual({ kind: 'unavailable' });
+    expect(await carried(id)).toMatchObject({ kind: 'unavailable' });
     expect((await found(id)).health).toBe('ok');
+  });
+
+  it('says its token address did not answer, never the relay, on a Check and as it is added', async () => {
+    const id = await added(serviceInput);
+    now += 3600;
+    for (const answer of [
+      { kind: 'unavailable' },
+      { kind: 'refused', code: 'other' },
+    ] satisfies TokensAnswer[]) {
+      token = () => answer;
+      expect(await mcp().check(eli(), id)).toEqual({
+        kind: 'check-failed',
+        reason: 'token_unreachable',
+      });
+      expect(await found(id)).toMatchObject({ health: 'ok', reconnectReason: null });
+    }
+    // Nor does it end what a person has to: one refused stays refused.
+    token = () => ({ kind: 'refused', code: 'invalid_client' });
+    await mcp().check(eli(), id);
+    token = () => ({ kind: 'unavailable' });
+    expect(await mcp().check(eli(), id)).toMatchObject({ kind: 'check-failed' });
+    expect(await viewed(id)).toMatchObject({
+      health: 'needs_reconnect',
+      reconnectReason: 'credentials_refused',
+    });
+    token = () => ({ kind: 'relay_unavailable' });
     expect(await mcp().check(eli(), id)).toEqual({ kind: 'relay-unavailable' });
+
+    const said = { health: 'unreachable', reconnectReason: 'token_unreachable', tools: null };
+    token = () => ({ kind: 'unavailable' });
+    const other = await added({ ...serviceInput, name: 'tracker-two' });
+    expect(await viewed(other)).toMatchObject(said);
+    const keyed = await added({ ...base, ...workspace, name: 'keyed', apiKey: 'sk-1' });
+    expect(
+      await mcp().replaceCredentials(dana(), keyed, { ...service, saveAnyway: true }),
+    ).toMatchObject({ kind: 'replaced', connection: { ...said, tools: expect.anything() } });
+    // It is said until something works: a run's token, or a Check.
+    token = () => given(++issued);
+    expect(await carried(other)).toMatchObject({ kind: 'secret' });
+    expect(await viewed(other)).toMatchObject({ health: 'unchecked', reconnectReason: null });
+    expect(await mcp().check(eli(), keyed)).toMatchObject({
+      kind: 'checked',
+      connection: { health: 'ok', reconnectReason: null },
+    });
+  });
+
+  it('needs reconnecting for its own reason alone, once its token address did not answer', async () => {
+    token = () => ({ kind: 'unavailable' });
+    const id = await added(serviceInput);
+    const { version, secrets: held } = (await store.signInNow(W, id)) ?? { version: 0 };
+    const seen = { version, access: held?.access?.sealed ?? null };
+    expect(await store.needsReconnect(W, id, seen, null)).toBe('set');
+    expect(await viewed(id)).toMatchObject({ health: 'needs_reconnect', reconnectReason: null });
   });
 
   it('gets one new token on a 401, and needs a person on the second', async () => {
@@ -596,6 +648,55 @@ describe('a run whose server answers 401 to a service account’s token', () => 
       kind: 'resolved',
     });
     expect((await found(id)).health).toBe('ok');
+  });
+});
+
+describe('trying credentials', () => {
+  it('is held to ten in ten minutes a person, adding a service account’s and changing any together', async () => {
+    const cases = mcp();
+    const id = await added({ ...base, ...workspace, name: 'keyed', apiKey: 'sk-1' });
+    const start = asked.length;
+    probe = () => ({ kind: 'unauthorized', message: '' });
+    for (let tried = 0; tried < 4; tried += 1) {
+      expect(await cases.replaceCredentials(eli(), id, key)).toMatchObject({
+        kind: 'check-failed',
+      });
+      expect(await cases.replaceCredentials(eli(), id, service)).toMatchObject({
+        kind: 'check-failed',
+      });
+    }
+    for (const name of ['one', 'two']) {
+      expect(await cases.add(eli(), { ...serviceInput, name })).toMatchObject({ kind: 'added' });
+    }
+    const so = { asked: asked.length, probed: probed.length };
+    expect(so.asked).toBeGreaterThan(start);
+    const tooMany = { kind: 'too-many' };
+    expect(await cases.replaceCredentials(eli(), id, key)).toEqual(tooMany);
+    expect(await cases.replaceCredentials(eli(), id, { ...service, saveAnyway: true })).toEqual(
+      tooMany,
+    );
+    expect(await cases.add(eli(), { ...serviceInput, name: 'three' })).toEqual(tooMany);
+    // Nothing was asked of anyone, and nothing changed.
+    expect({ asked: asked.length, probed: probed.length }).toEqual(so);
+    expect((await store.listMcp(W)).map((each) => each.name).sort()).toEqual([
+      'keyed',
+      'one',
+      'two',
+    ]);
+    expect(await carried(id)).toMatchObject({ secret: 'sk-1' });
+    // What tries nothing is not counted, and neither is another person.
+    expect(await cases.replaceCredentials(eli(), id, { ...key, apiKey: '' })).toMatchObject({
+      kind: 'invalid',
+    });
+    const plain = { ...base, ...workspace, name: 'plain', apiKey: 'sk-2' };
+    expect(await cases.add(eli(), plain)).toMatchObject({ kind: 'added' });
+    expect(await cases.replaceCredentials(dana(), id, key)).toMatchObject({
+      kind: 'check-failed',
+    });
+    now += 600;
+    expect(await cases.replaceCredentials(eli(), id, key)).toMatchObject({
+      kind: 'check-failed',
+    });
   });
 });
 
@@ -946,7 +1047,7 @@ describe('changing who a connection acts as', () => {
       return clientCredentials.call(relay, input);
     };
     try {
-      expect(await carried(id)).toEqual({ kind: 'unavailable' });
+      expect(await carried(id)).toMatchObject({ kind: 'unavailable' });
     } finally {
       relay.clientCredentials = clientCredentials;
     }

@@ -44,6 +44,7 @@ import { wellKnownServer } from '../domain/mcpWellKnown.js';
 import type { WellKnownKey } from '../domain/mcpWellKnown.js';
 import { lifeOf } from './mcpCredentials.js';
 import type { McpCredentials } from './mcpCredentials.js';
+import { createPersonLimit } from './personLimit.js';
 import type { Clock, MembershipReader } from './ports.js';
 
 /*
@@ -203,22 +204,11 @@ export function createMcpSignIn(ports: McpSignInPorts) {
         ? NOT_CONFIGURED
         : ({ kind: 'ready', relay: ports.relay, sealer: ports.sealer } as const);
 
-  /** When each person began the sign-ins still counted, in this process. */
-  const starts = new Map<string, number[]>();
-
-  /** Counts a start by the person, unless they began too many already. */
-  function mayStart(personId: string): boolean {
-    const now = ports.clock.nowSeconds();
-    for (const [person, times] of starts) {
-      const recent = times.filter((time) => time > now - STARTS_WINDOW_SECONDS);
-      if (recent.length === 0) starts.delete(person);
-      else starts.set(person, recent);
-    }
-    const mine = starts.get(personId) ?? [];
-    if (mine.length >= STARTS_PER_PERSON) return false;
-    starts.set(personId, [...mine, now]);
-    return true;
-  }
+  /** Whether the person may begin one more sign-in, which is then counted. */
+  const mayStart = createPersonLimit(ports.clock, {
+    most: STARTS_PER_PERSON,
+    seconds: STARTS_WINDOW_SECONDS,
+  });
 
   /** The client a hand-registered sign-in uses, as the configuration holds it now. */
   const configuredClient = (oauth: OAuthSettings): ConfiguredClient | undefined =>

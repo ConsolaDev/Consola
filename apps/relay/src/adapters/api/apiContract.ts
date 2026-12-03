@@ -6995,6 +6995,18 @@ export interface paths {
                         };
                     };
                 };
+                /** @description The person tried 10 credentials in the last ten minutes: adding a service account’s, and changing what a connection acts with, counted together. Nothing was asked or changed. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_many_tries";
+                        };
+                    };
+                };
                 /** @description No relay is configured (`relay_not_configured`), the relay did not answer (`relay_unavailable`), or there is no `CONNECTION_SECRETS_KEY` (`connections_not_configured`). The first two only for `client_credentials`, whose token address the relay asks for. Nothing was saved. */
                 503: {
                     headers: {
@@ -7400,6 +7412,18 @@ export interface paths {
                         };
                     };
                 };
+                /** @description The person tried 10 credentials in the last ten minutes: adding a service account’s, and changing what a connection acts with, counted together. Nothing was asked or changed. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_many_tries";
+                        };
+                    };
+                };
                 /** @description No relay is configured (`relay_not_configured`), the relay did not answer (`relay_unavailable`), or there is no `CONNECTION_SECRETS_KEY` (`connections_not_configured`). Nothing changed. A key is saved with no relay only by `saveAnyway`. */
                 503: {
                     headers: {
@@ -7643,13 +7667,18 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The address its token comes from did not answer, so the server was not asked and nothing changed (`check_failed`, with `token_unreachable`, the reason changing its credentials gives). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
+                            /** @enum {string} */
+                            error: "check_failed";
+                            /** @enum {string} */
+                            reason: "token_unreachable";
+                        } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -11553,8 +11582,8 @@ export interface components {
              * @enum {string}
              */
             health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
-            /** @description Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`). */
-            reconnectReason: ("person_left" | "credentials_refused") | null;
+            /** @description Why it is as `health` says, when there is more to say. With `needs_reconnect`: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`). With `unreachable`: the address its token comes from did not answer, so its server was not asked (`token_unreachable`). */
+            reconnectReason: ("person_left" | "credentials_refused" | "token_unreachable") | null;
             /** @description What the last check read, or null before any check read tools. */
             tools: {
                 names: {
@@ -11741,8 +11770,8 @@ export interface components {
              * @enum {string}
              */
             health: "unchecked" | "ok" | "unreachable" | "refused" | "needs_reconnect";
-            /** @description Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`). */
-            reconnectReason: ("person_left" | "credentials_refused") | null;
+            /** @description Why it is as `health` says, when there is more to say. With `needs_reconnect`: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`). With `unreachable`: the address its token comes from did not answer, so its server was not asked (`token_unreachable`). */
+            reconnectReason: ("person_left" | "credentials_refused" | "token_unreachable") | null;
             /** @description What the last check read, or null before any check read tools. */
             tools: {
                 names: {

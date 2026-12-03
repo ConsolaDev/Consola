@@ -99,6 +99,11 @@ const otherSite = z.strictObject({
   tokenHost: z.string().openapi({ description: 'The host the client secret goes to.' }),
 });
 
+const tooManyTries = json(
+  failure('too_many_tries'),
+  `The person tried ${STARTS_PER_PERSON} credentials in the last ten minutes: adding a service account’s, and changing what a connection acts with, counted together. Nothing was asked or changed.`,
+);
+
 /** Only ever `true`, and only where the two hosts are two sites. */
 const acceptsOtherSite = z.literal(true).optional().openapi({
   description:
@@ -207,7 +212,7 @@ export const McpConnection = z
     }),
     reconnectReason: z.union([z.enum(RECONNECT_REASONS), z.null()]).openapi({
       description:
-        'Why it needs reconnecting, when there is more to say: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`).',
+        'Why it is as `health` says, when there is more to say. With `needs_reconnect`: the person it acted as left the workspace (`person_left`), or its service account’s client ID and secret, or the token they gave, were refused (`credentials_refused`). With `unreachable`: the address its token comes from did not answer, so its server was not asked (`token_unreachable`).',
     }),
     tools: z
       .union([
@@ -435,6 +440,7 @@ export const postMcpConnection = createRoute({
       noClientCredentials,
     ),
     415: unsupportedMediaType,
+    429: tooManyTries,
     503: relayFailures(
       'The first two only for `client_credentials`, whose token address the relay asks for. Nothing was saved.',
     ),
@@ -532,6 +538,7 @@ export const putMcpConnectionCredentials = createRoute({
       noClientCredentials,
     ),
     415: unsupportedMediaType,
+    429: tooManyTries,
     503: relayFailures('Nothing changed. A key is saved with no relay only by `saveAnyway`.'),
   },
 });
@@ -568,6 +575,13 @@ export const postMcpConnectionCheck = createRoute({
     200: json(McpConnection, 'The connection, as the check left it.'),
     403: managersOnly,
     404: connectionNotFound,
+    409: conflict(
+      'The address its token comes from did not answer, so the server was not asked and nothing changed (`check_failed`, with `token_unreachable`, the reason changing its credentials gives).',
+      z.strictObject({
+        error: z.literal('check_failed'),
+        reason: z.literal('token_unreachable'),
+      }),
+    ),
     503: json(
       z.union([
         failure('relay_not_configured'),

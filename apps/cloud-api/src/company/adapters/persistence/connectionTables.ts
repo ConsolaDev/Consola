@@ -46,7 +46,7 @@ export const connections = pgTable(
     endpointId: text('endpoint_id'),
     settings: text('settings').notNull(),
     health: text('health').$type<ConnectionHealth>().notNull().default('unchecked'),
-    /** Why it is `needs_reconnect`, when that is known and worth saying; gone once signed in again. */
+    /** Why it is `needs_reconnect` or `unreachable`, when that is known and worth saying. */
     reconnectReason: text('reconnect_reason').$type<ReconnectReason>(),
     /** Counts the times a person replaced what it acts with, or its address. */
     credentialVersion: integer('credential_version').notNull().default(0),

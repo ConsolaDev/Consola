@@ -9,7 +9,7 @@ import type {
   StoredSecret,
   TokensToSave,
 } from '../../application/connectionPorts.js';
-import { MCP_AUTH_KINDS, MCP_PROVIDER } from '../../domain/mcpConnections.js';
+import { MCP_AUTH_KINDS, MCP_PROVIDER, reasonFor } from '../../domain/mcpConnections.js';
 import { readServiceAccount } from '../../domain/mcpServiceAccount.js';
 import { readOAuthSettings } from '../../domain/mcpSignIn.js';
 import type { PendingSignIn, TokenLife } from '../../domain/mcpSignIn.js';
@@ -174,7 +174,7 @@ function connectionOf(row: ConnectionRow): StoredConnection {
     displayName: row.displayName,
     settings: readSettings(row.settings),
     health,
-    reconnectReason: health === 'needs_reconnect' ? row.reconnectReason : null,
+    reconnectReason: reasonFor(health, row.reconnectReason),
     credentialVersion: row.credentialVersion,
     connectedBy: row.connectedBy,
     connectedAt: row.connectedAt.toISOString(),
@@ -488,7 +488,7 @@ async function writeOutcome(
   if (row.reconnectReason === 'person_left') return;
   await tx
     .update(connections)
-    .set({ health, reconnectReason: health === 'needs_reconnect' ? reason : null })
+    .set({ health, reconnectReason: reasonFor(health, reason) })
     .where(here(workspaceId, connectionId));
 }
 
@@ -923,8 +923,12 @@ export function createConnectionStore(db: Database): ConnectionStore {
           );
         await tx.insert(connectionSecrets).values(tokenRows(workspaceId, connectionId, tokens));
         // The service renewed it, so it works: a refresh that lost the lease may have been refused
-        // for the same token and said otherwise.
-        if (row.health === 'needs_reconnect' && row.reconnectReason !== 'person_left') {
+        // for the same token and said otherwise, or its token address not have answered before.
+        const said =
+          row.health === 'needs_reconnect'
+            ? row.reconnectReason !== 'person_left'
+            : row.reconnectReason === 'token_unreachable';
+        if (said) {
           await tx
             .update(connections)
             .set({ health: 'unchecked', reconnectReason: null })
@@ -948,7 +952,10 @@ export function createConnectionStore(db: Database): ConnectionStore {
         if ((held.access?.sealed ?? null) !== seen.access) return 'changed';
         await tx
           .update(connections)
-          .set({ health: 'needs_reconnect', reconnectReason: reason ?? row.reconnectReason })
+          .set({
+            health: 'needs_reconnect',
+            reconnectReason: reason ?? reasonFor('needs_reconnect', row.reconnectReason),
+          })
           .where(here(workspaceId, connectionId));
         return 'set';
       });

@@ -9,6 +9,7 @@ import {
   availableToFactory,
   credentialHeaders,
   mcpDraftProblems,
+  reasonFor,
   resolveAgentServers,
   sealBinding,
   serviceAccountSettings,
@@ -29,6 +30,7 @@ import type {
   StoredConnection,
   ToolList,
 } from '../domain/mcpConnections.js';
+import { STARTS_PER_PERSON, STARTS_WINDOW_SECONDS } from '../domain/mcpSignIn.js';
 import type { TokenLife } from '../domain/mcpSignIn.js';
 import { tokenHostOf } from '../domain/mcpServiceAccount.js';
 import type {
@@ -50,7 +52,8 @@ import type {
   StoredSecret,
 } from './connectionPorts.js';
 import { seenFactory } from './factories.js';
-import type { McpCredentials } from './mcpCredentials.js';
+import type { Credential, McpCredentials } from './mcpCredentials.js';
+import { createPersonLimit } from './personLimit.js';
 import type { Clock, FactoryStore, Ids, MembershipReader, TeamStore } from './ports.js';
 
 /*
@@ -144,7 +147,7 @@ export type McpConnectionView = {
   serviceAccount: { clientId: string; tokenHost: string; scope: string | null } | null;
   owner: Owner;
   health: ConnectionHealth;
-  /** Why it needs reconnecting, when the page says more than that; null otherwise. */
+  /** Why it is as its health says, when the page says more than that; null otherwise. */
   reconnectReason: ReconnectReason | null;
   /**
    * The tools its server listed when it was last checked, or null before any check read them.
@@ -228,6 +231,9 @@ export type NoServiceAccount =
   | { kind: 'relay-not-configured' }
   | { kind: 'relay-unavailable' };
 
+/** The person tried as many credentials as they may for now: nothing was asked, or changed. */
+export type TooManyTries = { kind: 'too-many' };
+
 /** What a connection acts with from now on, as a person sent it. */
 export type McpCredentialsInput =
   | {
@@ -260,6 +266,7 @@ export type McpReplacing =
   /** Someone changed its credentials or address while these were checked. */
   | { kind: 'connection-changed' }
   | NoServiceAccount
+  | TooManyTries
   | typeof NOT_ALLOWED
   | typeof NOT_FOUND
   | typeof NOT_CONFIGURED;
@@ -273,6 +280,7 @@ export type McpAdding =
   /** A connection of the workspace, or of the owning factory, has the name already. */
   | { kind: 'name-taken' }
   | NoServiceAccount
+  | TooManyTries
   /** No `CONNECTION_SECRETS_KEY`: the key cannot be sealed. */
   | typeof NOT_CONFIGURED;
 
@@ -309,6 +317,8 @@ export type McpChecking =
   | { kind: 'relay-not-configured' }
   /** The relay did not answer: nothing was learnt of the server, and nothing changed. */
   | { kind: 'relay-unavailable' }
+  /** Its token address did not answer, so the server was not asked, and nothing changed. */
+  | { kind: 'check-failed'; reason: 'token_unreachable' }
   /** No `CONNECTION_SECRETS_KEY`: the key cannot be opened. */
   | typeof NOT_CONFIGURED;
 
@@ -337,6 +347,17 @@ const HEALTH_OF: Record<
   not_mcp: 'refused',
   too_large: 'refused',
 };
+
+/** A check that got no token to ask the server with: its address did not answer. */
+const TOKEN_UNREACHABLE: CheckOutcome = {
+  tools: null,
+  health: 'unreachable',
+  reason: 'token_unreachable',
+};
+
+/** Whether what could not be had is for the token address not answering. */
+const unavailableAt = (credential: Extract<Credential, { kind: 'unavailable' }>) =>
+  credential.at === 'token_address' ? 'token-unreachable' : 'unavailable';
 
 /** An address changed with no key given for it. */
 const KEY_FOR_ITS_ADDRESS: DraftProblem = {
@@ -428,6 +449,15 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   const now = () => new Date(ports.clock.nowSeconds() * 1000).toISOString();
   const about = (workspaceId: string, connectionId: string) =>
     `MCP connection ${connectionId} (workspace ${workspaceId})`;
+
+  /**
+   * Whether the person may try one more credential, which is then counted: changing what a connection
+   * acts with, and adding a service account's, together. Each has the relay ask addresses with it.
+   */
+  const mayTry = createPersonLimit(ports.clock, {
+    most: STARTS_PER_PERSON,
+    seconds: STARTS_WINDOW_SECONDS,
+  });
 
   /** Whether the caller is still an owner or admin, as `member` holds it now. */
   async function mayStillManage({ personId, workspaceId }: Caller): Promise<boolean> {
@@ -601,8 +631,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         return { problem: 'credentials_refused', outcome: refused, token };
       }
       if (given.kind === 'unavailable') {
-        const outcome: CheckOutcome = { tools: null, health: 'unreachable', reason: null };
-        return { problem: 'token_unreachable', outcome, token };
+        return { problem: 'token_unreachable', outcome: TOKEN_UNREACHABLE, token };
       }
       token = { token: given.token, issuedAt: given.issuedAt, expiresAt: given.expiresAt };
     }
@@ -627,7 +656,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     await store.saveCheck(workspaceId, connectionId, credentialVersion, {
       tools: null,
       health: 'needs_reconnect',
-      reason: stored.reconnectReason,
+      reason: reasonFor('needs_reconnect', stored.reconnectReason),
     });
     ports.report(`${about(workspaceId, connectionId)} needs reconnecting: ${why}`);
   };
@@ -657,7 +686,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   async function checkNow(
     probe: RelayProbe,
     stored: StoredConnection,
-  ): Promise<Probed | 'needs-reconnect' | 'unavailable'> {
+  ): Promise<Probed | 'needs-reconnect' | 'unavailable' | 'token-unreachable'> {
     const { workspaceId, connectionId } = stored;
     if (!reachable(stored)) {
       await needsReconnect(stored, 'its address or header cannot be read.');
@@ -666,7 +695,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     // A person's Check: what needed reconnecting is tried again, and may turn out to work.
     const credential = await ports.credentials.secretFor(stored, { recheck: true });
     if (credential.kind === 'needs_reconnect') return 'needs-reconnect';
-    if (credential.kind === 'unavailable') return 'unavailable';
+    if (credential.kind === 'unavailable') return unavailableAt(credential);
     const { settings } = stored;
     const answer = await ask(probe, workspaceId, connectionId, settings, credential.secret);
     if (answer === null) return 'relay-unavailable';
@@ -679,7 +708,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       refused: credential.sealed,
     });
     if (renewed.kind === 'needs_reconnect') return 'needs-reconnect';
-    if (renewed.kind === 'unavailable') return 'unavailable';
+    if (renewed.kind === 'unavailable') return unavailableAt(renewed);
     const again = await ask(probe, workspaceId, connectionId, settings, renewed.secret);
     if (again === null) return 'relay-unavailable';
     if (again.kind !== 'unauthorized') return save(stored, again);
@@ -918,6 +947,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       let settings = settingsOf(draft);
       let secret: CredentialToSave | null = null;
       if (settings.auth === 'client_credentials') {
+        if (!mayTry(personId)) return { kind: 'too-many' };
         const { clientId = '', clientSecret = '', scope = '' } = draft;
         const found = await offerOf(draft.url, {
           tokenHost: input.tokenHost ?? '',
@@ -967,7 +997,12 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       if (probe !== null && settings.auth === 'api_key') {
         await probeAndSave(probe, added, draft.apiKey);
       }
-      if (probe !== null && settings.auth === 'client_credentials') await checkNow(probe, added);
+      if (probe !== null && settings.auth === 'client_credentials') {
+        const checked = await checkNow(probe, added);
+        if (checked === 'token-unreachable') {
+          await store.saveCheck(workspaceId, connectionId, 0, TOKEN_UNREACHABLE);
+        }
+      }
       const connection = await viewFor(caller, connectionId);
       if (connection === null) {
         throw new Error(`${about(workspaceId, connectionId)} was gone as soon as it was added`);
@@ -1049,6 +1084,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       const problems = mcpDraftProblems(draft, policy).filter(({ field }) => field !== 'name');
       if (problems.length > 0) return { kind: 'invalid', problems };
       if (stored.settings.url !== input.url) return { kind: 'address-changed' };
+      if (!mayTry(personId)) return { kind: 'too-many' };
 
       let settings = settingsOf(draft);
       if (input.auth === 'client_credentials') {
@@ -1152,7 +1188,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * it read (`ok`), or the health that says why it could not (the list as it was). A key that
      * does not open (another key's, or another row's), or an address or header Consola would not
      * save today, leaves it `needs_reconnect`, and nothing is asked. A relay that does not answer
-     * changes nothing (`relay-unavailable`).
+     * changes nothing (`relay-unavailable`), and neither does a token address that does not
+     * (`check-failed`, with the reason a switch has).
      */
     async check(caller: Caller, connectionId: string): Promise<McpChecking> {
       if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
@@ -1165,6 +1202,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         if (stored === null) return NOT_FOUND;
         const checked = await checkNow(probe, stored);
         if (checked === 'relay-unavailable') return { kind: 'relay-unavailable' };
+        if (checked === 'token-unreachable') {
+          return { kind: 'check-failed', reason: 'token_unreachable' };
+        }
         if (checked !== 'unavailable') break;
         const now = await store.findMcp(workspaceId, connectionId);
         if (now?.credentialVersion === stored.credentialVersion) {

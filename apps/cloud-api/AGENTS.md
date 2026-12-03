@@ -2521,7 +2521,10 @@ and `mcpCredentials.ts`.
   and token it began from. A new one is got when a sign-in's token would be
   (`tokenFresh`). A token address that does not answer changes nothing, and
   neither does one that answers with no error OAuth names (a 403 or 404 page,
-  HTML): it is asked again. Only an error OAuth names, or a 401, sets
+  HTML): it is asked again. A Check then says so (409 `check_failed` with
+  `token_unreachable`, the reason a switch has), as it does where a sign-in's
+  does not answer. One added then, or saved all the same, is `unreachable` with
+  that reason until something works. Only an error OAuth names, or a 401, sets
   `needs_reconnect` with `credentials_refused`.
 - **A 401 gets one new token.** If that is refused too, the connection is
   `credentials_refused`. This holds for a Check and for a run: the relay names
@@ -2552,6 +2555,10 @@ owners and admins may, behind the origin check.
   (409 `address_changed`).
 - **A sign-in replaces what is held only when it finishes.** Until then the old
   one works.
+- **Ten tries in ten minutes a person**, as sign-ins are limited
+  (`personLimit.ts`, in memory, per API process): changing credentials and
+  adding a service account's are counted together, and one more is 429
+  `too_many_tries`, with nothing asked of anyone.
 - **The role is read again.** A check takes its time, so `member` is read just
   before a change of credentials, or a new connection, is saved, and once more
   after. Someone removed or demoted by then is refused, and what they saved is
