@@ -725,7 +725,7 @@ describe('the queue behind a turn', () => {
 
   it("offers no Send now on a held queue, and shows the host's words when it refuses one", async () => {
     const runner = recordingRunner(async () => {
-      throw refusal('The turn is ending, so it can take no more messages.');
+      throw refusal('The current turn can take no more messages.');
     });
     const { container, rerender } = await render(
       composer({ projection: held, runCommand: runner.run }),
@@ -735,7 +735,7 @@ describe('the queue behind a turn', () => {
     sendNowIn(queuedRows(container)[0])?.click();
     await expect
       .poll(() => queuedRows(container)[0]?.querySelector('[role="alert"]')?.textContent)
-      .toBe('The turn is ending, so it can take no more messages.');
+      .toBe('The current turn can take no more messages.');
     expect(sendNowIn(queuedRows(container)[0])).toBeDefined();
   });
 
@@ -803,14 +803,14 @@ describe('the queue behind a turn', () => {
 
   it('makes a message again once the host refused to send it into the turn', async () => {
     const runner = recordingRunner(async () => {
-      throw refusal('The turn is ending, so it can take no more messages.');
+      throw refusal('The current turn can take no more messages.');
     });
     const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
     await userEvent.fill(boxIn(container), 'Taller, not wider');
     await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
     await expect
       .poll(() => container.querySelector('.cui-composer-card [role="alert"]')?.textContent)
-      .toBe('The turn is ending, so it can take no more messages.');
+      .toBe('The current turn can take no more messages.');
     await userEvent.keyboard('{Enter}');
     await expect.poll(() => runner.commands.length).toBe(2);
     const [once, again] = [sent(runner.commands[0]), sent(runner.commands[1])];

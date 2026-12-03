@@ -292,10 +292,11 @@ export function useComposerMenus(input: ComposerMenusInput) {
       const items = menu.items;
       const modified = event.metaKey || event.ctrlKey;
       if (event.key === 'Enter' && modified && !event.shiftKey && !event.altKey) {
-        // It would send the half-typed word into the running turn: it picks, or does nothing.
+        // It would send the half-typed word into the running turn: it picks, or waits for what may
+        // match. With nothing to pick, the word is the person's own (`$HOME`), and it sends like Enter.
         const choice = activeItem ?? items[0];
         if (choice !== undefined) pick(choice);
-        return true;
+        return choice !== undefined || menu.isLoading;
       }
       if (event.shiftKey || event.altKey || modified) return false;
       if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && items.length > 0) {

@@ -1,8 +1,9 @@
 /**
  * The commands of t3's chat RPC that one Consola session runs, on either program: a message, a
  * stop, an answer, the model, and the queue behind a turn (resuming the queue a stop held, or one
- * run of it, sending a queued message into the turn under way, and removing one). Everything else t3 can do to a thread (fork,
- * rollback, archive, rename, editing a queued message) is the product's, not this host's. The session host offers these alone (`OpenPolicy.commands`).
+ * run of it, sending a queued message into the turn under way, and removing one). Everything else
+ * t3 can do to a thread (fork, rollback, archive, rename, editing a queued message) is the
+ * product's, not this host's. The session host offers these alone (`OpenPolicy.commands`).
  */
 export const OFFERED_COMMANDS: ReadonlySet<string> = new Set([
   'message.dispatch',
@@ -191,8 +192,8 @@ export interface QueuedRunMessage {
 }
 
 /**
- * Whether a client may remove, start or send into a running turn one queued run: only one that carries a person's own
- * message. A message the host dispatched itself (`HOST_ID_PREFIX`: an agent run's report of a
+ * Whether a client may remove, start or send into a running turn one queued run: only one that
+ * carries a person's own message. A message the host dispatched itself (`HOST_ID_PREFIX`: an agent run's report of a
  * dispatched agent, or a person's follow-up it fenced), a subagent's report and a provider's
  * notification are the orchestrator's to read. Removed, what it was told would come never does
  * (the host marks a report delivered as it queues it); started, it runs out of its order. Letting
@@ -214,8 +215,8 @@ export const USAGE_LIMIT_HOLDS_QUEUE =
 /** What t3's refusal of a removal of a run that has left the queue reads as instead. */
 export const NO_LONGER_QUEUED = 'That message is no longer queued.';
 
-/** What a refusal to join a turn that has ended, or is stopping, reads as. */
-export const TURN_TAKES_NO_MESSAGE = 'The turn is ending, so it can take no more messages.';
+/** What a refusal to join a turn that has ended, is stopping or takes no message reads as. */
+export const TURN_TAKES_NO_MESSAGE = 'The current turn can take no more messages.';
 
 /** What a refusal to send a queued message into a turn that waits on the person reads as. */
 export const TURN_WAITS_ON_PERSON =
@@ -238,12 +239,14 @@ export function waitsOnPerson(requests: readonly PendingRequest[]): boolean {
   );
 }
 
-/** The orchestrator's refusals of a message into a turn, each of which names an internal id. */
+/** The orchestrator's refusals of a message into a turn that took none: the turn is not the one to join. */
 const CANNOT_JOIN_TURN = [
   /^Target run \S+ (?:was not found|has no root node|is \S+ and cannot be steered)\.$/,
   /^Provider thread \S+ has no active provider session for steering\.$/,
   /^No running provider turn found for active run \S+\.$/,
   /^Provider session \S+ is not active\.$/,
+  /^Wait for (?:context compaction|sign-out) to finish before steering the thread\.$/,
+  /cannot redirect an active run\. Stop it first, then send the message\.$/,
 ];
 
 /**

@@ -32,10 +32,7 @@ export function refusalText(failure: unknown): string {
 /** What became of a command: taken, refused (`reason`), or not sent since one was on its way. */
 export type SendOutcome =
   | { readonly sent: true }
-  | {
-      readonly sent: false;
-      readonly reason: string | null;
-    };
+  | { readonly sent: false; readonly reason: string | null };
 
 export interface CommandState {
   /** A command is on its way. */

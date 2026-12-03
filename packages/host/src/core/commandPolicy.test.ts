@@ -183,6 +183,8 @@ describe('hostRefusalWords', () => {
     'Target run run:thread:session-sprocket:ordinal:1 was not found.',
     'Target run run:thread:session-sprocket:ordinal:1 is completed and cannot be steered.',
     'Target run run:thread:session-sprocket:ordinal:1 is stopping and cannot be steered.',
+    'Wait for context compaction to finish before steering the thread.',
+    'claudeAgent cannot redirect an active run. Stop it first, then send the message.',
     'No running provider turn found for active run run:thread:session-sprocket:ordinal:1.',
     'Provider session provider-session-1 is not active.',
     'Provider thread provider-thread-1 has no active provider session for steering.',

@@ -113,7 +113,7 @@ describe('the placeholder', () => {
 });
 
 describe('the modifier and Enter while a menu is open', () => {
-  it('picks, or does nothing, and never sends the half-typed word', async () => {
+  it('picks rather than send the half-typed word, and sends a word nothing matches', async () => {
     const runner = recordingRunner();
     const { container } = await render(
       composer({ projection: runningThread([]), runCommand: runner.run }),
@@ -124,12 +124,15 @@ describe('the modifier and Enter while a menu is open', () => {
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
     expect(box.value).toBe('/review ');
     await userEvent.fill(box, '');
-    await userEvent.type(box, '/nothing-by-that-name');
+    expect(runner.commands).toEqual([]);
+    await userEvent.type(box, 'Print $HOME');
     await expect.poll(() => menuWords(container)).not.toBeNull();
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
-    await frames();
-    expect(box.value).toBe('/nothing-by-that-name');
-    expect(runner.commands).toEqual([]);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const [command] = runner.commands;
+    if (command?.type !== 'send-message') throw new Error(`Not a message: ${command?.type}`);
+    expect(command.input.message.text).toBe('Print $HOME');
+    expect(command.input.dispatchMode).toBe('steer');
   });
 });
 
