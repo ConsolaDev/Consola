@@ -238,25 +238,190 @@
   background: var(--color-panel-solid);
 }
 
+/*
+ * Notices and failures: quiet rows, never a block of colour. Each is an icon in a column of its
+ * own, then words; only the icon carries a colour (a warning's, an error's), so what the row says
+ * reads as text. A failure that stands in the way has the person's moves on its right.
+ */
+.consola-conversation :is(.cui-notice, .cui-failure) {
+  --cui-notice-gap: var(--space-2);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--cui-notice-gap);
+  align-items: start;
+}
+
 .consola-conversation .cui-notice {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-3);
-  background: var(--gray-a2);
   color: var(--gray-11);
 }
 
-.consola-conversation .cui-notice[data-level="warning"] {
-  background: var(--amber-a3);
+/* The icon sits on the first line of the words, whatever their size. */
+.consola-conversation .cui-notice-icon {
+  display: inline-flex;
+  align-items: center;
+  height: var(--line-height-2);
+  color: var(--gray-11);
+}
+
+.consola-conversation
+  :is(.cui-notice[data-level="warning"], .cui-failure[data-tone="warning"])
+  > .cui-notice-icon {
   color: var(--amber-11);
 }
 
-.consola-conversation .cui-notice[data-level="error"] {
-  background: var(--red-a3);
+.consola-conversation
+  :is(.cui-notice[data-level="error"], .cui-failure[data-tone="danger"])
+  > .cui-notice-icon {
   color: var(--red-11);
 }
 
-.consola-conversation .cui-notice > .cui-disclosure {
+.consola-conversation .cui-failure[data-tone="success"] > .cui-notice-icon {
+  color: var(--green-11);
+}
+
+.consola-conversation .cui-notice-text {
+  min-width: 0;
+}
+
+/* A fold that is the line itself reads as the line does. */
+.consola-conversation .cui-notice-text > .cui-disclosure {
   margin-top: 0;
+}
+
+.consola-conversation .cui-notice-text > .cui-disclosure > summary {
+  font-size: inherit;
+}
+
+/* The row has an icon before its words, so a fold's mark comes after them. */
+.consola-conversation :is(.cui-notice, .cui-failure) .cui-disclosure > summary {
+  list-style: none;
+}
+
+.consola-conversation
+  :is(.cui-notice, .cui-failure)
+  .cui-disclosure
+  > summary::-webkit-details-marker {
+  display: none;
+}
+
+.consola-conversation :is(.cui-notice, .cui-failure) .cui-disclosure > summary::after {
+  content: "";
+  display: inline-block;
+  width: 0.35em;
+  height: 0.35em;
+  margin-left: 0.4em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-0.1em) rotate(-45deg);
+}
+
+.consola-conversation :is(.cui-notice, .cui-failure) .cui-disclosure[open] > summary::after {
+  transform: translateY(-0.2em) rotate(45deg);
+}
+
+/* The words, then the moves at the right, the main one at the edge; on a narrow pane, below. */
+.consola-conversation .cui-failure-body {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.consola-conversation .cui-failure-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-5);
+}
+
+.consola-conversation .cui-failure-words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.consola-conversation .cui-failure-title {
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.consola-conversation .cui-failure-line,
+.consola-conversation .cui-failure-message {
+  max-width: 72ch;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-failure-message {
+  margin: 0;
+}
+
+.consola-conversation :is(.cui-failure-line, .cui-failure-message) code {
+  padding: 0.1em 0.3em;
+  border-radius: var(--radius-1);
+  background: var(--gray-a3);
+  font-family: var(--code-font-family);
+  font-size: 0.9em;
+}
+
+.consola-conversation .cui-failure-actions {
+  display: flex;
+  flex: none;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  /* A size 1 button is taller than the title's line: centred on it. */
+  margin-top: calc((var(--line-height-2) - var(--space-5)) / 2);
+}
+
+@container (max-width: 30rem) {
+  .consola-conversation .cui-failure-columns {
+    flex-direction: column;
+  }
+
+  .consola-conversation .cui-failure-actions {
+    flex-direction: row;
+    margin-top: 0;
+  }
+}
+
+/* Radix's ghost button reaches past its box by its padding; here it keeps to the row. */
+.consola-conversation .cui-failure-aside {
+  margin: 0;
+}
+
+.consola-conversation .cui-failure-refusal {
+  color: var(--red-11);
+  font-size: var(--font-size-1);
+}
+
+/* The padlock: its shackle hinged on its left leg, lifted open once the person is back in. */
+.consola-conversation .cui-lock {
+  display: inline-flex;
+}
+
+.consola-conversation .cui-lock-shackle {
+  transform-box: view-box;
+  transform-origin: 5.25px 7.25px;
+}
+
+.consola-conversation .cui-failure[data-open="true"] .cui-lock-shackle {
+  transform: translateY(-0.75px) rotate(-24deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-failure > .cui-notice-icon {
+    transition: color 240ms ease-out;
+  }
+
+  .consola-conversation .cui-lock-shackle {
+    transition: transform 460ms cubic-bezier(0.34, 1.6, 0.64, 1);
+  }
+
+  .consola-conversation .cui-lock[data-phase="waiting"] .cui-lock-keyhole {
+    animation: cui-keyhole-breath 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes cui-keyhole-breath {
+  50% {
+    opacity: 0.25;
+  }
 }
 
 .consola-conversation .cui-unknown {

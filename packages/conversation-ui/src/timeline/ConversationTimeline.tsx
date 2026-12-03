@@ -10,11 +10,7 @@
  * It holds no connection. The app follows the thread with `conversation-client` (live, or folded
  * from a stored record) and hands the projection in, with the thread's status.
  */
-import type {
-  ChatAttachment,
-  OrchestrationV2ThreadProjection,
-  RunId,
-} from '@consola/conversation';
+import type { ChatAttachment, OrchestrationV2ThreadProjection, RunId } from '@consola/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';

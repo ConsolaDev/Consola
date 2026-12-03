@@ -9,6 +9,7 @@ import type {
   TurnItemId,
 } from '@consola/conversation';
 import { isProviderSignedOut } from '@consola/conversation';
+import { getProviderClient } from '@consola/conversation-client/provider-clients';
 import {
   latestExecutedRun,
   latestRootProviderFailureItem,
@@ -18,7 +19,12 @@ import {
 export interface CurrentFailure {
   readonly itemId: TurnItemId;
   readonly runId: RunId;
+  /** The agent that failed, as people know it ("Claude"), when the thread says whose it was. */
+  readonly agent?: string | undefined;
 }
+
+/** What a row calls an agent it does not know the name of. */
+export const UNNAMED_AGENT = 'The agent';
 
 /**
  * The thread's current failure: the last error of its latest executed run, when that run failed.
@@ -26,12 +32,19 @@ export interface CurrentFailure {
  * moment the person has moved on; a subagent's error is never current, since it ended no run.
  */
 export function currentFailure(
-  projection: Pick<OrchestrationV2ThreadProjection, 'runs' | 'turnItems'> | null,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    'runs' | 'turnItems' | 'providerThreads'
+  > | null,
 ): CurrentFailure | null {
   if (projection === null) return null;
   const run = latestExecutedRun(projection.runs);
   const item = latestRootProviderFailureItem(run, projection.turnItems);
-  return run === null || item === null ? null : { itemId: item.id, runId: run.id };
+  if (run === null || item === null) return null;
+  const driver = projection.providerThreads.find(
+    (thread) => thread.id === item.providerThreadId,
+  )?.driver;
+  return { itemId: item.id, runId: run.id, agent: getProviderClient(driver)?.label };
 }
 
 /**
@@ -42,7 +55,9 @@ export function currentFailure(
 export function mayTryAgain(failure: OrchestrationV2ProviderFailure): boolean {
   if (failure.class === 'usage_limit') return false;
   return (
-    isProviderSignedOut(failure) || failure.class === 'transport_error' || failure.retryable === true
+    isProviderSignedOut(failure) ||
+    failure.class === 'transport_error' ||
+    failure.retryable === true
   );
 }
 
