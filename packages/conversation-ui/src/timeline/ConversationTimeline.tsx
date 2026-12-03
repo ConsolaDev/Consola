@@ -208,8 +208,8 @@ export function ConversationTimeline({
     () => timelineRows(projection, { hideUsageLimitNotice }),
     [projection, hideUsageLimitNotice],
   );
-  const drawn = useDrawnThread(projection, ownRows, task);
-  const { rows } = drawn;
+  const drawnThread = useDrawnThread(projection, ownRows, task);
+  const { rows } = drawnThread;
   const logState = useMemo(
     () => logStateOf(projection?.thread.id ?? NO_THREAD),
     [projection?.thread.id],
@@ -221,10 +221,10 @@ export function ConversationTimeline({
   const drawsSandboxLinks = sandboxLinks !== undefined;
   const entries = useMemo(
     () =>
-      drawn.projection === null
+      drawnThread.projection === null
         ? []
         : timelineEntries({
-            projection: drawn.projection,
+            projection: drawnThread.projection,
             rows,
             live,
             visibility: toolCallVisibility,
@@ -232,7 +232,15 @@ export function ConversationTimeline({
             drawsApps,
             drawsSandboxLinks,
           }),
-    [drawn.projection, rows, live, toolCallVisibility, openFolds, drawsApps, drawsSandboxLinks],
+    [
+      drawnThread.projection,
+      rows,
+      live,
+      toolCallVisibility,
+      openFolds,
+      drawsApps,
+      drawsSandboxLinks,
+    ],
   );
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
@@ -374,8 +382,8 @@ export function ConversationTimeline({
     if (arrived.length === 0) return;
     for (const row of arrived) seen.add(row.key);
     // A step the person's setting hides is not announced either.
-    const shown = announcesAll ? null : new Set(entries.flatMap(entryRowKeys));
-    const told = shown === null ? arrived : arrived.filter((row) => shown.has(row.key));
+    const drawn = announcesAll ? null : new Set(entries.flatMap(entryRowKeys));
+    const told = drawn === null ? arrived : arrived.filter((row) => drawn.has(row.key));
     if (told.length > 0) setAnnouncement(announcementFor(told.map((row) => row.item)));
   }, [projection, rows, entries, announcesAll]);
 
