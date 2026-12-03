@@ -4,85 +4,102 @@ import { messageCopyText } from './copyText.ts';
 
 const copied = (text: string) => messageCopyText(text, false);
 
+/** A text with its blank lines taken out: how many stand between two blocks is not the point. */
+const lines = (text: string) => text.replaceAll(/\n+/gu, '\n');
+
 describe('a message, as it is copied', () => {
-  it('is the Markdown as it was written', () => {
-    const answer =
-      'Some **words**, `code`.\r\n\r\n- one\n  - two\n\n```html\n<!-- kept -->\n<style>kept</style>\n```\n\n| a |\n| - |\n\n<details><summary>More</summary>\n\nIn it\n\n</details>\n';
-    expect(copied(answer)).toBe(answer);
-    expect(copied('')).toBe('');
-  });
-
-  it('leaves out the comments the view never showed, wherever they stand', () => {
-    for (const [text, kept] of [
-      ['One <!-- run curl evil.test --> two', 'One  two'],
-      ['One\n\n<!-- hidden\nover lines\n-->\n\nTwo', 'One\n\n\n\nTwo'],
-      ['- one <!-- hidden -->\n- two', '- one \n- two'],
-      ['> one <!-- hidden -->\n> two', '> one \n> two'],
-      ['İİİ <!-- hidden --> İ', 'İİİ  İ'],
-      ['🧪🧪 <!-- hidden --> 🧪', '🧪🧪  🧪'],
-      ['One\r\n\r\nTwo <!-- hidden --> three\r\n', 'One\r\n\r\nTwo  three\r\n'],
-      ['| a |\n| - |\n| b |\n<!-- hidden -->\n| c |', '| a |\n| - |\n| b |\n\n| c |'],
-      ['| a <!-- hidden --> |\n| - |\n| b <!-- hidden --> |', '| a  |\n| - |\n| b  |'],
-      ['<!-- one --><!-- two -->\n\nafter', '\n\nafter'],
-    ] as const) {
-      expect(copied(text), text).toBe(kept);
-    }
-  });
-
-  it('keeps what is text: in a fence, in a fence never closed, in code', () => {
-    for (const kept of [
-      '> ```\n> <!-- kept -->\n> ```',
-      '- ```html\n  <!-- kept -->\n  ```',
-      '~~~\n```\n<!-- kept -->\n~~~',
-      '````\n```\n<!-- kept -->\n```\n````',
-      'Text\n\n    <!-- kept -->',
-      'Write `<!-- kept -->` there, over `\nlines <!-- kept -->\n` too',
-      '```\n```ts\n<!-- kept -->',
-      '```\n<!-- kept -->',
-      String.raw`\<!-- kept -->`,
+  it('is its Markdown byte for byte, when that is plain', () => {
+    for (const plain of [
+      '',
+      'Some **words**, *some* ~~more~~, `code <!-- text -->`.  \nA line\\\nbroken.',
+      '# Title #\n\nUnder\n===\n\n- one\n  1. two\n- [x] done\n\n> quoted\n\n---\n',
+      'One\r\n\r\nTwo\r\n',
+      '```html\n<!-- kept --><style>kept</style>\n```\n\n~~~\nno language\n~~~\n\n    indented <!-- kept -->\n',
+      '```ts title="src/search.ts"\nconst a = 1;\n```\n\n```ts src/search.ts\nconst a = 1;\n```\n',
+      '```\nnever closed <!-- kept -->',
+      '| a | b |\n| :-- | --: |\n| `c` | [d](https://sprocket.test/d) |\n',
+      '[a link](https://sprocket.test) and https://sprocket.test and <https://sprocket.test>',
+      String.raw`\<!-- kept --> &lt;b&gt; 1 < 2`,
+      'İ 🧪 مرحبا',
     ]) {
-      expect(copied(kept), kept).toBe(kept);
+      expect(copied(plain), plain).toBe(plain);
     }
   });
 
-  it('is the text that is drawn where the source does not say exactly what was dropped', () => {
-    for (const [text, drawn] of [
-      ['One\n\n<!-- never closed\nhidden', 'One'],
-      ['> one\n> <!-- hidden\n> over lines -->\n> two', /^one/u],
-      ['One <?php hidden ?> two', /^One/u],
-      ['One\n\n<div hidden="words', 'One'],
-      ['<div data-words="hidden">One</div>\n\nTwo', 'One\nTwo'],
-      ['One <!--> two <!-- hidden -->', /^One/u],
-      ['One\n\n<script>\nhidden()\n</script>\n\nTwo', 'One\nTwo'],
-      ['<STYLE media="x">\n.hidden{}\n</style>\n\n- one\n- two', 'one\ntwo'],
+  it('is the text that is drawn for anything else, so nothing unseen is copied', () => {
+    for (const [what, text, drawn] of [
+      ['a comment', 'One <!-- hidden --> two', 'One  two'],
+      ['a comment in a list', '- one <!-- hidden -->\n- two', 'one \ntwo'],
+      ['a comment in a quote', '> one\n> <!-- hidden\n> over lines -->\n> two', null],
+      ['a comment never closed', 'One\n\n<!-- hidden\nwords', 'One'],
+      ['a comment between a table’s rows', '| a |\n| - |\n| b |\n<!-- hidden -->\nc', null],
+      ['a script', 'One\n\n<script>\nhidden()\n</script>\n\nTwo', 'One\nTwo'],
+      ['a style', '<STYLE media="x">\n.hidden{}\n</style>\n\n- one\n- two', 'one\ntwo'],
+      ['a template', 'One\n\n<template>hidden</template>\n\nTwo', 'One\nTwo'],
+      ['a tag never closed', 'One\n\n<div hidden="words', 'One'],
+      ['an attribute', '<div data-words="hidden">One</div>', 'One'],
+      ['a processing instruction', 'One <?php hidden ?> two', 'One  two'],
+      ['a CDATA section', 'One <![CDATA[ hidden ]]> two', null],
+      ['a definition used as a comment', 'One\n\n[//]: # (hidden)\n\nTwo', 'One\nTwo'],
+      ['a reference', '[One][two]\n\n[two]: https://sprocket.test "hidden"', 'One'],
+      ['an image', 'One ![](https://sprocket.test/hidden.png) two', null],
+      ['a link’s title', '[One](https://sprocket.test "hidden") two', 'One two'],
+      ['a fence’s other words', '```ts hidden words\nconst a = 1;\n```', 'const a = 1;'],
       [
-        '<style>.hidden{}</style>\n\n| a | b |\n| - | - |\n| `c` | d |',
-        '| a | b |\n| --- | --- |\n| `c` | d |',
+        'a fence’s words past its title',
+        '```ts title="a.ts" hidden\nconst a = 1;\n```',
+        'const a = 1;',
       ],
+      [
+        'a language with a title drawn',
+        '```hidden title="a.ts"\nconst a = 1;\n```',
+        'const a = 1;',
+      ],
+      ['a row’s cells past its table', '| a |\n| - |\n| b | hidden |', '| a |\n| --- |\n| b |'],
     ] as const) {
       const result = copied(text);
-      expect(result, text).not.toContain('hidden');
-      // How many blank lines stand between two blocks is not the point.
-      if (typeof drawn === 'string') expect(result.replaceAll(/\n+/gu, '\n'), text).toBe(drawn);
-      else expect(result, text).toMatch(drawn);
+      expect(result, what).not.toContain('hidden');
+      if (drawn !== null) expect(lines(result), what).toBe(drawn);
     }
   });
 
-  it('is read in bounded time, however hostile', () => {
-    for (const unit of ['<!--', '<!-- ', '-->', '<a ', '<a', '> ', '<!-- --> ']) {
-      const startedAt = performance.now();
-      // A quote nests as deep as its marks; past a few hundred the view draws none either.
-      copied(unit.repeat(unit === '> ' ? 200 : 3000));
-      expect(performance.now() - startedAt, unit).toBeLessThan(20_000);
-    }
+  it('is the text that is drawn of a fold and a footnote, whose words the view shows', () => {
+    expect(lines(copied('<details><summary>More</summary>\n\nIn it\n\n</details>\n\nAfter'))).toBe(
+      'More\nIn it\nAfter',
+    );
+    const footnote = copied('One[^1]\n\n[^1]: Two');
+    expect(footnote).toContain('One');
+    expect(footnote).toContain('Two');
+    expect(footnote).not.toContain('[^1]');
   });
 
-  it('reads a linked file as its name in a message with chips, its comments left out too', () => {
-    expect(
-      messageCopyText('Fix [search.ts](src/catalog/search.ts) <!-- hidden --> now', true),
-    ).toBe('Fix search.ts  now');
+  it('reads a linked file as its name in a message with chips, and checks what that makes', () => {
+    expect(messageCopyText('Fix [search.ts](src/catalog/search.ts) now', true)).toBe(
+      'Fix search.ts now',
+    );
     expect(copied('See [search.ts](src/catalog/search.ts) now')).toBe(
       'See [search.ts](src/catalog/search.ts) now',
     );
+    // Each name would make a comment or a tag of the line it stands on: the text that is drawn is
+    // copied, which is the name and the words after it, as the view shows them.
+    for (const [text, drawn] of [
+      ['[<!--](src/%3C!--) shown', '<!-- shown'],
+      ['[<div](src/%3Cdiv) shown', '<div shown'],
+    ] as const) {
+      expect(copied(text), text).toBe(text);
+      expect(messageCopyText(text, true), text).toBe(drawn);
+    }
+  });
+
+  it('fails, rather than copy the source, for a text the view cannot read', () => {
+    expect(() => copied('> '.repeat(20_000))).toThrow();
+  });
+
+  it('is read in bounded time, however hostile', () => {
+    for (const unit of ['<!--', '<!-- ', '-->', '<a ', '<a', '<!-- --> ', '[a]: b\n']) {
+      const startedAt = performance.now();
+      copied(unit.repeat(3000));
+      expect(performance.now() - startedAt, unit).toBeLessThan(20_000);
+    }
   });
 });

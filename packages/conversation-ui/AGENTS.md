@@ -235,11 +235,13 @@ How text is drawn, as t3's chat draws it, in Consola's look.
   - A table's copy is its drawn rows and cells as a Markdown table (`markdown/tableText.ts`), from
     the cleaned tree, never the source.
   - A message's copy, whoever wrote it, and a plan's, is `messageCopyText` (`markdown/copyText.ts`)
-    and nothing else. It is the Markdown as it was written: the source is the point, as in t3.
-    HTML comments are left out, found in the tree the view draws from and cut only where the
-    source says exactly that comment. A message whose HTML is more than bare tags and whole
-    comments (an attribute, a script, something never closed) is copied as its drawn text.
-    Markdown's own unseen parts (a link's address, a link definition) are copied as written.
+    and nothing else. It is the Markdown as it was written, byte for byte, when the tree the view
+    draws from holds plain Markdown alone (an allowlist of node types: prose, lists, quotes, code,
+    tables, links with no title). Anything else (raw HTML of any kind, a definition, a footnote,
+    an image, a link's title, a fence's words the frame leaves out, cells past a table's columns)
+    can hold text nobody sees, so the copy is the text the view draws. A file the person linked
+    reads as its name first, and the text that makes is the one checked and copied. A text the
+    view could not read either is not copied ("Could not copy").
 - **The clipboard** is reached by `copy/useCopy.ts` alone, which only writes to it and never throws
   (the boundary test). `CopyAction` (`copy/IconAction.tsx`) is the button: its name stays the same,
   its icon and tooltip say "Copied" for 1.2 s, and a polite live region says it to a screen reader.

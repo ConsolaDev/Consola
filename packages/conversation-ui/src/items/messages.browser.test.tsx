@@ -96,13 +96,13 @@ describe("a person's message", () => {
 });
 
 describe("an agent's answer", () => {
-  const answer = assistantMessage('answer', 0, 'Some **words**.\n\n<!-- hidden -->\n\n- one');
+  const answer = assistantMessage('answer', 0, 'Some **words**.\n\n- one\n');
 
-  it('copies its Markdown, less what the view dropped, and says when it ended', async () => {
+  it('copies its Markdown, and says when it ended', async () => {
     const copied = clipboard();
     const { container } = await draw(answer);
     await pressed(container, 'Copy message');
-    expect(copied).toEqual(['Some **words**.\n\n\n\n- one']);
+    expect(copied).toEqual(['Some **words**.\n\n- one\n']);
     expect(container.querySelector('time')?.dateTime).toBe('2026-11-28T10:00:00.000Z');
   });
 
