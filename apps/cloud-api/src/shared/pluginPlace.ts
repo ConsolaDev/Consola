@@ -1,5 +1,5 @@
 /*
- * Where a marketplace's entry says its plugin is (CON-268), and what is said of one that cannot be
+ * Where a list's entry says its plugin is (CON-268), and what is said of one that cannot be
  * had, for the two parts that keep marketplaces: the public plugin catalog (`catalog`) and
  * `company`, for a workspace's private ones. Plain TypeScript, no I/O.
  */
@@ -55,8 +55,8 @@ export function placeOf(
 
 /** What a plugin of a repository anyone cannot read is refused with. */
 export const PRIVATE_ELSEWHERE =
-  'This plugin is in a private repository of its own. Add that repository as a marketplace to ' +
-  'install it.';
+  'This plugin is in a private repository of its own. Add that repository from GitHub to install ' +
+  'it.';
 
 /** What an entry whose ref its repository lacks is refused with. */
 export const NO_SUCH_REF =
@@ -65,7 +65,7 @@ export const NO_SUCH_REF =
 /** What an entry that pins a commit its repository lacks is refused with. */
 export const NO_SUCH_COMMIT = 'Its repository has no commit of the id its entry gives.';
 
-/** What a marketplace whose ref its repository lacks is refused with. */
+/** What a source whose ref its repository lacks is refused with. */
 export const noRefWords = (ref: string | null): string =>
   ref === null
     ? 'The repository is empty.'

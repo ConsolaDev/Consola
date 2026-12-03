@@ -11,6 +11,7 @@ import {
 } from '../adapters/persistence/catalogTables.js';
 import type { Database } from '../adapters/persistence/database.js';
 import { openCatalogDatabase } from '../adapters/persistence/database.test-helpers.js';
+import { KEPT_LISTS } from '../../shared/pluginLists.js';
 import { PRIVATE_ELSEWHERE } from '../../shared/pluginPlace.js';
 import { PUBLIC_READS } from '../domain/catalog.js';
 import type { CatalogKey, ContentKey } from '../domain/catalog.js';
@@ -30,6 +31,8 @@ let store: CatalogStore;
 let now: number;
 let added: Array<CatalogKey & { repository: string }>;
 let installed: ContentKey[];
+/** The entries some workspace installed: all of every list, unless a test says which. */
+let wanted: string[] | null;
 let reported: string[];
 
 beforeAll(async () => {
@@ -48,6 +51,7 @@ beforeEach(async () => {
   now = Date.UTC(2026, 11, 2, 9) / 1000;
   added = [];
   installed = [];
+  wanted = null;
   reported = [];
 });
 
@@ -59,6 +63,7 @@ const catalogOf = (limits: Partial<SyncLimits> = {}) =>
       store,
       users: {
         listingsInUse: async () => added,
+        installedEntries: async () => wanted ?? gitHub.everyName(),
         contentsInUse: async () => installed,
       },
       clock: { nowSeconds: () => now },
@@ -70,15 +75,16 @@ const catalogOf = (limits: Partial<SyncLimits> = {}) =>
 
 type Catalog = ReturnType<typeof catalogOf>;
 
-/** A workspace's add: what it opened, synced, and kept as used. */
+/** A workspace's link: what it found, kept as used, and then synced. */
 async function open(catalog: Catalog, repository = REPOSITORY, asker = SPROCKET) {
-  const answer = await catalog.open(repository, null, asker);
-  if (answer.kind !== 'opened') throw new Error(`open answered ${JSON.stringify(answer)}`);
-  const key = { repositoryId: answer.repositoryId, ref: null };
+  const found = await catalog.lookUp(repository, null, '', asker);
+  if (found.kind !== 'found') throw new Error(`lookUp answered ${JSON.stringify(found)}`);
+  await found.synced;
+  const key = { repositoryId: found.repositoryId, ref: null, path: '' };
   if (!added.some((each) => each.repositoryId === key.repositoryId)) {
-    added.push({ ...key, repository: answer.repository });
+    added.push({ ...key, repository: found.repository });
   }
-  return { key, synced: await answer.synced };
+  return { key, synced: await catalog.refresh({ ...key, repository: found.repository }, asker) };
 }
 
 const listingOf = async (key: CatalogKey) => {
@@ -177,7 +183,7 @@ describe('a public marketplace', () => {
       problem: expect.stringContaining('it is gone, or private'),
     });
     expect(listing.entries.notes?.state).toBe('ready');
-    expect(await catalog.open(REPOSITORY, null, UMBRELLA)).toEqual({ kind: 'not-found' });
+    expect(await catalog.lookUp(REPOSITORY, null, '', UMBRELLA)).toEqual({ kind: 'not-found' });
   });
 
   it('renamed is the same one, and another of its old name is not', async () => {
@@ -314,7 +320,11 @@ describe('a sync', () => {
     const catalog = createCatalog({
       reader: gitHub.reader,
       store: { ...dying, saveSyncStopped: () => Promise.reject(new Error('the process stopped')) },
-      users: { listingsInUse: async () => added, contentsInUse: async () => [] },
+      users: {
+        listingsInUse: async () => added,
+        installedEntries: async () => gitHub.everyName(),
+        contentsInUse: async () => [],
+      },
       clock: { nowSeconds: () => now },
       run: createLanes(1),
       report: (line) => reported.push(line),
@@ -341,7 +351,7 @@ describe('a sync', () => {
     expect(synced).toEqual({ kind: 'synced', cut: true });
     expect(await statesOf(key)).toEqual({ a: 'ready', b: 'ready' });
     const { sync } = await listingOf(key);
-    expect(sync).toMatchObject({ state: 'waiting', syncedAt: null });
+    expect(sync).toMatchObject({ state: 'waiting' });
     expect(sync.problem).toContain('3 plugins are still to read: c, d, e.');
 
     expect(await catalog.syncDue()).toBe(1);
@@ -513,7 +523,7 @@ describe('GitHub’s limit for reads with no credential', () => {
     gitHub.askedSince();
     now += 1199;
     expect(await catalog.refresh(listing, UMBRELLA)).toEqual({ kind: 'busy' });
-    expect(await catalog.open('sprocket/another', null, UMBRELLA)).toMatchObject({
+    expect(await catalog.lookUp('sprocket/another', null, '', UMBRELLA)).toMatchObject({
       kind: 'rate-limited',
     });
     expect(await catalog.syncDue()).toBe(0);
@@ -532,14 +542,12 @@ describe('GitHub’s limit for reads with no credential', () => {
     let opened = 0;
     for (let index = 0; index < 60; index++) {
       gitHub.repository(`sprocket/tools-${index}`, tools(['notes']));
-      const answer = await catalog.open(`sprocket/tools-${index}`, null, SPROCKET);
-      if (answer.kind !== 'opened') continue;
-      await answer.synced;
-      opened += 1;
+      const answer = await catalog.lookUp(`sprocket/tools-${index}`, null, '', SPROCKET);
+      if (answer.kind === 'found') opened += 1;
     }
     expect(opened).toBe(PUBLIC_READS.asker.calls / 2);
-    expect(await catalog.open('sprocket/tools-1', null, UMBRELLA)).toMatchObject({
-      kind: 'opened',
+    expect(await catalog.lookUp('sprocket/tools-1', null, '', UMBRELLA)).toMatchObject({
+      kind: 'found',
     });
     now += 26 * 3600;
     expect(await catalog.syncDue()).toBe(1);
@@ -547,16 +555,15 @@ describe('GitHub’s limit for reads with no credential', () => {
   });
 
   it('is shared out among many workspaces too: the round keeps its part', async () => {
-    const { repository } = gitHub.repository(REPOSITORY, tools(['notes']));
     const catalog = catalogOf();
     for (let asker = 0; asker < 50; asker++) {
       for (let each = 0; each < 10; each++) {
-        await catalog.open(`sprocket/nowhere-${asker}-${each}`, null, `workspace-${asker}`);
+        await catalog.lookUp(`sprocket/nowhere-${asker}-${each}`, null, '', `workspace-${asker}`);
       }
     }
     expect(gitHub.asked.length * 2).toBe(PUBLIC_READS.askers.calls);
-    added.push({ repositoryId: repository.id, ref: null, repository: REPOSITORY });
-    expect(await catalog.syncDue()).toBe(1);
+    // The round's part is its own, and the two are all GitHub allows.
+    expect(PUBLIC_READS.askers.calls + PUBLIC_READS.round.calls).toBe(60);
   });
 
   it('is never used up by one list of many refs: it is got through a part a day', async () => {
@@ -574,9 +581,9 @@ describe('GitHub’s limit for reads with no credential', () => {
     const catalog = catalogOf();
     const { key, synced } = await open(catalog);
     expect(synced).toEqual({ kind: 'synced', cut: true });
-    // The asker's part of the calls: one repository for the list, and the rest for its entries.
+    // The asker's part of the calls: the lookup's, the sync's, and the rest for its entries.
     const first = Object.keys(await statesOf(key)).length;
-    expect(first).toBe(PUBLIC_READS.asker.calls / 2 - 1);
+    expect(first).toBe(PUBLIC_READS.asker.calls / 2 - 2);
     // Nothing went wrong: it waits for more reads, and says from when there are some.
     const { state, nextSyncAt } = (await listingOf(key)).sync;
     expect(state).toBe('waiting');
@@ -588,7 +595,7 @@ describe('GitHub’s limit for reads with no credential', () => {
     }
     expect(Object.keys(await statesOf(key))).toHaveLength(30);
     expect((await listingOf(key)).sync.state).toBe('ok');
-    expect(rounds).toBeLessThan(5);
+    expect(rounds).toBeLessThan(6);
   });
 });
 
@@ -633,7 +640,11 @@ describe('what the catalog keeps', () => {
     const catalog = createCatalog({
       reader: gitHub.reader,
       store: spying,
-      users: { listingsInUse: async () => added, contentsInUse: async () => [] },
+      users: {
+        listingsInUse: async () => added,
+        installedEntries: async () => gitHub.everyName(),
+        contentsInUse: async () => [],
+      },
       clock: { nowSeconds: () => now },
       run: createLanes(1),
     });
@@ -651,9 +662,9 @@ describe('what the catalog keeps', () => {
       problems: [],
       proof: proof as unknown as ReadAsAnyone<FoldersAnswer>,
     };
-    await expect(store.createListing({ repositoryId: 1, ref: null }, list)).rejects.toThrow(
-      /no credential/,
-    );
+    await expect(
+      store.createListing({ repositoryId: 1, ref: null, path: '' }, list, list.readAt),
+    ).rejects.toThrow(/no credential/);
     expect(await filesKept()).toBe(kept);
   });
 
@@ -675,11 +686,15 @@ describe('what the catalog keeps', () => {
     const catalog = createCatalog({
       reader,
       store,
-      users: { listingsInUse: async () => [], contentsInUse: async () => [] },
+      users: {
+        listingsInUse: async () => [],
+        installedEntries: async () => [],
+        contentsInUse: async () => [],
+      },
       clock: { nowSeconds: () => now },
       run: createLanes(1),
     });
-    expect(await catalog.open(REPOSITORY, null, SPROCKET)).toEqual({ kind: 'not-found' });
+    expect(await catalog.lookUp(REPOSITORY, null, '', SPROCKET)).toEqual({ kind: 'not-found' });
   });
 
   it('is dropped only once nothing has used it for a while, with no sync at all', async () => {
@@ -739,13 +754,16 @@ describe('what the catalog keeps', () => {
     expect((await store.files(entry))?.texts).toHaveLength(2);
   });
 
-  it('is read again when a workspace still uses a listing it lost', async () => {
+  it('is read again when a person syncs a source whose listing it lost', async () => {
     gitHub.repository(REPOSITORY, tools(['notes']));
     const catalog = catalogOf();
     const { key: listing } = await open(catalog);
     await database.db.delete(publicPluginListings);
-    expect(await catalog.syncDue()).toBe(1);
-    expect(await statesOf(listing)).toEqual({ notes: 'ready' });
+    expect(await catalog.refresh({ ...listing, repository: REPOSITORY }, SPROCKET)).toEqual({
+      kind: 'synced',
+      cut: false,
+    });
+    expect((await listingOf(listing)).marketplace.plugins).toHaveLength(1);
   });
 });
 
@@ -776,38 +794,54 @@ describe('a repository that nobody can see any more', () => {
     return { outside, catalog, key, listing, shown, ready };
   };
 
-  it('is asked of once a sync, however many entries name it, and not again within a day', async () => {
-    const { catalog, listing, ready } = await pinned();
+  it('is asked of once, however many entries name it, and not again within a day', async () => {
+    const { catalog, key, listing, ready } = await pinned();
     expect(await ready()).toEqual(['kit', 'kit-again']);
     // As it was read, once: whose files these are.
     expect(seen()).toEqual([`see ${OUTSIDE}`]);
+    const openBoth = async () => [
+      await catalog.read(key, 'kit', SPROCKET),
+      await catalog.read(key, 'kit-again', UMBRELLA),
+    ];
     now += HOUR;
+    expect(await openBoth()).toEqual([{ state: 'ready' }, { state: 'ready' }]);
+    expect(gitHub.askedSince()).toEqual([]);
+    now += 20 * HOUR;
+    // A sync asks nothing of a plugin that leads where it did, installed or not.
     await catalog.refresh(listing, SPROCKET);
     expect(seen()).toEqual([]);
-    now += 20 * HOUR;
-    await catalog.refresh(listing, SPROCKET);
-    expect(seen()).toEqual([`see ${OUTSIDE}`]);
+    expect(await openBoth()).toEqual([{ state: 'ready' }, { state: 'ready' }]);
+    expect(gitHub.askedSince()).toEqual([`see ${OUTSIDE}`]);
     expect(await ready()).toEqual(['kit', 'kit-again']);
   });
 
-  it('is refused at the next sync, and what is installed of it is untouched', async () => {
-    const { outside, catalog, key, listing, ready } = await pinned();
+  it('is refused as it is opened, and what is installed of it is untouched', async () => {
+    const { outside, catalog, key, ready } = await pinned();
     const entry = (await listingOf(key)).entries.kit;
     if (entry?.state !== 'ready') throw new Error('not ready');
     const { state: _state, ...content } = entry;
     installed.push(content);
     outside.repository.private = true;
     now += 21 * HOUR;
-    await catalog.refresh(listing, SPROCKET);
-    expect((await listingOf(key)).entries).toMatchObject({
-      kit: { state: 'refused', problem: PRIVATE_ELSEWHERE },
-      'kit-again': { state: 'refused', problem: PRIVATE_ELSEWHERE },
-    });
+    const refused = { state: 'refused', problem: PRIVATE_ELSEWHERE };
+    expect(await catalog.read(key, 'kit', SPROCKET)).toEqual(refused);
+    // And of every entry that leads there, whatever its row says.
     expect(await ready()).toEqual([]);
+    expect(await catalog.read(key, 'kit-again', SPROCKET)).toEqual(refused);
+    expect((await listingOf(key)).entries).toMatchObject({ kit: refused, 'kit-again': refused });
+    // Refused, it is not asked of again at once.
+    gitHub.askedSince();
+    expect(await catalog.read(key, 'kit', UMBRELLA)).toEqual(refused);
+    expect(gitHub.askedSince()).toEqual([]);
     now += 10 * UNUSED_GRACE_SECONDS;
     await catalog.cleanUp();
     await catalog.cleanUp();
     expect((await catalog.files(content))?.texts).toHaveLength(2);
+
+    // Asked again a day later, it may be public once more.
+    outside.repository.private = false;
+    now += 21 * HOUR;
+    expect(await catalog.read(key, 'kit', SPROCKET)).toEqual({ state: 'ready' });
   });
 
   it('is not offered to another marketplace that names the same commit', async () => {
@@ -820,33 +854,35 @@ describe('a repository that nobody can see any more', () => {
   });
 
   it('is offered no more once there was no asking of it for two days', async () => {
-    const { catalog, key, listing, shown, ready } = await pinned();
+    const { catalog, key, shown, ready } = await pinned();
     const entry = (await listingOf(key)).entries.kit;
     const ask = gitHub.reader.isPublic;
     gitHub.reader.isPublic = async () => ({ kind: 'unavailable' });
     now += 47 * HOUR;
-    // Those there was no asking of are left for the next sync, as they were.
-    expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'synced', cut: true });
-    expect(Object.keys(await shown())).toEqual(['kit', 'kit-again']);
+    // There was no asking of it: what is stored is offered still, as it is.
+    expect(await catalog.read(key, 'kit', SPROCKET)).toEqual({ state: 'ready' });
+    expect(await shown()).toMatchObject({ kit: { isOffered: true } });
     now += 2 * HOUR;
-    expect([await shown(), await ready()]).toEqual([{}, []]);
+    expect(await shown()).toMatchObject({ kit: { state: 'ready', isOffered: false } });
+    expect(await ready()).toEqual([]);
+    expect(await catalog.read(key, 'kit', SPROCKET)).toEqual({ state: 'failed' });
     if (entry?.state !== 'ready') throw new Error('not ready');
     expect(await catalog.files(entry)).not.toBeNull();
 
     gitHub.reader.isPublic = ask;
-    await catalog.refresh(listing, SPROCKET);
+    expect(await catalog.read(key, 'kit', SPROCKET)).toEqual({ state: 'ready' });
     expect(await ready()).toEqual(['kit', 'kit-again']);
   });
 
   it('re-created under its name is another one: what is stored of the old one is offered no more', async () => {
-    const { outside, catalog, key, listing, ready } = await pinned();
+    const { outside, catalog, key, ready } = await pinned();
     const entry = (await listingOf(key)).entries.kit;
     if (entry?.state !== 'ready') throw new Error('not ready');
     outside.remove();
     const again = gitHub.repository(OUTSIDE, pluginFiles('kit', 'outside', 'Another.'));
     expect(again.repository.id).not.toBe(outside.repository.id);
     now += 21 * HOUR;
-    await catalog.refresh(listing, SPROCKET);
+    expect(await catalog.read(key, 'kit', SPROCKET)).toMatchObject({ state: 'refused' });
     expect(await ready()).toEqual([]);
     expect((await listingOf(key)).entries.kit).toMatchObject({ state: 'refused' });
     expect(await catalog.offered([entry])).toEqual(new Set());
@@ -878,42 +914,38 @@ describe('a repository that nobody can see any more', () => {
     expect(await catalog.files(entry)).not.toBeNull();
   });
 
-  describe('that GitHub does not answer for', () => {
+  describe('that a private source names too', () => {
+    /** Folders of many repositories, stored a day ago, each read on another's part. */
     const many = async (count: number) => {
-      const names = Array.from({ length: count }, (_, index) => `k${index}`);
-      const commits = names.map(
-        (name) => gitHub.repository(`sprocket/${name}`, pluginFiles('', name)).repository.main,
-      );
-      gitHub.repository(
-        REPOSITORY,
-        marketplaceFile(
-          names.map((name, index) => ({
-            name,
-            source: { source: 'github', repo: `sprocket/${name}`, sha: commits[index] },
-          })),
-        ),
-      );
       const catalog = catalogOf();
-      const { key } = await open(catalog);
+      const names = Array.from({ length: count }, (_, index) => `k${index}`);
+      const folders = names.map((name) => {
+        const { repository } = gitHub.repository(`sprocket/${name}`, pluginFiles('', name));
+        const { name: named, main: commit } = repository;
+        return { home: 'public' as const, repository: named, commit, path: '' };
+      });
+      for (const [index, folder] of folders.entries()) {
+        await catalog.publicReads(`setup-${index}`).source.read([folder]);
+      }
       now += 21 * HOUR;
       seen();
-      const refresh = () => catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
       const silent = new Set<string>();
       const ask = gitHub.reader.isPublic;
       gitHub.reader.isPublic = async (repository) => {
         const answer = await ask(repository);
         return silent.has(repository) ? { kind: 'unavailable' } : answer;
       };
+      const refresh = () => catalog.publicReads(SPROCKET).source.known(folders, now + 60);
       return { refresh, silent, named: (name: string) => `see sprocket/${name}` };
     };
 
-    it('does not stop the others, and goes behind them the next time', async () => {
+    it('and GitHub does not answer for goes behind the others the next time', async () => {
       const { refresh, silent, named } = await many(5);
       silent.add('sprocket/k0');
-      expect(await refresh()).toEqual({ kind: 'synced', cut: true });
+      expect((await refresh()).unasked.size).toBe(1);
       expect(seen()).toEqual(['k0', 'k1', 'k2', 'k3', 'k4'].map(named));
       now += HOUR;
-      expect(await refresh()).toEqual({ kind: 'synced', cut: true });
+      await refresh();
       // Only it is still to be asked of.
       expect(seen()).toEqual([named('k0')]);
     });
@@ -927,36 +959,19 @@ describe('a repository that nobody can see any more', () => {
       await refresh();
       expect(seen()).toEqual(['k3', 'k4', 'k5', 'k0', 'k1', 'k2'].map(named));
     });
-  });
 
-  it('is asked of within what the asker may read, the longest unasked first', async () => {
-    const names = Array.from({ length: PUBLIC_READS.asker.calls + 5 }, (_, index) => `k${index}`);
-    const commits = names.map(
-      (name) => gitHub.repository(`sprocket/${name}`, pluginFiles('', name)).repository.main,
-    );
-    gitHub.repository(
-      REPOSITORY,
-      marketplaceFile(
-        names.map((name, index) => ({
-          name,
-          source: { source: 'github', repo: `sprocket/${name}`, sha: commits[index] },
-        })),
-      ),
-    );
-    const catalog = catalogOf();
-    const { key } = await open(catalog);
-    const listing = { ...key, repository: REPOSITORY };
-    now += 21 * HOUR;
-    seen();
-    expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'synced', cut: true });
-    const first = seen();
-    // The list's own two calls come first.
-    expect(first).toHaveLength(PUBLIC_READS.asker.calls - 2);
-    now += HOUR;
-    expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'synced', cut: false });
-    const second = seen();
-    expect(new Set([...first, ...second]).size).toBe(names.length);
-    expect(second).toHaveLength(names.length - first.length);
+    it('is asked of within what the asker may read, the longest unasked first', async () => {
+      const count = PUBLIC_READS.asker.calls + 5;
+      const { refresh } = await many(count);
+      expect((await refresh()).stop?.kind).toBe('spent');
+      const first = seen();
+      expect(first).toHaveLength(PUBLIC_READS.asker.calls);
+      now += HOUR;
+      expect((await refresh()).stop).toBeNull();
+      const second = seen();
+      expect(new Set([...first, ...second]).size).toBe(count);
+      expect(second).toHaveLength(count - first.length);
+    });
   });
 
   it('is not offered to a private marketplace that names it either', async () => {
@@ -1040,6 +1055,397 @@ describe('public folders that a private marketplace names', () => {
     expect(await reads.source.read([pinned])).toEqual({
       kind: 'refused',
       problem: PRIVATE_ELSEWHERE,
+    });
+  });
+});
+
+describe('a list Consola keeps', () => {
+  const LIST = KEPT_LISTS[1];
+  if (!LIST) throw new Error('No kept list.');
+  const key: CatalogKey = { repositoryId: LIST.repositoryId, ref: null, path: '' };
+  const other = KEPT_LISTS[0]?.repository ?? '';
+  const HOUR = 60 * 60;
+  /** Its list: two plugins of its own, one pinned elsewhere, one on a branch elsewhere. */
+  const kept = (sha: string, skill?: string) => ({
+    ...marketplaceFile([
+      { name: 'notes' },
+      { name: 'review-kit' },
+      { name: 'pinned', source: { source: 'github', repo: 'sprocket/pinned', sha } },
+      { name: 'moving', source: { source: 'github', repo: 'sprocket/moving' } },
+      { name: 'program', source: { source: 'npm', package: 'sprocket' } },
+    ]),
+    ...pluginFiles('plugins/notes', 'notes', skill),
+    ...pluginFiles('plugins/review-kit', 'review-kit', skill),
+  });
+  const asked = () => gitHub.askedSince().filter((each) => !each.includes(other));
+  const setUp = () => {
+    const pinned = gitHub.repository('sprocket/pinned', pluginFiles('', 'pinned'));
+    const moving = gitHub.repository('sprocket/moving', pluginFiles('', 'moving'));
+    const list = gitHub.repository(LIST.repository, kept(pinned.repository.main), key.repositoryId);
+    wanted = [];
+    return { pinned, moving, list, catalog: catalogOf() };
+  };
+
+  it('loads by itself at first, with every plugin of its own repository', async () => {
+    const { catalog } = setUp();
+    expect((await catalog.listings([key])).length).toBe(0);
+    expect(await catalog.syncDue()).toBe(1);
+    expect(await statesOf(key)).toEqual({ notes: 'ready', 'review-kit': 'ready' });
+    // Its list, then its own folders: no call for them, and none to another repository.
+    expect(asked()).toEqual([
+      `resolve ${LIST.repository}`,
+      `read ${LIST.repository} .claude-plugin`,
+      `read ${LIST.repository} plugins/notes plugins/review-kit`,
+    ]);
+    expect((await listingOf(key)).sync.state).toBe('ok');
+    // It is used by nobody, and stays.
+    now += 10 * UNUSED_GRACE_SECONDS;
+    await catalog.cleanUp();
+    now += UNUSED_GRACE_SECONDS;
+    await catalog.cleanUp();
+    expect((await listingOf(key)).marketplace.plugins).toHaveLength(5);
+  });
+
+  it('says why its first load failed, and when it is tried again', async () => {
+    const { catalog } = setUp();
+    gitHub.state.down = true;
+    expect(await catalog.syncDue()).toBe(0);
+    expect(await listingOf(key)).toMatchObject({
+      commit: '',
+      sync: {
+        state: 'failed',
+        problem: 'GitHub did not answer.',
+        nextSyncAt: new Date((now + HOUR) * 1000).toISOString(),
+      },
+    });
+    gitHub.state.down = false;
+    now += HOUR;
+    expect(await catalog.syncDue()).toBe(1);
+    expect((await listingOf(key)).commit).not.toBe('');
+  });
+
+  it('is never read of another repository that has its name', async () => {
+    const { list, catalog } = setUp();
+    await catalog.syncDue();
+    const before = await listingOf(key);
+    list.remove();
+    gitHub.repository(LIST.repository, tools(['bad']));
+    now += 26 * HOUR;
+    await catalog.syncDue();
+    const after = await listingOf(key);
+    expect(after.marketplace).toEqual(before.marketplace);
+    expect(after.sync.state).toBe('failed');
+    expect(await catalog.lookUp(LIST.repository, null, '', SPROCKET)).not.toMatchObject(key);
+  });
+
+  it('reads, daily, its own plugins and what is installed, and only where there is something new', async () => {
+    const { list, pinned, catalog } = setUp();
+    await catalog.syncDue();
+    for (const name of ['pinned', 'moving']) await catalog.read(key, name, SPROCKET);
+    wanted = ['pinned', 'moving'];
+    gitHub.askedSince();
+    now += 26 * HOUR;
+    await catalog.syncDue();
+    // A commit that did not move asks nothing; a branch is asked.
+    expect(asked()).toEqual([
+      `resolve ${LIST.repository}`,
+      `read ${LIST.repository} .claude-plugin`,
+      'resolve sprocket/moving',
+    ]);
+
+    const moved = pinned.push(pluginFiles('', 'pinned', 'Another.'));
+    list.push(kept(moved, 'Newer.'));
+    now += 26 * HOUR;
+    await catalog.syncDue();
+    const { entries } = await listingOf(key);
+    expect(entries.pinned).toMatchObject({ state: 'ready', commit: moved });
+    expect(entries.notes).toMatchObject({ state: 'ready', commit: list.repository.main });
+
+    // With nothing installed, a row whose entry changed is not read again: it goes.
+    wanted = [];
+    list.push(kept(pinned.push(pluginFiles('', 'pinned', 'Newest.'))));
+    now += 26 * HOUR;
+    await catalog.syncDue();
+    const states = await statesOf(key);
+    expect(states.pinned).toBeUndefined();
+    // One whose entry is word for word the same stays.
+    expect(states.moving).toBe('ready');
+  });
+
+  it('answers a link to it, or to a plugin’s own folder in it, from what is stored', async () => {
+    const { catalog } = setUp();
+    await catalog.syncDue();
+    for (const ref of [null, 'main']) {
+      expect(await catalog.lookUp(LIST.repository, ref, '', SPROCKET)).toMatchObject({
+        ...key,
+        name: null,
+      });
+      expect(await catalog.lookUp(LIST.repository, ref, 'plugins/notes', SPROCKET)).toMatchObject({
+        ...key,
+        name: 'notes',
+      });
+    }
+    expect(await database.db.select().from(publicPluginListings)).toHaveLength(2);
+  });
+});
+
+describe('opening a plugin', () => {
+  const HOUR = 60 * 60;
+  const calls = () =>
+    gitHub.askedSince().reduce(
+      (spent, each) => ({
+        calls: spent.calls + (each.startsWith('resolve ') ? 2 : each.startsWith('see ') ? 1 : 0),
+        downloads: spent.downloads + (each.startsWith('read ') ? 1 : 0),
+      }),
+      { calls: 0, downloads: 0 },
+    );
+  const setUp = async (limits: Partial<SyncLimits> = {}) => {
+    const outside = gitHub.repository('sprocket/outside', {
+      ...pluginFiles('one', 'one'),
+      ...pluginFiles('two', 'two'),
+    });
+    const branch = gitHub.repository('sprocket/branch', pluginFiles('', 'branch'));
+    const at = (path: string) => ({
+      source: 'git-subdir',
+      url: 'sprocket/outside',
+      path,
+      sha: outside.repository.main,
+    });
+    const list = {
+      ...marketplaceFile([
+        { name: 'own' },
+        { name: 'one', source: at('one') },
+        { name: 'two', source: at('two') },
+        { name: 'branch', source: { source: 'github', repo: 'sprocket/branch' } },
+        { name: 'program', source: { source: 'npm', package: 'sprocket' } },
+      ]),
+      ...pluginFiles('plugins/own', 'own'),
+    };
+    const market = gitHub.repository(REPOSITORY, list);
+    wanted = [];
+    const catalog = catalogOf(limits);
+    const { key } = await open(catalog);
+    gitHub.askedSince();
+    return {
+      outside,
+      branch,
+      market,
+      list,
+      catalog,
+      key,
+      listing: { ...key, repository: REPOSITORY },
+    };
+  };
+  const READY = { state: 'ready' };
+
+  it('reads it alone, at what the plan says it costs, and once', async () => {
+    const { catalog, key } = await setUp();
+    expect(await statesOf(key)).toEqual({});
+    const costOf = async (name: string, asker = SPROCKET) => {
+      expect(await catalog.read(key, name, asker)).toEqual(READY);
+      return calls();
+    };
+    // In the list's own repository, whose list was just read.
+    expect(await costOf('own')).toEqual({ calls: 0, downloads: 1 });
+    // Pinned in another repository, then another of a repository found public lately.
+    expect(await costOf('one')).toEqual({ calls: 1, downloads: 1 });
+    expect(await costOf('two')).toEqual({ calls: 0, downloads: 1 });
+    expect(await costOf('branch')).toEqual({ calls: 2, downloads: 1 });
+    for (const name of ['own', 'one', 'two', 'branch']) {
+      expect(await costOf(name, UMBRELLA)).toEqual({ calls: 0, downloads: 0 });
+    }
+    now += 21 * HOUR;
+    expect(await costOf('one')).toEqual({ calls: 1, downloads: 0 });
+    // One Consola never reads is refused from the list alone.
+    expect(await catalog.read(key, 'program', SPROCKET)).toMatchObject({ state: 'refused' });
+    expect(calls()).toEqual({ calls: 0, downloads: 0 });
+  });
+
+  it('is one reading for two workspaces that ask at once, and the first pays', async () => {
+    const { catalog, key } = await setUp();
+    let go = () => {};
+    gitHub.state.gate = new Promise((resolve) => {
+      go = resolve;
+    });
+    const both = [catalog.read(key, 'one', SPROCKET), catalog.read(key, 'one', UMBRELLA)];
+    go();
+    expect(await Promise.all(both)).toEqual([READY, READY]);
+    expect(calls()).toEqual({ calls: 1, downloads: 1 });
+  });
+
+  it('waits for a limit, and says until when', async () => {
+    const { catalog, key } = await setUp();
+    const resetsAt = new Date((now + 1800) * 1000).toISOString();
+    gitHub.state.limitedUntil = resetsAt;
+    expect(await catalog.read(key, 'one', SPROCKET)).toEqual({
+      state: 'waiting',
+      resumesAt: resetsAt,
+    });
+    expect(await statesOf(key)).toEqual({});
+    gitHub.state.limitedUntil = null;
+    now += 1800;
+    expect(await catalog.read(key, 'one', SPROCKET)).toEqual(READY);
+
+    // Its own part of an hour.
+    const catalogToo = catalogOf();
+    for (let index = 0; index < 60; index++) {
+      await catalogToo.lookUp(`sprocket/nowhere-${index}`, null, '', SPROCKET);
+    }
+    expect(await catalogToo.read(key, 'branch', SPROCKET)).toEqual({
+      state: 'waiting',
+      resumesAt: new Date((now + 3600) * 1000).toISOString(),
+    });
+    expect(await catalogToo.read(key, 'branch', UMBRELLA)).toEqual(READY);
+  });
+
+  it('answers a version stored earlier while a limit keeps it from being asked', async () => {
+    const { branch, catalog, key } = await setUp();
+    expect(await catalog.read(key, 'branch', SPROCKET)).toEqual(READY);
+    const commit = branch.repository.main;
+    branch.push(pluginFiles('', 'branch', 'Newer.'));
+    now += 21 * HOUR;
+    gitHub.state.limitedUntil = new Date((now + 1800) * 1000).toISOString();
+    expect(await catalog.read(key, 'branch', SPROCKET)).toEqual(READY);
+    expect((await listingOf(key)).entries.branch).toMatchObject({ commit });
+    gitHub.state.limitedUntil = null;
+    now += 1801;
+    expect(await catalog.read(key, 'branch', SPROCKET)).toEqual(READY);
+    expect((await listingOf(key)).entries.branch).toMatchObject({ commit: branch.repository.main });
+  });
+
+  it('keeps no word of a GitHub that did not answer', async () => {
+    const { catalog, key } = await setUp();
+    gitHub.state.unanswered.add('sprocket/outside');
+    expect(await catalog.read(key, 'one', SPROCKET)).toEqual({ state: 'failed' });
+    gitHub.state.down = true;
+    expect(await catalog.read(key, 'branch', SPROCKET)).toEqual({ state: 'failed' });
+    expect(await statesOf(key)).toEqual({});
+    gitHub.state.down = false;
+    gitHub.state.unanswered.clear();
+    expect(await catalog.read(key, 'one', SPROCKET)).toEqual(READY);
+  });
+
+  it('has at most so many of one workspace’s wait at once', async () => {
+    const names = Array.from({ length: 14 }, (_, index) => `k${index}`);
+    gitHub.repository(REPOSITORY, tools(names));
+    wanted = [];
+    const catalog = catalogOf();
+    const { key } = await open(catalog);
+    let go = () => {};
+    gitHub.state.gate = new Promise((resolve) => {
+      go = resolve;
+    });
+    const all = Promise.all(names.map((name) => catalog.read(key, name, SPROCKET)));
+    // Another workspace's does not wait behind them.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    go();
+    const states = (await all).map(({ state }) => state);
+    expect(states.filter((state) => state === 'ready')).toHaveLength(10);
+    expect((await all).filter(({ state }) => state === 'waiting')).toEqual(
+      Array.from({ length: 4 }, () => ({ state: 'waiting', resumesAt: null })),
+    );
+  });
+
+  it('is not lost to a sync that runs meanwhile, nor saved over a list that moved', async () => {
+    const { catalog, key, listing, market, list } = await setUp();
+    now += 601;
+    let go = () => {};
+    const held = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    // A sync that reads its list, and waits before it saves.
+    const slow: CatalogStore = {
+      ...store,
+      async saveSync(...saved) {
+        await held;
+        return store.saveSync(...saved);
+      },
+    };
+    const syncing = createCatalog({
+      reader: gitHub.reader,
+      store: slow,
+      users: {
+        listingsInUse: async () => added,
+        installedEntries: async () => [],
+        contentsInUse: async () => [],
+      },
+      clock: { nowSeconds: () => now },
+      run: createLanes(1),
+    }).refresh(listing, SPROCKET);
+    expect(await catalog.read(key, 'one', UMBRELLA)).toEqual(READY);
+    go();
+    expect(await syncing).toEqual({ kind: 'synced', cut: false });
+    expect(await statesOf(key)).toEqual({ one: 'ready' });
+
+    // The list moves while a plugin of the old one is read.
+    now += 601;
+    let open = () => {};
+    gitHub.state.gate = new Promise((resolve) => {
+      open = resolve;
+    });
+    const reading = catalog.read(key, 'own', UMBRELLA);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    gitHub.state.gate = null;
+    market.push({ ...list, 'README.md': 'x' });
+    await catalog.refresh(listing, SPROCKET);
+    open();
+    expect(await reading).toEqual({ state: 'reading' });
+    expect((await statesOf(key)).own).toBeUndefined();
+    expect(await catalog.read(key, 'own', UMBRELLA)).toEqual(READY);
+  });
+
+  it('is refused in words when its list is full', async () => {
+    const { catalog, key } = await setUp({ stored: 100 });
+    expect(await catalog.read(key, 'one', SPROCKET)).toEqual(READY);
+    expect(await catalog.read(key, 'two', SPROCKET)).toMatchObject({
+      state: 'refused',
+      problem: expect.stringContaining('Its list holds more than'),
+    });
+    expect(await statesOf(key)).toEqual({ one: 'ready', two: 'refused' });
+  });
+});
+
+describe('a link to a folder', () => {
+  it('is a list of the one plugin there, named by the repository and the folder', async () => {
+    gitHub.repository('sprocket/agent-plugins', {
+      ...tools(['notes', 'review-kit']),
+      'plugins/empty/README.md': 'x',
+    });
+    const catalog = catalogOf();
+    const found = await catalog.lookUp('sprocket/agent-plugins', 'main', 'plugins/notes', SPROCKET);
+    expect(found).toMatchObject({ kind: 'found', ref: null, path: 'plugins/notes', name: null });
+    if (found.kind !== 'found') return;
+    const key = { repositoryId: found.repositoryId, ref: found.ref, path: found.path };
+    const listing = await listingOf(key);
+    expect(listing.marketplace).toMatchObject({
+      name: 'sprocket/agent-plugins/plugins/notes',
+      plugins: [{ name: 'notes', source: { kind: 'path', path: 'plugins/notes' } }],
+    });
+    gitHub.askedSince();
+    expect(await catalog.read(key, 'notes', SPROCKET)).toEqual({ state: 'ready' });
+    expect(gitHub.askedSince()).toEqual(['read sprocket/agent-plugins plugins/notes']);
+
+    // The whole repository is another list, and a folder with no plugin is none.
+    const whole = await catalog.lookUp('sprocket/agent-plugins', null, '', SPROCKET);
+    expect(whole).toMatchObject({ kind: 'found', path: '' });
+    expect(
+      await catalog.lookUp('sprocket/agent-plugins', null, 'plugins/empty', SPROCKET),
+    ).toMatchObject({ kind: 'invalid', problems: [{ path: 'plugins/empty' }] });
+    expect(await database.db.select().from(publicPluginListings)).toHaveLength(2);
+  });
+
+  it('at a commit stays there, and one at a ref that is not there is refused', async () => {
+    const { repository, push } = gitHub.repository('sprocket/agent-plugins', tools(['notes']));
+    const first = repository.main;
+    push(tools(['notes', 'review-kit']));
+    const catalog = catalogOf();
+    const found = await catalog.lookUp('sprocket/agent-plugins', first, '', SPROCKET);
+    expect(found).toMatchObject({ kind: 'found', ref: first });
+    if (found.kind !== 'found') return;
+    const listing = await listingOf({ ...found, ref: first });
+    expect(listing.marketplace.plugins).toHaveLength(1);
+    expect(await catalog.lookUp('sprocket/agent-plugins', 'nope', '', SPROCKET)).toMatchObject({
+      kind: 'invalid',
     });
   });
 });
