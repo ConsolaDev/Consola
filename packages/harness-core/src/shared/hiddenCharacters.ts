@@ -2,7 +2,7 @@
  * Characters that draw nothing, or turn the text around them, so that what is
  * drawn is not all there is: control characters, every character Unicode says to ignore by
  * default (zero-width ones, variation selectors, fillers, tags) and every format character (the
- * marks that turn a text's direction among them).
+ * marks that turn a text's direction among them), and half of a character (a lone surrogate).
  *
  * Two kinds are part of ordinary writing, and are none of these:
  *
@@ -11,7 +11,7 @@
  *   them, such as Persian or Hindi.
  */
 
-const UNSEEN = String.raw`\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}`;
+const UNSEEN = String.raw`\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Cs}`;
 
 const PICTURE = String.raw`\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?`;
 /** Scripts written with joiners and non-joiners. */
@@ -45,18 +45,17 @@ export function holdsHiddenCharacters(text: string): boolean {
   return false;
 }
 
-/** A text without the characters that do not show. */
+/**
+ * A text without the characters that do not show. All in one pass, each judged by the text as it
+ * was, half characters (lone surrogates) among them: taking one thing out and then another could
+ * join what was either side of it into a hidden character.
+ */
 export const withoutHiddenCharacters = (text: string): string =>
   text.replaceAll(PIECES, (_piece, ordinary: string | undefined) => ordinary ?? '');
-
-const LONE_SURROGATE = /\p{Cs}/gu;
 
 /**
  * A label as it is drawn: on one line, with no character that does not show, and no half of one.
  * What an agent or a program wrote can then neither hide words in a label nor turn it round.
  */
 export const cleanLabel = (text: string): string =>
-  withoutHiddenCharacters(text.replaceAll(/\s+/gu, ' '))
-    .replaceAll(LONE_SURROGATE, '')
-    .replaceAll(/ {2,}/gu, ' ')
-    .trim();
+  withoutHiddenCharacters(text.replaceAll(/\s+/gu, ' ')).replaceAll(/ {2,}/gu, ' ').trim();

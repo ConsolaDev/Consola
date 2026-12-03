@@ -86,3 +86,57 @@ describe('a label', () => {
     expect(cleanLabel(point('200b', '2060'))).toBe('');
   });
 });
+
+describe('a text with halves of characters', () => {
+  // U+E0041, a tag, is the pair \udb40 \udc41; U+200B hides between.
+  it('never joins them into a hidden character', () => {
+    for (const split of [
+      `a\udb40${point('200b')}\udc41b`,
+      `a\udb40\udb40\udc41\udc41b`,
+      `a\udb40${point('202e')}${point('e0041')}\udc41b`,
+    ]) {
+      expect(withoutHiddenCharacters(split)).toBe('ab');
+      expect(cleanLabel(split)).toBe('ab');
+    }
+  });
+
+  it('holds nothing hidden once it was cleaned, whatever it was', () => {
+    const parts = [
+      'a',
+      ' ',
+      '👩',
+      '👍🏽',
+      '\udb40',
+      '\udc41',
+      '\ud83d',
+      point('200d'),
+      point('200c'),
+      point('fe0f'),
+      point('200b'),
+      point('202e'),
+      point('e0041'),
+      '1',
+      point('20e3'),
+      'ل',
+      'क',
+      point('1f3f4'),
+      point('e0067'),
+      point('e007f'),
+      '\n',
+    ];
+    let seed = 7;
+    const next = (below: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed % below;
+    };
+    for (let round = 0; round < 20_000; round += 1) {
+      const text = Array.from({ length: 1 + next(9) }, () => parts[next(parts.length)] ?? '').join(
+        '',
+      );
+      expect(holdsHiddenCharacters(withoutHiddenCharacters(text)), JSON.stringify(text)).toBe(
+        false,
+      );
+      expect(holdsHiddenCharacters(cleanLabel(text)), JSON.stringify(text)).toBe(false);
+    }
+  });
+});
