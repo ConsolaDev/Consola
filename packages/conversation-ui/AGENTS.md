@@ -288,8 +288,11 @@ chat draws them: one line each, opened on a press. t3's wording is
     its group settles and its turn ends. Closed, it folds into the heading once
     its step is over, and the keyboard goes there. A row the keyboard is on does
     not fold.
-  - A group of more than 40 finished rows scrolls in a box of its own, settled as
-    it opens (`DrawnGroup.boxed`), with what runs, and what was open, outside it.
+  - The finished rows under an open heading stand in a box that scrolls (below).
+    What runs, waits or is thought stands outside it, as do rows that were open
+    there before. A row never goes from one to the other while it is open or
+    under the keyboard (`DrawnGroup.out`), and the box stays, closed, with the
+    rows opened in it, so each stays the same element.
   What was drawn is kept in `LogState.drawn`, so a row that scrolled out and back
   is drawn on from there.
 - **What was not done does not say that it was**: an edit or a search that runs,
@@ -343,11 +346,13 @@ chat draws them: one line each, opened on a press. t3's wording is
 - **A turn that ends stays open around what the person opened in it** while it
   ran (`keptOpen`), until they fold it by its line. A row opened in a turn that
   was over keeps nothing open, and nothing outlasts the page.
-- **A long group's box** scrolls past `min(18rem, 50dvh)`, plus what its opened
-  rows show, plus up to two rows rather than scroll for them. It follows new rows
-  while at its end, and opens at its end while the agent is there. It draws the
-  rows near what it shows, with the opened ones and the one the keyboard is on,
-  each with its place and their number (`log/GroupRows.tsx`).
+- **An open heading's box** (`log/GroupRows.tsx`) scrolls past `min(18rem,
+  50dvh)`, plus what its opened rows show, plus up to two rows rather than scroll
+  for them, and fades where it cuts something off. It opens at its end while the
+  agent is there, and follows new rows only while at its end. Up to 40 rows are
+  all drawn; past that, the rows near what it shows, with the opened ones and the
+  one the keyboard is on, each with its place in the list. Where a thought or a
+  running step stands between finished rows, there is a box on each side.
 - **A group says how many of its steps failed** after its summary, in red.
 - **`toolCallVisibility`** is t3's: `showAll`, `hideSuccessful`, `hideAll`, and
   `zen`, which shows the answers alone. A hidden step is not announced.
@@ -358,8 +363,8 @@ chat draws them: one line each, opened on a press. t3's wording is
   joined to its step (t3 draws both), waiting told apart from running, a row with
   its marks and its time for each step that runs (t3's closed group has one line
   for all, which names the last step between two, as if it still ran), what is
-  pressed opening in place (t3's line turns into the group's heading), and no box
-  for a group of 40 rows or fewer.
+  pressed opening in place (t3's line turns into the group's heading), and what
+  runs standing outside the group's box, always in sight.
 
 ## Code, messages and copying
 

@@ -257,6 +257,25 @@ export const STATES = {
     ],
   },
   doneAndRunning: { live: true, make: slowTurn(2, true) },
+  fifteenAndRunning: {
+    live: true,
+    make: () => {
+      const { from, opening, runs } = clockTurn(90);
+      const done = Array.from({ length: 15 }, (_, index) =>
+        command(`done-${index}`, `node part-${index + 1}.js`, {
+          at: from + 5 + index * 4,
+          title: `Check part ${index + 1}`,
+          output: 'ok',
+        }),
+      );
+      const running = command('quiet-last', 'node test.js', {
+        at: from + 70,
+        title: 'Run the tests',
+        status: 'running',
+      });
+      return threadOf([...opening, ...done, running], runs);
+    },
+  },
   settled: { live: true, make: slowTurn(4, false, 'says'), next: [slowTurn(4, false, 'over')] },
   manyRunning: {
     live: true,

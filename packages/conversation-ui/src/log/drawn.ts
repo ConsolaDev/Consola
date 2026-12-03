@@ -8,6 +8,8 @@
  * - **Open**: the heading, then every row. So opening only inserts rows under the heading.
  * - **Rows are in the order of their steps**, and one the person opened keeps its place: while it is
  *   open, no line above it comes, goes or folds. A heading that is needed then stands under it.
+ * - **The finished rows under a heading stand in a box**, which scrolls when it is open. What runs,
+ *   waits or is thought stands outside it, and so does what was open there before.
  */
 import type { WorkEntry } from '../timeline/entries.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
@@ -22,8 +24,6 @@ export const THINKING_LINE = 'thinking';
 
 /** How many steps that run have a row of their own in a closed group. */
 const RUNNING_DRAWN = 4;
-/** A group of more finished rows than this scrolls in a box of its own. */
-const DRAWN_WHOLE = 40;
 
 /** What a group is drawn from. */
 export interface GroupNow {
@@ -46,9 +46,10 @@ export interface DrawnGroup extends Omit<GroupNow, 'isOpen'> {
   readonly rows: readonly string[];
   /** The finished steps its heading sums up: those that stand under it. The same list while it is. */
   readonly headed: readonly WorkStep[];
-  /** Its finished rows scroll in a box. Settled as it opens, so its shape never changes open. */
-  readonly boxed: boolean;
-  /** The rows drawn outside that box. */
+  /**
+   * The steps under the heading that stand outside its box. A row never goes from one to the other
+   * while it is open or under the keyboard, so it stays the same element.
+   */
   readonly out: ReadonlySet<string>;
 }
 
@@ -146,6 +147,61 @@ function headedBy(rows: readonly string[], entry: WorkEntry): readonly WorkStep[
 const sameSteps = (one: readonly WorkStep[], other: readonly WorkStep[]): boolean =>
   one.length === other.length && one.every((step, index) => step === other[index]);
 
+/** The steps outside the box. */
+function outOf(before: DrawnGroup | undefined, now: GroupNow): ReadonlySet<string> {
+  const { entry } = now;
+  const held = ({ key }: WorkStep) => now.isOpen(key) || key === now.focused;
+  // A press moves nothing. As steps come and end, nothing above a row that is held does.
+  const last = before?.entry === entry ? entry.steps.length - 1 : entry.steps.findLastIndex(held);
+  return new Set(
+    entry.steps.flatMap((step, index) =>
+      isLive(step, entry) || (index <= last && before?.out.has(step.key)) ? [step.key] : [],
+    ),
+  );
+}
+
+/** A line of a group, or the box of finished rows that stand together. */
+export type GroupPart =
+  | { readonly kind: 'line'; readonly line: string }
+  | { readonly kind: 'step'; readonly step: WorkStep }
+  /** The key is the same, closed and open, while what stands before it is. */
+  | { readonly kind: 'box'; readonly key: string; readonly steps: readonly WorkStep[] };
+
+/** The parts of a group, from the top. */
+export function partsOf({ entry, rows, out }: DrawnGroup): readonly GroupPart[] {
+  const byKey = new Map(entry.steps.map((step) => [step.key, step] as const));
+  // The step outside the box that stands before each, drawn or not.
+  const after = new Map<string, string>();
+  let before = HEADING;
+  for (const { key } of entry.steps) {
+    after.set(key, before);
+    if (out.has(key)) before = key;
+  }
+  const parts: GroupPart[] = [];
+  const boxes = new Map<string, WorkStep[]>();
+  let headed = false;
+  for (const row of rows) {
+    const step = byKey.get(row);
+    if (step === undefined) {
+      headed ||= row === HEADING;
+      parts.push({ kind: 'line', line: row });
+    } else if (!headed || out.has(row)) {
+      parts.push({ kind: 'step', step });
+    } else {
+      const key = `box:${after.get(row)}`;
+      const box = boxes.get(key);
+      if (box === undefined) {
+        const steps = [step];
+        boxes.set(key, steps);
+        parts.push({ kind: 'box', key, steps });
+      } else {
+        box.push(step);
+      }
+    }
+  }
+  return parts;
+}
+
 /** What a group draws now, after what it drew before. */
 export function drawGroup(before: DrawnGroup | undefined, at: GroupNow): DrawnGroup {
   // A row the person just closed is not kept for the keyboard that closed it.
@@ -154,27 +210,10 @@ export function drawGroup(before: DrawnGroup | undefined, at: GroupNow): DrawnGr
   const { entry, groupOpen, moreOpen, focused } = now;
   const openRows = new Set(entry.steps.flatMap(({ key }) => (now.isOpen(key) ? [key] : [])));
   const rows = rowsOf(before, now);
-  const opens = groupOpen && before?.groupOpen !== true;
-  const boxed = opens
-    ? entry.steps.filter((step) => !isLive(step, entry)).length > DRAWN_WHOLE
-    : groupOpen && before?.boxed === true;
-  // As it opens, what was drawn stays outside the box; later, what is open or under the keyboard.
-  const stays = (key: string) =>
-    openRows.has(key) || key === focused
-      ? opens
-        ? before?.rows.includes(key)
-        : before?.out.has(key)
-      : false;
-  const out = new Set(
-    boxed
-      ? entry.steps.flatMap((step) =>
-          isLive(step, entry) || stays(step.key) === true ? [step.key] : [],
-        )
-      : [],
-  );
+  const out = outOf(before, now);
   const under = headedBy(rows, entry);
   const headed = before !== undefined && sameSteps(before.headed, under) ? before.headed : under;
-  return { entry, groupOpen, moreOpen, focused, openRows, rows, headed, boxed, out };
+  return { entry, groupOpen, moreOpen, focused, openRows, rows, headed, out };
 }
 
 /** The last step, where no row says it: the one the agent thinks after. */

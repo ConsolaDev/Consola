@@ -188,7 +188,7 @@ describe('a group and its rows', () => {
     const list = container.querySelector('.cui-log-rows');
     expect(list?.tagName).toBe('UL');
     expect(list?.getAttribute('aria-label')).toBe('Steps');
-    const rows = [...(list?.querySelectorAll(':scope > li[data-step]') ?? [])];
+    const rows = [...(list?.querySelectorAll('li[data-step]') ?? [])];
     const words = rows.map((row) => row.querySelector('.cui-log-words')?.textContent);
     expect(words).toEqual([
       'Find the tests that sleep',

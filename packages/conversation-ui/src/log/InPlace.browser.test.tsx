@@ -27,6 +27,7 @@ import {
   WORKSPACE_ROOT,
 } from '../testing/turns.ts';
 import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
+import { forgetLogStates } from './logState.ts';
 
 type Props = Partial<ComponentProps<typeof ConversationTimeline>>;
 
@@ -395,41 +396,139 @@ describe('several that run', () => {
   });
 });
 
-describe('a long group', () => {
-  const steps = Array.from({ length: 60 }, (_, index) => step(`n${index}`, `Step ${index}`));
-
-  it('scrolls in its own box, and what runs stays in sight below it', async () => {
-    const { container, redraw } = await draw(live(...steps, slow('running')), { height: 2000 });
-    const running = await pressInPlace(container, 'Run the slow script');
-    await pressInPlace(container, 'Ran 60 commands');
+describe('the box of an open heading', () => {
+  const steps = (count: number) =>
+    Array.from({ length: count }, (_, index) => step(`n${index}`, `Step ${index}`));
+  const boxOf = (container: HTMLElement) => {
     const box = container.querySelector<HTMLElement>('ul.cui-log-steps');
     if (box === null) throw new Error('It has no box.');
-    expect(box.contains(running)).toBe(false);
-    expect(running.isConnected).toBe(true);
-    expect(running.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-      box.getBoundingClientRect().bottom,
-    );
-    // It ends, and stays the same element, where it is, for as long as it is open.
-    const top = place(running);
-    await redraw(live(...steps, slow(), test('running')));
-    expect(running.isConnected).toBe(true);
-    expect(place(running)).toEqual(top);
-    await pressInPlace(container, 'Ran 61 commands');
-    expect(line(container, 'Run the slow script')).toBe(running);
-    expect(container.querySelector('ul.cui-log-steps')).toBeNull();
-  });
-
-  it('opens a row of its box in place', async () => {
-    const { container } = await draw(live(...steps, slow('running')));
-    await pressInPlace(container, 'Ran 60 commands');
-    const box = container.querySelector<HTMLElement>('ul.cui-log-steps');
+    return box;
+  };
+  const scroll = async (box: HTMLElement, top: number) => {
     await act(async () => {
-      if (box !== null) box.scrollTop = 0;
-      box?.dispatchEvent(new Event('scroll'));
+      box.scrollTop = top;
+      box.dispatchEvent(new Event('scroll'));
     });
     await frames(4);
-    const pressed = await pressInPlace(container, 'Step 3');
-    expect(bodyOf(pressed)).not.toBeNull();
+  };
+  const fromEnd = (box: HTMLElement) => box.scrollHeight - box.scrollTop - box.clientHeight;
+
+  // Fifteen are all drawn; sixty draw the ones near what the box shows.
+  for (const count of [15, 60]) {
+    describe(`over ${count} steps`, () => {
+      it('scrolls, fades where it cuts, and keeps what runs in sight below it', async () => {
+        const { container, redraw } = await draw(live(...steps(count), slow('running')), {
+          height: 1000,
+        });
+        const running = line(container, 'Run the slow script');
+        await pressInPlace(container, `Ran ${count} commands`);
+        const box = boxOf(container);
+        expect(box.clientHeight).toBe(288);
+        expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+        // It opens at its end while the agent is there.
+        expect(fromEnd(box)).toBeLessThanOrEqual(1);
+        expect(box.hasAttribute('data-cut-above')).toBe(true);
+        expect(box.hasAttribute('data-cut-below')).toBe(false);
+        expect(getComputedStyle(box).maskImage).toContain('linear-gradient');
+        expect(box.contains(running)).toBe(false);
+        expect(running.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          box.getBoundingClientRect().bottom,
+        );
+        // At its end, it follows what joins it, and the line of what runs stands still.
+        const at = place(running).top;
+        await redraw(live(...steps(count), slow(), test('running')));
+        expect(fromEnd(box)).toBeLessThanOrEqual(1);
+        expect(box.textContent).toContain('Run the slow script');
+        expect(place(line(container, 'Run the test')).top).toBe(at);
+        // Scrolled up, it stays.
+        await scroll(box, 40);
+        await redraw(live(...steps(count), slow(), test(), step('last', 'The last', 'running')));
+        expect(box.scrollTop).toBe(40);
+        expect(box.hasAttribute('data-cut-below')).toBe(true);
+      });
+
+      it('keeps a row opened in it as it was, closed, as a step joins and as it settles', async () => {
+        const { container, redraw } = await draw(live(...steps(count), slow('running')), {
+          height: 1400,
+        });
+        await pressInPlace(container, `Ran ${count} commands`);
+        await scroll(boxOf(container), 30);
+        const pressed = await pressInPlace(container, 'Step 4');
+        const output = container.querySelector<HTMLElement>('.cui-log-output');
+        if (output === null) throw new Error('It shows no output.');
+        output.scrollTop = 120;
+        await frames();
+        const same = (label: string) => {
+          expect(line(container, 'Step 4'), label).toBe(pressed);
+          expect(container.querySelector('.cui-log-output'), label).toBe(output);
+          expect(output.scrollTop, label).toBe(120);
+          expect(document.activeElement, label).toBe(pressed);
+        };
+        // Its height is added to the box's.
+        expect(boxOf(container).clientHeight).toBeGreaterThan(288 + 250);
+        await redraw(live(...steps(count), slow(), test('running')));
+        same('a step joined');
+        await act(async () => line(container, `Ran ${count + 1} commands`).click());
+        await frames(8);
+        same('the heading closed');
+        expect(said(container)).toEqual([`Ran ${count + 1} commands`, 'Step 4', 'Run the test']);
+        expect(getComputedStyle(boxOf(container)).maskImage).toBe('none');
+        expect(boxOf(container).scrollHeight).toBe(boxOf(container).clientHeight);
+        await redraw(live(...steps(count), slow(), test()));
+        same('another joined');
+        await redraw(
+          live(...steps(count), slow(), test(), answer('said', 'So', { streaming: true })),
+        );
+        same('the group settled');
+        await act(async () => line(container, `Ran ${count + 2} commands`).click());
+        await frames(8);
+        same('the heading opened');
+        expect(boxOf(container).scrollHeight).toBeGreaterThan(boxOf(container).clientHeight);
+      });
+
+      it('moves no line as a row of it opens and closes, wherever it is scrolled', async () => {
+        const { container } = await draw(live(...steps(count), slow('running')), { height: 1400 });
+        await pressInPlace(container, `Ran ${count} commands`);
+        const last = `Step ${count - 2}`;
+        for (const [top, label] of [
+          [0, 'Step 2'],
+          [50, 'Step 5'],
+          [100_000, last],
+        ] as const) {
+          await scroll(boxOf(container), top);
+          await pressInPlace(container, label);
+          await pressInPlace(container, label);
+        }
+      });
+    });
+  }
+
+  it('does not scroll over a group that is only just too tall, and has none to scroll under it', async () => {
+    for (const [count, scrolls] of [
+      [11, false],
+      [13, false],
+      [14, true],
+    ] as const) {
+      const { container } = await draw(live(...steps(count), slow('running')), {
+        height: 1000,
+        'aria-label': `${count}`,
+      });
+      await pressInPlace(container, `Ran ${count} commands`);
+      const box = boxOf(container);
+      expect(box.scrollHeight > box.clientHeight, `${count}`).toBe(scrolls);
+      expect(box.hasAttribute('data-cut-above'), `${count}`).toBe(scrolls);
+      forgetLogStates();
+      container.remove();
+    }
+  });
+
+  it('has the same left edge as every other line', async () => {
+    const { container } = await draw(live(...steps(15), slow('running')));
+    await pressInPlace(container, 'Ran 15 commands');
+    const edges = new Set(
+      lines(container).map((each) => each.querySelector('svg')?.getBoundingClientRect().left),
+    );
+    expect(edges.size).toBe(1);
   });
 });
 
@@ -472,6 +571,21 @@ describe('a screen reader and the keyboard', () => {
       await userEvent.keyboard('{Tab}');
     }
     expect(order).toEqual(said(container));
+  });
+});
+
+describe('a screen reader in a long group', () => {
+  it('hears one list, with the place of each row in it', async () => {
+    const steps = Array.from({ length: 60 }, (_, index) => step(`n${index}`, `Step ${index}`));
+    const { container } = await draw(live(...steps, slow('running'), test('running')));
+    await pressInPlace(container, 'Ran 60 commands');
+    const placeOf = (label: string) => {
+      const row = line(container, label).closest('li');
+      return [row?.getAttribute('aria-posinset'), row?.getAttribute('aria-setsize')];
+    };
+    expect(placeOf('Step 59')).toEqual(['60', '62']);
+    expect(placeOf('Run the slow script')).toEqual(['61', '62']);
+    expect(placeOf('Run the test')).toEqual(['62', '62']);
   });
 });
 

@@ -21,7 +21,7 @@ import {
 import { timelineEntries } from '../timeline/entries.ts';
 import type { WorkEntry } from '../timeline/entries.ts';
 import { timelineRows } from '../timeline/rows.ts';
-import { drawGroup, HEADING, MORE, THINKING_LINE } from './drawn.ts';
+import { drawGroup, HEADING, MORE, partsOf, THINKING_LINE } from './drawn.ts';
 import type { DrawnGroup } from './drawn.ts';
 
 const asked = prompt('ask', 'Fix it.');
@@ -105,8 +105,21 @@ function group(items: readonly OrchestrationV2TurnItem[]) {
     },
     /** The steps the heading sums up. */
     headed: () => (drawn as DrawnGroup).headed.map(({ key }) => idOf(key)),
-    boxed: () => (drawn as DrawnGroup).boxed,
-    out: () => [...(drawn as DrawnGroup).out].map(idOf),
+    /** Its parts in a few words: a box is its rows between braces. */
+    parts: () =>
+      partsOf(drawn as DrawnGroup).map((part) => {
+        switch (part.kind) {
+          case 'line':
+            return NAMES[part.line];
+          case 'step':
+            return idOf(part.step.key);
+          default:
+            return `{${part.steps.map(({ key }) => idOf(key)).join(' ')}}`;
+        }
+      }),
+    /** The boxes' keys, which are the same element as long as they are. */
+    boxes: () =>
+      partsOf(drawn as DrawnGroup).flatMap((part) => (part.kind === 'box' ? [part.key] : [])),
   };
 }
 
@@ -360,34 +373,86 @@ describe('a row the person opened', () => {
   });
 });
 
-describe('a long group', () => {
-  const many = (count: number) => Array.from({ length: count }, (_, index) => done(`s${index}`));
-
-  it('has a box of its own past forty rows, and what runs stays outside it', () => {
-    const short = group([...many(40), runs('now')]);
-    short.heading();
-    expect(short.boxed()).toBe(false);
-    const long = group([...many(41), why('t'), runs('now')]);
-    long.press('now');
-    long.heading();
-    expect(long.boxed()).toBe(true);
-    expect(long.out()).toEqual(['t', 'now']);
-    // It ends: opened, it stays where it is drawn; the next one runs beside it.
-    long.comes([...many(41), why('t'), done('now'), runs('next')]);
-    expect(long.out()).toEqual(expect.arrayContaining(['now', 'next']));
-    long.press('now');
-    long.comes([...many(41), why('t'), done('now'), done('next'), runs('last')]);
-    expect(long.out()).not.toContain('now');
-    expect(long.out()).not.toContain('next');
+describe('the box of an open heading', () => {
+  it('holds the finished rows, and what runs, waits or is thought stands outside it', () => {
+    const steps = group([done('a'), done('b'), why('t'), runs('c'), ...waits('d')]);
+    expect(steps.parts()).toEqual(['HEADING', 't', 'c', 'd']);
+    steps.heading();
+    expect(steps.parts()).toEqual(['HEADING', '{a b}', 't', 'c', 'd']);
+    const alone = group([done('a'), runs('b')]);
+    expect(alone.parts()).toEqual(['a', 'b']);
   });
 
-  it('gets no box while it is open, nor loses one', () => {
-    const steps = group([...many(40), runs('now')]);
+  it('is the same box closed, with the rows that were opened in it', () => {
+    const steps = group([done('a'), done('b'), done('c'), runs('d')]);
     steps.heading();
-    steps.comes([...many(60), runs('now')]);
-    expect(steps.boxed()).toBe(false);
+    const boxes = steps.boxes();
+    steps.press('b');
+    expect(steps.parts()).toEqual(['HEADING', '{a b c}', 'd']);
     steps.heading();
+    expect(steps.parts()).toEqual(['HEADING', '{b}', 'd']);
+    expect(steps.boxes()).toEqual(boxes);
+    // As a step joins, as the group settles, and open again.
+    steps.comes([done('a'), done('b'), done('c'), done('d'), runs('e')]);
+    expect(steps.parts()).toEqual(['HEADING', '{b}', 'e']);
+    steps.comes(
+      ['a', 'b', 'c', 'd', 'e'].map((id) => done(id)),
+      true,
+    );
+    expect(steps.parts()).toEqual(['HEADING', '{b}']);
     steps.heading();
-    expect(steps.boxed()).toBe(true);
+    expect(steps.parts()).toEqual(['HEADING', '{a b c d e}']);
+    expect(steps.boxes()).toEqual(boxes);
+  });
+
+  it('leaves outside what was open there, until it is closed and the keyboard is elsewhere', () => {
+    const steps = group([done('a'), done('b'), runs('c')]);
+    steps.press('c');
+    steps.comes([done('a'), done('b'), done('c'), runs('d')]);
+    expect(steps.parts()).toEqual(['HEADING', 'c', 'd']);
+    steps.heading();
+    expect(steps.parts()).toEqual(['HEADING', '{a b}', 'c', 'd']);
+    steps.focus('c');
+    steps.press('c');
+    expect(steps.parts()).toEqual(['HEADING', '{a b}', 'c', 'd']);
+    steps.focus(null);
+    steps.comes([done('a'), done('b'), done('c'), done('d'), runs('e')]);
+    expect(steps.parts()).toEqual(['HEADING', '{a b c d}', 'e']);
+  });
+
+  it('is two where a thought or a running step stands between, and is joined under no open row', () => {
+    const steps = group([done('a'), done('b'), why('t'), done('c'), done('d'), runs('e')]);
+    steps.heading();
+    expect(steps.parts()).toEqual(['HEADING', '{a b}', 't', '{c d}', 'e']);
+    const boxes = steps.boxes();
+    steps.press('d');
+    // Another thought comes: the first would join the two boxes, and move what is open.
+    const next = [done('a'), done('b'), why('t'), done('c'), done('d'), done('e'), why('u')];
+    steps.comes(next);
+    expect(steps.parts()).toEqual(['HEADING', '{a b}', 't', '{c d e}', 'u', 'Thinking']);
+    expect(steps.boxes()).toEqual(boxes);
+    steps.press('d');
+    steps.comes([...next, runs('f')]);
+    expect(steps.parts()).toEqual(['HEADING', '{a b t c d e}', 'u', 'f']);
+  });
+
+  it('is the same with more running than a closed group lists', () => {
+    const running = ['b', 'c', 'd', 'e', 'f'].map(runs);
+    const steps = group([done('x'), done('y'), runs('a'), done('z'), ...running]);
+    steps.heading();
+    expect(steps.parts()).toEqual(['HEADING', '{x y}', 'a', '{z}', 'b', 'c', 'd', 'e', 'f']);
+    const boxes = steps.boxes();
+    steps.press('z');
+    steps.heading();
+    expect(steps.parts()).toEqual(['HEADING', 'MORE', '{z}', 'c', 'd', 'e', 'f']);
+    expect(steps.boxes()).toEqual(boxes.slice(1));
+  });
+
+  it('takes no row above the heading', () => {
+    const steps = group([runs('a')]);
+    steps.press('a');
+    steps.comes([done('a'), done('b'), done('c'), runs('d')]);
+    steps.heading();
+    expect(steps.parts()).toEqual(['a', 'HEADING', '{b c}', 'd']);
   });
 });

@@ -3741,6 +3741,12 @@
   list-style: none;
 }
 
+/* Closed, the box shows the rows that were opened in it, whole. */
+.consola-conversation .cui-log-steps[data-closed] {
+  max-height: none;
+  overflow: visible;
+}
+
 /* A long group places the rows it draws, and is as tall as all of them. */
 .consola-conversation .cui-log-steps[data-windowed] {
   position: relative;
@@ -3760,7 +3766,7 @@
 /* Where a box that scrolls cuts something off, its edge fades. */
 @media not (forced-colors: active) {
   .consola-conversation
-    :is(.cui-log-steps, .cui-log-output, .cui-log-code, .cui-log-diff):is(
+    :is(.cui-log-steps:not([data-closed]), .cui-log-output, .cui-log-code, .cui-log-diff):is(
       [data-cut-above],
       [data-cut-below]
     ) {
@@ -3790,7 +3796,6 @@
   }
 }
 
-/* A step that stands alone has no box: what it shows is under its line. */
 /* What an opened row shows, under its words. */
 .consola-conversation .cui-log-body {
   margin: 2px 0 6px 24px;

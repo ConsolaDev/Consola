@@ -14,9 +14,17 @@ import { THINKING } from '../timeline/entries.ts';
 import type { LiveStep, WorkEntry } from '../timeline/entries.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
 import { useDisclosure, useLog } from './context.ts';
-import { drawGroup, HEADING, MORE, othersRunning, THINKING_LINE, unseenLast } from './drawn.ts';
+import {
+  drawGroup,
+  HEADING,
+  MORE,
+  othersRunning,
+  partsOf,
+  THINKING_LINE,
+  unseenLast,
+} from './drawn.ts';
 import type { DrawnGroup } from './drawn.ts';
-import { GroupRows } from './GroupRows.tsx';
+import { DRAWN_WHOLE, GroupRows } from './GroupRows.tsx';
 import { StepImages } from './Images.tsx';
 import { LogLine } from './LogLine.tsx';
 import type { LogLineProps } from './LogLine.tsx';
@@ -76,34 +84,6 @@ function ThinkingLine({
   );
 }
 
-/** A line or a box of a group, in the order they stand. */
-type Part =
-  | { readonly kind: 'line'; readonly line: string }
-  | { readonly kind: 'step'; readonly step: WorkStep }
-  | { readonly kind: 'box'; readonly steps: readonly WorkStep[] };
-
-function partsOf({ entry, rows, boxed, out }: DrawnGroup): readonly Part[] {
-  const byKey = new Map(entry.steps.map((step) => [step.key, step] as const));
-  const parts: Part[] = [];
-  let box: WorkStep[] | null = null;
-  let headed = false;
-  for (const row of rows) {
-    const step = byKey.get(row);
-    if (step !== undefined && boxed && headed && !out.has(row)) {
-      if (box === null) {
-        box = [];
-        parts.push({ kind: 'box', steps: box });
-      }
-      box.push(step);
-      continue;
-    }
-    box = null;
-    headed ||= row === HEADING;
-    parts.push(step === undefined ? { kind: 'line', line: row } : { kind: 'step', step });
-  }
-  return parts;
-}
-
 /** What was drawn of a group, kept for as long as its thread is, and drawn again from it. */
 function useDrawn(entry: WorkEntry, groupOpen: boolean, moreOpen: boolean): DrawnGroup {
   const { state } = useLog();
@@ -143,7 +123,13 @@ export function WorkEntryView({ entry }: { readonly entry: WorkEntry }) {
   const id = useId();
   const [only] = steps;
   const lone = steps.length === 1 && only !== undefined ? only : null;
-  const listed = rows.filter((row) => !OWN_LINES.has(row)).length > 1;
+  const drawnSteps = rows.filter((row) => !OWN_LINES.has(row));
+  const total = drawnSteps.length;
+  const listed = total > 1;
+  // A long box draws some of its rows, so each row says its place among all of them.
+  const placed = parts.some((part) => part.kind === 'box' && part.steps.length > DRAWN_WHOLE);
+  const placeOf = (step: WorkStep | undefined) =>
+    step === undefined ? 1 : drawnSteps.indexOf(step.key) + 1;
   const heading = useMemo(() => headingLine(headed, subagents), [headed, subagents]);
   // What its own lines open: the finished steps, and those that run beyond the latest few.
   const folds = new Set(moreOpen ? [...headed, ...othersRunning(entry)] : headed);
@@ -215,13 +201,22 @@ export function WorkEntryView({ entry }: { readonly entry: WorkEntry }) {
               );
             case 'box':
               return (
-                <li data-folds="" key={`box:${part.steps[0]?.key}`} role="none">
-                  <GroupRows group={key} live={live} steps={part.steps} />
+                <li data-folds="" key={part.key} role="none">
+                  <GroupRows
+                    closed={!groupOpen}
+                    first={placeOf(part.steps[0])}
+                    group={`${key}/${part.key}`}
+                    live={live}
+                    steps={part.steps}
+                    total={total}
+                  />
                 </li>
               );
             default:
               return (
                 <li
+                  aria-posinset={placed ? placeOf(part.step) : undefined}
+                  aria-setsize={placed ? total : undefined}
                   data-folds={folds.has(part.step) ? '' : undefined}
                   data-step={part.step.key}
                   key={part.step.key}
