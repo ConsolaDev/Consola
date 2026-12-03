@@ -11,7 +11,7 @@ import { FailureIcon, InfoIcon, PlugIcon, WarningIcon } from './icons.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { Divider } from './Divider.tsx';
 import type { ItemOf } from './messages.tsx';
-import { Disclosure, ItemHeader, ItemRow } from './parts.tsx';
+import { Disclosure, ItemRow } from './parts.tsx';
 
 export function RunInterruptRequestView({
   item,
