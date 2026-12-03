@@ -2,6 +2,7 @@ import { entryDigest, forRunDigest, forRunShown } from '@consola/factory-spec';
 import type {
   MarketplaceEntry,
   Plugin,
+  PluginDependency,
   PluginFiles,
   PluginForRun,
   PluginMcpServer,
@@ -69,6 +70,7 @@ import type {
   PublicListing,
   PublicPart,
   PublicPluginCatalog,
+  PublicReading,
   SyncAnswer,
   Unreadable,
 } from './pluginPorts.js';
@@ -467,20 +469,30 @@ async function availableOf(
   return entriesOf(source, installs, insides);
 }
 
+/** Of what a plugin needs, the plugins its own source can bring with it. */
+const toBeHad = (
+  needed: readonly PluginDependency[],
+  source: StoredSource,
+  all: Everything,
+): string[] =>
+  needed.flatMap((each) =>
+    dependencyState(each, source, all).status === 'available' ? [each.name] : [],
+  );
+
 const reading = (
   state: PluginReading['state'],
   more: Partial<Omit<PluginReading, 'state'>> = {},
 ): PluginReading => ({ state, problem: null, resumesAt: null, ...more });
 
-/** How a private source's plugin stands: only its source's sync reads it. */
-function storedReading(source: StoredSource, name: string): PluginReading {
+/** How one plugin of a private source stands, what it needs aside: only its source's sync reads it. */
+function storedReading(source: StoredSource, name: string): PublicReading {
   const state = offeredStateOf(source, name);
-  if (state?.state === 'ready') return reading('ready');
-  if (state?.state === 'refused') return reading('refused', { problem: state.problem });
+  if (state?.state === 'ready') return { state: 'ready' };
+  if (state?.state === 'refused') return { state: 'refused', problem: state.problem };
   const { sync } = source.listing;
   return sync.state === 'syncing'
-    ? reading('reading')
-    : reading('waiting', { resumesAt: sync.nextSyncAt });
+    ? { state: 'reading' }
+    : { state: 'waiting', resumesAt: sync.nextSyncAt };
 }
 
 type Refusal =
@@ -1101,6 +1113,11 @@ export function createPlugins(ports: PluginPorts): Plugins {
     source: StoredSource,
     name: string,
   ): Promise<string[] | null> {
+    if (source.private) {
+      const { commit } = source.listing;
+      const read = (await store.privateReady(privateKeyOf(source), [name], commit)).get(name);
+      return read ? toBeHad(read.summary.dependencies, source, all) : null;
+    }
     const key = publicKeyOf(source);
     const [list] = await catalog.listings([{ ...key, names: [] }]);
     if (!list) return null;
@@ -1111,12 +1128,13 @@ export function createPlugins(ports: PluginPorts): Plugins {
     if (!part) return null;
     const now = { ...source, listing: listingOfPublic(part) };
     const sources = all.sources.map((each) => (each.sourceId === source.sourceId ? now : each));
-    return needed.flatMap((each) =>
-      dependencyState(each, now, { ...all, sources }).status === 'available' ? [each.name] : [],
-    );
+    return toBeHad(needed, now, { ...all, sources });
   }
 
-  /** Reads a plugin of a public source, then what it needs, and what those need, while asked to. */
+  /**
+   * Reads a plugin, then what it needs, and what those need, while asked to: it is ready once there
+   * is a plan of it (`planOf`). Of a private source nothing is read: each is as its sync left it.
+   */
   async function readAll(
     caller: Caller,
     { all, source }: { all: Everything; source: StoredSource },
@@ -1127,7 +1145,9 @@ export function createPlugins(ports: PluginPorts): Plugins {
     const wanted = [first];
     for (let name = wanted.shift(); name !== undefined; name = wanted.shift()) {
       if (!isAsked()) return reading('reading');
-      const read = await catalog.read(publicKeyOf(source), name, askerOf(caller));
+      const read: PublicReading = source.private
+        ? storedReading(source, name)
+        : await catalog.read(publicKeyOf(source), name, askerOf(caller));
       if (read.state === 'refused') {
         // What another needs and cannot be had is missing from its plan, with why.
         if (name === first) return reading('refused', { problem: read.problem });
@@ -1218,7 +1238,6 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (!source) return { kind: 'source-not-found' };
       if (!mayReadSource(caller.role, source)) return { kind: 'not-allowed' };
       if (!entryOf(source.listing.marketplace, name)) return { kind: 'plugin-not-found' };
-      if (source.private) return { kind: 'read', reading: storedReading(source, name) };
       // Past the wait the page asks again: nothing new is started for one that does not.
       let isAsked = true;
       const read = readAll(caller, { all, source }, name, () => isAsked);

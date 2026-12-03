@@ -2863,10 +2863,20 @@ describe('a private source’s plugins that GitHub did not answer for', () => {
       syncProblem: 'GitHub did not answer. One plugin is still to read: diff-tools.',
     });
     expect(await plugins.preview(owner, id, 'review-kit')).toEqual({ kind: 'not-read' });
+    // So reading it is not over either: it waits, as what it needs does, for the next sync.
+    const { nextSyncAt } = await sourceOf(id);
+    const waiting = { state: 'waiting', problem: null, resumesAt: nextSyncAt };
+    for (const name of ['review-kit', 'diff-tools']) {
+      expect(await plugins.read(owner, id, name)).toEqual({ kind: 'read', reading: waiting });
+    }
+    expect(await plugins.read(owner, id, 'notes')).toMatchObject({ reading: { state: 'ready' } });
     isSilent = false;
     now += 3700;
     await syncs.syncDue();
     expect(await states()).toMatchObject({ 'diff-tools': 'ready' });
+    expect(await plugins.read(owner, id, 'review-kit')).toMatchObject({
+      reading: { state: 'ready' },
+    });
     expect((await previewed(id, 'review-kit')).plugins.map(({ name }) => name)).toEqual([
       'review-kit',
       'diff-tools',

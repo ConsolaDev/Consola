@@ -2569,7 +2569,9 @@ installs, updates and runs read what was stored.
   member may, of a public source. It waits `READ_WAIT_MS` (8 s), then answers
   `ready`, `refused`, `reading`, `waiting` (a limit, with `resumesAt` when that
   is known) or `failed` (GitHub did not answer). Only what is read or refused is
-  kept, and nothing goes on without a page asking. What is stored is right, and
+  kept, and nothing goes on without a page asking. Of a private source nothing is
+  asked: the answer is how its sync left the plugin and what it needs, and while
+  one of them is not read it is `waiting`, with the next sync's time. What is stored is right, and
   nothing is asked, while the row is of the same entry, leads where the entry
   leads now (a branch: asked in the last 20 hours), and its repository was found
   public in the last 20 hours. A reading that has started serves everyone who
