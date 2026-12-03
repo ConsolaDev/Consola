@@ -63,7 +63,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
           },
         },
         createPublicQuota({ nowSeconds: () => NOW }),
-        null,
+        'links',
       );
 
     it('keeps the same folders from many syncs at once, in any order, and cleans up meanwhile', async () => {

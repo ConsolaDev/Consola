@@ -2660,15 +2660,18 @@ installs, updates and runs read what was stored.
     (`createInstallationLimits`), and one for reads with no credential. Until
     it resets, nothing is asked with that one, and the rest go on.
   - Reads with no credential are shared out (`PUBLIC_READS`): GitHub allows 60
-    API calls an hour to a whole server. One workspace gets 20 calls and 40
-    downloads, and so does one person across every workspace they make (`Asker`
-    is both ids, and nothing more). All of them together get 44, and the daily
-    round 16: 60 in all, so neither side takes the other's. A private source's
-    reads of public repositories are counted for the person who asked for that
-    sync, and never for another: one nobody asked for (a push, a change of
-    access, the daily round) counts for its workspace alone. A call that was not made is given back: a name nobody has costs one call, not
-    two. A lookup that leads to no list is counted too: at most 5 an hour a
-    workspace, and a person. A GitHub token later changes the reader
+    API calls an hour to a whole server. What people ask for has 44 of them. One
+    workspace gets at most 20 calls and 40 downloads, and so does one person
+    across every workspace they make (`Asker` is both ids, and nothing more).
+    What nobody asked for has the other 16 and takes nothing of people's part:
+    the daily round, and a private source's syncs from a push, a change of
+    access or its own daily turn. One workspace gets 4 of them, and 4 are left
+    for the lists Consola keeps, so those always come first. A sync that finds
+    none left waits for its next turn. A private source's reads of public
+    repositories count for the person who asked for that sync, and never for
+    another. A call that was not made is given back: a name nobody has costs one
+    call, not two. A lookup that leads to no list is counted too: at most 5 an
+    hour a workspace, and a person. A GitHub token later changes the reader
     `compose.ts` hands the catalog, for API calls only, and these numbers;
     downloads stay without one, so "anyone can read it" is still proved.
   - A workspace has at most `LINKS_MAX` (30) links, those with something

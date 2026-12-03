@@ -70,7 +70,7 @@ const readerOfAnyone = () =>
       clock: { nowSeconds: () => NOW },
     },
     createPublicQuota({ nowSeconds: () => NOW }),
-    null,
+    'links',
   );
 
 describe('what a public marketplace makes the catalog keep', () => {
@@ -95,7 +95,7 @@ describe('what a public marketplace makes the catalog keep', () => {
         clock: { nowSeconds: () => NOW },
       },
       createPublicQuota({ nowSeconds: () => NOW }),
-      null,
+      'links',
     );
     const proof = await fresh.readFolders(repository, commit, []);
     if (proof.kind === 'spent') throw new Error('spent');

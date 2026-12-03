@@ -52,7 +52,7 @@ import type {
 } from '../domain/catalog.js';
 import type { CatalogPorts, PublicList, Resolved } from './ports.js';
 import { CALLS_PER_RESOLVE, createPublicQuota, readsAsAnyone } from './publicReads.js';
-import type { AnyoneReader, Asker } from './publicReads.js';
+import type { AnyoneReader, Asker, AskerOrRound } from './publicReads.js';
 
 /*
  * The public plugin catalog's use cases (CON-268): the lists Consola keeps for every workspace
@@ -314,7 +314,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   const { store, clock, run } = ports;
   const quota = createPublicQuota(clock);
   let cleanedAt = Number.NEGATIVE_INFINITY;
-  const readerFor = (asker: Asker | null) => noting(readsAsAnyone(ports, quota, asker));
+  const readerFor = (asker: AskerOrRound) => noting(readsAsAnyone(ports, quota, asker));
   /** What was asked of GitHub since is right still, and is not asked again. */
   const askedAgainAt = () => isoOf(clock.nowSeconds() - PUBLIC_ASKED_AGAIN_SECONDS);
 
@@ -409,8 +409,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   const offered = (keys: readonly ContentKey[]): Promise<Set<string>> =>
     store.offered(keys, isoOf(clock.nowSeconds() - PUBLIC_HOLDS_SECONDS));
 
-  const laneOf = (asker: Asker | null) =>
-    asker === null ? ROUND_LANE : `${ROUND_LANE} ${asker.workspace}`;
+  const laneOf = (asker: AskerOrRound) =>
+    typeof asker === 'string' ? ROUND_LANE : `${ROUND_LANE} ${asker.workspace}`;
 
   /** Public folders, read with no credential and kept for every workspace. */
   function publicSource(anyone: NotingReader, arePathsPublic: boolean): FolderSource<PluginFiles> {
@@ -474,7 +474,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   async function syncStarted(
     key: CatalogKey,
     started: { startedAt: string; roundAt: string | null },
-    asker: Asker | null,
+    asker: AskerOrRound,
     given: PublicList | undefined,
   ): Promise<SyncAnswer> {
     const { startedAt } = started;
@@ -580,7 +580,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
   /** Syncs one listing. It never throws: what goes wrong is kept on the listing, and answered. */
   async function syncListing(
     key: CatalogKey,
-    asked: { asker: Asker | null; given?: PublicList },
+    asked: { asker: AskerOrRound; given?: PublicList },
   ): Promise<SyncAnswer> {
     const { asker, given } = asked;
     // Nothing is marked, and nothing asked, while its reads wait their turn.
@@ -591,7 +591,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     const started = await store.startSync(key, {
       now: isoOf(now),
       cutOff: isoOf(now - SYNC_CUT_OFF_SECONDS),
-      notSince: asker === null ? undefined : isoOf(now - SYNC_THROTTLE_SECONDS),
+      notSince: typeof asker === 'string' ? undefined : isoOf(now - SYNC_THROTTLE_SECONDS),
     });
     if (started.kind !== 'started') return { kind: started.kind };
     try {
@@ -607,7 +607,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     }
   }
 
-  const sync = (key: CatalogKey, asked: { asker: Asker | null; given?: PublicList }) =>
+  const sync = (key: CatalogKey, asked: { asker: AskerOrRound; given?: PublicList }) =>
     run(laneOf(asked.asker), () => syncListing(key, asked));
 
   /**
@@ -902,7 +902,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       const answers = await Promise.all(
         due
           .filter((key) => used.has(catalogKeyText(key)))
-          .map((key) => inRound(key, () => sync(key, { asker: null }))),
+          .map((key) =>
+            inRound(key, () => sync(key, { asker: keptListOf(key) ? 'lists' : 'links' })),
+          ),
       );
       return answers.filter((answer) => answer.kind === 'synced').length;
     },

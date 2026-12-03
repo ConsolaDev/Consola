@@ -591,24 +591,45 @@ describe('GitHub’s limit for reads with no credential', () => {
     expect(read).toBe(PUBLIC_READS.asker.downloads);
   });
 
-  it('counts for no person what nobody asked for: for its workspace, and for all of them', async () => {
+  it('counts what nobody asked for in the round’s part, never in people’s, and a little a workspace', async () => {
+    const [list] = KEPT_LISTS;
+    if (!list) throw new Error('Consola keeps no list.');
+    for (const { repository, repositoryId } of KEPT_LISTS) {
+      gitHub.repository(repository, tools(['notes']), repositoryId);
+    }
+    wanted = [];
     const catalog = catalogOf();
-    const asked = async (workspace: string, person: string | null) => {
+    /** How many calls a workspace's private source gets for the public plugins it names. */
+    const callsOf = async (workspace: string, person: string | null) => {
       const reads = catalog.publicReads({ workspace, person });
-      let found = 0;
+      let calls = 0;
       for (let index = 0; index < 30; index++) {
         gitHub.repository(`sprocket/${workspace}-${index}`, {});
         const place = await reads.place(`sprocket/${workspace}-${index}`, null, '');
-        if (place.kind === 'folder') found += 1;
+        if (place.kind === 'folder') calls += 2;
       }
-      return found;
+      return calls;
     };
-    const most = PUBLIC_READS.asker.calls / 2;
-    expect(await asked('x', null)).toBe(most);
-    expect(await asked('y', null)).toBe(most);
-    // Nobody's is no one person's, and none of it is taken off anyone's.
-    expect(await asked('x', 'ada')).toBe(0);
-    expect(await asked('z', 'ada')).toBe(PUBLIC_READS.askers.calls / 2 - 2 * most);
+    // Pushes to the private sources of as many workspaces as someone makes.
+    let automatic = 0;
+    for (let index = 0; index < 20; index++) {
+      const calls = await callsOf(`pushed-${index}`, null);
+      expect(calls).toBeLessThanOrEqual(PUBLIC_READS.automatic.calls);
+      automatic += calls;
+    }
+    const { round, kept } = PUBLIC_READS;
+    expect(automatic).toBe(round.calls - kept.calls);
+
+    // The lists Consola keeps still sync, and people have all of theirs.
+    gitHub.askedSince();
+    expect(await catalog.syncDue()).toBe(KEPT_LISTS.length);
+    expect((await listingOf({ ...list, ref: null, path: '' })).sync.state).toBe('ok');
+    let people = 0;
+    for (const person of ['ada', 'grace', 'alan']) people += await callsOf(person, person);
+    expect(people).toBe(PUBLIC_READS.askers.calls);
+    // It waits for its next turn.
+    now += PUBLIC_READS.seconds;
+    expect(await callsOf('pushed-0', null)).toBe(PUBLIC_READS.automatic.calls);
   });
 
   it('is asked little of for names nobody has: one call each, and a few an hour', async () => {
