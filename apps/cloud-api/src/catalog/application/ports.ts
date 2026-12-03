@@ -3,6 +3,7 @@
 
 import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
 import type { RunInLane } from '../../shared/lanes.js';
+import type { KeptList } from '../../shared/pluginLists.js';
 import type {
   FolderState,
   RowFacts,
@@ -102,7 +103,10 @@ export type SyncedListing = {
   written: ReadonlyMap<string, WrittenRow<Plugin>>;
   /** Rows this sync reached and found right as they are. */
   unchanged: readonly string[];
-  /** Rows it did not reach, which stay as they are. Every other row goes. */
+  /**
+   * Entries it did not reach that the list says as it did before, word for word: their rows, if
+   * they have one by now, stay as they are. Every other row goes.
+   */
   kept: readonly string[];
   /** Of `written`, those whose own row stays in their place when there is no room for them. */
   mayStay: readonly string[];
@@ -116,6 +120,17 @@ export type SyncedListing = {
   nextSyncAt: string;
   /** Why it left some for the next one, and how that stands, or null when it reached them all. */
   cut: Pick<SyncStop, 'state' | 'problem'> | null;
+};
+
+/** What opening one entry read: its new row, or null when the one it has is right. */
+export type EntryRead = {
+  row: WrittenRow<Plugin> | null;
+  /** It is refused as before, and its folder's files are dropped already. */
+  dropped: boolean;
+  /** Its own row stays in its place when there is no room for it. */
+  mayStay: boolean;
+  most: Pick<SyncLimits, 'stored' | 'workspaceStored'>;
+  now: string;
 };
 
 /**
@@ -146,10 +161,10 @@ export type CatalogStore = {
   listing(key: CatalogKey): Promise<CatalogListing | null>;
   /** Each with the entries its list then had: one sync's, never parts of two. */
   listings(keys: readonly CatalogKey[]): Promise<CatalogListing[]>;
-  /** Which of these listings are there. */
-  listingsThere(keys: readonly CatalogKey[]): Promise<CatalogKey[]>;
-  /** Keeps a listing just read, unless there is one already. */
-  createListing(key: CatalogKey, list: PublicList): Promise<void>;
+  /** An empty listing for each kept list that has none: it holds nothing read, and is due. */
+  ensureListings(lists: readonly KeptList[], now: string): Promise<void>;
+  /** Keeps a listing just read, unless there is one already. Its daily sync is at `nextSyncAt`. */
+  createListing(key: CatalogKey, list: PublicList, nextSyncAt: string): Promise<void>;
   /** Marks a listing as used now, so it is not dropped before its workspace names it. */
   touchListing(key: CatalogKey): Promise<'touched' | 'missing'>;
   /**
@@ -174,6 +189,17 @@ export type CatalogStore = {
     startedAt: string,
     synced: SyncedListing,
   ): Promise<'saved' | 'superseded'>;
+  /**
+   * Saves what opening one entry read, in one transaction, only while the listing's list is of
+   * `listCommit`: `moved`, and nothing written, when it is of another. Room is asked as a sync's
+   * save does. `row` null: its row is right as it is.
+   */
+  saveEntry(
+    key: CatalogKey,
+    listCommit: string,
+    name: string,
+    read: EntryRead,
+  ): Promise<'saved' | 'moved'>;
   /** Keeps what was stored, and says why that sync did not finish and when it tries again. */
   saveSyncStopped(
     key: CatalogKey,
@@ -223,11 +249,13 @@ export type CatalogStore = {
 export type CatalogUse = { listings: readonly CatalogKey[]; contents: readonly ContentKey[] };
 
 /**
- * What the workspaces use of the catalog: the public marketplaces they added, with the name each
- * had, and the folders their installs and their private marketplaces' entries are of, by the
- * catalog's keys alone. Company keeps them; the ring hands this in.
+ * What the workspaces use of the catalog: the public sources they hold, with the name each had, the
+ * entries of those they installed, and the folders their installs and their private sources' entries
+ * are of, by the catalog's keys alone. Company keeps them; the ring hands this in.
  */
 export type CatalogUsers = {
+  /** The plugins of a listing some workspace installed, by the names it lists them under. */
+  installedEntries(key: CatalogKey): Promise<string[]>;
   listingsInUse(): Promise<Array<CatalogKey & { repository: string }>>;
   contentsInUse(): Promise<ContentKey[]>;
 };

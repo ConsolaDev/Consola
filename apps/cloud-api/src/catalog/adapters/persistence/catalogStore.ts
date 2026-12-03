@@ -24,6 +24,7 @@ import type {
   PublicContent,
   RepositorySeen,
   PublicList,
+  SyncedListing,
 } from '../../application/ports.js';
 import { isReadAsAnyone } from '../../application/publicReads.js';
 import { catalogKeyText } from '../../domain/catalog.js';
@@ -97,12 +98,14 @@ const theListing = (key: CatalogKey) =>
   and(
     eq(publicPluginListings.repositoryId, key.repositoryId),
     eq(publicPluginListings.refKey, refKeyOf(key.ref)),
+    eq(publicPluginListings.listPath, key.path),
   );
 
 const itsEntries = (key: CatalogKey) =>
   and(
     eq(publicPluginEntries.repositoryId, key.repositoryId),
     eq(publicPluginEntries.refKey, refKeyOf(key.ref)),
+    eq(publicPluginEntries.listPath, key.path),
   );
 
 /** The listing, while the sync that started at `startedAt` is the one that runs. */
@@ -164,6 +167,7 @@ function listingOf(row: ListingRow, entries: readonly EntryRow[]): CatalogListin
     repositoryId: row.repositoryId,
     repository: row.repository,
     ref: row.ref,
+    path: row.listPath,
     commit: row.commit,
     readAt: row.readAt.toISOString(),
     marketplace: parsed<Marketplace>(row.marketplace, 'marketplace'),
@@ -193,6 +197,7 @@ function entryRow(key: CatalogKey, name: string, row: WrittenRow<Plugin>, checke
   return {
     repositoryId: key.repositoryId,
     refKey: refKeyOf(key.ref),
+    listPath: key.path,
     name,
     state: row.state,
     repository: row.folder?.repository ?? null,
@@ -205,6 +210,91 @@ function entryRow(key: CatalogKey, name: string, row: WrittenRow<Plugin>, checke
     summary: row.state === 'ready' ? JSON.stringify(row.summary) : null,
     checkedAt,
   };
+}
+
+/** What was read of a listing's entries, before its room is asked. */
+type EntriesRead = Pick<SyncedListing, 'written' | 'dropped' | 'mayStay' | 'most'> & {
+  /** The rows that stay as they are. */
+  staying: ReadonlySet<string>;
+};
+
+/**
+ * Which of the plugins read have no room in their listing, the one way a sync's save and one opened
+ * plugin's ask: each is left out, with why, or its own row stays in its place (`staysFull`).
+ */
+function roomOf(before: readonly EntryRow[], read: EntriesRead) {
+  const namings = before.flatMap(namingOf);
+  const held = new Map(namings.flatMap((each) => (each.keeps ? [[each.name, each] as const] : [])));
+  const gone = new Set(read.dropped);
+  const staying = [
+    ...namings.flatMap((each): Naming[] => {
+      if (!read.staying.has(each.name)) return [];
+      return gone.has(each.name) ? [{ ...each, bytes: 0 }] : [each];
+    }),
+    // Until their files go.
+    ...[...read.written.values()].flatMap((row): Naming[] =>
+      row.state === 'refused' && row.folder
+        ? [{ key: folderKey(row.folder), bytes: row.bytes ?? 0, keeps: false }]
+        : [],
+    ),
+  ];
+  const mayStay = new Set(read.mayStay);
+  const oldOf = (name: string) => (mayStay.has(name) ? (held.get(name) ?? null) : null);
+  const none = withoutRoom(
+    [{ reason: 'marketplace', most: read.most.stored, staying }],
+    [...read.written].flatMap(([name, row]) =>
+      row.state === 'ready'
+        ? [{ name, folder: { key: folderKey(row.folder), bytes: row.bytes }, old: oldOf(name) }]
+        : [],
+    ),
+  );
+  const written = [...read.written].flatMap(([name, row]): Array<[string, WrittenRow<Plugin>]> => {
+    const reason = none.get(name);
+    if (reason === undefined) return [[name, row]];
+    if (oldOf(name) !== null) return [];
+    const problem = noRoomWords(reason, read.most);
+    return [[name, { state: 'refused', problem, folder: null }]];
+  });
+  return { none, written, staysFull: [...none.keys()].filter((name) => oldOf(name) !== null) };
+}
+
+/** Marks entries found right as they are, and those whose folders' files are dropped already. */
+async function markReached(
+  tx: Transaction,
+  key: CatalogKey,
+  { reached, dropped, now }: { reached: string[]; dropped: readonly string[]; now: Date },
+): Promise<void> {
+  if (dropped.length > 0) {
+    await tx
+      .update(publicPluginEntries)
+      .set({ bytes: 0 })
+      .where(and(itsEntries(key), inArray(publicPluginEntries.name, [...dropped])));
+  }
+  if (reached.length > 0) {
+    await tx
+      .update(publicPluginEntries)
+      .set({ checkedAt: now })
+      .where(and(itsEntries(key), inArray(publicPluginEntries.name, reached)));
+  }
+}
+
+/** Writes entries' rows, but for one whose folder is not stored: it is never served. */
+async function writeRows(
+  tx: Transaction,
+  key: CatalogKey,
+  written: ReadonlyArray<[string, WrittenRow<Plugin>]>,
+  now: Date,
+): Promise<void> {
+  const ready = written.flatMap(([, row]) => (row.state === 'ready' ? [row.folder] : []));
+  const stored = new Set<string>();
+  await inBatches(ready, KEYS_PER_LOOKUP, async (batch) => {
+    const found = await tx.select(folderColumns).from(publicPlugins).where(anyOf(batch));
+    for (const each of found) stored.add(folderKey(each));
+  });
+  const rows = written
+    .filter(([, row]) => row.state === 'refused' || stored.has(folderKey(row.folder)))
+    .map(([name, row]) => entryRow(key, name, row, now));
+  await inBatches(rows, ROWS_PER_INSERT, (batch) => tx.insert(publicPluginEntries).values(batch));
 }
 
 async function inBatches<T>(
@@ -371,6 +461,7 @@ export function createCatalogStore(db: Database): CatalogStore {
       .select({
         repositoryId: publicPluginListings.repositoryId,
         ref: publicPluginListings.ref,
+        path: publicPluginListings.listPath,
         unusedSince: publicPluginListings.unusedSince,
       })
       .from(publicPluginListings);
@@ -542,23 +633,29 @@ export function createCatalogStore(db: Database): CatalogStore {
       return found;
     },
 
-    async listingsThere(keys) {
-      const there: CatalogKey[] = [];
-      await inBatches(keys, KEYS_PER_LOOKUP, async (batch) => {
-        const rows = await db
-          .select({
-            repositoryId: publicPluginListings.repositoryId,
-            ref: publicPluginListings.ref,
+    async ensureListings(lists, now) {
+      for (const { repositoryId, repository, title, description } of lists) {
+        // Nothing read from GitHub is in it, so no read proves it: it is due, and a sync fills it.
+        await db
+          .insert(publicPluginListings)
+          .values({
+            repositoryId,
+            refKey: '',
+            ref: null,
+            repository,
+            commit: '',
+            readAt: new Date(now),
+            marketplace: JSON.stringify({ name: title, description, plugins: [] }),
+            problems: '[]',
+            syncState: 'syncing',
           })
-          .from(publicPluginListings)
-          .where(or(...batch.map(theListing)));
-        there.push(...rows);
-      });
-      return there;
+          .onConflictDoNothing();
+      }
     },
 
-    async createListing(key, list) {
+    async createListing(key, list, nextSyncAt) {
       if (!isPublicList(list)) throw new Error(NOT_READ_AS_ANYONE);
+      const { repositoryId, refKey, listPath } = publicPluginListings;
       await quietly('Keeping a public listing', () =>
         db
           .insert(publicPluginListings)
@@ -566,11 +663,15 @@ export function createCatalogStore(db: Database): CatalogStore {
             repositoryId: key.repositoryId,
             refKey: refKeyOf(key.ref),
             ref: key.ref,
+            listPath: key.path,
             ...listColumns(list),
-            syncState: 'syncing',
+            syncState: 'ok',
+            syncedAt: new Date(list.readAt),
+            syncedCommit: list.commit,
+            nextSyncAt: new Date(nextSyncAt),
           })
           .onConflictDoUpdate({
-            target: [publicPluginListings.repositoryId, publicPluginListings.refKey],
+            target: [repositoryId, refKey, listPath],
             set: { unusedSince: null },
           }),
       );
@@ -662,42 +763,11 @@ export function createCatalogStore(db: Database): CatalogStore {
             .select(entryColumns)
             .from(publicPluginEntries)
             .where(itsEntries(key));
-          const namings = before.flatMap(namingOf);
-          const held = new Map(
-            namings.flatMap((each) => (each.keeps ? [[each.name, each] as const] : [])),
-          );
-          const staysNamed = new Set([...synced.unchanged, ...synced.kept]);
-          const gone = new Set(synced.dropped);
-          const staying = [
-            ...namings.flatMap((each): Naming[] => {
-              if (!staysNamed.has(each.name)) return [];
-              return gone.has(each.name) ? [{ ...each, bytes: 0 }] : [each];
-            }),
-            // Until their files go.
-            ...[...synced.written.values()].flatMap((row): Naming[] =>
-              row.state === 'refused' && row.folder
-                ? [{ key: folderKey(row.folder), bytes: row.bytes ?? 0, keeps: false }]
-                : [],
-            ),
-          ];
-          const mayStay = new Set(synced.mayStay);
-          const oldOf = (name: string) => (mayStay.has(name) ? (held.get(name) ?? null) : null);
-          const none = withoutRoom(
-            [{ reason: 'marketplace', most: synced.most.stored, staying }],
-            [...synced.written].flatMap(([name, row]) =>
-              row.state === 'ready'
-                ? [
-                    {
-                      name,
-                      folder: { key: folderKey(row.folder), bytes: row.bytes },
-                      old: oldOf(name),
-                    },
-                  ]
-                : [],
-            ),
-          );
-          const staysFull = [...none.keys()].filter((name) => oldOf(name) !== null);
-          const leftOut = leftOutWords([...synced.noRoom, ...none.keys()]);
+          const room = roomOf(before, {
+            ...synced,
+            staying: new Set([...synced.unchanged, ...synced.kept]),
+          });
+          const leftOut = leftOutWords([...synced.noRoom, ...room.none.keys()]);
           if (leftOut !== null) {
             const problems = [...list.problems, { path: '', message: leftOut }];
             await tx
@@ -705,7 +775,7 @@ export function createCatalogStore(db: Database): CatalogStore {
               .set({ problems: JSON.stringify(problems) })
               .where(theListing(key));
           }
-          const reached = [...synced.unchanged, ...staysFull];
+          const reached = [...synced.unchanged, ...room.staysFull];
           const stay = [...reached, ...synced.kept];
           await tx
             .delete(publicPluginEntries)
@@ -715,40 +785,46 @@ export function createCatalogStore(db: Database): CatalogStore {
                 stay.length > 0 ? notInArray(publicPluginEntries.name, stay) : undefined,
               ),
             );
-          if (synced.dropped.length > 0) {
-            await tx
-              .update(publicPluginEntries)
-              .set({ bytes: 0 })
-              .where(and(itsEntries(key), inArray(publicPluginEntries.name, [...synced.dropped])));
-          }
-          if (reached.length > 0) {
-            await tx
-              .update(publicPluginEntries)
-              .set({ checkedAt: now })
-              .where(and(itsEntries(key), inArray(publicPluginEntries.name, reached)));
-          }
-          const written = [...synced.written].flatMap(
-            ([name, row]): Array<[string, WrittenRow<Plugin>]> => {
-              const reason = none.get(name);
-              if (reason === undefined) return [[name, row]];
-              if (oldOf(name) !== null) return [];
-              const problem = noRoomWords(reason, synced.most);
-              return [[name, { state: 'refused', problem, folder: null }]];
-            },
-          );
-          const ready = written.flatMap(([, row]) => (row.state === 'ready' ? [row.folder] : []));
-          const stored = new Set<string>();
-          await inBatches(ready, KEYS_PER_LOOKUP, async (batch) => {
-            const found = await tx.select(folderColumns).from(publicPlugins).where(anyOf(batch));
-            for (const key of found) stored.add(folderKey(key));
+          await markReached(tx, key, { reached, dropped: synced.dropped, now });
+          await writeRows(tx, key, room.written, now);
+          return 'saved' as const;
+        }),
+      );
+    },
+
+    async saveEntry(key, listCommit, name, read) {
+      const now = new Date(read.now);
+      return quietly('Saving a public plugin', () =>
+        db.transaction(async (tx) => {
+          // Held, so no sync moves its list meanwhile.
+          const [listing] = await tx
+            .select({ commit: publicPluginListings.commit })
+            .from(publicPluginListings)
+            .where(theListing(key))
+            .for('update');
+          if (listing?.commit !== listCommit) return 'moved' as const;
+          const before = await tx
+            .select(entryColumns)
+            .from(publicPluginEntries)
+            .where(itsEntries(key));
+          const others = before.flatMap((row) => (row.name === name ? [] : [row.name]));
+          const { row, dropped, mayStay, most } = read;
+          const room = roomOf(before, {
+            written: new Map(row === null ? [] : [[name, row]]),
+            staying: new Set(row === null ? [...others, name] : others),
+            dropped: dropped ? [name] : [],
+            mayStay: mayStay ? [name] : [],
+            most,
           });
-          const rows = written
-            // An entry whose folder is not stored is never served: the next sync reads it.
-            .filter(([, row]) => row.state === 'refused' || stored.has(folderKey(row.folder)))
-            .map(([name, row]) => entryRow(key, name, row, now));
-          await inBatches(rows, ROWS_PER_INSERT, (batch) =>
-            tx.insert(publicPluginEntries).values(batch),
-          );
+          const stays = row === null || room.staysFull.length > 0;
+          if (stays) {
+            await markReached(tx, key, { reached: [name], dropped: dropped ? [name] : [], now });
+          } else {
+            await tx
+              .delete(publicPluginEntries)
+              .where(and(itsEntries(key), eq(publicPluginEntries.name, name)));
+          }
+          await writeRows(tx, key, room.written, now);
           return 'saved' as const;
         }),
       );
@@ -772,6 +848,7 @@ export function createCatalogStore(db: Database): CatalogStore {
           and(
             eq(publicPluginListings.repositoryId, publicPluginEntries.repositoryId),
             eq(publicPluginListings.refKey, publicPluginEntries.refKey),
+            eq(publicPluginListings.listPath, publicPluginEntries.listPath),
             eq(publicPluginListings.commit, commit),
           ),
         )
@@ -947,6 +1024,7 @@ export function createCatalogStore(db: Database): CatalogStore {
         .select({
           repositoryId: publicPluginListings.repositoryId,
           ref: publicPluginListings.ref,
+          path: publicPluginListings.listPath,
         })
         .from(publicPluginListings)
         .where(

@@ -109,12 +109,12 @@ describe('what a public marketplace makes the catalog keep', () => {
       seed = start * 104_729;
       for (const repositoryId of LISTINGS) {
         const list = await listOf(repositoryId, 'c0');
-        await store.createListing({ repositoryId, ref: null }, list);
+        await store.createListing({ repositoryId, ref: null, path: '' }, list, list.readAt);
       }
       const installed: ContentKey[] = [];
       for (let round = 0; round < 8; round++) {
         const repositoryId = LISTINGS[random(2)] ?? 1;
-        const key = { repositoryId, ref: null };
+        const key = { repositoryId, ref: null, path: '' };
         const at = NOW + round * 100;
         const started = await store.startSync(key, { now: iso(at), cutOff: iso(at - 10) });
         if (started.kind !== 'started') throw new Error(started.kind);
@@ -179,7 +179,7 @@ describe('what a public marketplace makes the catalog keep', () => {
         }
         // Marked as unused, then dropped once unused that long.
         const used = {
-          listings: LISTINGS.map((id) => ({ repositoryId: id, ref: null })),
+          listings: LISTINGS.map((id) => ({ repositoryId: id, ref: null, path: '' })),
           contents: installed,
         };
         await store.dropUnused(used, { now: iso(at), before: iso(at - 1) });

@@ -12,8 +12,11 @@ import type { SyncFacts } from '../../shared/pluginSync.js';
  * Every text in it is untrusted: someone else wrote it.
  */
 
-/** A public marketplace: a repository, by its id on GitHub, at a ref (null for its default branch). */
-export type CatalogKey = { repositoryId: number; ref: string | null };
+/**
+ * A public list of plugins: a repository, by its id on GitHub, at a ref (null for its default
+ * branch), and the folder a link names, which is a list of that one plugin (`` for the repository).
+ */
+export type CatalogKey = { repositoryId: number; ref: string | null; path: string };
 
 /** A plugin's stored folder: a repository, a commit of it and the folder (`` for its root). */
 export type ContentKey = { repository: string; commit: string; path: string };
@@ -25,9 +28,10 @@ export type PinnedContent = ContentKey & { digest: string };
 export type ReadyEntry = PinnedContent & { bytes: number; summary: Plugin };
 
 /** A listing's key as one text. */
-export const catalogKeyText = (key: CatalogKey): string => `${key.repositoryId} ${key.ref ?? ''}`;
+export const catalogKeyText = (key: CatalogKey): string =>
+  `${key.repositoryId} ${key.ref ?? ''} ${key.path}`;
 
-/** Where an entry of a public marketplace led when a sync last reached it, and what was there. */
+/** Where an entry led when it was last read, and what was there. */
 export type CatalogEntry =
   | { state: 'ready'; repository: string; commit: string; path: string; digest: string }
   | { state: 'refused'; problem: string; commit: string | null };
@@ -41,12 +45,13 @@ export type CatalogListing = {
   /** As GitHub writes it, as of the last read. */
   repository: string;
   ref: string | null;
-  /** The commit its list was last read at, and when. */
+  path: string;
+  /** The commit its list was last read at (empty before the first read of a kept list), and when. */
   commit: string;
   readAt: string;
   marketplace: Marketplace;
   problems: PluginProblem[];
-  /** Each entry a sync has reached, by its name; none yet, pending. */
+  /** Each entry that was read, by its name; none yet, not read. */
   entries: Record<string, CatalogEntry>;
   sync: SyncFacts;
 };
@@ -72,16 +77,22 @@ export const PUBLIC_ASKED_AGAIN_SECONDS = 20 * 60 * 60;
 
 /**
  * How many reads with no credential an hour each asker may make. GitHub allows 60 calls of its API
- * an hour to a server with none, for every workspace together, so they are shared out: a workspace's
- * adds, Refreshes and private marketplaces (an asker) get a few, all of those together leave some
- * for the daily round, and the round leaves some for them. A download is not one of GitHub's calls,
- * and is counted apart.
+ * an hour to a server with none, for every workspace together, so they are shared out: what a
+ * workspace's people open, look up and sync (an asker) gets a few, all of those together leave some
+ * for the daily round, and the two add up to the 60, so neither keeps the other from its part. A
+ * download is not one of GitHub's calls, and is counted apart. A token for the calls alone would
+ * change these numbers and the reader the ring hands in, and nothing else.
  */
 export const PUBLIC_READS = {
   seconds: 60 * 60,
-  asker: { calls: 16, downloads: 150 },
-  askers: { calls: 40, downloads: 1500 },
-  round: { calls: 44, downloads: 3000 },
+  asker: { calls: 20, downloads: 40 },
+  askers: { calls: 44, downloads: 600 },
+  round: { calls: 16, downloads: 300 },
   /** What one listing's sync may use of the round's, so no one list takes all of it. */
-  roundSync: { calls: 22, downloads: 300 },
+  roundSync: { calls: 12, downloads: 100 },
 };
+
+/** How many of one workspace's opened plugins may wait to be read at once. */
+export const READS_WAITING_MAX = 10;
+/** How many workspaces' opened plugins are read at a time. */
+export const READS_AT_ONCE = 4;

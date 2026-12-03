@@ -18,14 +18,17 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
 
 /**
- * A marketplace the workspace added: a GitHub repository, by its id there, which a rename keeps and
- * no other repository of its name has (added once per workspace), its name as last read, and the ref
- * it is read at (null for the default branch). A public one's listing is the catalog's of that
- * repository and ref; a private one's is its own (`plugin_listing`).
+ * A source of the workspace's plugins: a GitHub repository, by its id there, which a rename keeps and
+ * no other repository of its name has, its name as last read, the ref it is read at (null for the
+ * default branch) and the folder a link names (`` for the whole repository). A public one's listing
+ * is the catalog's of that repository, ref and folder; a private one's is its own
+ * (`plugin_listing`). A list Consola keeps has a row only once something of it is installed, under an
+ * id of its own (`shared/pluginLists.ts`), and a link's row goes when nothing of it is installed.
  */
 export const pluginMarketplaces = pgTable(
   'plugin_marketplace',
@@ -35,6 +38,7 @@ export const pluginMarketplaces = pgTable(
     repository: text('repository').notNull(),
     repositoryId: bigint('repository_id', { mode: 'number' }).notNull(),
     ref: text('ref'),
+    path: text('path').notNull().default(''),
     private: boolean('private').notNull(),
     addedBy: text('added_by').notNull(),
     addedAt: at('added_at').notNull(),
@@ -44,7 +48,13 @@ export const pluginMarketplaces = pgTable(
       name: 'plugin_marketplace_pk',
       columns: [table.workspaceId, table.sourceId],
     }),
-    uniqueIndex('plugin_marketplace_repository').on(table.workspaceId, table.repositoryId),
+    uniqueIndex('plugin_marketplace_repository').on(
+      table.workspaceId,
+      table.private,
+      table.repositoryId,
+      sql`coalesce(${table.ref}, '')`,
+      table.path,
+    ),
   ],
 );
 

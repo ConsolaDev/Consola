@@ -18,14 +18,14 @@ export type KeptList = {
 export const KEPT_LISTS: readonly KeptList[] = [
   {
     sourceId: 'consola',
-    repositoryId: 1480281889,
+    repositoryId: 1_480_281_889,
     repository: 'ConsolaDev/consola-plugins-marketplace',
     title: 'Consola',
     description: 'Consola’s own plugins, which connect agents to the tools a team works in.',
   },
   {
     sourceId: 'claude',
-    repositoryId: 1100776768,
+    repositoryId: 1_100_776_768,
     repository: 'anthropics/claude-plugins-official',
     title: 'Claude Code',
     description: 'The plugins Anthropic lists for Claude Code.',

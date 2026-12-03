@@ -471,6 +471,97 @@ describe('member', () => {
   });
 });
 
+describe('plugin sources', () => {
+  // Consola's own list and Claude Code's, by their repositories' ids on GitHub, as the migration
+  // writes them.
+  const CONSOLA = 1_480_281_889;
+  const CLAUDE = 1_100_776_768;
+  const marketplace = (
+    workspace: string,
+    id: string,
+    repositoryId: number,
+    { ref = null, isPrivate = false }: { ref?: string | null; isPrivate?: boolean } = {},
+  ) =>
+    `insert into plugin_marketplace (workspace_id, marketplace_id, repository, repository_id, ref, private, added_by, added_at) values ('${workspace}', '${id}', 'sprocket/${id}', ${repositoryId}, ${ref === null ? 'null' : `'${ref}'`}, ${isPrivate}, 'dana', '2026-12-01')`;
+  const install = (workspace: string, id: string, marketplaceId: string) =>
+    `insert into plugin_install (workspace_id, install_id, marketplace_id, name, home, repository, repository_key, commit, path, digest, bytes, marketplace_repository, for_run_digest, carried, entry_digest, facts, entry, plugin, installed_by, installed_at) values ('${workspace}', '${id}', '${marketplaceId}', '${id}', 'public', 'sprocket/x', 'sprocket/x', 'c1', '', 'd1', 1, 'sprocket/${marketplaceId}', 'run-${id}', 1, 'entry-${id}', '{}', '{}', '{}', 'dana', '2026-12-01')`;
+  const listing = (repositoryId: number) =>
+    `insert into public_plugin_listing (repository_id, ref_key, repository, commit, read_at, marketplace, problems, sync_state) values (${repositoryId}, '', 'sprocket/list', 'c1', '2026-12-01', '{}', '[]', 'ok')`;
+  const entry = (repositoryId: number, name: string) =>
+    `insert into public_plugin_entry (repository_id, ref_key, name, state, checked_at) values (${repositoryId}, '', '${name}', 'refused', '2026-12-01')`;
+
+  it('gives the kept lists their own ids, and every install keeps its source', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0014_plugins');
+    try {
+      for (const statement of [
+        marketplace('ws-1', 'm-consola', CONSOLA),
+        marketplace('ws-1', 'm-claude', CLAUDE),
+        marketplace('ws-1', 'm-other', 7),
+        marketplace('ws-1', 'm-unused', 8),
+        marketplace('ws-1', 'm-private', 9, { isPrivate: true }),
+        // The same repository at a branch is another source, not the list.
+        marketplace('ws-2', 'm-branch', CLAUDE, { ref: 'next' }),
+        marketplace('ws-3', 'm-claude-too', CLAUDE),
+        install('ws-1', 'atlas', 'm-consola'),
+        install('ws-1', 'figma', 'm-claude'),
+        install('ws-1', 'ledger', 'm-claude'),
+        install('ws-1', 'rivet', 'm-other'),
+        install('ws-1', 'house', 'm-private'),
+        install('ws-2', 'figma', 'm-branch'),
+        listing(CLAUDE),
+        entry(CLAUDE, 'figma'),
+      ]) {
+        await client.exec(statement);
+      }
+      const rowsOfInstalls = () =>
+        client
+          .query<Record<string, unknown>>('select * from plugin_install order by 1, 2')
+          .then(({ rows }) => rows);
+      const before = await rowsOfInstalls();
+
+      await migrateTheRest();
+
+      const { rows: sources } = await client.query(
+        'select workspace_id, marketplace_id, repository, ref, path, private from plugin_marketplace order by 1, 2',
+      );
+      const at = (workspace_id: string, marketplace_id: string, repository = marketplace_id) => ({
+        ...{ workspace_id, marketplace_id, repository: `sprocket/${repository}` },
+        ...{ ref: null, path: '', private: false },
+      });
+      expect(sources).toEqual([
+        at('ws-1', 'claude', 'm-claude'),
+        at('ws-1', 'consola', 'm-consola'),
+        at('ws-1', 'm-other'),
+        { ...at('ws-1', 'm-private'), private: true },
+        at('ws-1', 'm-unused'),
+        { ...at('ws-2', 'm-branch'), ref: 'next' },
+        at('ws-3', 'claude', 'm-claude-too'),
+      ]);
+      // Only where an install came from is written again: its approval is of the same plugin.
+      const moved: Record<string, string> = { 'm-consola': 'consola', 'm-claude': 'claude' };
+      expect(await rowsOfInstalls()).toEqual(
+        before.map((row) => {
+          const was = String(row['marketplace_id']);
+          return { ...row, marketplace_id: moved[was] ?? was };
+        }),
+      );
+      const { rows: entries } = await client.query(
+        'select e.name, l.list_path from public_plugin_entry e join public_plugin_listing l on l.repository_id = e.repository_id and l.ref_key = e.ref_key and l.list_path = e.list_path',
+      );
+      expect(entries).toEqual([{ name: 'figma', list_path: '' }]);
+
+      // A folder of a linked repository is a source of its own; the same one twice is not.
+      const link = (id: string, path: string) =>
+        `insert into plugin_marketplace (workspace_id, marketplace_id, repository, repository_id, private, path, added_by, added_at) values ('ws-1', '${id}', 'sprocket/m-other', 7, false, '${path}', 'dana', '2026-12-02')`;
+      await client.exec(link('m-folder', 'plugins/rivet'));
+      await expect(client.exec(link('m-again', 'plugins/rivet'))).rejects.toThrow();
+      await expect(client.exec(link('m-whole', ''))).rejects.toThrow();
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 describe('invitation', () => {
   const person = `insert into "user" (id, name, email, email_verified) values ('dana', 'dana', 'dana@sprocket.test', true)`;
   const workspace = `insert into organization (id, name, slug, region, created_at) values ('ws-1', 'Sprocket', 'sprocket', 'eu', now())`;
