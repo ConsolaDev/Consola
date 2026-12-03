@@ -5,7 +5,9 @@
  */
 import {
   MessageId,
+  NodeId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
@@ -15,6 +17,7 @@ import {
 import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2Run,
+  OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from '@consola/conversation';
@@ -26,10 +29,24 @@ export type ItemOf<K extends OrchestrationV2TurnItem['type']> = Extract<
 >;
 
 const CLAUDE = ProviderInstanceId.make('claude');
+const CLAUDE_DRIVER = ProviderDriverKind.make('claudeAgent');
 const MODEL = { instanceId: CLAUDE, model: 'claude-sonnet-4-6' };
 
 /** A moment `minutes` before now. */
 export const minutesAgo = (minutes: number) => DateTime.makeUnsafe(Date.now() - minutes * 60_000);
+
+/** A subagent of a recorded turn, which is done. */
+export interface RecordedSubagent {
+  /** Its thread's id. */
+  readonly id: string;
+  readonly title: string;
+  readonly task: string;
+  readonly result: string;
+  /** How long it took. */
+  readonly seconds: number;
+  /** Its own work, between its task and its answer. */
+  readonly work: (turn: TurnWriter) => void;
+}
 
 /** What a turn writes, in order: each item takes the thread's next ordinal. */
 export interface TurnWriter {
@@ -46,6 +63,8 @@ export interface TurnWriter {
   command(description: string, input: string, output: string, exitCode: number): void;
   fileChange(fileName: string, diff: string, additions: number, deletions: number): void;
   approval(requestId: string, prompt: string, reason: string): void;
+  /** Subagents started together: the next item waits for the slowest. */
+  subagents(agents: readonly RecordedSubagent[]): void;
   answer(text: string): void;
   notice(message: string): void;
 }
@@ -80,6 +99,71 @@ function handedOver(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   return item;
 }
 
+/** The recorded subagents' own threads, written with the turn that started each. */
+const subagentThreads = new Map<string, OrchestrationV2ThreadProjection>();
+
+/** The thread of a recorded subagent, if `threadId` is one's. */
+export function recordedSubagent(threadId: string): OrchestrationV2ThreadProjection | undefined {
+  return subagentThreads.get(threadId);
+}
+
+/** Every item of a recorded subagent's thread has no run, and its work is one root turn. */
+function subagentThread(
+  parent: ThreadId,
+  { id, title, task, result, work }: RecordedSubagent,
+  startedAt: DateTime.Utc,
+  completedAt: DateTime.Utc,
+): OrchestrationV2ThreadProjection {
+  const writer = new ThreadWriter(id, title);
+  writer.turn('completed', startedAt, (turn) => {
+    turn.user(task);
+    work(turn);
+    turn.answer(result);
+  });
+  const projection = writer.projection();
+  const threadId = writer.threadId;
+  const root = NodeId.make(`${id}:root`);
+  const runless = (item: OrchestrationV2TurnItem) => ({ ...item, runId: null });
+  return {
+    ...projection,
+    thread: {
+      ...projection.thread,
+      createdBy: 'agent',
+      creationSource: 'provider',
+      lineage: {
+        rootThreadId: parent,
+        parentThreadId: parent,
+        relationshipToParent: 'subagent',
+      },
+    },
+    runs: [],
+    nodes: [
+      {
+        id: root,
+        threadId,
+        runId: null,
+        parentNodeId: null,
+        rootNodeId: root,
+        kind: 'root_turn',
+        status: 'completed',
+        countsForRun: false,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        runtimeRequestId: null,
+        checkpointScopeId: null,
+        startedAt,
+        completedAt,
+      },
+    ],
+    turnItems: projection.turnItems.map(runless),
+    visibleTurnItems: projection.visibleTurnItems.map((row) => ({
+      ...row,
+      item: runless(row.item),
+    })),
+  };
+}
+
 /**
  * A thread being written, from nothing or from a projection: its items, and its runs, one per
  * turn. `projection()` hands out what it holds, as the host would.
@@ -90,6 +174,7 @@ export class ThreadWriter {
   private readonly createdAt: DateTime.Utc | null;
   private readonly items: OrchestrationV2TurnItem[];
   private readonly runs: OrchestrationV2Run[];
+  private readonly subagents: OrchestrationV2Subagent[];
 
   constructor(threadId: string, title: string, from?: OrchestrationV2ThreadProjection) {
     this.threadId = ThreadId.make(threadId);
@@ -97,6 +182,7 @@ export class ThreadWriter {
     this.createdAt = from?.thread.createdAt ?? null;
     this.items = from ? [...from.turnItems] : [];
     this.runs = from ? [...from.runs] : [];
+    this.subagents = from ? [...from.subagents] : [];
   }
 
   /** The turn under way, if one is. */
@@ -213,7 +299,7 @@ export class ThreadWriter {
       runs: [...this.runs],
       attempts: [],
       nodes: [],
-      subagents: [],
+      subagents: [...this.subagents],
       providerSessions: [],
       providerThreads: [],
       providerTurns: [],
@@ -308,6 +394,49 @@ export class ThreadWriter {
           prompt,
           reason,
         }),
+      subagents: (agents) => {
+        const from = clock;
+        const after = (seconds: number) =>
+          DateTime.makeUnsafe(from.epochMilliseconds + seconds * 1000);
+        for (const agent of agents) {
+          const ended = after(agent.seconds);
+          const childThreadId = ThreadId.make(agent.id);
+          const nodeId = NodeId.make(`${agent.id}:node`);
+          const shared = {
+            origin: 'provider_native' as const,
+            driver: CLAUDE_DRIVER,
+            providerInstanceId: CLAUDE,
+            childThreadId,
+            prompt: agent.task,
+            result: agent.result,
+            title: agent.title,
+            startedAt: from,
+            completedAt: ended,
+            updatedAt: ended,
+          };
+          add({
+            ...next('subagent', 'completed'),
+            ...shared,
+            type: 'subagent',
+            subagentId: nodeId,
+          });
+          this.subagents.push({
+            ...shared,
+            id: nodeId,
+            threadId: this.threadId,
+            runId,
+            parentNodeId: NodeId.make(`${runId}:root`),
+            createdBy: 'agent',
+            providerThreadId: null,
+            nativeTaskRef: null,
+            model: MODEL.model,
+            status: 'completed',
+          });
+          subagentThreads.set(agent.id, subagentThread(this.threadId, agent, from, ended));
+        }
+        clock = after(Math.max(0, ...agents.map((agent) => agent.seconds)));
+        startedAt = clock;
+      },
       answer: (text) =>
         add({
           ...next('answer', 'completed'),
@@ -423,6 +552,35 @@ const RECORDED_THREADS = {
         "Switched to a new branch 'fix/flaky-search'\n[fix/flaky-search 3f2a9c1] test: drive the search index with fake timers\n 1 file changed, 2 insertions(+), 1 deletion(-)",
         0,
       );
+      turn.takes(3);
+      turn.subagents([
+        {
+          id: 'ship-search-fix:review',
+          title: 'Review the commit',
+          task: 'Review the last commit on `fix/flaky-search`. Say whether the test still checks what it did before, and whether anything else changed.',
+          seconds: 21,
+          work: (own) => {
+            own.takes(6);
+            own.command(
+              'Show the commit',
+              'git show --stat HEAD',
+              ' src/catalog/search.test.ts | 3 ++-\n 1 file changed, 2 insertions(+), 1 deletion(-)',
+              0,
+            );
+            own.takes(9);
+            own.command(
+              'Run the search tests',
+              'pnpm --filter catalog-portal test -- search',
+              ' \u001b[32m✓\u001b[0m src/catalog/search.test.ts (3 tests)\n Test Files  \u001b[32m1 passed\u001b[0m (1)',
+              0,
+            );
+            own.takes(6);
+          },
+          result:
+            'The commit changes one file. The test still checks that the newest products come first; only the wait is different. All three tests pass.',
+        },
+      ]);
+      turn.takes(2);
       turn.answer('Committed on `fix/flaky-search`. Pushing it needs your approval.');
       turn.approval(
         PUSH_APPROVAL.requestId,
@@ -449,7 +607,52 @@ const RECORDED_THREADS = {
           preview: 'const products = await productCache.load(ids);',
         },
       ]);
-      turn.takes(9);
+      turn.takes(2);
+      turn.subagents([
+        {
+          id: 'catalog-cache:read',
+          title: 'Read the cache',
+          task: 'Read `src/catalog/cache.ts`. Say what it keeps, for how long, and how much of it.',
+          seconds: 14,
+          work: (own) => {
+            own.takes(5);
+            own.command(
+              'Read the cache',
+              'cat src/catalog/cache.ts',
+              'export const productCache = new LruCache<Product>({ max: 2000, ttl: minutes(5) });\nexport const searchCache = new LruCache<Page>({ max: 500, ttl: seconds(30) });',
+              0,
+            );
+            own.takes(9);
+          },
+          result:
+            'A product is kept for 5 minutes and a page of results for 30 seconds. It holds up to 2,000 products on each server.',
+        },
+        {
+          id: 'catalog-cache:clears',
+          title: 'Find what clears it',
+          task: 'Find every place that clears the product cache or the search cache.',
+          seconds: 19,
+          work: (own) => {
+            own.takes(4);
+            own.search('Cache.delete', [
+              {
+                fileName: 'src/catalog/prices.ts',
+                line: 44,
+                preview: 'productCache.delete(product.id);',
+              },
+              {
+                fileName: 'src/catalog/stock.ts',
+                line: 27,
+                preview: 'productCache.delete(id);',
+              },
+            ]);
+            own.takes(15);
+          },
+          result:
+            'A change to a price or to the stock clears that product. Any product change clears every page of results.',
+        },
+      ]);
+      turn.takes(5);
       turn.answer(
         [
           'The catalog page reads products through one cache, `productCache` in `src/catalog/cache.ts`:',

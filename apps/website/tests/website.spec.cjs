@@ -519,6 +519,62 @@ test('conversation sessions draw recorded threads, and their composer answers in
   expect(errors).toEqual([]);
 });
 
+test('a subagent of a recorded thread opens in its place, and says the thread waits', async ({
+  page,
+}) => {
+  const errors = await standaloneDemo(page);
+  const pane = page.locator('[data-conversation-pane]');
+  await page.getByRole('button', { name: 'Sprocket', exact: true }).click();
+  await pane.getByRole('button', { name: 'Open Review the commit' }).click();
+
+  // Its own work, its task folded, and nothing to write in.
+  const view = pane.locator('.cui-agent-view');
+  await expect(view).toContainText('All three tests pass.');
+  await expect(view.locator('.cui-agent-bar-status')).toHaveText('Done in 21s');
+  await expect(pane.locator('textarea')).toHaveCount(0);
+  await expect(page.locator('.workspace-view-title [aria-current="page"]')).toHaveText(
+    'Review the commit',
+  );
+  await view.getByRole('button', { name: /^Worked for/ }).click();
+  await view.getByRole('button', { name: /^Ran 2 commands/ }).click();
+  await view.getByRole('button', { name: /^Show the commit/ }).click();
+  await expect(view).toContainText('src/catalog/search.test.ts | 3 ++-');
+
+  // The thread waits for an approval: the strip says so, and goes there.
+  await expect(view.locator('.cui-agent-waits')).toContainText(
+    'The conversation waits for your answer',
+  );
+  await view.getByRole('button', { name: 'Open the conversation' }).click();
+  await expect(view).toHaveCount(0);
+  await pane.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(pane).toContainText('Pushed fix/flaky-search');
+  await pane
+    .getByRole('button', { name: /^Worked/ })
+    .first()
+    .click();
+  await pane.getByRole('button', { name: 'Open Review the commit' }).click();
+  await expect(view).toBeVisible();
+  await expect(view.locator('.cui-agent-waits')).toHaveCount(0);
+
+  // Back by the session's name, with the keyboard on the subagent's row.
+  await page
+    .locator('.workspace-view-title')
+    .getByRole('button', { name: 'Ship the search fix' })
+    .click();
+  await expect(pane.getByRole('button', { name: 'Open Review the commit' })).toBeFocused();
+
+  // Two started together are one row, and a row each once it is opened.
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await sessionList(page).getByText('Explain the catalog cache', { exact: true }).click();
+  await pane.getByRole('button', { name: /^Worked/ }).click();
+  await pane.getByRole('button', { name: '2 subagents', exact: true }).click();
+  await pane.getByRole('button', { name: 'Open Find what clears it' }).click();
+  await expect(view).toContainText('Any product change clears every page of results.');
+  await view.getByRole('button', { name: 'Open parent' }).click();
+  await expect(pane.getByRole('button', { name: 'Open Find what clears it' })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 for (const arch of ['arm64', 'x64']) {
   test(`download thank-you page starts the ${arch} installer and offers a retry`, async ({
     page,
