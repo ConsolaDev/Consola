@@ -2663,6 +2663,9 @@ installs, updates and runs read what was stored.
   transaction, and a page reads them at one moment. A preview or install reads
   where an entry led and what was read of it in one statement, and only while
   the list is of the commit it was shown. Files are read by their digest too.
+- **An older list never replaces a newer one.** A sync of a list that a lookup
+  had read may wait in its queue. If that list was read again meanwhile, the
+  older one is dropped.
 - **Two at once.** A sync marks its listing with when it started, and only the
   one so marked may save, so of two processes one syncs, and one that was cut
   off (`SYNC_CUT_OFF_SECONDS`, 30 minutes) and replaced saves nothing. A

@@ -210,6 +210,10 @@ async function listAt(
   };
 }
 
+/** Whether a list that was read is older than the one stored. */
+const isOlder = (list: PublicList, stored: Pick<CatalogListing, 'readAt'> | null): boolean =>
+  stored !== null && list.readAt < stored.readAt;
+
 /** What a page or an API says of a stop: a share that is spent is a limit like GitHub's. */
 const unreadable = (stop: ReadStop): Unreadable =>
   stop.kind === 'spent' ? { kind: 'rate-limited', resetsAt: isoOf(stop.until) } : stop;
@@ -507,7 +511,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     if (!before) return { kind: 'missing' };
     const anyone = readerFor(asker);
     let answer: ListAnswer;
-    if (given) answer = { kind: 'read', list: given };
+    // One read again since it was looked at above is read anew.
+    if (given && !isOlder(given, before)) answer = { kind: 'read', list: given };
     else {
       const found = await anyone.resolve(before.repository, before.ref);
       if (found.kind === 'no-such-ref') answer = invalidRef(before.ref);
@@ -595,6 +600,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       return { kind: 'busy' };
     }
     const now = clock.nowSeconds();
+    // It waited, and the list was read again meanwhile: what is stored is newer.
+    if (given && isOlder(given, await store.listing(key, []))) return { kind: 'busy' };
     const started = await store.startSync(key, {
       now: isoOf(now),
       cutOff: isoOf(now - SYNC_CUT_OFF_SECONDS),

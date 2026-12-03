@@ -261,6 +261,45 @@ describe('a sync', () => {
     expect(await first).toEqual({ kind: 'synced', cut: false });
   });
 
+  it('of a list read before it waited never puts an older one back', async () => {
+    const EVIL = { workspace: 'evil', person: 'mallory' };
+    const market = gitHub.repository(REPOSITORY, tools(['notes']));
+    gitHub.repository('evil/slow', tools(['slow']));
+    wanted = [];
+    const catalog = catalogOf();
+    const { key } = await open(catalog);
+    const slow = await catalog.lookUp('evil/slow', null, '', EVIL);
+    if (slow.kind !== 'found') throw new Error(slow.kind);
+    now += 26 * 3600;
+    market.push(tools(['notes'], 'Second.'));
+    // Their own sync holds their queue, and behind it waits one of a list they just looked up.
+    let go = () => {};
+    const gate = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    const resolveNow = gitHub.reader.resolve;
+    gitHub.reader.resolve = async (repository, ref) => {
+      if (repository === 'evil/slow') await gate;
+      return resolveNow(repository, ref);
+    };
+    const { repositoryId, repository } = slow;
+    const holding = catalog.refresh({ repositoryId, ref: null, path: '', repository }, EVIL);
+    const found = await catalog.lookUp(REPOSITORY, null, '', EVIL);
+    if (found.kind !== 'found') throw new Error(found.kind);
+    now += 60;
+    const newest = market.push(tools(['notes', 'review-kit'], 'Third.'));
+    await catalog.syncDue();
+    expect((await listingOf(key)).commit).toBe(newest);
+    now += 11 * 60;
+    gitHub.askedSince();
+    go();
+    await holding;
+    expect(await found.synced).toEqual({ kind: 'busy' });
+    expect((await listingOf(key)).commit).toBe(newest);
+    expect((await listingOf(key)).sync.state).toBe('ok');
+    expect(gitHub.askedSince().filter((each) => each.includes(REPOSITORY))).toEqual([]);
+  });
+
   it('cut off and taken over saves nothing of its own', async () => {
     const { push } = gitHub.repository(REPOSITORY, tools(['notes']));
     const { key } = await open(catalogOf());
