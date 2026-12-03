@@ -27,6 +27,7 @@ import {
   toolGroupAction,
 } from './presentation.ts';
 import type { WorkLogPresentationEntry, WorkLogToolLifecycleStatus } from './presentation.ts';
+import { toolNameLabel } from './toolName.ts';
 import { extractToolActivityPresentation } from './toolPresentation.ts';
 
 export interface WorkLogEntry extends WorkLogPresentationEntry {
@@ -319,17 +320,18 @@ export function workEntryLabel(entry: WorkLogEntry, workspaceRoot: string | unde
       }
     }
     const title = dynamicToolTitle(item.toolName, item.input, item.title);
-    if (title !== undefined) return title;
+    if (title !== undefined) return toolNameLabel(title, item.toolName);
     const mcp = item.title?.trim() ? null : CLAUDE_MCP_TOOL.exec(item.toolName ?? '');
     if (mcp !== null) return `${mcp[1]}.${mcp[2]}`;
   }
   if (item.type === 'approval_request' && item.prompt?.trim()) {
     return withShortPaths(item.prompt.replaceAll(/\s+/gu, ' ').trim(), workspaceRoot);
   }
-  return withShortPaths(
+  const label = withShortPaths(
     normalizeCompactToolLabel(entry.label).replaceAll(/\s+/gu, ' ') || entry.label,
     workspaceRoot,
   );
+  return item.type === 'dynamic_tool' ? toolNameLabel(label, item.toolName) : label;
 }
 
 /** Whether an entry has something to say in a log: a thought with no words yet has not. */

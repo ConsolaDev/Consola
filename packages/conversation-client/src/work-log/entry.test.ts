@@ -151,6 +151,15 @@ describe('what other steps say', () => {
     expect(labelOf(tool('mcp__sprocket__lookup_ticket', {}))).toBe('sprocket.lookup_ticket');
     expect(labelOf(tool('sprocket.lookup_ticket', {}))).toBe('sprocket.lookup_ticket');
     expect(labelOf(tool('lookup', {}, 'Look up CAT-42'))).toBe('Look up CAT-42');
+    // A tool's name in words starts as a sentence does; a name in code, and the agent's words, stay.
+    expect(labelOf(tool('mcp__sprocket__lookup_ticket', {}, 'lookup ticket'))).toBe(
+      'Lookup ticket',
+    );
+    expect(labelOf(tool('sprocket.lookup_ticket', {}, 'lookup ticket'))).toBe('Lookup ticket');
+    expect(labelOf(tool('lookup', {}))).toBe('Lookup');
+    expect(labelOf(tool('lookup_ticket', {}))).toBe('lookup_ticket');
+    expect(labelOf(tool('lookup_ticket', {}, 'npm run build'))).toBe('npm run build');
+    expect(labelOf(tool('open', {}, 'src/open'))).toBe('src/open');
     // Claude's Monitor is a tool, with the agent's description as its title.
     expect(labelOf(tool('Monitor', { command: 'tail -f a.log' }, 'Watch the log'))).toBe(
       'Watch the log',

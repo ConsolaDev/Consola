@@ -621,7 +621,7 @@ describe('what an opened row reads', () => {
       tool('unreadable', 'look-again', { id: 2 }),
     );
     const { container } = await draw(thread_, { itemSource: source });
-    for (const words of ['true', 'false-start', 'lookup', 'look-again']) {
+    for (const words of ['true', 'false-start', 'Lookup', 'look-again']) {
       await press(container, words);
     }
     await print('silent', '', false);
@@ -648,7 +648,7 @@ describe('what an opened row reads', () => {
       await frames();
     };
     // The host is not there: the row says so, and asks again only when told to.
-    await press(container, 'lookup');
+    await press(container, 'Lookup');
     await frames();
     expect(container.textContent).toContain('The host is restarting.');
     expect(asked).toEqual(['call']);
@@ -657,8 +657,8 @@ describe('what an opened row reads', () => {
     expect(container.textContent).toContain('The host is restarting.');
     // It is back.
     items.call = { ...tool('call', 'lookup', { id: 1 }), outputOmitted: false, output: 'found it' };
-    await press(container, 'lookup');
-    await press(container, 'lookup');
+    await press(container, 'Lookup');
+    await press(container, 'Lookup');
     await expect.poll(() => container.textContent).toContain('found it');
     expect(asked).toEqual(['call', 'call', 'call']);
     expect(container.textContent).not.toContain(TRY_AGAIN);
