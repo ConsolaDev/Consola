@@ -91,7 +91,7 @@ import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
 import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol.ts';
 import type * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import type { WorkspaceEntriesError } from '@consola/orchestration/workspace/WorkspaceEntries.ts';
-import { readableThread } from '../runtime/threadRuntime.ts';
+import { commandOutputRefused, readableThread } from '../runtime/threadRuntime.ts';
 import type { ReadableThread, ThreadHandle } from '../runtime/threadRuntime.ts';
 import { serveHostHttp } from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
@@ -118,8 +118,13 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  *   through the app that holds the connection), for an app drawn in the session's own thread,
  *   answered by the orchestration's `McpAppRequests` (`ThreadHandle.mcpApps`).
  * - `orchestration.getTurnItem`: one of the session's thread's items read whole on demand
- *   (`ThreadHandle.turnItem`, conversation-client `state/mcpApps.ts`): the result an MCP app's
- *   tool returned, which the thread's projection leaves out, for the app's frame to hand the app.
+ *   (`ThreadHandle.turnItem`): what the thread's projection leaves out, for a row the person opens
+ *   (conversation-client `state/itemSource.ts`) and for an MCP app's frame, which hands the app
+ *   the result its tool returned (`state/mcpApps.ts`).
+ * - `orchestration.subscribeCommandOutput`: one command's output while a client shows its row open
+ *   (`ThreadHandle.commandOutput`, conversation-client `state/itemSource.ts`): the bounded tail,
+ *   what it prints as it runs, then its final output. The host refused it from CON-222 until the
+ *   work log drew it.
  * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
  *   CON-232): an attachment's chunks, which conversation-client sends before the message that
  *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
@@ -137,11 +142,9 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  *   `state/sideChats.ts`), which a client finds them by: t3's client read them from its shell,
  *   which the host no longer serves (CON-222). A session that offers none lists none.
  *
- * t3's client called two more, which the host served until no client called them (42.55,
- * CON-223, removed it) and refuses like any other since (CON-222):
- * `orchestration.subscribeCommandOutput` (a command row's live output; conversation-client keeps
- * the fold of its frames, `state/commandOutput.ts`, but subscribes to none) and
- * `orchestration.subscribeShell` (the thread list's shell).
+ * t3's client called one more, which the host served until no client called it (42.55, CON-223,
+ * removed it) and refuses like any other since (CON-222): `orchestration.subscribeShell` (the
+ * thread list's shell).
  */
 export const SERVED_METHODS = [
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
@@ -149,6 +152,7 @@ export const SERVED_METHODS = [
   WS_METHODS.subscribeServerConfig,
   WS_METHODS.serverProbe,
   ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+  ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
   MCP_APPS_WS_METHODS.mcpAppsCallTool,
   MCP_APPS_WS_METHODS.mcpAppsToolInfo,
   MCP_APPS_WS_METHODS.mcpAppsReadResource,
@@ -382,9 +386,10 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  * The host as a t3 environment: one per session, so the session id is its environment id (the
  * id a client checks the config against). It advertises no optional capability but the one every
  * protocol-2 server sends, `freshContext` (a message sent with `freshContext: true` starts a
- * new provider session in the same thread, which the composer's `/clear` arms: CON-262) and,
- * where the session offers them, `sideChats` (`/side` and `/btw`: `ThreadHandle.sideChats`): what
- * it does not serve, a client does not offer.
+ * new provider session in the same thread, which the composer's `/clear` arms: CON-262),
+ * `commandOutputStreaming` (`orchestration.subscribeCommandOutput`) and, where the session offers
+ * them, `sideChats` (`/side` and `/btw`: `ThreadHandle.sideChats`): what it does not serve, a
+ * client does not offer.
  *
  * Anyone who reaches the port reads it, before any credential (`/.well-known/consola/environment`), so
  * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
@@ -410,6 +415,7 @@ export const hostEnvironment = (options: {
       repositoryIdentity: false,
       inlineMessageContext: true,
       freshContext: true,
+      commandOutputStreaming: true,
       ...(options.sideChats ? { sideChats: true } : {}),
     },
   };
@@ -833,6 +839,13 @@ const layerHandlers = (
                   ),
                 ),
           ),
+        // t3's `ws.ts` handler, for the session's own thread and its side chats alone.
+        [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: ({ threadId: asked, itemId }) => {
+          if (asked === threadId) return runtime.commandOutput(itemId);
+          return runtime.sideChats === null
+            ? Stream.fail(commandOutputRefused(asked))
+            : runtime.sideChats.commandOutput(asked, itemId);
+        },
         [MCP_APPS_WS_METHODS.mcpAppsCallTool]: (input) =>
           ownApp(input, () => runtime.mcpApps.callTool(input)),
         [MCP_APPS_WS_METHODS.mcpAppsToolInfo]: (input) =>

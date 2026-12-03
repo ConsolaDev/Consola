@@ -647,7 +647,7 @@ describe('the session host, served over the core (listenSessionHost)', () => {
         environmentId: 'session-sprocket-env',
         label: 'Consola host',
         orchestrationProtocolVersion: 2,
-        capabilities: { freshContext: true, sideChats: true },
+        capabilities: { freshContext: true, commandOutputStreaming: true, sideChats: true },
       });
     },
   );
@@ -1242,13 +1242,12 @@ describe('the session host, served over the core (listenSessionHost)', () => {
   );
 
   it(
-    'answers a method it does not serve with NotOfferedByHost: orchestration.getTurnDiff, subscribeDeviceState, and the three only t3’s client called',
+    'answers a method it does not serve with NotOfferedByHost: orchestration.getTurnDiff, subscribeDeviceState, and the ones only t3’s client called',
     () =>
       withServedReplay('simple', ({ spec, handle, prompt, connect }) =>
         Effect.gen(function* () {
           for (const method of [
             ORCHESTRATION_V2_WS_METHODS.getTurnDiff,
-            ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
             ORCHESTRATION_V2_WS_METHODS.subscribeShell,
             WS_METHODS.projectsSearchContents,
             WS_METHODS.projectsListEntries,
@@ -1279,13 +1278,7 @@ describe('the session host, served over the core (listenSessionHost)', () => {
             Effect.exit,
           );
           notOffered(device, WS_METHODS.subscribeDeviceState);
-          // Served until no client called them (42.55), refused like any other since, for the
-          // session's own thread and folder too.
-          const commandOutput = yield* client[ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]({
-            threadId: ThreadId.make(spec.sessionId),
-            itemId: TurnItemId.make('item:sprocket:1'),
-          }).pipe(Stream.runDrain, Effect.exit);
-          notOffered(commandOutput, ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput);
+          // Served until no client called it (42.55), refused like any other since.
           const shell = yield* client[ORCHESTRATION_V2_WS_METHODS.subscribeShell]({
             requestCompletionMarker: true,
           }).pipe(Stream.runDrain, Effect.exit);
@@ -1307,6 +1300,91 @@ describe('the session host, served over the core (listenSessionHost)', () => {
           });
           yield* runTheTurn(handle, prompt);
         }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    "streams a command's output while it runs, then its final output, for the session's thread and its side chats alone",
+    () =>
+      withServedReplay(
+        'command_output_streaming',
+        ({ spec, handle, prompt, connect }) =>
+          Effect.gen(function* () {
+            const { client, initialConfig } = yield* connect();
+            expect(initialConfig.environment.capabilities.commandOutputStreaming).toBe(true);
+            const own = ThreadId.make(spec.sessionId);
+            const follow = (threadId: ThreadId, itemId: TurnItemId) =>
+              client[ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]({ threadId, itemId });
+            yield* handle.dispatch(prompt);
+            const running = yield* waitForSnapshot(handle, (current) =>
+              current.turnItems.some((item) => item.type === 'command_execution'),
+            );
+            const command = running.turnItems.find((item) => item.type === 'command_execution');
+            if (command === undefined) return yield* Effect.die(new Error('no command'));
+            expect(command.status).toBe('running');
+            // A client that stops leaves the command, and other clients, to run on.
+            yield* follow(own, command.id).pipe(Stream.take(1), Stream.runDrain);
+            const frames = yield* follow(own, command.id).pipe(
+              Stream.runCollect,
+              Effect.timeout(Duration.seconds(30)),
+            );
+            const live = frames.filter((frame) => frame.running);
+            expect(live.map((frame) => frame.text).join('')).toContain('stream line 1');
+            expect(frames.at(-1)).toMatchObject({ kind: 'replace', running: false });
+            expect(frames.at(-1)?.text).toContain('progress 100%');
+            // Following it once it ended answers its final output and ends.
+            const after = yield* follow(own, command.id).pipe(Stream.runCollect);
+            expect(after).toEqual([frames.at(-1)]);
+
+            // A side chat is served; what it has no command under is said, as t3's hub says it.
+            const sideChatId = ThreadId.make(`${spec.sessionId}-side-1`);
+            yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+              type: 'thread.fork',
+              createdBy: 'user',
+              creationSource: 'web',
+              commandId: CommandId.make(`command:${spec.sessionId}:fork`),
+              sourceThreadId: own,
+              targetThreadId: sideChatId,
+              sourcePoint: { type: 'latest_stable' },
+              title: 'Side chat',
+              sideChat: true,
+            });
+            const refusal = (threadId: ThreadId, itemId: TurnItemId) =>
+              follow(threadId, itemId).pipe(
+                Stream.runDrain,
+                Effect.flip,
+                Effect.map((error) => ({ tag: error._tag, message: error.message })),
+              );
+            const noCommand = {
+              tag: 'OrchestrationV2CommandOutputError',
+              message: 'No such command.',
+            };
+            expect(yield* refusal(sideChatId, TurnItemId.make('item:sprocket:1'))).toEqual(
+              noCommand,
+            );
+            expect(yield* refusal(own, TurnItemId.make('item:sprocket:1'))).toEqual(noCommand);
+            // Any other thread is refused, whatever its items.
+            const other = ThreadId.make('session-sprocket-other');
+            expect(yield* refusal(other, command.id)).toEqual({
+              tag: 'OrchestrationV2CommandOutputError',
+              message: `This host serves one thread, not ${other}.`,
+            });
+            yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+          }),
+        undefined,
+        undefined,
+        {
+          // The command's result comes a moment after it started, so it is followed as it runs.
+          recording: (transcript) => ({
+            ...transcript,
+            entries: transcript.entries.map((entry) =>
+              entry.type === 'emit_inbound' && entry.label === 'user'
+                ? { ...entry, afterMs: 3000 }
+                : entry,
+            ),
+          }),
+        },
       ),
     REPLAY_TIMEOUT_MS,
   );

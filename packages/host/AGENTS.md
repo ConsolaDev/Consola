@@ -533,6 +533,9 @@ type ThreadServerView = {
   `ws.ts` does, `projectTurnItemForDetail`): what the thread's projection
   leaves out, such as the result an MCP app's tool returned, which its frame
   hands the app.
+- `commandOutput(itemId)` is one of the thread's commands' output (the
+  orchestration's `CommandOutputHub`): the bounded tail, what the command
+  prints as it runs, then its final output, which ends the stream.
 - `appDocument(attachmentId)` is an MCP app's document as the orchestration
   saved it (`McpAppSnapshot`, under its state folder's `userdata/attachments`,
   found as its attachment store finds one, `resolveAttachmentPathById`): its
@@ -671,11 +674,12 @@ port does not close an idle chat.
   (its `AGENTS.md`, "How it connects").
 - **What is served** is `SERVED_METHODS`, the one list, with why each is
   there and who calls it: what `@consola/conversation-client` calls, and
-  nothing else. t3's client also called `orchestration.subscribeCommandOutput`
-  and `orchestration.subscribeShell`, which the host served until no client
-  called them (42.55, CON-223, removed it) and refuses like any other method
-  since (CON-222). It refused `server.refreshProviders` from CON-222 too, until
-  the composer's menus came back (CON-262, below). The list:
+  nothing else. t3's client also called `orchestration.subscribeShell`, which
+  the host served until no client called it (42.55, CON-223, removed it) and
+  refuses like any other method since (CON-222). It refused
+  `server.refreshProviders` from CON-222 too, until the composer's menus came
+  back (CON-262, below), and `orchestration.subscribeCommandOutput`, until the
+  work log drew a command's output as it runs. The list:
   `orchestration.subscribeThread` and `orchestration.dispatchCommand` (the
   thread), `subscribeServerConfig`
   (a client's session, `@consola/conversation-client`'s `rpc/session.ts` as
@@ -687,9 +691,13 @@ port does not close an idle chat.
   app drawn in the session's own thread; another thread, or a context for
   another conversation, is `McpAppRequestError` `not-an-app` before the
   orchestration is asked), and `orchestration.getTurnItem` (one of the
-  session's thread's items read whole, `ThreadHandle.turnItem`: the frame
-  reads the result an app's tool returned, which the projection leaves out;
-  another thread is t3's typed not-found error), and the two the composer's
+  session's thread's items read whole, `ThreadHandle.turnItem`: what the
+  projection leaves out, for a row the person opens, and for an app's frame,
+  which hands the app the result its tool returned; another thread is t3's
+  typed not-found error), `orchestration.subscribeCommandOutput` (one
+  command's output while its row is open, `ThreadHandle.commandOutput`: live
+  as it runs, then its final output; another thread is t3's
+  `OrchestrationV2CommandOutputError`), and the two the composer's
   menus read (CON-262): `server.refreshProviders` (the slash commands and
   skills of the session's folder, which the `/` and `$` menus list:
   `refreshSessionProviders`, one scan of the session's own folder on the
@@ -748,7 +756,8 @@ port does not close an idle chat.
   session id, it advertises no optional capability but `freshContext` (a
   message sent with `freshContext: true` starts a new provider session in the
   same thread, which the composer's `/clear` arms, CON-262; `message.dispatch`
-  carries it to the orchestration as it is) and, where the session offers
+  carries it to the orchestration as it is), `commandOutputStreaming` (it
+  serves `orchestration.subscribeCommandOutput`) and, where the session offers
   them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`; an agent
   run's session does not): what the host does not serve, a client does not
   offer. Its auth descriptor is its access's (the session

@@ -21,6 +21,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProviderInstanceId,
   ThreadId,
+  TurnItemId,
 } from '@consola/conversation';
 import { WS_METHODS } from '@consola/orchestration/serverWire.ts';
 import { readMachineRefusal } from '@consola/runner-protocol';
@@ -1019,9 +1020,26 @@ describe('the machine host', () => {
             threadId: sideChatId,
             onlyIfUnused: true,
           }).pipe(Effect.flip);
-          return { read, write, remove };
+          // Nor does it follow a command's output there, or in the other session's own thread.
+          const outputs = yield* Effect.forEach(
+            [sideChatId, ThreadId.make('session-sprocket-asks')],
+            (threadId) =>
+              client.client[ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]({
+                threadId,
+                itemId: TurnItemId.make('item:sprocket:1'),
+              }).pipe(
+                Stream.runDrain,
+                Effect.flip,
+                Effect.map((error) => error.message),
+              ),
+          );
+          return { read, write, remove, outputs };
         }),
       );
+      expect(foreign.outputs).toEqual([
+        `This host serves one thread, not ${sideChatId}.`,
+        'This host serves one thread, not session-sprocket-asks.',
+      ]);
       expect(String(foreign.read)).toContain(sideChatId);
       for (const refusal of [foreign.write, foreign.remove]) {
         expect(refusal.message).toBe(
