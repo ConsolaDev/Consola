@@ -44,6 +44,7 @@ import {
   ProviderInstanceId,
   ProviderDriverKind,
   ProviderSessionId,
+  PROVIDER_SIGNED_OUT_CODE,
   ProviderTurnId,
   RunAttemptId,
   RunId,
@@ -10438,10 +10439,12 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, 'failed');
       if (terminal.status !== 'failed') return;
-      assert.include(terminal.failure.message, 'run `claude auth login`');
-      assert.include(terminal.failure.message, configDir);
-      assert.include(terminal.failure.message, JSON.stringify(cwd));
-      assert.notInclude(terminal.failure.message, 'repeated API errors');
+      assert.equal(
+        terminal.failure.message,
+        `Claude is signed out. Run \`claude auth login\` with CLAUDE_CONFIG_DIR set to ${JSON.stringify(configDir)} on this machine, then send the message again. If you use an API key, check this profile's key instead.`,
+      );
+      assert.equal(terminal.failure.code, PROVIDER_SIGNED_OUT_CODE);
+      assert.equal(terminal.failure.class, 'provider_error');
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -10453,6 +10456,96 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       ),
     ),
   );
+
+  describe('a turn after one that failed signed out', () => {
+    const startTurn = Effect.fnUntraced(function* (
+      harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
+      ordinal: number,
+    ) {
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make(`attempt-claude-signed-out-${ordinal}`),
+          providerTurnOrdinal: ordinal,
+          text: 'Continue.',
+          attachments: [],
+        }),
+      );
+    });
+    const failSignedOut = Effect.fnUntraced(function* (
+      harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
+      apiErrorStatus?: number,
+    ) {
+      yield* Queue.offerAll(harness.sdkMessages, [
+        makeAssistantErrorFrame({
+          uuid: '00000000-0000-4000-8000-000000000616',
+          error: 'authentication_failed',
+        }),
+        makeResultFrame({
+          uuid: '00000000-0000-4000-8000-000000000617',
+          result: 'Not logged in.',
+          isError: true,
+          terminalReason: 'api_error',
+          ...(apiErrorStatus === undefined ? {} : { apiErrorStatus }),
+        }),
+      ]);
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert.equal(terminal.status, 'failed');
+    });
+    const provided = Effect.provide(
+      Layer.mergeAll(
+        IdAllocator.layer,
+        McpProviderSessions.layer,
+        NodeServices.layer,
+        NodeCrypto.layer,
+      ),
+    );
+
+    it.effect('starts a fresh process that resumes the conversation, to read the new sign-in', () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({ freshQueueOnReopen: true });
+        yield* startTurn(harness, 1);
+        yield* failSignedOut(harness);
+        assert.lengthOf(harness.processQueues, 1);
+
+        yield* startTurn(harness, 2);
+        assert.lengthOf(harness.processQueues, 2);
+        assert.equal(harness.getOpenedOptions()?.resume, WAKE_NATIVE_SESSION);
+
+        yield* harness.offerAndWait(makeResultFrame({ uuid: 'signed-in-result', result: 'Done.' }));
+        const terminal = yield* Queue.take(harness.terminalReceipts);
+        assert.equal(terminal.status, 'completed');
+
+        // It is signed in now: the next turn reuses the process.
+        yield* startTurn(harness, 3);
+        assert.lengthOf(harness.processQueues, 2);
+      }).pipe(provided),
+    );
+
+    it.effect('keeps a process that runs background work', () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({ freshQueueOnReopen: true });
+        yield* startTurn(harness, 1);
+        yield* harness.offerAndWait(wakeTaskStarted);
+        yield* failSignedOut(harness);
+        assert.isTrue(yield* harness.hasPendingBackgroundWork);
+        yield* startTurn(harness, 2);
+        assert.lengthOf(harness.processQueues, 1);
+      }).pipe(provided),
+    );
+
+    it.effect('reuses the process after a 403, which signing in does not fix', () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({ freshQueueOnReopen: true });
+        yield* startTurn(harness, 1);
+        yield* failSignedOut(harness, 403);
+        yield* startTurn(harness, 2);
+        assert.lengthOf(harness.processQueues, 1);
+      }).pipe(provided),
+    );
+  });
 
   it.effect('shows a 403 permission error instead of the login hint', () =>
     Effect.gen(function* () {

@@ -45,6 +45,7 @@ import {
   isOrchestrationV2WorkActive,
   OrchestrationV2ProviderGoal,
   parseGoalCommand,
+  PROVIDER_SIGNED_OUT_CODE,
   ProviderDriverKind,
   isDelegatedAppThread,
   ThreadId,
@@ -6983,6 +6984,10 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                     input.failureMessage === notification.nativeMessage))
               ) {
                 failure = { ...failure, class: 'transport_error' };
+              }
+              // Codex names a sign-in it can no longer renew; signing in again fixes it.
+              if (failure.code === 'unauthorized') {
+                failure = { ...failure, code: PROVIDER_SIGNED_OUT_CODE };
               }
               const failureItemId = codexFailureItemId(input.context);
               return {

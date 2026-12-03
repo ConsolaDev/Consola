@@ -1,4 +1,5 @@
 import { assert } from '@effect/vitest';
+import { PROVIDER_SIGNED_OUT_CODE } from '@consola/conversation';
 import type { ProviderReplayTranscript } from '@consola/conversation';
 
 import type { OrchestratorV2ScenarioResult } from '../../OrchestratorScenario.ts';
@@ -13,7 +14,7 @@ import {
 
 const AUTH_ERROR_TEXT = 'Failed to authenticate. API Error: 401 Invalid authentication credentials';
 const AUTH_FAILURE_TEXT =
-  "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread. For API-key authentication, check this instance's configured credentials.";
+  "Claude is signed out. Run `claude auth login` on this machine, then send the message again. If you use an API key, check this profile's key instead.";
 
 export function assertClaudeResultIsErrorOutput(
   result: OrchestratorV2ScenarioResult,
@@ -49,7 +50,7 @@ export function assertClaudeResultIsErrorOutput(
   assert.isDefined(errorItem);
   if (errorItem?.type !== 'error') throw new Error('expected error item');
   assert.equal(errorItem.failure.message, AUTH_FAILURE_TEXT);
-  assert.equal(errorItem.failure.code, 'api_error_401');
+  assert.equal(errorItem.failure.code, PROVIDER_SIGNED_OUT_CODE);
   assert.equal(errorItem.failure.class, 'provider_error');
 
   const run1AssistantTexts = projection.turnItems.flatMap((item) =>

@@ -111,6 +111,7 @@ import {
   isCompactionCommandMessage,
   parseGoalCommand,
   OrchestrationV2ProviderGoal,
+  PROVIDER_SIGNED_OUT_CODE,
   ProviderDriverKind,
   isDelegatedAppThread,
 } from '@consola/conversation';
@@ -5851,6 +5852,8 @@ interface ClaudeLiveQueryContext {
   claudeCodeVersion: string | undefined;
   permissionMode: PermissionMode;
   stopping: boolean;
+  // Its last turn failed signed out: only a process started after the sign-in reads it for sure.
+  signedOut: boolean;
   // A turn that had not attached when the CLI exited fails its start with this cause.
   exitCause: Cause.Cause<ClaudeAgentSdkQueryRunnerError> | undefined;
   readonly subagentsFromEarlierProcesses: ReadonlySet<ActiveClaudeSubagent>;
@@ -13297,10 +13300,18 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               resetTimes.length > 0 && resetTimes.every((time) => time !== null)
                 ? resetTimes.reduce((latest, time) => (time > latest ? time : latest), '')
                 : null;
+            // Only where the sign-out is what ended the turn, never an error the CLI listed itself.
+            const signedOut =
+              resultFailure !== null &&
+              !permissionDenied &&
+              resultFailure.message === context.authenticationFailureMessage;
+            liveQuery.signedOut = signedOut;
             const terminalFailure =
               resultFailure?.class === 'usage_limit'
                 ? { ...resultFailure, resetAt }
-                : resultFailure;
+                : resultFailure !== null && signedOut
+                  ? { ...resultFailure, code: PROVIDER_SIGNED_OUT_CODE }
+                  : resultFailure;
             const status = interrupted
               ? 'interrupted'
               : limitedCompaction !== null
@@ -14298,7 +14309,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             existing.queryPolicyKey === queryPolicyKey &&
             !existing.stopping &&
             // A pinned head already decides where a fresh process resumes.
-            resumeSessionAt === undefined
+            (resumeSessionAt === undefined || existing.signedOut)
           ) {
             // Decided before the transcript read: with no pending wakeup then, none can fire during it.
             const keepsWork =
@@ -14308,7 +14319,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 nativeThreadId,
                 (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [],
               ));
-            if (yield* liveProcessMissedTranscriptMessages(existing)) {
+            if (existing.signedOut || (yield* liveProcessMissedTranscriptMessages(existing))) {
               if (keepsWork) {
                 yield* Effect.logWarning(
                   'orchestration-v2.claude-stale-process-kept-for-background-work',
@@ -14576,6 +14587,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             claudeCodeVersion: undefined,
             permissionMode: queryOptions.permissionMode,
             stopping: false,
+            signedOut: false,
             exitCause: undefined,
             handedOffSubagents: new Set(),
             subagentsFromEarlierProcesses: new Set(
