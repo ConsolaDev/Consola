@@ -1,9 +1,12 @@
 import type {
+  ClientCredentialsAnswer,
   DiscoverAnswer,
+  OptionsAnswer,
   RegisterAnswer,
   RelaySignIn,
   TokensAnswer,
 } from '../../application/connectionPorts.js';
+import { NO_CLIENT_CREDENTIALS_REASONS, isSecretAuthMethod } from '../../domain/mcpServiceAccount.js';
 import { NO_SIGN_IN_REASONS, isClientAuthMethod, isOwnReason } from '../../domain/mcpSignIn.js';
 import type {
   ClientAuthMethod,
@@ -15,9 +18,11 @@ import { boundedText } from './relayProbe.js';
 /** Where the relay's internal door makes a sign-in's requests (`apps/relay`, "Signing in"). */
 export const RELAY_SIGN_IN_PATHS = {
   discover: '/internal/oauth/discover',
+  options: '/internal/oauth/options',
   register: '/internal/oauth/register',
   exchange: '/internal/oauth/exchange',
   refresh: '/internal/oauth/refresh',
+  clientCredentials: '/internal/oauth/client-credentials',
   revoke: '/internal/oauth/revoke',
 } as const;
 
@@ -109,6 +114,50 @@ export function readDiscoverAnswer(value: unknown): DiscoverAnswer | null {
     issPromised: value.issPromised,
     authMethods: [...(methods as ClientAuthMethod[])],
   };
+}
+
+/** Where a server's client id and secret are exchanged, read strictly; null for anything else. */
+function readClientCredentialsAnswer(value: unknown): ClientCredentialsAnswer | null {
+  if (!isRecord(value)) return null;
+  if (value.kind === 'none') {
+    const reason = NO_CLIENT_CREDENTIALS_REASONS.find((each) => each === value.reason);
+    return hasExactly(value, ['kind', 'reason']) && reason !== undefined
+      ? { kind: 'none', reason }
+      : null;
+  }
+  const keys = ['kind', 'issuer', 'tokenEndpoint', 'revocationEndpoint', 'resource', 'authMethod'];
+  if (
+    value.kind !== 'offered' ||
+    !hasExactly(value, keys) ||
+    !text(value.issuer, TEXT) ||
+    !text(value.tokenEndpoint, TEXT) ||
+    !URL.canParse(value.tokenEndpoint) ||
+    !textOrNull(value.revocationEndpoint, TEXT) ||
+    !text(value.resource, TEXT) ||
+    !isSecretAuthMethod(value.authMethod)
+  ) {
+    return null;
+  }
+  return {
+    kind: 'offered',
+    issuer: value.issuer,
+    tokenEndpoint: value.tokenEndpoint,
+    revocationEndpoint: value.revocationEndpoint,
+    resource: value.resource,
+    authMethod: value.authMethod,
+  };
+}
+
+/** What `/options` answered, read strictly; null for anything else. */
+export function readOptionsAnswer(value: unknown): OptionsAnswer | null {
+  if (!isRecord(value) || value.kind !== 'options') return null;
+  if (!hasExactly(value, ['kind', 'signIn', 'clientCredentials'])) return null;
+  const signIn = readDiscoverAnswer(value.signIn);
+  const clientCredentials = readClientCredentialsAnswer(value.clientCredentials);
+  if (signIn === null || signIn.kind === 'relay_unavailable' || clientCredentials === null) {
+    return null;
+  }
+  return { kind: 'options', signIn, clientCredentials };
 }
 
 /** A refusal (by an OAuth error's code) or `unavailable`, read strictly; null for anything else. */
@@ -231,9 +280,11 @@ export function createRelaySignIn(options: {
 
   return {
     discover: (url) => ask('discover', { url }, readDiscoverAnswer),
+    options: (url) => ask('options', { url }, readOptionsAnswer),
     register: (input) => ask('register', input, readRegisterAnswer),
     exchange: (input) => ask('exchange', input, readTokensAnswer),
     refresh: (input) => ask('refresh', input, readTokensAnswer),
+    clientCredentials: (input) => ask('clientCredentials', input, readTokensAnswer),
     async revoke(input) {
       const answer = await ask('revoke', input, (value) =>
         isRecord(value) &&
