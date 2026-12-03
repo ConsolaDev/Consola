@@ -4433,6 +4433,60 @@
   overflow: auto;
 }
 
+.consola-conversation .cui-agent-foot {
+  position: relative;
+}
+
+/* The conversation waits on the person: a strip tucked under the bar's top edge, as a usage
+   limit's is over the message box. */
+.consola-conversation .cui-agent-waits {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  margin: 0 var(--space-4) -1px;
+  padding: 2px var(--space-2) 3px var(--space-3);
+  border: 1px solid var(--accent-a5);
+  border-bottom: 0;
+  border-radius: var(--radius-5) var(--radius-5) 0 0;
+  background: var(--accent-a2);
+  background-clip: padding-box;
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+.consola-conversation .cui-agent-waits-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-9);
+  box-shadow: 0 0 0 3px var(--accent-a4);
+}
+
+.consola-conversation .cui-agent-waits-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 2px;
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+/* Radix's ghost button reaches past its box by its padding; here it keeps to the strip. */
+.consola-conversation .cui-agent-waits-button {
+  flex: none;
+  box-sizing: border-box;
+  height: 24px;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-agent-waits {
+    animation: cui-limit-in 220ms ease-out both;
+  }
+}
+
 /* The bar in the composer's place. */
 .consola-conversation .cui-agent-bar {
   flex-direction: row;

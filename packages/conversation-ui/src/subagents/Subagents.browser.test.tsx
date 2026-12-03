@@ -25,6 +25,7 @@ import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
 import type { ConversationTimelineProps } from '../timeline/ConversationTimeline.tsx';
 import { forgetPlaces } from './places.ts';
 import { RING_CLOSING_MS, SubagentAvatar } from './SubagentAvatar.tsx';
+import { CONVERSATION_WAITS } from './SubagentBar.tsx';
 import { SubagentStage } from './SubagentStage.tsx';
 import { SubagentView } from './SubagentView.tsx';
 import type { SubagentViewProps } from './SubagentView.tsx';
@@ -618,6 +619,52 @@ describe('going back', () => {
     });
   });
 
+  it('keeps the row in sight in a short conversation that grew meanwhile', async () => {
+    const agent = agentItem('one', { title: 'Find timers', from: START });
+    const thread = (after: Parameters<typeof threadOf>[0]) =>
+      withRecords(
+        threadOf([prompt('ask', 'Look.'), agent, ...after], [run(RUN_1, 'running')]),
+        [agentRecord(agent)],
+      );
+    const tall = Array.from({ length: 40 }, (_, index) => `Line ${index} of the answer.`).join(
+      '\n\n',
+    );
+    const { container, rerender } = await render(<App projection={thread([])} />, { height: 400 });
+    await frames(4);
+    await click(rowOf(container));
+    // While the person is in the subagent, an answer far taller than the list comes.
+    await rerender(<App projection={thread([answer('end', tall, { at: 60 })])} />);
+    await key('{Enter}');
+    await frames(8);
+
+    const list = scrollerOf(container);
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight * 2);
+    expect(document.activeElement).toBe(rowOf(container));
+    const row = rowOf(container).getBoundingClientRect();
+    expect(row.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top);
+    expect(row.bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom);
+    // Away from the end, it says so.
+    expect(container.querySelector('.cui-to-end')).not.toBeNull();
+  });
+
+  it('follows the end again in a conversation that is at it', async () => {
+    const agent = agentItem('one', { title: 'Find timers', from: START });
+    const thread = (after: Parameters<typeof threadOf>[0]) =>
+      withRecords(
+        threadOf([prompt('ask', 'Look.'), agent, ...after], [run(RUN_1, 'running')]),
+        [agentRecord(agent)],
+      );
+    const { container, rerender } = await render(<App projection={thread([])} />, { height: 400 });
+    await frames(4);
+    await click(rowOf(container));
+    await key('{Enter}');
+    await frames(8);
+    await rerender(<App projection={thread(manyLines(100, 130))} />);
+    await frames(8);
+    const list = scrollerOf(container);
+    expect(list.scrollHeight - list.scrollTop - list.clientHeight).toBeLessThanOrEqual(2);
+  });
+
   it('finds the row in a conversation that was never drawn, and says once that it has', async () => {
     const onReturned = vi.fn();
     const view = await draw(
@@ -739,6 +786,36 @@ describe('a subagent’s own view', () => {
     await click(one(container, '.cui-agent-of-button'));
     await click(one(container, '.cui-agent-bar-button'));
     expect(onOpenParent).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that the conversation waits for an answer, and opens it', async () => {
+    const onAnswer = vi.fn();
+    const onOpenParent = vi.fn();
+    const { container, rerender } = await render(view({ onOpenParent }));
+    await frames();
+    const told = () => one(container, '.cui-agent-foot > [role="status"]').textContent;
+    expect(container.querySelector('.cui-agent-waits')).toBeNull();
+    expect(told()).toBe('');
+
+    await rerender(view({ onOpenParent, onAnswer }));
+    await frames();
+    expect(one(container, '.cui-agent-waits-words').textContent).toBe(CONVERSATION_WAITS);
+    expect(told()).toBe(`${CONVERSATION_WAITS}.`);
+    // Attached to the bar, and within its width, once it has come in.
+    await Promise.all(
+      one(container, '.cui-agent-waits')
+        .getAnimations()
+        .map((each) => each.finished),
+    );
+    const strip = one(container, '.cui-agent-waits').getBoundingClientRect();
+    const bar = one(container, '.cui-agent-bar').getBoundingClientRect();
+    expect(strip.bottom).toBeCloseTo(bar.top + 1, 0);
+    expect(strip.width).toBeLessThan(bar.width);
+    // It takes no keyboard as it comes.
+    expect(container.contains(document.activeElement)).toBe(false);
+    await click(one(container, '.cui-agent-waits-button'));
+    expect(onAnswer).toHaveBeenCalledOnce();
+    expect(onOpenParent).not.toHaveBeenCalled();
   });
 
   it('takes the keyboard to the way back only when asked, and once', async () => {

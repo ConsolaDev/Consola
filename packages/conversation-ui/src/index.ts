@@ -112,10 +112,13 @@ export {
   subagentStatusWord,
   type SubagentTiming,
 } from './subagents/status.ts';
+export { type SubagentModel, subagentModel } from './subagents/agents.ts';
 export { subagentTimingOf } from './subagents/runless.ts';
 export { SubagentStage, type SubagentStageProps } from './subagents/SubagentStage.tsx';
 export { SubagentView, type SubagentViewProps } from './subagents/SubagentView.tsx';
 export {
+  ANSWER_IT,
+  CONVERSATION_WAITS,
   OPEN_PARENT,
   RUNS_ON_ITS_OWN,
   SubagentBar,

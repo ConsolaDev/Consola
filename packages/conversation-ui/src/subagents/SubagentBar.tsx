@@ -23,6 +23,9 @@ export const RUNS_ON_ITS_OWN = 'Runs on its own';
 export const OPEN_PARENT = 'Open parent';
 /** What the bar says until the subagent has started. */
 export const STARTING = 'Starting';
+/** What the strip over the bar says while the conversation waits on the person. */
+export const CONVERSATION_WAITS = 'The conversation waits for your answer';
+export const ANSWER_IT = 'Open';
 
 export interface SubagentBarProps {
   /** The harness it runs on. */
@@ -38,6 +41,33 @@ export interface SubagentBarProps {
   /** A host runs it, so its time counts while it works. */
   readonly live?: boolean | undefined;
   readonly onOpenParent: () => void;
+  /**
+   * The conversation waits for the person's answer (an approval, a question), which nothing here
+   * can give: opens it. Left out while it waits for nothing.
+   */
+  readonly onAnswer?: (() => void) | undefined;
+}
+
+/** The strip over the bar: the conversation waits on the person, who is in here. */
+function WaitingStrip({ onAnswer }: { readonly onAnswer: () => void }) {
+  return (
+    <div className="cui-agent-waits">
+      <span aria-hidden="true" className="cui-agent-waits-dot" />
+      <span aria-hidden="true" className="cui-agent-waits-words">
+        {CONVERSATION_WAITS}
+      </span>
+      <Button
+        aria-label={`${ANSWER_IT} the conversation`}
+        className="cui-agent-waits-button"
+        onClick={onAnswer}
+        size="1"
+        type="button"
+        variant="ghost"
+      >
+        {ANSWER_IT}
+      </Button>
+    </div>
+  );
 }
 
 /** "Working 1m 5s", "Done in 2m 10s", or the status word alone. */
@@ -67,6 +97,7 @@ export function SubagentBar({
   agent,
   live = true,
   onOpenParent,
+  onAnswer,
 }: SubagentBarProps) {
   // A model's name and level can be what its harness was told, so they are labels like any other.
   const runsOn = cleanLabel(modelLabel ?? providerName ?? '') || 'Subagent';
@@ -74,41 +105,48 @@ export function SubagentBar({
     agent !== null ? subagentStatusWord(agent.status, live) : live ? STARTING : 'Not available';
   return (
     <div className="consola-conversation cui-composer" data-composer="subagent">
-      <section aria-label="Subagent" className="cui-composer-card cui-agent-bar">
-        <SubagentAvatar
-          driver={driver}
-          live={live}
-          name={providerName}
-          status={agent?.status ?? 'pending'}
-        />
-        <div className="cui-agent-bar-words">
-          <span className="cui-agent-bar-who">
-            <span className="cui-agent-bar-model">{runsOn}</span>
-            {effortLabel == null ? null : (
-              <span className="cui-agent-bar-effort">{cleanLabel(effortLabel)}</span>
-            )}
-          </span>
-          {/* Said to a screen reader once per change, below, without the time that counts. */}
-          <span aria-hidden="true" className="cui-agent-bar-status">
-            <StatusLine agent={agent} live={live} />
-          </span>
-          <span className="cui-visually-hidden" role="status">
-            Subagent: {said}
-          </span>
+      <div className="cui-agent-foot">
+        {/* Always there, so what comes into it is said. */}
+        <div className="cui-visually-hidden" role="status">
+          {onAnswer === undefined ? null : `${CONVERSATION_WAITS}.`}
         </div>
-        <span className="cui-agent-bar-note">{RUNS_ON_ITS_OWN}</span>
-        <Button
-          className="cui-agent-bar-button"
-          color="gray"
-          onClick={onOpenParent}
-          size="2"
-          type="button"
-          variant="ghost"
-        >
-          <ArrowUpLeftIcon />
-          {OPEN_PARENT}
-        </Button>
-      </section>
+        {onAnswer === undefined ? null : <WaitingStrip onAnswer={onAnswer} />}
+        <section aria-label="Subagent" className="cui-composer-card cui-agent-bar">
+          <SubagentAvatar
+            driver={driver}
+            live={live}
+            name={providerName}
+            status={agent?.status ?? 'pending'}
+          />
+          <div className="cui-agent-bar-words">
+            <span className="cui-agent-bar-who">
+              <span className="cui-agent-bar-model">{runsOn}</span>
+              {effortLabel == null ? null : (
+                <span className="cui-agent-bar-effort">{cleanLabel(effortLabel)}</span>
+              )}
+            </span>
+            {/* Said to a screen reader once per change, below, without the time that counts. */}
+            <span aria-hidden="true" className="cui-agent-bar-status">
+              <StatusLine agent={agent} live={live} />
+            </span>
+            <span className="cui-visually-hidden" role="status">
+              Subagent: {said}
+            </span>
+          </div>
+          <span className="cui-agent-bar-note">{RUNS_ON_ITS_OWN}</span>
+          <Button
+            className="cui-agent-bar-button"
+            color="gray"
+            onClick={onOpenParent}
+            size="2"
+            type="button"
+            variant="ghost"
+          >
+            <ArrowUpLeftIcon />
+            {OPEN_PARENT}
+          </Button>
+        </section>
+      </div>
     </div>
   );
 }
