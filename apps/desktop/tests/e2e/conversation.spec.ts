@@ -231,6 +231,100 @@ test('a new session is a conversation on the machine host, which runs on while i
   }
 });
 
+/** The `command_output_streaming` fixture's message and answer (t3's prompt). */
+const COMMAND_MESSAGE =
+  "Run this exact shell command in the foreground and wait for it to finish: `for i in 1 2 3 4; do printf '\\033[32mstream line %s\\033[0m\\n' $i; sleep 1; done; printf 'progress 50%%\\rprogress 100%%\\n'`. Then respond exactly: command output fixture complete";
+const COMMAND_ANSWER = 'command output fixture complete';
+
+test('a finished turn folds to its answer, and an opened command shows its output', async () => {
+  test.setTimeout(180_000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-conversation-'));
+  const folder = path.join(root, 'catalog-portal');
+  fs.mkdirSync(folder);
+  const stub = path.join(root, 'claude');
+  fs.writeFileSync(stub, FAKE_CLAUDE, { mode: 0o755 });
+  const userDataDir = createProfileDir();
+  const { app, page } = await launchElectron({
+    userDataDir,
+    env: {
+      CONSOLA_TEST_MACHINE_HOST: REPLAY,
+      CONSOLA_E2E_NODE: process.execPath,
+      CONSOLA_E2E_REPLAY: 'command_output_streaming',
+    },
+  });
+  try {
+    await page.evaluate(
+      async ({ folder, stub }) => {
+        await window.harnessStateAPI.addHarness({
+          id: 'sprocket',
+          driverId: 'claude',
+          name: 'Sprocket',
+          binaryPath: stub,
+          configDir: `${folder}-claude-config`,
+          accentColor: '#555555',
+        });
+        const workspace = await window.workspaceAPI.createWorkspace(
+          'Sprocket',
+          folder,
+          false,
+          'sprocket',
+        );
+        await window.workspaceAPI.createSession(workspace.id, {
+          name: 'Catalog stream',
+          nameIsUserSet: true,
+          workspaceId: workspace.id,
+          instanceId: 'work-log',
+          harnessId: 'sprocket',
+          model: 'claude-sonnet-4-6',
+          scopeId: workspace.scopes[0].id,
+        });
+      },
+      { folder, stub },
+    );
+    await page
+      .getByRole('navigation', { name: 'Workspaces', exact: true })
+      .getByRole('button', { name: /Sprocket/ })
+      .click();
+    await sessionRow(page, 'Catalog stream').click();
+    await pane(page)
+      .getByRole('button', { name: /Load the folder/ })
+      .click({ timeout: 90_000 });
+    const composer = pane(page).locator('.cui-composer textarea');
+    await expect(composer).toBeVisible({ timeout: 90_000 });
+    await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
+    await composer.fill(COMMAND_MESSAGE);
+    await composer.press('Enter');
+    await expect(pane(page).locator('.cui-assistant-message').last()).toHaveText(COMMAND_ANSWER, {
+      timeout: 60_000,
+    });
+
+    // The turn is over: it folds to its time and its answer, its command out of sight.
+    const fold = pane(page).getByRole('button', { name: /^Worked/ });
+    const command = pane(page).getByRole('button', { name: /stream line %s/ });
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await expect(command).toHaveCount(0);
+
+    // Opened, the command is one line. Its output is read from the host once its row is opened.
+    await fold.click();
+    await expect(command).toHaveAttribute('aria-expanded', 'false');
+    await expect(pane(page)).not.toContainText('stream line 4');
+    await command.click();
+    const output = pane(page).locator('.cui-log-output');
+    await expect(output).toContainText('stream line 4', { timeout: 30_000 });
+    await expect(output).toContainText('progress 100%');
+
+    // Folded again, the answer alone is left.
+    await fold.click();
+    await expect(command).toHaveCount(0);
+    await expect(output).toHaveCount(0);
+    await expect(pane(page).locator('.cui-assistant-message').last()).toHaveText(COMMAND_ANSWER);
+  } finally {
+    await app.close().catch(() => undefined);
+    removeProfile(userDataDir);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a refusal waits for Try again, and the pane shown again asks again', async () => {
   test.setTimeout(180_000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-conversation-'));
