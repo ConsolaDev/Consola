@@ -2484,7 +2484,7 @@ format's alone (factory-spec's `Marketplace`), and the database's older names
 
 | Kind | What it is | Where its plugins show | When they are read |
 | --- | --- | --- | --- |
-| `list` | a public list Consola keeps (`KEPT_LISTS`, `shared/pluginLists.ts`) | Available, for every workspace | its own repository's with it; the rest when opened; installed ones daily |
+| `list` | a public list Consola keeps (`KEPT_LISTS`, `shared/pluginLists.ts`) | Available, for every workspace | its own repository's with it, every 18 hours; the rest when opened; installed ones every 18 hours |
 | `link` | a public repository, or a folder of one, someone linked | its own page, and what is installed | when opened; installed ones daily |
 | `private` | a private repository of the workspace | Available, in that workspace | by its sync |
 
@@ -2516,8 +2516,10 @@ installs, updates and runs read what was stored.
     `repository_unavailable` or `github_rate_limited`;
   - `GET /api/plugin-sources/{sourceId}`: a source and its plugins, each
     `ready`, `refused` (with why) or `not_read` (no files Consola may offer now);
-  - `POST …/sync`: syncs it now, at most once in ten minutes, and waits
-    `SYNC_WAIT_MS` (20 s);
+  - `POST …/sync`: syncs it now, and waits `SYNC_WAIT_MS` (20 s). 200 with the
+    source as it was while a sync runs or one began in the last ten minutes, and
+    503 `github_rate_limited`, with its time, when a limit stops it: GitHub's,
+    the person's or the workspace's. Then nothing is marked on the list;
   - `DELETE …`: a private source's alone: 204, or 409 `source_in_use`, naming
     the installs. A list or a link is 404 `source_not_found`;
   - `POST …/plugins/{name}/read`: how the plugin's reading stands (below);
@@ -2558,8 +2560,10 @@ installs, updates and runs read what was stored.
   stored once, so some of what others did can be seen. A plugin someone already
   opened is `ready` at once, with no wait. A list someone just synced reads as
   synced then, and a sync under way shows. When another workspace looked a link
-  up is not shown: an unchanged list says this workspace's own lookup time, and
-  a link with nothing installed names no next sync. Nothing says who it was.
+  up is not shown: an unchanged list says this workspace's own lookup time
+  (`checked_at`, which moves only when the stored list is at the commit GitHub has
+  now, so a moved list that was not read says when the stored one was), and a
+  link with nothing installed names no next sync. Nothing says who it was.
 - **A link's row goes** two hours after it was last looked up with nothing
   installed from it (`dropUnusedSources`), under the workspace's lock, so none
   goes from under an install. A kept list has a row only once something of it
@@ -2569,7 +2573,10 @@ installs, updates and runs read what was stored.
   member may, of a public source. It waits `READ_WAIT_MS` (8 s), then answers
   `ready`, `refused`, `reading`, `waiting` (a limit, with `resumesAt` when that
   is known) or `failed` (GitHub did not answer). Only what is read or refused is
-  kept, and nothing goes on without a page asking. What is stored is right, and
+  kept, and nothing goes on without a page asking. Of a private source nothing is
+  asked: the answer is how its sync left the plugin and what it needs, and while
+  one of them is not read it is `waiting`, with the next sync's time. What is
+  stored is right, and
   nothing is asked, while the row is of the same entry, leads where the entry
   leads now (a branch: asked in the last 20 hours), and its repository was found
   public in the last 20 hours. A reading that has started serves everyone who
@@ -2641,9 +2648,11 @@ installs, updates and runs read what was stored.
   is said whether or not its files are offered (`isOffered`).
 - **When a sync runs.** As an owner or admin connects a private source or
   presses Sync now (at most once in ten minutes per source, a public one's
-  whichever workspace asks); about once a day; and, for a private one, on a
-  signed push webhook for its repository (at most once a minute; a push that
-  comes sooner waits for the next round). `startPluginSyncs` (`compose.ts`,
+  whichever workspace asks); about once a day, and a kept list every 18 hours
+  (`KEPT_SYNC_SECONDS`), so that its repository was always found public within
+  20 hours and its own plugins take no call to install; and, for a private one,
+  on a signed push webhook for its repository (at most once a minute; a push
+  that comes sooner waits for the next round). `startPluginSyncs` (`compose.ts`,
   called by `main.ts` alone) runs a round at once and every ten minutes. A
   round starts with an empty listing for a kept list that has none
   (`ensureListings`), which is due: that is its first load, with a normal
@@ -2662,11 +2671,21 @@ installs, updates and runs read what was stored.
   reads each plugin back, one at a time, to parse it. One sync reads at most
   `SYNC_LIMITS` (300 plugins, 64 MiB of text, five minutes). What is past them,
   or a limit of GitHub's stops, is left for the next sync: the marketplace says
-  how many and names a few. The next one takes the longest unread first. An
-  entry is read whole or left as it was, and one whose words changed but was
-  not read yet is `pending`. Asking GitHub ends at 60% of the time, so downloads
+  how many, and a private one names a few. The next one takes the longest unread
+  first. An entry is read whole or left as it was, and one whose words changed but
+  was not read yet is `pending`. Asking GitHub ends at 60% of the time, so downloads
   always get some. An entry that pins a commit its repository lacks is refused
   alone: a private repository is lost only when it cannot be found itself.
+- **One plugin GitHub never answers for costs little.** When that is all a sync
+  left, the list is synced again in an hour, three times
+  (`SILENCE_RETRY_SECONDS`, counted from `sync_round_at`), and then daily
+  (`isSilenceOver`). That ends the round of syncs, so branches are asked again
+  too. A public list is no failure for it and says nothing of it, unless it is
+  a kept list's own folder, which is read for everyone. A workspace that
+  installed the plugin is told in its own view of the source's `problems`
+  (`unreadOf`).
+- **A list that workspaces share names no plugin in its own words**
+  (`cutWords`, `leftOutWords`): its syncs read what some workspace installed.
 - **A sync that only waits is not a failure.** One a limit stopped (GitHub's, its
   share of reads, or `SYNC_LIMITS`) is kept as `waiting`; one that went wrong
   (GitHub did not answer, the repository or its list cannot be read) as `failed`
@@ -2696,15 +2715,21 @@ installs, updates and runs read what was stored.
     API calls an hour to a whole server. What people ask for has 44 of them. One
     workspace gets at most 20 calls and 40 downloads, and so does one person
     across every workspace they make (`Asker` is both ids, and nothing more).
-    What nobody asked for has the other 16 and takes nothing of people's part:
-    the daily round, and a private source's syncs from a push, a change of
-    access or its own daily turn. One workspace gets 4 of them, and 4 are left
-    for the lists Consola keeps, so those always come first. A sync that finds
-    none left waits for its next turn. A private source's reads of public
+    What nobody asked for has the other 16 and takes nothing of people's part.
+    They are two parts, and neither takes from the other: 12 are the daily
+    round's (2 calls for each kept list, which no link takes, and for each of
+    the 4 links of a round), and 4 are the private sources' syncs from a push, a
+    change of access or their own daily turn, at most 2 a workspace. One person
+    with two workspaces may take all 4 of those, and slow other workspaces'
+    private syncs down: that is accepted, since it stops no list, link or
+    person, and a person's own Sync now counts for that person. A sync that
+    finds none left waits for its next turn. A private source's reads of public
     repositories count for the person who asked for that sync, and never for
     another. A call that was not made is given back: a name nobody has costs one
     call, not two. A lookup that leads to no list is counted too: at most 5 an
-    hour a workspace, and a person. A GitHub token later changes the reader
+    hour a person and 15 a workspace. Past that the answer is still 503
+    `github_rate_limited` with its time, in words of its own ("Too many links
+    that lead nowhere."), which do not name GitHub. A GitHub token later changes the reader
     `compose.ts` hands the catalog, for API calls only, and these numbers;
     downloads stay without one, so "anyone can read it" is still proved.
   - A workspace has at most `LINKS_MAX` (30) links, those with something
@@ -2730,13 +2755,12 @@ installs, updates and runs read what was stored.
   marketplaces and all its installs may make Consola keep 2 GiB, wherever it
   is stored (`workspaceStored`), counted under the workspace's lock. A plugin
   there is no room for is `refused` in words, or its stored version stays when
-  it has one, and the marketplace names it in `problems`. What is installed is
-  not touched.
+  it has one, and a private marketplace names it in `problems`. What is installed
+  is not touched.
 - **What GitHub did not answer for is not read, and never refused.** It says
   nothing of a plugin: a version already stored stays as it was, and one with
   none is kept as `unread`, which no page is shown and which only puts it behind
-  the others next time. The sync says how many are still to read and goes on in
-  an hour, and a plugin that needs one of them has no plan until it is read.
+  the others next time. The sync goes on in an hour, and a plugin that needs one of them has no plan until it is read.
 - **A refusal about a repository is asked again.** A repository that was hidden,
   gone, or answered 404 once says nothing of a plugin's files. So its refusal is
   kept with no folder and no commit (`isUnread`), and is asked again: by the next

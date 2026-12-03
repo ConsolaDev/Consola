@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLanes } from '../../shared/lanes.js';
 import { folderKey, SYNC_CUT_OFF_SECONDS, UNUSED_GRACE_SECONDS } from '../../shared/pluginSync.js';
 import type { SyncLimits } from '../../shared/pluginSync.js';
@@ -134,6 +134,24 @@ describe('a public marketplace', () => {
     now += 1;
     expect(await catalog.refresh(listing, UMBRELLA)).toEqual({ kind: 'synced', cut: false });
     expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'busy' });
+    expect((await listingOf(key)).commit).toBe(commit);
+  });
+
+  it('is answered with the commit GitHub has, whether or not its list was read there', async () => {
+    const { push, repository } = gitHub.repository(REPOSITORY, tools(['notes']));
+    const catalog = catalogOf();
+    const { key } = await open(catalog);
+    const first = repository.main;
+    const lookUp = () => catalog.lookUp(REPOSITORY, null, '', UMBRELLA);
+    expect(await lookUp()).toMatchObject({ kind: 'found', commit: first });
+    const commit = push(tools(['notes', 'review-kit']));
+    // A sync began within ten minutes, so it is not read again yet.
+    expect(await lookUp()).toMatchObject({ kind: 'found', commit });
+    expect((await listingOf(key)).commit).toBe(first);
+    now += 600;
+    const found = await lookUp();
+    expect(found).toMatchObject({ kind: 'found', commit });
+    if (found.kind === 'found') await found.synced;
     expect((await listingOf(key)).commit).toBe(commit);
   });
 
@@ -394,7 +412,8 @@ describe('a sync', () => {
     expect(await statesOf(key)).toEqual({ a: 'ready', b: 'ready' });
     const { sync } = await listingOf(key);
     expect(sync).toMatchObject({ state: 'waiting' });
-    expect(sync.problem).toContain('3 plugins are still to read: c, d, e.');
+    // A list is shared: which of its plugins someone installed is said to nobody else.
+    expect(sync.problem).toMatch(/3 plugins are still to read\.$/);
 
     expect(await catalog.syncDue()).toBe(1);
     expect(await statesOf(key)).toMatchObject({ c: 'ready', d: 'ready' });
@@ -475,7 +494,7 @@ describe('how much one marketplace may hold', () => {
     expect(listing.entries.three).toMatchObject({
       problem: expect.stringContaining('holds more than the 9000 bytes Consola keeps of one'),
     });
-    expect(listing.problems.at(-1)?.message).toContain('three');
+    expect(listing.problems.at(-1)?.message).toMatch(/one plugin was left out .* stored\.$/);
 
     const second = push({ ...list, ...big('one', 1500), ...big('two', 4000), ...big('three', 10) });
     now += 600;
@@ -563,8 +582,11 @@ describe('GitHub’s limit for reads with no credential', () => {
       nextSyncAt: resetsAt,
     });
     gitHub.askedSince();
-    now += 1199;
+    // Within ten minutes of that sync, it is one that just began.
     expect(await catalog.refresh(listing, UMBRELLA)).toEqual({ kind: 'busy' });
+    now += 1199;
+    const limited = { kind: 'failed', failure: { kind: 'rate-limited', resetsAt } };
+    expect(await catalog.refresh(listing, UMBRELLA)).toEqual(limited);
     expect(await catalog.lookUp('sprocket/another', null, '', UMBRELLA)).toMatchObject({
       kind: 'rate-limited',
     });
@@ -575,6 +597,53 @@ describe('GitHub’s limit for reads with no credential', () => {
     now += 1;
     expect(await catalog.syncDue()).toBe(1);
     expect((await listingOf(key)).sync.state).toBe('ok');
+  });
+
+  it('is said to a person’s Sync now, which leaves the list as it was', async () => {
+    gitHub.repository(REPOSITORY, tools(['notes']));
+    const catalog = catalogOf();
+    const { key } = await open(catalog, REPOSITORY, UMBRELLA);
+    now += 20 * 3600;
+    const { sync } = await listingOf(key);
+    for (let index = 0; index < PUBLIC_READS.asker.calls / 2; index++) {
+      gitHub.repository(`sprocket/tools-${index}`, tools(['notes']));
+      await catalog.lookUp(`sprocket/tools-${index}`, null, '', SPROCKET);
+    }
+    gitHub.askedSince();
+    const listing = { ...key, repository: REPOSITORY };
+    const resetsAt = new Date((now + 3600) * 1000).toISOString();
+    expect(await catalog.refresh(listing, SPROCKET)).toEqual({
+      kind: 'failed',
+      failure: { kind: 'rate-limited', resetsAt },
+    });
+    expect(gitHub.askedSince()).toEqual([]);
+    expect((await listingOf(key)).sync).toEqual(sync);
+    // Another’s is its own, and while it runs, the first is told it runs.
+    let goOn = () => {};
+    gitHub.state.gate = new Promise((resolve) => {
+      goOn = resolve;
+    });
+    const running = catalog.refresh(listing, UMBRELLA);
+    await vi.waitFor(async () => expect((await listingOf(key)).sync.state).toBe('syncing'));
+    expect(await catalog.refresh(listing, SPROCKET)).toEqual({ kind: 'busy' });
+    goOn();
+    expect(await running).toMatchObject({ kind: 'synced' });
+  });
+
+  it('never marks a list as waiting for one person’s spent downloads', async () => {
+    const wide = Array.from({ length: PUBLIC_READS.asker.downloads }, (_, index) => `k${index}`);
+    gitHub.repository(REPOSITORY, tools(wide));
+    wanted = [];
+    const catalog = catalogOf();
+    const { key } = await open(catalog, REPOSITORY, UMBRELLA);
+    now += 1200;
+    for (const name of wide) await catalog.read(key, name, SPROCKET);
+    const { sync } = await listingOf(key);
+    expect(await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET)).toMatchObject({
+      kind: 'failed',
+      failure: { kind: 'rate-limited' },
+    });
+    expect((await listingOf(key)).sync).toEqual(sync);
   });
 
   it('is shared out: one workspace’s adds never use up another’s, nor the round’s', async () => {
@@ -606,8 +675,12 @@ describe('GitHub’s limit for reads with no credential', () => {
     expect(gitHub.asked.filter((each) => each.startsWith('resolve '))).toHaveLength(
       PUBLIC_READS.askers.calls / 2,
     );
-    // The round's part is its own, and the two are all GitHub allows.
-    expect(PUBLIC_READS.askers.calls + PUBLIC_READS.round.calls).toBe(60);
+    // Each part is its own, and together they are all GitHub allows.
+    const { askers, round, automatic } = PUBLIC_READS;
+    expect(askers.calls + round.calls + automatic.calls).toBe(60);
+    // A round has reads for every kept list, then for all the links it syncs.
+    expect(round.calls).toBe((KEPT_LISTS.length + LINKS_PER_ROUND) * 2);
+    expect(PUBLIC_READS.links.calls).toBe(LINKS_PER_ROUND * 2);
   });
 
   it('is shared out among people too: many workspaces are no more to the one who made them', async () => {
@@ -633,7 +706,7 @@ describe('GitHub’s limit for reads with no credential', () => {
     expect(read).toBe(PUBLIC_READS.asker.downloads);
   });
 
-  it('counts what nobody asked for in the round’s part, never in people’s, and a little a workspace', async () => {
+  it('counts a private source’s own syncs in a part of theirs, never in people’s or the round’s', async () => {
     const [list] = KEPT_LISTS;
     if (!list) throw new Error('Consola keeps no list.');
     for (const { repository, repositoryId } of KEPT_LISTS) {
@@ -652,26 +725,33 @@ describe('GitHub’s limit for reads with no credential', () => {
       }
       return calls;
     };
+    const links = Array.from({ length: LINKS_PER_ROUND }, (_, index) => `sprocket/link-${index}`);
+    for (const repository of links) {
+      gitHub.repository(repository, tools(['notes']));
+      const asker = { workspace: repository, person: repository };
+      const found = await catalog.lookUp(repository, null, '', asker);
+      if (found.kind !== 'found') throw new Error(found.kind);
+      added.push({ repositoryId: found.repositoryId, ref: null, path: '', repository });
+    }
+    now += 26 * 3600;
     // Pushes to the private sources of as many workspaces as someone makes.
-    let automatic = 0;
+    let pushed = 0;
     for (let index = 0; index < 20; index++) {
       const calls = await callsOf(`pushed-${index}`, null);
-      expect(calls).toBeLessThanOrEqual(PUBLIC_READS.automatic.calls);
-      automatic += calls;
+      expect(calls).toBeLessThanOrEqual(PUBLIC_READS.automaticOfWorkspace.calls);
+      pushed += calls;
     }
-    const { round, kept } = PUBLIC_READS;
-    expect(automatic).toBe(round.calls - kept.calls);
+    expect(pushed).toBe(PUBLIC_READS.automatic.calls);
 
-    // The lists Consola keeps still sync, and people have all of theirs.
-    gitHub.askedSince();
-    expect(await catalog.syncDue()).toBe(KEPT_LISTS.length);
+    // The lists Consola keeps, and all a round's links, still sync, and people have all of theirs.
+    expect(await catalog.syncDue()).toBe(KEPT_LISTS.length + LINKS_PER_ROUND);
     expect((await listingOf({ ...list, ref: null, path: '' })).sync.state).toBe('ok');
     let people = 0;
     for (const person of ['ada', 'grace', 'alan']) people += await callsOf(person, person);
     expect(people).toBe(PUBLIC_READS.askers.calls);
     // It waits for its next turn.
     now += PUBLIC_READS.seconds;
-    expect(await callsOf('pushed-0', null)).toBe(PUBLIC_READS.automatic.calls);
+    expect(await callsOf('pushed-0', null)).toBe(PUBLIC_READS.automaticOfWorkspace.calls);
   });
 
   it('is asked little of for names nobody has: one call each, and a few an hour', async () => {
@@ -684,19 +764,24 @@ describe('GitHub’s limit for reads with no credential', () => {
         Array.from({ length: 10 }, (_, index) => lookUp(`nobody/none-${index}`, workspace, 'ada')),
       );
     }
-    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.asker.failed);
-    expect(await lookUp('nobody/none', 'w', 'ada')).toEqual({
-      kind: 'rate-limited',
-      resetsAt: new Date((now + 3600) * 1000).toISOString(),
-    });
-    // A workspace's people together have no more.
-    for (const person of ['grace', 'alan']) {
-      for (let index = 0; index < 4; index++) await lookUp('nobody/none', 'shared', person);
+    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.failed.person);
+    // It is the person's own, and no limit of GitHub's.
+    const resetsAt = new Date((now + 3600) * 1000).toISOString();
+    expect(await lookUp('nobody/none', 'w', 'ada')).toEqual({ kind: 'too-many-failed', resetsAt });
+    gitHub.repository('sprocket/tools', tools(['notes']));
+    expect(await lookUp('sprocket/tools', 'x', 'grace')).toMatchObject({ kind: 'found' });
+    gitHub.askedSince();
+    // A workspace's people together have more than one has, and not without end.
+    for (const person of ['barbara', 'alan', 'katherine', 'dorothy']) {
+      for (let index = 0; index < 9; index++) await lookUp('nobody/none', 'shared', person);
     }
-    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.asker.failed);
+    expect(gitHub.askedSince()).toHaveLength(PUBLIC_READS.failed.workspace);
+    expect(await lookUp('nobody/none', 'shared', 'mary')).toMatchObject({
+      kind: 'too-many-failed',
+    });
 
     // Of a person's calls, each that found nothing took one: the rest are lookups that found some.
-    const failed = PUBLIC_READS.asker.failed - 1;
+    const failed = PUBLIC_READS.failed.person - 1;
     for (let index = 0; index < failed; index++) await lookUp('nobody/none', 'own', 'edsger');
     let found = 0;
     for (let index = 0; index < 20; index++) {
@@ -737,7 +822,7 @@ describe('GitHub’s limit for reads with no credential', () => {
     }
     expect(Object.keys(await statesOf(key))).toHaveLength(30);
     expect((await listingOf(key)).sync.state).toBe('ok');
-    expect(rounds).toBeLessThan(6);
+    expect(rounds).toBeLessThan(10);
   });
 });
 
@@ -1287,7 +1372,7 @@ describe('a list Consola keeps', () => {
   it('counts no failed lookup for a list it has not read yet', async () => {
     gitHub.repository(LIST.repository, tools(['notes']), LIST.repositoryId);
     const catalog = catalogOf();
-    for (let index = 0; index < PUBLIC_READS.asker.failed + 2; index++) {
+    for (let index = 0; index < PUBLIC_READS.failed.person + 2; index++) {
       expect(
         await catalog.lookUp(LIST.repository, 'main', 'plugins/notes', SPROCKET),
       ).toMatchObject({ kind: 'invalid' });
@@ -1308,13 +1393,72 @@ describe('a list Consola keeps', () => {
     expect(entries).toEqual({});
     expect(sync).toMatchObject({
       state: 'failed',
-      problem: expect.stringMatching(/^GitHub did not answer. 2 plugins are still to read: /),
+      problem: 'GitHub did not answer. 2 plugins are still to read.',
       nextSyncAt: new Date((now + 3600) * 1000).toISOString(),
     });
     expect(await catalog.read(key, 'notes', SPROCKET)).toEqual({ state: 'ready' });
     now += 3600;
     await catalog.syncDue();
     expect(await statesOf(key)).toEqual({ notes: 'ready', 'review-kit': 'ready' });
+  });
+
+  describe('with an installed plugin elsewhere that GitHub never answers for', () => {
+    /** One round each ten minutes, as the process runs them, and how many of them synced the list. */
+    const syncsIn = async (catalog: Catalog, hours: number) => {
+      let syncs = 0;
+      for (let round = 0; round < hours * 6; round++) {
+        now += 600;
+        await catalog.syncDue();
+        syncs += asked().filter((each) => each === `resolve ${LIST.repository}`).length;
+      }
+      return syncs;
+    };
+
+    it('is no failed list, and names it to nobody', async () => {
+      const { catalog, pinned, list } = setUp();
+      wanted = ['pinned'];
+      gitHub.state.unanswered.add('sprocket/pinned');
+      await catalog.syncDue();
+      const { sync, problems, entries } = await listingOf(key);
+      expect(sync).toMatchObject({ state: 'ok', problem: null, syncedCommit: expect.any(String) });
+      expect(entries.pinned).toBeUndefined();
+      expect(JSON.stringify([sync, problems])).not.toContain('pinned');
+      // Nor one whose version changed since.
+      gitHub.state.unanswered.clear();
+      await catalog.read(key, 'pinned', SPROCKET);
+      expect(await statesOf(key)).toMatchObject({ pinned: 'ready' });
+      list.push(kept(pinned.push(pluginFiles('', 'pinned', 'Newer.'))));
+      gitHub.state.unanswered.add('sprocket/pinned');
+      now += 26 * HOUR;
+      await catalog.syncDue();
+      expect((await listingOf(key)).sync).toMatchObject({ state: 'ok', problem: null });
+    });
+
+    it('is asked of it every hour three times, then daily', async () => {
+      const { catalog } = setUp();
+      wanted = ['pinned'];
+      gitHub.state.unanswered.add('sprocket/pinned');
+      await catalog.syncDue();
+      gitHub.askedSince();
+      expect(await syncsIn(catalog, 12)).toBe(3);
+      expect(await syncsIn(catalog, 48)).toBeLessThanOrEqual(3 * 4);
+      // It is read as soon as GitHub answers for it.
+      gitHub.state.unanswered.clear();
+      await syncsIn(catalog, 26);
+      expect(await statesOf(key)).toMatchObject({ pinned: 'ready' });
+    });
+
+    it('is read daily of everything else', async () => {
+      const { catalog, moving } = setUp();
+      await catalog.syncDue();
+      await catalog.read(key, 'moving', SPROCKET);
+      wanted = ['pinned', 'moving'];
+      gitHub.state.unanswered.add('sprocket/pinned');
+      await syncsIn(catalog, 26);
+      const moved = moving.push(pluginFiles('', 'moving', 'Newer.'));
+      await syncsIn(catalog, 30);
+      expect((await listingOf(key)).entries.moving).toMatchObject({ commit: moved });
+    });
   });
 
   it('is never read of another repository that has its name', async () => {
@@ -1363,6 +1507,23 @@ describe('a list Consola keeps', () => {
     expect(states.pinned).toBeUndefined();
     // One whose entry is word for word the same stays.
     expect(states.moving).toBe('ready');
+  });
+
+  it('is synced every 18 hours, so its own plugins are installed with no call at any time', async () => {
+    const { catalog } = setUp();
+    await catalog.syncDue();
+    const { commit, sync } = await listingOf(key);
+    expect(Date.parse(sync.nextSyncAt ?? '') / 1000).toBe(now + 18 * HOUR);
+    const offered: string[] = [];
+    for (let round = 0; round < 3 * 24 * 6; round++) {
+      now += 600;
+      await catalog.syncDue();
+      offered.push(...(await catalog.installable(key, ['notes'], commit, [])).keys());
+    }
+    expect(offered).toHaveLength(3 * 24 * 6);
+    // Its own calls alone, within the round's part: the list, every 18 hours.
+    const resolves = asked().filter((each) => each === `resolve ${LIST.repository}`);
+    expect(resolves).toHaveLength(1 + Math.floor((3 * 24) / 18));
   });
 
   it('answers a link to it, or to a plugin’s own folder in it, from what is stored', async () => {

@@ -864,19 +864,12 @@ export function createCatalogStore(db: Database): CatalogStore {
             .set({
               ...listColumns(list),
               nextSyncAt: new Date(synced.nextSyncAt),
-              ...(synced.cut === null
-                ? {
-                    syncState: 'ok',
-                    syncProblem: null,
-                    syncedAt: now,
-                    syncedCommit: list.commit,
-                    syncRoundAt: null,
-                  }
-                : {
-                    syncState: synced.cut.state,
-                    syncProblem: synced.cut.problem,
-                    syncRoundAt: sql`coalesce(${publicPluginListings.syncRoundAt}, ${publicPluginListings.syncStartedAt})`,
-                  }),
+              syncState: synced.cut?.state ?? 'ok',
+              syncProblem: synced.cut?.problem ?? null,
+              ...(synced.cut === null ? { syncedAt: now, syncedCommit: list.commit } : {}),
+              syncRoundAt: synced.isRoundOver
+                ? null
+                : sql`coalesce(${publicPluginListings.syncRoundAt}, ${publicPluginListings.syncStartedAt})`,
             })
             .where(itsSync(key, startedAt))
             .returning({ repositoryId: publicPluginListings.repositoryId });
@@ -892,7 +885,7 @@ export function createCatalogStore(db: Database): CatalogStore {
             ...synced,
             staying: new Set([...synced.unchanged, ...synced.kept]),
           });
-          const leftOut = leftOutWords([...synced.noRoom, ...room.none.keys()]);
+          const leftOut = leftOutWords([...synced.noRoom, ...room.none.keys()], true);
           if (leftOut !== null) {
             const problems = [...list.problems, { path: '', message: leftOut }];
             await tx

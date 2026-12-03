@@ -109,6 +109,8 @@ export type StoredSource = {
   /** The person who added it, by id: empty for a kept list no plugin is installed from. */
   addedBy: string;
   addedAt: string;
+  /** Of a link: when a lookup by this workspace last found the stored list to be GitHub's, if ever. */
+  checkedAt: string | null;
   listing: Listing;
   /** A private one the workspace can no longer read: nothing new is installed or updated from it. */
   isLost: boolean;

@@ -169,6 +169,7 @@ describe('what a public marketplace makes the catalog keep', () => {
           now: iso(at),
           nextSyncAt: iso(at + 100),
           cut: null,
+          isRoundOver: true,
         });
         const rows = await database.db.select().from(publicPluginEntries);
         const ready = rows.filter((row) => row.state === 'ready');
@@ -233,7 +234,15 @@ describe('a list', () => {
     }));
     const marketplace = { name: 'tools', description: 'Tools', plugins };
     return {
-      ...{ repositoryId: 5, repository, commit, readAt: iso(NOW), marketplace, problems: [], proof },
+      ...{
+        repositoryId: 5,
+        repository,
+        commit,
+        readAt: iso(NOW),
+        marketplace,
+        problems: [],
+        proof,
+      },
     };
   };
   const shown = async (names?: readonly string[]) => {
@@ -267,7 +276,7 @@ describe('a list', () => {
     expect(
       parts
         .map(({ path, marketplace }) => [path, marketplace.plugins.map((each) => each.name)])
-        .sort(),
+        .sort(([a = ''], [b = '']) => (a < b ? -1 : 1)),
     ).toEqual([
       ['', ['p1']],
       ['folder', ['p7']],
@@ -284,7 +293,7 @@ describe('a list', () => {
       list: await listWith('c3', ['b', 'd', 'a']),
       ...{ written: new Map(), unchanged: [], kept: [], mayStay: [], dropped: [], noRoom: [] },
       most: { stored: 1, workspaceStored: 1 },
-      ...{ now: iso(NOW), nextSyncAt: iso(NOW), cut: null },
+      ...{ now: iso(NOW), nextSyncAt: iso(NOW), cut: null, isRoundOver: true },
     });
     expect(await shown()).toMatchObject({ count: 3, plugins: ['b', 'd', 'a'] });
   });

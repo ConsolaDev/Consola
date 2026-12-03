@@ -122,6 +122,7 @@ const marketplace = (over: Partial<StoredSource> = {}): StoredSource => ({
   private: false,
   addedBy: 'ana',
   addedAt: '2026-12-02T09:00:00.000Z',
+  checkedAt: null,
   listing: listing(),
   isLost: false,
   ...over,

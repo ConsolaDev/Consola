@@ -119,7 +119,13 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
       await store.insertSource(
         {
           ...marketplace,
-          ...{ repository: 'sprocket/market', repositoryId: 7, addedBy: 'ana', addedAt: iso(NOW) },
+          ...{
+            repository: 'sprocket/market',
+            repositoryId: 7,
+            addedBy: 'ana',
+            addedAt: iso(NOW),
+            checkedAt: null,
+          },
         },
         null,
         MOST,
@@ -177,6 +183,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
             private: false,
             addedBy: 'ana',
             addedAt: iso(NOW),
+            checkedAt: null,
             isLost: false,
           },
           listing: {
@@ -215,7 +222,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
             {
               ...{ workspaceId, sourceId: randomUUID(), repository: `sprocket/link-${index}` },
               ...{ repositoryId: 2000 + index, ref: null, path: '', private: false },
-              ...{ addedBy: 'ana', addedAt: iso(NOW) },
+              ...{ addedBy: 'ana', addedAt: iso(NOW), checkedAt: null },
             },
             null,
             most,
@@ -234,7 +241,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
         const source = {
           ...{ workspaceId, sourceId: randomUUID(), repository: 'sprocket/linked' },
           ...{ repositoryId: 1000 + round, ref: null, path: '', private: false },
-          ...{ addedBy: 'ana', addedAt: iso(NOW) },
+          ...{ addedBy: 'ana', addedAt: iso(NOW), checkedAt: null },
         };
         await store.insertSource(source, null, MOST);
         const one = { ...install(`linked-${round}`), sourceId: source.sourceId };

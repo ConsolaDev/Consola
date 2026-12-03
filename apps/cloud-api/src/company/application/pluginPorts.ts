@@ -156,6 +156,8 @@ export type LinkFound = PublicKey & {
   repository: string;
   /** The one plugin of it the link names, when it is a list's own folder. */
   name: string | null;
+  /** The commit GitHub has now: the stored list's, or a newer one that is not read yet. */
+  commit: string;
   /** The sync of a list that moved, when one was started. */
   synced: Promise<unknown>;
 };
@@ -182,7 +184,7 @@ export type PublicListing = {
 export type SyncAnswer =
   /** It saved what it read: all of the list, or as much as one sync could (`cut`). */
   | { kind: 'synced'; cut: boolean }
-  /** Nothing was asked: another runs, one began a short while ago, or reads wait their turn. */
+  /** Nothing was asked: another runs, or one began a short while ago. */
   | { kind: 'busy' }
   | { kind: 'missing' }
   | { kind: 'invalid'; problems: PluginProblem[] }
@@ -205,13 +207,22 @@ export type PublicPluginCatalog = {
     ref: string | null,
     path: string,
     asker: PublicAsker,
-  ): Promise<LinkFound | { kind: 'invalid'; problems: PluginProblem[] } | Unreadable>;
+  ): Promise<
+    | LinkFound
+    | { kind: 'invalid'; problems: PluginProblem[] }
+    /** Too many of the asker's lookups led to no list: no more is asked until then. */
+    | { kind: 'too-many-failed'; resetsAt: string | null }
+    | Unreadable
+  >;
   /**
    * Reads one plugin of a list that someone opened, unless what is stored is right still, on what
    * the asker may have read.
    */
   read(key: PublicKey, name: string, asker: PublicAsker): Promise<PublicReading>;
-  /** A person's Sync now, unless one began in the last ten minutes. */
+  /**
+   * A person's Sync now, unless one runs or began in the last ten minutes (`busy`). What a limit of
+   * GitHub's, or of the asker's, stops is `failed`, with until when.
+   */
   refresh(listing: PublicKey & { repository: string }, asker: PublicAsker): Promise<SyncAnswer>;
   /** As much of each as is asked for. */
   listings(parts: readonly PublicPart[]): Promise<PublicListing[]>;
@@ -296,6 +307,8 @@ export type SyncedListing = {
   nextSyncAt: string;
   /** Why it left some for the next one, and how that stands, or null when it reached them all. */
   cut: Pick<SyncStop, 'state' | 'problem'> | null;
+  /** Whether the next sync begins a round of syncs, rather than go on with this one's. */
+  isRoundOver: boolean;
 };
 
 /**

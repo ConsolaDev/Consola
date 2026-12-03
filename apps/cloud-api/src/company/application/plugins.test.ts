@@ -2863,10 +2863,33 @@ describe('a private source’s plugins that GitHub did not answer for', () => {
       syncProblem: 'GitHub did not answer. One plugin is still to read: diff-tools.',
     });
     expect(await plugins.preview(owner, id, 'review-kit')).toEqual({ kind: 'not-read' });
+    // So reading it is not over either: it waits, as what it needs does, for the next sync.
+    const { nextSyncAt } = await sourceOf(id);
+    const waiting = { state: 'waiting', problem: null, resumesAt: nextSyncAt };
+    for (const name of ['review-kit', 'diff-tools']) {
+      expect(await plugins.read(owner, id, name)).toEqual({ kind: 'read', reading: waiting });
+    }
+    expect(await plugins.read(owner, id, 'notes')).toMatchObject({ reading: { state: 'ready' } });
+    // Every hour three times, then daily: it never syncs every hour for good.
+    const hours = async () => {
+      const { nextSyncAt: next } = await sourceOf(id);
+      return Math.floor((Date.parse(next ?? '') / 1000 - now) / 3600);
+    };
+    const until: number[] = [];
+    for (let sync = 0; sync < 3; sync++) {
+      now += 3700;
+      await syncs.syncDue();
+      until.push(await hours());
+    }
+    expect(until).toEqual([0, 0, expect.any(Number)]);
+    expect(until[2]).toBeGreaterThanOrEqual(22);
     isSilent = false;
-    now += 3700;
+    now += 26 * 3600;
     await syncs.syncDue();
     expect(await states()).toMatchObject({ 'diff-tools': 'ready' });
+    expect(await plugins.read(owner, id, 'review-kit')).toMatchObject({
+      reading: { state: 'ready' },
+    });
     expect((await previewed(id, 'review-kit')).plugins.map(({ name }) => name)).toEqual([
       'review-kit',
       'diff-tools',
@@ -3088,6 +3111,7 @@ describe('a private marketplace’s syncs', () => {
       now: at(now),
       nextSyncAt: at(now),
       cut: null,
+      isRoundOver: true,
     });
     expect(saved).toBe('superseded');
     const stopped = { state: 'failed', problem: 'stale', nextSyncAt: at(now) } as const;
@@ -3411,6 +3435,35 @@ describe('a link', () => {
     expect((await sourceOf(theirs, elsewhere)).nextSyncAt).not.toBeNull();
   });
 
+  it('is not said to be just checked when its list moved and could not be read', async () => {
+    const { push } = gitHub.repository(REPOSITORY, standardFiles());
+    const id = await added();
+    const { syncedAt: before } = await sourceOf(id);
+    const lookUp = catalog.lookUp;
+    const commit = push({ ...standardFiles(), 'README.md': 'Newer.' });
+    // Another workspace had it synced moments ago, say, so GitHub's newer list is not read now.
+    const [stored] = await store.everything(owner.workspaceId).then((each) => each.sources);
+    const { repositoryId = 0 } = stored ?? {};
+    catalog.lookUp = async () => ({
+      ...{ kind: 'found', repositoryId, ref: null, path: '', repository: REPOSITORY, name: null },
+      ...{ commit, synced: Promise.resolve() },
+    });
+    now += 100 * 60;
+    expect(await added()).toBe(id);
+    expect((await sourceOf(id)).syncedAt).toBe(before);
+    // A workspace that never had it hears when the stored list was read.
+    const theirs = await added(REPOSITORY, elsewhere);
+    expect((await sourceOf(theirs, elsewhere)).syncedAt).toBe('2026-12-02T09:00:00.000Z');
+    // Looked up all the same, it has its two hours again.
+    now += 100 * 60;
+    expect(await syncs.cleanUp()).toBe(0);
+
+    catalog.lookUp = lookUp;
+    const asked = now;
+    await added();
+    expect(Date.parse((await sourceOf(id)).syncedAt ?? '') / 1000).toBeGreaterThan(asked);
+  });
+
   it('is used by the catalog’s round once any workspace has a plugin of it installed', async () => {
     const { repository } = gitHub.repository(REPOSITORY, standardFiles());
     gitHub.repository('sprocket/other', standardFiles());
@@ -3439,6 +3492,13 @@ describe('a link', () => {
       kind: 'github-limited',
       resetsAt: '2026-12-02T12:00:00.000Z',
     });
+    // Too many that led to nothing are the person's own, and no word of GitHub.
+    const resetsAt = '2026-12-02T10:00:00.000Z';
+    catalog.lookUp = async () => ({ kind: 'too-many-failed', resetsAt });
+    expect(await plugins.lookUpLink(owner, REPOSITORY)).toEqual({
+      ...{ kind: 'github-limited', resetsAt },
+      message: 'Too many links that lead nowhere.',
+    });
   });
 
   it('to a private repository’s folder connects nothing, and says why', async () => {
@@ -3455,6 +3515,24 @@ describe('a link', () => {
     });
     expect((await store.everything(owner.workspaceId)).sources).toEqual([]);
     expect(gitHub.minted).toHaveLength(gitHub.revoked.length);
+  });
+});
+
+describe('a plugin installed from a public list, whose newer version is not read', () => {
+  it('is said to the workspace that installed it, and to no other', async () => {
+    await listLoaded();
+    await installed(LIST.sourceId, 'notes');
+    const problems = async (caller: typeof owner) =>
+      (await plugins.list(caller)).sources.find((each) => each.sourceId === LIST.sourceId)
+        ?.problems;
+    expect(await problems(owner)).toEqual([]);
+    // Its entry changed, and GitHub does not answer for it.
+    catalogState.isLazy = true;
+    const message =
+      'The newest version of notes could not be read yet. What is installed keeps working.';
+    expect(await problems(owner)).toEqual([{ path: '', message }]);
+    expect((await sourceOf(LIST.sourceId, member)).problems).toEqual([{ path: '', message }]);
+    expect(await problems(elsewhere)).toEqual([]);
   });
 });
 

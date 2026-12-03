@@ -13,6 +13,7 @@ import {
   DAILY_SYNC_SECONDS,
   folderKey,
   isoOf,
+  isSilenceOver,
   nextDailySync,
   stopWords,
   SYNC_CUT_OFF_SECONDS,
@@ -315,6 +316,8 @@ async function syncStarted(
     });
     const isCut = read.left.length > 0;
     const cut = isCut ? cutWords(read, now()) : null;
+    const isSilent = isSilenceOver(read, started.roundAt, now());
+    const daily = nextDailySync(keyText(key), now());
     const saved = await store.saveSync(key, startedAt, {
       list,
       written: read.written,
@@ -325,8 +328,9 @@ async function syncStarted(
       noRoom: read.noRoom,
       most: syncLimits,
       now: isoOf(now()),
-      nextSyncAt: isoOf(cut?.nextAt ?? nextDailySync(keyText(key), now())),
+      nextSyncAt: isoOf(cut === null || isSilent ? daily : cut.nextAt),
       cut,
+      isRoundOver: !isCut || isSilent,
     });
     if (saved === 'superseded') return { kind: 'busy' };
     // What this sync did not find and nothing uses goes now: only this marketplace's own syncs

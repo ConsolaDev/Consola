@@ -28,7 +28,9 @@ const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 
  * default branch) and the folder a link names (`` for the whole repository). A public one's listing
  * is the catalog's of that repository, ref and folder; a private one's is its own
  * (`plugin_listing`). A list Consola keeps has a row only once something of it is installed, under an
- * id of its own (`shared/pluginLists.ts`), and a link's row goes when nothing of it is installed.
+ * id of its own (`shared/pluginLists.ts`), and a link's row goes when nothing of it is installed: two
+ * hours after it was last looked up (`added_at`). `checked_at` is when such a lookup last found the
+ * stored list to be the one GitHub had.
  */
 export const pluginMarketplaces = pgTable(
   'plugin_marketplace',
@@ -42,6 +44,7 @@ export const pluginMarketplaces = pgTable(
     private: boolean('private').notNull(),
     addedBy: text('added_by').notNull(),
     addedAt: at('added_at').notNull(),
+    checkedAt: at('checked_at'),
   },
   (table) => [
     primaryKey({

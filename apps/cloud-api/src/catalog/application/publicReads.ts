@@ -85,6 +85,8 @@ type Taken = { stop: null; giveBack(reads: Reads): void };
 export function createPublicQuota(clock: Clock) {
   let windowAt = Number.NEGATIVE_INFINITY;
   let round = nothingSpent();
+  let links = nothingSpent();
+  let automatic = nothingSpent();
   let askers = nothingSpent();
   let byWorkspace = new Map<string, Spent>();
   let byPerson = new Map<string, Spent>();
@@ -96,6 +98,8 @@ export function createPublicQuota(clock: Clock) {
     if (now - windowAt >= PUBLIC_READS.seconds) {
       windowAt = now;
       round = nothingSpent();
+      links = nothingSpent();
+      automatic = nothingSpent();
       askers = nothingSpent();
       byWorkspace = new Map();
       byPerson = new Map();
@@ -111,24 +115,27 @@ export function createPublicQuota(clock: Clock) {
 
   /** What each read of an asker's is counted in, and the most that may be spent there. */
   function sharesOf(asker: AskerOrRound): Array<{ spent: Spent; most: Reads }> {
-    if (asker === 'lists') return [{ spent: round, most: PUBLIC_READS.round }];
-    // Some is left for the lists Consola keeps, so they always come first.
-    const others = {
-      calls: PUBLIC_READS.round.calls - PUBLIC_READS.kept.calls,
-      downloads: PUBLIC_READS.round.downloads - PUBLIC_READS.kept.downloads,
-    };
-    if (asker === 'links') return [{ spent: round, most: others }];
+    const ofRound = { spent: round, most: PUBLIC_READS.round };
+    if (asker === 'lists') return [ofRound];
+    if (asker === 'links') return [ofRound, { spent: links, most: PUBLIC_READS.links }];
     const { workspace, person } = asker;
     if (person === null) {
+      const own = ofKey(byWorkspace, `automatic ${workspace}`);
       return [
-        { spent: round, most: others },
-        { spent: ofKey(byWorkspace, `automatic ${workspace}`), most: PUBLIC_READS.automatic },
+        { spent: automatic, most: PUBLIC_READS.automatic },
+        { spent: own, most: PUBLIC_READS.automaticOfWorkspace },
       ];
     }
     return [
       { spent: askers, most: PUBLIC_READS.askers },
-      { spent: ofKey(byWorkspace, workspace), most: PUBLIC_READS.asker },
-      { spent: ofKey(byPerson, person), most: PUBLIC_READS.asker },
+      {
+        spent: ofKey(byWorkspace, workspace),
+        most: { ...PUBLIC_READS.asker, failed: PUBLIC_READS.failed.workspace },
+      },
+      {
+        spent: ofKey(byPerson, person),
+        most: { ...PUBLIC_READS.asker, failed: PUBLIC_READS.failed.person },
+      },
     ];
   }
 

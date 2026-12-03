@@ -1,5 +1,5 @@
 import type { Marketplace, Plugin, PluginProblem } from '@consola/factory-spec';
-import { SYNC_THROTTLE_SECONDS } from '../../shared/pluginSync.js';
+import { SYNC_CUT_OFF_SECONDS, SYNC_THROTTLE_SECONDS } from '../../shared/pluginSync.js';
 import type { SyncFacts } from '../../shared/pluginSync.js';
 
 /*
@@ -71,6 +71,15 @@ export function maySyncForPerson(sync: SyncFacts, now: number): boolean {
   return now - Date.parse(sync.startedAt) / 1000 >= SYNC_THROTTLE_SECONDS;
 }
 
+/** The same, and no sync of it runs: one that started long ago and never finished was cut off. */
+export function mayStartForPerson(sync: SyncFacts, now: number): boolean {
+  const isRunning =
+    sync.state === 'syncing' &&
+    sync.startedAt !== null &&
+    now - Date.parse(sync.startedAt) / 1000 < SYNC_CUT_OFF_SECONDS;
+  return !isRunning && maySyncForPerson(sync, now);
+}
+
 /** What a public marketplace anyone can no longer read says. */
 export const NOT_PUBLIC =
   'Its repository cannot be read by anyone now: it is gone, or private. It keeps what it stored, ' +
@@ -84,30 +93,40 @@ export const NOT_PUBLIC =
  */
 export const PUBLIC_HOLDS_SECONDS = 48 * 60 * 60;
 export const PUBLIC_ASKED_AGAIN_SECONDS = 20 * 60 * 60;
+/**
+ * A list Consola keeps is synced this often, sooner than any other: its sync finds its repository
+ * public again before `PUBLIC_ASKED_AGAIN_SECONDS` are over, so its own plugins take no call to install.
+ */
+export const KEPT_SYNC_SECONDS = 18 * 60 * 60;
 
 /**
  * How many reads with no credential an hour each asker may make. GitHub allows 60 calls of its API
  * an hour to a server with none, for every workspace together, so they are shared out: what a
  * workspace's people open, look up and sync gets a few (`asker`), and so does a person across every
- * workspace they make. All of those together leave some for what nobody asked for (`round`: the daily
- * round, and syncs a push began), and the two add up to the 60, so neither keeps the other from its
- * part. A download is not one of GitHub's calls, and is
+ * workspace they make. All of those together leave some for what nobody asked for: the daily round of
+ * public lists (`round`) and workspaces' private syncs (`automatic`: a push, a change of access, their
+ * own daily turn). The three add up to the 60, so none keeps another from its part. A download is not
+ * one of GitHub's calls, and is
  * counted apart, and so are lookups that led to no list (`failed`): names nobody has cost everyone's
- * share little. A token for the calls alone would change these numbers and the reader the ring hands
+ * share little, and one person's leave their workspace's others theirs. A token for the calls alone would change these numbers and the reader the ring hands
  * in, and nothing else.
  */
 export const PUBLIC_READS = {
   seconds: 60 * 60,
   /** One workspace, and one person, each. */
-  asker: { calls: 20, downloads: 40, failed: 5 },
+  asker: { calls: 20, downloads: 40 },
+  /** Lookups that led to no list: a person's, so that one takes few of a workspace's, and all of its. */
+  failed: { person: 5, workspace: 15 },
   askers: { calls: 44, downloads: 600 },
-  round: { calls: 16, downloads: 300 },
+  /** The daily round: for each kept list, and for each link of one round, the two calls of a list. */
+  round: { calls: 12, downloads: 240 },
   /** What one listing's sync may use of the round's, so no one list takes all of it. */
-  roundSync: { calls: 12, downloads: 100 },
-  /** Of the round's, what is left for the lists Consola keeps: nothing else takes it. */
-  kept: { calls: 4, downloads: 40 },
-  /** Of the round's, one workspace's syncs that nobody asked for (a push, its own daily round). */
-  automatic: { calls: 4, downloads: 20 },
+  roundSync: { calls: 8, downloads: 100 },
+  /** Of the round's, the links': the rest is left for the lists Consola keeps. */
+  links: { calls: 8, downloads: 200 },
+  /** Every workspace's private syncs that nobody asked for, and one workspace's of those. */
+  automatic: { calls: 4, downloads: 60 },
+  automaticOfWorkspace: { calls: 2, downloads: 20 },
 };
 
 /** How many of one workspace's opened plugins may wait to be read at once. */

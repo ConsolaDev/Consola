@@ -191,6 +191,7 @@ const marketplaceOf = (row: MarketplaceRow) => ({
   private: row.private,
   addedBy: row.addedBy,
   addedAt: row.addedAt.toISOString(),
+  checkedAt: row.checkedAt?.toISOString() ?? null,
 });
 
 const { entry: _entry, plugin: _plugin, ...installColumns } = getTableColumns(pluginInstalls);
@@ -575,9 +576,10 @@ async function dropTextsOf(tx: Transaction, key: PrivateKey): Promise<void> {
     );
 }
 
-const sourceRow = ({ addedAt, ...source }: NewSource) => ({
+const sourceRow = ({ addedAt, checkedAt, ...source }: NewSource) => ({
   ...source,
   addedAt: new Date(addedAt),
+  checkedAt: checkedAt === null ? null : new Date(checkedAt),
 });
 
 async function addInstall(tx: Transaction, install: ApprovedInstall): Promise<boolean> {
@@ -738,9 +740,14 @@ export function createPluginStore(db: Database): PluginStore {
           }
           if (same) {
             // Looked up again: it has its two hours from now.
+            const { addedAt, checkedAt } = sourceRow(added);
             await tx
               .update(pluginMarketplaces)
-              .set({ repository: added.repository, addedAt: new Date(added.addedAt) })
+              .set({
+                repository: added.repository,
+                addedAt,
+                ...(checkedAt === null ? {} : { checkedAt }),
+              })
               .where(theMarketplace({ workspaceId, sourceId: same.sourceId }));
             return { kind: 'exists' as const, sourceId: same.sourceId };
           }
@@ -1032,19 +1039,12 @@ export function createPluginStore(db: Database): PluginStore {
             .set({
               ...listColumns(list),
               nextSyncAt: new Date(synced.nextSyncAt),
-              ...(synced.cut === null
-                ? {
-                    syncState: 'ok',
-                    syncProblem: null,
-                    syncedAt: now,
-                    syncedCommit: list.commit,
-                    syncRoundAt: null,
-                  }
-                : {
-                    syncState: synced.cut.state,
-                    syncProblem: synced.cut.problem,
-                    syncRoundAt: sql`coalesce(${pluginListings.syncRoundAt}, ${pluginListings.syncStartedAt})`,
-                  }),
+              syncState: synced.cut?.state ?? 'ok',
+              syncProblem: synced.cut?.problem ?? null,
+              ...(synced.cut === null ? { syncedAt: now, syncedCommit: list.commit } : {}),
+              syncRoundAt: synced.isRoundOver
+                ? null
+                : sql`coalesce(${pluginListings.syncRoundAt}, ${pluginListings.syncStartedAt})`,
             })
             .where(itsSync(key, startedAt))
             .returning({ sourceId: pluginListings.sourceId });

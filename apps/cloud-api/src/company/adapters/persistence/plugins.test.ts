@@ -65,6 +65,7 @@ describe('what a workspace makes Consola keep', () => {
         private: true,
         addedBy: 'ana',
         addedAt: iso(NOW),
+        checkedAt: null,
       };
       const list = listOf(sourceId, 0);
       await store.insertSource(added, list, { private: 10, links: 10, unusedBefore: iso(0) });
@@ -211,6 +212,7 @@ describe('what a workspace makes Consola keep', () => {
           now: iso(at),
           nextSyncAt: iso(at + 100),
           cut: null,
+          isRoundOver: true,
         });
         if (random(2) === 0) {
           const rows = await database.db.select().from(pluginEntries);

@@ -134,12 +134,15 @@ export function noRoomWords(reason: NoRoom, most: { stored: number; workspaceSto
 /** The most names the words about a marketplace give of its plugins that were left out. */
 const NAMED_MAX = 5;
 
-/** What a marketplace says of the plugins left out of it for want of room, or null for none. */
-export function leftOutWords(names: readonly string[]): string | null {
+/**
+ * What a marketplace says of the plugins left out of it for want of room, or null for none. One that
+ * workspaces share (`isShared`) names none: its syncs read what some workspace installed.
+ */
+export function leftOutWords(names: readonly string[], isShared = false): string | null {
   if (names.length === 0) return null;
   const named = names.slice(0, NAMED_MAX).join(', ');
   const more = names.length - NAMED_MAX;
-  const which = more > 0 ? `${named} and ${more} more` : named;
+  const which = isShared ? '' : `: ${more > 0 ? `${named} and ${more} more` : named}`;
   const left = names.length === 1 ? 'one plugin was' : `${names.length} plugins were`;
-  return `It holds more than Consola keeps, so ${left} left out or kept at the version stored: ${which}.`;
+  return `It holds more than Consola keeps, so ${left} left out or kept at the version stored${which}.`;
 }

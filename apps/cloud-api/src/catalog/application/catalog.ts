@@ -7,6 +7,7 @@ import {
   DAILY_SYNC_SECONDS,
   folderKey,
   isoOf,
+  isSilenceOver,
   nextDailySync,
   stopWords,
   SYNC_CUT_OFF_SECONDS,
@@ -17,6 +18,7 @@ import {
 } from '../../shared/pluginSync.js';
 import type {
   AskedPlace,
+  EntriesRead,
   EntryToSync,
   FolderSource,
   FolderState,
@@ -36,8 +38,10 @@ import {
 import { noRoomWords } from '../../shared/pluginRoom.js';
 import {
   catalogKeyText,
+  KEPT_SYNC_SECONDS,
   LINKS_PER_ROUND,
   maySyncForPerson,
+  mayStartForPerson,
   NOT_PUBLIC,
   PUBLIC_ASKED_AGAIN_SECONDS,
   PUBLIC_HOLDS_SECONDS,
@@ -80,6 +84,8 @@ const KEPT_KEYS: CatalogKey[] = KEPT_LISTS.map(({ repositoryId }) => ({
   ref: null,
   path: '',
 }));
+/** What a list takes to be read: which commit it is at, and its file. */
+const READS_OF_A_LIST = { calls: CALLS_PER_RESOLVE, downloads: 1 };
 /** The daily round's lane: one listing at a time, beside what people ask for. */
 const ROUND_LANE = 'catalog';
 
@@ -91,7 +97,7 @@ type RateLimitedNow = { kind: 'rate-limited'; resetsAt: string | null };
 export type SyncAnswer =
   /** It saved what it read: all of the list, or as much as it could (`cut`). */
   | { kind: 'synced'; cut: boolean }
-  /** Nothing was asked: another runs, one began in the last ten minutes, or reads wait their turn. */
+  /** Nothing was asked: another runs, one began in the last ten minutes, or the round waits its turn. */
   | { kind: 'busy' }
   | { kind: 'missing' }
   | { kind: 'invalid'; problems: PluginProblem[] }
@@ -105,11 +111,17 @@ export type LookUpAnswer =
       repository: string;
       /** The one plugin of it the link names, when it is a list's own folder. */
       name: string | null;
+      /** The commit GitHub has now: the stored list's, or a newer one that is not read yet. */
+      commit: string;
       /** The sync of a list that moved, when one was started. */
       synced: Promise<unknown>;
     })
   | { kind: 'invalid'; problems: PluginProblem[] }
+  | TooManyFailed
   | Unreadable;
+
+/** Too many of the asker's lookups led to no list: no more is asked until then. No limit of GitHub's. */
+type TooManyFailed = { kind: 'too-many-failed'; resetsAt: string | null };
 
 /** How one opened plugin's reading stands. */
 export type Reading =
@@ -289,6 +301,12 @@ function entryToSync(
 const isOfFolder = (row: RowFacts | null, place: EntryToSync['place']): boolean =>
   place.kind === 'folder' && row?.folder?.key === folderKey(place.folder);
 
+/** Whether an entry is a folder of a kept list's own repository, whose plugins are read for everyone. */
+const isOwnOfKept = (key: CatalogKey, list: PublicList, { place }: EntryToSync): boolean =>
+  keptListOf(key) !== null &&
+  place.kind === 'folder' &&
+  sameRepository(place.folder.repository, list.repository);
+
 /**
  * The entries a sync reads: those some workspace installed, where there is something to ask (the
  * entry leads to another folder or commit than was read, names a branch, or was refused), and, of a
@@ -300,14 +318,38 @@ function entriesOfSync(
   entries: readonly EntryToSync[],
   installed: ReadonlySet<string>,
 ): EntryToSync[] {
-  const isKept = keptListOf(key) !== null;
-  return entries.filter(({ name, row, place }) => {
-    const isOwn =
-      place.kind === 'folder' && sameRepository(place.folder.repository, list.repository);
-    if (isKept && isOwn) return true;
+  return entries.filter((entry) => {
+    const { name, row, place } = entry;
+    if (isOwnOfKept(key, list, entry)) return true;
     if (!installed.has(name) || place.kind === 'refused') return false;
     return place.kind === 'ask' || row?.state === 'refused' || !isOfFolder(row, place);
   });
+}
+
+/**
+ * How a list that workspaces share stands after a sync that left some of its plugins, and when the next
+ * one goes on. A limit is said, with no plugin named. A GitHub that did not answer is the list's own
+ * failure only where its sync reads for everyone, a kept list's own folders: of a plugin that is read
+ * since some workspace installed it, nothing is said (`said` null).
+ */
+function cutOf(
+  key: CatalogKey,
+  list: PublicList,
+  entries: readonly EntryToSync[],
+  read: Pick<EntriesRead<Plugin>, 'left' | 'silent' | 'limit'>,
+  now: number,
+): { nextAt: number; said: Pick<SyncStop, 'state' | 'problem'> | null } {
+  const silent = new Set(read.silent);
+  const limited = read.left.filter((name) => !silent.has(name));
+  if (limited.length > 0) {
+    const { nextAt, ...said } = cutWords({ stop: read.limit, left: limited }, now, true);
+    return { nextAt, said };
+  }
+  const left = entries.flatMap((entry) =>
+    silent.has(entry.name) && isOwnOfKept(key, list, entry) ? [entry.name] : [],
+  );
+  const { nextAt, ...said } = cutWords({ stop: { kind: 'unavailable' }, left }, now, true);
+  return { nextAt, said: left.length > 0 ? said : null };
 }
 
 /** Reads that note what they find of each repository. */
@@ -496,7 +538,10 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       await store.saveSyncStopped(key, startedAt, { state, problem, nextSyncAt: isoOf(nextAt) });
       return { kind: 'failed', failure };
     };
-    const daily = () => nextDailySync(catalogKeyText(key), clock.nowSeconds());
+    const daily = () =>
+      keptListOf(key) === null
+        ? nextDailySync(catalogKeyText(key), clock.nowSeconds())
+        : clock.nowSeconds() + KEPT_SYNC_SECONDS;
     const lost = () =>
       failed(
         { kind: 'not-found' },
@@ -570,7 +615,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     const kept = [...same].filter((name) => !reached.has(name));
     const now = clock.nowSeconds();
     const isCut = read.left.length > 0;
-    const cut = isCut ? cutWords(read, now) : null;
+    const isSilent = isSilenceOver(read, started.roundAt, now);
+    const cut = isCut ? cutOf(key, list, entries, read, now) : null;
+    const nextAt = cut === null || isSilent ? daily() : cut.nextAt;
     const saved = await store.saveSync(key, startedAt, {
       list,
       written: read.written,
@@ -581,8 +628,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       noRoom: read.noRoom,
       most: syncLimits,
       now: isoOf(now),
-      nextSyncAt: isoOf(cut?.nextAt ?? daily()),
-      cut,
+      nextSyncAt: isoOf(nextAt),
+      cut: cut?.said ?? null,
+      isRoundOver: !isCut || isSilent,
     });
     if (saved === 'superseded') return { kind: 'busy' };
     if (now - cleanedAt >= CLEAN_UP_SECONDS) await cleanUp();
@@ -595,11 +643,17 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     asked: { asker: AskerOrRound; given?: PublicList },
   ): Promise<SyncAnswer> {
     const { asker, given } = asked;
-    // Nothing is marked, and nothing asked, while its reads wait their turn.
-    if (!given && quota.stopOf(asker, { calls: CALLS_PER_RESOLVE })) {
-      return { kind: 'busy' };
-    }
     const now = clock.nowSeconds();
+    // Nothing is marked, and nothing asked, while its reads wait their turn.
+    const stop = given ? null : quota.stopOf(asker, READS_OF_A_LIST);
+    if (stop) {
+      // A person hears which: a sync that runs or just began, or a limit, and until when.
+      const before = typeof asker === 'string' ? null : await store.listing(key, []);
+      const isOnItsWay = before !== null && !mayStartForPerson(before.sync, now);
+      return typeof asker === 'string' || isOnItsWay
+        ? { kind: 'busy' }
+        : { kind: 'failed', failure: unreadable(stop) };
+    }
     // It waited, and the list was read again meanwhile: what is stored is newer.
     if (given && isStale(given, await store.listing(key, []))) return { kind: 'busy' };
     const started = await store.startSync(key, {
@@ -634,7 +688,11 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     onlyId: number | null = null,
   ): Promise<LookUpAnswer> {
     const taken = quota.take(asker, { failed: 1 });
-    if (taken.stop) return unreadable(taken.stop);
+    if (taken.stop) {
+      const { stop } = taken;
+      const resetsAt = stop.kind === 'spent' ? isoOf(stop.until) : stop.resetsAt;
+      return { kind: 'too-many-failed', resetsAt };
+    }
     const answer = await foundBy(asked, asker, onlyId);
     if (answer.kind !== 'not-found' && answer.kind !== 'invalid') taken.giveBack({ failed: 1 });
     if (answer.kind !== 'being-read') return answer;
@@ -657,7 +715,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     const ref = asked.ref === defaultBranch ? null : asked.ref;
     const answer = (key: CatalogKey, name: string | null, synced: Promise<unknown>) => ({
       ...key,
-      ...{ kind: 'found' as const, repository, name, synced },
+      ...{ kind: 'found' as const, repository, name, commit: sha, synced },
     });
 
     // A kept list, or the one plugin of it whose own folder the link names, as it is stored.
@@ -897,8 +955,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     read,
 
     /**
-     * A person's Sync now: a sync, unless one began in the last ten minutes, or what the asker, or
-     * GitHub, allows is spent: then what is stored stays as it was.
+     * A person's Sync now: a sync, unless one runs or began in the last ten minutes (`busy`), or what
+     * the asker, or GitHub, allows is spent (`failed`, with until when). Then what is stored, and how
+     * its syncs stand, stay as they were.
      */
     async refresh(listing: CatalogKey & { repository: string }, asker: Asker): Promise<SyncAnswer> {
       const { repository, ...key } = listing;
@@ -912,7 +971,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         key.repositoryId,
       );
       if (found.kind === 'found') return { kind: 'synced', cut: false };
-      return found.kind === 'invalid' ? found : { kind: 'failed', failure: found };
+      if (found.kind === 'invalid') return found;
+      if (found.kind !== 'too-many-failed') return { kind: 'failed', failure: found };
+      return { kind: 'failed', failure: { kind: 'rate-limited', resetsAt: found.resetsAt } };
     },
 
     /** As much of each as is asked for, as pages show it: each ready entry with whether it is offered. */
