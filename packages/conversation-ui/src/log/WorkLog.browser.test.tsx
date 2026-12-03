@@ -17,6 +17,7 @@ import { userEvent } from 'vite-plus/test/browser';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import type { CommandOutputUpdate, ConversationItemSource } from '../items/itemSource.ts';
+import { contrastOf } from '../testing/contrast.ts';
 import { frames, render } from '../testing/render.tsx';
 import type { Appearance } from '../testing/render.tsx';
 import {
@@ -1247,6 +1248,65 @@ describe('in the timeline', () => {
       expect(middle('.cui-item')).toBe(middle('[data-testid="box"]'));
     }
     bars.remove();
+  });
+
+  it.each(['light', 'dark'] as const)('has words that stand out, in the %s', async (appearance) => {
+    const colours = Array.from({ length: 16 }, (_, index) => {
+      const code = index < 8 ? 30 + index : 82 + index;
+      return `\u001b[${code}mcolour ${index}\u001b[0m \u001b[2;${code}mdimmed ${index}\u001b[0m`;
+    });
+    const output = ['plain', '\u001b[2mdimmed\u001b[0m', ...colours].join('\n');
+    const change = edit('change', `${WORKSPACE_ROOT}/src/clock.ts`, { additions: 1, deletions: 1 });
+    const items = [
+      thought('why', 'The timer is the suspect. It waits.'),
+      command('run', 'pnpm test', {
+        output,
+        exitCode: 1,
+        status: 'failed',
+        title: 'Run the suite',
+      }),
+      change,
+      tool('call', 'lookup', { id: 1 }),
+    ];
+    const diffStr = '@@ -1,2 +1,2 @@ clock\n a\n-old\n+new\n';
+    const { source } = sourceOf({
+      change: { ...change, diffStr },
+      run: command('run', 'pnpm test', { output }),
+    });
+    const { container, redraw } = await draw(
+      rowsOf(...items),
+      { itemSource: { item: source.item } },
+      { appearance, height: 2000 },
+    );
+    for (const button of buttons(container)) {
+      await act(async () => button.click());
+      await frames();
+    }
+    for (const time of container.querySelectorAll<HTMLElement>('.cui-log-time')) {
+      time.style.display = 'inline';
+    }
+    await frames(20);
+    const rows = contrastOf(container);
+    const said = rows.map(({ words }) => words);
+    expect(said).toEqual(expect.arrayContaining(['dimmed', 'colour 3', '@@ -1,2 +1,2 @@ clock']));
+    expect(rows.filter(({ ratio }) => ratio < 4.5)).toEqual([]);
+
+    // A turn under way: the step it is on, its thought, how long it works, and a group it left.
+    await redraw(
+      threadOf(
+        [
+          prompt('ask', 'Fix it.'),
+          command('a', 'ls', { status: 'failed', exitCode: 2 }),
+          command('b', 'ls'),
+          answer('said', 'Looking.'),
+          thought('why', 'The timer waits. So.'),
+          command('c', 'pnpm test', { status: 'running' }),
+        ],
+        RUNNING,
+      ),
+      { status: 'live', itemSource: undefined },
+    );
+    expect(contrastOf(container).filter(({ ratio }) => ratio < 4.5)).toEqual([]);
   });
 
   it('fits a narrow pane', async () => {

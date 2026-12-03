@@ -12,6 +12,7 @@ import type { CSSProperties, ReactNode } from 'react';
 
 import type { WorkStep } from '../timeline/nodes.ts';
 import { cutEdges } from './cutEdges.ts';
+import { readable } from './readable.ts';
 import { useCommandOutput } from './reads.ts';
 import type { DetailState } from './reads.ts';
 
@@ -27,12 +28,22 @@ export const TRY_AGAIN = 'Try again';
 const colour = (light: string | undefined, dark: string | undefined): string | undefined =>
   light === undefined || dark === undefined ? undefined : `light-dark(${light}, ${dark})`;
 
-/** One span's look in both appearances: the page's own picks which one is drawn. */
+/**
+ * One span's look in both appearances: the page's own picks which one is drawn. A dimmed span is
+ * dimmed by its colour, never by its opacity, as far as its words still stand out.
+ */
 function spanStyle(light: TerminalSpanStyle, dark: TerminalSpanStyle): CSSProperties {
-  const color = colour(light.color, dark.color);
+  const { opacity, ...plain } = light;
+  const dim = opacity !== undefined;
+  const drawn = (style: TerminalSpanStyle, appearance: 'light' | 'dark') =>
+    style.color === undefined
+      ? undefined
+      : readable(style.color, { appearance, background: style.backgroundColor, dim });
+  const color =
+    colour(drawn(light, 'light'), drawn(dark, 'dark')) ?? (dim ? 'var(--cui-log-dim)' : undefined);
   const backgroundColor = colour(light.backgroundColor, dark.backgroundColor);
   return {
-    ...light,
+    ...plain,
     ...(color === undefined ? {} : { color }),
     ...(backgroundColor === undefined ? {} : { backgroundColor }),
   };

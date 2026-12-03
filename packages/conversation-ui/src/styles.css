@@ -3069,7 +3069,7 @@
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: var(--gray-10);
+  color: var(--gray-11);
   text-overflow: ellipsis;
 }
 
@@ -3114,6 +3114,7 @@
 /* The time shows on hover, and with the keyboard on the line; until then it takes no room. */
 .consola-conversation .cui-log-time {
   display: none;
+  color: var(--gray-11);
 }
 
 .consola-conversation .cui-log-line:is(:hover, :focus-visible) .cui-log-time {
@@ -3147,11 +3148,11 @@
     background:
       linear-gradient(
         100deg,
-        var(--gray-10) 0%,
-        var(--gray-10) 35%,
+        var(--gray-11) 0%,
+        var(--gray-11) 35%,
         var(--gray-12) 50%,
-        var(--gray-10) 65%,
-        var(--gray-10) 100%
+        var(--gray-11) 65%,
+        var(--gray-11) 100%
       )
       0 0 / 300% 100%;
     background-clip: text;
@@ -3344,11 +3345,13 @@
 }
 
 .consola-conversation .cui-log-output {
+  --cui-log-dim: color-mix(in srgb, var(--gray-11) 92%, var(--color-background));
+
   color: var(--gray-11);
 }
 
 .consola-conversation :is(.cui-log-cut, .cui-log-note) {
-  color: var(--gray-10);
+  color: var(--gray-11);
 }
 
 .consola-conversation .cui-log-note {
@@ -3372,7 +3375,7 @@
 
 .consola-conversation .cui-log-args dt {
   flex: none;
-  color: var(--gray-10);
+  color: var(--gray-11);
 }
 
 .consola-conversation .cui-log-args dd {
@@ -3403,7 +3406,7 @@
 }
 
 .consola-conversation .cui-log-muted {
-  color: var(--gray-10);
+  color: var(--gray-11);
   white-space: pre-wrap;
 }
 
@@ -3437,7 +3440,7 @@
 .consola-conversation .cui-log-line-number {
   flex: none;
   min-width: 2.5em;
-  color: var(--gray-9);
+  color: var(--gray-11);
   text-align: right;
   user-select: none;
 }
@@ -3488,7 +3491,7 @@
 }
 
 .consola-conversation .cui-log-diff-line[data-kind="hunk"] {
-  color: var(--gray-10);
+  color: var(--gray-11);
 }
 
 /* Prose an opened row shows: a thought, a subagent's task and answer, what was answered. */
@@ -3502,7 +3505,7 @@
 }
 
 .consola-conversation .cui-log-part {
-  color: var(--gray-10);
+  color: var(--gray-11);
   font-size: var(--font-size-1);
 }
 
