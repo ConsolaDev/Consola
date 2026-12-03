@@ -24,6 +24,7 @@ import { allowedSrcset, imageHost, imageSourceAllowed, webAddress } from './imag
 import { linkHostHint } from './linkHost.ts';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
 import { CONVERSATION_SANITIZE_SCHEMA } from './sanitizeSchema.ts';
+import { tableText } from './tableText.ts';
 
 const REMARK_PLUGINS: NonNullable<Options['remarkPlugins']> = [remarkGfm];
 /**
@@ -183,22 +184,19 @@ function MarkdownSource({
   return <source media={media} srcSet={drawnSrcSet} type={type} />;
 }
 
-/** The item's whole text, for what is read from it as it was written: a fence, a table. */
+/** The item's whole text, for what a fence's first line says. */
 const MarkdownTextContext = createContext('');
 
-/** A table scrolls in a box of its own; its copy button copies it as it was written. */
+/** A table scrolls in a box of its own; its copy button copies the table as it is drawn. */
 function MarkdownTable({ node, children }: ComponentProps<'table'> & ExtraProps) {
-  const text = useContext(MarkdownTextContext);
-  const start = node?.position?.start.offset;
-  const end = node?.position?.end.offset;
   return (
     <div className="cui-code-table">
       <div className="cui-table-scroll">
         <table>{children}</table>
       </div>
-      {start === undefined || end === undefined ? null : (
+      {node === undefined ? null : (
         <div className="cui-code-table-actions">
-          <CopyAction label="Copy table" text={text.slice(start, end)} />
+          <CopyAction label="Copy table" text={() => tableText(node)} />
         </div>
       )}
     </div>

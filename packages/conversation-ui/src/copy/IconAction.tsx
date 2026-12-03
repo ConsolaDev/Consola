@@ -39,14 +39,21 @@ export function IconAction({ label, tooltip, onPress, pressed, children }: IconA
 
 const SAID = { idle: '', copied: 'Copied', failed: 'Could not copy' } as const;
 
-/** Copies `text`, saying so on the button and to a screen reader. */
-export function CopyAction({ label, text }: { readonly label: string; readonly text: string }) {
+/** Copies what `text` answers, saying so on the button and to a screen reader. */
+export function CopyAction({
+  label,
+  text,
+}: {
+  readonly label: string;
+  /** What is copied, made when the button is pressed. */
+  readonly text: () => string;
+}) {
   const { state, copy } = useCopy();
   return (
     <>
       <IconAction
         label={label}
-        onPress={() => void copy(text)}
+        onPress={() => void copy(text())}
         tooltip={state === 'idle' ? undefined : SAID[state]}
       >
         {state === 'copied' ? <CheckIcon /> : state === 'failed' ? <CrossIcon /> : <CopyIcon />}

@@ -2538,6 +2538,13 @@
   color: var(--gray-12);
 }
 
+.consola-conversation .cui-code-hidden {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--amber-11);
+  font-size: var(--font-size-1);
+}
+
 .consola-conversation .cui-code-actions {
   display: flex;
   flex: none;
@@ -2675,6 +2682,24 @@
   outline: 2px solid var(--focus-8);
   outline-offset: 2px;
   border-radius: var(--radius-1);
+}
+
+/* A list's own marks: the timeline is a list too, so the browser counts a message's as nested. */
+.consola-conversation .cui-markdown ul {
+  list-style-type: disc;
+}
+
+.consola-conversation .cui-markdown ul ul {
+  list-style-type: circle;
+}
+
+.consola-conversation .cui-markdown ul ul ul {
+  list-style-type: square;
+}
+
+/* A footnote's way back is an arrow, never a coloured emoji. */
+.consola-conversation .cui-footnote-link {
+  font-variant-emoji: text;
 }
 
 /* Inline code keeps to its sentence, and a long one wraps. */

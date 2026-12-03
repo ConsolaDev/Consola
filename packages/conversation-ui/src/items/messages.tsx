@@ -18,6 +18,7 @@ import {
   StoppedIcon,
 } from '../copy/icons.tsx';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
+import { copyText } from '../markdown/copyText.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { hostPresentation } from './hostMessages.ts';
 import { Folded, MessageMeta, ShowMessageMetaContext } from './messageParts.tsx';
@@ -107,7 +108,7 @@ export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'
           end
           label="Copy message"
           // A file the person linked reads as its name, as its chip does.
-          text={composerFileLinksToPlainText(item.text)}
+          text={item.text.trim() === '' ? undefined : () => composerFileLinksToPlainText(item.text)}
         />
       </div>
     </ItemRow>
@@ -148,7 +149,11 @@ export function AssistantMessageView({
           </div>
         ) : null}
         {finished && (showMeta ?? shownByList) && item.text.trim() !== '' ? (
-          <MessageMeta at={endedAt.epochMilliseconds} label="Copy message" text={item.text} />
+          <MessageMeta
+            at={endedAt.epochMilliseconds}
+            label="Copy message"
+            text={() => copyText(item.text)}
+          />
         ) : null}
       </div>
     </ItemRow>
@@ -176,7 +181,7 @@ export function ProposedPlanView({ item }: { readonly item: ItemOf<'proposed_pla
           <span className="cui-item-label">{title ?? 'Proposed plan'}</span>
           <StatusBadge status={item.status} />
           <span className="cui-msg-plan-actions">
-            <CopyAction label="Copy plan" text={item.markdown.trim()} />
+            <CopyAction label="Copy plan" text={() => copyText(item.markdown).trim()} />
           </span>
         </div>
         <Folded less="Fold the plan" more="Show the whole plan">

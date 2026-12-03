@@ -92,13 +92,13 @@ export function MessageMeta({
   end = false,
 }: {
   readonly at: number | null;
-  /** What the button copies; with none, there is no button. */
-  readonly text: string;
+  /** What the button copies, made when it is pressed; without it, there is no button. */
+  readonly text: (() => string) | undefined;
   readonly label: string;
   /** At the right, with the time first: a person's own message. */
   readonly end?: boolean;
 }) {
-  const copy = text.trim() === '' ? null : <CopyAction label={label} text={text} />;
+  const copy = text === undefined ? null : <CopyAction label={label} text={text} />;
   const time = at === null ? null : <MessageTime at={at} />;
   return (
     <div className="cui-msg-meta" data-end={end || undefined}>

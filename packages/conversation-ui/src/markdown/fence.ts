@@ -27,9 +27,12 @@ const shown = (text: string, most: number): string | null => {
   return clean.length > most ? `${clean.slice(0, most)}…` : clean;
 };
 
+/** More of a first line than this is not read. */
+const MAX_INFO_CHARS = 500;
+
 /** What an info string (the fence's first line after its marks) says. */
 export function readInfo(info: string): Fence {
-  const trimmed = info.trim();
+  const trimmed = info.slice(0, MAX_INFO_CHARS).trim();
   if (trimmed === '') return NO_FENCE;
   const [first = '', ...others] = trimmed.split(/\s+/u);
   const meta = trimmed.slice(first.length);

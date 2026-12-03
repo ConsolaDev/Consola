@@ -22,3 +22,21 @@ describe("a plan's title", () => {
     expect(readPlan('#tag is no heading').title).toBeNull();
   });
 });
+
+describe('a hostile plan', () => {
+  it('is read in bounded time', () => {
+    for (const unit of [' #', '# ', ' ', '#', '\t#', '```', '~']) {
+      const line = `# a${unit.repeat(100_000)}b`;
+      const startedAt = performance.now();
+      readPlan(`${line}\n${line.slice(2)}\n${line.slice(2, 390)}`);
+      expect(performance.now() - startedAt, JSON.stringify(unit)).toBeLessThan(1000);
+    }
+  });
+
+  it('has no heading of a very long line, and closes one only by marks apart from its words', () => {
+    expect(readPlan(`# ${'a'.repeat(500)}`).title).toBeNull();
+    expect(readPlan('# Learn C#').title).toBe('Learn C#');
+    expect(readPlan('# Title ###   ').title).toBe('Title');
+    expect(readPlan('# ###').title).toBeNull();
+  });
+});
