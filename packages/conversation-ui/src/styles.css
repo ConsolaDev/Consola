@@ -1865,7 +1865,7 @@
 }
 
 /*
- * The panel: a rail, the models and their thinking levels side by side, the access mode below.
+ * The panel: a rail, the models and their thinking levels side by side, the speed below.
  * Its sizes are pixels, as its text's are (Radix's), never rems: an app may set its own root size
  * (the desktop's is 14px), which would narrow the columns and leave the text as wide.
  */
@@ -2254,18 +2254,18 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1) var(--space-2);
-  /* With the access mode's own padding, its text ends where the heading's and the checks do. */
   padding: var(--space-1);
   border-top: 1px solid var(--gray-a4);
 }
 
 /*
- * The foot's two chips: the speed's chip (`SpeedControl`) on its left, the access mode
- * (`PermissionsControl`) on its right, said or pressed alike. On a narrow panel the foot wraps.
+ * Two chips drawn alike: the speed's (`SpeedControl`) in the panel's foot, and the access mode's
+ * (`PermissionsControl`) beside the picker's own chip, said or pressed.
  */
 .consola-conversation :is(.cui-model-access, .cui-speed-chip) {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 6px;
   height: 26px;
   padding: 0 var(--space-2);

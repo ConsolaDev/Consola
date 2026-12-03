@@ -12,12 +12,16 @@ import { useNewSessionDialogStore } from '../../stores/newSessionDialogStore';
 import type { NewSessionDestination } from '../../stores/newSessionDialogStore';
 import { newSessionScope, useHomeStore } from '../../stores/homeStore';
 import { useHarnessCapabilities } from '../../hooks/useHarnessCapabilities';
+import { newSessionHarnessId, useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
 import { createSessionAndOpen } from '../../utils/sessionActions';
 import { CheckoutPicker } from '../CheckoutPicker/CheckoutPicker';
 import type { SessionCheckout } from '../../../shared/sessionCheckout';
 import './styles.css';
 import '../Views/new-session.css';
 import './new-session-dialog.css';
+
+/** The model picker's choice of the agent's own default. */
+const DEFAULT_MODEL = 'default-model';
 
 export function NewSessionDialog() {
   const destination = useNewSessionDialogStore((state) => state.destination);
@@ -59,10 +63,20 @@ function SessionOptions({
   const groups = workspace.groups.filter((group) => !group.archivedAt);
   const group = groups.find((candidate) => candidate.id === groupId);
   const harnesses = useHarnessStore((state) => state.harnesses).filter(isSelectableHarness);
-  const [harnessId, setHarnessId] = useState(workspace.defaultHarnessId);
+  const [harnessId, setHarnessId] = useState(() => newSessionHarnessId(workspace, harnesses));
   const harness = harnesses.find((candidate) => candidate.id === harnessId) ?? harnesses[0];
-  const [model, setModel] = useState<string>();
+  const [pickedModel, setPickedModel] = useState<string>();
   const { capabilities, loading, unavailable, retry } = useHarnessCapabilities(harness, true);
+  // The model last picked on this agent, until the person picks another here. Its name is the
+  // conversation's, so it is matched to the CLI's own list.
+  const remembered = useNewSessionPicksStore((store) =>
+    harness ? store.models[harness.id]?.model : undefined,
+  );
+  const rememberedOption = capabilities?.models.find(
+    (option) => option.value === remembered || option.resolvedModel === remembered,
+  );
+  const modelValue = pickedModel ?? rememberedOption?.value ?? DEFAULT_MODEL;
+  const model = modelValue === DEFAULT_MODEL ? undefined : modelValue;
   const [checkout, setCheckout] = useState<SessionCheckout>({ mode: 'current' });
   const [error, setError] = useState(initialError ?? '');
   const [submitting, setSubmitting] = useState(false);
@@ -81,6 +95,12 @@ function SessionOptions({
         model,
         checkout,
       });
+      const picks = useNewSessionPicksStore.getState();
+      picks.pickHarness(workspace.id, harness.id, workspace.defaultHarnessId);
+      if (pickedModel !== undefined) {
+        const option = capabilities?.models.find((each) => each.value === model);
+        picks.pickDialogModel(harness.id, option?.resolvedModel ?? model);
+      }
       onClose();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -131,8 +151,8 @@ function SessionOptions({
                   newSessionScope(next, useHomeStore.getState().scopeFilters[next.id])?.id,
                 );
                 setGroupId(undefined);
-                setHarnessId(next.defaultHarnessId);
-                setModel(undefined);
+                setHarnessId(newSessionHarnessId(next, harnesses));
+                setPickedModel(undefined);
                 setCheckout({ mode: 'current' });
                 setError('');
               }}
@@ -150,16 +170,16 @@ function SessionOptions({
                 }))}
                 onChange={(value) => {
                   setHarnessId(value);
-                  setModel(undefined);
+                  setPickedModel(undefined);
                 }}
               />
               <SessionOptionPicker
                 label="Model"
-                value={model ?? 'default-model'}
+                value={modelValue}
                 disabled={submitting || loading}
                 options={[
                   {
-                    value: 'default-model',
+                    value: DEFAULT_MODEL,
                     label: loading ? 'Loading models…' : 'Default model',
                     icon: <Cpu size={16} />,
                     detail: 'Use the agent’s default',
@@ -171,7 +191,7 @@ function SessionOptions({
                     detail: option.description,
                   })),
                 ]}
-                onChange={(value) => setModel(value === 'default-model' ? undefined : value)}
+                onChange={setPickedModel}
               />
               <SessionOptionPicker
                 label="Scope"
