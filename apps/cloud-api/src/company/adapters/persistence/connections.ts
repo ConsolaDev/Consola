@@ -702,15 +702,19 @@ export function createConnectionStore(db: Database): ConnectionStore {
       await noteLive(db, { workspaceId, connectionId, liveHash, seenAt });
     },
 
-    async forgetTools(workspaceId, connectionId) {
-      await db
-        .delete(connectionTools)
-        .where(
-          and(
-            eq(connectionTools.workspaceId, workspaceId),
-            eq(connectionTools.connectionId, connectionId),
-          ),
-        );
+    async forgetTools(workspaceId, connectionId, version) {
+      await locking(async (tx) => {
+        const row = await lockedConnection(tx, workspaceId, connectionId);
+        if (row === null || row.credentialVersion !== version) return;
+        await tx
+          .delete(connectionTools)
+          .where(
+            and(
+              eq(connectionTools.workspaceId, workspaceId),
+              eq(connectionTools.connectionId, connectionId),
+            ),
+          );
+      });
     },
 
     async toolLists(workspaceId) {

@@ -226,8 +226,11 @@ export type ConnectionStore = {
     liveHash: string,
     seenAt: string,
   ): Promise<void>;
-  /** Forgets the tool list a connection's server gave, as when the connection moved to another address. */
-  forgetTools(workspaceId: string, connectionId: string): Promise<void>;
+  /**
+   * Forgets the tool list a connection's server gave, as when the connection moved to another
+   * address, only while its `credentialVersion` is still `version`.
+   */
+  forgetTools(workspaceId: string, connectionId: string, version: number): Promise<void>;
   /** The tool lists read so far, by connection id. A row that does not parse is left out. */
   toolLists(workspaceId: string): Promise<Map<string, ToolList>>;
   /**

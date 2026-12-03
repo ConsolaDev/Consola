@@ -870,6 +870,27 @@ describe('changing who a connection acts as', () => {
     expect(await carried(id)).toMatchObject({ secret: 'sk-cobalt' });
   });
 
+  it('keeps the tools it read, whatever an edit that began before it finds', async () => {
+    const id = await KINDS.api_key();
+    let switched: unknown;
+    // Dana's switch lands as the address Eli's edit named is being read.
+    meanwhile = async () => {
+      meanwhile = async () => {};
+      switched = await mcp().replaceCredentials(dana(), id, {
+        ...key,
+        url: ELSEWHERE,
+        apiKey: 'sk-dana',
+      });
+    };
+    probe = (header) => (header === 'Bearer sk-dana' ? LISTED : { kind: 'refused', message: '' });
+    await mcp().edit(eli(), id, { url: ELSEWHERE, apiKey: 'sk-eli', shownUrl: SERVER });
+    expect(switched).toMatchObject({ kind: 'replaced' });
+    expect(await viewed(id)).toMatchObject({
+      health: 'ok',
+      tools: { names: [{ name: 'list_tickets' }] },
+    });
+  });
+
   it('is never undone by a sign-in that began before it', async () => {
     const id = await KINDS.oauth();
     const finish = await begun(id, dana());

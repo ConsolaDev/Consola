@@ -842,7 +842,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         }
       }
       if (probed !== 'listed' && settings.url !== stored.settings.url) {
-        await store.forgetTools(workspaceId, connectionId);
+        await store.forgetTools(workspaceId, connectionId, edited.credentialVersion);
       }
     }
     const connection = await viewFor(caller, connectionId);

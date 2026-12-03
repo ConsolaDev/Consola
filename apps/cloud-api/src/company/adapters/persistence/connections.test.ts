@@ -303,10 +303,13 @@ describe('the connection store', () => {
         readAt: '2026-11-29T11:00:00.000Z',
       });
     }
-    await store.forgetTools(W, 'c1');
-    await store.forgetTools('other', 'c2');
+    // One whose credentials or address changed since keeps what was read after.
+    await store.forgetTools(W, 'c1', (await versionOf('c1')) + 1);
+    expect((await store.toolLists(W)).size).toBe(2);
+    await store.forgetTools(W, 'c1', await versionOf('c1'));
+    await store.forgetTools('other', 'c2', await versionOf('c2'));
     expect([...(await store.toolLists(W)).keys()]).toEqual(['c2']);
-    await store.forgetTools(W, 'missing');
+    await store.forgetTools(W, 'missing', 0);
   });
 
   it('leaves out a tool list that does not parse', async () => {
