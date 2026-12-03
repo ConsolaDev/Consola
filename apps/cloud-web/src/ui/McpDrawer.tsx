@@ -1,5 +1,5 @@
 import { Check, Copy, LoaderCircle, TriangleAlert } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { McpHealthPlace } from '../domain/mcpConnectionMessages';
 import {
@@ -345,8 +345,8 @@ export function ConnectionDrawer({
   plugins,
   canManage,
   relayConfigured,
-  changing,
-  onChangeActsAs,
+  asksFor,
+  onAsked,
   signedIn,
   onDismissSignedIn,
   nameOf,
@@ -363,9 +363,9 @@ export function ConnectionDrawer({
   plugins: readonly PluginSummary[];
   canManage: boolean;
   relayConfigured: boolean;
-  /** The question of who agents act as is open, from here or its row's button; null when not. */
-  changing: ActsAsStart | null;
-  onChangeActsAs: (start: ActsAsStart | null) => void;
+  /** Its row's button asks who agents act as, once, as it opens; null when not. */
+  asksFor: ActsAsStart | null;
+  onAsked: () => void;
   /** How the person's own sign-in ended, said at the top; null for none (`signInResultFor`). */
   signedIn: McpSignInResult | 'unknown' | null;
   onDismissSignedIn: () => void;
@@ -389,6 +389,8 @@ export function ConnectionDrawer({
   const [asking, setAsking] = useState(false);
   const signsIn = connection.auth === 'oauth';
   const noOne = actsAsNoOne(connection);
+  // The question of who agents act as, open; it goes with the drawer.
+  const [changing, setChanging] = useState<ActsAsStart | null>(null);
   // Said under who it acts as, once that changed here.
   const [actsSaid, setActsSaid] = useState<string | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
@@ -430,8 +432,15 @@ export function ConnectionDrawer({
     setFailure(null);
     setActsSaid(null);
     onDismissSignedIn();
-    onChangeActsAs(start);
+    setChanging(start);
   }
+  const askFor = useEffectEvent((start: ActsAsStart) => {
+    onAsked();
+    if (canManage) ask(start);
+  });
+  useEffect(() => {
+    if (asksFor !== null) askFor(asksFor);
+  }, [asksFor]);
 
   async function remove() {
     setPending('remove');
@@ -524,7 +533,7 @@ export function ConnectionDrawer({
         ) : undefined
       }
       onEscape={
-        open !== null ? () => onChangeActsAs(null) : asking ? () => setAsking(false) : undefined
+        open !== null ? () => setChanging(null) : asking ? () => setAsking(false) : undefined
       }
       onClose={onClose}
     >
@@ -607,7 +616,7 @@ export function ConnectionDrawer({
           nameOf={nameOf}
           personOf={personOf}
           onAsk={ask}
-          onClose={() => onChangeActsAs(null)}
+          onClose={() => setChanging(null)}
           onSaid={setActsSaid}
           onShow={onShow}
           onReload={onChanged}

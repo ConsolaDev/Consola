@@ -97,11 +97,9 @@ export function McpsPage({ me, workspace }: SectionProps) {
   const plugins = usePlugins(workspace.id);
   const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
-  // The connection whose drawer asks who agents act as, from its own button, its row's or the
-  // dialog's, and what the question opens on.
-  const [changing, setChanging] = useState<{ connectionId: string; start: ActsAsStart } | null>(
-    null,
-  );
+  // The connection whose drawer opens on the question of who agents act as, which its row's button or
+  // the dialog's asked for, and what it opens on.
+  const [asksFor, setAsksFor] = useState<{ connectionId: string; start: ActsAsStart } | null>(null);
   // How a sign-in the API sent the person back from ended, said once (`?mcp=`, cleared as read).
   const [signedIn, setSignedIn] = useState<McpSignInResult | 'unknown' | null>(null);
   // The connection it was for, which the API's address names: its drawer says it.
@@ -177,11 +175,10 @@ export function McpsPage({ me, workspace }: SectionProps) {
   const askFor = (connection: McpConnection) => {
     const need = needOf(connection);
     const { connectionId } = connection;
-    if (need !== null) setChanging({ connectionId, start: startOn(need, connection) });
+    if (need !== null) setAsksFor({ connectionId, start: startOn(need, connection) });
     openHash(hashOfMcps({ kind: 'connection', connectionId }));
   };
   const close = () => {
-    setChanging(null);
     // A sign-in's end is said once: in its drawer, until it closes.
     if (signedInTo !== null) setSignedIn(null);
     openHash(MCPS_HASH_LIST);
@@ -324,14 +321,10 @@ export function McpsPage({ me, workspace }: SectionProps) {
           plugins={view?.plugins ?? []}
           canManage={canManage}
           relayConfigured={listed?.relayConfigured === true}
-          changing={
-            changing?.connectionId === shown.mcp.connection.connectionId ? changing.start : null
+          asksFor={
+            asksFor?.connectionId === shown.mcp.connection.connectionId ? asksFor.start : null
           }
-          onChangeActsAs={(start) =>
-            setChanging(
-              start === null ? null : { connectionId: shown.mcp.connection.connectionId, start },
-            )
-          }
+          onAsked={() => setAsksFor(null)}
           signedIn={
             signedInTo === shown.mcp.connection.connectionId
               ? signInResultFor(signedIn, shown.mcp.connection, me.user.id)
