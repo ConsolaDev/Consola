@@ -211,7 +211,8 @@ export function PluginDialog({
   const readLimited = useLimited(opened.kind === 'failed' ? opened.failure : null);
   const approveLimited = useLimited(failure);
   const updating = mode.kind === 'update';
-  const title = updating ? updateTitle(mode.title) : installTitle(mode.title);
+  const name = shown?.preview.title ?? mode.title;
+  const title = updating ? updateTitle(name) : installTitle(name);
 
   async function approve(seen: Shown) {
     if (pending || approveLimited) return;

@@ -655,7 +655,7 @@ export function connectedSourceNotice(repository: string): string {
 export const LINKED_LINE = 'Pick the plugins you want. Only those you install are kept.';
 
 /** Of a link nobody installed anything from, whose page is gone. */
-export const LINK_GONE = 'Nothing is kept from this link any more. Paste the link again.';
+export const LINK_GONE = 'This link wasn’t used for a while. Paste it again to see its plugins.';
 
 // Opening a plugin, which reads it from GitHub when nobody has.
 
@@ -1344,6 +1344,11 @@ export function rateLimitWords(message: string | null): string {
     return 'GitHub can’t be read for now: a limit for reading it was reached. Nothing changed.';
   }
   return `${said} Nothing changed.`;
+}
+
+/** When a limit lets the person try again: "Try again at 14:05." */
+export function tryAgainAtWords(until: Date, now: Date): string {
+  return `Try again ${atWords(until.toISOString(), now) ?? 'later'}.`;
 }
 
 /** Why Try again, Find plugins, Sync now, Install or Update waits: the limit has not reset. */

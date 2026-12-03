@@ -562,8 +562,11 @@ function ListedDrawer({
   const { opened, again } = usePluginPreview({ workspaceId: workspace.id, sourceId, name, asks });
   const shown = standingOf({ asks, state: state.kind === 'unsupported' ? state : null, opened });
   const [first] = shown.kind === 'loaded' ? shown.held.plugins : [];
-  // What was read here for the first time, the list says too: its logo, what it brings.
-  const readHere = shown.kind === 'loaded' && plugin.state !== 'ready';
+  // What was found here for the first time, the list says too: its logo, what it brings, or that it
+  // can't be installed.
+  const readHere =
+    (opened.kind === 'loaded' && plugin.state !== 'ready') ||
+    (opened.kind === 'refused' && plugin.state !== 'refused');
   const told = useRef(false);
   useEffect(() => {
     if (!readHere || told.current) return;
@@ -575,7 +578,7 @@ function ListedDrawer({
   );
   const brand: Brand | null = brandOfListed(plugin, source);
   const held = installWaits(shown);
-  const offers = state.kind === 'offered' || shown.kind === 'loaded';
+  const offers = shown.kind !== 'refused' && (state.kind === 'offered' || shown.kind === 'loaded');
   return (
     <DetailDrawer
       tile={<BrandTile brand={brand} name={title} size={44} />}
@@ -609,7 +612,8 @@ function ListedDrawer({
             aria-describedby={held === null ? undefined : `${id}-standing`}
             title={held ?? undefined}
             onClick={() => {
-              if (shown.kind === 'loaded') onDialog({ kind: 'install', sourceId, name, title });
+              if (shown.kind !== 'loaded') return;
+              onDialog({ kind: 'install', sourceId, name, title: first?.title ?? title });
             }}
           >
             {INSTALL}

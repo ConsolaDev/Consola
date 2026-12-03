@@ -8,6 +8,7 @@ import {
   listsUpdatedWords,
   placeWords,
   sourceInUse,
+  tryAgainAtWords,
   waitingWords,
   HOW_AGENTS_USE_PLUGIN_SERVERS,
   HOW_AGENTS_USE_SERVERS,
@@ -967,6 +968,7 @@ describe('what went wrong', () => {
       'GitHub can’t be read for now: a limit for reading it was reached. Nothing changed.',
     );
     expect(rateLimitWords('  ')).toBe(rateLimitWords(null));
+    expect(tryAgainAtWords(new Date(2026, 11, 2, 14, 5), NOW)).toBe('Try again at 14:05.');
     expect(UNTIL_LIMIT_RESETS).toBe('Available again once the limit resets');
   });
 

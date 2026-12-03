@@ -88,7 +88,7 @@ function PrivateSourceRow({
       <ItemRow
         tile={<BrandTile brand={null} name={source.title} size={24} />}
         name={oneLine(source.repository)}
-        beside={<span className="plugins-model">{PRIVATE_SOURCE}</span>}
+        beside={<span className="plugins-model plugins-private">{PRIVATE_SOURCE}</span>}
         state={
           <>
             <span className="plugins-sync-line">

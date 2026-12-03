@@ -35,6 +35,7 @@ import {
   TEXT_HOLDS_UNSEEN,
   TEXT_LOADING,
   TRY_AGAIN,
+  tryAgainAtWords,
   TRYING_AGAIN,
   uncheckedWords,
 } from '../domain/pluginMessages';
@@ -156,7 +157,14 @@ export function FailureWords({
   const link = pointsAtGitHub(failure) ? gitHubLink(gitHub) : null;
   // A limit is said in the API's own words, which are text: no part of them is drawn as code.
   if (failure.kind === 'github-rate-limited') {
-    return <>{messageForPluginFailure(failure, gitHub)}</>;
+    const now = new Date();
+    const until = limitedUntil(failure, now);
+    return (
+      <>
+        {messageForPluginFailure(failure, gitHub)}
+        {until !== null && ` ${tryAgainAtWords(until, now)}`}
+      </>
+    );
   }
   return (
     <>

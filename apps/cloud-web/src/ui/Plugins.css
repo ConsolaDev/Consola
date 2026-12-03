@@ -130,6 +130,13 @@
   }
 }
 
+/* On a narrow window a private source's name needs the line; its group's title says what it is. */
+@media (max-width: 640px) {
+  .plugins-private {
+    display: none;
+  }
+}
+
 /* What a row asks, or could not read, under it. */
 .plugins-under-row {
   padding: 4px 10px 10px 44px;
