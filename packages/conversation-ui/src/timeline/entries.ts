@@ -264,6 +264,8 @@ interface PartInput {
   readonly attempts: readonly OrchestrationV2RunAttempt[];
   readonly executionNodes: ReadonlyMap<string, OrchestrationV2ExecutionNode>;
   readonly requests: Requests;
+  /** The runs a usage limit stopped, whether or not a row says so. */
+  readonly limitedRuns: ReadonlySet<string>;
 }
 
 /** The entries of one part of a thread, which shares no run with any other. */
@@ -285,7 +287,7 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
       (node.item.runId === null || active.has(node.item.runId)) && isWaitingRequest(node, requests),
   );
   const failed = failedRunIds(nodes, runs.values());
-  const itemized = itemizedRunIds(nodes, failed);
+  const itemized = itemizedRunIds(nodes, failed, input.limitedRuns);
   const liveSubagents = liveSubagentKeys(nodes);
   const retained = retainedAnswerKeys(nodes);
   const foldsTurns = visibility !== 'zen';
@@ -646,6 +648,15 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
       else own.push(attempt);
     }
 
+    // Read from the thread: while the composer's strip says it, no row does.
+    const limitedRuns = new Set(
+      projection.visibleTurnItems.flatMap(({ item }) =>
+        item.type === 'error' && item.failure.class === 'usage_limit' && item.runId !== null
+          ? [String(item.runId)]
+          : [],
+      ),
+    );
+
     const cut = blocksOf(rows, blocks);
     blocks = new Map(cut.map((block) => [block.rows[0]?.key ?? '', block] as const));
     const before = new Map(
@@ -666,6 +677,7 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
         drawsSandboxLinks,
         // Which run is the latest matters to the part that holds it.
         latestRunId === null || ownRuns.includes(latestRunId) ? latestRunId : 'another',
+        ownRuns.filter((run) => limitedRuns.has(run)).join(' '),
         under?.runId,
         under?.startedAt,
         under?.ended,
@@ -700,6 +712,7 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
         attempts: [...ids].flatMap((id) => attempts.get(id) ?? []),
         executionNodes: executionNodesOf(projection.nodes),
         requests,
+        limitedRuns,
       });
       drawnBefore ??= new Map(entries.map((entry) => [entry.key, entry] as const));
       const seen = drawnBefore;

@@ -223,7 +223,8 @@ chat draws them: one line each, opened on a press. t3's wording is
 - **What never joins a group**: a question or approval that waits, an answered
   question, an error, a notice, a sign-in, a notification, a to-do list, an MCP
   app, a sandbox link card. Steps of another run or attempt do not join either.
-  Once a run failed (but not on a usage limit), its steps are drawn one by one.
+  Once a run failed (but not on a usage limit, even while the composer's strip
+  says it in the rows' place), its steps are drawn one by one.
 - **What folds.** A turn that is over folds to its time and its last answer. A
   turn stays open while it runs or streams, when it failed, when it is the
   latest and was stopped, and when a record was cut off in it. A fold never
@@ -1553,6 +1554,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   steps, short of the end too, and as a turn ends and folds above it; an opened
   row and a jump do not fight; the running bar between steps, after a steer and
   in a stored record; and the rail clear of the rows from 360 to 1400px.
+  A failed turn in the work log (`timeline/FailedTurn.browser.test.tsx`): its
+  steps one by one and its failure a row with its moves, whatever the setting;
+  an older one, with one quiet line; and the strip in place of its rows.
   The composer, over a runner that records each command
   (`testing/composer.ts`): Enter sends the text as typed, Shift+Enter breaks
   the line, an input method's Enter and empty text send nothing, nor does a

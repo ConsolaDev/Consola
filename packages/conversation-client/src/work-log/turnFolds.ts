@@ -193,13 +193,15 @@ export function failedRunIds(
 
 /**
  * The failed runs whose steps are drawn one by one, so what led to the failure can be read at once.
- * A run stopped on a usage limit keeps its groups: nothing went wrong in it.
+ * A run stopped on a usage limit keeps its groups: nothing went wrong in it. `limits` are the runs
+ * whose limit is said elsewhere, so no node says it (the composer's strip).
  */
 export function itemizedRunIds(
   nodes: readonly LogNode[],
   failed: ReadonlySet<string>,
+  limits: ReadonlySet<string> = new Set(),
 ): ReadonlySet<string> {
-  const limited = new Set<string>();
+  const limited = new Set(limits);
   const otherwise = new Set<string>();
   for (const { item } of nodes) {
     if (!isRootFailure(item) || item.runId === null) continue;

@@ -171,11 +171,12 @@ describe('steps next to each other', () => {
       '[b]',
       'broke',
     ]);
-    expect(read(threadOf([...items, failure('limit', { usageLimit: true })], failed))).toEqual([
-      'ask',
-      '[a b]',
-      'limit',
-    ]);
+    const limited = threadOf([...items, failure('limit', { usageLimit: true })], failed);
+    expect(read(limited)).toEqual(['ask', '[a b]', 'limit']);
+    // Nor while the composer's strip says it, and no row does.
+    const rows = timelineRows(limited).filter(({ item }) => item.type !== 'error');
+    const entries = timelineEntries({ projection: limited, rows, live: true });
+    expect(entries.map(({ kind }) => kind)).toEqual(['item', 'work']);
   });
 
   it('leave an MCP app and a sandbox link their own card, where the app draws them', () => {
