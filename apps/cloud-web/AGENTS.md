@@ -1988,7 +1988,11 @@ answer holds a key, and the page never keeps one.
     their access (`accessKeptWords`) and what happens to what it used
     (`oldCredentialWords`), and tries new credentials first
     (`setCredentials`): what does not work changes nothing, says which host refused
-    (`credentialsWords`), and may be saved all the same (`maySaveAnyway`). A change
+    (`credentialsWords`), and may be saved all the same (`maySaveAnyway`). The
+    question sends for the connection it was opened on: where that changed
+    meanwhile (`isCrossed`), here and in an edit, what was typed is cleared
+    (`forgetsSecrets`), nothing more is sent, and Show it again starts afresh on
+    the connection as it is now. A change
     that worked is said quietly under it (`actsNowWords`). A sentence that a
     service account is better stands only beside the button that does it.
 
