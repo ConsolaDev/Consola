@@ -3,11 +3,20 @@
  * machine, a report to send. The timeline says what was asked and how it ended; the person
  * answers in the composer (42.29), so nothing here acts.
  */
-import { getQuestionAnswerPreview } from '@consola/conversation-client/work-log/user-input';
+import {
+  getQuestionAnswerPreview,
+  getQuestionTextPreview,
+} from '@consola/conversation-client/work-log/user-input';
+import { useId } from 'react';
 
+import { useDisclosure } from '../log/context.ts';
+import { LogLine } from '../log/LogLine.tsx';
+import { StepBody } from '../log/StepBody.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
+import { stepOf } from '../timeline/nodes.ts';
 import type { ItemOf } from './messages.tsx';
 import { ItemHeader, ItemRow, Preformatted, Tag } from './parts.tsx';
+import { StepItem } from './StepItem.tsx';
 
 type TagColor = 'gray' | 'blue' | 'amber' | 'red' | 'green';
 
@@ -25,17 +34,13 @@ export const REQUEST_KINDS: Record<ItemOf<'approval_request'>['requestKind'], st
 
 export function ApprovalRequestView({ item }: { readonly item: ItemOf<'approval_request'> }) {
   const waiting = isWaiting(item.status);
+  // Once answered, it is a line of the work log.
+  if (!waiting) return <StepItem item={item} />;
   return (
     <ItemRow kind={item.type} status={item.status} tone="request">
       <div className="cui-card">
         <ItemHeader label={item.title ?? `Approval: ${REQUEST_KINDS[item.requestKind]}`}>
-          {waiting ? (
-            <Tag color="amber">Waiting for you</Tag>
-          ) : (
-            <Tag color={item.status === 'completed' ? 'green' : 'gray'}>
-              {item.status === 'completed' ? 'Answered' : 'Closed'}
-            </Tag>
-          )}
+          <Tag color="amber">Waiting for you</Tag>
         </ItemHeader>
         {item.appName === undefined ? null : <div className="cui-item-detail">{item.appName}</div>}
         {item.prompt?.trim() ? <Preformatted text={item.prompt} /> : null}
@@ -43,7 +48,7 @@ export function ApprovalRequestView({ item }: { readonly item: ItemOf<'approval_
         {item.pushHooks === undefined ? null : (
           <div className="cui-item-detail">Push hooks on {item.pushHooks.branch}</div>
         )}
-        {waiting && item.options !== undefined && item.options.length > 0 ? (
+        {item.options !== undefined && item.options.length > 0 ? (
           <ul className="cui-list cui-muted">
             {item.options.map((option) => (
               <li key={option.decision}>
@@ -58,10 +63,45 @@ export function ApprovalRequestView({ item }: { readonly item: ItemOf<'approval_
   );
 }
 
+/** A question that was answered: one line with both, which opens to the whole of them. */
+function AnsweredQuestion({
+  item,
+  answer,
+}: {
+  readonly item: ItemOf<'user_input_request'>;
+  readonly answer: NonNullable<ItemOf<'user_input_request'>['questionAnswer']>;
+}) {
+  const step = stepOf(item);
+  const [open, toggle] = useDisclosure(step.key);
+  const id = useId();
+  // The question is Markdown; its line is plain words.
+  const asked = getQuestionTextPreview(answer).replaceAll('`', '') || step.entry.label;
+  const said = getQuestionAnswerPreview(answer);
+  return (
+    <ItemRow kind={item.type} status={item.status}>
+      <LogLine
+        controls={id}
+        detail={said === '' || said === asked ? null : <span className="cui-log-said">{said}</span>}
+        icon="message"
+        label={asked}
+        onToggle={toggle}
+        open={open}
+        time={step.entry.createdAt}
+      />
+      {open ? (
+        <div className="cui-log-body" id={id}>
+          <StepBody step={step} />
+        </div>
+      ) : null}
+    </ItemRow>
+  );
+}
+
 export function UserInputRequestView({ item }: { readonly item: ItemOf<'user_input_request'> }) {
-  const answer =
-    item.questionAnswer === undefined ? null : getQuestionAnswerPreview(item.questionAnswer);
-  const waiting = answer === null && (item.status === 'pending' || item.status === 'waiting');
+  if (item.questionAnswer !== undefined) {
+    return <AnsweredQuestion answer={item.questionAnswer} item={item} />;
+  }
+  const waiting = item.status === 'pending' || item.status === 'waiting';
   return (
     <ItemRow kind={item.type} status={item.status} tone="request">
       <div className="cui-card">
@@ -84,11 +124,6 @@ export function UserInputRequestView({ item }: { readonly item: ItemOf<'user_inp
             )}
           </div>
         ))}
-        {answer === null || answer.trim() === '' ? null : (
-          <div className="cui-answer">
-            <span className="cui-item-detail">Answered</span> {answer}
-          </div>
-        )}
       </div>
     </ItemRow>
   );

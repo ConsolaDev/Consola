@@ -10,6 +10,7 @@ import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { hostPresentation } from './hostMessages.ts';
 import { Disclosure, formatBytes, ItemHeader, ItemRow, StatusBadge, Tag } from './parts.tsx';
+import { StepItem } from './StepItem.tsx';
 
 export type ItemOf<K extends OrchestrationV2TurnItem['type']> = Extract<
   OrchestrationV2TurnItem,
@@ -104,13 +105,7 @@ export function AssistantMessageView({ item }: { readonly item: ItemOf<'assistan
 
 export function ReasoningView({ item }: { readonly item: ItemOf<'reasoning'> }) {
   if (item.text.trim() === '' && !item.streaming) return <ItemRow kind={item.type}>{null}</ItemRow>;
-  return (
-    <ItemRow kind={item.type} status={item.status} tone="work">
-      <Disclosure summary={item.streaming ? 'Thinking…' : 'Thought'}>
-        <Markdown className="cui-muted" text={item.text} />
-      </Disclosure>
-    </ItemRow>
-  );
+  return <StepItem item={item} />;
 }
 
 export function ProposedPlanView({ item }: { readonly item: ItemOf<'proposed_plan'> }) {

@@ -39,6 +39,14 @@ export {
   type HostMessagePresentation,
   type HostMessagePresenter,
 } from './items/hostMessages.ts';
+export type {
+  CommandOutputUpdate,
+  ConversationItemSource,
+  OpenFileChange,
+  TurnItemImage,
+  TurnItemRef,
+} from './items/itemSource.ts';
+export { NOT_KEPT_WORDS } from './log/CommandOutput.tsx';
 export { Markdown, type MarkdownProps } from './markdown/Markdown.tsx';
 export {
   allowedSrcset,

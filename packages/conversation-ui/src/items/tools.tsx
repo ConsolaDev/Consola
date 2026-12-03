@@ -1,220 +1,36 @@
 /**
- * What an agent does: commands, file changes, searches, tools, subagents and checkpoints. Every
- * input and output is the agent's or a program's text, drawn as text (React escapes it), never
- * as HTML; a subagent's prompt and answer are Markdown, cleaned like a message.
+ * What an agent does: commands, file changes, searches, tools, subagents and checkpoints. Each is a
+ * line of the work log (`log/`), which the timeline groups with its neighbours; here it stands
+ * alone. A tool with an MCP app, or Consola's sandbox link tool, is a card in the line's place.
  */
-import { commandDisplayText } from '@consola/conversation-client/work-log/command-label';
-import {
-  groupFileSearchResults,
-  toolCallLines,
-  turnItemOutputText,
-} from '@consola/conversation-client/work-log/item-detail';
+import { shortPath } from '@consola/conversation-client/work-log/command-summary';
 import { sandboxLinkPortOf } from '@consola/conversation/sandboxLink';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
-import type { ReactNode } from 'react';
+import { useId } from 'react';
+
 import { McpAppView } from '../apps/McpAppFrame.tsx';
 import { useConversationView } from '../context.ts';
 import { SandboxLinkCard } from '../links/SandboxLinkCard.tsx';
-
-import { webAddress } from '../markdown/imagePolicy.ts';
-import { linkHostHint } from '../markdown/linkHost.ts';
-import { Markdown } from '../markdown/Markdown.tsx';
+import { useDisclosure } from '../log/context.ts';
+import { LogLine } from '../log/LogLine.tsx';
 import type { ItemOf } from './messages.tsx';
-import { count, Disclosure, ItemHeader, ItemRow, Preformatted, Tag } from './parts.tsx';
-
-/**
- * An address an agent or a page named, as a link that says where it goes: only an address
- * written out in full (`webAddress`) is a link, and its host follows unless the text is an
- * address on that host (`linkHostHint`).
- */
-function ExternalLink({ href, children }: { readonly href: string; readonly children: string }) {
-  if (webAddress(href) === null) return <span>{children}</span>;
-  const hint = linkHostHint(children, href);
-  return (
-    <a className="cui-link" href={href} rel="noopener noreferrer" target="_blank" title={href}>
-      {children}
-      {hint === null ? null : <span className="cui-link-host">{hint}</span>}
-    </a>
-  );
-}
+import { count, ItemRow } from './parts.tsx';
+import { StepItem } from './StepItem.tsx';
 
 export function CommandExecutionView({ item }: { readonly item: ItemOf<'command_execution'> }) {
-  const output = turnItemOutputText(item);
-  const failed = item.outputIndicatesFailure === true || (item.exitCode ?? 0) !== 0;
-  return (
-    <ItemRow kind={item.type} status={item.status} tone={failed ? 'warning' : 'work'}>
-      <ItemHeader
-        detail={item.exitCode === undefined ? undefined : `exit ${item.exitCode}`}
-        label={item.monitor === true ? 'Monitor' : 'Command'}
-        status={item.status}
-      />
-      <Preformatted className="cui-command" text={`$ ${commandDisplayText(item.input)}`} />
-      {output === null ? (
-        item.outputOmitted === true ? (
-          <div className="cui-item-detail">The output was not sent with the conversation.</div>
-        ) : null
-      ) : (
-        <Disclosure summary="Output">
-          <Preformatted text={output} />
-        </Disclosure>
-      )}
-    </ItemRow>
-  );
-}
-
-function diffLineClass(line: string): string | undefined {
-  if (line.startsWith('+++') || line.startsWith('---')) return 'cui-diff-file';
-  if (line.startsWith('+')) return 'cui-diff-add';
-  if (line.startsWith('-')) return 'cui-diff-remove';
-  if (line.startsWith('@@')) return 'cui-diff-hunk';
-  return undefined;
-}
-
-function Diff({ text }: { readonly text: string }) {
-  const lines = text.split('\n').slice(0, 4000);
-  return (
-    <pre className="cui-pre cui-diff">
-      {lines.map((line, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a diff's lines never reorder; a line's place is its identity
-        <span className={diffLineClass(line)} key={index}>
-          {line}
-          {'\n'}
-        </span>
-      ))}
-    </pre>
-  );
+  return <StepItem item={item} />;
 }
 
 export function FileChangeView({ item }: { readonly item: ItemOf<'file_change'> }) {
-  const stats = [
-    item.additions === undefined ? null : `+${item.additions}`,
-    item.deletions === undefined ? null : `−${item.deletions}`,
-  ]
-    .filter((part) => part !== null)
-    .join(' ');
-  const diff =
-    item.diffStr ??
-    (item.oldStr !== undefined || item.newStr !== undefined
-      ? [
-          ...(item.oldStr ?? '').split('\n').map((line) => `-${line}`),
-          ...(item.newStr ?? '').split('\n').map((line) => `+${line}`),
-        ].join('\n')
-      : undefined);
-  return (
-    <ItemRow kind={item.type} status={item.status} tone="work">
-      <ItemHeader
-        detail={stats === '' ? undefined : stats}
-        label={
-          <>
-            {item.title ?? 'Changed'} <code className="cui-path">{item.fileName}</code>
-          </>
-        }
-        status={item.status}
-      />
-      {item.changes !== undefined && item.changes.length > 0 ? (
-        <ul className="cui-list">
-          {item.changes.map((change) => (
-            <li key={`${change.operation}:${change.path}`}>
-              {change.operation} <code className="cui-path">{change.path}</code>
-              {change.oldPath === undefined ? null : (
-                <>
-                  {' '}
-                  from <code className="cui-path">{change.oldPath}</code>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {diff === undefined ? null : (
-        <Disclosure summary="Diff">
-          <Diff text={diff} />
-        </Disclosure>
-      )}
-    </ItemRow>
-  );
+  return <StepItem item={item} />;
 }
 
 export function FileSearchView({ item }: { readonly item: ItemOf<'file_search'> }) {
-  const groups = groupFileSearchResults(item.results ?? []);
-  return (
-    <ItemRow kind={item.type} status={item.status} tone="work">
-      <ItemHeader
-        detail={item.results === undefined ? undefined : count(groups.length, 'file', 'files')}
-        label={
-          item.pattern === undefined ? (
-            (item.title ?? 'Searched the files')
-          ) : (
-            <>
-              Searched for <code className="cui-path">{item.pattern}</code>
-            </>
-          )
-        }
-        status={item.status}
-      />
-      {groups.length === 0 ? null : (
-        <Disclosure summary="Results">
-          <ul className="cui-list">
-            {groups.map((group) => (
-              <li key={group.fileName}>
-                <code className="cui-path">{group.fileName}</code>
-                {group.results.some((result) => result.line !== undefined) ? (
-                  <Preformatted
-                    text={group.results
-                      .map((result) =>
-                        result.line === undefined
-                          ? (result.preview ?? '')
-                          : `${result.line}${result.column === undefined ? '' : `:${result.column}`}: ${result.preview ?? ''}`,
-                      )
-                      .join('\n')}
-                  />
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </Disclosure>
-      )}
-    </ItemRow>
-  );
+  return <StepItem item={item} />;
 }
 
 export function WebSearchView({ item }: { readonly item: ItemOf<'web_search'> }) {
-  const queries = item.patterns ?? [];
-  const results = item.results ?? [];
-  return (
-    <ItemRow kind={item.type} status={item.status} tone="work">
-      <ItemHeader
-        detail={item.results === undefined ? undefined : count(results.length, 'result', 'results')}
-        label={
-          queries.length === 0
-            ? (item.title ?? 'Searched the web')
-            : `Searched the web for ${queries.map((query) => `“${query}”`).join(', ')}`
-        }
-        status={item.status}
-      />
-      {results.length === 0 ? null : (
-        <Disclosure summary="Results">
-          <ul className="cui-list">
-            {results.map((result, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: results never reorder, and two may name one address
-              <li key={index}>
-                {result.url === undefined ? (
-                  <span>{result.title ?? 'Untitled'}</span>
-                ) : (
-                  <ExternalLink href={result.url}>
-                    {result.title?.trim() || result.url}
-                  </ExternalLink>
-                )}
-                {result.snippet?.trim() ? (
-                  <div className="cui-muted cui-snippet">{result.snippet}</div>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </Disclosure>
-      )}
-    </ItemRow>
-  );
+  return <StepItem item={item} />;
 }
 
 export function DynamicToolView({ item }: { readonly item: ItemOf<'dynamic_tool'> }) {
@@ -234,100 +50,55 @@ export function DynamicToolView({ item }: { readonly item: ItemOf<'dynamic_tool'
         item={item}
         app={app}
         appHost={appHost}
-        plain={(note) => <PlainDynamicToolRow item={item} note={note} />}
+        plain={(note) => <StepItem item={item}>{note}</StepItem>}
       />
     );
   }
-  return <PlainDynamicToolRow item={item} />;
-}
-
-function PlainDynamicToolRow({
-  item,
-  note,
-}: {
-  readonly item: ItemOf<'dynamic_tool'>;
-  readonly note?: ReactNode;
-}) {
-  const call = toolCallLines({ args: item.input });
-  const output = item.outputOmitted === true ? null : turnItemOutputText(item);
-  return (
-    <ItemRow kind={item.type} status={item.status} tone="work">
-      <ItemHeader label={item.title ?? item.toolName ?? 'Tool'} status={item.status} />
-      {note}
-      {call.args === null && call.argsText === null ? null : (
-        <Disclosure summary="Input">
-          {call.args === null ? (
-            <Preformatted text={call.argsText ?? ''} />
-          ) : (
-            <dl className="cui-args">
-              {call.args.map(([name, value]) => (
-                <div key={name}>
-                  <dt>{name}</dt>
-                  <dd>
-                    <Preformatted text={value} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </Disclosure>
-      )}
-      {output === null ? (
-        item.outputOmitted === true ? (
-          <div className="cui-item-detail">The output was not sent with the conversation.</div>
-        ) : null
-      ) : (
-        <Disclosure summary="Output">
-          <Preformatted text={output} />
-        </Disclosure>
-      )}
-    </ItemRow>
-  );
+  return <StepItem item={item} />;
 }
 
 export function SubagentView({ item }: { readonly item: ItemOf<'subagent'> }) {
-  return (
-    <ItemRow kind={item.type} status={item.status} tone="work">
-      <ItemHeader label={item.title ?? 'Subagent'} status={item.status}>
-        <Tag color="gray">{item.providerInstanceId}</Tag>
-      </ItemHeader>
-      {item.progress?.trim() ? <div className="cui-muted">{item.progress}</div> : null}
-      <Disclosure summary="Its task">
-        <Markdown text={item.prompt} />
-      </Disclosure>
-      {item.result === null || item.result.trim() === '' ? null : (
-        <Disclosure summary="Its answer">
-          <Markdown text={item.result} />
-        </Disclosure>
-      )}
-    </ItemRow>
-  );
+  return <StepItem item={item} />;
 }
 
+/** What a turn changed, on one line that stays after its answer. */
 export function CheckpointView({ item }: { readonly item: ItemOf<'checkpoint'> }) {
+  const { workspaceRoot } = useConversationView();
+  const [open, toggle] = useDisclosure(`${item.threadId}/${item.id}`);
+  const id = useId();
   const total = item.filesTotal?.count ?? item.files.length;
+  const opens = item.files.length > 0;
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <ItemHeader detail={count(total, 'file changed', 'files changed')} label="Checkpoint" />
-      {item.files.length === 0 ? null : (
-        <Disclosure summary="Files">
-          <ul className="cui-list">
-            {item.files.map((file) => (
-              <li key={file.path}>
-                <code className="cui-path">{file.path}</code>{' '}
-                <span className="cui-item-detail">
-                  {file.kind} +{file.additions} −{file.deletions}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {total > item.files.length ? (
-            <div className="cui-item-detail">
-              {count(total - item.files.length, 'more file', 'more files')} not sent
-            </div>
-          ) : null}
-        </Disclosure>
-      )}
+      <LogLine
+        controls={id}
+        icon="pen"
+        label={count(total, 'file changed', 'files changed')}
+        onToggle={opens ? toggle : undefined}
+        open={open && opens}
+      />
+      {open && opens ? (
+        <div className="cui-log-body" id={id}>
+          <div className="cui-log-panel">
+            <ul className="cui-log-files">
+              {item.files.map((file) => (
+                <li key={file.path}>
+                  <span className="cui-log-path">{shortPath(file.path, workspaceRoot)}</span>
+                  <span className="cui-log-counts">
+                    <span data-kind="add">+{file.additions}</span>
+                    <span data-kind="remove">−{file.deletions}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {total > item.files.length ? (
+              <div className="cui-log-note">
+                {count(total - item.files.length, 'more file', 'more files')} not sent
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </ItemRow>
   );
 }

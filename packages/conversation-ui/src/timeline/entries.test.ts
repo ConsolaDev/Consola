@@ -391,7 +391,7 @@ describe('a finished turn', () => {
       FOLD,
       'answered',
       'warned',
-      '[child]',
+      'live[child] on child',
       'new',
       'end',
       'kept',

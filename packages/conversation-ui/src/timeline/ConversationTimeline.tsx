@@ -1,7 +1,8 @@
 /**
- * A conversation's timeline: every visible item of the thread's projection, drawn by its kind,
- * in a list that draws only the rows near the view (`@tanstack/react-virtual`, each row measured
- * as it draws), so a long conversation scrolls without drawing every row.
+ * A conversation's timeline: what was said and done in the thread's projection (`entries.ts`: each
+ * message and card by its kind, the steps between them as a work log, a finished turn folded), in a
+ * list that draws only the rows near the view (`@tanstack/react-virtual`, each row measured as it
+ * draws), so a long conversation scrolls without drawing every row.
  *
  * It follows the end while the person is at the end: a new item, or an answer that grows as it
  * streams, keeps the last line in view. Once the person scrolls up it stays where they are, and
@@ -12,8 +13,17 @@
  */
 import type { ChatAttachment, OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
+import type { ToolCallVisibility } from '@consola/conversation-client/work-log/presentation';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { UIEvent } from 'react';
 
 import { ConversationViewContext } from '../context.ts';
@@ -22,17 +32,22 @@ import type { ConversationAppHost } from '../apps/appHost.ts';
 import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
 import type { HostMessagePresenter } from '../items/hostMessages.ts';
-import { McpSignInGroupView } from '../items/notices.tsx';
-import { TurnItemView } from '../items/TurnItemView.tsx';
+import type { ConversationItemSource, OpenFileChange } from '../items/itemSource.ts';
+import { LogContext } from '../log/context.ts';
+import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
-import { groupTimelineRows, timelineRows } from './rows.ts';
+import { timelineEntries } from './entries.ts';
+import type { TimelineEntry } from './entries.ts';
+import { timelineRows } from './rows.ts';
 import type { TimelineRow } from './rows.ts';
+import { TimelineEntryView } from './TimelineEntryView.tsx';
 
 /** How near the end, in pixels, still counts as at the end. */
 export const FOLLOW_SLACK_PX = 48;
-/** A row's height before it is measured. */
+/** The height of a message or a card before it is measured, and of a line of the work log. */
 const ESTIMATED_ROW_PX = 88;
+const ESTIMATED_LINE_PX = 34;
 /** Rows drawn beyond each edge of the view. */
 const OVERSCAN_ROWS = 6;
 
@@ -76,6 +91,17 @@ export interface ConversationTimelineProps {
    * own limit message) while the composer's usage-limit strip shows the same stop.
    */
   readonly hideUsageLimitNotice?: boolean | undefined;
+  /**
+   * Reads what the projection leaves out of a step, for a row the person opens
+   * (`ConversationItemSource`). Without it, an opened row says its output was not kept.
+   */
+  readonly itemSource?: ConversationItemSource | undefined;
+  /** Shows a file an edit changed in the app's own view. Without it, no row offers to. */
+  readonly onOpenFileChange?: ((change: OpenFileChange) => void) | undefined;
+  /** The folder the session works in, which the paths in a row's label are shortened against. */
+  readonly workspaceRoot?: string | undefined;
+  /** Which steps are drawn (t3's setting): every one by default. */
+  readonly toolCallVisibility?: ToolCallVisibility | undefined;
   readonly 'aria-label'?: string | undefined;
 }
 
@@ -91,6 +117,13 @@ function firstMessageIdOf(rows: readonly TimelineRow[]): string | undefined {
   }
   return undefined;
 }
+
+const isItemEntry = (entry: TimelineEntry | undefined): boolean =>
+  entry === undefined || entry.kind === 'item' || entry.kind === 'mcp_sign_in_group';
+
+const NO_FOLDS: ReadonlySet<string> = new Set();
+/** The state of a thread not loaded yet: nothing is open in it. */
+const NO_THREAD = '';
 
 function atEnd(element: HTMLElement): boolean {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK_PX;
@@ -129,13 +162,40 @@ export function ConversationTimeline({
   skills,
   hostMessages,
   hideUsageLimitNotice,
+  itemSource,
+  onOpenFileChange,
+  workspaceRoot,
+  toolCallVisibility,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
   const rows = useMemo(
     () => timelineRows(projection, { hideUsageLimitNotice }),
     [projection, hideUsageLimitNotice],
   );
-  const entries = useMemo(() => groupTimelineRows(rows), [rows]);
+  const logState = useMemo(
+    () => logStateOf(projection?.thread.id ?? NO_THREAD),
+    [projection?.thread.id],
+  );
+  const openFolds = useSyncExternalStore(logState.subscribe, () => logState.folds);
+  // A stored record has no status, and a thread its host refused runs nothing here.
+  const live = status !== undefined && status !== 'failed';
+  const drawsApps = appHost !== undefined;
+  const drawsSandboxLinks = sandboxLinks !== undefined;
+  const entries = useMemo(
+    () =>
+      projection === null
+        ? []
+        : timelineEntries({
+            projection,
+            rows,
+            live,
+            visibility: toolCallVisibility,
+            openFolds: openFolds.size === 0 ? NO_FOLDS : openFolds,
+            drawsApps,
+            drawsSandboxLinks,
+          }),
+    [projection, rows, live, toolCallVisibility, openFolds, drawsApps, drawsSandboxLinks],
+  );
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
   const originsKey = (imageOrigins ?? []).join('\n');
@@ -152,6 +212,10 @@ export function ConversationTimeline({
       skills,
       hostMessages,
       firstMessageId,
+      itemSource,
+      onOpenFileChange,
+      workspaceRoot,
+      toolCallVisibility,
     }),
     [
       imagePolicy,
@@ -161,6 +225,10 @@ export function ConversationTimeline({
       skills,
       hostMessages,
       firstMessageId,
+      itemSource,
+      onOpenFileChange,
+      workspaceRoot,
+      toolCallVisibility,
     ],
   );
 
@@ -175,7 +243,7 @@ export function ConversationTimeline({
   const virtualizer = useVirtualizer({
     count: entries.length,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ESTIMATED_ROW_PX,
+    estimateSize: (index) => (isItemEntry(entries[index]) ? ESTIMATED_ROW_PX : ESTIMATED_LINE_PX),
     overscan: OVERSCAN_ROWS,
     getItemKey: (index) => entries[index]?.key ?? index,
   });
@@ -210,6 +278,13 @@ export function ConversationTimeline({
     scrollToEnd(element, lastTop);
   }, []);
 
+  // What the person opens or closes stays where they pressed it: the list does not follow the end
+  // away from it. It follows again once the end is in sight (below), or on the way back to it.
+  const hold = useCallback(() => {
+    following.current = false;
+  }, []);
+  const log = useMemo(() => ({ state: logState, hold }), [logState, hold]);
+
   // The view itself getting shorter or taller (a window resized, a panel opened, a composer
   // growing) keeps the end in sight too, while following.
   useEffect(() => {
@@ -240,13 +315,20 @@ export function ConversationTimeline({
   }, [projection, rows]);
 
   // After every change of what is drawn (a row added, a row measured taller), keep the end in
-  // sight if the view was following it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the rows and their measured size are what it runs after, not what it reads
+  // sight if the view was following it; else see whether the end came into sight by itself.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the entries and their measured size are what it runs after, not what it reads
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (element === null || !following.current) return;
-    scrollToEnd(element, lastTop);
-  }, [totalSize, rows]);
+    if (element === null) return;
+    if (following.current) {
+      scrollToEnd(element, lastTop);
+      return;
+    }
+    lastTop.current = element.scrollTop;
+    const there = atEnd(element);
+    following.current = there;
+    setAwayFromEnd(!there);
+  }, [totalSize, entries]);
 
   const line =
     status === 'failed'
@@ -259,55 +341,54 @@ export function ConversationTimeline({
 
   return (
     <ConversationViewContext.Provider value={settings}>
-      <div className="consola-conversation cui-timeline-frame">
-        {line === undefined ? null : (
-          <div className="cui-timeline-status" data-status={status} role="status">
-            {line}
+      <LogContext.Provider value={log}>
+        <div className="consola-conversation cui-timeline-frame">
+          {line === undefined ? null : (
+            <div className="cui-timeline-status" data-status={status} role="status">
+              {line}
+            </div>
+          )}
+          {/* Not a live region: the list redraws rows as it scrolls. New items are announced below. */}
+          <section
+            aria-label={ariaLabel}
+            className="cui-timeline"
+            onScroll={onScroll}
+            ref={scroller}
+            tabIndex={-1}
+          >
+            {loading ? <MessagesPlaceholder /> : null}
+            {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
+            <ul className="cui-timeline-rows" style={{ height: totalSize }}>
+              {virtualizer.getVirtualItems().map((virtualRow) => {
+                const entry = entries[virtualRow.index];
+                if (entry === undefined) return null;
+                return (
+                  <li
+                    aria-posinset={virtualRow.index + 1}
+                    aria-setsize={entries.length}
+                    className="cui-timeline-row"
+                    data-entry-kind={entry.kind}
+                    data-index={virtualRow.index}
+                    key={virtualRow.key}
+                    ref={virtualizer.measureElement}
+                    style={{ transform: `translateY(${virtualRow.start}px)` }}
+                  >
+                    <TimelineEntryView entry={entry} />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          <div aria-atomic="true" aria-live="polite" className="cui-visually-hidden">
+            {announcement}
           </div>
-        )}
-        {/* Not a live region: the list redraws rows as it scrolls. New items are announced below. */}
-        <section
-          aria-label={ariaLabel}
-          className="cui-timeline"
-          onScroll={onScroll}
-          ref={scroller}
-          tabIndex={-1}
-        >
-          {loading ? <MessagesPlaceholder /> : null}
-          {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
-          <ul className="cui-timeline-rows" style={{ height: totalSize }}>
-            {virtualizer.getVirtualItems().map((virtualRow) => {
-              const entry = entries[virtualRow.index];
-              if (entry === undefined) return null;
-              return (
-                <li
-                  aria-posinset={virtualRow.index + 1}
-                  aria-setsize={entries.length}
-                  className="cui-timeline-row"
-                  data-index={virtualRow.index}
-                  key={virtualRow.key}
-                  ref={virtualizer.measureElement}
-                  style={{ transform: `translateY(${virtualRow.start}px)` }}
-                >
-                  {entry.kind === 'mcp_sign_in_group' ? (
-                    <McpSignInGroupView items={entry.items} />
-                  ) : (
-                    <TurnItemView item={entry.item} />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-        <div aria-atomic="true" aria-live="polite" className="cui-visually-hidden">
-          {announcement}
+          {awayFromEnd ? (
+            <button className="cui-to-end" onClick={toEnd} type="button">
+              Jump to the latest
+            </button>
+          ) : null}
         </div>
-        {awayFromEnd ? (
-          <button className="cui-to-end" onClick={toEnd} type="button">
-            Jump to the latest
-          </button>
-        ) : null}
-      </div>
+      </LogContext.Provider>
     </ConversationViewContext.Provider>
   );
 }

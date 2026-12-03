@@ -452,12 +452,15 @@ export function timelineEntries(input: TimelineEntriesInput): readonly TimelineE
         steps.push(next.step);
         index += 1;
       }
+      const runningNow = live
+        ? steps.findLast((step) => isLiveSubagentTurnItem(step.item))
+        : undefined;
       entries.push({
         kind: 'work',
         key: `work:${node.key}`,
         steps: sameList(steps),
         subagents: true,
-        live: null,
+        live: runningNow === undefined ? null : { step: runningNow, thought: null },
         images: [],
       });
       continue;
