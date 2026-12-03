@@ -3,12 +3,20 @@
  * at the end and follows the end while the person is there, stays where they scrolled to, and
  * says where the thread stands.
  */
+import { NodeId, ProviderTurnId, RunId } from '@consola/conversation';
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import { act } from 'react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vite-plus/test';
 
-import { assistantMessage, projectionOf, userMessage } from '../testing/items.ts';
+import {
+  assistantMessage,
+  FIXTURE_AT,
+  FIXTURE_THREAD,
+  itemBase,
+  projectionOf,
+  userMessage,
+} from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import { ConversationTimeline } from './ConversationTimeline.tsx';
 
@@ -411,5 +419,98 @@ describe('where the thread stands', () => {
     await frames();
     const scroller = scrollerOf(view.container);
     expect(scroller.scrollHeight).toBe(scroller.clientHeight);
+  });
+});
+
+describe('usage limits and MCP sign-in notices', () => {
+  it('collapses adjacent MCP sign-in notices into one expandable row', async () => {
+    const notices: OrchestrationV2TurnItem[] = [
+      userMessage('u1', 0, 'Hi'),
+      {
+        ...itemBase('sign-in-1', 1),
+        type: 'system_notice',
+        message: 'The notion MCP server needs a sign-in before Claude can use it.',
+        mcpSignIn: { server: 'notion' },
+      },
+      {
+        ...itemBase('sign-in-2', 2),
+        type: 'system_notice',
+        message: 'The miro MCP server needs a sign-in before Claude can use it.',
+        mcpSignIn: { server: 'miro' },
+      },
+    ];
+    const { container } = await render(<ConversationTimeline projection={projectionOf(notices)} />);
+    await frames();
+    const rows = container.querySelectorAll('.cui-timeline-row');
+    expect(rows).toHaveLength(2);
+    const details = container.querySelector<HTMLDetailsElement>('details.cui-disclosure');
+    expect(details?.open).toBe(false);
+    expect(details?.querySelector('summary')?.textContent).toBe('2 MCP servers need a sign-in');
+    await act(async () => {
+      details?.querySelector('summary')?.click();
+    });
+    expect(details?.open).toBe(true);
+    expect(details?.textContent).toContain('notion');
+    expect(details?.textContent).toContain('miro');
+  });
+
+  it('hides duplicate usage-limit rows when the composer strip shows the active stop', async () => {
+    const runId = RunId.make('run-limit');
+    const rootNodeId = NodeId.make('node-root');
+    const providerTurnId = ProviderTurnId.make('turn-limit');
+    const base = projectionOf([
+      { ...userMessage('u1', 0, 'Hi'), runId, nodeId: rootNodeId },
+      {
+        ...assistantMessage(
+          'a1',
+          1,
+          "You've hit your 5-hour limit · resets 3:20pm (Europe/Stockholm)",
+        ),
+        runId,
+        nodeId: rootNodeId,
+        providerTurnId,
+      },
+      {
+        ...itemBase('e1', 2, 'failed'),
+        runId,
+        nodeId: rootNodeId,
+        providerTurnId,
+        type: 'error',
+        failure: {
+          class: 'usage_limit',
+          message: 'Claude API rate limit reached. Try again later.',
+          code: 'api_error_429',
+          retryable: false,
+          resetAt: '2026-12-02T14:20:00.000Z',
+        },
+      },
+    ]);
+    const projection = {
+      ...base,
+      runs: [
+        {
+          ...({} as (typeof base.runs)[number]),
+          id: runId,
+          threadId: FIXTURE_THREAD,
+          ordinal: 1,
+          rootNodeId,
+          status: 'failed' as const,
+          requestedAt: FIXTURE_AT,
+          startedAt: FIXTURE_AT,
+          completedAt: FIXTURE_AT,
+        },
+      ],
+    };
+    const { container, rerender } = await render(
+      <ConversationTimeline hideUsageLimitNotice projection={projection} />,
+    );
+    await frames();
+    expect(container.querySelectorAll('.cui-timeline-row')).toHaveLength(1);
+    expect(container.textContent).not.toContain('5-hour limit');
+    expect(container.textContent).not.toContain('rate limit reached');
+
+    await rerender(<ConversationTimeline hideUsageLimitNotice={false} projection={projection} />);
+    await frames();
+    expect(container.querySelectorAll('.cui-timeline-row')).toHaveLength(3);
   });
 });

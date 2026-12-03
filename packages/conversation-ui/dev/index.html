@@ -11,6 +11,16 @@
         height: 100%;
         margin: 0;
       }
+
+      /* The apps' own rule for what sits on the accent (the desktop's themes/radix.css). */
+      .radix-themes[data-accent-color] {
+        --cyan-contrast: #050505;
+      }
+
+      .radix-themes .rt-BaseButton.rt-variant-solid:where(:not([data-accent-color]), [data-accent-color=""]) {
+        --accent-9: rgb(25, 170, 216);
+        --accent-10: rgb(117, 204, 231);
+      }
     </style>
   </head>
   <body>

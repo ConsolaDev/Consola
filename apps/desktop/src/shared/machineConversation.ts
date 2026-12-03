@@ -6,6 +6,12 @@
  * so no binary, folder, harness or instance the renderer sends ever reaches the host.
  */
 
+import type {
+  ConversationSignInAnswer,
+  ConversationSignInChange,
+  HarnessSignInState,
+} from './harnessSignIn';
+
 /** The desktop's drivers the machine host runs (`@consola/host`'s `MACHINE_HARNESSES`). */
 export const MACHINE_DRIVERS: readonly string[] = ['claude', 'codex'];
 
@@ -89,4 +95,15 @@ export interface ConversationAPI {
    * open, or its thread saved no such document. Asked each time an app's frame opens.
    */
   appDocumentAddress: (sessionId: string, attachmentId: string) => Promise<string | null>;
+  /**
+   * Starts the CLI's own sign-in for the session's harness, from the run that failed signed out.
+   * Main builds the command from its own records; how it goes comes by `onSignInChanged`.
+   */
+  signIn: (sessionId: string, runId: string) => Promise<ConversationSignInAnswer>;
+  /** Gives up a sign-in that waits for the person's browser. */
+  cancelSignIn: (sessionId: string) => Promise<void>;
+  /** Where the session's harness's sign-in stands now. */
+  signInState: (sessionId: string) => Promise<HarnessSignInState>;
+  /** Hears each change, for the sessions of this window's workspace. Returns the unsubscribe. */
+  onSignInChanged: (callback: (change: ConversationSignInChange) => void) => () => void;
 }

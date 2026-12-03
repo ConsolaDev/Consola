@@ -116,7 +116,7 @@
   border-color: var(--color-accent);
 }
 .session-option-trigger.rt-SelectTrigger:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
 .session-option-trigger.rt-SelectTrigger:disabled {
@@ -193,7 +193,6 @@
   font-size: 12px;
 }
 .new-session-dialog .dialog-button-primary {
-  color: var(--color-accent-text);
   gap: 8px;
   transition:
     background 160ms ease-out,
@@ -214,7 +213,7 @@
 }
 .new-session-dialog .dialog-actions button:focus-visible,
 .new-session-dialog .dialog-close:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
 .session-options-notice {

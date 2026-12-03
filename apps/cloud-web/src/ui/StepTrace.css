@@ -82,7 +82,7 @@
 }
 
 .trace-tab:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -103,7 +103,7 @@
 }
 
 .trace-all:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -157,7 +157,7 @@
 }
 
 .trace-row:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -293,7 +293,7 @@
 
 .trace-link:focus-visible {
   border-radius: 2px;
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -597,7 +597,7 @@
 
 .trace-failure-step:focus-visible {
   border-radius: 2px;
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 

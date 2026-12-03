@@ -147,7 +147,7 @@
 }
 
 .runs-chip:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -227,7 +227,7 @@
 }
 
 .runs-clear:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -440,7 +440,7 @@ button.runs-disclosure:hover {
 }
 
 button.runs-disclosure:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -466,7 +466,7 @@ button.runs-disclosure:focus-visible {
 }
 
 .runs-row-link:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -553,7 +553,7 @@ button.runs-disclosure:focus-visible {
 }
 
 .runs-child:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

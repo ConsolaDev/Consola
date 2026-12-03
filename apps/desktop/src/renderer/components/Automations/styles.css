@@ -356,7 +356,7 @@
 }
 
 .automations-tab:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 
@@ -556,7 +556,7 @@
 
 .automations-filter-trigger:focus-visible,
 .automations-segment:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 1px;
 }
 
@@ -920,7 +920,7 @@
 }
 
 .automations-template-title:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -1097,7 +1097,7 @@
 }
 
 .automations-setup-fix:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -1130,7 +1130,7 @@
 }
 
 .automations-added-as:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -1375,7 +1375,7 @@
 }
 
 .automations-row .automations-name:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -1725,7 +1725,7 @@
 }
 
 .automations-icon-button:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
 }
 
 .automations-side-panel-body {
@@ -1930,7 +1930,7 @@
 }
 
 .automations-lead-file:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -2171,7 +2171,7 @@
 }
 
 .automations-node-action:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -2580,7 +2580,7 @@
 }
 
 .automations-run-item:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 
@@ -3114,7 +3114,7 @@
 }
 
 .automations-node:has(.automations-node-link:focus-visible) {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -3195,7 +3195,7 @@
 }
 
 .automations-annotation-step:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -3518,7 +3518,7 @@
 }
 
 .automations-failure-step:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -3585,7 +3585,7 @@
 }
 
 .automations-trace-all:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 1px;
 }
 
@@ -3644,7 +3644,7 @@
 }
 
 .automations-trace-head:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 

@@ -43,6 +43,8 @@ import '@consola/conversation-ui/styles.css';
       sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
       skills={menus.catalog.skills}  // optional: a person's `$skill` drawn as a chip
       hostMessages={presentHostMessage}  // optional: how the host's own messages read ("What it draws")
+      signIn={signIn}                    // optional: the app's sign-in for a signed-out agent ("A failed run")
+      onTryAgain={tryAgain}              // optional: sends a failed run's message again ("A failed run")
     />
     <ConversationComposer
       threadId={state.threadId}
@@ -133,8 +135,15 @@ composer in the same context the timeline makes.
 `visibleTurnItems`, in the order it committed them, one row per item, keyed
 by the item's source thread and id. Left out, as t3 leaves them out: items of a
 rolled-back run and a superseded stop's result (the wire's
-`createOrchestrationV2TurnItemVisibility`), and a message still waiting in the
-queue, which the composer shows until its turn starts. Checkpoints are drawn.
+`createOrchestrationV2TurnItemVisibility`), a message still waiting in the
+queue, which the composer shows until its turn starts, and — when the embedding
+app passes `hideUsageLimitNotice` because the composer's usage-limit strip is
+showing — the latest run's usage-limit rows (`deriveUsageLimitNoticeRows` /
+`withoutUsageLimitNoticeRows`: the limit error, Claude's pause notices and the
+provider's own limit message), which return to history once another run starts.
+Checkpoints are drawn, and `groupTimelineRows` collapses two or more adjacent
+MCP sign-in notices from the same run into one expandable row (`McpSignInGroupView`),
+so multiple unauthenticated servers do not flood the thread.
 
 `items/TurnItemView.tsx`'s `ITEM_VIEWS` has a view for each of the wire's 26
 kinds, typed so a kind the wire gains fails the typecheck until it has one.
@@ -183,6 +192,36 @@ label, a question's answer).
   size.
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
+
+## A failed run
+
+`items/FailureView.tsx` draws an `error` item: what happened, one sentence of what to do, the
+person's moves, and the provider's words and code folded under Details. Only the icon carries a
+colour. A `system_notice` is a quiet line with the same icon column (`items/notices.tsx`).
+
+- **Current or history.** `currentFailure` (`items/failure.ts`) is the error that ended the
+  thread's latest executed run. The timeline puts it in the context, and only that row is drawn in
+  full and offers a way on. Every other error is one muted line. A row drawn with no timeline
+  around it counts as standing, with no moves.
+- **Signed out** is `isProviderSignedOut`, the failure's code (`PROVIDER_SIGNED_OUT_CODE`, set by
+  Claude's and Codex's harnesses), never its words. The app hands in `signIn`
+  (`ConversationSignIn`: who, which profile, where the sign-in stands, start and cancel). Without
+  it (cloud-web, where the person cannot sign the machine in) the row says the host's words and
+  offers no sign-in.
+- **Resend message** is the app's `onTryAgain(runId)`, which sends `resendCommand(projection, runId)`:
+  the person's own message as a new one, null for a host's, an agent's or an app's message. It is
+  offered where it may help (`mayTryAgain`), never for a usage limit. It names the message since
+  "try again" beside Sign in reads as signing in again. While signed out, Sign in is the one move in
+  sight; resending is under Details, for a person who signed in somewhere else.
+- **Nothing is pressed for the person.** Signing in and sending again are two presses. A press
+  within `PRESS_GUARD_MS` of a step's change counts for neither step, since the main button is one
+  button whose words change.
+- **State is the app's.** The list is virtualized, so the row keeps only what is in flight.
+- **The keyboard** stays on the main button; a button that goes hands it to the next one, or to the
+  list. A failure is an alert once; later steps are said politely.
+- **Motion:** the padlock's shackle opens when the row sees the sign-in go through, and its keyhole
+  breathes while the browser has it. Neither with reduced motion, and nothing else moves.
+- The dev page draws every state: `?view=failures` (`dev/failures.tsx`).
 
 ## Every item is untrusted
 
@@ -1005,7 +1044,9 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - Inside `.radix-themes`, a theme of radius "none" makes `var(--radius-full)`
   0px, so a pill gives its radius literally (`9999px`).
 - Radix's `--accent-contrast` is text on an accent fill; links use
-  `--accent-11`.
+  `--accent-11`. Each app sets what the accent takes (near-black on cyan, where
+  white scores only 3:1) and `--focus-8` in its own theme, so no rule here
+  names a colour for either.
 - The elements the allowlist lets through have styles here (`details`, `kbd`,
   `sub`/`sup`, `picture`, tables, task lists): the guide of the chat this
   replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.

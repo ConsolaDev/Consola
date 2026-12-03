@@ -3,7 +3,14 @@ export {
   type ConversationTimelineProps,
   FOLLOW_SLACK_PX,
 } from './timeline/ConversationTimeline.tsx';
-export { type TimelineRow, timelineRows } from './timeline/rows.ts';
+export {
+  groupTimelineRows,
+  type McpSignInNoticeItem,
+  type TimelineEntry,
+  type TimelineRow,
+  type TimelineRowsOptions,
+  timelineRows,
+} from './timeline/rows.ts';
 export {
   DRAWN_KINDS,
   ITEM_VIEWS,
@@ -17,6 +24,9 @@ export {
   type HostMessagePresentation,
   type HostMessagePresenter,
 } from './items/hostMessages.ts';
+export { type CurrentFailure, currentFailure } from './items/failure.ts';
+export { resendCommand } from './items/resend.ts';
+export type { ConversationSignIn, ConversationSignInState } from './items/signIn.ts';
 export { Markdown, type MarkdownProps } from './markdown/Markdown.tsx';
 export {
   allowedSrcset,
