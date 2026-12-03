@@ -51,6 +51,10 @@ import type {
  *   `LIMITS.sessionsPerRun` of a run's requests wait: past them, one is refused at once. **A request
  *   that has its slot asks the API again** before it reaches the server: its run may have ended, or
  *   its grant gone, while it waited.
+ * - **A credential its server answers 401 to as a session opens** is said to the API, which renews
+ *   a token once; the session then opens with what the API answers, if it is another. One refused
+ *   again is said once more, so the API knows the connection needs a person. A 401 in an open
+ *   session ends it, so the agent's next one opens that way.
  * - **The credential never reaches the agent.** In everything passed on (definitions, results,
  *   progress, a server's own words), every value of the credential's headers, whole or as its
  *   token, is `[redacted]`.
@@ -163,6 +167,10 @@ const wordsOf = (failure: UpstreamFailed): string =>
   failure.serverSaid === null
     ? failure.message
     : RUN_WORDS.serverSaid(failure.message, failure.serverSaid);
+
+/** Whether a server answered 401: it does not take the credential. */
+const isUnauthorized = (error: unknown): boolean =>
+  error instanceof UpstreamFailed && error.status === 401;
 
 /** Whether two answers send the same request: the same connection, address and credential. */
 const sameTarget = (a: RunReach, b: RunReach): boolean =>
@@ -341,18 +349,41 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
               : new Refusal('access_ended', RUN_WORDS.accessEnded(server));
           },
           async (reach) => {
-            signal?.throwIfAborted();
-            // What it connects with is what the API says now.
-            opened = reach;
-            secrets = Object.values(reach.headers);
-            startedAt = clock.now();
-            upstream = await ports.open({ url: reach.url, headers: { ...reach.headers } }, signal, {
-              toolsChanged: () => {
-                if (!ended) events.toolsChanged();
-              },
-              ended: end,
-            });
-            return upstream;
+            const connect = async (to: RunReach): Promise<Upstream> => {
+              signal?.throwIfAborted();
+              // What it connects with is what the API says now.
+              opened = to;
+              secrets = Object.values(to.headers);
+              startedAt = clock.now();
+              upstream = await ports.open({ url: to.url, headers: { ...to.headers } }, signal, {
+                toolsChanged: () => {
+                  if (!ended) events.toolsChanged();
+                },
+                ended: end,
+              });
+              return upstream;
+            };
+            /** What the token reaches once the API knows this credential was refused. */
+            const told = async (used: RunReach, again: boolean): Promise<RunReach | null> => {
+              const credential = hash(canonicalJson(used.headers));
+              const answer = await resolve.resolve(token, server, { credential, again });
+              return answer.kind !== 'resolved' || sameTarget(answer.answer, used)
+                ? null
+                : answer.answer;
+            };
+            try {
+              return await connect(reach);
+            } catch (error) {
+              if (!isUnauthorized(error)) throw error;
+              const other = await told(reach, false);
+              if (other === null) throw error;
+              try {
+                return await connect(other);
+              } catch (second) {
+                if (isUnauthorized(second)) await told(other, true);
+                throw second;
+              }
+            }
           },
         );
       } catch (error) {
@@ -449,6 +480,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
             } catch (error) {
               if (!(error instanceof UpstreamFailed)) throw error;
               reported(started, null, OUTCOME_OF[error.kind], null, 0);
+              if (isUnauthorized(error)) end();
               return new Refusal('upstream_failed', wordsOf(error));
             }
             const { tools, allowed } = listed;
@@ -527,6 +559,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           } catch (error) {
             if (error instanceof UpstreamFailed) {
               reported(started, tool, OUTCOME_OF[error.kind], null, 0);
+              if (isUnauthorized(error)) end();
               return new Refusal('upstream_failed', wordsOf(error));
             }
             if (callers.aborted) {
@@ -573,6 +606,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           } catch (error) {
             if (error instanceof UpstreamFailed) {
               reported(started, null, OUTCOME_OF[error.kind], null, 0);
+              if (isUnauthorized(error)) end();
               return new Refusal('upstream_failed', wordsOf(error));
             }
             if (callers.aborted) {

@@ -53,24 +53,44 @@ function captureLogs(): () => string {
   return () => spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
 }
 
+const DISCOVERED = {
+  kind: 'sign_in',
+  resource: SERVER_URL,
+  issuer: ISSUER,
+  authorizationEndpoint: `${ISSUER}/authorize`,
+  tokenEndpoint: `${ISSUER}/token`,
+  registrationEndpoint: `${ISSUER}/register`,
+  revocationEndpoint: `${ISSUER}/revoke`,
+  scope: 'tickets:read',
+  clientIdMetadataDocument: false,
+  issPromised: true,
+  authMethods: ['none'],
+};
+
 const ANSWERS: Record<string, unknown> = {
   '/internal/probe': {
     kind: 'tools',
     tools: [{ name: 'list_tickets', inputSchema: { type: 'object' }, readOnly: true }],
     toolsHash: 'a'.repeat(64),
   },
-  '/internal/oauth/discover': {
-    kind: 'sign_in',
-    resource: SERVER_URL,
-    issuer: ISSUER,
-    authorizationEndpoint: `${ISSUER}/authorize`,
-    tokenEndpoint: `${ISSUER}/token`,
-    registrationEndpoint: `${ISSUER}/register`,
-    revocationEndpoint: `${ISSUER}/revoke`,
-    scope: 'tickets:read',
-    clientIdMetadataDocument: false,
-    issPromised: true,
-    authMethods: ['none'],
+  '/internal/oauth/discover': DISCOVERED,
+  '/internal/oauth/options': {
+    kind: 'options',
+    signIn: DISCOVERED,
+    clientCredentials: {
+      kind: 'offered',
+      issuer: ISSUER,
+      tokenEndpoint: `${ISSUER}/token`,
+      revocationEndpoint: `${ISSUER}/revoke`,
+      resource: SERVER_URL,
+      authMethod: 'client_secret_basic',
+    },
+  },
+  '/internal/oauth/client-credentials': {
+    kind: 'tokens',
+    accessToken: 'at-service-1',
+    refreshToken: null,
+    expiresIn: 3600,
   },
   '/internal/oauth/register': {
     kind: 'registered',
@@ -213,10 +233,63 @@ describe('signing in to an MCP server', () => {
       offered: true,
       signInHost: 'auth.tracker.example',
       sameSite: true,
+      clientCredentials: { offered: true, tokenHost: 'auth.tracker.example', sameSite: true },
+      apiKey: { header: 'authorization', scheme: 'bearer', known: null },
     });
     expect(asked.map((each) => [each.path, each.authorization])).toEqual([
-      ['/internal/oauth/discover', `Bearer ${RELAY_SECRET}`],
+      ['/internal/oauth/options', `Bearer ${RELAY_SECRET}`],
     ]);
+  });
+
+  it('an owner moves a signed-in connection to a service account, and no answer or line holds its secret', async () => {
+    const logs = captureLogs();
+    const owner = await harness.member('owner');
+    const member = await harness.member('member', { workspace: owner.workspaceId });
+    const connectionId = await addSigningIn(owner);
+    const state = await stateFor(owner, connectionId);
+    await returnFrom(owner, { code: 'code-sprocket-1', state, iss: ISSUER });
+    const path = '/api/mcp-connections/{connectionId}/credentials';
+    const replace = (who: Member, body: Record<string, unknown>) =>
+      harness.app.request(`/api/mcp-connections/${connectionId}/credentials`, {
+        method: 'PUT',
+        headers: who.headers,
+        body: JSON.stringify(body),
+      });
+    const service = {
+      auth: 'client_credentials',
+      url: SERVER_URL,
+      tokenHost: 'auth.tracker.example',
+      clientId: 'sprocket-agent',
+      clientSecret: 'cs-sprocket-0123456789',
+    };
+    expect((await replace(member, service)).status).toBe(403);
+    const stranger = new Headers(owner.headers);
+    stranger.set('origin', 'https://cobalt.example');
+    expect((await replace({ ...owner, headers: stranger }, service)).status).toBe(403);
+    expect((await replace(owner, { ...service, extra: 1 })).status).toBe(400);
+    const moved = await replace(owner, { ...service, tokenHost: 'auth.cobalt.example' });
+    expect(moved.status).toBe(409);
+    expect(await answerOf('PUT', path, moved)).toEqual({ error: 'token_host_moved' });
+    expect(asked.map((each) => each.path)).not.toContain('/internal/oauth/client-credentials');
+
+    const replaced = await replace(owner, service);
+    expect(replaced.status).toBe(200);
+    expect(replaced.headers.get('cache-control')).toBe('no-store');
+    expect(await answerOf('PUT', path, replaced)).toMatchObject({
+      connectionId,
+      auth: 'client_credentials',
+      actsAs: null,
+      serviceAccount: {
+        clientId: 'sprocket-agent',
+        tokenHost: 'auth.tracker.example',
+        scope: null,
+      },
+      health: 'ok',
+    });
+    await vi.waitFor(() => expect(revokedKinds()).toEqual(['refresh_token', 'access_token']));
+    const listed = await harness.app.request('/api/mcp-connections', { headers: owner.headers });
+    expect(await listed.text()).not.toMatch(/cs-sprocket|at-service/);
+    expect(logs()).not.toMatch(/cs-sprocket|at-service/);
   });
 
   it('an owner adds a connection that signs in, signs in, and comes back connected, acting as themself', async () => {

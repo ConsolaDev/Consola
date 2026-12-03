@@ -83,9 +83,9 @@ export function registerRelayRoutes(app: OpenAPIHono, deps: RelayRouteDeps): voi
   app.openapi(
     { ...postRelayResolve, middleware: [admitted, limited(RELAY_RESOLVE_MAX_BYTES)] },
     async (c) => {
-      const { token, server } = c.req.valid('json');
+      const { token, server, refused } = c.req.valid('json');
       try {
-        const answer = await deps.runs.resolve(deps.hashOf(token), server);
+        const answer = await deps.runs.resolve(deps.hashOf(token), server, refused);
         switch (answer.kind) {
           case 'resolved':
             return c.json(

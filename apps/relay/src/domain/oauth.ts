@@ -316,6 +316,76 @@ export function readIssuerMetadata(
   };
 }
 
+/** How a client with a secret says who it is at a token endpoint. */
+export type SecretAuthMethod = Exclude<ClientAuthMethod, 'none'>;
+
+export const isSecretAuthMethod = (value: unknown): value is SecretAuthMethod =>
+  value === 'client_secret_basic' || value === 'client_secret_post';
+
+/** Why a server takes no client id and secret. */
+export const NO_CLIENT_CREDENTIALS_REASONS = [
+  /** Its authorization server does not list client credentials. */
+  'not_offered',
+  'no_sign_in',
+  'resource_mismatch',
+  'issuer_mismatch',
+  /** Its metadata cannot be read, or takes a secret in no way Consola sends one. */
+  'unsupported',
+  'unsafe_address',
+  'unreachable',
+] as const;
+export type NoClientCredentialsReason = (typeof NO_CLIENT_CREDENTIALS_REASONS)[number];
+
+/** Where a client id and secret are exchanged for a token, once the metadata was read and checked. */
+export type ClientCredentialsOffer = {
+  issuer: string;
+  tokenEndpoint: string;
+  /** Only one on the token address's own host: the secret goes to no other. */
+  revocationEndpoint: string | null;
+  resource: string;
+  authMethod: SecretAuthMethod;
+};
+
+/**
+ * What an issuer's metadata says of client credentials (RFC 6749 §4.4), checked: its `issuer` is
+ * the very text asked for; it lists the grant (left out, RFC 8414 means it is not offered); its
+ * token endpoint is an `addressOf` at a name, not an IP address. A client with a secret says who it
+ * is in the first way the issuer lists of the two Consola can (RFC 8414: none listed is Basic): the
+ * issuer's own order, since some document the one they list first alone. No sign-in page, code or
+ * PKCE is asked for, as no person signs in.
+ */
+export function readClientCredentials(
+  value: Record<string, unknown>,
+  issuer: string,
+  rules: AddressRules,
+): { kind: 'read'; offer: Omit<ClientCredentialsOffer, 'resource'> } | NoClientCredentialsRead {
+  if (value.issuer !== issuer) return { kind: 'refused', reason: 'issuer_mismatch' };
+  if (listOf(value.grant_types_supported)?.includes('client_credentials') !== true) {
+    return { kind: 'refused', reason: 'not_offered' };
+  }
+  if (addressOf(issuer, rules) === null) return { kind: 'refused', reason: 'unsafe_address' };
+  const token = addressOf(value.token_endpoint, rules);
+  if (token === null) return { kind: 'refused', reason: 'unsafe_address' };
+  if (isIpLiteral(token.hostname) && !(rules.allowLoopback && LOOPBACK_NAMES.has(token.hostname))) {
+    return { kind: 'refused', reason: 'unsafe_address' };
+  }
+  const methods = listOf(value.token_endpoint_auth_methods_supported) ?? ['client_secret_basic'];
+  const authMethod = methods.find(isSecretAuthMethod);
+  if (authMethod === undefined) return { kind: 'refused', reason: 'unsupported' };
+  const revocation = addressOf(value.revocation_endpoint, rules);
+  return {
+    kind: 'read',
+    offer: {
+      issuer,
+      tokenEndpoint: token.href,
+      revocationEndpoint: revocation?.host === token.host ? revocation.href : null,
+      authMethod,
+    },
+  };
+}
+
+export type NoClientCredentialsRead = { kind: 'refused'; reason: NoClientCredentialsReason };
+
 /** Tokens as a token endpoint gave them. */
 export type Tokens = {
   accessToken: string;

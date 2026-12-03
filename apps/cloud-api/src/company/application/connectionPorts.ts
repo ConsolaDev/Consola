@@ -3,9 +3,15 @@ import type {
   Grant,
   McpSettings,
   McpTool,
+  ReconnectReason,
   StoredConnection,
   ToolList,
 } from '../domain/mcpConnections.js';
+import type {
+  ClientCredentialsOffer,
+  NoClientCredentialsReason,
+  SecretAuthMethod,
+} from '../domain/mcpServiceAccount.js';
 import type {
   ClientAuthMethod,
   NoSignInReason,
@@ -33,16 +39,32 @@ export type BoundSealer = {
 /** A connection's sealed secret and the key that sealed it. */
 export type StoredSecret = { sealed: Sealed; keyId: string };
 
-/** A sign-in's sealed access token: whose sign-in it is, and when it ends (null: not said). */
+/**
+ * A sealed access token: when it ends (null: not said), and whose it is: the person whose sign-in
+ * it is, or for a service account's the person who saved its credentials, whom it does not act as.
+ */
 export type StoredToken = StoredSecret & { expiresAt: string | null; grantedBy: string };
 
-/** A signed-in connection's sealed secrets as they are now, each null when it has none. */
+/** A connection's sealed secrets as they are now, each null when it has none. */
 export type SignInSecrets = {
+  /** An API key. */
+  key: StoredSecret | null;
+  /** A sign-in's access token, or the one a service account's credentials last gave. */
   access: StoredToken | null;
   refresh: StoredSecret | null;
-  /** The secret of a client the issuer registered for it. */
-  clientSecret: StoredSecret | null;
+  /** A service account's client secret, or that of a client the issuer registered for a sign-in. */
+  clientSecret: (StoredSecret & { grantedBy: string }) | null;
 };
+
+/** What a connection acts with, as it is saved: a key, or a service account's credentials. */
+export type CredentialToSave =
+  | { kind: 'api_key'; key: StoredSecret }
+  | {
+      kind: 'client_credentials';
+      clientSecret: StoredSecret;
+      /** The token the credentials gave when they were checked, if they were. */
+      token: (StoredSecret & { expiresAt: string | null }) | null;
+    };
 
 /**
  * What a sign-in or a refresh writes, each sealed for its row. A null `refresh` keeps the one held
@@ -56,16 +78,19 @@ export type TokensToSave = {
   grantedBy: string;
 };
 
-/** A connection that signs in, as one read finds it: its settings, health and sealed secrets together. */
+/** A connection as one read finds it: its settings, health and sealed secrets together. */
 export type SignInNow = {
   settings: McpSettings;
   health: ConnectionHealth;
+  /** Its `credentialVersion`. */
+  version: number;
   secrets: SignInSecrets;
 };
 
 /**
- * A sign-in the store really let go of: the connection's settings as they were, and the secrets it
- * deleted, read as they were deleted, so what is revoked is exactly what is gone.
+ * A sign-in, or a service account's credentials, the store really let go of: the connection's
+ * settings as they were, and the secrets it deleted, read as they were deleted, so what is revoked
+ * is exactly what is gone.
  */
 export type ForgottenSignIn = {
   workspaceId: string;
@@ -80,14 +105,31 @@ export type RefreshClaim =
   | ({ kind: 'held' } & SignInNow)
   | { kind: 'not_found' };
 
-/** What a claimed refresh began from: it saves only over these. */
+/** What a claimed refresh began from: it saves only over these. Every save writes another sealed text. */
 export type RefreshBase = {
   /** The refresh's id, which holds the lease. */
   holder: string;
   url: string;
-  issuer: string;
-  /** The sealed refresh token it sent: every save writes another text. */
-  refresh: Sealed;
+} & (
+  | {
+      kind: 'sign_in';
+      issuer: string;
+      /** The sealed refresh token it sent. */
+      refresh: Sealed;
+    }
+  | {
+      kind: 'service_account';
+      /** The sealed client secret it sent, and the sealed token it replaces. */
+      clientSecret: Sealed;
+      access: Sealed | null;
+    }
+);
+
+/** What a check found, as it is saved: the tools it read, or the health a failure leaves. */
+export type CheckOutcome = {
+  tools: Omit<ToolList, 'liveHash'> | null;
+  health: ConnectionHealth;
+  reason: ReconnectReason | null;
 };
 
 /**
@@ -110,14 +152,55 @@ export type ConnectionStore = {
    */
   insertMcp(row: {
     connection: StoredConnection;
-    secret: StoredSecret | null;
+    secret: CredentialToSave | null;
     grants: Grant[];
   }): Promise<'inserted' | 'name_taken'>;
+  /**
+   * Changes the name shown, and how a connection with a key reaches its server, with the new key if
+   * one came (`secret`, and who entered it). `settings` or `secret` is written only while the
+   * connection's `credentialVersion` is `version` (`changed` otherwise), and counts one more.
+   */
   updateMcp(
     workspaceId: string,
     connectionId: string,
-    change: { displayName?: string; settings?: McpSettings; secret?: StoredSecret },
-  ): Promise<'updated' | 'not_found'>;
+    change: {
+      displayName?: string;
+      version?: number;
+      settings?: McpSettings;
+      secret?: StoredSecret & { grantedBy: string };
+    },
+  ): Promise<'updated' | 'changed' | 'not_found'>;
+  /**
+   * Replaces what a connection acts with, in one transaction, only while its `credentialVersion` is
+   * `version`: its settings, every secret it had, its health and, when the check listed them, its
+   * tools. Answers what went (`replaced`), so its tokens are revoked.
+   */
+  replaceCredential(
+    workspaceId: string,
+    connectionId: string,
+    change: {
+      version: number;
+      settings: McpSettings;
+      credential: CredentialToSave;
+      /** Who replaced it. */
+      grantedBy: string;
+      outcome: CheckOutcome;
+    },
+  ): Promise<
+    | { kind: 'replaced'; replaced: ForgottenSignIn | null }
+    | { kind: 'changed' }
+    | { kind: 'not_found' }
+  >;
+  /**
+   * Saves what a check found, only while the connection's `credentialVersion` is still the one it
+   * checked: one whose credentials were replaced meanwhile is left as it is.
+   */
+  saveCheck(
+    workspaceId: string,
+    connectionId: string,
+    version: number,
+    outcome: CheckOutcome,
+  ): Promise<void>;
   replaceGrants(
     workspaceId: string,
     connectionId: string,
@@ -147,8 +230,9 @@ export type ConnectionStore = {
   /** The tool lists read so far, by connection id. A row that does not parse is left out. */
   toolLists(workspaceId: string): Promise<Map<string, ToolList>>;
   /**
-   * Sets its health. One whose person left (`reconnectReason`) keeps `needs_reconnect` until
-   * someone signs in again, whatever a Check that began before says.
+   * Sets its health, and forgets why it needed reconnecting once it does not. One whose person left
+   * (`reconnectReason`) keeps `needs_reconnect` until someone signs in again, whatever a Check that
+   * began before says.
    */
   setHealth(workspaceId: string, connectionId: string, health: ConnectionHealth): Promise<void>;
   /** The connection with its secret, grants, tools and calls; with the sign-in that went, if any. */
@@ -162,15 +246,20 @@ export type ConnectionStore = {
   signInNow(workspaceId: string, connectionId: string): Promise<SignInNow | null>;
   /**
    * Finishes a sign-in, in one transaction: the connection's settings (its sign-in), its tokens
-   * and client secret in place of any it had (`replaced`), and its health `unchecked`; only while
-   * the connection still signs in at `settings.url`, the address the sign-in was for, under its
-   * row's lock (`not_found` otherwise: one that moved meanwhile keeps its new address and gets no
-   * token).
+   * and client secret in place of whatever it had (`replaced`), and its health `unchecked`; only
+   * while the connection is at `settings.url`, the address the sign-in was for, with the
+   * `credentialVersion` it began at (`version`), under its row's lock (`not_found` otherwise: one
+   * that moved, or whose credentials were replaced, meanwhile keeps them and gets no token).
    */
   saveSignIn(
     workspaceId: string,
     connectionId: string,
-    change: { settings: McpSettings; tokens: TokensToSave; clientSecret: StoredSecret | null },
+    change: {
+      version: number;
+      settings: McpSettings;
+      tokens: TokensToSave;
+      clientSecret: StoredSecret | null;
+    },
   ): Promise<{ kind: 'saved'; replaced: ForgottenSignIn | null } | { kind: 'not_found' }>;
   /**
    * Claims the lease to refresh a connection's tokens, for `seconds`, and answers the connection as
@@ -184,8 +273,8 @@ export type ConnectionStore = {
   ): Promise<RefreshClaim>;
   /**
    * Writes a refresh's tokens and lets go of its lease, only while the connection still signs in
-   * at the same address and issuer with the refresh token that was sent. A null `refresh` keeps
-   * the one held.
+   * at the same address and issuer with the refresh token that was sent, or acts at the same
+   * address as the service account whose secret was. A null `refresh` keeps the one held.
    *
    * - `superseded`: another refresh or sign-in saved first. So is a lease taken over by another,
    *   unless the service gave a new refresh token: the one sent may be spent, so the new one is
@@ -201,27 +290,33 @@ export type ConnectionStore = {
   /** Lets go of a refresh's lease, if it is still its own. */
   releaseRefresh(workspaceId: string, connectionId: string, holder: string): Promise<void>;
   /**
-   * Sets a signed-in connection `needs_reconnect`, only while its access token is still the one
-   * seen (`access`, null for none): one signed in to or refreshed since is left as it is.
+   * Sets a connection `needs_reconnect`, for `reason` where one is to be said, only while what it
+   * acts with is still what was seen: its `credentialVersion`, and its access token (null for
+   * none). One signed in to, refreshed or given other credentials since is left as it is.
    */
   needsReconnect(
     workspaceId: string,
     connectionId: string,
-    access: Sealed | null,
+    seen: { version: number; access: Sealed | null },
+    reason: ReconnectReason | null,
   ): Promise<'set' | 'changed'>;
   /**
-   * Moves a signed-in connection to `settings` (another address), in one transaction: its sign-in
-   * and its tools go, and its health is `unchecked`. Answers the sign-in that went, if any.
+   * Moves a connection that signs in, or acts as a service account, to `settings` (another address),
+   * in one transaction: its sign-in or its credentials, and its tools, go, and its health is
+   * `unchecked`. Answers what went, if anything; `changed` when its `credentialVersion` is no longer
+   * `version`.
    */
   forgetSignIn(
     workspaceId: string,
     connectionId: string,
+    version: number,
     settings: McpSettings,
-  ): Promise<ForgottenSignIn | null>;
+  ): Promise<{ kind: 'forgotten'; signIn: ForgottenSignIn | null } | { kind: 'changed' }>;
   /**
    * Forgets every sign-in of a person who left the workspace (`leaveWorkspace` does the same in
    * the leaving's own transaction): each connection that acted as them is `needs_reconnect`,
-   * `person_left`, and their sign-ins begun there go. Answers the sign-ins that went.
+   * `person_left`, and their sign-ins begun there go. A key or a service account someone entered
+   * acts as no person, and stays when they leave. Answers the sign-ins that went.
    */
   forgetPerson(workspaceId: string, personId: string): Promise<ForgottenSignIn[]>;
   /** Keeps a sign-in begun, in place of one the same person began to the same connection. */
@@ -315,6 +410,20 @@ export type DiscoverAnswer =
   | { kind: 'none'; reason: Exclude<NoSignInReason, OwnNoSignInReason> }
   | RelayDown;
 
+/** Whether the relay found that a server takes a client id and secret, or why not. */
+export type ClientCredentialsAnswer =
+  | ({ kind: 'offered' } & ClientCredentialsOffer)
+  | { kind: 'none'; reason: NoClientCredentialsReason };
+
+/** What the relay found of each way a server may be connected (`/internal/oauth/options`). */
+export type OptionsAnswer =
+  | {
+      kind: 'options';
+      signIn: Exclude<DiscoverAnswer, RelayDown>;
+      clientCredentials: ClientCredentialsAnswer;
+    }
+  | RelayDown;
+
 /** A client as it says who it is at a token or revocation endpoint. */
 export type ClientIdentity = {
   clientId: string;
@@ -345,6 +454,8 @@ export type TokensAnswer =
  */
 export type RelaySignIn = {
   discover(url: string): Promise<DiscoverAnswer>;
+  /** `discover`'s answer, and whether the server takes a client id and secret, from one reading. */
+  options(url: string): Promise<OptionsAnswer>;
   register(input: {
     registrationEndpoint: string;
     redirectUri: string;
@@ -365,6 +476,15 @@ export type RelaySignIn = {
   refresh(
     input: ClientIdentity & { tokenEndpoint: string; refreshToken: string; resource: string },
   ): Promise<TokensAnswer>;
+  /** A service account's token. It never comes with a refresh token. */
+  clientCredentials(input: {
+    clientId: string;
+    clientSecret: string;
+    authMethod: SecretAuthMethod;
+    tokenEndpoint: string;
+    resource: string;
+    scope: string | null;
+  }): Promise<TokensAnswer>;
   /** Best-effort: whether the service said the token is gone. */
   revoke(
     input: ClientIdentity & {

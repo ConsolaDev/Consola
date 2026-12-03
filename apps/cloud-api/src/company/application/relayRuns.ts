@@ -31,7 +31,7 @@ export type RelayRunPorts = {
    * What a connection's calls carry: its key, or its sign-in's token, refreshed. Without
    * `CONNECTION_SECRETS_KEY` nothing opens, and no server resolves.
    */
-  credentials: Pick<McpCredentials, 'secretFor'>;
+  credentials: Pick<McpCredentials, 'secretFor' | 'refusedAgain'>;
   clock: Clock;
   /** A recorded call's id. */
   ids: Ids;
@@ -62,6 +62,9 @@ export type RelayResolving =
   | { kind: 'ended'; workspaceId: string; sessionId: string }
   | { kind: 'unavailable' };
 
+/** A credential its server answered 401 to, by the hash of its headers: see `resolve`. */
+export type RefusedCredential = { credential: string; again: boolean };
+
 const UNKNOWN = { kind: 'unknown' } as const;
 const UNAVAILABLE = { kind: 'unavailable' } as const;
 
@@ -70,6 +73,13 @@ const runKey = (workspaceId: string, sessionId: string) => JSON.stringify([works
 export function createRelayRuns(ports: RelayRunPorts) {
   const { store, tokens } = ports;
   const at = (seconds: number) => new Date(seconds * 1000).toISOString();
+  /** Which credential some headers carry, as the relay names one: the hash of their JSON, names sorted. */
+  const hashOfHeaders = (headers: Record<string, string>) =>
+    ports.tokenMaker.hashOf(
+      JSON.stringify(
+        Object.fromEntries(Object.entries(headers).sort(([a], [b]) => (a < b ? -1 : 1))),
+      ),
+    );
 
   return {
     /**
@@ -113,8 +123,19 @@ export function createRelayRuns(ports: RelayRunPorts) {
      * that is gone (`unknown`, which the relay says in words), until someone reconnects it. A key
      * that does not open, a sign-in gone or a refresh refused leaves it so. A refresh the relay or
      * the service did not answer in time changes nothing, and is `unavailable`: the run asks again.
+     *
+     * `refused`: the server answered 401 to a credential as the relay connected. When it is a service
+     * account's token and still the one held, a new one is got with its client id and secret, once;
+     * when that new one was refused too (`again`), the connection needs a person
+     * (`credentials_refused`), and nothing is answered. Any other credential is answered as it is
+     * now: the one refused may have been replaced meanwhile. (A sign-in's token is not renewed for a
+     * run's 401, nor a key judged by it: a person's Check does that.)
      */
-    async resolve(tokenHash: string, server: string): Promise<RelayResolving> {
+    async resolve(
+      tokenHash: string,
+      server: string,
+      refused?: RefusedCredential,
+    ): Promise<RelayResolving> {
       const run = await tokens.findByHash(tokenHash);
       if (run === null) return UNKNOWN;
       const { workspaceId, sessionId, factoryId } = run;
@@ -141,7 +162,20 @@ export function createRelayRuns(ports: RelayRunPorts) {
       if (tools.length === 0) return UNKNOWN;
       const about = `MCP connection ${connectionId} (workspace ${workspaceId}, session ${sessionId})`;
       // One that needs reconnecting is set so, and said, by `secretFor`.
-      const credential = await ports.credentials.secretFor(connection);
+      let credential = await ports.credentials.secretFor(connection);
+      if (
+        refused !== undefined &&
+        connection.settings.auth === 'client_credentials' &&
+        credential.kind === 'secret' &&
+        refused.credential ===
+          hashOfHeaders(credentialHeaders(connection.settings, credential.secret))
+      ) {
+        if (refused.again) {
+          await ports.credentials.refusedAgain(connection, credential.sealed);
+          return UNKNOWN;
+        }
+        credential = await ports.credentials.secretFor(connection, { refused: credential.sealed });
+      }
       if (credential.kind === 'needs_reconnect') return UNKNOWN;
       if (credential.kind === 'unavailable') {
         ports.report(
@@ -159,7 +193,14 @@ export function createRelayRuns(ports: RelayRunPorts) {
           url: connection.settings.url,
           headers: credentialHeaders(connection.settings, credential.secret),
           tools,
-          until: at(Math.min(ports.clock.nowSeconds() + RELAY_ANSWER_SECONDS, ends)),
+          until: at(
+            Math.min(
+              ports.clock.nowSeconds() + RELAY_ANSWER_SECONDS,
+              ends,
+              // A token that lives less than a minute is never kept past its end.
+              credential.expiresAt === null ? ends : Date.parse(credential.expiresAt) / 1000,
+            ),
+          ),
         },
       };
     },

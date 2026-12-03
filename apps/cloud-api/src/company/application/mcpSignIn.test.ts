@@ -23,6 +23,7 @@ import { RUN_WAITS_MS, STARTS_PER_PERSON, STARTS_WINDOW_SECONDS } from '../domai
 import type { SignInOffer } from '../domain/mcpSignIn.js';
 import type {
   BoundSealer,
+  ClientCredentialsAnswer,
   ConnectionStore,
   DiscoverAnswer,
   RelaySignIn,
@@ -87,6 +88,8 @@ const eliAsking = { personId: 'person-eli', sessionId: 'session-of-person-eli' }
 
 type FakeRelay = {
   discovered: DiscoverAnswer;
+  /** Whether the server takes a client id and secret. */
+  clientCredentials: ClientCredentialsAnswer;
   registered: Awaited<ReturnType<RelaySignIn['register']>>;
   /** What the next exchange or refresh answers, by the number of tokens issued so far. */
   tokens: (n: number) => TokensAnswer;
@@ -104,6 +107,7 @@ function fakeRelay(): FakeRelay {
   let issued = 0;
   const relay: FakeRelay = {
     discovered: { kind: 'sign_in', ...OFFER },
+    clientCredentials: { kind: 'none', reason: 'not_offered' },
     registered: {
       kind: 'registered',
       clientId: 'client-registered',
@@ -126,6 +130,13 @@ function fakeRelay(): FakeRelay {
         asked.push({ route: 'discover', input: url });
         return relay.discovered;
       },
+      async options(url) {
+        asked.push({ route: 'options', input: url });
+        const { discovered: signIn, clientCredentials } = relay;
+        return signIn.kind === 'relay_unavailable'
+          ? signIn
+          : { kind: 'options', signIn, clientCredentials };
+      },
       async register(input) {
         asked.push({ route: 'register', input });
         return relay.registered;
@@ -142,6 +153,12 @@ function fakeRelay(): FakeRelay {
         await relay.meanwhile('refresh');
         issued += 1;
         return relay.tokens(issued);
+      },
+      async clientCredentials(input) {
+        asked.push({ route: 'clientCredentials', input });
+        issued += 1;
+        const answer = relay.tokens(issued);
+        return answer.kind === 'tokens' ? { ...answer, refreshToken: null } : answer;
       },
       async revoke(input) {
         asked.push({ route: 'revoke', input });
@@ -186,6 +203,7 @@ function connections(
         toolsHash: 'a'.repeat(64),
       }),
     },
+    relay: relay.port,
     ...createDrizzleStores(db),
     clock: { nowSeconds: () => now },
     ids: { newId: () => `conn-${++made}` },
@@ -217,6 +235,12 @@ function signInWith(overrides: Partial<McpSignInPorts> = {}) {
     ...overrides,
   });
 }
+
+/** The other ways in, of a server that takes no client id and secret and is not a known one. */
+const OTHER_WAYS = {
+  clientCredentials: { offered: false, reason: 'not_offered' },
+  apiKey: { header: 'authorization', scheme: 'bearer', known: null },
+};
 
 /** What a person is shown of a connection at the tracker before they sign in. */
 const SHOWN = { url: SERVER, signInHost: 'auth.tracker.example' };
@@ -312,7 +336,49 @@ describe('whether a server offers a sign-in', () => {
       offered: true,
       signInHost: 'auth.tracker.example',
       sameSite: true,
+      ...OTHER_WAYS,
     });
+  });
+
+  it('says, beside it, where a client id and secret would go, and what is known of its keys', async () => {
+    const offered = (host: string): ClientCredentialsAnswer => ({
+      kind: 'offered',
+      issuer: ISSUER,
+      tokenEndpoint: `https://${host}/token`,
+      revocationEndpoint: null,
+      resource: SERVER,
+      authMethod: 'client_secret_basic',
+    });
+    const optionsAt = async (url: string) => {
+      const answer = await signInWith().options(eli(), url);
+      if (answer.kind !== 'options') throw new Error(answer.kind);
+      return { clientCredentials: answer.clientCredentials, apiKey: answer.apiKey };
+    };
+    relay.clientCredentials = offered('auth.tracker.example');
+    expect((await optionsAt(SERVER)).clientCredentials).toEqual({
+      offered: true,
+      tokenHost: 'auth.tracker.example',
+      sameSite: true,
+    });
+    relay.clientCredentials = offered('login.cobalt.example');
+    expect((await optionsAt(SERVER)).clientCredentials).toEqual({
+      offered: true,
+      tokenHost: 'login.cobalt.example',
+      sameSite: false,
+    });
+    // Each is its own answer: no sign-in says nothing of client credentials.
+    relay.discovered = { kind: 'none', reason: 'no_pkce' };
+    expect(await signInWith().options(eli(), SERVER)).toMatchObject({
+      offered: false,
+      reason: 'no_pkce',
+      clientCredentials: { offered: true },
+    });
+    const known = async (url: string) => (await optionsAt(url)).apiKey.known?.key ?? null;
+    expect(await known('https://mcp.atlassian.com/v2/mcp')).toBe('service_account_key');
+    expect(await known('https://mcp.atlassian.com/v1/mcp')).toBeNull();
+    expect(await known('https://mcp.notion.com/mcp')).toBe('mcp_token');
+    expect(await known('https://mcp.miro.com')).toBe('none_documented');
+    expect(await known('https://api.eu2.coralogix.com/mgmt/api/v1/mcp')).toBe('team_key');
   });
 
   it('says whether the sign-in page and the server are one site, by the Public Suffix List', async () => {
@@ -339,12 +405,14 @@ describe('whether a server offers a sign-in', () => {
       kind: 'options',
       offered: false,
       reason: 'resource_mismatch',
+      ...OTHER_WAYS,
     });
     relay.discovered = { kind: 'sign_in', ...OFFER, registrationEndpoint: null };
     expect(await signInWith().options(eli(), SERVER)).toEqual({
       kind: 'options',
       offered: false,
       reason: 'no_client',
+      ...OTHER_WAYS,
     });
   });
 
@@ -441,6 +509,7 @@ describe('a sign-in’s start', () => {
       kind: 'options',
       offered: false,
       reason: 'needs_public_address',
+      ...OTHER_WAYS,
     });
     expect(await signIn.start(eli(), connectionId, SHOWN)).toEqual({
       kind: 'no-sign-in',
@@ -505,19 +574,7 @@ describe('a sign-in’s start', () => {
     expect(rows.every((row) => row.clientSecret === null)).toBe(true);
   });
 
-  it('is refused for an API key’s connection, another workspace’s, a member, and an unsafe sign-in page', async () => {
-    const keyed = await connections().add(eli(), {
-      name: 'keyed',
-      displayName: 'Keyed',
-      url: SERVER,
-      apiKey: 'key-1',
-      owner: { kind: 'workspace' },
-      grants: [],
-    });
-    if (keyed.kind !== 'added') throw new Error('not added');
-    expect(await signInWith().start(eli(), keyed.connection.connectionId, SHOWN)).toEqual({
-      kind: 'not-oauth',
-    });
+  it('is refused for another workspace’s connection, a member, and an unsafe sign-in page', async () => {
     const connectionId = await tracker();
     // Confused deputy: a connection is found in the caller's own workspace alone.
     await makeTestWorkspace(db, membership, 'cobalt', [['person-eli', 'admin']]);
@@ -1062,6 +1119,7 @@ describe('a signed-in connection’s calls', () => {
         const { access, refresh } = await secretsNow(connectionId);
         if (!access || !refresh || !before.settings.oauth) throw new Error('no sign-in');
         await store.saveSignIn(W, connectionId, {
+          version: before.credentialVersion,
           settings: {
             ...before.settings,
             oauth: {
@@ -1325,6 +1383,7 @@ describe('a signed-in connection’s calls', () => {
     if (!held.access || !held.refresh) throw new Error('no tokens');
     // The access token sealed for one connection, copied as another's, and as a refresh token.
     await store.saveSignIn(W, other, {
+      version: (await found(other)).credentialVersion,
       settings: {
         ...(await store.findMcp(W, connectionId))!.settings,
         url: 'https://mcp.tracker.example/other',
@@ -1350,6 +1409,7 @@ describe('a signed-in connection’s calls', () => {
     await connections().edit(eli(), connectionId, { url: 'https://mcp.tracker.example/v2/mcp' });
     await afterAnswers();
     expect(await secretsNow(connectionId)).toEqual({
+      key: null,
       access: null,
       refresh: null,
       clientSecret: null,

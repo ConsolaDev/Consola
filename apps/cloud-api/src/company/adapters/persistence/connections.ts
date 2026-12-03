@@ -1,6 +1,8 @@
-import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type {
+  CheckOutcome,
   ConnectionStore,
+  CredentialToSave,
   ForgottenSignIn,
   LiveHashNote,
   SignInSecrets,
@@ -37,12 +39,18 @@ import {
 
 /**
  * What acts: every secret an MCP connection holds is the bot's (the integrations design's role),
- * an API key, or a sign-in's tokens and client secret.
+ * an API key, a sign-in's tokens and client secret, or a service account's secret and token.
  */
 const SECRET_ROLE = 'bot';
 const SECRET_PURPOSE = 'api_token';
-/** A sign-in's secrets: whose they are is the access token's `granted_by`. */
-const SIGN_IN_PURPOSES = ['access_token', 'refresh_token', 'client_secret'] as const;
+/**
+ * A sign-in's secrets: whose they are is the access token's `granted_by`. A service account's are
+ * its `client_secret` and its `access_token`, whose `granted_by` is who saved them and acts as no
+ * one: only the connection's settings say which of the two they are.
+ */
+const TOKEN_PURPOSES = ['access_token', 'refresh_token', 'client_secret'] as const;
+const PURPOSES = [SECRET_PURPOSE, ...TOKEN_PURPOSES] as const;
+type Purpose = (typeof PURPOSES)[number];
 
 type ConnectionRow = typeof connections.$inferSelect;
 type GrantRow = typeof connectionGrants.$inferSelect;
@@ -195,22 +203,23 @@ const here = (workspaceId: string, connectionId: string) =>
 
 type SecretRow = typeof connectionSecrets.$inferSelect;
 
-const signInRowsOf = (workspaceId: string, connectionId: string) =>
+const secretRowsOf = (workspaceId: string, connectionId: string) =>
   and(
     eq(connectionSecrets.workspaceId, workspaceId),
     eq(connectionSecrets.connectionId, connectionId),
     eq(connectionSecrets.role, SECRET_ROLE),
-    inArray(connectionSecrets.purpose, [...SIGN_IN_PURPOSES]),
+    inArray(connectionSecrets.purpose, [...PURPOSES]),
   );
 
-/** A connection's sign-in secrets, from its rows. */
+/** A connection's secrets, from its rows. */
 function signInSecretsOf(rows: readonly SecretRow[]): SignInSecrets {
-  const of = (purpose: (typeof SIGN_IN_PURPOSES)[number]) =>
-    rows.find((row) => row.purpose === purpose);
+  const of = (purpose: Purpose) => rows.find((row) => row.purpose === purpose);
+  const key = of(SECRET_PURPOSE);
   const access = of('access_token');
   const refresh = of('refresh_token');
   const client = of('client_secret');
   return {
+    key: key ? { sealed: key.sealed, keyId: key.keyId } : null,
     access: access
       ? {
           sealed: access.sealed,
@@ -220,15 +229,17 @@ function signInSecretsOf(rows: readonly SecretRow[]): SignInSecrets {
         }
       : null,
     refresh: refresh ? { sealed: refresh.sealed, keyId: refresh.keyId } : null,
-    clientSecret: client ? { sealed: client.sealed, keyId: client.keyId } : null,
+    clientSecret: client
+      ? { sealed: client.sealed, keyId: client.keyId, grantedBy: client.grantedBy }
+      : null,
   };
 }
 
-/** A row of a sign-in's secret. */
+/** A row of a secret. */
 const secretRow = (
   workspaceId: string,
   connectionId: string,
-  purpose: (typeof SIGN_IN_PURPOSES)[number],
+  purpose: Purpose,
   secret: StoredSecret,
   grantedBy: string,
   expiresAt: string | null = null,
@@ -242,6 +253,25 @@ const secretRow = (
   expiresAt: expiresAt === null ? null : new Date(expiresAt),
   grantedBy,
 });
+
+/** What a connection acts with, as rows: who entered it is each row's `granted_by`. */
+function credentialRows(
+  workspaceId: string,
+  connectionId: string,
+  credential: CredentialToSave,
+  grantedBy: string,
+): Array<typeof connectionSecrets.$inferInsert> {
+  if (credential.kind === 'api_key') {
+    return [secretRow(workspaceId, connectionId, SECRET_PURPOSE, credential.key, grantedBy)];
+  }
+  const { clientSecret, token } = credential;
+  return [
+    secretRow(workspaceId, connectionId, 'client_secret', clientSecret, grantedBy),
+    ...(token === null
+      ? []
+      : [secretRow(workspaceId, connectionId, 'access_token', token, grantedBy, token.expiresAt)]),
+  ];
+}
 
 type SignInRow = typeof connectionSignIns.$inferSelect;
 
@@ -262,6 +292,7 @@ function pendingOf(row: SignInRow): PendingSignIn | null {
     personId: row.personId,
     sessionId: row.authSessionId,
     url: row.url,
+    credentialVersion: row.credentialVersion,
     settings: read,
     verifier: row.verifier,
     clientSecret: row.clientSecret,
@@ -311,24 +342,27 @@ async function lockedConnection(
   return row ?? null;
 }
 
-/** A connection's sign-in secrets now. */
+/** A connection's secrets now. */
 const secretsIn = async (
   tx: Transaction,
   workspaceId: string,
   connectionId: string,
 ): Promise<SignInSecrets> =>
   signInSecretsOf(
-    await tx.select().from(connectionSecrets).where(signInRowsOf(workspaceId, connectionId)),
+    await tx.select().from(connectionSecrets).where(secretRowsOf(workspaceId, connectionId)),
   );
 
-/** Deletes a locked connection's sign-in secrets, and answers what went, or null for none. */
+/**
+ * Deletes every secret of a locked connection, and answers the sign-in, or the service account's
+ * credentials, that went with them: null for none. (A key has nothing to revoke.)
+ */
 async function letGo(tx: Transaction, row: ConnectionRow): Promise<ForgottenSignIn | null> {
   const { workspaceId, connectionId } = row;
   const gone = await tx
     .delete(connectionSecrets)
-    .where(signInRowsOf(workspaceId, connectionId))
+    .where(secretRowsOf(workspaceId, connectionId))
     .returning();
-  return gone.length === 0
+  return gone.every((each) => each.purpose === SECRET_PURPOSE)
     ? null
     : {
         workspaceId,
@@ -350,7 +384,8 @@ const TRIES = 3;
 /**
  * Forgets every sign-in of a person in a workspace they left, in `tx`: the secrets of each
  * connection that acted as them, which is then `needs_reconnect` (`person_left`), and the sign-ins
- * they began there. Every MCP connection of the workspace is locked first, by id, so a sign-in of
+ * they began there. A service account's token they were the one to save is none of theirs: only a
+ * connection that signs in acts as a person, so any other is left as it is. Every MCP connection of the workspace is locked first, by id, so a sign-in of
  * theirs being saved is either seen here, or waits and is then found to be a leaver's
  * (`mcpSignIn.ts` asks again after it saves). Answers the sign-ins that went, to be revoked once
  * the transaction stands.
@@ -381,7 +416,7 @@ export async function forgetSignInsOf(
   const ids = new Set(theirs.map((each) => each.connectionId));
   const forgotten: ForgottenSignIn[] = [];
   for (const row of rows) {
-    if (!ids.has(row.connectionId)) continue;
+    if (!ids.has(row.connectionId) || readSettings(row.settings).auth !== 'oauth') continue;
     const gone = await letGo(tx, row);
     if (gone !== null) forgotten.push(gone);
     await tx
@@ -417,6 +452,48 @@ const leaseOf = (workspaceId: string, connectionId: string) =>
     eq(connectionRefreshes.workspaceId, workspaceId),
     eq(connectionRefreshes.connectionId, connectionId),
   );
+
+/** One more replacement of what a connection acts with, or its address. */
+const COUNTED = { credentialVersion: sql`${connections.credentialVersion} + 1` };
+
+/** Writes a connection's tool list, in place of the one it had. */
+async function writeTools(
+  db: Pick<Database, 'insert'>,
+  workspaceId: string,
+  connectionId: string,
+  list: Omit<ToolList, 'liveHash'>,
+): Promise<void> {
+  const values = {
+    tools: JSON.stringify(list.tools),
+    toolsHash: list.toolsHash,
+    readAt: new Date(list.readAt),
+    liveHash: null,
+    liveSeenAt: null,
+  };
+  await db
+    .insert(connectionTools)
+    .values({ workspaceId, connectionId, ...values })
+    .onConflictDoUpdate({
+      target: [connectionTools.workspaceId, connectionTools.connectionId],
+      set: values,
+    });
+}
+
+/** The tools a locked connection's check read, if it did. */
+async function writeOutcome(
+  tx: Transaction,
+  row: ConnectionRow,
+  { tools, health, reason }: CheckOutcome,
+): Promise<void> {
+  const { workspaceId, connectionId } = row;
+  if (tools !== null) await writeTools(tx, workspaceId, connectionId, tools);
+  // Who it acted as left: only a new sign-in, or other credentials, end that.
+  if (row.reconnectReason === 'person_left') return;
+  await tx
+    .update(connections)
+    .set({ health, reconnectReason: health === 'needs_reconnect' ? reason : null })
+    .where(here(workspaceId, connectionId));
+}
 
 export function createConnectionStore(db: Database): ConnectionStore {
   /**
@@ -483,15 +560,10 @@ export function createConnectionStore(db: Database): ConnectionStore {
             connectedAt: new Date(connection.connectedAt),
           });
           if (secret !== null) {
-            await tx.insert(connectionSecrets).values({
-              workspaceId,
-              connectionId: connection.connectionId,
-              role: SECRET_ROLE,
-              purpose: SECRET_PURPOSE,
-              sealed: secret.sealed,
-              keyId: secret.keyId,
-              grantedBy: connection.connectedBy,
-            });
+            const { connectionId, connectedBy } = connection;
+            await tx
+              .insert(connectionSecrets)
+              .values(credentialRows(workspaceId, connectionId, secret, connectedBy));
           }
           if (grants.length > 0) {
             await tx.insert(connectionGrants).values(grants.map((g) => grantRow(workspaceId, g)));
@@ -514,17 +586,29 @@ export function createConnectionStore(db: Database): ConnectionStore {
 
     async updateMcp(workspaceId, connectionId, change) {
       return locking(async (tx) => {
-        if ((await lockedConnection(tx, workspaceId, connectionId)) === null) return 'not_found';
-        const set: Partial<typeof connections.$inferInsert> = {};
-        if (change.displayName !== undefined) set.displayName = change.displayName;
-        if (change.settings !== undefined) set.settings = JSON.stringify(change.settings);
-        if (Object.keys(set).length > 0) {
-          await tx.update(connections).set(set).where(here(workspaceId, connectionId));
+        const row = await lockedConnection(tx, workspaceId, connectionId);
+        if (row === null) return 'not_found';
+        const reaches = change.settings !== undefined || change.secret !== undefined;
+        if (reaches && change.version !== undefined && row.credentialVersion !== change.version) {
+          return 'changed';
+        }
+        if (change.displayName !== undefined || reaches) {
+          await tx
+            .update(connections)
+            .set({
+              ...(change.displayName === undefined ? {} : { displayName: change.displayName }),
+              ...(change.settings === undefined
+                ? {}
+                : { settings: JSON.stringify(change.settings) }),
+              ...(reaches ? COUNTED : {}),
+            })
+            .where(here(workspaceId, connectionId));
         }
         if (change.secret !== undefined) {
+          const { sealed, keyId, grantedBy } = change.secret;
           await tx
             .update(connectionSecrets)
-            .set({ sealed: change.secret.sealed, keyId: change.secret.keyId })
+            .set({ sealed, keyId, grantedBy })
             .where(
               and(
                 eq(connectionSecrets.workspaceId, workspaceId),
@@ -535,6 +619,32 @@ export function createConnectionStore(db: Database): ConnectionStore {
             );
         }
         return 'updated';
+      });
+    },
+
+    async replaceCredential(workspaceId, connectionId, change) {
+      return locking(async (tx) => {
+        const row = await lockedConnection(tx, workspaceId, connectionId);
+        if (row === null) return { kind: 'not_found' };
+        if (row.credentialVersion !== change.version) return { kind: 'changed' };
+        const replaced = await letGo(tx, row);
+        await tx
+          .insert(connectionSecrets)
+          .values(credentialRows(workspaceId, connectionId, change.credential, change.grantedBy));
+        await tx
+          .update(connections)
+          .set({ settings: JSON.stringify(change.settings), reconnectReason: null, ...COUNTED })
+          .where(here(workspaceId, connectionId));
+        await writeOutcome(tx, { ...row, reconnectReason: null }, change.outcome);
+        return { kind: 'replaced', replaced };
+      });
+    },
+
+    async saveCheck(workspaceId, connectionId, version, outcome) {
+      await locking(async (tx) => {
+        const row = await lockedConnection(tx, workspaceId, connectionId);
+        if (row === null || row.credentialVersion !== version) return;
+        await writeOutcome(tx, row, outcome);
       });
     },
 
@@ -588,20 +698,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
 
     async saveTools(workspaceId, connectionId, list) {
       if (!(await exists(workspaceId, connectionId))) return;
-      const values = {
-        tools: JSON.stringify(list.tools),
-        toolsHash: list.toolsHash,
-        readAt: new Date(list.readAt),
-        liveHash: null,
-        liveSeenAt: null,
-      };
-      await db
-        .insert(connectionTools)
-        .values({ workspaceId, connectionId, ...values })
-        .onConflictDoUpdate({
-          target: [connectionTools.workspaceId, connectionTools.connectionId],
-          set: values,
-        });
+      await writeTools(db, workspaceId, connectionId, list);
     },
 
     async noteLiveHash(workspaceId, connectionId, liveHash, seenAt) {
@@ -641,11 +738,16 @@ export function createConnectionStore(db: Database): ConnectionStore {
     async setHealth(workspaceId, connectionId, health) {
       await db
         .update(connections)
-        .set({ health })
+        .set(health === 'needs_reconnect' ? { health } : { health, reconnectReason: null })
         .where(
           and(
             here(workspaceId, connectionId),
-            health === 'needs_reconnect' ? undefined : isNull(connections.reconnectReason),
+            health === 'needs_reconnect'
+              ? undefined
+              : or(
+                  isNull(connections.reconnectReason),
+                  ne(connections.reconnectReason, 'person_left'),
+                ),
           ),
         );
     },
@@ -713,23 +815,24 @@ export function createConnectionStore(db: Database): ConnectionStore {
             eq(connectionSecrets.workspaceId, connections.workspaceId),
             eq(connectionSecrets.connectionId, connections.connectionId),
             eq(connectionSecrets.role, SECRET_ROLE),
-            inArray(connectionSecrets.purpose, [...SIGN_IN_PURPOSES]),
+            inArray(connectionSecrets.purpose, [...PURPOSES]),
           ),
         )
         .where(here(workspaceId, connectionId));
       const [first] = rows;
       if (!first) return null;
-      const { settings, health } = connectionOf(first.connection);
+      const { settings, health, credentialVersion: version } = connectionOf(first.connection);
       const secrets = rows.flatMap((row) => (row.secret === null ? [] : [row.secret]));
-      return { settings, health, secrets: signInSecretsOf(secrets) };
+      return { settings, health, version, secrets: signInSecretsOf(secrets) };
     },
 
-    async saveSignIn(workspaceId, connectionId, { settings, tokens, clientSecret }) {
+    async saveSignIn(workspaceId, connectionId, { version, settings, tokens, clientSecret }) {
       return locking(async (tx) => {
         const row = await lockedConnection(tx, workspaceId, connectionId);
         if (row === null) return { kind: 'not_found' };
-        const now = readSettings(row.settings);
-        if (now.auth !== 'oauth' || now.url !== settings.url) return { kind: 'not_found' };
+        if (row.credentialVersion !== version || readSettings(row.settings).url !== settings.url) {
+          return { kind: 'not_found' };
+        }
         const replaced = await letGo(tx, row);
         await tx
           .update(connections)
@@ -737,6 +840,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
             settings: JSON.stringify(settings),
             health: 'unchecked',
             reconnectReason: null,
+            ...COUNTED,
           })
           .where(here(workspaceId, connectionId));
         const rows = tokenRows(workspaceId, connectionId, tokens);
@@ -764,9 +868,10 @@ export function createConnectionStore(db: Database): ConnectionStore {
             setWhere: sql`${connectionRefreshes.until} <= clock_timestamp()`,
           })
           .returning({ holder: connectionRefreshes.holder });
-        const { settings, health } = connectionOf(row);
+        const { settings, health, credentialVersion: version } = connectionOf(row);
         const secrets = await secretsIn(tx, workspaceId, connectionId);
-        return { kind: claimed.length > 0 ? 'claimed' : 'held', settings, health, secrets };
+        const kind = claimed.length > 0 ? 'claimed' : 'held';
+        return { kind, settings, health, version, secrets };
       });
     },
 
@@ -782,15 +887,25 @@ export function createConnectionStore(db: Database): ConnectionStore {
           .returning({ holder: connectionRefreshes.holder });
         const settings = readSettings(row.settings);
         const held = await secretsIn(tx, workspaceId, connectionId);
-        if (
-          settings.auth !== 'oauth' ||
-          settings.url !== base.url ||
-          settings.oauth?.issuer !== base.issuer ||
-          held.access === null
-        ) {
-          return 'forgotten';
+        if (settings.url !== base.url) return 'forgotten';
+        if (base.kind === 'service_account') {
+          if (
+            settings.auth !== 'client_credentials' ||
+            held.clientSecret?.sealed !== base.clientSecret
+          ) {
+            return 'forgotten';
+          }
+          if ((held.access?.sealed ?? null) !== base.access) return 'superseded';
+        } else {
+          if (
+            settings.auth !== 'oauth' ||
+            settings.oauth?.issuer !== base.issuer ||
+            held.access === null
+          ) {
+            return 'forgotten';
+          }
+          if (held.refresh?.sealed !== base.refresh) return 'superseded';
         }
-        if (held.refresh?.sealed !== base.refresh) return 'superseded';
         // Another refresh took the lease over. One that rotated nothing has nothing to lose; a new
         // refresh token is kept, since the one both sent may be spent.
         if (released.length === 0 && tokens.refresh === null) return 'superseded';
@@ -798,7 +913,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
           .delete(connectionSecrets)
           .where(
             and(
-              signInRowsOf(workspaceId, connectionId),
+              secretRowsOf(workspaceId, connectionId),
               inArray(
                 connectionSecrets.purpose,
                 tokens.refresh === null ? ['access_token'] : ['access_token', 'refresh_token'],
@@ -808,16 +923,12 @@ export function createConnectionStore(db: Database): ConnectionStore {
         await tx.insert(connectionSecrets).values(tokenRows(workspaceId, connectionId, tokens));
         // The service renewed it, so it works: a refresh that lost the lease may have been refused
         // for the same token and said otherwise.
-        await tx
-          .update(connections)
-          .set({ health: 'unchecked' })
-          .where(
-            and(
-              here(workspaceId, connectionId),
-              eq(connections.health, 'needs_reconnect'),
-              isNull(connections.reconnectReason),
-            ),
-          );
+        if (row.health === 'needs_reconnect' && row.reconnectReason !== 'person_left') {
+          await tx
+            .update(connections)
+            .set({ health: 'unchecked', reconnectReason: null })
+            .where(here(workspaceId, connectionId));
+        }
         return 'saved';
       });
     },
@@ -828,30 +939,32 @@ export function createConnectionStore(db: Database): ConnectionStore {
         .where(and(leaseOf(workspaceId, connectionId), eq(connectionRefreshes.holder, holder)));
     },
 
-    async needsReconnect(workspaceId, connectionId, access) {
+    async needsReconnect(workspaceId, connectionId, seen, reason) {
       return locking(async (tx) => {
-        if ((await lockedConnection(tx, workspaceId, connectionId)) === null) return 'changed';
+        const row = await lockedConnection(tx, workspaceId, connectionId);
+        if (row === null || row.credentialVersion !== seen.version) return 'changed';
         const held = await secretsIn(tx, workspaceId, connectionId);
-        if ((held.access?.sealed ?? null) !== access) return 'changed';
+        if ((held.access?.sealed ?? null) !== seen.access) return 'changed';
         await tx
           .update(connections)
-          .set({ health: 'needs_reconnect' })
+          .set({ health: 'needs_reconnect', reconnectReason: reason ?? row.reconnectReason })
           .where(here(workspaceId, connectionId));
         return 'set';
       });
     },
 
-    async forgetSignIn(workspaceId, connectionId, settings) {
+    async forgetSignIn(workspaceId, connectionId, version, settings) {
       return locking(async (tx) => {
         const row = await lockedConnection(tx, workspaceId, connectionId);
-        if (row === null) return null;
-        const gone = await letGo(tx, row);
+        if (row === null || row.credentialVersion !== version) return { kind: 'changed' };
+        const signIn = await letGo(tx, row);
         await tx
           .update(connections)
           .set({
             settings: JSON.stringify(settings),
             health: 'unchecked',
             reconnectReason: null,
+            ...COUNTED,
           })
           .where(here(workspaceId, connectionId));
         await tx
@@ -862,7 +975,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
               eq(connectionTools.connectionId, connectionId),
             ),
           );
-        return gone;
+        return { kind: 'forgotten', signIn };
       });
     },
 
@@ -879,6 +992,7 @@ export function createConnectionStore(db: Database): ConnectionStore {
           signInId: pending.signInId,
           authSessionId: pending.sessionId,
           url: pending.url,
+          credentialVersion: pending.credentialVersion,
           settings: JSON.stringify(pending.settings),
           verifier: pending.verifier,
           clientSecret: pending.clientSecret,

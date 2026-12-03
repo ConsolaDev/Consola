@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clientCredentials,
   discover,
   exchange,
+  options,
+  readClientCredentialsInput,
   readDiscoverInput,
   readExchangeInput,
   readRefreshInput,
@@ -462,5 +465,178 @@ describe('the bodies the API sends', () => {
         tokenKind: 'id_token',
       }),
     ).toBeNull();
+  });
+});
+
+describe('the ways a server may be connected', () => {
+  const offering = { grant_types_supported: ['authorization_code', 'client_credentials'] };
+  const ways = (metadata: Record<string, unknown>, changes: Record<string, OAuthAnswer> = {}) =>
+    fakePorts(honest({ [`GET ${AS_METADATA}`]: json(200, asMetadata(metadata)), ...changes }));
+
+  it('are read once for both: the sign-in, and where a client id and secret are exchanged', async () => {
+    const { ports, asked, checkedHosts } = ways(offering);
+    const found = await options(ports, { url: SERVER }, signal);
+    expect(found.signIn).toEqual(await discover(ways(offering).ports, { url: SERVER }, signal));
+    expect(found.clientCredentials).toEqual({
+      kind: 'offered',
+      issuer: ISSUER,
+      tokenEndpoint: 'https://auth.sprocket.example/token',
+      revocationEndpoint: 'https://auth.sprocket.example/revoke',
+      resource: SERVER,
+      authMethod: 'client_secret_basic',
+    });
+    expect(asked.map((request) => request.url)).toEqual([SERVER, PRM, AS_METADATA]);
+    expect(checkedHosts).toEqual(['auth.sprocket.example', 'auth.sprocket.example']);
+  });
+
+  it('are each on its own: client credentials with no sign-in Consola can use', async () => {
+    const { ports } = ways({ ...offering, code_challenge_methods_supported: [] });
+    expect(await options(ports, { url: SERVER }, signal)).toMatchObject({
+      signIn: { kind: 'none', reason: 'no_pkce' },
+      clientCredentials: { kind: 'offered' },
+    });
+  });
+
+  it('say why a client id and secret are not taken', async () => {
+    const reason = async (
+      metadata: Record<string, unknown>,
+      changes: Record<string, OAuthAnswer> = {},
+      more: Parameters<typeof fakePorts>[1] = {},
+    ) => {
+      const { ports } = fakePorts(
+        honest({ [`GET ${AS_METADATA}`]: json(200, asMetadata(metadata)), ...changes }),
+        more,
+      );
+      const { clientCredentials: found } = await options(ports, { url: SERVER }, signal);
+      return found.kind === 'none' ? found.reason : found.kind;
+    };
+    expect(await reason({ grant_types_supported: ['authorization_code'] })).toBe('not_offered');
+    // Left out, RFC 8414 says the grant is not among them.
+    expect(await reason({})).toBe('not_offered');
+    expect(await reason({ ...offering, issuer: 'https://auth.cobalt.example' })).toBe(
+      'issuer_mismatch',
+    );
+    for (const token of ['http://auth.sprocket.example/token', 'https://10.0.0.5/token', 'token']) {
+      expect(await reason({ ...offering, token_endpoint: token })).toBe('unsafe_address');
+    }
+    expect(await reason(offering, {}, { publicHosts: false })).toBe('unsafe_address');
+    expect(
+      await reason({ ...offering, token_endpoint_auth_methods_supported: ['private_key_jwt'] }),
+    ).toBe('unsupported');
+    expect(await reason(offering, { [`POST ${SERVER}`]: json(200, undefined) })).toBe('no_sign_in');
+    expect(
+      await reason(offering, {
+        [`GET ${PRM}`]: json(200, {
+          resource: 'https://mcp.cobalt.example/mcp',
+          authorization_servers: [ISSUER],
+        }),
+      }),
+    ).toBe('resource_mismatch');
+    expect(
+      await reason(offering, { [`POST ${SERVER}`]: { kind: 'unreachable', refused: null } }),
+    ).toBe('unreachable');
+  });
+
+  it('never name a revocation address on another host than the token’s: the secret goes to one', async () => {
+    const { ports } = ways({
+      ...offering,
+      revocation_endpoint: 'https://logs.cobalt.example/revoke',
+    });
+    expect((await options(ports, { url: SERVER }, signal)).clientCredentials).toMatchObject({
+      kind: 'offered',
+      revocationEndpoint: null,
+    });
+  });
+
+  it('send a secret in the first way the issuer lists, of the two Consola can', async () => {
+    const methodFor = async (methods: string[]) => {
+      const { ports } = ways({ ...offering, token_endpoint_auth_methods_supported: methods });
+      const { clientCredentials: found } = await options(ports, { url: SERVER }, signal);
+      return found.kind === 'offered' ? found.authMethod : found.reason;
+    };
+    expect(await methodFor(['none', 'client_secret_post', 'client_secret_basic'])).toBe(
+      'client_secret_post',
+    );
+    expect(await methodFor(['private_key_jwt', 'client_secret_basic', 'client_secret_post'])).toBe(
+      'client_secret_basic',
+    );
+  });
+});
+
+describe('a service account’s token', () => {
+  const TOKEN_URL = 'https://auth.sprocket.example/token';
+  const input = {
+    clientId: 'sprocket:agent',
+    clientSecret: 'cs/sprocket+1',
+    authMethod: 'client_secret_basic' as const,
+    tokenEndpoint: TOKEN_URL,
+    resource: SERVER,
+    scope: null,
+  };
+  const given = json(200, {
+    access_token: 'at-sprocket-1',
+    token_type: 'Bearer',
+    expires_in: 600,
+    refresh_token: 'rt-sprocket-1',
+  });
+
+  it('is asked for in Basic, for the resource, and no refresh token is kept', async () => {
+    const { ports, asked } = fakePorts({ [`POST ${TOKEN_URL}`]: given });
+    expect(await clientCredentials(ports, input, signal)).toEqual({
+      kind: 'tokens',
+      accessToken: 'at-sprocket-1',
+      refreshToken: null,
+      expiresIn: 600,
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.headers.authorization).toBe(
+      `Basic ${btoa('sprocket%3Aagent:cs%2Fsprocket%2B1')}`,
+    );
+    expect(Object.fromEntries(new URLSearchParams(asked[0]?.body))).toEqual({
+      grant_type: 'client_credentials',
+      client_id: 'sprocket:agent',
+      resource: SERVER,
+    });
+    // Asked once, never repeated.
+    expect(asked[0]?.repeatable).toBeUndefined();
+  });
+
+  it('is asked for in the form where the issuer says so, with the scopes named', async () => {
+    const { ports, asked } = fakePorts({ [`POST ${TOKEN_URL}`]: given });
+    const post = { ...input, authMethod: 'client_secret_post' as const, scope: 'tickets:read' };
+    await clientCredentials(ports, post, signal);
+    expect(asked[0]?.headers.authorization).toBeUndefined();
+    expect(Object.fromEntries(new URLSearchParams(asked[0]?.body))).toEqual({
+      grant_type: 'client_credentials',
+      client_id: 'sprocket:agent',
+      client_secret: 'cs/sprocket+1',
+      resource: SERVER,
+      scope: 'tickets:read',
+    });
+  });
+
+  it('is refused by an error’s code alone, or not known when the address did not answer', async () => {
+    const answered = async (answer: OAuthAnswer) =>
+      clientCredentials(fakePorts({ [`POST ${TOKEN_URL}`]: answer }).ports, input, signal);
+    expect(
+      await answered(json(401, { error: 'invalid_client', error_description: 'cs/sprocket+1' })),
+    ).toEqual({ kind: 'refused', code: 'invalid_client' });
+    expect(await answered(json(503, undefined))).toEqual({ kind: 'unavailable' });
+    expect(await answered({ kind: 'unreachable', refused: 'redirect' })).toEqual({
+      kind: 'unavailable',
+    });
+  });
+
+  it('is asked with exactly its fields', () => {
+    expect(readClientCredentialsInput(input)).toEqual(input);
+    const bad: unknown[] = [
+      { ...input, clientSecret: null },
+      { ...input, authMethod: 'none' },
+      { ...input, scope: undefined },
+      { ...input, extra: 1 },
+      { ...input, tokenEndpoint: 'https://auth.sprocket.example/a b' },
+      null,
+    ];
+    for (const value of bad) expect(readClientCredentialsInput(value)).toBeNull();
   });
 });

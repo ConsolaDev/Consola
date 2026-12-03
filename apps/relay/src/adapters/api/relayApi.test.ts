@@ -62,6 +62,13 @@ describe('the API’s relay routes', () => {
     expect(fake.asked).toEqual([{ token: TOKEN, server: 'linear' }]);
   });
 
+  it('say which credential a server refused, by its hash alone', async () => {
+    const { fake, api } = await setUp();
+    const refused = { credential: 'a'.repeat(64), again: true };
+    expect((await api.resolve(TOKEN, 'linear', refused)).kind).toBe('resolved');
+    expect(fake.refused).toEqual([refused]);
+  });
+
   it('answer unknown for a 404, ended for a 410, and unavailable for anything else', async () => {
     const { fake, api, lines } = await setUp();
     expect(await api.resolve(TOKEN, 'sentry')).toEqual({ kind: 'unknown' });

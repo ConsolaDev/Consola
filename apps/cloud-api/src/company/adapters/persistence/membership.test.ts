@@ -122,6 +122,7 @@ describe('leaving a workspace, in company’s tables', () => {
       grants: [],
     });
     await store.saveSignIn('acme', 'c1', {
+      version: 0,
       settings,
       tokens: {
         access: sealed('at'),

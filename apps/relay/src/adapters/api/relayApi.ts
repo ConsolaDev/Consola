@@ -163,13 +163,13 @@ export function createRelayApi(options: {
       : `answered a ${route} ${status}`;
 
   return {
-    async resolve(token, server): Promise<ResolveAnswer> {
+    async resolve(token, server, refused): Promise<ResolveAnswer> {
       let response: Response;
       // What an answer that is no 200 says: the client has read it, as JSON when it is.
       let said: unknown;
       try {
         ({ response, error: said } = await client.POST('/api/relay/resolve', {
-          body: { token, server },
+          body: { token, server, ...(refused === undefined ? {} : { refused }) },
           ...asRelay(),
         }));
       } catch {

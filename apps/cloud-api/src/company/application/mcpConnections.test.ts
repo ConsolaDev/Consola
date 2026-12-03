@@ -97,6 +97,7 @@ function connectionsWith(overrides: Partial<McpConnectionPorts> = {}) {
     }),
     later: (task) => void task(),
     probe: null,
+    relay: null,
     teams,
     factories,
     clock: { nowSeconds: () => NOW },
@@ -191,6 +192,7 @@ describe('add', () => {
         scheme: 'bearer',
         auth: 'api_key',
         actsAs: null,
+        serviceAccount: null,
         owner: { kind: 'workspace' },
         health: 'ok',
         reconnectReason: null,
@@ -450,7 +452,9 @@ describe('check', () => {
     const second = await added(mcp, { ...linear, name: 'sentry' });
     const copied = await store.secretOf(W, first.connectionId);
     if (!copied) throw new Error('no secret');
-    await store.updateMcp(W, second.connectionId, { secret: copied });
+    await store.updateMcp(W, second.connectionId, {
+      secret: { ...copied, grantedBy: 'person-eli' },
+    });
 
     expect(await mcp.check(eli(), second.connectionId)).toMatchObject({
       kind: 'checked',

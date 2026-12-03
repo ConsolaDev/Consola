@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   createRelaySignIn,
   readDiscoverAnswer,
+  readOptionsAnswer,
   readRegisterAnswer,
   readTokensAnswer,
 } from './relaySignIn.js';
@@ -181,6 +182,36 @@ describe('the relay’s answers', () => {
     expect(
       readTokensAnswer({ kind: 'tokens', accessToken: 'a', refreshToken: null, expiresIn: 0 }),
     ).toBeNull();
+  });
+
+  it('of each way in are read with exactly their fields', () => {
+    const service = {
+      kind: 'offered',
+      issuer: 'https://auth.sprocket.example',
+      tokenEndpoint: 'https://auth.sprocket.example/token',
+      revocationEndpoint: null,
+      resource: 'https://mcp.sprocket.example/mcp',
+      authMethod: 'client_secret_post',
+    };
+    const options = { kind: 'options', signIn: offer, clientCredentials: service };
+    expect(readOptionsAnswer(options)).toEqual(options);
+    const none = { kind: 'none', reason: 'not_offered' };
+    expect(readOptionsAnswer({ ...options, clientCredentials: none })).toEqual({
+      ...options,
+      clientCredentials: none,
+    });
+    for (const wrong of [
+      { ...options, extra: 1 },
+      { ...options, signIn: { kind: 'relay_unavailable' } },
+      { ...options, clientCredentials: { kind: 'none', reason: 'no_pkce' } },
+      { ...options, clientCredentials: { ...service, authMethod: 'none' } },
+      { ...options, clientCredentials: { ...service, tokenEndpoint: 'not-an-address' } },
+      { ...options, clientCredentials: { ...service, clientSecret: 'x' } },
+      offer,
+      null,
+    ]) {
+      expect(readOptionsAnswer(wrong)).toBeNull();
+    }
   });
 });
 

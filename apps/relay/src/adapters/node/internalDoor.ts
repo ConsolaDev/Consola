@@ -1,4 +1,5 @@
 import {
+  readClientCredentialsInput,
   readDiscoverInput,
   readExchangeInput,
   readRefreshInput,
@@ -6,8 +7,10 @@ import {
   readRevokeInput,
 } from '../../application/oauth.js';
 import type {
+  ClientCredentialsInput,
   DiscoverAnswer,
   ExchangeInput,
+  OptionsAnswer,
   RefreshInput,
   RegisterAnswer,
   RegisterInput,
@@ -43,8 +46,9 @@ import type { Handler } from './server.js';
  * Beside the probe, the requests of a sign-in (`AGENTS.md`, "Signing in"), each a `POST` under
  * `/internal/oauth/`, behind the same secret, with a body read as strictly
  * (`application/oauth.ts`'s readers) and answered 200 with the use case's small answer, within
- * `LIMITS.oauthMs`: `discover`, `register`, `exchange`, `refresh` and `revoke`. Their answers carry
- * a client's secret and tokens back to the API, and nothing here logs them either.
+ * `LIMITS.oauthMs`: `discover`, `options`, `register`, `exchange`, `refresh`, `client-credentials`
+ * and `revoke`. Their answers carry a client's secret and tokens back to the API, and nothing here
+ * logs them either.
  */
 
 /** The most of a probe's body the door reads: an address and a few headers. */
@@ -53,18 +57,22 @@ export const PROBE_PATH = '/internal/probe';
 /** Where the sign-in routes are, each a `POST` with its own body. */
 export const OAUTH_PATHS = {
   discover: '/internal/oauth/discover',
+  options: '/internal/oauth/options',
   register: '/internal/oauth/register',
   exchange: '/internal/oauth/exchange',
   refresh: '/internal/oauth/refresh',
+  clientCredentials: '/internal/oauth/client-credentials',
   revoke: '/internal/oauth/revoke',
 } as const;
 
 /** A sign-in's use cases (`application/oauth.ts`), bound to their ports. */
 export type OAuthCases = {
   discover(input: { url: string }, signal: AbortSignal): Promise<DiscoverAnswer>;
+  options(input: { url: string }, signal: AbortSignal): Promise<OptionsAnswer>;
   register(input: RegisterInput, signal: AbortSignal): Promise<RegisterAnswer>;
   exchange(input: ExchangeInput, signal: AbortSignal): Promise<TokensAnswer>;
   refresh(input: RefreshInput, signal: AbortSignal): Promise<TokensAnswer>;
+  clientCredentials(input: ClientCredentialsInput, signal: AbortSignal): Promise<TokensAnswer>;
   revoke(input: RevokeInput, signal: AbortSignal): Promise<RevokeAnswer>;
 };
 
@@ -124,9 +132,14 @@ export function createInternalDoor(options: {
     oauth
       ? [
           [OAUTH_PATHS.discover, routeOf(readDiscoverInput, oauth.discover)],
+          [OAUTH_PATHS.options, routeOf(readDiscoverInput, oauth.options)],
           [OAUTH_PATHS.register, routeOf(readRegisterInput, oauth.register)],
           [OAUTH_PATHS.exchange, routeOf(readExchangeInput, oauth.exchange)],
           [OAUTH_PATHS.refresh, routeOf(readRefreshInput, oauth.refresh)],
+          [
+            OAUTH_PATHS.clientCredentials,
+            routeOf(readClientCredentialsInput, oauth.clientCredentials),
+          ],
           [OAUTH_PATHS.revoke, routeOf(readRevokeInput, oauth.revoke)],
         ]
       : [],

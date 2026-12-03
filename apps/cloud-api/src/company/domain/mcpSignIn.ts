@@ -276,6 +276,8 @@ export type PendingSignIn = {
   sessionId: string;
   /** The connection's address when the sign-in began: one that changed since finishes nothing. */
   url: string;
+  /** The connection's `credentialVersion` then: one replaced since finishes nothing either. */
+  credentialVersion: number;
   /** The sign-in the connection takes on once it finishes. */
   settings: OAuthSettings;
   /** PKCE's verifier, sealed for this sign-in (`signInBinding`). */
@@ -301,7 +303,7 @@ export const MCP_SIGN_IN_RESULTS = [
   'not_allowed',
   /** `iss` did not name the issuer the sign-in began with (mix-up). */
   'issuer_mismatch',
-  /** The connection is gone, signs in no more, or moved to another address since. */
+  /** The connection is gone, or its address or what it acts with was changed since. */
   'connection_changed',
   /** The relay did not answer, or the service said to try later. */
   'unavailable',

@@ -38,6 +38,7 @@ import type {
   SignInStateSigner,
   StoredSecret,
 } from './connectionPorts.js';
+import { tokenHostOf } from '../domain/mcpServiceAccount.js';
 import type { NoClientCredentialsReason } from '../domain/mcpServiceAccount.js';
 import { wellKnownServer } from '../domain/mcpWellKnown.js';
 import type { WellKnownKey } from '../domain/mcpWellKnown.js';
@@ -48,17 +49,20 @@ import type { Clock, MembershipReader } from './ports.js';
 /*
  * Signing in to an MCP server (CON-270; "Cloud · Plan: MCP connections by signing in (step 6)"):
  *
- * 1. `options`: whether a server offers a sign-in Consola can use, at which host its page is, and
- *    whether that host and the server's are one site. The relay asks it (`discover`).
- * 2. `start`: for a connection that signs in, at the address and the sign-in page's host the person
- *    was shown, or it is refused; the client is chosen (Consola's metadata document, a client
+ * 1. `options`: each way a server may be connected: whether it offers a sign-in Consola can use, at
+ *    which host its page is, and whether that host and the server's are one site; whether it takes a
+ *    service account's client id and secret, and where the secret goes; and what is known of its API
+ *    keys. The relay asks it (`options`).
+ * 2. `start`: for a connection, whatever it acts as now, at the address and the sign-in page's host
+ *    the person was shown, or it is refused; the client is chosen (Consola's metadata document, a client
  *    registered by hand for the issuer, or one the issuer registers now), PKCE's verifier made and
  *    sealed with the pending sign-in, a state signed that names that pending sign-in alone, and the
  *    sign-in page's address answered. The browser goes.
  * 3. `finish`, the callback: the state is the app's, the pending sign-in it names is this person's
  *    and session's own, and is taken once (so a code is spent once), `iss` names the issuer it
- *    began with, the person is still an owner or admin, the connection still signs in at the same
- *    address; then the relay exchanges the code, the person is asked about again, and the tokens
+ *    began with, the person is still an owner or admin, the connection is still at the same address
+ *    with the credentials it had then (its `credentialVersion`: one switched meanwhile keeps what it
+ *    was switched to); then the relay exchanges the code, the person is asked about again, and the tokens
  *    are sealed and saved before the server's tools are read. Tokens the app does not keep, and
  *    those a new sign-in replaced, are revoked as far as the service answers, after the answer.
  *
@@ -257,7 +261,10 @@ export function createMcpSignIn(ports: McpSignInPorts) {
     if (!(await mayManage())) return end('not_allowed');
     const connection = await store.findMcp(workspaceId, connectionId);
     if (connection === null) return ended('connection_changed');
-    if (connection.settings.auth !== 'oauth' || connection.settings.url !== pending.url) {
+    if (
+      connection.settings.url !== pending.url ||
+      connection.credentialVersion !== pending.credentialVersion
+    ) {
       return end('connection_changed');
     }
     if (response.code === undefined || !CODE.test(response.code)) return end('refused');
@@ -332,6 +339,7 @@ export function createMcpSignIn(ports: McpSignInPorts) {
         return end('not_allowed');
       }
       saved = await store.saveSignIn(workspaceId, connectionId, {
+        version: pending.credentialVersion,
         settings: signedInSettings(connection.settings.url, oauth),
         tokens: {
           access: seal(accessToken, 'access_token'),
@@ -375,9 +383,11 @@ export function createMcpSignIn(ports: McpSignInPorts) {
 
   return {
     /**
-     * Whether the server at `url` offers a sign-in Consola can use, at which host its page is, and
-     * whether the two are one site: an owner's or admin's question, since it has the relay connect
-     * to an address they type.
+     * Each way the server at `url` may be connected: a sign-in (whether Consola can use one, at
+     * which host its page is, and whether the two are one site), a service account's client id and
+     * secret (whether it takes them, and the host the secret goes to), and an API key (which can
+     * always be tried). An owner's or admin's question, since it has the relay connect to an address
+     * they type.
      */
     async options(caller: Caller, url: string): Promise<SignInOptions> {
       if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
@@ -385,12 +395,21 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       if (ready.kind !== 'ready') return ready;
       const problem = mcpUrlProblem(url, policy);
       if (problem !== null) return { kind: 'invalid', message: problem };
-      const found = await ready.relay.discover(url);
-      if (found.kind === 'relay_unavailable') return RELAY_UNAVAILABLE;
-      const others = {
-        clientCredentials: { offered: false, reason: 'not_offered' },
+      const ways = await ready.relay.options(url);
+      if (ways.kind === 'relay_unavailable') return RELAY_UNAVAILABLE;
+      const { signIn: found, clientCredentials: service } = ways;
+      const sameSite = (address: URL) => ports.sameSite(address.hostname, new URL(url).hostname);
+      const others: OtherWays = {
+        clientCredentials:
+          service.kind === 'none'
+            ? { offered: false, reason: service.reason }
+            : {
+                offered: true,
+                tokenHost: tokenHostOf(service),
+                sameSite: sameSite(new URL(service.tokenEndpoint)),
+              },
         apiKey: apiKeyOption(url),
-      } as const;
+      };
       if (found.kind === 'none') {
         return { kind: 'options', offered: false, reason: found.reason, ...others };
       }
@@ -403,15 +422,16 @@ export function createMcpSignIn(ports: McpSignInPorts) {
         kind: 'options',
         offered: true,
         signInHost: signIn.host,
-        sameSite: ports.sameSite(signIn.hostname, new URL(url).hostname),
+        sameSite: sameSite(signIn),
         ...others,
       };
     },
 
     /**
-     * Begins a sign-in to a connection that signs in, as the caller, and answers the address of
-     * the sign-in page, where the browser goes. A connection signed in already signs in again
-     * (Reconnect), as whoever asks now: its tokens are replaced once the new sign-in finishes.
+     * Begins a sign-in to a connection, as the caller, and answers the address of the sign-in page,
+     * where the browser goes. Whatever the connection acts as now (a key, a service account, or a
+     * sign-in: Reconnect) works until the new sign-in finishes, which replaces it, as whoever asks
+     * now; unless it was given other credentials meanwhile, which then stay.
      * `shown` is what the person was told before they said yes: whose account (`signInHost`) the
      * server at which address (`url`) will use. Either one different now is refused, so a server
      * or an edit cannot send them somewhere else in between. A sign-in the person began to it
@@ -512,6 +532,7 @@ export function createMcpSignIn(ports: McpSignInPorts) {
         personId,
         sessionId,
         url: connection.settings.url,
+        credentialVersion: connection.credentialVersion,
         settings,
         verifier: sealer.seal(
           verifier,
