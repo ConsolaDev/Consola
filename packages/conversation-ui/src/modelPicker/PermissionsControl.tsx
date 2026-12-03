@@ -1,5 +1,6 @@
 /**
- * The thread's access mode (`RuntimeMode`), in the model picker's foot as t3's chat has it: a chip
+ * The thread's access mode (`RuntimeMode`), beside the model picker's chip (t3's
+ * chat kept it in the picker's panel; here it is always in sight): a chip
  * naming the mode (its glyph, its name and a chevron), which opens a small panel above it,
  * "Permissions": a segmented control of the modes the thread's harness offers, one glyph each,
  * and under it the name and what it lets the agent do, of the mode the keyboard or the pointer is

@@ -24,7 +24,7 @@ export const PANE_NOT_LOADED_WORDS =
 export function SessionConversationPane({
   session,
 }: {
-  session: Pick<Session, 'id' | 'claudeSessionId'>;
+  session: Pick<Session, 'id' | 'claudeSessionId' | 'harnessId'>;
 }) {
   return (
     <PaneBoundary>
