@@ -19,6 +19,7 @@ import type { RelayCall } from '../domain/relay.js';
 import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayTokens } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
 import { createMcpCredentials } from './mcpCredentials.js';
+import { shownConnections } from './mcpShown.test-helpers.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
 import type { CloudSessionStore } from './ports.js';
@@ -74,21 +75,24 @@ const credentialsWith = (with_: BoundSealer | null) =>
   });
 
 const connections = () =>
-  createMcpConnections({
-    store,
-    sealer,
-    credentials: credentialsWith(sealer),
-    later: (task) => void task(),
-    probe: { probe: async () => next },
-    relay: null,
-    membership,
-    sameSite: () => true,
-    ...createDrizzleStores(db),
-    clock: { nowSeconds: () => NOW },
-    ids: { newId: () => `conn-${Math.random().toString(36).slice(2)}` },
-    loopback: false,
-    report: (line) => reported.push(line),
-  });
+  shownConnections(
+    createMcpConnections({
+      store,
+      sealer,
+      credentials: credentialsWith(sealer),
+      later: (task) => void task(),
+      probe: { probe: async () => next },
+      relay: null,
+      membership,
+      sameSite: () => true,
+      ...createDrizzleStores(db),
+      clock: { nowSeconds: () => NOW },
+      ids: { newId: () => `conn-${Math.random().toString(36).slice(2)}` },
+      loopback: false,
+      report: (line) => reported.push(line),
+    }),
+    { store: () => store },
+  );
 
 /** Tokens a test can read: `token-<n>`, hashed as `hash(token-<n>)`. */
 function testTokens(): RelayTokens {

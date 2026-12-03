@@ -52,6 +52,7 @@ const connection: McpConnection = {
   auth: 'api_key',
   actsAs: null,
   serviceAccount: null,
+  credentialVersion: 3,
   owner: { kind: 'workspace' },
   health: 'ok',
   reconnectReason: null,
@@ -299,6 +300,9 @@ describe('signing in (CON-270)', () => {
       /somewhere else than you were told/,
     );
     expect(signInStartWords({ kind: 'too-many' })).toMatch(/Wait a few minutes/);
+    expect(signInStartWords({ kind: 'connection-changed' })).toBe(
+      'Someone else changed who it acts as meanwhile, so you weren’t sent to sign in.',
+    );
     expect(signInStartWords({ kind: 'no-sign-in', reason: 'no_pkce' })).toMatch(/PKCE/);
   });
 

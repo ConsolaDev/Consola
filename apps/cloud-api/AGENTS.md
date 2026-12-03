@@ -2355,9 +2355,10 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   address). A registration the service refused says whether the redirect is
   why (`registration_refused`, `redirect`).
 - **The start** (`POST /api/mcp-connections/{connectionId}/sign-in` `{ url,
-  signInHost }`, owners and admins, behind the origin check). The body is what
-  the person was shown: the connection's address and the sign-in page's host.
-  Either one different now is 409 (`address_changed`, `sign_in_moved`), before
+  signInHost, credentialVersion }`, owners and admins, behind the origin check).
+  The body is what the person was shown: the connection's address, the sign-in
+  page's host and the connection's version. Any of them different now is 409
+  (`address_changed`, `connection_changed`, `sign_in_moved`), before
   a client is registered, so neither an edit nor the server can send them
   somewhere they were not told of. One person begins at most
   `STARTS_PER_PERSON` (10) in ten minutes (429 `too_many_sign_ins`), counted in
@@ -2577,7 +2578,12 @@ owners and admins may, behind the origin check.
   holds nothing and is `needs_reconnect`, unless someone changed it in turn.
 - **Two changes never mix.** `credential_version` (migration 0018, on
   `connection` and `connection_sign_in`) counts each change of what a connection
-  acts with, and of its address. Every write is made only over the version it
+  acts with, and of its address. The view says it, and an edit, a
+  change of credentials and a sign-in's start send back the one the person was
+  shown: another one now is 409 `connection_changed`, before anything is asked or
+  sent, so nobody undoes a finished change they did not see. (A view reads the
+  connection before what is shown beside it, so it never shows an older version's
+  facts as a newer one's.) Every write is made only over the version it
   began from. So a sign-in begun before a switch ends `connection_changed`, a
   switch or an edit that lost is 409 `connection_changed`, and what a late check
   found is dropped. An edit never begins again over what another saved: their

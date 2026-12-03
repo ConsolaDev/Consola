@@ -152,6 +152,8 @@ export type SignInStart =
   | { kind: 'no-sign-in'; reason: NoSignInReason }
   /** The connection's address is not the one the person was shown: it moved meanwhile. */
   | { kind: 'address-changed' }
+  /** Someone changed what it acts with since the person was shown it. */
+  | { kind: 'connection-changed' }
   /** The server now signs people in at another host than the one the person was shown. */
   | { kind: 'sign-in-moved' }
   /** The person began `STARTS_PER_PERSON` sign-ins already in the last `STARTS_WINDOW_SECONDS`. */
@@ -164,8 +166,11 @@ export type SignInStart =
   | typeof RELAY_NOT_CONFIGURED
   | typeof RELAY_UNAVAILABLE;
 
-/** What the person was shown before they left: the server's address, and the sign-in page's host. */
-export type SignInShown = { url: string; signInHost: string };
+/**
+ * What the person was shown before they left: the server's address, the sign-in page's host, and the
+ * connection as it was then (its `credentialVersion`).
+ */
+export type SignInShown = { url: string; signInHost: string; credentialVersion: number };
 
 /** What the callback was given: the authorization response's parameters, as the URL held them. */
 export type SignInResponse = {
@@ -480,8 +485,9 @@ export function createMcpSignIn(ports: McpSignInPorts) {
      * replaces it, as whoever asks now; unless it was given other credentials meanwhile, which then
      * stay.
      * `shown` is what the person was told before they said yes: whose account (`signInHost`) the
-     * server at which address (`url`) will use. Either one different now is refused, so a server
-     * or an edit cannot send them somewhere else in between. A sign-in the person began to it
+     * server at which address (`url`) will use, and the connection as it was then. Any of them
+     * different now is refused, so neither a server nor an edit can send them somewhere else in
+     * between, and nobody replaces a change they did not see. A sign-in the person began to it
      * before is replaced.
      */
     async start(caller: Caller, connectionId: string, shown: SignInShown): Promise<SignInStart> {
@@ -493,6 +499,9 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       const connection = await store.findMcp(workspaceId, connectionId);
       if (connection === null) return NOT_FOUND;
       if (connection.settings.url !== shown.url) return { kind: 'address-changed' };
+      if (connection.credentialVersion !== shown.credentialVersion) {
+        return { kind: 'connection-changed' };
+      }
       if (!mayStart(personId)) return { kind: 'too-many' };
 
       const offer = await relay.discover(connection.settings.url);

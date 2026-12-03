@@ -18,6 +18,7 @@ import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayProbe } from './co
 import { createMcpConnections } from './mcpConnections.js';
 import { createMcpCredentials } from './mcpCredentials.js';
 import type { McpConnectionPorts, McpConnectionView } from './mcpConnections.js';
+import { shownConnections } from './mcpShown.test-helpers.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
 import type { FactoryStore, TeamStore } from './ports.js';
@@ -81,33 +82,36 @@ function fakeProbe(first: ProbeAnswer = LISTED) {
 function connectionsWith(overrides: Partial<McpConnectionPorts> = {}) {
   let made = 0;
   const key = overrides.sealer === undefined ? sealer : overrides.sealer;
-  return createMcpConnections({
-    store,
-    sealer,
-    // API keys alone: no relay refreshes a sign-in here (`mcpSignIn.test.ts` signs in).
-    credentials: createMcpCredentials({
+  return shownConnections(
+    createMcpConnections({
       store,
-      sealer: key,
+      sealer,
+      // API keys alone: no relay refreshes a sign-in here (`mcpSignIn.test.ts` signs in).
+      credentials: createMcpCredentials({
+        store,
+        sealer: key,
+        relay: null,
+        configured: [],
+        clock: { nowSeconds: () => NOW },
+        ids: { newId: () => 'refresh-1' },
+        waits: systemWaits,
+        report: (line) => reported.push(line),
+      }),
+      later: (task) => void task(),
+      probe: null,
       relay: null,
-      configured: [],
+      membership,
+      sameSite: () => true,
+      teams,
+      factories,
       clock: { nowSeconds: () => NOW },
-      ids: { newId: () => 'refresh-1' },
-      waits: systemWaits,
+      ids: { newId: () => `conn-${++made}` },
+      loopback: false,
       report: (line) => reported.push(line),
+      ...overrides,
     }),
-    later: (task) => void task(),
-    probe: null,
-    relay: null,
-    membership,
-    sameSite: () => true,
-    teams,
-    factories,
-    clock: { nowSeconds: () => NOW },
-    ids: { newId: () => `conn-${++made}` },
-    loopback: false,
-    report: (line) => reported.push(line),
-    ...overrides,
-  });
+    { store: () => store },
+  );
 }
 
 beforeEach(async () => {
@@ -195,6 +199,7 @@ describe('add', () => {
         auth: 'api_key',
         actsAs: null,
         serviceAccount: null,
+        credentialVersion: 0,
         owner: { kind: 'workspace' },
         health: 'ok',
         reconnectReason: null,

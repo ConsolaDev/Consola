@@ -27,6 +27,7 @@ const connection = (over: Partial<McpConnection> = {}): McpConnection => ({
   auth: 'api_key',
   actsAs: null,
   serviceAccount: null,
+  credentialVersion: 3,
   owner: { kind: 'workspace' },
   health: 'ok',
   reconnectReason: null,

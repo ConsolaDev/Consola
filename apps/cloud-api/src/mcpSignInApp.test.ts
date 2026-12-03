@@ -187,12 +187,27 @@ async function addSigningIn(owner: Member): Promise<string> {
 /** What a person is shown of sprocket's tracker before they sign in. */
 const SHOWN = { url: SERVER_URL, signInHost: 'auth.tracker.example' };
 
-const startAs = (who: Member, connectionId: string, shown: Record<string, string> = SHOWN) =>
-  harness.app.request(`/api/mcp-connections/${connectionId}/sign-in`, {
+/** A connection's `credentialVersion`, as the page shows it to `who` now. */
+async function versionFor(who: Member, connectionId: string): Promise<number> {
+  const listed = await harness.app.request('/api/mcp-connections', { headers: who.headers });
+  const { connections = [] } = JSON.parse(await listed.text()) as {
+    connections?: Array<{ connectionId: string; credentialVersion: number }>;
+  };
+  return connections.find((each) => each.connectionId === connectionId)?.credentialVersion ?? 0;
+}
+
+async function startAs(
+  who: Member,
+  connectionId: string,
+  shown: Record<string, unknown> = SHOWN,
+): Promise<Response> {
+  const credentialVersion = await versionFor(who, connectionId);
+  return harness.app.request(`/api/mcp-connections/${connectionId}/sign-in`, {
     method: 'POST',
     headers: who.headers,
-    body: JSON.stringify(shown),
+    body: JSON.stringify({ credentialVersion, ...shown }),
   });
+}
 
 /** Starts a sign-in as `who`, and answers the state the sign-in page was sent. */
 async function stateFor(who: Member, connectionId: string): Promise<string> {
@@ -255,6 +270,7 @@ describe('signing in to an MCP server', () => {
     const state = await stateFor(owner, connectionId);
     await returnFrom(owner, { code: 'code-sprocket-1', state, iss: ISSUER });
     const path = '/api/mcp-connections/{connectionId}/credentials';
+    const credentialVersion = await versionFor(owner, connectionId);
     const replace = (who: Member, body: Record<string, unknown>) =>
       harness.app.request(`/api/mcp-connections/${connectionId}/credentials`, {
         method: 'PUT',
@@ -263,6 +279,7 @@ describe('signing in to an MCP server', () => {
       });
     const service = {
       auth: 'client_credentials',
+      credentialVersion,
       url: SERVER_URL,
       tokenHost: 'auth.tracker.example',
       clientId: 'sprocket-agent',
@@ -273,6 +290,10 @@ describe('signing in to an MCP server', () => {
     stranger.set('origin', 'https://cobalt.example');
     expect((await replace({ ...owner, headers: stranger }, service)).status).toBe(403);
     expect((await replace(owner, { ...service, extra: 1 })).status).toBe(400);
+    expect((await replace(owner, { ...service, credentialVersion: undefined })).status).toBe(400);
+    const unseen = await replace(owner, { ...service, credentialVersion: credentialVersion - 1 });
+    expect(unseen.status).toBe(409);
+    expect(await answerOf('PUT', path, unseen)).toEqual({ error: 'connection_changed' });
     const moved = await replace(owner, { ...service, tokenHost: 'auth.cobalt.example' });
     expect(moved.status).toBe(409);
     expect(await answerOf('PUT', path, moved)).toEqual({ error: 'token_host_moved' });
@@ -373,7 +394,12 @@ describe('signing in to an MCP server', () => {
       const answer = await harness.app.request(`/api/mcp-connections/${connectionId}/credentials`, {
         method: 'PUT',
         headers: owner.headers,
-        body: JSON.stringify({ auth: 'api_key', url: SERVER_URL, apiKey }),
+        body: JSON.stringify({
+          auth: 'api_key',
+          credentialVersion: await versionFor(owner, connectionId),
+          url: SERVER_URL,
+          apiKey,
+        }),
       });
       return { status: answer.status, body: await answerOf('PUT', path, answer) };
     };
@@ -409,7 +435,10 @@ describe('signing in to an MCP server', () => {
       const answer = await harness.app.request(`/api/mcp-connections/${connectionId}`, {
         method: 'PATCH',
         headers: who.headers,
-        body: JSON.stringify(change),
+        body: JSON.stringify({
+          credentialVersion: await versionFor(who, connectionId),
+          ...change,
+        }),
       });
       return { status: answer.status, body: await answerOf('PATCH', path, answer) };
     };
@@ -530,6 +559,9 @@ describe('signing in to an MCP server', () => {
     });
     expect(elsewhere.status).toBe(409);
     expect(await answerOf('POST', path, elsewhere)).toEqual({ error: 'sign_in_moved' });
+    const unseen = await startAs(owner, connectionId, { ...SHOWN, credentialVersion: 7 });
+    expect(unseen.status).toBe(409);
+    expect(await answerOf('POST', path, unseen)).toEqual({ error: 'connection_changed' });
     const blind = await startAs(owner, connectionId, {});
     expect(blind.status).toBe(400);
     expect(asked.some((each) => each.path === '/internal/oauth/register')).toBe(false);

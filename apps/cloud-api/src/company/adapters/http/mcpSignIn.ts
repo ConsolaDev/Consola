@@ -102,6 +102,8 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
         return c.json({ url: answer.url }, 200);
       case 'address-changed':
         return c.json({ error: 'address_changed' } as const, 409);
+      case 'connection-changed':
+        return c.json({ error: 'connection_changed' } as const, 409);
       case 'sign-in-moved':
         return c.json({ error: 'sign_in_moved' } as const, 409);
       case 'too-many':

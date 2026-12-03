@@ -55,6 +55,7 @@ function isConnection(value: unknown): value is McpConnection {
     (value.auth === 'api_key' || value.auth === 'oauth' || value.auth === 'client_credentials') &&
     (value.actsAs === null || typeof value.actsAs === 'string') &&
     (value.serviceAccount === null || isServiceAccount(value.serviceAccount)) &&
+    typeof value.credentialVersion === 'number' &&
     (value.reconnectReason === null || typeof value.reconnectReason === 'string') &&
     Array.isArray(value.grants)
   );
@@ -130,6 +131,8 @@ export type SignInStartAnswer =
   /** The connection's address, or the sign-in page's host, is not the one the person was shown. */
   | { kind: 'address-changed' }
   | { kind: 'sign-in-moved' }
+  /** Someone changed who it acts as since the person was shown it. */
+  | { kind: 'connection-changed' }
   | { kind: 'too-many' }
   | Failure;
 
@@ -174,18 +177,25 @@ function clientSecretAnswer(error: unknown): NoClientSecret | null {
 /** The person's word that another site may have the secret: sent only once given. */
 const YES_TO_OTHER_SITE = { acceptsOtherSite: true } as const;
 
-/** What a connection is given to act with from now on. */
-export type NewCredentials =
-  | { auth: 'api_key'; url: string; apiKey: string; header: string; scheme: McpDraft['scheme'] }
-  | {
-      auth: 'client_credentials';
-      url: string;
-      tokenHost: string;
-      clientId: string;
-      clientSecret: string;
-      scope: string;
-      acceptsOtherSite: boolean;
-    };
+/**
+ * A connection as the person was shown it, which a change sends back: the API refuses one that meets
+ * another's change (`connection-changed`).
+ */
+export type ShownConnection = Pick<McpConnection, 'url' | 'credentialVersion'>;
+
+/** What a connection is given to act with from now on, and the connection as the person saw it. */
+export type NewCredentials = ShownConnection &
+  (
+    | { auth: 'api_key'; apiKey: string; header: string; scheme: McpDraft['scheme'] }
+    | {
+        auth: 'client_credentials';
+        tokenHost: string;
+        clientId: string;
+        clientSecret: string;
+        scope: string;
+        acceptsOtherSite: boolean;
+      }
+  );
 
 export type CredentialsAnswer =
   | { kind: 'changed'; connection: McpConnection }
@@ -266,14 +276,14 @@ export type McpConnectionsService = {
     | Failure
   >;
   /**
-   * Sends only what is given: a key left empty, or a field left out, stays as it is. `shownUrl` is the
-   * address the form was opened with, always sent: the API refuses an edit of another.
+   * Sends only what is given: a key left empty, or a field left out, stays as it is. `shown` is the
+   * connection the form was opened on, always sent: the API refuses an edit of another.
    */
   edit(
     workspace: { id: string },
     connectionId: string,
     change: McpChange,
-    shownUrl: string,
+    shown: ShownConnection,
   ): Promise<
     | { kind: 'edited'; connection: McpConnection }
     | Invalid
@@ -321,7 +331,7 @@ export type McpConnectionsService = {
   startSignIn(
     workspace: { id: string },
     connectionId: string,
-    shown: Pick<SignInTo, 'url' | 'signInHost'>,
+    shown: Pick<SignInTo, 'url' | 'signInHost'> & Pick<McpConnection, 'credentialVersion'>,
   ): Promise<SignInStartAnswer>;
 };
 
@@ -391,9 +401,12 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
       }
     },
 
-    async edit(workspace, connectionId, change, shownUrl) {
+    async edit(workspace, connectionId, change, { url: shownUrl, credentialVersion }) {
       try {
-        const body: McpChange & { shownUrl: string } = { shownUrl };
+        const body: McpChange & { shownUrl: string; credentialVersion: number } = {
+          shownUrl,
+          credentialVersion,
+        };
         if (change.displayName !== undefined) body.displayName = change.displayName.trim();
         if (change.url !== undefined) body.url = change.url;
         if (change.header !== undefined && change.header.trim() !== '') {
@@ -426,11 +439,13 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
 
     async setCredentials(workspace, connectionId, credentials, saveAnyway = false) {
       try {
+        const { url, credentialVersion } = credentials;
         const body =
           credentials.auth === 'api_key'
             ? {
                 auth: credentials.auth,
-                url: credentials.url,
+                credentialVersion,
+                url,
                 apiKey: credentials.apiKey,
                 ...(credentials.header.trim() === '' ? {} : { header: credentials.header.trim() }),
                 scheme: credentials.scheme,
@@ -438,7 +453,8 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
               }
             : {
                 auth: credentials.auth,
-                url: credentials.url,
+                credentialVersion,
+                url,
                 tokenHost: credentials.tokenHost,
                 clientId: credentials.clientId,
                 clientSecret: credentials.clientSecret,
@@ -597,12 +613,12 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
       }
     },
 
-    async startSignIn(workspace, connectionId, { url, signInHost }) {
+    async startSignIn(workspace, connectionId, { url, signInHost, credentialVersion }) {
       try {
         const answer = await onWorkspace(workspace.id, (api) =>
           api.POST('/api/mcp-connections/{connectionId}/sign-in', {
             params: { path: { connectionId } },
-            body: { url, signInHost },
+            body: { url, signInHost, credentialVersion },
           }),
         );
         if ('kind' in answer) return answer;
@@ -614,6 +630,7 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
           const code = codeOf(error);
           const refusal: unknown = error;
           if (code === 'address_changed') return { kind: 'address-changed' };
+          if (code === 'connection_changed') return { kind: 'connection-changed' };
           if (code === 'sign_in_moved') return { kind: 'sign-in-moved' };
           if (code === 'registration_refused' && isObject(refusal)) {
             const reason = refusal.reason === 'redirect' ? 'redirect' : 'other';

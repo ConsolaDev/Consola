@@ -175,35 +175,51 @@ describe('MCP connections', () => {
     const { connectionId } = await add(owner);
     const path = `/api/mcp-connections/${connectionId}`;
     const edited = await ask('PATCH', ONE, path, owner, {
+      credentialVersion: 0,
       displayName: 'Issue tracker',
       apiKey: 'sprocket-mcp-key-new-0001',
       shownUrl: draft().url,
     });
     expect(edited.status).toBe(200);
-    expect(edited.body.displayName).toBe('Issue tracker');
+    expect(edited.body).toMatchObject({ displayName: 'Issue tracker', credentialVersion: 1 });
+    // Another admin's form, opened before that edit, changes nothing of it; nor does one that does
+    // not say what it saw.
+    expect(
+      await ask('PATCH', ONE, path, owner, { credentialVersion: 0, displayName: 'A' }),
+    ).toEqual({ status: 409, body: { error: 'connection_changed' } });
+    expect(await ask('PATCH', ONE, path, owner, { displayName: 'A' })).toEqual({
+      status: 400,
+      body: { error: 'invalid_request' },
+    });
     expect(
       await ask('PATCH', ONE, path, owner, {
+        credentialVersion: 1,
         apiKey: 'sprocket-mcp-key-new-0002',
         shownUrl: 'https://mcp.cobalt.test/mcp',
       }),
     ).toEqual({ status: 409, body: { error: 'address_changed' } });
     for (const change of [
-      { apiKey: 'sprocket-mcp-key-new-0002' },
-      { url: 'https://mcp.cobalt.test/mcp' },
+      { credentialVersion: 1, apiKey: 'sprocket-mcp-key-new-0002' },
+      { credentialVersion: 1, url: 'https://mcp.cobalt.test/mcp' },
     ]) {
       expect(await ask('PATCH', ONE, path, owner, change)).toMatchObject({
         status: 400,
         body: { error: 'invalid_connection', problems: [{ field: 'apiKey' }] },
       });
     }
-    expect((await ask('PATCH', ONE, `${path}x`, owner, { displayName: 'A' })).body).toEqual({
+    const gone = { credentialVersion: 1, displayName: 'A' };
+    expect((await ask('PATCH', ONE, `${path}x`, owner, gone)).body).toEqual({
       error: 'connection_not_found',
     });
-    expect(await ask('PATCH', ONE, path, owner, { name: 'renamed' })).toEqual({
+    const renamed = { credentialVersion: 1, name: 'renamed' };
+    expect(await ask('PATCH', ONE, path, owner, renamed)).toEqual({
       status: 400,
       body: { error: 'invalid_request' },
     });
-    const bad = await ask('PATCH', ONE, path, owner, { url: 'http://mcp.sprocket.test' });
+    const bad = await ask('PATCH', ONE, path, owner, {
+      credentialVersion: 1,
+      url: 'http://mcp.sprocket.test',
+    });
     expect([bad.status, bad.body.error]).toEqual([400, 'invalid_connection']);
   });
 
@@ -347,6 +363,7 @@ describe('MCP connections', () => {
     const { connectionId } = await add(owner);
     const path = `/api/mcp-connections/${connectionId}`;
     await ask('PATCH', ONE, path, owner, {
+      credentialVersion: 0,
       apiKey: `${API_KEY}-2`,
       shownUrl: draft().url,
       header: 'x-api-key',

@@ -346,7 +346,7 @@ export function McpConnectionDialog({
       const started = await mcpConnectionsService.startSignIn(
         workspace,
         answer.connection.connectionId,
-        to,
+        { ...to, credentialVersion: answer.connection.credentialVersion },
       );
       if (!stillOpen()) return;
       if (started.kind === 'started' && goToSignIn(started.url)) return;
@@ -395,7 +395,7 @@ export function McpConnectionDialog({
         workspace,
         latest.connectionId,
         changes,
-        latest.url,
+        latest,
       );
       if (answer.kind !== 'edited') {
         setPending(false);

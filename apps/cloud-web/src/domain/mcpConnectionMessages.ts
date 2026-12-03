@@ -579,6 +579,7 @@ export function signInStartWords(
     | { kind: 'registration-refused'; reason: RegistrationRefusal }
     | { kind: 'address-changed' }
     | { kind: 'sign-in-moved' }
+    | { kind: 'connection-changed' }
     | { kind: 'too-many' }
     | { kind: 'unsafe-address' },
 ): string {
@@ -587,6 +588,8 @@ export function signInStartWords(
       return signInOffWords(answer.reason, 'This server');
     case 'address-changed':
       return ADDRESS_CHANGED;
+    case 'connection-changed':
+      return 'Someone else changed who it acts as meanwhile, so you weren’t sent to sign in.';
     case 'sign-in-moved':
       return 'This server now signs people in somewhere else than you were told, so you weren’t sent there. Look at where, then try again.';
     case 'too-many':

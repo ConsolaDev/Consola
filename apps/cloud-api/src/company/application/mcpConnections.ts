@@ -146,6 +146,8 @@ export type McpConnectionView = {
   actsAs: string | null;
   /** The service account it acts as, with no secret; null for any other kind. */
   serviceAccount: { clientId: string; tokenHost: string; scope: string | null } | null;
+  /** Counts each change of what it acts with, or of its address: a change sends back the one it saw. */
+  credentialVersion: number;
   owner: Owner;
   health: ConnectionHealth;
   /** Why it is as its health says, when the page says more than that; null otherwise. */
@@ -236,7 +238,10 @@ export type NoServiceAccount =
 export type TooManyTries = { kind: 'too-many' };
 
 /** What a connection acts with from now on, as a person sent it. */
-export type McpCredentialsInput =
+export type McpCredentialsInput = {
+  /** The connection's `credentialVersion` as the person was shown it: another's change is never undone unseen. */
+  credentialVersion: number;
+} & (
   | {
       auth: 'api_key';
       url: string;
@@ -255,7 +260,8 @@ export type McpCredentialsInput =
       /** As for a connection added (`McpConnectionInput`). `saveAnyway` is not it. */
       acceptsOtherSite?: true | undefined;
       saveAnyway?: boolean | undefined;
-    };
+    }
+);
 
 export type McpReplacing =
   | { kind: 'replaced'; connection: McpConnectionView }
@@ -264,7 +270,7 @@ export type McpReplacing =
   | { kind: 'check-failed'; reason: CheckFailure }
   /** The connection's address is not the one the person was shown. */
   | { kind: 'address-changed' }
-  /** Someone changed its credentials or address while these were checked. */
+  /** Someone changed its credentials or address since the person was shown it. */
   | { kind: 'connection-changed' }
   | NoServiceAccount
   | TooManyTries
@@ -287,6 +293,8 @@ export type McpAdding =
 
 /** What an edit changes. The `name` and the owner stay. */
 export type McpConnectionEdit = Partial<Omit<McpDraft, 'name'>> & {
+  /** The connection's `credentialVersion` as the person was shown it. */
+  credentialVersion: number;
   /**
    * The address the connection had when the person opened the form: where they mean a key to be
    * sent, the new one or, with another header or scheme, the one it holds.
@@ -299,7 +307,7 @@ export type McpEditing =
   | { kind: 'invalid'; problems: DraftProblem[] }
   /** The connection's address is not the one the person was shown: nothing was changed. */
   | { kind: 'address-changed' }
-  /** Someone changed its credentials or address as this was saved: nothing was changed. */
+  /** Someone changed its credentials or address since the person was shown it: nothing was changed. */
   | { kind: 'connection-changed' }
   | typeof NOT_ALLOWED
   | typeof NOT_FOUND
@@ -417,6 +425,7 @@ function viewOf(
             tokenHost: tokenHostOf(settings.serviceAccount),
             scope: settings.serviceAccount.scope,
           },
+    credentialVersion: connection.credentialVersion,
     owner: ownerOf(connection),
     health: connection.health,
     reconnectReason: connection.reconnectReason,
@@ -479,14 +488,15 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   /** The connection as the caller sees it now, or null when it is not there. */
   async function viewFor(caller: Caller, connectionId: string): Promise<McpConnectionView | null> {
     const { workspaceId } = caller;
-    const [connection, grants, lists, seen, actsAs] = await Promise.all([
-      store.findMcp(workspaceId, connectionId),
+    // Read first: what is shown beside a `credentialVersion` is never older than it.
+    const connection = await store.findMcp(workspaceId, connectionId);
+    if (connection === null) return null;
+    const [grants, lists, seen, actsAs] = await Promise.all([
       store.grants(workspaceId),
       store.toolLists(workspaceId),
       seenIds(caller),
       store.signedInAs(workspaceId),
     ]);
-    if (connection === null) return null;
     return viewOf(connection, grants, lists.get(connectionId), seen, actsAs);
   }
 
@@ -895,8 +905,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      */
     async list(caller: Caller): Promise<McpConnectionsList> {
       const { workspaceId } = caller;
-      const [all, grants, lists, seen, actsAs] = await Promise.all([
-        store.listMcp(workspaceId),
+      const all = await store.listMcp(workspaceId);
+      const [grants, lists, seen, actsAs] = await Promise.all([
         store.grants(workspaceId),
         store.toolLists(workspaceId),
         seenIds(caller),
@@ -1021,7 +1031,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * with no relay; a key that no longer opens leaves it `needs_reconnect`. The tools read from
      * an address it no longer has go, unless the relay read the new one's. An edit of the name
      * shown alone checks nothing. One that meets another's change of what the connection acts with,
-     * or of its address, changes nothing (`connection-changed`).
+     * or of its address, whether made since the person was shown it (`credentialVersion`) or as this
+     * is saved, changes nothing and sends nothing (`connection-changed`).
      */
     async edit(
       caller: Caller,
@@ -1036,6 +1047,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       const { auth, url } = stored.settings;
       if (change.shownUrl !== undefined && change.shownUrl !== url) {
         return { kind: 'address-changed' };
+      }
+      if (change.credentialVersion !== stored.credentialVersion) {
+        return { kind: 'connection-changed' };
       }
       const edited =
         auth === 'api_key'
@@ -1052,7 +1066,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * Replaces what a connection acts with, whichever it held, by a key or a service account's
      * credentials: checked with the server first, so a failed check changes nothing and says why,
      * unless the person asked to save them all the same (`saveAnyway`), as adding a connection
-     * does. The connection's id, name, owner, grants and plugin stay. What went is forgotten, and a
+     * does. One another admin changed since the person was shown it (`credentialVersion`) is
+     * `connection-changed`, before anything is asked or sent. The connection's id, name, owner, grants and plugin stay. What went is forgotten, and a
      * sign-in's tokens revoked as far as the service answers. A token got for a change that failed,
      * or lost to another, is left to run out. Who replaced it is kept with the secrets
      * (`granted_by`) and said in a report line, by ids. Someone who may no longer manage by the time
@@ -1085,6 +1100,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       const problems = mcpDraftProblems(draft, policy).filter(({ field }) => field !== 'name');
       if (problems.length > 0) return { kind: 'invalid', problems };
       if (stored.settings.url !== input.url) return { kind: 'address-changed' };
+      if (stored.credentialVersion !== input.credentialVersion) {
+        return { kind: 'connection-changed' };
+      }
       if (!mayTry(personId)) return { kind: 'too-many' };
 
       let settings = settingsOf(draft);
@@ -1266,8 +1284,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       const factory = await seenFactory(ports.teams, ports.factories, caller, factoryId);
       if (!factory) return NOT_FOUND;
       const { workspaceId } = caller;
-      const [all, grants, lists, seen, team, actsAs] = await Promise.all([
-        store.listMcp(workspaceId),
+      const all = await store.listMcp(workspaceId);
+      const [grants, lists, seen, team, actsAs] = await Promise.all([
         store.grants(workspaceId),
         store.toolLists(workspaceId),
         seenIds(caller),

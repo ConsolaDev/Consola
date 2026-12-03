@@ -104,6 +104,12 @@ const tooManyTries = json(
   `The person tried ${STARTS_PER_PERSON} credentials in the last ten minutes: adding a service account’s, and changing what a connection acts with, counted together. Nothing was asked or changed.`,
 );
 
+/** The version a change saw: never left out, so no change undoes another unseen. */
+const credentialVersion = z.number().int().min(0).openapi({
+  description:
+    'The connection’s `credentialVersion`, as the person was shown it. Another one now means someone changed what it acts with, or its address, meanwhile: `connection_changed`, and nothing is asked, sent or saved.',
+});
+
 /** Only ever `true`, and only where the two hosts are two sites. */
 const acceptsOtherSite = z.literal(true).optional().openapi({
   description:
@@ -205,6 +211,10 @@ export const McpConnection = z
         description:
           'The service account it acts as (`client_credentials`); null for any other, and for one whose address changed since its credentials were saved, until they are entered again.',
       }),
+    credentialVersion: z.number().int().min(0).openapi({
+      description:
+        'Counts each change of what the connection acts with, or of its address. A change sends back the one the person was shown.',
+    }),
     owner: McpOwner,
     health: z.enum(MCP_HEALTHS).openapi({
       description:
@@ -370,6 +380,7 @@ const McpConnectionDraft = z
 
 const McpConnectionChange = z
   .strictObject({
+    credentialVersion,
     displayName: z
       .string()
       .max(DISPLAY_NAME_MAX * 2)
@@ -464,7 +475,7 @@ export const patchMcpConnection = createRoute({
     403: managersOnly,
     404: connectionNotFound,
     409: conflict(
-      'Nothing was changed: read it again. Its address is not `shownUrl`, so it was not the one shown (`address_changed`), or someone changed its credentials or its address as this was saved (`connection_changed`).',
+      'Nothing was changed: read it again. Its address is not `shownUrl`, so it was not the one shown (`address_changed`), or someone changed its credentials or its address since it was shown, or as this was saved (`connection_changed`).',
       failure('address_changed'),
       failure('connection_changed'),
     ),
@@ -476,6 +487,7 @@ export const patchMcpConnection = createRoute({
 const McpKeyCredentials = z
   .strictObject({
     auth: z.literal('api_key'),
+    credentialVersion,
     url: z.string().max(URL_MAX).openapi({
       description: 'The connection’s address, as the person was shown it.',
     }),
@@ -492,6 +504,7 @@ const McpKeyCredentials = z
 const McpServiceAccountCredentials = z
   .strictObject({
     auth: z.literal('client_credentials'),
+    credentialVersion,
     url: z.string().max(URL_MAX).openapi({
       description: 'The connection’s address, as the person was shown it.',
     }),
@@ -529,7 +542,7 @@ export const putMcpConnectionCredentials = createRoute({
     403: managersOnly,
     404: connectionNotFound,
     409: conflict(
-      'Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or it is another site’s than the server’s and that was not accepted (`other_site`, with both hosts): ask the person, and send it again with `acceptsOtherSite`.',
+      'Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials since it was shown, or while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or it is another site’s than the server’s and that was not accepted (`other_site`, with both hosts): ask the person, and send it again with `acceptsOtherSite`.',
       z.strictObject({ error: z.literal('check_failed'), reason: z.enum(CHECK_FAILURES) }),
       failure('address_changed'),
       failure('connection_changed'),
@@ -743,7 +756,7 @@ export const postMcpSignIn = createRoute({
   description:
     'Begins a sign-in to a connection, as the person asking, whatever it acts as now: what it holds works until the sign-in finishes and the server lists its tools to it, which then replaces it, unless its credentials were changed meanwhile. Its client is chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier is kept sealed, and a state is signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `' +
     MCP_SIGN_IN_CALLBACK_PATH +
-    '`. The body is what the person was shown before they said yes (the connection’s address and the sign-in page’s host); either one different now is refused, so nobody signs in somewhere they were not told of. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.',
+    '`. The body is what the person was shown before they said yes (the connection’s address, the sign-in page’s host and the connection’s `credentialVersion`); any of them different now is refused, so nobody signs in somewhere they were not told of, or over a change they did not see. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.',
   request: {
     params: connectionParams,
     ...body(
@@ -755,6 +768,7 @@ export const postMcpSignIn = createRoute({
           signInHost: z.string().max(URL_MAX).openapi({
             description: 'The sign-in page’s host, as `sign-in-options` answered it.',
           }),
+          credentialVersion,
         })
         .openapi('McpSignInAsk', {
           description: 'What the person was shown: whose account which server will use.',
@@ -775,8 +789,9 @@ export const postMcpSignIn = createRoute({
     403: managersOnly,
     404: connectionNotFound,
     409: conflict(
-      'The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address).',
+      'The connection’s address is not the one shown (`address_changed`), someone changed its credentials since it was shown (`connection_changed`: read it again), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address).',
       failure('address_changed'),
+      failure('connection_changed'),
       failure('sign_in_moved'),
       z.strictObject({ error: z.literal('no_sign_in'), reason: z.enum(NO_SIGN_IN_REASONS) }),
       z.strictObject({

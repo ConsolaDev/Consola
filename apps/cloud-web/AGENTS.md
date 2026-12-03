@@ -1975,8 +1975,8 @@ answer holds a key, and the page never keeps one.
     it says whose account which server will use, by host and never by the name
     shown (`accountUseWords`), and warns, naming both, when the API says they are
     not one site (`otherSiteWarning`). The dialog adds the connection, starts the
-    sign-in (`startSignIn`, with the address and host shown, which the API refuses
-    if either changed: `address-changed`, `sign-in-moved`) and sends the browser to
+    sign-in (`startSignIn`, with the address, the host and the version shown, which the API refuses
+    if any changed: `address-changed`, `sign-in-moved`, `connection-changed`) and sends the browser to
     the service's page (`goToSignIn`, only an https page, or loopback in
     development: `isSignInAddress`). One that cannot start leaves the connection
     listed, saying why.
@@ -1989,7 +1989,8 @@ answer holds a key, and the page never keeps one.
     (`oldCredentialWords`), and tries new credentials first
     (`setCredentials`): what does not work changes nothing, says which host refused
     (`credentialsWords`), and may be saved all the same (`maySaveAnyway`). The
-    question sends for the connection it was opened on: where that changed
+    question sends for the connection it was opened on, by its address and its
+    `credentialVersion`: where that changed
     meanwhile (`isCrossed`), here and in an edit, what was typed is cleared
     (`forgetsSecrets`), nothing more is sent, and Show it again starts afresh on
     the connection as it is now. A change

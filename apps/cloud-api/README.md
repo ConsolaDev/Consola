@@ -543,7 +543,10 @@ the API's and the relay's environment. No test reaches a real service.
 Deploy the relay first, then the API, then the web app: an older relay refuses every resolve that
 holds a field it does not know (`auth`), so an API deployed first would cut every run off from its
 servers, and the web app asks for routes and fields only the new API has
-(`apps/relay/AGENTS.md`, "Before deploying").
+(`apps/relay/AGENTS.md`, "Before deploying"). Until the web app follows, a page still open on the old
+one cannot change who a connection acts as, edit it or sign in to it: the API needs the
+`credentialVersion` the page was shown, and the old page sends none. Nothing is changed; a reload
+after the deploy puts it right.
 
 ## The shared packages
 

@@ -267,9 +267,9 @@ function ChangeActsAs({
   onAgain: () => Promise<void>;
 }) {
   // The connection as it was when the question opened, whatever is read since: what is sent is for
-  // the address the person was shown, and the API refuses another.
+  // the one the person was shown, and the API refuses another address, or another's change.
   const [opened] = useState(connection);
-  const { url, connectionId } = opened;
+  const { url, connectionId, credentialVersion } = opened;
   const stillOpen = useStillOpen();
   const [header, setHeader] = useState<KeyHeader>(() => {
     const { header: name, scheme } = draftOf(opened);
@@ -343,11 +343,10 @@ function ChangeActsAs({
   async function signIn() {
     if (offer.kind !== 'offered') return;
     setPending('change');
-    const answer = await mcpConnectionsService.startSignIn(
-      { id: workspaceId },
-      connectionId,
-      offer,
-    );
+    const answer = await mcpConnectionsService.startSignIn({ id: workspaceId }, connectionId, {
+      ...offer,
+      credentialVersion,
+    });
     // A person who closed the drawer meanwhile is sent nowhere.
     if (!stillOpen()) return;
     if (answer.kind === 'started' && goToSignIn(answer.url)) return;
@@ -372,10 +371,11 @@ function ChangeActsAs({
       { id: workspaceId },
       connectionId,
       method === 'api_key'
-        ? { auth: 'api_key', url, apiKey: secrets.apiKey, ...header }
+        ? { auth: 'api_key', url, credentialVersion, apiKey: secrets.apiKey, ...header }
         : {
             auth: 'client_credentials',
             url,
+            credentialVersion,
             tokenHost: token?.tokenHost ?? '',
             clientId: secrets.clientId,
             clientSecret: secrets.clientSecret,

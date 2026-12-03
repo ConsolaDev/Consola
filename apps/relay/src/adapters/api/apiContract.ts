@@ -7220,7 +7220,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Nothing was changed: read it again. Its address is not `shownUrl`, so it was not the one shown (`address_changed`), or someone changed its credentials or its address as this was saved (`connection_changed`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Nothing was changed: read it again. Its address is not `shownUrl`, so it was not the one shown (`address_changed`), or someone changed its credentials or its address since it was shown, or as this was saved (`connection_changed`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7359,7 +7359,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or it is another site’s than the server’s and that was not accepted (`other_site`, with both hosts): ask the person, and send it again with `acceptsOtherSite`. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Nothing was changed. The check failed (`check_failed`, with why). Or the connection’s address is not the one shown (`address_changed`), or someone changed its credentials since it was shown, or while these were checked (`connection_changed`): read it again. Or the server takes no client ID and secret (`no_client_credentials`, with why), or its token address is on another host than the one shown (`token_host_moved`): ask again and show the person. Or it is another site’s than the server’s and that was not accepted (`other_site`, with both hosts): ask the person, and send it again with `acceptsOtherSite`. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -7962,7 +7962,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in to an MCP connection
-         * @description Begins a sign-in to a connection, as the person asking, whatever it acts as now: what it holds works until the sign-in finishes and the server lists its tools to it, which then replaces it, unless its credentials were changed meanwhile. Its client is chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier is kept sealed, and a state is signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `/api/mcp-connections/oauth/callback`. The body is what the person was shown before they said yes (the connection’s address and the sign-in page’s host); either one different now is refused, so nobody signs in somewhere they were not told of. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.
+         * @description Begins a sign-in to a connection, as the person asking, whatever it acts as now: what it holds works until the sign-in finishes and the server lists its tools to it, which then replaces it, unless its credentials were changed meanwhile. Its client is chosen (Consola’s Client ID Metadata Document, a client registered by hand, or one the service registers now), PKCE’s verifier is kept sealed, and a state is signed for this session. Answers the service’s sign-in page, where the browser goes; the service sends it back to `/api/mcp-connections/oauth/callback`. The body is what the person was shown before they said yes (the connection’s address, the sign-in page’s host and the connection’s `credentialVersion`); any of them different now is refused, so nobody signs in somewhere they were not told of, or over a change they did not see. Signing in again (Reconnect) replaces its sign-in once the new one finishes, and a sign-in the person began to it before is replaced. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -8042,7 +8042,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The connection’s address is not the one shown (`address_changed`), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The connection’s address is not the one shown (`address_changed`), someone changed its credentials since it was shown (`connection_changed`: read it again), or the server now signs people in at another host than the one shown (`sign_in_moved`): ask again and show the person. Or the server offers no sign-in Consola can use (`no_sign_in`, with why), or refused to register Consola (`registration_refused`, with `redirect` when it will not send people back to this deployment’s address). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8051,6 +8051,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "address_changed";
+                        } | {
+                            /** @enum {string} */
+                            error: "connection_changed";
                         } | {
                             /** @enum {string} */
                             error: "sign_in_moved";
@@ -11576,6 +11579,8 @@ export interface components {
                 /** @description The scopes it asks for, separated by a space, or null for none by name. */
                 scope: string | null;
             } | null;
+            /** @description Counts each change of what the connection acts with, or of its address. A change sends back the one the person was shown. */
+            credentialVersion: number;
             owner: components["schemas"]["McpOwner"];
             /**
              * @description How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, enters its credentials again, or finds by Check that they work after all.
@@ -11676,6 +11681,8 @@ export interface components {
         };
         /** @description What to change. The `name` and the owner stay. Naming the address, header, scheme or a new key checks the connection again. One that signs in or acts as a service account takes no key, header or scheme here; another address forgets its sign-in or its credentials. */
         McpConnectionChange: {
+            /** @description The connection’s `credentialVersion`, as the person was shown it. Another one now means someone changed what it acts with, or its address, meanwhile: `connection_changed`, and nothing is asked, sent or saved. */
+            credentialVersion: number;
             displayName?: string;
             url?: string;
             header?: string;
@@ -11695,6 +11702,8 @@ export interface components {
              * @enum {string}
              */
             auth: "api_key";
+            /** @description The connection’s `credentialVersion`, as the person was shown it. Another one now means someone changed what it acts with, or its address, meanwhile: `connection_changed`, and nothing is asked, sent or saved. */
+            credentialVersion: number;
             /** @description The connection’s address, as the person was shown it. */
             url: string;
             apiKey: string;
@@ -11710,6 +11719,8 @@ export interface components {
              * @enum {string}
              */
             auth: "client_credentials";
+            /** @description The connection’s `credentialVersion`, as the person was shown it. Another one now means someone changed what it acts with, or its address, meanwhile: `connection_changed`, and nothing is asked, sent or saved. */
+            credentialVersion: number;
             /** @description The connection’s address, as the person was shown it. */
             url: string;
             /** @description The host the client secret goes to, as `sign-in-options` answered it. */
@@ -11764,6 +11775,8 @@ export interface components {
                 /** @description The scopes it asks for, separated by a space, or null for none by name. */
                 scope: string | null;
             } | null;
+            /** @description Counts each change of what the connection acts with, or of its address. A change sends back the one the person was shown. */
+            credentialVersion: number;
             owner: components["schemas"]["McpOwner"];
             /**
              * @description How it was last found. `needs_reconnect` stops its use: no run gets its credential until someone signs in to it again, enters its credentials again, or finds by Check that they work after all.
@@ -11878,6 +11891,8 @@ export interface components {
             url: string;
             /** @description The sign-in page’s host, as `sign-in-options` answered it. */
             signInHost: string;
+            /** @description The connection’s `credentialVersion`, as the person was shown it. Another one now means someone changed what it acts with, or its address, meanwhile: `connection_changed`, and nothing is asked, sent or saved. */
+            credentialVersion: number;
         };
         McpClientMetadata: {
             client_id: string;

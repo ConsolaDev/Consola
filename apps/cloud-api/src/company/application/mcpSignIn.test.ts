@@ -35,6 +35,7 @@ import { createMcpCredentials } from './mcpCredentials.js';
 import type { McpCredentialPorts } from './mcpCredentials.js';
 import { SignInNotKept, createMcpSignIn } from './mcpSignIn.js';
 import type { McpSignInPorts } from './mcpSignIn.js';
+import { shownConnections, shownSignIn } from './mcpShown.test-helpers.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
 
@@ -192,51 +193,57 @@ function connections(
   configured: McpSignInPorts['configured'] = [],
   overrides: Partial<Parameters<typeof createMcpConnections>[0]> = {},
 ) {
-  return createMcpConnections({
-    store,
-    sealer,
-    credentials: credentialsWith(configured),
-    probe: {
-      probe: async () => ({
-        kind: 'tools',
-        tools: [{ name: 'list_tickets', inputSchema: {}, readOnly: true }],
-        toolsHash: 'a'.repeat(64),
-      }),
-    },
-    relay: relay.port,
-    membership,
-    sameSite,
-    ...createDrizzleStores(db),
-    clock: { nowSeconds: () => now },
-    ids: { newId: () => `conn-${++made}` },
-    loopback: false,
-    later,
-    report: (line) => reported.push(line),
-    ...overrides,
-  });
+  return shownConnections(
+    createMcpConnections({
+      store,
+      sealer,
+      credentials: credentialsWith(configured),
+      probe: {
+        probe: async () => ({
+          kind: 'tools',
+          tools: [{ name: 'list_tickets', inputSchema: {}, readOnly: true }],
+          toolsHash: 'a'.repeat(64),
+        }),
+      },
+      relay: relay.port,
+      membership,
+      sameSite,
+      ...createDrizzleStores(db),
+      clock: { nowSeconds: () => now },
+      ids: { newId: () => `conn-${++made}` },
+      loopback: false,
+      later,
+      report: (line) => reported.push(line),
+      ...overrides,
+    }),
+    { store: () => store },
+  );
 }
 
 function signInWith(overrides: Partial<McpSignInPorts> = {}) {
   const mcp = connections(overrides.configured);
-  return createMcpSignIn({
-    store,
-    sealer,
-    relay: relay.port,
-    states: createSignInStateSigner('sprocket-auth-secret-that-is-long-enough-to-derive'),
-    random: signInRandom,
-    membership,
-    clock: { nowSeconds: () => now },
-    publicUrl: PUBLIC_URL,
-    configured: [],
-    loopback: false,
-    sameSite,
-    credentials: credentialsWith(overrides.configured),
-    later,
-    trySignIn: (...asked) => mcp.trySignIn(...asked),
-    afterSignIn: (target) => mcp.afterSignIn(target),
-    report: (line) => reported.push(line),
-    ...overrides,
-  });
+  return shownSignIn(
+    createMcpSignIn({
+      store,
+      sealer,
+      relay: relay.port,
+      states: createSignInStateSigner('sprocket-auth-secret-that-is-long-enough-to-derive'),
+      random: signInRandom,
+      membership,
+      clock: { nowSeconds: () => now },
+      publicUrl: PUBLIC_URL,
+      configured: [],
+      loopback: false,
+      sameSite,
+      credentials: credentialsWith(overrides.configured),
+      later,
+      trySignIn: (...asked) => mcp.trySignIn(...asked),
+      afterSignIn: (target) => mcp.afterSignIn(target),
+      report: (line) => reported.push(line),
+      ...overrides,
+    }),
+    { store: () => store },
+  );
 }
 
 /** The other ways in, of a server that takes no client id and secret and is not a known one. */

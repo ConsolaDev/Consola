@@ -25,9 +25,11 @@ import type {
   Waits,
 } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
-import type { McpConnectionInput, McpCredentialsInput } from './mcpConnections.js';
+import type { McpConnectionInput } from './mcpConnections.js';
 import { createMcpCredentials } from './mcpCredentials.js';
 import { createMcpSignIn } from './mcpSignIn.js';
+import { shownConnections, shownSignIn } from './mcpShown.test-helpers.js';
+import type { ShownCredentials } from './mcpShown.test-helpers.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
 import { createRelayRuns } from './relayRuns.js';
@@ -148,48 +150,54 @@ const credentials = (waits: Waits = systemWaits) =>
   });
 
 const mcp = () =>
-  createMcpConnections({
-    store,
-    sealer,
-    credentials: credentials(),
-    probe: {
-      async probe({ url, headers }) {
-        probed.push(headers);
-        probedAt.push([url, Object.values(headers)[0] ?? '']);
-        await meanwhile();
-        return probe(Object.values(headers)[0] ?? '');
+  shownConnections(
+    createMcpConnections({
+      store,
+      sealer,
+      credentials: credentials(),
+      probe: {
+        async probe({ url, headers }) {
+          probed.push(headers);
+          probedAt.push([url, Object.values(headers)[0] ?? '']);
+          await meanwhile();
+          return probe(Object.values(headers)[0] ?? '');
+        },
       },
-    },
-    relay,
-    membership,
-    sameSite,
-    ...createDrizzleStores(db),
-    clock,
-    ids: { newId: () => `conn-${++made}` },
-    loopback: false,
-    later,
-    report: (line) => reported.push(line),
-  });
+      relay,
+      membership,
+      sameSite,
+      ...createDrizzleStores(db),
+      clock,
+      ids: { newId: () => `conn-${++made}` },
+      loopback: false,
+      later,
+      report: (line) => reported.push(line),
+    }),
+    { store: () => store },
+  );
 
 const signIn = () =>
-  createMcpSignIn({
-    store,
-    sealer,
-    relay,
-    states: createSignInStateSigner('sprocket-auth-secret-that-is-long-enough-to-derive'),
-    random: signInRandom,
-    membership,
-    clock,
-    publicUrl: 'https://consola.sprocket.example',
-    configured: [],
-    loopback: false,
-    sameSite,
-    credentials: credentials(),
-    later,
-    trySignIn: (...asked) => mcp().trySignIn(...asked),
-    afterSignIn: (target) => mcp().afterSignIn(target),
-    report: (line) => reported.push(line),
-  });
+  shownSignIn(
+    createMcpSignIn({
+      store,
+      sealer,
+      relay,
+      states: createSignInStateSigner('sprocket-auth-secret-that-is-long-enough-to-derive'),
+      random: signInRandom,
+      membership,
+      clock,
+      publicUrl: 'https://consola.sprocket.example',
+      configured: [],
+      loopback: false,
+      sameSite,
+      credentials: credentials(),
+      later,
+      trySignIn: (...asked) => mcp().trySignIn(...asked),
+      afterSignIn: (target) => mcp().afterSignIn(target),
+      report: (line) => reported.push(line),
+    }),
+    { store: () => store },
+  );
 
 const base = { name: 'tracker', displayName: 'Tracker', url: SERVER, apiKey: '' };
 const workspace = { owner: { kind: 'workspace' as const }, grants: [] };
@@ -201,8 +209,8 @@ const serviceInput: McpConnectionInput = {
   clientSecret: SECRET,
   tokenHost: HOST,
 };
-const key: McpCredentialsInput = { auth: 'api_key', url: SERVER, apiKey: 'sk-sprocket-1' };
-const service: McpCredentialsInput = {
+const key: ShownCredentials = { auth: 'api_key', url: SERVER, apiKey: 'sk-sprocket-1' };
+const service: ShownCredentials = {
   auth: 'client_credentials',
   url: SERVER,
   tokenHost: HOST,
@@ -831,7 +839,7 @@ describe('changing who a connection acts as', () => {
   it('is checked first: credentials that do not work change nothing, and say why', async () => {
     const id = await KINDS.oauth();
     const before = JSON.stringify([await found(id), await secrets(id)]);
-    const refused: Array<[() => void, McpCredentialsInput, string]> = [
+    const refused: Array<[() => void, ShownCredentials, string]> = [
       [() => (probe = () => ({ kind: 'unauthorized', message: '' })), key, 'unauthorized'],
       [() => (probe = () => ({ kind: 'unreachable', message: '' })), key, 'unreachable'],
       [() => (probe = () => ({ kind: 'refused', message: '' })), service, 'refused'],
@@ -1100,6 +1108,38 @@ describe('changing who a connection acts as', () => {
     }
   });
 
+  it('never undoes another’s finished change that the person was not shown', async () => {
+    const id = await KINDS.oauth();
+    // Eli opens the question, and sees a person. Dana switches it, and is done.
+    const shown = (await viewed(id))?.credentialVersion;
+    if (shown === undefined) throw new Error('no version');
+    expect(await mcp().replaceCredentials(dana(), id, service)).toMatchObject({
+      kind: 'replaced',
+      connection: { credentialVersion: shown + 1 },
+    });
+    const before = JSON.stringify([await found(id), await secrets(id)]);
+    probed = [];
+    asked = [];
+    const changed = { kind: 'connection-changed' };
+    const was = { credentialVersion: shown };
+    for (const input of [key, service, { ...key, saveAnyway: true }]) {
+      expect(await mcp().replaceCredentials(eli(), id, { ...input, ...was })).toEqual(changed);
+    }
+    expect(await mcp().edit(eli(), id, { displayName: 'Mine', ...was })).toEqual(changed);
+    expect(await mcp().edit(eli(), id, { url: ELSEWHERE, ...was })).toEqual(changed);
+    expect(await signIn().start(eli(), id, { url: SERVER, signInHost: HOST, ...was })).toEqual(
+      changed,
+    );
+    // Nothing was asked of anyone, or sent, and nothing changed.
+    expect([probed, asked]).toEqual([[], []]);
+    expect(JSON.stringify([await found(id), await secrets(id)])).toBe(before);
+    // A renewal of its token is no change of who it acts as.
+    const version = (await viewed(id))?.credentialVersion;
+    now += 3600;
+    expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'at-2' });
+    expect((await viewed(id))?.credentialVersion).toBe(version);
+  });
+
   it('leaves what another change made while it was checked', async () => {
     const id = await KINDS.api_key();
     meanwhile = async () => {
@@ -1222,7 +1262,7 @@ describe('changing who a connection acts as', () => {
     const was = await secrets(id);
     now += 3600;
     const { clientCredentials } = relay;
-    const other: McpCredentialsInput = { ...service, clientId: 'sprocket-other' };
+    const other: ShownCredentials = { ...service, clientId: 'sprocket-other' };
     let replaced: Promise<unknown> = Promise.resolve();
     relay.clientCredentials = async (input) => {
       if (input.clientId === 'sprocket-agent') {
