@@ -204,6 +204,7 @@ function connections(
       }),
     },
     relay: relay.port,
+    membership,
     ...createDrizzleStores(db),
     clock: { nowSeconds: () => now },
     ids: { newId: () => `conn-${++made}` },

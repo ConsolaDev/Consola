@@ -49,7 +49,7 @@ import type {
 } from './connectionPorts.js';
 import { seenFactory } from './factories.js';
 import type { McpCredentials } from './mcpCredentials.js';
-import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
+import type { Clock, FactoryStore, Ids, MembershipReader, TeamStore } from './ports.js';
 
 /*
  * A workspace's MCP connections (CON-226): remote MCP servers an owner or admin connects by
@@ -81,7 +81,9 @@ import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
  * its id, its name in files, its owner, its grants and the plugin it comes from stay. A key or a
  * service account's credentials are checked with the server before they replace what is held, and
  * every write is made only over the connection as it was read (`credentialVersion`), so two changes
- * at once, or a check that began before one, never mix.
+ * at once, or a check that began before one, never mix. The checks take their time, so the person's
+ * role is read again just before such a change, or a connection added, is saved, and once more
+ * after: one by someone removed or demoted meanwhile is not kept.
  */
 
 /** What MCP connections need. */
@@ -93,6 +95,8 @@ export type McpConnectionPorts = {
   probe: RelayProbe | null;
   /** Reads where a server's client id and secret are exchanged; null when no relay is configured. */
   relay: Pick<RelaySignIn, 'options'> | null;
+  /** Who is in which workspace, as `member` holds it now: a role is read again as a change is saved. */
+  membership: MembershipReader;
   teams: TeamStore;
   /** The factories, and their versions' files, whose agent teams name servers. */
   factories: FactoryStore;
@@ -387,6 +391,12 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   const about = (workspaceId: string, connectionId: string) =>
     `MCP connection ${connectionId} (workspace ${workspaceId})`;
 
+  /** Whether the caller is still an owner or admin, as `member` holds it now. */
+  async function mayStillManage({ personId, workspaceId }: Caller): Promise<boolean> {
+    const role = await ports.membership.roleOf(personId, workspaceId);
+    return role !== null && mayManageConnections(role);
+  }
+
   /** The ids of the factories the caller sees: all of them for owners and admins. */
   async function seenIds(caller: Caller): Promise<Set<string>> {
     const { workspaceId } = caller;
@@ -643,6 +653,23 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   };
 
   /**
+   * Lets go of credentials just saved, at `version`, by someone who may no longer manage: the
+   * connection then holds nothing, and needs reconnecting. Nothing is let go of once someone
+   * changed them in turn.
+   */
+  async function notKept(
+    { workspaceId, connectionId }: StoredConnection,
+    version: number,
+    settings: McpSettings,
+  ): Promise<void> {
+    const gone = { ...settings, serviceAccount: null };
+    await store.forgetSignIn(workspaceId, connectionId, version, gone, 'needs_reconnect');
+    ports.report(
+      `${about(workspaceId, connectionId)} needs reconnecting: who replaced what it acts with may no longer.`,
+    );
+  }
+
+  /**
    * Changes a connection that signs in, or acts as a service account: its name shown, or its
    * address, which forgets its sign-in or its credentials (its tokens and client secret go, revoked
    * as far as the service answers, and its tools), so it acts nowhere until someone signs in, or
@@ -874,12 +901,18 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         connectedBy: personId,
         connectedAt: at,
       };
+      // The server may have taken its time: asked again, just before it is kept and just after.
+      if (!(await mayStillManage(caller))) return NOT_ALLOWED;
       const inserted = await store.insertMcp({
         connection: added,
         secret,
         grants: grants.map((g) => ({ connectionId, ...g, grantedBy: personId, grantedAt: at })),
       });
       if (inserted === 'name_taken') return { kind: 'name-taken' };
+      if (!(await mayStillManage(caller))) {
+        await store.remove(workspaceId, connectionId);
+        return NOT_ALLOWED;
+      }
       if (probe !== null && settings.auth === 'api_key') {
         await probeAndSave(probe, added, draft.apiKey);
       }
@@ -926,7 +959,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * unless the person asked to save them all the same (`saveAnyway`), as adding a connection
      * does. The connection's id, name, owner, grants and plugin stay. What went is forgotten, and
      * its tokens revoked as far as the service answers. Who replaced it is kept with the secrets
-     * (`granted_by`) and said in a report line, by ids.
+     * (`granted_by`) and said in a report line, by ids. Someone who may no longer manage by the time
+     * it is saved changes nothing, and what they saved as they lost that is let go of.
      */
     async replaceCredentials(
       caller: Caller,
@@ -991,6 +1025,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
                       expiresAt: token.expiresAt,
                     },
             };
+      // Asked again, just before it is saved and just after: the check took its time.
+      if (!(await mayStillManage(caller))) return NOT_ALLOWED;
       const saved = await store.replaceCredential(workspaceId, connectionId, {
         version: stored.credentialVersion,
         settings,
@@ -1004,6 +1040,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         `${about(workspaceId, connectionId)}: ${personId} replaced what it acts with (${stored.settings.auth} by ${settings.auth}).`,
       );
       revokeLater(saved.replaced, token === null ? [] : [token.token]);
+      if (!(await mayStillManage(caller))) {
+        await notKept(stored, stored.credentialVersion + 1, settings);
+        return NOT_ALLOWED;
+      }
       const connection = await viewFor(caller, connectionId);
       return connection === null ? NOT_FOUND : { kind: 'replaced', connection };
     },

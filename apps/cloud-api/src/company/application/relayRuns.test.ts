@@ -20,6 +20,7 @@ import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayTokens } from './c
 import { createMcpConnections } from './mcpConnections.js';
 import { createMcpCredentials } from './mcpCredentials.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
+import type { FakeMembership } from './membership.test-helpers.js';
 import type { CloudSessionStore } from './ports.js';
 import { createRelayRuns } from './relayRuns.js';
 import type { RelayRunPorts } from './relayRuns.js';
@@ -57,6 +58,7 @@ const LISTED: ProbeAnswer = {
 };
 
 /** A stand-in for the relay's internal door, answering `next`. */
+let membership: FakeMembership;
 let next: ProbeAnswer = LISTED;
 /** What a connection's calls carry, with `with` as the key: API keys alone, no relay to refresh. */
 const credentialsWith = (with_: BoundSealer | null) =>
@@ -79,6 +81,7 @@ const connections = () =>
     later: (task) => void task(),
     probe: { probe: async () => next },
     relay: null,
+    membership,
     ...createDrizzleStores(db),
     clock: { nowSeconds: () => NOW },
     ids: { newId: () => `conn-${Math.random().toString(36).slice(2)}` },
@@ -147,7 +150,7 @@ beforeEach(async () => {
   tokens = testTokens();
   reported = [];
   next = LISTED;
-  const membership = fakeMembership();
+  membership = fakeMembership();
   await makeTestWorkspace(db, membership, W, [
     ['person-dana', 'owner'],
     ['person-eli', 'admin'],

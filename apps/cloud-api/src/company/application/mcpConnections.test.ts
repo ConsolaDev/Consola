@@ -98,6 +98,7 @@ function connectionsWith(overrides: Partial<McpConnectionPorts> = {}) {
     later: (task) => void task(),
     probe: null,
     relay: null,
+    membership,
     teams,
     factories,
     clock: { nowSeconds: () => NOW },

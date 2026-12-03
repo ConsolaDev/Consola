@@ -2538,6 +2538,11 @@ owners and admins may, behind the origin check.
   (409 `address_changed`).
 - **A sign-in replaces what is held only when it finishes.** Until then the old
   one works.
+- **The role is read again.** A check takes its time, so `member` is read just
+  before a change of credentials, or a new connection, is saved, and once more
+  after. Someone removed or demoted by then is refused, and what they saved is
+  not kept: a new connection is removed, and one whose credentials they replaced
+  holds nothing and is `needs_reconnect`, unless someone changed it in turn.
 - **Two changes never mix.** `credential_version` (migration 0018, on
   `connection` and `connection_sign_in`) counts each change of what a connection
   acts with, and of its address. Every write is made only over the version it

@@ -157,6 +157,7 @@ const mcp = () =>
       },
     },
     relay,
+    membership,
     ...createDrizzleStores(db),
     clock,
     ids: { newId: () => `conn-${++made}` },
@@ -631,6 +632,89 @@ describe('changing who a connection acts as', () => {
     expect(await mcp().replaceCredentials(callerAs('person-fay', 'member', W), id, key)).toEqual({
       kind: 'not-allowed',
     });
+  });
+
+  const OUT: Array<[string, () => void]> = [
+    ['removed', () => membership.remove(W, 'person-eli')],
+    ['demoted', () => membership.put(W, 'person-eli', 'member')],
+  ];
+
+  it.each(OUT)('is not made by someone %s while it was checked', async (_, out) => {
+    const id = await KINDS.api_key();
+    const before = JSON.stringify([await found(id), await secrets(id)]);
+    meanwhile = async () => out();
+    for (const input of [key, service]) {
+      expect(await mcp().replaceCredentials(eli(), id, input)).toEqual({ kind: 'not-allowed' });
+    }
+    expect(JSON.stringify([await found(id), await secrets(id)])).toBe(before);
+  });
+
+  it.each(OUT)('is not kept by someone %s as it was saved', async (_, out) => {
+    for (const [from, input] of [
+      ['oauth', key],
+      ['api_key', { ...service, saveAnyway: true }],
+    ] as const) {
+      membership.put(W, 'person-eli', 'admin');
+      const id = await KINDS[from]();
+      const { replaceCredential } = store;
+      store.replaceCredential = async (...change) => {
+        const saved = await replaceCredential(...change);
+        out();
+        return saved;
+      };
+      expect(await mcp().replaceCredentials(eli(), id, input)).toEqual({ kind: 'not-allowed' });
+      store.replaceCredential = replaceCredential;
+      expect(await secrets(id)).toEqual({
+        key: null,
+        access: null,
+        refresh: null,
+        clientSecret: null,
+      });
+      expect(await viewed(id)).toMatchObject({
+        health: 'needs_reconnect',
+        serviceAccount: null,
+        tools: null,
+      });
+      expect(await carried(id)).toMatchObject({ kind: 'needs_reconnect' });
+      await Promise.all(after);
+      expect(revoked()).toEqual(['rt-person', 'at-person']);
+      expect(await mcp().remove(dana(), id)).toEqual({ kind: 'removed' });
+    }
+  });
+
+  it.each(OUT)('is not undone once someone %s was replaced in turn', async (_, out) => {
+    const id = await KINDS.api_key();
+    const { replaceCredential } = store;
+    store.replaceCredential = async (...change) => {
+      const saved = await replaceCredential(...change);
+      store.replaceCredential = replaceCredential;
+      out();
+      await mcp().replaceCredentials(dana(), id, { ...key, apiKey: 'sk-dana' });
+      return saved;
+    };
+    expect(await mcp().replaceCredentials(eli(), id, key)).toEqual({ kind: 'not-allowed' });
+    expect(await carried(id)).toMatchObject({ secret: 'sk-dana' });
+    expect((await found(id)).health).toBe('ok');
+  });
+
+  it.each(OUT)('adds nothing for someone %s as it was saved, or just before', async (_, out) => {
+    for (const input of [serviceInput, { ...base, ...workspace, apiKey: 'sk-1' }]) {
+      membership.put(W, 'person-eli', 'admin');
+      probed = [];
+      const { insertMcp } = store;
+      store.insertMcp = async (row) => {
+        const saved = await insertMcp(row);
+        out();
+        return saved;
+      };
+      expect(await mcp().add(eli(), input)).toEqual({ kind: 'not-allowed' });
+      store.insertMcp = insertMcp;
+      expect(await store.listMcp(W)).toEqual([]);
+      expect(await mcp().add(eli(), input)).toEqual({ kind: 'not-allowed' });
+      expect(await store.listMcp(W)).toEqual([]);
+      // Nothing was sent to the server with it.
+      expect(probed).toEqual([]);
+    }
   });
 
   it('leaves what another change made while it was checked', async () => {
