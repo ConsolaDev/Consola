@@ -1310,6 +1310,11 @@ describe('in the timeline', () => {
       expect(room()).toBe(reserved);
       expect(middle('.cui-item')).toBe(before);
       expect(middle('.cui-item')).toBe(middle('[data-testid="box"]'));
+      if (width === 360) {
+        const of = (selector: string) =>
+          container.querySelector(selector)?.getBoundingClientRect().width;
+        expect(of('.cui-item')).toBe(of('[data-testid="box"]'));
+      }
     }
     bars.remove();
   });

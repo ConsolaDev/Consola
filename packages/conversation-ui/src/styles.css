@@ -29,8 +29,11 @@
   overflow-y: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
-  /* Room for the scrollbar on both sides, so the column is the composer's and never moves. */
+  /* Room for the scrollbar on both sides, taken from the rows' own gutter: the column is the
+     composer's, and never moves. */
   scrollbar-gutter: stable both-edges;
+
+  --cui-row-gutter: max(0px, calc(var(--space-4) - var(--cui-scrollbar, 0px)));
 }
 
 .consola-conversation .cui-timeline:focus {
@@ -45,6 +48,8 @@
 .consola-conversation .cui-timeline-rows {
   position: relative;
   width: 100%;
+  /* A line's hover reaches past its column, which may reach the view's edge: never a sideways scroll. */
+  overflow-x: clip;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -68,7 +73,7 @@
   top: 0;
   left: 0;
   width: 100%;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--cui-row-gutter, var(--space-4));
   box-sizing: border-box;
 }
 
@@ -79,9 +84,9 @@
 .consola-conversation .cui-timeline-placeholder {
   box-sizing: border-box;
   width: 100%;
-  max-width: calc(var(--cui-content-width) + 2 * var(--space-4));
+  max-width: calc(var(--cui-content-width) + 2 * var(--cui-row-gutter, var(--space-4)));
   margin-inline: auto;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--cui-row-gutter, var(--space-4));
 }
 
 .consola-conversation .cui-timeline-status,

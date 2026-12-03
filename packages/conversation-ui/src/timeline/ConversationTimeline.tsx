@@ -318,6 +318,14 @@ export function ConversationTimeline({
     return element === null ? undefined : revealOpened(element);
   }, []);
 
+  // How wide the room kept for a scrollbar is, which its rows take from their own gutter.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    const room = (element.offsetWidth - element.clientWidth) / 2;
+    element.style.setProperty('--cui-scrollbar', `${room}px`);
+  }, []);
+
   // The view itself getting shorter or taller (a window resized, a panel opened, a composer
   // growing) keeps the end in sight too, while following.
   useEffect(() => {
