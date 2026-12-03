@@ -102,6 +102,9 @@ function finishTurn(thread: DemoThread, rest: (turn: TurnWriter) => void): void 
   }, DEMO_TURN_MS);
 }
 
+/** The images a visitor attached, by the id the thread names each one under. */
+const sentImages = new Map<string, Promise<Blob>>();
+
 /** What a sent attachment reads as in the thread: the file, as the host would have stored it. */
 function storedAttachment(
   attachment: Extract<
@@ -110,6 +113,14 @@ function storedAttachment(
   >['input']['message']['attachments'][number],
 ): ChatAttachment {
   if (!('uploadId' in attachment)) return attachment;
+  if (attachment.type === 'image') {
+    sentImages.set(
+      attachment.uploadId,
+      attachment
+        .read(0, attachment.sizeBytes)
+        .then((bytes) => new Blob([new Uint8Array(bytes)], { type: attachment.mimeType })),
+    );
+  }
   const stored = {
     id: attachment.uploadId,
     name: attachment.name,
@@ -253,6 +264,8 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
     // one would be drawn plain), and none can call for one of an app's commands.
     runAppCommand: () => Promise.reject(new Error(NOT_IN_THE_DEMO)),
     appDocumentUrl: async () => undefined,
+    // No host stores them here: what the visitor attached is kept in the page's memory.
+    loadAttachmentImage: async (_threadId, attachment) => sentImages.get(attachment.id),
     // The demo's threads never ask about a folder, refuse, or lose their connection.
     answerFolder: async () => {},
     // No folder to scan or search.

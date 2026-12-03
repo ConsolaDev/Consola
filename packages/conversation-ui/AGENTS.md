@@ -186,10 +186,13 @@ label, a question's answer).
   and its machine host dispatches no such message.
 - **A message's attachments** are drawn as the composer draws its own
   (`attachments/AttachmentStrip.tsx`), with no ×: an image the app has a
-  preview of (`attachmentPreviewUrl`) is a thumbnail that opens the lightbox
-  over that message's images, and anything else (a file, an image with no
-  preview, or one whose preview the policy refuses) a tile with its name and
-  size.
+  preview of (`attachmentPreviewUrl`), or loads (`loadAttachmentImage`, its
+  bytes as a PNG, JPEG, GIF or WebP `Blob`: `attachments/useLoadedImages.ts`),
+  is a thumbnail that opens the lightbox over that message's images, with an
+  empty square in its place while it loads, and anything else (a file, an
+  image with no preview that did not load, or one whose preview the policy
+  refuses) a tile with its name and size. The desktop loads them from the
+  host (`attachments.read`); cloud-web does not yet.
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
 
@@ -285,6 +288,17 @@ Drawing an answer fetches every image URL in it, and a URL can carry data out
   plain text when the address is not a web address, or when the image sits
   inside a link already (`[![](image)](address)`), since a link may not hold
   another.
+- **A picture on the conversation's own computer** (`![a screenshot](/tmp/shot.png)`,
+  which the harnesses' instructions tell agents to write) is the app's to read:
+  with `loadLocalImage`, an absolute path (`localImagePath`, never `//host`) is
+  drawn from the bytes the app hands back, as a `blob:` URL
+  (`markdown/LocalImage.tsx`), and the page never loads the path. A press opens
+  it in the lightbox, unless it sits inside a link. It is drawn at most 480px tall. It is drawn once
+  decoded, and holds its last size while it loads again, so a row redrawn as it
+  scrolls into sight does not move what the person reads; the timeline keeps
+  their place as one above the view grows. Without it, or
+  when the app reads none, it is a refused image like any other. The path is
+  untrusted, so the app decides which files it reads; cloud-web gives none.
 - A `srcset` is kept only when it is a simple list (`allowedSrcset`): split
   on every comma, each candidate is a URL alone or a URL then one width or
   density descriptor (`640w`, `2x`, `1.5x`), no URL holds whitespace, a comma

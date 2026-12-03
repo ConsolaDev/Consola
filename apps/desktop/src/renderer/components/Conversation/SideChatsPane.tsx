@@ -1,8 +1,10 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import type { ChatAttachment } from '@consola/conversation';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { SideChatView } from '@consola/conversation-ui';
 import type { ComposerMenusSource } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
+import { conversationBridge } from '../../services/conversationBridge';
 import type { Session } from '../../../shared/workspace';
 import { sessionConversationFor } from '../../services/sessionConversation';
 import type { SideChatFollow } from '../../services/sessionConversation';
@@ -47,6 +49,15 @@ export default function SideChatsPane({
   const selected = view.selectedSideChat ?? view.sideChats.at(-1)?.threadId ?? null;
   const follow = selected === null ? NOT_FOLLOWED : conversation.sideChat(selected);
   const thread = useSyncExternalStore(follow.subscribe, follow.view);
+  const loadLocalImage = useCallback(
+    (path: string) => conversationBridge.readImage(id, path),
+    [id],
+  );
+  const loadAttachmentImage = useCallback(
+    async (attachment: ChatAttachment) =>
+      selected === null ? undefined : conversation.loadAttachmentImage(selected, attachment),
+    [conversation, selected],
+  );
   const providerDriver = view.provider?.driver;
   const menus = useMemo<ComposerMenusSource | undefined>(
     () =>
@@ -90,6 +101,8 @@ export default function SideChatsPane({
                 status: thread?.status ?? 'loading',
                 error: thread?.error ?? null,
                 imageOrigins: CONVERSATION_IMAGE_ORIGINS,
+                loadLocalImage,
+                loadAttachmentImage,
                 skills: view.composerCatalog.skills,
                 'aria-label': 'Side chat',
               }

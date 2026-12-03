@@ -17,8 +17,15 @@ import remarkGfm from 'remark-gfm';
 import { FileChip, fileChipOf, withSkillChips } from '../composer/chips.tsx';
 import type { MarkdownChips } from '../composer/chips.tsx';
 import { useConversationView } from '../context.ts';
-import { allowedSrcset, imageHost, imageSourceAllowed, webAddress } from './imagePolicy.ts';
+import {
+  allowedSrcset,
+  imageHost,
+  imageSourceAllowed,
+  localImagePath,
+  webAddress,
+} from './imagePolicy.ts';
 import { linkHostHint } from './linkHost.ts';
+import { LocalImage } from './LocalImage.tsx';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
 import { CONVERSATION_SANITIZE_SCHEMA } from './sanitizeSchema.ts';
 
@@ -147,10 +154,23 @@ function MarkdownImage({
   alt,
   width,
   height,
-}: ComponentProps<'img'> & ExtraProps) {
+  'data-in-link': inLink,
+}: ComponentProps<'img'> & ExtraProps & { readonly 'data-in-link'?: string }) {
   const { imagePolicy } = useConversationView();
   if (typeof src !== 'string' || !imageSourceAllowed(imagePolicy, src)) {
-    return <BlockedImage alt={alt} src={src} />;
+    const blocked = <BlockedImage alt={alt} src={src} />;
+    const path = typeof src === 'string' ? localImagePath(src) : null;
+    if (path === null) return blocked;
+    return (
+      <LocalImage
+        alt={alt ?? ''}
+        fallback={blocked}
+        height={height}
+        inLink={inLink !== undefined}
+        path={path}
+        width={width}
+      />
+    );
   }
   // A srcset that is not a simple list of allowed images goes; the image keeps its own src.
   const drawnSrcSet = srcSet === undefined ? null : allowedSrcset(imagePolicy, srcSet);
@@ -241,15 +261,16 @@ export interface MarkdownProps {
 }
 
 function MarkdownView({ text, className, chips }: MarkdownProps): ReactNode {
-  const { imagePolicy } = useConversationView();
+  const { imagePolicy, loadLocalImage } = useConversationView();
+  const loadsLocal = loadLocalImage !== undefined;
   const components = chips === undefined ? COMPONENTS : CHIP_COMPONENTS;
   const rehypePlugins = useMemo<NonNullable<Options['rehypePlugins']>>(
     () => [
       rehypeRaw,
       [rehypeSanitize, CONVERSATION_SANITIZE_SCHEMA],
-      [rehypeImagePolicy, imagePolicy],
+      [rehypeImagePolicy, imagePolicy, loadsLocal],
     ],
-    [imagePolicy],
+    [imagePolicy, loadsLocal],
   );
   return (
     <MarkdownChipsContext.Provider value={chips?.skills ?? NO_CHIP_SKILLS}>

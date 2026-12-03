@@ -894,6 +894,18 @@ The bytes are the person's and untrusted:
   defect), the attachments are kept for as long as the host runs, a message
   queued behind a long turn included; only a refusal lets them go, and a
   failed read of the thread after the dispatch keeps them.
+- **Reading one back.** `attachments.read`
+  (`@consola/conversation/attachmentRead`) answers an image's bytes, a chunk at
+  a time, for a client that draws the message carrying it. Only an image a
+  message of the thread asked about shows (`core/attachmentRead.ts`,
+  `sentImageOf`: a person's message or an answer, a PNG, JPEG, GIF or WebP, never
+  a file), for the session's thread or one of its side chats, whose id the host
+  made for one of those threads (`runtime/attachmentReads.ts`, since the machine
+  host's sessions share one attachments folder), from a regular file of the size
+  the message says, no link followed. Anything else is `not-found`, whichever it
+  was. It reads the thread's record, never the upload store, so an image shows
+  after a restart; and reads it anew when its own snapshot does not show the
+  image, since a client asks as soon as it hears of the message.
 - **Per session.** Each session has a store of its own, opened in the
   session's scope (`openSessionIn`): closing the session drops its partial
   files and the uploads no message named (nothing could name them now), and
@@ -908,6 +920,7 @@ The bytes are the person's and untrusted:
 
 `core/attachmentUpload.test.ts` holds the decisions (a message's limits on
 what the host stored, an attachment named twice or a thousand times),
+`core/attachmentRead.test.ts` and `runtime/attachmentReads.test.ts` which image is read back and from what file,
 `runtime/attachmentUploads.test.ts` the store on disk (chunks in order, a
 resend answered, an SVG refused as an image with nothing left and stored as
 unchecked bytes as a file, a link at the part's place

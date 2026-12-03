@@ -17,7 +17,8 @@ import type {
  * the open from its own records and relays the port to the host's socket for that session) and
  * takes the port the preload posts to the window; and it asks where an MCP app's saved document
  * is served for this window (`appDocumentAddress`), by the session and the attachment its tool
- * row names, never a path.
+ * row names, never a path. A picture an answer embeds by its path on this computer is main's to
+ * read (`readImage`), since main decides which files it reads.
  *
  * - **The port must come from main.** A frame inside the page (an MCP app's) can post to the
  *   window too, so only a message whose source is the window itself, of the preload's type and
@@ -167,6 +168,15 @@ export const conversationBridge = {
   async appDocumentAddress(sessionId: string, attachmentId: string): Promise<string | undefined> {
     const address = await window.conversationAPI.appDocumentAddress(sessionId, attachmentId);
     return typeof address === 'string' ? address : undefined;
+  },
+
+  /**
+   * A picture on this computer that the session's conversation embeds by its absolute path, as
+   * main read it; undefined when there is none to draw.
+   */
+  async readImage(sessionId: string, path: string): Promise<Blob | undefined> {
+    const image = await window.conversationAPI.readImage(sessionId, path);
+    return image ? new Blob([new Uint8Array(image.bytes)], { type: image.type }) : undefined;
   },
 
   /**

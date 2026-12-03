@@ -5,6 +5,7 @@ import type { InlineSkill } from '@consola/conversation-client/shared/inline-ski
 import { useMemo } from 'react';
 
 import { AttachmentStrip } from '../attachments/AttachmentStrip.tsx';
+import { useLoadedImages } from '../attachments/useLoadedImages.ts';
 import { useConversationView } from '../context.ts';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
@@ -16,17 +17,21 @@ export type ItemOf<K extends OrchestrationV2TurnItem['type']> = Extract<
   { type: K }
 >;
 
+const NO_ATTACHMENTS: readonly ChatAttachment[] = [];
+
 /**
- * A message's attachments: an image the app has a preview of as a thumbnail that opens the
- * lightbox over the message's images, anything else as a tile with its name and size.
+ * A message's attachments: an image the app has a preview of, or loads, as a thumbnail that opens
+ * the lightbox over the message's images, anything else as a tile with its name and size.
  */
 function Attachments({ attachments }: { readonly attachments: readonly ChatAttachment[] }) {
   const { attachmentPreviewUrl } = useConversationView();
+  const loadedImage = useLoadedImages(attachments);
   return (
     <AttachmentStrip
       attachments={attachments.map((attachment) => {
         const preview =
           attachment.type === 'image' ? attachmentPreviewUrl?.(attachment) : undefined;
+        const loaded = preview === undefined ? loadedImage(attachment) : 'none';
         return {
           key: attachment.id,
           name:
@@ -40,7 +45,10 @@ function Attachments({ attachments }: { readonly attachments: readonly ChatAttac
           image:
             preview !== undefined && attachmentPreviewAllowed(preview)
               ? { url: preview }
-              : undefined,
+              : loaded instanceof Blob
+                ? { file: loaded }
+                : undefined,
+          loading: loaded === 'loading',
         };
       })}
     />
@@ -93,7 +101,7 @@ export function AssistantMessageView({ item }: { readonly item: ItemOf<'assistan
     <ItemRow kind={item.type} status={item.status}>
       <div className="cui-assistant-message" aria-busy={item.streaming}>
         <Markdown text={item.text} />
-        <Attachments attachments={item.attachments ?? []} />
+        <Attachments attachments={item.attachments ?? NO_ATTACHMENTS} />
         {item.streaming ? (
           <span aria-label="Writing" className="cui-streaming" role="status" />
         ) : null}

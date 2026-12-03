@@ -1,4 +1,4 @@
-import type { RunId, RuntimeMode } from '@consola/conversation';
+import type { ChatAttachment, RunId, RuntimeMode } from '@consola/conversation';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   ConversationComposer,
@@ -13,6 +13,7 @@ import type {
 } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
+import { conversationBridge } from '../../services/conversationBridge';
 import type { Session } from '../../../shared/workspace';
 import { showConversation } from '../../services/conversationRegistry';
 import { preferencesBridge } from '../../services/preferencesBridge';
@@ -109,6 +110,16 @@ function ConversationView({
   // The harness stopped on its usage limit, as main learned it from the harness's CLI.
   const usageLimit = useComposerUsageLimit(sessionId);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
+  const loadLocalImage = useCallback(
+    (path: string) => conversationBridge.readImage(sessionId, path),
+    [sessionId],
+  );
+  const threadId = view.conversation?.threadId;
+  const loadAttachmentImage = useCallback(
+    async (attachment: ChatAttachment) =>
+      threadId === undefined ? undefined : conversation.loadAttachmentImage(threadId, attachment),
+    [conversation, threadId],
+  );
   // The composer's `/`, `$` and `@` menus, over the host (CON-262).
   const providerDriver = view.provider?.driver;
   const menus = useMemo<ComposerMenusSource | undefined>(
@@ -221,6 +232,8 @@ function ConversationView({
           status={state === null ? 'loading' : (state.thread ?? undefined)}
           error={state?.error ?? null}
           imageOrigins={CONVERSATION_IMAGE_ORIGINS}
+          loadLocalImage={loadLocalImage}
+          loadAttachmentImage={loadAttachmentImage}
           appHost={appHost}
           skills={view.composerCatalog.skills}
           hideUsageLimitNotice={live && usageLimit !== null}

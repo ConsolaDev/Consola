@@ -887,6 +887,17 @@
   object-fit: cover;
 }
 
+/* An image still loading: an empty square where its thumbnail will be. */
+.consola-conversation .cui-attachment-loading {
+  display: block;
+  box-sizing: border-box;
+  width: var(--cui-attachment-size);
+  height: var(--cui-attachment-size);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-4);
+  background: var(--gray-a3);
+}
+
 /* On hover or with the keyboard on it, the thumbnail dims and shows a magnifier. */
 .consola-conversation .cui-attachment-zoom {
   position: absolute;
@@ -1127,6 +1138,55 @@
 
 .consola-conversation .cui-markdown img {
   border-radius: var(--radius-2);
+}
+
+/*
+ * A picture on the conversation's own computer, which a press enlarges; or its place, at the size
+ * it was drawn before, while it loads again. Its box is the same either way.
+ */
+.consola-conversation .cui-local-image {
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-2);
+  background: var(--gray-a2);
+  vertical-align: middle;
+}
+
+.consola-conversation button.cui-local-image {
+  cursor: zoom-in;
+}
+
+.consola-conversation .cui-local-image img {
+  display: block;
+}
+
+.consola-conversation .cui-local-image:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+}
+
+/* On hover or with the keyboard on it, a magnifier in its corner: the picture stays readable. */
+.consola-conversation .cui-local-image-zoom {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: flex;
+  padding: var(--space-1);
+  border-radius: var(--radius-2);
+  background: var(--black-a9);
+  color: white;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.consola-conversation .cui-local-image:is(:hover, :focus-visible) .cui-local-image-zoom {
+  opacity: 1;
 }
 
 .consola-conversation .cui-markdown input[type="checkbox"] {
