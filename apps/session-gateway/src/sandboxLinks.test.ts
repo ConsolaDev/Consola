@@ -455,6 +455,41 @@ describe('bounds and addresses', () => {
     expect(dev.heard).toEqual([]);
     expect(host.heard).toEqual([]);
   });
+
+  it('never intercepts /healthz on a sandbox-link host, while non-gateway hosts still answer 200', async () => {
+    // Without a cookie, a visit to /healthz on a link host redirects to the grant page.
+    const noCookie = await ask('GET', '/healthz');
+    expect(noCookie.status).toBe(303);
+    expect(noCookie.headers.location).toBe(`${WEB_URL}/#/links/${SESSION}/${PORT}`);
+    expect(dev.heard).toEqual([]);
+
+    // With a cookie, GET /healthz is forwarded to the sandbox dev server itself.
+    const cookie = await visit();
+    const proxied = await ask('GET', '/healthz', { headers: { cookie } });
+    expect(proxied.status).toBe(200);
+    expect(proxied.headers['content-type']).toBe('text/html');
+    expect(proxied.body).toBe('<title>Sprocket preview</title>/healthz');
+    expect(dev.heard).toHaveLength(1);
+    expect(dev.heard[0]).toMatchObject({ method: 'GET', path: '/healthz' });
+
+    // Invalid hosts under the links suffix stay 404 (not 200) and ask nobody.
+    const askedBefore = api.asked.links.length;
+    for (const address of [
+      'bad.links.localhost',
+      `${SESSION}.links.localhost`,
+      'links.localhost',
+    ]) {
+      expect([address, (await ask('GET', '/healthz', { address })).status]).toEqual([address, 404]);
+    }
+    expect(api.asked.links).toHaveLength(askedBefore);
+
+    // Non-gateway probe host answers 200 even when sandbox links are configured.
+    const probe = await ask('GET', '/healthz', { headers: { host: '10.0.1.5:3200' } });
+    expect(probe.status).toBe(200);
+    expect(probe.headers['cache-control']).toBe('no-store');
+    expect(JSON.parse(probe.body)).toEqual({ ok: true });
+    expect(api.asked.links).toHaveLength(askedBefore);
+  });
 });
 
 describe('who sent a request (fetch metadata, `Origin`, `Referer`)', () => {

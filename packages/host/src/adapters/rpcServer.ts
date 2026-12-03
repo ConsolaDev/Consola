@@ -33,9 +33,15 @@ import type { ServerProvider } from '@consola/harness-core';
 import type {
   OrchestrationV2Command,
   OrchestrationV2SubscribeThreadInput,
+  OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
   ProviderInstanceId,
 } from '@consola/conversation';
+import {
+  ATTACHMENT_READ_WS_METHODS,
+  AttachmentReadError,
+  AttachmentReadRpcGroup,
+} from '@consola/conversation/attachmentRead';
 import {
   ATTACHMENT_UPLOAD_WS_METHODS,
   AttachmentUploadError,
@@ -89,6 +95,7 @@ import {
 import { rpcInitialItems } from '@consola/orchestration/rpcInitialItems.ts';
 import { redactServerSettingsForClient } from '@consola/orchestration/serverSettings.ts';
 import { providerSecretFieldsOf } from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
+import { sentImageOf } from '../core/attachmentRead.ts';
 import { hostRefusalWords } from '../core/commandPolicy.ts';
 import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
 import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
@@ -139,6 +146,9 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
  *   CON-232): an attachment's chunks, which conversation-client sends before the message that
  *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
+ * - `attachments.read`: Consola's own (`@consola/conversation/attachmentRead`): the bytes of an
+ *   image a message of the session's thread, or of one of its side chats, carries, which a view
+ *   draws the message with (conversation-client `operations/attachmentRead.ts`).
  * - `server.refreshProviders`: the session folder's slash commands and skills, which the
  *   composer's `/` and `$` menus list (CON-262; conversation-client `state/composerCatalog.ts`).
  *   The host refused it from CON-222 until then. It refreshes the thread's own instance alone
@@ -170,6 +180,7 @@ export const SERVED_METHODS = [
   MCP_APPS_WS_METHODS.mcpAppsUpdateModelContext,
   ATTACHMENT_UPLOAD_WS_METHODS.upload,
   TURN_ITEM_IMAGE_WS_METHODS.read,
+  ATTACHMENT_READ_WS_METHODS.read,
   WS_METHODS.serverRefreshProviders,
   WS_METHODS.projectsSearchEntries,
   SIDE_CHATS_WS_METHODS.subscribe,
@@ -337,6 +348,7 @@ const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
 /** t3's `WsRpcGroup`, with Consola's own methods beside it. */
 const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup)
+  .merge(AttachmentReadRpcGroup)
   .merge(TurnItemImageRpcGroup)
   .merge(SideChatsRpcGroup);
 
@@ -944,6 +956,39 @@ const layerHandlers = (
                   }),
                 ),
           ),
+        // An image a message of the session's thread, or of one of its side chats, shows.
+        [ATTACHMENT_READ_WS_METHODS.read]: (input) =>
+          Effect.gen(function* () {
+            const thread = yield* servedThread(input.threadId);
+            const unreadable = () =>
+              new AttachmentReadError({
+                reason: 'failed',
+                message: 'The host could not read the image.',
+              });
+            const imageIn = (shown: OrchestrationV2ThreadProjection) =>
+              sentImageOf(shown.visibleTurnItems, input.attachmentId);
+            // A client asks as soon as it hears of the message, which the snapshot may not hold yet.
+            const image =
+              thread === undefined
+                ? undefined
+                : (imageIn(thread.snapshot()) ??
+                  imageIn(
+                    yield* runtime.readNow(input.threadId).pipe(Effect.mapError(unreadable)),
+                  ));
+            const chunk =
+              image === undefined
+                ? null
+                : yield* runtime
+                    .storedImage(input.threadId, image, input.offset)
+                    .pipe(Effect.mapError(unreadable));
+            return (
+              chunk ??
+              (yield* new AttachmentReadError({
+                reason: 'not-found',
+                message: 'The conversation has no such image.',
+              }))
+            );
+          }),
         // An image of an item of the same threads. Every reason there is none to show reads the
         // same, so the answer says nothing of another thread or of a file.
         [TURN_ITEM_IMAGE_WS_METHODS.read]: ({ threadId: asked, itemId, image, offset }) =>

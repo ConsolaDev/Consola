@@ -425,6 +425,15 @@ export class ConversationService {
   }
 
   /**
+   * Whether the session is a conversation of the workspace `window` holds, its port open or not: a
+   * window draws what it holds of a conversation while the host is away.
+   */
+  public isDrawnIn(window: ConversationWindow, sessionId: string): boolean {
+    const held = this.heldBy(window, sessionId);
+    return !('reason' in held) && held.session.onMachineHost === true;
+  }
+
+  /**
    * One of the session's saved MCP app documents, as the host serves it: only one the session's
    * thread on the host drew (its id there is `hostSessionIdOf`), with the policy its tool
    * declared. Throws in words when the host is not there or answers what main cannot read.

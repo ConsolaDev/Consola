@@ -13,7 +13,9 @@
 // what `gh api repos/<owner>/<name>/pulls/<n>` prints, or a whole `pull_request` payload as
 // GitHub sent it (the App's Advanced page shows one per delivery), whose `installation.id`
 // stands unless `--installation` names another. It reads the env file as the API does (a
-// variable the shell sets wins) for GITHUB_WEBHOOK_SECRET and PORT, and never prints the secret.
+// variable the shell sets wins) for GITHUB_WEBHOOK_SECRET, API_HOST and PORT, and never prints the
+// secret. An API_HOST with an IPv6 zone (fe80::1%en0) is no address fetch takes: --api-url names
+// another.
 // AGENTS.md, "Agent runs", says what the API does with the event.
 
 import { execFileSync } from 'node:child_process';
@@ -21,6 +23,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { apiOrigin } from './api-origin.mjs';
 
 // The route the API receives GitHub's webhooks on (`GITHUB_WEBHOOK_PATH`).
 const WEBHOOK_PATH = '/api/github/webhooks';
@@ -131,15 +134,12 @@ const body = Buffer.from(JSON.stringify(payload), 'utf8');
 const signature = `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
 const deliveryId = randomUUID();
 
-const apiUrl = (options['api-url'] ?? `http://127.0.0.1:${process.env.PORT || 3100}`).replace(
-  /\/+$/,
-  '',
-);
+const apiUrl = (options['api-url'] ?? apiOrigin(process.env)).replace(/\/+$/, '');
 let target;
 try {
   target = new URL(`${apiUrl}${WEBHOOK_PATH}`);
 } catch {
-  fail('--api-url is not an address.');
+  fail(`${apiUrl} is not an address (--api-url, else API_HOST and PORT).`);
 }
 if (target.protocol !== 'http:' && target.protocol !== 'https:') {
   fail('--api-url is not an http or https address.');

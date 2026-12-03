@@ -34,6 +34,7 @@ import * as HostConnection from './connection/host.ts';
 import { HostConnectionTarget } from './connection/model.ts';
 import * as EnvironmentSupervisor from './connection/supervisor.ts';
 import * as Wakeups from './connection/wakeups.ts';
+import { readAttachmentImage } from './operations/attachmentRead.ts';
 import { startThreadTurn, uploadAttachment } from './operations/commands.ts';
 import type { AttachmentToUpload } from './operations/commands.ts';
 import { errorDisplayMessage } from './errors/translatable.ts';
@@ -141,6 +142,12 @@ describe("a conversation with a session's host", () => {
           reads.length = 0;
           expect(yield* uploadAttachment(threadId, image)).toEqual(stored);
           expect(reads).toEqual([]);
+
+          // No message carries it yet, so it is nobody's to read back.
+          if (stored.type !== 'image') return yield* Effect.die('not stored as an image');
+          expect(yield* readAttachmentImage(threadId, stored).pipe(Effect.flip)).toMatchObject({
+            reason: 'not-found',
+          });
 
           // Too large: said before anything is read, and no message reaches the thread.
           const tooLarge = imageToUpload(

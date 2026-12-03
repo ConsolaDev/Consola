@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react';
+import type { ChatAttachment } from '@consola/conversation';
+import { useCallback, useSyncExternalStore } from 'react';
 import {
   composerFacts,
   subagentModel,
@@ -15,7 +16,7 @@ import type { ConversationSubagentsView, OpenSubagent } from '../../services/con
 /** What a subagent's timeline takes from the conversation's: everything but its thread's own. */
 type SharedTimelineProps = Omit<
   ConversationTimelineProps,
-  'projection' | 'status' | 'error' | 'appHost' | 'hideUsageLimitNotice'
+  'projection' | 'status' | 'error' | 'appHost' | 'hideUsageLimitNotice' | 'loadAttachmentImage'
 >;
 
 /**
@@ -45,6 +46,10 @@ export function OpenSubagentView({
   const follow = conversation.subagents.thread(shown.threadId);
   const thread = useSyncExternalStore(follow.subscribe, follow.view);
   const { record, title, threadId } = shown;
+  const loadAttachmentImage = useCallback(
+    (attachment: ChatAttachment) => conversation.loadAttachmentImage(threadId, attachment),
+    [conversation, threadId],
+  );
   const projection = thread?.stream.projection ?? null;
   const model = subagentModel(record ?? undefined, view.provider === null ? [] : [view.provider]);
   const parent = subagents.path.at(-2);
@@ -72,6 +77,7 @@ export function OpenSubagentView({
       takeFocus={subagents.takesKeyboard}
       timeline={{
         ...timeline,
+        loadAttachmentImage,
         projection,
         status: thread?.status ?? 'loading',
         error: thread?.error ?? null,

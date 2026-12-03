@@ -1,4 +1,4 @@
-import type { RunId, RuntimeMode } from '@consola/conversation';
+import type { ChatAttachment, RunId, RuntimeMode } from '@consola/conversation';
 import {
   useCallback,
   useEffect,
@@ -23,6 +23,7 @@ import type {
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
 import type { TabFacts } from '../../sidePanel/tabKinds';
+import { conversationBridge } from '../../services/conversationBridge';
 import { showConversation } from '../../services/conversationRegistry';
 import { preferencesBridge } from '../../services/preferencesBridge';
 import { conversationKey, sessionConversationFor } from '../../services/sessionConversation';
@@ -178,6 +179,16 @@ function ConversationView({
   const usageLimit = useComposerUsageLimit(sessionId);
   const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
+  const loadLocalImage = useCallback(
+    (path: string) => conversationBridge.readImage(sessionId, path),
+    [sessionId],
+  );
+  const threadId = view.conversation?.threadId;
+  const loadAttachmentImage = useCallback(
+    async (attachment: ChatAttachment) =>
+      threadId === undefined ? undefined : conversation.loadAttachmentImage(threadId, attachment),
+    [conversation, threadId],
+  );
   // The composer's `/`, `$` and `@` menus, over the host (CON-262).
   const providerDriver = view.provider?.driver;
   const menus = useMemo<ComposerMenusSource | undefined>(
@@ -273,6 +284,7 @@ function ConversationView({
   // What the conversation's timeline and a subagent's share.
   const timeline = {
     imageOrigins: CONVERSATION_IMAGE_ORIGINS,
+    loadLocalImage,
     skills: view.composerCatalog.skills,
     itemSource: view.itemSource,
     toolCallVisibility,
@@ -304,6 +316,7 @@ function ConversationView({
                 projection={projection}
                 status={state === null ? 'loading' : (state.thread ?? undefined)}
                 error={state?.error ?? null}
+                loadAttachmentImage={loadAttachmentImage}
                 appHost={appHost}
                 hideUsageLimitNotice={live && usageLimit !== null}
                 signIn={signIn}

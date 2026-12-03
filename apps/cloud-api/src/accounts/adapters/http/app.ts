@@ -56,6 +56,7 @@ import {
 } from '../../domain/workspace.js';
 import type { MyWorkspace } from '../../domain/workspace.js';
 import { WORKSPACE_HEADER } from '../../../shared/workspaceHeader.js';
+import { addClientAddress } from './clientAddress.js';
 import {
   deleteActiveWorkspaceInvitation,
   deleteActiveWorkspaceMember,
@@ -100,7 +101,10 @@ type WithSession = { Variables: { session: SignedIn } };
 
 /** What accounts' routes are handed by the composition. */
 export type AccountRouteDeps = {
-  /** Better Auth's own handler, handed every request under `/api/auth` whole. */
+  /**
+   * Better Auth's own handler, handed every request under `/api/auth` whole, with the address it
+   * came from at the end of `x-forwarded-for` (`addClientAddress`).
+   */
   handleAuth: (request: Request) => Promise<Response>;
   /** A request's session, or null when it has none (`currentSessionOf`). */
   currentSession: (headers: Headers) => Promise<SignedIn | null>;
@@ -166,7 +170,10 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
     clock: deps.clock,
   };
 
-  app.all('/api/auth/*', (c) => handleAuth(c.req.raw));
+  app.all('/api/auth/*', (c) => {
+    addClientAddress(c.req.raw, c.env);
+    return handleAuth(c.req.raw);
+  });
 
   const requireSession = createMiddleware<WithSession>(async (c, next) => {
     const session = await currentSession(c.req.raw.headers);

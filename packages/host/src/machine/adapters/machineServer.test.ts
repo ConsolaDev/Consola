@@ -30,6 +30,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
+import { ATTACHMENT_READ_WS_METHODS } from '@consola/conversation/attachmentRead';
 import { ATTACHMENT_UPLOAD_WS_METHODS } from '@consola/conversation/attachmentUpload';
 import { SIDE_CHATS_WS_METHODS } from '@consola/conversation/sideChats';
 import { TURN_ITEM_IMAGE_WS_METHODS } from '@consola/conversation/turnItemImage';
@@ -51,6 +52,7 @@ import {
   connectMachineSession,
   connectMachineItemImages,
   connectMachineSideChats,
+  connectMachineReads,
   connectMachineUploads,
   machineSocketUrl,
 } from '../../testing/hostClient.ts';
@@ -1308,19 +1310,68 @@ describe('the machine host', () => {
             attachments: [uploaded, uploaded],
           } as OrchestrationV2Command);
           expect(twice).toMatch(/twice/);
-          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          // A window asks for the image as soon as it hears of the message, which the host's own
+          // snapshot of the thread may not hold yet.
+          const reads = yield* connectMachineReads(socketPath, spec.sessionId);
+          const readAtOnce = client.client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
+            threadId: upload.threadId,
+          }).pipe(
+            Stream.filter((item) => JSON.stringify(item).includes(uploaded.id)),
+            Stream.take(1),
+            Stream.mapEffect(() =>
+              reads[ATTACHMENT_READ_WS_METHODS.read]({
+                threadId: upload.threadId,
+                attachmentId: uploaded.id,
+                offset: 0,
+              }),
+            ),
+            Stream.runHead,
+          );
+          const dispatched = client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
             ...sendMessage(spec, 'Look at this.', modelSelection),
             attachments: [uploaded],
-          } as OrchestrationV2Command);
+          } as OrchestrationV2Command).pipe(Effect.delay(Duration.millis(500)));
+          const [read] = yield* Effect.all([readAtOnce, dispatched], { concurrency: 'unbounded' });
+          expect(Option.getOrThrow(read).data).toEqual(bytes);
           for (;;) {
             const current = yield* projectionOf(client, spec.sessionId);
             if (current.turnItems.some((item) => item.type === 'user_message')) return current;
             yield* Effect.sleep(Duration.millis(100));
           }
-        }),
+        }).pipe(Effect.scoped),
       );
       const sent = projection.turnItems.find((item) => item.type === 'user_message');
       expect(sent?.type === 'user_message' && sent.attachments).toEqual([uploaded]);
+      // The sent image is read back on its own session's socket, from any byte, and on no other's.
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const own = yield* connectMachineReads(socketPath, spec.sessionId);
+            const read = own[ATTACHMENT_READ_WS_METHODS.read];
+            const asked = { threadId: upload.threadId, attachmentId: uploaded.id };
+            expect(yield* read({ ...asked, offset: 0 })).toEqual({
+              data: bytes,
+              sizeBytes: bytes.length,
+            });
+            expect((yield* read({ ...asked, offset: 600 })).data).toEqual(bytes.subarray(600));
+            const elsewhere = yield* connectMachineReads(socketPath, other.sessionId);
+            const readOther = elsewhere[ATTACHMENT_READ_WS_METHODS.read];
+            const refusals = [
+              // Another session's thread, and an id its own thread never sent.
+              yield* readOther({ ...asked, offset: 0 }).pipe(Effect.flip),
+              yield* readOther({
+                ...asked,
+                threadId: ThreadId.make(other.sessionId),
+                offset: 0,
+              }).pipe(Effect.flip),
+              yield* read({ ...asked, attachmentId: `${uploaded.id}0`, offset: 0 }).pipe(
+                Effect.flip,
+              ),
+            ];
+            for (const refusal of refusals) expect(refusal).toMatchObject({ reason: 'not-found' });
+          }),
+        ).pipe(Effect.timeout(Duration.seconds(60))),
+      );
       // Claude's harness read the stored file into its prompt: an image block of its bytes.
       const imageData = Buffer.from(bytes).toString('base64');
       const promptWithImage = () =>

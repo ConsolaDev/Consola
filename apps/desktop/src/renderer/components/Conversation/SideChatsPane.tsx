@@ -1,9 +1,11 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import type { ChatAttachment } from '@consola/conversation';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { SideChatView } from '@consola/conversation-ui';
 import type { ComposerMenusSource } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
 import type { TabFacts } from '../../sidePanel/tabKinds';
+import { conversationBridge } from '../../services/conversationBridge';
 import { sessionConversationFor } from '../../services/sessionConversation';
 import type { SideChatFollow } from '../../services/sessionConversation';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -53,6 +55,15 @@ export default function SideChatsPane({ facts }: { facts: TabFacts }) {
   const follow = selected === null ? NOT_FOLLOWED : conversation.sideChat(selected);
   const thread = useSyncExternalStore(follow.subscribe, follow.view);
   const [questionDrafts, changeQuestionDrafts] = useQuestionDrafts(id, selected ?? NO_SIDE_CHAT);
+  const loadLocalImage = useCallback(
+    (path: string) => conversationBridge.readImage(id, path),
+    [id],
+  );
+  const loadAttachmentImage = useCallback(
+    async (attachment: ChatAttachment) =>
+      selected === null ? undefined : conversation.loadAttachmentImage(selected, attachment),
+    [conversation, selected],
+  );
   const providerDriver = view.provider?.driver;
   const menus = useMemo<ComposerMenusSource | undefined>(
     () =>
@@ -96,6 +107,8 @@ export default function SideChatsPane({ facts }: { facts: TabFacts }) {
                 status: thread?.status ?? 'loading',
                 error: thread?.error ?? null,
                 imageOrigins: CONVERSATION_IMAGE_ORIGINS,
+                loadLocalImage,
+                loadAttachmentImage,
                 skills: view.composerCatalog.skills,
                 itemSource: view.itemSource,
                 toolCallVisibility,

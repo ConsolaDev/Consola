@@ -86,6 +86,12 @@ export interface ConversationTimelineProps {
   readonly imageOrigins?: readonly string[] | undefined;
   /** A `data:` or `blob:` URL the app made for an attachment's preview (`ConversationViewSettings`). */
   readonly attachmentPreviewUrl?: ((attachment: ChatAttachment) => string | undefined) | undefined;
+  /** Reads a picture an answer embeds by its absolute path (`ConversationViewSettings`). */
+  readonly loadLocalImage?: ((path: string) => Promise<Blob | undefined>) | undefined;
+  /** Loads an image a message carries, as its bytes (`ConversationViewSettings`). */
+  readonly loadAttachmentImage?:
+    | ((attachment: ChatAttachment) => Promise<Blob | undefined>)
+    | undefined;
   /**
    * Draws MCP apps: where their saved documents are served and how their requests run
    * (`ConversationAppHost`). Without it, a tool with an app is a plain row.
@@ -214,6 +220,8 @@ export function ConversationTimeline({
   error,
   imageOrigins,
   attachmentPreviewUrl,
+  loadLocalImage,
+  loadAttachmentImage,
   appHost,
   sandboxLinks,
   skills,
@@ -306,6 +314,8 @@ export function ConversationTimeline({
     () => ({
       imagePolicy,
       attachmentPreviewUrl,
+      loadLocalImage,
+      loadAttachmentImage,
       appHost,
       sandboxLinks,
       skills,
@@ -322,6 +332,8 @@ export function ConversationTimeline({
     [
       imagePolicy,
       attachmentPreviewUrl,
+      loadLocalImage,
+      loadAttachmentImage,
       appHost,
       sandboxLinks,
       skills,
@@ -375,6 +387,13 @@ export function ConversationTimeline({
     initialOffset: opensAt.top,
     initialMeasurementsCache: opensAt.sizes,
   });
+  // A row wholly above the view that grows keeps the person's place, scrolling up too, which the
+  // virtualizer leaves out by itself: a picture an answer embeds is as tall as it is only once
+  // read. A row measured first is the virtualizer's own rule.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    const offset = instance.scrollOffset ?? 0;
+    return instance.itemSizeCache.has(item.key) ? item.end <= offset : item.start < offset;
+  };
   const totalSize = virtualizer.getTotalSize();
   const virtualItems = virtualizer.getVirtualItems();
   const viewTop = virtualizer.scrollOffset ?? 0;

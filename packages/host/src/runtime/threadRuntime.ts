@@ -8,6 +8,7 @@ import {
   ThreadId,
 } from '@consola/conversation';
 import type {
+  ChatImageAttachment,
   ModelSelection,
   OrchestrationV2Command,
   OrchestrationV2CommandOutputFrame,
@@ -19,6 +20,7 @@ import type {
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
+import type { AttachmentReadChunk } from '@consola/conversation/attachmentRead';
 import type { SessionSideChat } from '@consola/conversation/sideChats';
 import type { TurnItemImage, TurnItemImageChunk } from '@consola/conversation/turnItemImage';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
@@ -64,6 +66,7 @@ import {
 } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { viewedImagePathOf } from '../core/turnItemImage.ts';
+import { isThreadAttachmentId, readStoredImage } from './attachmentReads.ts';
 import { dispatchWithStoredAttachments, makeAttachmentUploads } from './attachmentUploads.ts';
 import type { AttachmentUploads } from './attachmentUploads.ts';
 import { defaultModelSelection, hostDriverFor, titleModelSelection } from './drivers.ts';
@@ -165,6 +168,22 @@ export type ThreadHandle = {
    * each.
    */
   readonly attachments: AttachmentUploads;
+  /**
+   * A thread the host serves, read from the record now: `snapshot()` follows the record a moment
+   * late, so it may not hold what a client just saw.
+   */
+  readNow(threadId: ThreadId): Effect.Effect<OrchestrationV2ThreadProjection, ThreadRuntimeError>;
+  /**
+   * An image's bytes from `offset`, as the host stored it (`readStoredImage`), for a client that
+   * draws the message that carries it (`attachments.read`): `image` as the thread's own projection
+   * names it, and stored for the session's thread or for `threadId` (a side chat, which shows its
+   * parent's messages too). Null when there is nothing to read.
+   */
+  storedImage(
+    threadId: ThreadId,
+    image: ChatImageAttachment,
+    offset: number,
+  ): Effect.Effect<AttachmentReadChunk | null, ThreadRuntimeError>;
   /**
    * What the thread's MCP apps ask of their servers (the orchestration's `McpAppRequests`): a
    * tool call, a tool's definition, a resource read and the app's context for the model, each
@@ -434,6 +453,7 @@ export class ThreadRuntimeError extends Schema.TaggedError<ThreadRuntimeError>()
       'events',
       'read an item',
       'read an image',
+      'read an attachment',
       'read its side chats',
       'read its subagents',
       'stop',
@@ -1231,6 +1251,18 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       );
     }),
     attachments,
+    readNow: (asked) =>
+      orchestrator.getThreadSnapshot(asked).pipe(
+        Effect.map((read) => read.projection),
+        Effect.mapError(failed('read an attachment')),
+      ),
+    storedImage: (asked, image, offset) =>
+      isThreadAttachmentId(threadId, image.id) || isThreadAttachmentId(asked, image.id)
+        ? Effect.tryPromise({
+            try: () => readStoredImage(config.attachmentsDir, image, offset),
+            catch: failed('read an attachment'),
+          })
+        : Effect.succeed(null),
     mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
     ...itemsOf(threadId, spec.cwd),
     appDocument: (attachmentId) => {

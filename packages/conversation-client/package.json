@@ -42,6 +42,10 @@
       "types": "./src/operations/commands.ts",
       "import": "./src/operations/commands.ts"
     },
+    "./operations/attachment-read": {
+      "types": "./src/operations/attachmentRead.ts",
+      "import": "./src/operations/attachmentRead.ts"
+    },
     "./operations/side-chat": {
       "types": "./src/operations/sideChat.ts",
       "import": "./src/operations/sideChat.ts"

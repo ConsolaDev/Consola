@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createGateway } from './gateway.js';
+import type { GatewayPorts } from './gateway.js';
 import type { HostRoute, RouteAnswer, SessionApi, SocketCheck, SocketVerdict } from './ports.js';
 import { routeBook } from './routeBook.js';
 import { REVOKED_CLOSE, revocations, socketWatch } from './sockets.js';
@@ -324,5 +326,140 @@ describe('socketWatch', () => {
     w.watch.closeAll(1001, 'The gateway is restarting.');
     expect(w.closed).toEqual(['a 1001 The gateway is restarting.']);
     expect(w.watch.count()).toBe(0);
+  });
+});
+
+describe('createGateway healthz', () => {
+  const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
+  const TAG = '0123456789abcdef0123';
+
+  function makeGateway() {
+    let calls = 0;
+    const logged: string[] = [];
+    const ports: GatewayPorts = {
+      api: {
+        route: async () => {
+          calls += 1;
+          return { kind: 'unknown' };
+        },
+        checkSockets: async () => {
+          calls += 1;
+          return [];
+        },
+      },
+      passes: {
+        verify: async () => {
+          calls += 1;
+          return null;
+        },
+      },
+      addresses: {
+        verify: async (sessionId, tag) => sessionId === SESSION && tag === TAG,
+      },
+      upstream: {
+        send: async () => {
+          calls += 1;
+          return new Response(null, { status: 200 });
+        },
+      },
+      documents: {
+        appDocument: async () => {
+          calls += 1;
+          return { kind: 'unknown' };
+        },
+      },
+      grants: {
+        verify: async () => {
+          calls += 1;
+          return null;
+        },
+      },
+      links: {
+        route: async () => {
+          calls += 1;
+          return { kind: 'refused' };
+        },
+      },
+      linkGrants: {
+        verify: async () => {
+          calls += 1;
+          return null;
+        },
+      },
+      cookies: {
+        make: async () => 'cookie',
+        read: async () => null,
+      },
+      clock: clockAt(),
+      timers: { after: () => () => undefined },
+      log: (line) => logged.push(line),
+    };
+    const gateway = createGateway(ports, {
+      hostSuffix: '.sessions.example.com',
+      appDocuments: { hostSuffix: '.apps.example.com', webOrigin: 'https://app.example.com' },
+      links: { hostSuffix: '.links.example.net', webOrigin: 'https://app.example.com' },
+    });
+    return {
+      gateway,
+      logged,
+      get calls() {
+        return calls;
+      },
+    };
+  }
+
+  it('answers GET /healthz on non-gateway hosts with no API calls or logs', async () => {
+    const state = makeGateway();
+    for (const url of [
+      'http://10.0.1.5:3200/healthz',
+      'http://127.0.0.1:3200/healthz',
+      'http://localhost:3200/healthz',
+      'http://[::1]:3200/healthz',
+      'http://session-gateway.default.svc.cluster.local:3200/healthz',
+    ]) {
+      const response = await state.gateway.handle(new Request(url));
+      expect([url, response.status]).toEqual([url, 200]);
+      expect(response.headers.get('content-type')).toBe('application/json');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.json()).toEqual({ ok: true });
+    }
+    expect(state.calls).toBe(0);
+    expect(state.logged).toEqual([]);
+  });
+
+  it('returns 404 for non-GET methods and WebSocket upgrades on /healthz', async () => {
+    const state = makeGateway();
+    for (const method of ['POST', 'HEAD', 'OPTIONS']) {
+      const response = await state.gateway.handle(
+        new Request('http://10.0.1.5:3200/healthz', { method }),
+      );
+      expect([method, response.status]).toEqual([method, 404]);
+    }
+    const upgrade = await state.gateway.upgrade(new Request('http://10.0.1.5:3200/healthz'));
+    expect(upgrade.kind).toBe('refuse');
+    if (upgrade.kind === 'refuse') expect(upgrade.response.status).toBe(404);
+    expect(state.calls).toBe(0);
+  });
+
+  it('never intercepts /healthz on session, app-document, or sandbox-link hosts', async () => {
+    const state = makeGateway();
+    const cases: Array<[string, number]> = [
+      [`http://${SESSION}-${TAG}.sessions.example.com/healthz`, 401],
+      [`http://${SESSION}-00000000000000000000.sessions.example.com/healthz`, 404],
+      ['http://bad.sessions.example.com/healthz', 404],
+      ['http://sessions.example.com/healthz', 404],
+      [`http://${SESSION}-${TAG}.apps.example.com/healthz`, 401],
+      [`http://${SESSION}-00000000000000000000.apps.example.com/healthz`, 404],
+      ['http://bad.apps.example.com/healthz', 404],
+      ['http://apps.example.com/healthz', 404],
+      [`http://${SESSION}-5173.links.example.net/healthz`, 303],
+      ['http://bad.links.example.net/healthz', 404],
+      ['http://links.example.net/healthz', 404],
+    ];
+    for (const [url, expectedStatus] of cases) {
+      const response = await state.gateway.handle(new Request(url));
+      expect([url, response.status]).toEqual([url, expectedStatus]);
+    }
+    expect(state.calls).toBe(0);
   });
 });
