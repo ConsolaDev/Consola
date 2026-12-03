@@ -64,18 +64,16 @@ const LEVEL_ICONS: Record<NoticeLevel, () => ReactNode> = {
   error: FailureIcon,
 };
 
-/** The host's own sentence for a server that needs a sign-in: the server's name leads instead. */
-const MCP_SIGN_IN_MESSAGE =
-  /^The .+ MCP server needs a sign-in(?<rest> before .+ can use it)?\.$/su;
-
 function systemNoticeText(item: ItemOf<'system_notice'>): string {
   const message = item.message.trim();
   if (item.mcpSignIn === undefined) return message;
-  if (message === '') return `${item.mcpSignIn.server} needs a sign-in.`;
-  const own = MCP_SIGN_IN_MESSAGE.exec(message);
-  return own === null
-    ? message
-    : `${item.mcpSignIn.server} needs a sign-in${own.groups?.rest ?? ''}.`;
+  const { server } = item.mcpSignIn;
+  if (message === '') return `${server} needs a sign-in.`;
+  // The host's own sentence, with the server's name leading it instead.
+  const lead = `The ${server} MCP server needs a sign-in`;
+  return message.startsWith(lead)
+    ? `${server} needs a sign-in${message.slice(lead.length)}`
+    : message;
 }
 
 export function SystemNoticeView({ item }: { readonly item: ItemOf<'system_notice'> }) {
