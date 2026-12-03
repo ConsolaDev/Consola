@@ -124,7 +124,12 @@ There is no root export; import the narrowest subpath, as in t3.
   cards and context chips, and who it is drawn as from: an MCP app's message,
   `context.app`, as its app's, never the person's), `./state/models` (the thread structure and run
   summary types), `./consolaToolSummary`: the presentation helpers a view draws a
-  timeline with.
+  timeline with. Of the work log's: `./work-log/entry` (an item as a log entry
+  and what its row says; `isCommandDescription`, the one rule for whether a
+  command's title is the agent's description of it), `./work-log/command-summary`
+  (a command without its leading `cd`, and short paths), `./work-log/turn` (the
+  turn under way and how long a run took), `./shared/terminal-output` (a
+  terminal's text as coloured spans) and `./shared/duration`.
 - `./state/composer-dispatch` (what a composer's text asks for: a message,
   `/clear`, a side chat, usage limits, Codex feedback) and
   `./composer-model-mentions` (`@` model mentions, ranked as t3's model
@@ -485,7 +490,10 @@ fork drops or what a browser bundle may not hold:
   `state/threads.ts`' `followThread`), `state/conversation.ts` (a live
   session, then its record; Consola's own, 42.27),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, keyed
-  without t3's source-control registry),
+  without t3's source-control registry), `work-log/entry.ts` (t3's web app's
+  `projectedWorkEntry` and row labels, with Consola's label for a command, a
+  thought and an edit), `work-log/commandSummary.ts` and `work-log/turn.ts`
+  (Consola's),
   `mcpApps/documentLink.ts` (42.42: t3's web app's `mcpAppDocumentLink.ts`,
   the page's origin handed in so it names no global),
   `i18n.ts`, `operations/sideChat.ts` and `state/sideChats.ts` (CON-262,

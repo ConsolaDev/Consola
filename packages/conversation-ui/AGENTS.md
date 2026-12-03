@@ -43,6 +43,10 @@ import '@consola/conversation-ui/styles.css';
       sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
       skills={menus.catalog.skills}  // optional: a person's `$skill` drawn as a chip
       hostMessages={presentHostMessage}  // optional: how the host's own messages read ("What it draws")
+      itemSource={itemSource}  // optional: reads an opened row's output, change and images ("The work log")
+      onOpenFileChange={showChange}  // optional: shows an edited file in the app's own view
+      workspaceRoot={folder}  // optional: the session's folder, which paths are shortened against
+      toolCallVisibility="showAll"  // optional: which steps are drawn
     />
     <ConversationComposer
       threadId={state.threadId}
@@ -139,16 +143,15 @@ app passes `hideUsageLimitNotice` because the composer's usage-limit strip is
 showing — the latest run's usage-limit rows (`deriveUsageLimitNoticeRows` /
 `withoutUsageLimitNoticeRows`: the limit error, Claude's pause notices and the
 provider's own limit message), which return to history once another run starts.
-Checkpoints are drawn, and `groupTimelineRows` collapses two or more adjacent
-MCP sign-in notices from the same run into one expandable row (`McpSignInGroupView`),
-so multiple unauthenticated servers do not flood the thread.
+Checkpoints are drawn. What the list draws of the rows is decided next, by
+`timeline/entries.ts` ("The work log" below).
 
 `items/TurnItemView.tsx`'s `ITEM_VIEWS` has a view for each of the wire's 26
 kinds, typed so a kind the wire gains fails the typecheck until it has one.
 The views are grouped by what they are: `messages.tsx` (messages, thinking, a
 proposed plan, a to-do list, a notification), `tools.tsx` (commands, file
-changes, searches, a tool, a subagent, a checkpoint), `requests.tsx`
-(approvals, questions, secrets, links, reports: what was asked and how it
+changes, searches, a tool, a subagent, a checkpoint: each a line of the work
+log, standing alone), `requests.tsx` (approvals, questions, secrets, links, reports: what was asked and how it
 ended; answering is the composer's) and `notices.tsx` (a stop, a notice, an
 error, a compaction, a handoff, a fork, a thread started). Each uses
 `conversation-client`'s presentation helpers where one exists (a command's
@@ -190,6 +193,79 @@ label, a question's answer).
   size.
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
+
+## The work log
+
+An agent's steps (commands, edits, searches, tools, thoughts) are drawn as t3's
+chat draws them: one line each, opened on a press. t3's wording is
+`conversation-client`'s (`work-log/…`); the rules and the views are Consola's.
+
+- **Entries** (`timeline/entries.ts`, `timelineEntries`, pure). The list draws
+  entries, made from the rows in two steps: `nodes.ts` says what each row is (a
+  message, a step, a subagent, a card), `folds.ts` says what a finished turn
+  hides. An entry is one of:
+  - `item`: a message or a card, drawn by `TurnItemView`. `endsTurn` marks the
+    last answer of a turn that is over.
+  - `work`: the steps between two things said. One step is a row, several are a
+    summary line ("Ran 3 commands"), and the ones the agent is on now are the
+    live line. Subagents started together are a `work` entry of their own.
+  - `working` ("Working for 4m 12s"), `thinking`, `turn_fold` ("Worked for
+    12m 40s") and `attempt_fold` ("Superseded attempt").
+  - `mcp_sign_in_group`: two or more sign-in notices of one run, side by side.
+- **Keys never change while a turn streams.** Steps keep the key of the first
+  one whether they are a row, a group or the live line, and "Working for" and
+  "Worked for" share a key, so nothing is drawn again from scratch.
+- **Messages stay apart.** Every user message is an `item` entry under its row's
+  key, never grouped or folded, and no other kind of entry has an `item`. The
+  position markers rely on it (`entries.test.ts`).
+- **What never joins a group**: a question or approval that waits, an answered
+  question, an error, a notice, a sign-in, a notification, a to-do list, an MCP
+  app, a sandbox link card. Steps of another run or attempt do not join either.
+  Once a run failed (but not on a usage limit), its steps are drawn one by one.
+- **What folds.** A turn that is over folds to its time and its last answer. A
+  turn stays open while it runs or streams, when it failed, when it is the
+  latest and was stopped, and when a record was cut off in it. A fold never
+  hides what asks or warns, a running subagent, the latest compaction, a card
+  that can still be answered, or the checkpoint's "4 files changed". A steer
+  splits a turn: what came after it folds to "Continued for …". A checkpoint of
+  no files is not drawn, and a stop's request goes once the turn stopped.
+- **Live** is `status` being set and not `failed`. A stored record has no
+  status, so nothing in it is under way.
+- **Labels** (`work-log/entry`, `workEntryLabel`): a command's own description
+  when its title is one (`isCommandDescription`), else the command without its
+  leading `cd … &&` and with short paths; a thought's first sentence; "Edited
+  <path>" with its + and −; "Read <path>"; t3's words for the rest. The label is
+  whole in the page and cut by CSS alone, so a screen reader hears all of it.
+- **An opened row** (`log/StepBody.tsx`) reads through `itemSource`
+  (`log/reads.ts`) and only while it is open. A command follows
+  `commandOutput`, or reads its item once it ended when the app has none. An
+  answer for a row that closed is dropped. What was read is kept in memory for
+  the same item, so opening it again shows it at once. With no `itemSource` the
+  row says `NOT_KEPT_WORDS`, and nothing says so while it is closed.
+- **Output** keeps its terminal colours as styled spans, each `light-dark()` of
+  t3's two palettes, so it follows the page with no setting. It follows its end
+  while the person is there. A command and JSON go through
+  `code/CodeTokens.tsx`.
+- **Images** a step opened, or returned where its result is in the projection,
+  stay under their entry: bytes from `itemSource.image` (PNG, JPEG, GIF or WebP
+  only), drawn from `blob:` URLs the view makes and releases, opened in the
+  lightbox. A place is held while one loads, and one that cannot load is left
+  out. A tool's returned images that the projection left out show once its row
+  is opened.
+- **What is open** is kept per thread in the page's memory (`log/logState.ts`,
+  the last 30 threads), so it survives scrolling and a pane drawn again. A step
+  opened alone stays open when another joins it.
+- **Opening stays put.** Opening or closing something stops the list following
+  the end (`hold`), so what was pressed does not move; it follows again once the
+  end is in sight.
+- **A group's box** scrolls past `min(18rem, 50dvh)`, plus what its opened rows
+  show, plus up to two rows rather than scroll for them. It follows new rows
+  while at its end, and opens at its end while the agent is there.
+- **`toolCallVisibility`** is t3's: `showAll`, `hideSuccessful`, `hideAll`, and
+  `zen`, which shows the answers alone. A hidden step is not announced.
+- **Where it differs from t3**, on purpose: descriptions as labels, the
+  checkpoint's line, notices and sign-ins kept in zen, and a step that never
+  ended still listed in its group.
 
 ## Every item is untrusted
 
@@ -1032,9 +1108,18 @@ follows the page's theme. Status chips are Radix `Badge`s.
   which follows the page's `color-scheme`: Radix Themes sets that on the root
   from its root theme's appearance, so the rule names no element outside the
   view (a theme nested in another appearance would get the page's tint).
-- Four `@keyframes` (`cui-pulse`, a streaming answer's dot, `cui-fade-in`,
-  the lightbox opening, and `cui-limit-in` and `cui-gauge-settle`, the
-  usage-limit strip coming in) are page-global, as every keyframe is; they are
+- The work log's lines (`.cui-log-*`, the last block of the stylesheet) are
+  26px, a 16px icon 8px before the words, `--gray-11` on the page, the whole
+  line a button with `--gray-a2` under the pointer. What a line opens starts
+  under its words, 24px in. The time and nothing else appears on hover or with
+  the keyboard on the line. A failed step's icon and `exit 1` are `--red-11`.
+  The label keeps its room and what follows it is cut first. The current
+  step's words shimmer, or are plain `--gray-12` with
+  `prefers-reduced-motion`.
+- Five `@keyframes` (`cui-pulse`, a streaming answer's dot, `cui-fade-in`,
+  the lightbox opening, `cui-limit-in` and `cui-gauge-settle`, the
+  usage-limit strip coming in, and `cui-log-shimmer`, the current step) are
+  page-global, as every keyframe is; they are
   prefixed so no page's own collides.
 - Attachments, in the composer's card and in a message, are 64px tall
   (`--cui-attachment-size`), in pixels, never rems: a thumbnail cover-fitted
@@ -1174,7 +1259,7 @@ bundling, builds.
 pnpm --filter @consola/conversation-ui test        # unit (Node) and browser (Chromium)
 pnpm --filter @consola/conversation-ui typecheck   # effect-tsgo, the browser's program and Node's
 pnpm --filter @consola/conversation-ui exec playwright install chromium   # once
-pnpm --filter @consola/conversation-ui dev         # the dev page, http://localhost:5177
+pnpm --filter @consola/conversation-ui dev         # the dev page, http://localhost:5177 (the work log's: /log.html)
 ```
 
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image
@@ -1183,7 +1268,11 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   previews), a link's host, the usage limit's words (`composer/usageLimit.test.ts`:
   how long until a reset, when it is in the page's words, the line once a
   choice is on, what a screen reader is told, when the countdown reads again),
-  the rows and the composer's facts (a running turn,
+  the rows, the list's entries (`timeline/entries.test.ts`: what joins a group
+  and what never does, the live line, keys that stay put, folds, steers,
+  superseded attempts, what each visibility draws, images, and the shape the
+  position markers read), an edit's lines (`log/diff.test.ts`), the composer's
+  facts (a running turn,
   the queue by its runs and in their order, without what is not the person's,
   requests once each, dropped once answered, and how a request the
   provider cannot take live is answered, a recovered question included), and
@@ -1260,6 +1349,15 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a link still read or waited for and none made; a failed call, the tool
   without `sandboxLinks`, another tool and a port no link takes are plain
   rows; and the timeline carries `sandboxLinks` to the row.
+  The work log (`log/WorkLog.browser.test.tsx`): folds and groups opened with
+  Enter and Space and named for a screen reader, labels whole in the page and
+  cut on the line, the time on hover and focus, a group's box and its following,
+  rows open after scrolling and a remount, a pressed row that does not move;
+  nothing read while closed, every state of an opened row, output in its colours
+  and as text in both appearances, an edit's change and Open in Changes, a tool,
+  a thought, a subagent, an answered question; the shimmer, a timer that draws
+  nothing else again, no element replaced while a turn streams; images from the
+  view's own `blob:` URLs, released; announcements, and a 360px pane.
   The composer, over a runner that records each command
   (`testing/composer.ts`): Enter sends the text as typed, Shift+Enter breaks
   the line, an input method's Enter and empty text send nothing, nor does a
