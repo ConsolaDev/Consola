@@ -2536,7 +2536,8 @@ installs, updates and runs read what was stored.
 
   `{name}` and the keys of `plugins` are always an entry's name, the one its
   source lists the plugin under. A plugin's own manifest may name it otherwise;
-  a page shows its display name (`title`).
+  a page shows its display name (`title`): the list's, else, for who may see
+  inside it, its own once it is read, else its name.
 - **What a link may be** (`readLink`): `owner/name` or its github.com address,
   each with an optional `/tree/<ref>` and a folder. A ref is one step, unescaped
   once, then checked: no `/`, nothing invisible, no `%`. So none is GitHub's ref

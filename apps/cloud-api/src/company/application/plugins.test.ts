@@ -700,6 +700,40 @@ describe('every plugin the workspace could install', () => {
     expect(shown).toEqual(page.detail.plugins);
   });
 
+  it('is titled by its list, else by itself where the person may see inside it, else by its name', async () => {
+    const files = {
+      '.claude-plugin/marketplace.json': marketplaceFile([
+        { name: 'jira' },
+        { name: 'listed', displayName: 'As listed' },
+        { name: 'plain' },
+        { name: 'broken' },
+      ]),
+      ...pluginFilesAt('plugins/jira', 'jira', { displayName: 'Jira' }),
+      ...pluginFilesAt('plugins/listed', 'listed', { displayName: 'Its own' }),
+      ...pluginFilesAt('plugins/plain', 'plain'),
+      'plugins/broken/.claude-plugin/plugin.json': '{',
+    };
+    const titles = ['Jira', 'As listed', 'plain', 'broken'];
+    const titlesOf = async (sourceId: string, caller = owner) =>
+      (await pluginsOf(sourceId, caller)).map(({ title }) => title);
+    gitHub.repository(REPOSITORY, files);
+    const id = await added();
+    expect(await titlesOf(id)).toEqual(titles);
+    expect(await titlesOf(id, member)).toEqual(titles);
+    // As its drawer says it.
+    expect((await previewed(id, 'jira')).title).toBe('Jira');
+
+    // Inside a private source only its managers see.
+    gitHub.repository('sprocket/private', files, { private: true, coveredBy: INSTALLATION });
+    const own = await added('sprocket/private');
+    expect(await titlesOf(own)).toEqual(titles);
+    expect(await titlesOf(own, member)).toEqual(['jira', 'As listed', 'plain', 'broken']);
+    const { plugins: all } = await plugins.available(member);
+    expect(all.find(({ name }) => name === 'jira')?.title).toBe('jira');
+    const { plugins: theirs } = await plugins.available(owner);
+    expect(theirs.find(({ name }) => name === 'jira')?.title).toBe('Jira');
+  });
+
   it('is this workspace’s alone', async () => {
     gitHub.repository(REPOSITORY, trackerFiles(), privately);
     gitHub.repository('sprocket/shared-tools', standardFiles());

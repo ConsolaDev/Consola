@@ -257,10 +257,15 @@ function sourceView(
   };
 }
 
-type Listed = Omit<AvailablePlugin, 'counts' | 'serverHosts'>;
-
-/** A source's plugins, in its own order, as any member is shown them. */
-function entriesOf(source: StoredSource, installs: readonly PluginInstall[]): Listed[] {
+/**
+ * A source's plugins, in its own order, with what is inside those the person asking may see inside.
+ * One is titled as its list says, else as it says itself there, else by its name.
+ */
+function entriesOf(
+  source: StoredSource,
+  installs: readonly PluginInstall[],
+  insides: ReadonlyMap<string, Inside>,
+): AvailablePlugin[] {
   const { sourceId } = source;
   const installed = new Map(
     installs
@@ -271,10 +276,11 @@ function entriesOf(source: StoredSource, installs: readonly PluginInstall[]): Li
   return plugins.map((entry) => {
     const { name, displayName, description, version, category, keywords, author } = entry;
     const state = offeredStateOf(source, name);
+    const inside = insides.get(name);
     return {
       sourceId,
       name,
-      title: titleOf({ name, displayName }),
+      title: titleOf({ name, displayName: displayName ?? inside?.displayName }),
       description,
       ...(version === undefined ? {} : { version }),
       ...(category === undefined ? {} : { category }),
@@ -285,6 +291,8 @@ function entriesOf(source: StoredSource, installs: readonly PluginInstall[]): Li
       state: state?.state ?? 'not_read',
       commit: state?.commit ?? null,
       problem: state?.state === 'refused' ? state.problem : null,
+      counts: inside?.counts ?? null,
+      serverHosts: inside?.serverHosts ?? [],
     };
   });
 }
@@ -408,7 +416,9 @@ type PlannedPlugin = {
 /** How many plugins one query reads, so that only so many are in memory at once. */
 export const INSIDES_PER_READ = 50;
 
-type Inside = Pick<AvailablePlugin, 'counts' | 'serverHosts'>;
+type Inside = Pick<AvailablePlugin, 'counts' | 'serverHosts'> & {
+  displayName: string | undefined;
+};
 
 /**
  * What is inside a source's ready plugins, by their names: a few facts of each, from what was last
@@ -435,7 +445,9 @@ async function insidesOf(
       const found = ready.get(name);
       if (found?.digest !== digest || folderKey(found) !== key) continue;
       const { summary } = found;
-      insides.set(name, { counts: countsOf(summary), serverHosts: serverHostsOf(summary) });
+      const { displayName } = summary;
+      const serverHosts = serverHostsOf(summary);
+      insides.set(name, { counts: countsOf(summary), serverHosts, displayName });
     }
   }
   return insides;
@@ -452,10 +464,7 @@ async function availableOf(
   const insides = mayReadSource(caller.role, source)
     ? await insidesOf(ports, source)
     : new Map<string, Inside>();
-  return entriesOf(source, installs).map((entry) => ({
-    ...entry,
-    ...(insides.get(entry.name) ?? { counts: null, serverHosts: [] }),
-  }));
+  return entriesOf(source, installs, insides);
 }
 
 const reading = (
