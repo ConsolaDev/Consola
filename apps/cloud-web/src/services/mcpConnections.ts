@@ -157,11 +157,14 @@ function isFactoryView(value: unknown): value is FactoryMcpConnections {
 export type NoClientSecret =
   | { kind: 'no-client-secret'; reason: NoClientSecretReason }
   /** The token address is on another host than the person was shown: nothing was sent there. */
-  | { kind: 'token-host-moved' };
+  | { kind: 'token-host-moved' }
+  /** It is on another site than the server, which the person has to accept first. */
+  | { kind: 'other-site' };
 
 function clientSecretAnswer(error: unknown): NoClientSecret | null {
   const code = codeOf(error);
   if (code === 'token_host_moved') return { kind: 'token-host-moved' };
+  if (code === 'other_site') return { kind: 'other-site' };
   if (code === 'no_client_credentials' && isObject(error) && isNoClientSecretReason(error.reason)) {
     return { kind: 'no-client-secret', reason: error.reason };
   }
@@ -178,6 +181,7 @@ export type NewCredentials =
       clientId: string;
       clientSecret: string;
       scope: string;
+      acceptsOtherSite: boolean;
     };
 
 export type CredentialsAnswer =
@@ -186,6 +190,7 @@ export type CredentialsAnswer =
   | { kind: 'check-failed'; reason: CheckFailure }
   | { kind: 'address-changed' }
   | { kind: 'connection-changed' }
+  | { kind: 'too-many' }
   | NoClientSecret
   | Invalid
   | Failure;
@@ -321,14 +326,23 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
     async add(workspace, draft) {
       try {
         const { name, displayName, url, scheme, auth, apiKey, owner, grants } = draft;
-        const { clientId, clientSecret, scope, tokenHost } = draft;
+        const { clientId, clientSecret, scope, tokenHost, acceptsOtherSite } = draft;
         const header = draft.header.trim();
         // Each way sends its own secret and no other: what was typed for another stays here.
         const reach =
           auth === 'oauth'
             ? { auth, apiKey: '' }
             : auth === 'client_credentials'
-              ? { auth, apiKey: '', clientId, clientSecret, scope: scope.trim(), tokenHost }
+              ? {
+                  auth,
+                  apiKey: '',
+                  clientId,
+                  clientSecret,
+                  scope: scope.trim(),
+                  tokenHost,
+                  // Sent only as the person's word, once given.
+                  ...(acceptsOtherSite ? { acceptsOtherSite } : {}),
+                }
               : { auth, ...(header === '' ? {} : { header }), scheme, apiKey };
         const answer = await onWorkspace(workspace.id, (api) =>
           api.POST('/api/mcp-connections', {
@@ -394,7 +408,16 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
                 scheme: credentials.scheme,
                 saveAnyway,
               }
-            : { ...credentials, scope: credentials.scope.trim(), saveAnyway };
+            : {
+                auth: credentials.auth,
+                url: credentials.url,
+                tokenHost: credentials.tokenHost,
+                clientId: credentials.clientId,
+                clientSecret: credentials.clientSecret,
+                scope: credentials.scope.trim(),
+                ...(credentials.acceptsOtherSite ? { acceptsOtherSite: true } : {}),
+                saveAnyway,
+              };
         const answer = await onWorkspace(workspace.id, (api) =>
           api.PUT('/api/mcp-connections/{connectionId}/credentials', {
             params: { path: { connectionId } },
@@ -407,6 +430,8 @@ export function createMcpConnectionsService(options: ApiOptions = {}): McpConnec
           return { kind: 'changed', connection: data };
         }
         if (response.status === 400) return invalidOf(error) ?? UNAVAILABLE;
+        // Too many tries, by whatever name: the status says it.
+        if (Number(response.status) === 429) return { kind: 'too-many' };
         if (response.status === 409) {
           const refusal: unknown = error;
           const code = codeOf(refusal);

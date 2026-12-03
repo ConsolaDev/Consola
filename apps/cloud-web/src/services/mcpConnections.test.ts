@@ -46,6 +46,7 @@ const draft: McpDraft = {
   ...NO_SECRETS,
   apiKey: 'sk-secret-1',
   tokenHost: '',
+  acceptsOtherSite: false,
   owner: { kind: 'workspace' },
   grants: [{ factoryId: 'f-1', access: 'read' }],
 };
@@ -173,6 +174,7 @@ describe('a service account', () => {
     clientId: 'client-1',
     clientSecret: 'cs-secret-1',
     scope: ' read:me ',
+    acceptsOtherSite: false,
   } as const;
 
   it('is added with its ID and secret, the host it goes to, and nothing typed for another way', async () => {
@@ -234,8 +236,9 @@ describe('a service account', () => {
     const answer = await service.setCredentials(SPROCKET, 'c-1', secret);
     expect(answer).toEqual({ kind: 'changed', connection: acting });
     expect(JSON.stringify(answer)).not.toContain('cs-secret-1');
+    const { acceptsOtherSite: _, ...rest } = secret;
     expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({
-      ...secret,
+      ...rest,
       scope: 'read:me',
       saveAnyway: false,
     });
@@ -249,6 +252,39 @@ describe('a service account', () => {
     });
   });
 
+  it('sends the person’s word that another site may have the secret, only once given', async () => {
+    const trusted = { ...secret, acceptsOtherSite: true };
+    const { service, seen } = harness({
+      [path]: { status: 200, body: acting },
+      'POST /api/mcp-connections': { status: 201, body: acting },
+    });
+    await service.setCredentials(SPROCKET, 'c-1', trusted);
+    await service.add(SPROCKET, { ...draft, ...trusted });
+    await service.add(SPROCKET, { ...draft, ...secret });
+    expect(seen.map(({ body }) => JSON.parse(body).acceptsOtherSite)).toEqual([
+      true,
+      true,
+      undefined,
+    ]);
+    const route = {
+      status: 409,
+      body: {
+        error: 'other_site',
+        serverHost: 'mcp.sprocket.example',
+        tokenHost: 'auth.catalog-portal.example',
+      },
+    };
+    expect(
+      await harness({ [path]: route }).service.setCredentials(SPROCKET, 'c-1', secret),
+    ).toEqual({ kind: 'other-site' });
+    expect(
+      await harness({ 'POST /api/mcp-connections': route }).service.add(SPROCKET, {
+        ...draft,
+        ...secret,
+      }),
+    ).toEqual({ kind: 'other-site' });
+  });
+
   it('reads every way a change comes to nothing', async () => {
     for (const [status, body, kind] of [
       [
@@ -259,6 +295,7 @@ describe('a service account', () => {
       [409, { error: 'check_failed', reason: 'whatever' }, { kind: 'unavailable' }],
       [409, { error: 'address_changed' }, { kind: 'address-changed' }],
       [409, { error: 'connection_changed' }, { kind: 'connection-changed' }],
+      [429, { error: 'too_many_sign_ins' }, { kind: 'too-many' }],
       [409, { error: 'workspace_switched' }, { kind: 'switched' }],
       [404, { error: 'connection_not_found' }, { kind: 'not-found' }],
       [503, { error: 'relay_unavailable' }, { kind: 'relay-unavailable' }],

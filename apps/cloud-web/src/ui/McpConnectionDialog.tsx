@@ -274,7 +274,12 @@ export function McpConnectionDialog({
     actAs === null
       ? draft
       : withAuth(
-          { ...draft, ...acts.secrets, tokenHost: acts.token?.tokenHost ?? '' },
+          {
+            ...draft,
+            ...acts.secrets,
+            tokenHost: acts.token?.tokenHost ?? '',
+            acceptsOtherSite: acts.needsTrust && acts.trusts,
+          },
           authOf(actAs, method),
           start,
         );
@@ -285,7 +290,7 @@ export function McpConnectionDialog({
    * allows (`pluginAddressProblem`).
    */
   function formProblems(): McpProblems {
-    const problems = { ...mcpFormProblems(editing ? draft : toAdd, editing) };
+    const problems = { ...mcpFormProblems(editing ? draft : toAdd, editing, current?.url) };
     if (!editing && actAs === null) {
       delete problems.apiKey;
       delete problems.header;
@@ -357,7 +362,13 @@ export function McpConnectionDialog({
         }),
       });
       // What was shown of the server no longer holds: it is asked again.
-      if (answer.kind === 'token-host-moved' || answer.kind === 'no-client-secret') acts.askAgain();
+      if (
+        answer.kind === 'token-host-moved' ||
+        answer.kind === 'other-site' ||
+        answer.kind === 'no-client-secret'
+      ) {
+        acts.askAgain();
+      }
     }
   }
 
@@ -400,7 +411,7 @@ export function McpConnectionDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || (acts.needsTrust && !acts.trusts)) return;
     setTried(true);
     setRefused({});
     const problems = formProblems();
@@ -677,7 +688,7 @@ export function McpConnectionDialog({
                     {addressNote !== null && (
                       <p className="hint">
                         <Words text={addressNote} />
-                        {editing && draft.auth !== 'api_key' && ` ${movedWords(draft.auth)}`}
+                        {editing && ` ${movedWords(draft.auth)}`}
                       </p>
                     )}
                   </div>
@@ -855,7 +866,11 @@ export function McpConnectionDialog({
                 ref={submitButton}
                 type="submit"
                 className="button primary"
-                disabled={pending || (current !== null && !editChanges(current, draft))}
+                disabled={
+                  pending ||
+                  (acts.needsTrust && !acts.trusts) ||
+                  (current !== null && !editChanges(current, draft))
+                }
               >
                 {pending
                   ? editing

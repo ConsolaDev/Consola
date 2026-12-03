@@ -221,9 +221,14 @@ export function toolsReadWords(names: McpTools['names']): string {
 
 /** What another address does to what a connection holds. */
 export function movedWords(auth: McpConnection['auth']): string {
-  return auth === 'oauth'
-    ? 'Changing it forgets its sign-in: sign in again after.'
-    : `Changing it forgets its ${HELD_WORDS[auth]}: enter them again after.`;
+  switch (auth) {
+    case 'oauth':
+      return 'Changing it forgets its sign-in: sign in again after.';
+    case 'api_key':
+      return 'Changing it needs the key again.';
+    case 'client_credentials':
+      return 'Changing it forgets its client ID and secret: enter them again after.';
+  }
 }
 
 /** What a connection holds to prove who it is. */
@@ -349,7 +354,12 @@ export function otherTokenSiteWarning(
 ): string | null {
   return to.sameSite
     ? null
-    : `Careful: ${to.tokenHost} and ${hostOf(url)} are different sites, so different people may run them. Continue only if you trust ${to.tokenHost} with this secret.`;
+    : `Careful: ${to.tokenHost} and ${hostOf(url)} are different sites, so different people may run them.`;
+}
+
+/** What the person says before a client secret goes to another site. */
+export function trustWords(url: string, tokenHost: string): string {
+  return `I trust ${hostOf(url)}: it will get access to what this account can reach at ${tokenHost}’s service.`;
 }
 
 /**
@@ -471,7 +481,7 @@ export function signInHealthWords(
 
 /** A service account's health, said for its client ID and secret. */
 export function serviceAccountHealthWords(
-  { health, reconnectReason }: ConnectionHealthFacts,
+  { health, reconnectReason, serviceAccount }: ConnectionHealthFacts,
   place: McpHealthPlace,
 ): string | null {
   const manages = place === 'servers' || place === 'servers-no-relay';
@@ -485,6 +495,19 @@ export function serviceAccountHealthWords(
         ? 'The service refused its client ID and secret, or the token they gave.'
         : 'It needs its client ID and secret again.';
     return `${why} ${manages ? `Press ${ENTER_CREDENTIALS}.` : again}`;
+  }
+  if (health === 'unreachable') {
+    const where =
+      serviceAccount === null ? '' : `, or ${serviceAccount.tokenHost} where its secret goes,`;
+    const fix =
+      place === 'servers'
+        ? 'Press Check to try again.'
+        : place === 'servers-no-relay'
+          ? 'Check its address with Edit.'
+          : place === 'factory'
+            ? `An owner or admin can check it in ${MCPS_PLACE}.`
+            : 'Ask an owner or admin to check it.';
+    return `The server${where} did not answer. ${fix}`;
   }
   if (health !== 'refused') return null;
   return manages
@@ -535,6 +558,8 @@ export function credentialsWords(
     | { kind: 'address-changed' }
     | { kind: 'connection-changed' }
     | { kind: 'token-host-moved' }
+    | { kind: 'other-site' }
+    | { kind: 'too-many' }
     | { kind: 'no-client-secret'; reason: NoClientSecretReason },
   { url, method, tokenHost }: { url: string; method: ServiceMethod; tokenHost: string | null },
 ): string {
@@ -547,6 +572,10 @@ export function credentialsWords(
       return 'Someone else changed who it acts as meanwhile, so nothing of yours was saved. Look at it now, then try again.';
     case 'token-host-moved':
       return 'This server would now have the secret sent somewhere else than you were told, so it wasn’t sent. Look at where, then try again.';
+    case 'other-site':
+      return 'This server’s secret goes to another site, so it wasn’t sent. Say that you trust it, then try again.';
+    case 'too-many':
+      return 'You tried too many times in the last ten minutes. Wait a few minutes, then try again.';
     case 'no-client-secret':
       return clientSecretOffWords(answer.reason);
     default:
@@ -598,7 +627,7 @@ export const NOTHING_CHANGED = 'Nothing changed';
 /** What a connection's health is said from. */
 export type ConnectionHealthFacts = Pick<
   McpConnection,
-  'auth' | 'actsAs' | 'health' | 'reconnectReason'
+  'auth' | 'actsAs' | 'serviceAccount' | 'health' | 'reconnectReason'
 >;
 
 /** A connection's health in words, for what it proves who it is with: a key, or a sign-in. */
@@ -616,10 +645,7 @@ export function connectionHealthWords(
 }
 
 /** What a connection's state is said from. */
-export type ConnectionFacts = Pick<
-  McpConnection,
-  'auth' | 'actsAs' | 'serviceAccount' | 'health' | 'reconnectReason'
->;
+export type ConnectionFacts = ConnectionHealthFacts;
 
 /** A connection's health in a word or two, beside its row, for what it proves who it is with. */
 export function connectionHealthLabel(connection: ConnectionFacts): string {

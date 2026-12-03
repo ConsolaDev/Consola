@@ -44,6 +44,7 @@ import {
   SIGN_IN_NOT_KNOWN,
   signInOffWords,
   signInUnknownWords,
+  trustWords,
   whereSecretGoes,
   YOU,
   YOU_LINE,
@@ -498,6 +499,16 @@ function ServiceAccountFields({
             <TriangleAlert size={14} aria-hidden="true" />
             {otherSite}
           </p>
+        )}
+        {otherSite !== null && token !== null && (
+          <label className="act-as-trust">
+            <input
+              type="checkbox"
+              checked={state.trusts}
+              onChange={(event) => state.trust(event.target.checked)}
+            />
+            <span>{trustWords(url, token.tokenHost)}</span>
+          </label>
         )}
       </div>
       <div className="act-as-more">

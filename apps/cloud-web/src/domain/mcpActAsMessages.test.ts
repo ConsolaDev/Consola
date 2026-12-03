@@ -19,6 +19,7 @@ import {
   serverNameOf,
   signInOffWords,
   submitWords,
+  trustWords,
   whereSecretGoes,
 } from './mcpConnectionMessages';
 
@@ -211,6 +212,15 @@ describe('how a service account’s connection stands', () => {
     expect(connectionHealthWords(refused, 'member')).toContain('Ask an owner or admin');
   });
 
+  it('says both places that may not have answered, the server and where its secret goes', () => {
+    const words = connectionHealthWords({ ...base, health: 'unreachable' }, 'servers');
+    expect(words).toContain('auth.atlassian.com');
+    expect(words).toMatch(/press Check/i);
+    expect(connectionHealthWords({ ...base, health: 'unreachable' }, 'member')).toContain(
+      'Ask an owner or admin',
+    );
+  });
+
   it('asks for its credentials once its address changed', () => {
     const moved = { ...base, serviceAccount: null, health: 'needs_reconnect' } as const;
     expect(connectionHealthLabel(moved)).toBe('Credentials needed');
@@ -263,6 +273,8 @@ describe('a change that came to nothing', () => {
     expect(credentialsWords({ kind: 'token-host-moved' }, { ...at, method })).toMatch(
       /wasn’t sent/,
     );
+    expect(credentialsWords({ kind: 'other-site' }, { ...at, method })).toMatch(/wasn’t sent/);
+    expect(credentialsWords({ kind: 'too-many' }, { ...at, method })).toMatch(/Wait a few minutes/);
     expect(credentialsWords({ kind: 'address-changed' }, { ...at, method })).toMatch(
       /nothing was sent/,
     );
@@ -284,6 +296,9 @@ describe('a change that came to nothing', () => {
       tokenHost: 'login.sprocket.example',
       sameSite: false,
     });
+    expect(trustWords(at.url, 'login.sprocket.example')).toBe(
+      'I trust mcp.atlassian.com: it will get access to what this account can reach at login.sprocket.example’s service.',
+    );
     expect(words).toContain('login.sprocket.example');
     expect(words).toContain('mcp.atlassian.com');
   });

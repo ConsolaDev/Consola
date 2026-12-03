@@ -74,6 +74,8 @@ export type McpDraft = Secrets & {
   scheme: McpScheme;
   auth: McpAuth;
   tokenHost: string;
+  /** The person's word that `tokenHost` may have the secret though it is another site. */
+  acceptsOtherSite: boolean;
   owner: Owner;
   grants: Array<{ factoryId: string; access: McpAccess }>;
 };
@@ -256,6 +258,7 @@ export function newMcpDraft(owner: Owner, start?: McpStart): McpDraft {
     auth: 'api_key',
     ...NO_SECRETS,
     tokenHost: '',
+    acceptsOtherSite: false,
     owner,
     grants: owner.kind === 'factory' ? [{ factoryId: owner.factoryId, access: 'read' }] : [],
     ...start?.draft,
@@ -277,6 +280,7 @@ export function draftOf(connection: McpConnection): McpDraft {
     auth: connection.auth,
     ...NO_SECRETS,
     tokenHost: '',
+    acceptsOtherSite: false,
     owner: connection.owner,
     grants: connection.grants.map((grant) => ({ ...grant })),
   };
@@ -345,9 +349,13 @@ export function withKeyOption<Held extends KeyHeader>(held: Held, option: KeyOpt
 /**
  * What the dialog says is wrong before sending: the API's rules (`checkMcpDraft`), and a header
  * to name when the key goes in another one.
+ * `was` is an edit's address as it stands: another one needs the key again, which it was never given.
  */
-export function mcpFormProblems(draft: McpDraft, editing: boolean): McpProblems {
+export function mcpFormProblems(draft: McpDraft, editing: boolean, was?: string): McpProblems {
   const problems = checkMcpDraft(draft, editing);
+  if (was !== undefined && draft.auth === 'api_key' && draft.apiKey === '' && draft.url !== was) {
+    problems.apiKey = 'Enter the key again: the address changed.';
+  }
   const header = draft.auth === 'api_key' ? keyHeaderProblem(draft) : null;
   return header === null || problems.header ? problems : { ...problems, header };
 }
@@ -612,6 +620,14 @@ export function withAuth(draft: McpDraft, auth: McpAuth, start?: McpStart): McpD
   if (auth === 'oauth') return { ...draft, ...NO_SECRETS, auth, header: '', scheme: 'bearer' };
   if (draft.auth !== 'oauth' || start === undefined) return { ...draft, auth };
   return { ...draft, auth, header: start.draft.header, scheme: start.draft.scheme };
+}
+
+/** Whether the person has to say that a client secret may go to another site than the server's. */
+export function needsTrust(
+  method: ServiceMethod,
+  to: { tokenHost: string; sameSite: boolean } | null,
+): boolean {
+  return method === 'client_credentials' && to !== null && !to.sameSite;
 }
 
 /** How a connection proves who it is, for who it acts as. */

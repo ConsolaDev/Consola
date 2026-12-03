@@ -336,6 +336,7 @@ function ChangeActsAs({
             clientId: secrets.clientId,
             clientSecret: secrets.clientSecret,
             scope: secrets.scope,
+            acceptsOtherSite: acts.needsTrust && acts.trusts,
           },
       saveAnyway,
     );
@@ -367,7 +368,13 @@ function ChangeActsAs({
       words: credentialsWords(answer, { url, method, tokenHost: token?.tokenHost ?? null }),
       saveAnyway: maySaveAnyway(answer, method),
     });
-    if (answer.kind === 'token-host-moved' || answer.kind === 'no-client-secret') acts.askAgain();
+    if (
+      answer.kind === 'token-host-moved' ||
+      answer.kind === 'other-site' ||
+      answer.kind === 'no-client-secret'
+    ) {
+      acts.askAgain();
+    }
     if (
       answer.kind === 'not-found' ||
       answer.kind === 'address-changed' ||
@@ -379,7 +386,7 @@ function ChangeActsAs({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending !== null) return;
+    if (pending !== null || (acts.needsTrust && !acts.trusts)) return;
     settle();
     setTried(true);
     if (actAs === null) {
@@ -481,7 +488,11 @@ function ChangeActsAs({
           ref={submitButton}
           type="submit"
           className="item-button primary"
-          disabled={pending !== null || (actAs === null && offer.kind === 'asking')}
+          disabled={
+            pending !== null ||
+            (acts.needsTrust && !acts.trusts) ||
+            (actAs === null && offer.kind === 'asking')
+          }
         >
           {pending === 'change' && (
             <LoaderCircle className="mcps-spin" size={14} aria-hidden="true" />

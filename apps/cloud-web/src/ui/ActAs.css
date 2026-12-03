@@ -297,6 +297,25 @@
   margin-top: 3px;
 }
 
+/* The person's word that another site may have the secret. */
+.act-as-trust {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--gray-12);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.act-as-trust input {
+  flex-shrink: 0;
+  margin: 2px 0 0;
+  accent-color: var(--accent-9);
+}
+
 /* How to get one, and how it is sent: closed they share a line, open each takes its own. */
 .act-as-more {
   display: flex;

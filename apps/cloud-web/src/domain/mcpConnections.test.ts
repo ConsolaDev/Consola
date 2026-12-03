@@ -18,6 +18,7 @@ import {
   mcpDialogClosed,
   mcpDialogKey,
   mcpFormProblems,
+  needsTrust,
   mcpReadAnswered,
   mcpReadAsked,
   fillInWords,
@@ -64,6 +65,7 @@ const draft: McpDraft = {
   ...NO_SECRETS,
   apiKey: 'sk-sprocket-1',
   tokenHost: '',
+  acceptsOtherSite: false,
   owner: { kind: 'workspace' },
   grants: [],
 };
@@ -679,6 +681,29 @@ describe('what a server takes, from how its address stands', () => {
     });
     expect(tokenTo({ ...offered, ...closed })).toBeNull();
     expect(tokenTo({ kind: 'asking', url })).toBeNull();
+  });
+});
+
+describe('a key and another address', () => {
+  const held: McpDraft = { ...draft, apiKey: '' };
+
+  it('asks for the key again, which the new address was never given', () => {
+    const moved = { ...held, url: 'https://mcp.catalog-portal.example/mcp' };
+    expect(mcpFormProblems(moved, true, held.url).apiKey).toMatch(/Enter the key again/);
+    expect(mcpFormProblems({ ...moved, apiKey: 'sk-2' }, true, held.url)).toEqual({});
+    expect(mcpFormProblems(held, true, held.url)).toEqual({});
+    // A sign-in or a service account has no key to give again: the API forgets what it holds.
+    expect(mcpFormProblems({ ...moved, auth: 'oauth' }, true, held.url)).toEqual({});
+  });
+});
+
+describe('a client secret that goes to another site', () => {
+  it('needs the person’s word, for that very server and host', () => {
+    const elsewhere = { tokenHost: 'auth.sprocket.example', sameSite: false };
+    expect(needsTrust('client_credentials', elsewhere)).toBe(true);
+    expect(needsTrust('client_credentials', { ...elsewhere, sameSite: true })).toBe(false);
+    expect(needsTrust('api_key', elsewhere)).toBe(false);
+    expect(needsTrust('client_credentials', null)).toBe(false);
   });
 });
 

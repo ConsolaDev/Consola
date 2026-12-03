@@ -321,7 +321,12 @@ describe('signing in (CON-270)', () => {
   });
 
   it('never speaks of a key to someone who signed in', () => {
-    const signedIn = { auth: 'oauth' as const, actsAs: 'p-1', reconnectReason: null };
+    const signedIn = {
+      auth: 'oauth' as const,
+      actsAs: 'p-1',
+      serviceAccount: null,
+      reconnectReason: null,
+    };
     for (const health of MCP_HEALTHS) {
       for (const place of ['servers', 'servers-no-relay', 'member', 'factory'] as const) {
         const words = connectionHealthWords({ ...signedIn, health }, place);
@@ -335,7 +340,12 @@ describe('signing in (CON-270)', () => {
 
   it('says a sign-in worked without claiming its tools were read, and what was if they were not', () => {
     expect(signInResultWords('connected')).toBe('The connection acts as you.');
-    const facts = { auth: 'oauth' as const, actsAs: 'p-1', reconnectReason: null };
+    const facts = {
+      auth: 'oauth' as const,
+      actsAs: 'p-1',
+      serviceAccount: null,
+      reconnectReason: null,
+    };
     expect(signInResultWords('connected', { ...facts, health: 'ok' })).toBe(
       'The connection acts as you, and its tools were read.',
     );
@@ -351,6 +361,7 @@ describe('signing in (CON-270)', () => {
     const refused = {
       auth: 'oauth' as const,
       actsAs: 'p-1',
+      serviceAccount: null,
       health: 'needs_reconnect' as const,
       reconnectReason: null,
     };
