@@ -127,6 +127,8 @@ export interface FoldEntry extends EntryBase {
   readonly foldId: string;
   readonly label: string;
   readonly open: boolean;
+  /** The rows it is kept open for (`keptOpen`). */
+  readonly kept: readonly string[];
 }
 
 export type TimelineEntry =
@@ -147,6 +149,8 @@ export interface TimelineEntriesInput {
   readonly visibility?: ToolCallVisibility | undefined;
   /** The folds the person opened. */
   readonly openFolds?: ReadonlySet<string> | undefined;
+  /** Rows the person opened while their turn ran: what folds it stays open around them. */
+  readonly keptOpen?: ReadonlySet<string> | undefined;
   /** The embedding app draws MCP apps, so a tool with one is a card. */
   readonly drawsApps?: boolean | undefined;
   /** The embedding app draws Consola's sandbox link card. */
@@ -156,7 +160,13 @@ export interface TimelineEntriesInput {
 /** What the line says while nothing more is known. */
 export const THINKING = 'Thinking';
 
-const ACTIVE_RUN = new Set(['preparing', 'starting', 'running', 'waiting']);
+/** A run that is not over. */
+export const ACTIVE_RUN: ReadonlySet<string> = new Set([
+  'preparing',
+  'starting',
+  'running',
+  'waiting',
+]);
 const ACTIVE_ITEM = new Set(['pending', 'running', 'waiting']);
 const NO_FOLDS: ReadonlySet<string> = new Set();
 
@@ -244,6 +254,7 @@ interface PartInput {
   readonly live: boolean;
   readonly visibility: ToolCallVisibility;
   readonly openFolds: ReadonlySet<string>;
+  readonly keptOpen: ReadonlySet<string>;
   readonly drawsApps: boolean;
   readonly drawsSandboxLinks: boolean;
   readonly latestRunId: RunId | null;
@@ -257,7 +268,7 @@ interface PartInput {
 
 /** The entries of one part of a thread, which shares no run with any other. */
 function partEntries(input: PartInput): readonly TimelineEntry[] {
-  const { live, visibility, openFolds, turn, runs, requests } = input;
+  const { live, visibility, openFolds, keptOpen, turn, runs, requests } = input;
   const everyNode = timelineNodes(input.rows, {
     drawsApps: input.drawsApps,
     drawsSandboxLinks: input.drawsSandboxLinks,
@@ -297,10 +308,10 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
     : new Map<string, TurnFold>();
   const attempts = attemptFolds(nodes, failed, liveSubagents, retained);
 
+  const keptIn = (fold: TurnFold) => [...keptOpen].filter((row) => fold.hidden.has(row));
+  const opened = (fold: TurnFold) => openFolds.has(fold.id) || keptIn(fold).length > 0;
   const hiddenBy = (folds: ReadonlyMap<string, TurnFold>): ReadonlySet<string> =>
-    new Set(
-      [...folds.values()].flatMap((fold) => (openFolds.has(fold.id) ? [] : [...fold.hidden])),
-    );
+    new Set([...folds.values()].flatMap((fold) => (opened(fold) ? [] : [...fold.hidden])));
   const hiddenByTurn = hiddenBy(turns);
   const hiddenByAttempt = hiddenBy(attempts);
   const hidden = (node: TimelineNode) =>
@@ -370,7 +381,8 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
         key: `turn:${turnFold.id}`,
         foldId: turnFold.id,
         label: turnFold.label,
-        open: openFolds.has(turnFold.id),
+        open: opened(turnFold),
+        kept: keptIn(turnFold),
       });
     }
     if (hiddenByTurn.has(node.key)) continue;
@@ -381,7 +393,8 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
         key: attemptFold.id,
         foldId: attemptFold.id,
         label: attemptFold.label,
-        open: openFolds.has(attemptFold.id),
+        open: opened(attemptFold),
+        kept: keptIn(attemptFold),
       });
     }
     if (hiddenByAttempt.has(node.key)) continue;
@@ -575,7 +588,12 @@ function sameEntry(one: TimelineEntry, other: TimelineEntry): boolean {
     case 'thinking':
       return other.kind === 'thinking' && one.label === other.label;
     default:
-      return other.kind === one.kind && one.label === other.label && one.open === other.open;
+      return (
+        other.kind === one.kind &&
+        one.label === other.label &&
+        one.open === other.open &&
+        sameAll(one.kept, other.kept)
+      );
   }
 }
 
@@ -611,6 +629,7 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
       live,
       visibility = 'showAll',
       openFolds = NO_FOLDS,
+      keptOpen = NO_FOLDS,
       drawsApps = false,
       drawsSandboxLinks = false,
     } = input;
@@ -642,6 +661,7 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
         live,
         visibility,
         openFolds,
+        keptOpen,
         drawsApps,
         drawsSandboxLinks,
         // Which run is the latest matters to the part that holds it.
@@ -671,6 +691,7 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
         live,
         visibility,
         openFolds,
+        keptOpen,
         drawsApps,
         drawsSandboxLinks,
         latestRunId,

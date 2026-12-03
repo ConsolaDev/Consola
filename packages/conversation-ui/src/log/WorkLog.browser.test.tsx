@@ -938,6 +938,71 @@ describe('a turn under way', () => {
     expect(line(container, 'Ran 2 commands')).toBe(head);
   });
 
+  describe('that ends with a row open', () => {
+    const steps = (end: 'running' | 'completed') =>
+      threadOf(
+        [
+          asked,
+          doing('a', 'Step one', 'completed'),
+          doing('b', 'Step two', 'completed'),
+          answer('end', 'Done.', {
+            at: 700,
+            streaming: end === 'running',
+            status: end,
+          }),
+        ],
+        [run(RUN_1, end, { to: end === 'running' ? null : 760 })],
+      );
+    const fold = (container: HTMLElement) =>
+      container.querySelector<HTMLButtonElement>('.cui-log-turn-button');
+
+    it('stays as it is, until the person folds it by its line', async () => {
+      const { source } = sourceOf();
+      const { container, redraw } = await draw(steps('running'), {
+        status: 'live',
+        itemSource: source,
+      });
+      await press(container, 'Ran 2 commands');
+      await press(container, 'Step one');
+      const body = container.querySelector('.cui-log-body');
+      await redraw(steps('completed'), { status: 'live', itemSource: source });
+      expect(fold(container)?.textContent).toContain('Worked for');
+      expect(fold(container)?.getAttribute('aria-expanded')).toBe('true');
+      expect(container.querySelector('.cui-log-body')).toBe(body);
+      // Closing what was open folds nothing away.
+      await press(container, 'Step one');
+      await press(container, 'Ran 2 commands');
+      expect(container.textContent).toContain('Ran 2 commands');
+      // Its line does, and it opens by its line alone from then on.
+      await act(async () => fold(container)?.click());
+      await frames();
+      expect(fold(container)?.getAttribute('aria-expanded')).toBe('false');
+      expect(container.textContent).not.toContain('Ran 2 commands');
+      await redraw(steps('completed'), {
+        status: 'live',
+        itemSource: source,
+        key: 'again',
+      } as Props);
+      expect(fold(container)?.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('folds away when what was open was closed again, or opened once it was over', async () => {
+      const { container, redraw } = await draw(steps('running'), { status: 'live' });
+      await press(container, 'Ran 2 commands');
+      await press(container, 'Ran 2 commands');
+      await redraw(steps('completed'), { status: 'live' });
+      expect(fold(container)?.getAttribute('aria-expanded')).toBe('false');
+      // A row opened in a turn that is over keeps nothing open.
+      await act(async () => fold(container)?.click());
+      await frames();
+      await press(container, 'Ran 2 commands');
+      await act(async () => fold(container)?.click());
+      await frames();
+      await redraw(steps('completed'), { status: 'live', key: 'again' } as Props);
+      expect(fold(container)?.getAttribute('aria-expanded')).toBe('false');
+    });
+  });
+
   it('hides the steps the person’s setting hides', async () => {
     const thread_ = threadOf([asked, doing('a', 'Step one', 'running')], RUNNING);
     const { container, redraw } = await draw(thread_, {

@@ -51,7 +51,7 @@ export function FoldView({ entry }: { readonly entry: FoldEntry }) {
           className="cui-log-turn-button"
           onClick={() => {
             hold();
-            state.setFold(entry.foldId, !entry.open);
+            state.setFold(entry.foldId, !entry.open, entry.kept);
           }}
           type="button"
         >

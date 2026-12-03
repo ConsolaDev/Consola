@@ -26,7 +26,8 @@ export function revealOpened(scroller: HTMLElement): () => void {
   const stopped = () => stop();
 
   const follow = (line: Element) => {
-    const body = document.getElementById(line.getAttribute('aria-controls') ?? '');
+    const id = line.getAttribute('aria-controls');
+    const body = id === null ? null : scroller.querySelector(`#${CSS.escape(id)}`);
     if (body === null) return;
     const observer = new ResizeObserver(() => bringIntoSight(scroller, line, body));
     observer.observe(body);

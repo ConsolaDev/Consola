@@ -37,7 +37,7 @@ import { LogContext } from '../log/context.ts';
 import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
-import { entryItems, makeTimelineEntries } from './entries.ts';
+import { ACTIVE_RUN, entryItems, makeTimelineEntries } from './entries.ts';
 import type { TimelineEntry } from './entries.ts';
 import { revealOpened } from './reveal.ts';
 import { timelineRows } from './rows.ts';
@@ -178,6 +178,7 @@ export function ConversationTimeline({
     [projection?.thread.id],
   );
   const openFolds = useSyncExternalStore(logState.subscribe, () => logState.folds);
+  const keptOpen = useSyncExternalStore(logState.subscribe, () => logState.keptOpen);
   // A stored record has no status, and a thread its host refused runs nothing here.
   const live = status !== undefined && status !== 'failed';
   const drawsApps = appHost !== undefined;
@@ -194,6 +195,7 @@ export function ConversationTimeline({
             live,
             visibility: toolCallVisibility,
             openFolds: openFolds.size === 0 ? NO_FOLDS : openFolds,
+            keptOpen: keptOpen.size === 0 ? NO_FOLDS : keptOpen,
             drawsApps,
             drawsSandboxLinks,
           }),
@@ -204,10 +206,25 @@ export function ConversationTimeline({
       live,
       toolCallVisibility,
       openFolds,
+      keptOpen,
       drawsApps,
       drawsSandboxLinks,
     ],
   );
+  // What the person opens in a turn that runs keeps the turn open around it once it ends.
+  useEffect(() => {
+    const running = new Set(
+      live
+        ? (projection?.runs ?? []).flatMap(({ id, status: run }) =>
+            ACTIVE_RUN.has(run) ? [String(id)] : [],
+          )
+        : [],
+    );
+    logState.follow((row) => {
+      const runId = rows.findLast(({ key }) => key === row)?.item.runId;
+      return runId === null ? running.size > 0 : running.has(String(runId));
+    });
+  }, [logState, projection, rows, live]);
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
   const originsKey = (imageOrigins ?? []).join('\n');
