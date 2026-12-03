@@ -1,3 +1,4 @@
+import { keptListOf } from '../../shared/pluginLists.js';
 import { sameRepository } from '../../shared/pluginPlace.js';
 import { SYNC_CUT_OFF_SECONDS } from '../../shared/pluginSync.js';
 import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
@@ -84,9 +85,9 @@ export type Listing = {
 };
 
 /** A marketplace a workspace added, with its listing, wherever that is stored. */
-export type StoredMarketplace = {
+export type StoredSource = {
   workspaceId: string;
-  marketplaceId: string;
+  sourceId: string;
   /** As GitHub writes it, as of the last sync. */
   repository: string;
   /** Its id on GitHub, which a rename keeps and another repository of its name never has. */
@@ -102,6 +103,21 @@ export type StoredMarketplace = {
   /** A private one the workspace can no longer read: nothing new is installed or updated from it. */
   isLost: boolean;
 };
+
+/**
+ * Where plugins come from: a public list Consola keeps for every workspace, a public repository (or
+ * a folder of one) that someone linked, or a private repository of the workspace.
+ */
+export type SourceKind = 'list' | 'link' | 'private';
+
+/** A source's kind, worked out of where it is: nothing else says it. */
+export function sourceKindOf(
+  source: Pick<StoredSource, 'private' | 'repositoryId' | 'ref'>,
+): SourceKind {
+  if (source.private) return 'private';
+  const { repositoryId, ref } = source;
+  return keptListOf({ repositoryId, ref, path: '' }) === null ? 'link' : 'list';
+}
 
 /** How many of each a plugin brings. */
 export type PluginCounts = {
@@ -127,7 +143,7 @@ export type InstallFacts = {
 export type PluginInstall = {
   workspaceId: string;
   installId: string;
-  marketplaceId: string;
+  sourceId: string;
   /** The name its marketplace lists it under. */
   name: string;
   /** Where its files are stored, and which. */
@@ -219,7 +235,7 @@ export const isAccessLost = (
  * The most marketplaces a workspace adds and plugins it installs. Each marketplace is read every day
  * and kept, so one workspace never takes more than its part of that work.
  */
-export const MARKETPLACES_MAX = 30;
+export const PRIVATE_SOURCES_MAX = 30;
 export const PLUGINS_INSTALLED_MAX = 200;
 
 /**
@@ -238,23 +254,6 @@ export type InstalledMax = {
   /** What was read of them and of their entries, as kept. */
   read: number;
 };
-
-/**
- * Marketplaces a workspace is offered to add, in this order, until it has: Consola's own first.
- * Each is read exactly as any other is, with no special case.
- */
-export const SUGGESTED_MARKETPLACES = [
-  {
-    repository: 'ConsolaDev/consola-plugins-marketplace',
-    title: 'Consola',
-    description: 'Consola’s own plugins, which connect agents to the tools a team works in.',
-  },
-  {
-    repository: 'anthropics/claude-plugins-official',
-    title: 'Claude Code plugins',
-    description: 'The plugin marketplace Anthropic keeps for Claude Code.',
-  },
-] as const;
 
 /**
  * The most bytes of texts one review shows, so that its answer is bounded and a person reads all of
@@ -301,10 +300,7 @@ export const isSha = (text: string): boolean => SHA.test(text);
  * Whether the person may have a marketplace's repository read: anyone a public one, only who may
  * manage it a private one, since that takes the workspace's own credential.
  */
-export function mayReadMarketplace(
-  role: WorkspaceRole,
-  marketplace: { private: boolean },
-): boolean {
+export function mayReadSource(role: WorkspaceRole, marketplace: { private: boolean }): boolean {
   return !marketplace.private || mayManageConnections(role);
 }
 
@@ -316,7 +312,7 @@ export const entryOf = (marketplace: Marketplace, name: string): MarketplaceEntr
  * repository can no longer be read, or undefined before any sync reached it.
  */
 export function entryStateOf(
-  marketplace: Pick<StoredMarketplace, 'listing' | 'isLost'>,
+  marketplace: Pick<StoredSource, 'listing' | 'isLost'>,
   name: string,
 ): EntryState | undefined {
   const { entries } = marketplace.listing;
@@ -332,7 +328,7 @@ export function entryStateOf(
  */
 export function updateOf(
   install: PluginInstall,
-  marketplace: StoredMarketplace | undefined,
+  marketplace: StoredSource | undefined,
 ): string | null {
   if (!marketplace) return null;
   const now = entryStateOf(marketplace, install.name);
@@ -345,7 +341,7 @@ export function updateOf(
 }
 
 /** A plugin no sync has stored yet, in words. */
-export const NOT_SYNCED_YET = 'Its marketplace has not stored it yet: it syncs on.';
+export const NOT_READ_YET = 'Its marketplace has not stored it yet: it syncs on.';
 
 /** What a plugin needs, and whether the workspace has it. */
 export type DependencyState =
@@ -360,21 +356,19 @@ export type DependencyState =
  */
 export function dependencyState(
   needed: PluginDependency,
-  marketplace: StoredMarketplace,
-  all: { marketplaces: readonly StoredMarketplace[]; installs: readonly PluginInstall[] },
+  marketplace: StoredSource,
+  all: { sources: readonly StoredSource[]; installs: readonly PluginInstall[] },
 ): DependencyState {
   const named = marketplace.listing.marketplace.name;
   const isOwn = needed.marketplace === undefined || needed.marketplace === named;
   const from = new Set(
     isOwn
-      ? [marketplace.marketplaceId]
-      : all.marketplaces
+      ? [marketplace.sourceId]
+      : all.sources
           .filter((each) => each.listing.marketplace.name === needed.marketplace)
-          .map((each) => each.marketplaceId),
+          .map((each) => each.sourceId),
   );
-  const install = all.installs.find(
-    (each) => each.name === needed.name && from.has(each.marketplaceId),
-  );
+  const install = all.installs.find((each) => each.name === needed.name && from.has(each.sourceId));
   if (install) return { status: 'installed', installId: install.installId };
   if (!isOwn) {
     return { status: 'missing', message: 'It is in another marketplace: install it from there.' };
@@ -383,7 +377,7 @@ export function dependencyState(
     return { status: 'missing', message: 'The marketplace does not list it.' };
   }
   const state = entryStateOf(marketplace, needed.name);
-  if (state === undefined) return { status: 'missing', message: NOT_SYNCED_YET };
+  if (state === undefined) return { status: 'missing', message: NOT_READ_YET };
   if (state.state === 'refused') return { status: 'missing', message: state.problem };
   return { status: 'available' };
 }
@@ -391,11 +385,11 @@ export function dependencyState(
 /** The installed plugins that need this one, itself aside. */
 export function neededBy(
   install: PluginInstall,
-  all: { marketplaces: readonly StoredMarketplace[]; installs: readonly PluginInstall[] },
+  all: { sources: readonly StoredSource[]; installs: readonly PluginInstall[] },
 ): PluginInstall[] {
   return all.installs.filter((other) => {
     if (other.installId === install.installId) return false;
-    const marketplace = all.marketplaces.find((each) => each.marketplaceId === other.marketplaceId);
+    const marketplace = all.sources.find((each) => each.sourceId === other.sourceId);
     if (!marketplace) return false;
     return other.facts.dependencies.some((needed) => {
       const state = dependencyState(needed, marketplace, all);

@@ -5,16 +5,17 @@ import { requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
 import {
   deletePlugin,
-  deletePluginMarketplace,
+  deletePluginSource,
   getAvailablePlugins,
   getPlugin,
-  getPluginMarketplace,
   getPluginPreview,
   getPlugins,
+  getPluginSource,
   getPluginUpdate,
   postPluginInstall,
-  postPluginMarketplace,
-  postPluginMarketplaceRefresh,
+  postPluginLink,
+  postPluginRead,
+  postPluginSourceSync,
   postPluginUpdate,
 } from './pluginsContract.js';
 
@@ -23,10 +24,11 @@ export const PLUGIN_ROUTES = [
   getPlugins,
   // Before `getPlugin`, whose path takes any one word after `/api/plugins/`.
   getAvailablePlugins,
-  postPluginMarketplace,
-  getPluginMarketplace,
-  postPluginMarketplaceRefresh,
-  deletePluginMarketplace,
+  postPluginLink,
+  getPluginSource,
+  postPluginSourceSync,
+  deletePluginSource,
+  postPluginRead,
   getPluginPreview,
   postPluginInstall,
   getPlugin,
@@ -46,13 +48,19 @@ export type PluginRouteDeps = {
 };
 
 const NOT_ALLOWED = { error: 'not_allowed' } as const;
-const MARKETPLACE_NOT_FOUND = { error: 'marketplace_not_found' } as const;
+const SOURCE_NOT_FOUND = { error: 'source_not_found' } as const;
 const PLUGIN_NOT_FOUND = { error: 'plugin_not_found' } as const;
 const REPOSITORY_NOT_FOUND = { error: 'repository_not_found' } as const;
 const REPOSITORY_UNAVAILABLE = { error: 'repository_unavailable' } as const;
 const PLUGIN_MOVED = { error: 'plugin_moved' } as const;
+const PLUGIN_NOT_READ = { error: 'plugin_not_read' } as const;
 
-const PLUGIN_NOT_SYNCED = { error: 'plugin_not_synced' } as const;
+const gitHubLimited = (limited: { message: string; resetsAt: string | null }) =>
+  ({
+    error: 'github_rate_limited',
+    message: limited.message,
+    resetsAt: limited.resetsAt,
+  }) as const;
 
 /**
  * Registers the plugins' routes on `app` (CON-268). Each takes `requireCaller` as route
@@ -73,100 +81,116 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
     return c.json(await plugins.available(c.var.caller), 200);
   });
 
-  app.openapi({ ...postPluginMarketplace, middleware: [caller] as const }, async (c) => {
+  app.openapi({ ...postPluginLink, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
-    const answer = await plugins.addMarketplace(c.var.caller, c.req.valid('json'));
+    const answer = await plugins.lookUpLink(c.var.caller, c.req.valid('json').link);
     switch (answer.kind) {
-      case 'added':
-        return c.json(answer.marketplace, 201);
-      case 'invalid-marketplace':
-        return c.json({ error: 'invalid_marketplace', problems: answer.problems } as const, 400);
+      case 'found':
+        return c.json(answer.detail, 200);
+      case 'invalid-source':
+        return c.json({ error: 'invalid_source', problems: answer.problems } as const, 400);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
       case 'repository-not-found':
         return c.json(REPOSITORY_NOT_FOUND, 404);
-      case 'exists':
-        return c.json({ error: 'marketplace_exists' } as const, 409);
       case 'repository-unavailable':
         return c.json(REPOSITORY_UNAVAILABLE, 503);
+      case 'github-limited':
+        return c.json(gitHubLimited(answer), 503);
     }
   });
 
-  app.openapi({ ...getPluginMarketplace, middleware: [caller] as const }, async (c) => {
+  app.openapi({ ...getPluginSource, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
-    const answer = await plugins.marketplace(c.var.caller, c.req.valid('param').marketplaceId);
-    if (answer.kind === 'marketplace-not-found') return c.json(MARKETPLACE_NOT_FOUND, 404);
-    return c.json(answer.marketplace, 200);
+    const answer = await plugins.source(c.var.caller, c.req.valid('param').sourceId);
+    if (answer.kind === 'source-not-found') return c.json(SOURCE_NOT_FOUND, 404);
+    return c.json(answer.detail, 200);
   });
 
-  app.openapi({ ...postPluginMarketplaceRefresh, middleware: [caller] as const }, async (c) => {
+  app.openapi({ ...postPluginSourceSync, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
-    const { marketplaceId } = c.req.valid('param');
-    const answer = await plugins.refreshMarketplace(c.var.caller, marketplaceId);
+    const answer = await plugins.syncSource(c.var.caller, c.req.valid('param').sourceId);
     switch (answer.kind) {
-      case 'refreshed':
-        return c.json(answer.marketplace, 200);
-      case 'invalid-marketplace':
-        return c.json({ error: 'invalid_marketplace', problems: answer.problems } as const, 400);
+      case 'synced':
+        return c.json(answer.source, 200);
+      case 'invalid-source':
+        return c.json({ error: 'invalid_source', problems: answer.problems } as const, 400);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
-      case 'marketplace-not-found':
-        return c.json(MARKETPLACE_NOT_FOUND, 404);
+      case 'source-not-found':
+        return c.json(SOURCE_NOT_FOUND, 404);
       case 'repository-not-found':
         return c.json(REPOSITORY_NOT_FOUND, 404);
       case 'repository-unavailable':
         return c.json(REPOSITORY_UNAVAILABLE, 503);
+      case 'github-limited':
+        return c.json(gitHubLimited(answer), 503);
     }
   });
 
-  app.openapi({ ...deletePluginMarketplace, middleware: [caller] as const }, async (c) => {
+  app.openapi({ ...deletePluginSource, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
-    const { marketplaceId } = c.req.valid('param');
-    const answer = await plugins.removeMarketplace(c.var.caller, marketplaceId);
+    const answer = await plugins.removeSource(c.var.caller, c.req.valid('param').sourceId);
     switch (answer.kind) {
       case 'removed':
         return c.body(null, 204);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
-      case 'marketplace-not-found':
-        return c.json(MARKETPLACE_NOT_FOUND, 404);
+      case 'source-not-found':
+        return c.json(SOURCE_NOT_FOUND, 404);
       case 'in-use':
-        return c.json({ error: 'marketplace_in_use', plugins: answer.plugins } as const, 409);
+        return c.json({ error: 'source_in_use', plugins: answer.plugins } as const, 409);
+    }
+  });
+
+  app.openapi({ ...postPluginRead, middleware: [caller] as const }, async (c) => {
+    c.header('cache-control', 'no-store');
+    const { sourceId, name } = c.req.valid('param');
+    const answer = await plugins.read(c.var.caller, sourceId, name);
+    switch (answer.kind) {
+      case 'read':
+        return c.json(answer.reading, 200);
+      case 'not-allowed':
+        return c.json(NOT_ALLOWED, 403);
+      case 'source-not-found':
+        return c.json(SOURCE_NOT_FOUND, 404);
+      case 'plugin-not-found':
+        return c.json(PLUGIN_NOT_FOUND, 404);
     }
   });
 
   app.openapi({ ...getPluginPreview, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
-    const { marketplaceId, name } = c.req.valid('param');
-    const answer = await plugins.preview(c.var.caller, marketplaceId, name);
+    const { sourceId, name } = c.req.valid('param');
+    const answer = await plugins.preview(c.var.caller, sourceId, name);
     switch (answer.kind) {
       case 'read':
         return c.json(answer.preview, 200);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
-      case 'marketplace-not-found':
-        return c.json(MARKETPLACE_NOT_FOUND, 404);
+      case 'source-not-found':
+        return c.json(SOURCE_NOT_FOUND, 404);
       case 'plugin-not-found':
         return c.json(PLUGIN_NOT_FOUND, 404);
       case 'invalid-plugin':
         return c.json({ error: 'invalid_plugin', problems: answer.problems } as const, 422);
-      case 'not-synced':
-        return c.json(PLUGIN_NOT_SYNCED, 409);
+      case 'not-read':
+        return c.json(PLUGIN_NOT_READ, 409);
     }
   });
 
   app.openapi({ ...postPluginInstall, middleware: [caller] as const }, async (c) => {
     c.header('cache-control', 'no-store');
-    const { marketplaceId, name } = c.req.valid('param');
+    const { sourceId, name } = c.req.valid('param');
     const approved = c.req.valid('json');
-    const answer = await plugins.install(c.var.caller, marketplaceId, name, approved);
+    const answer = await plugins.install(c.var.caller, sourceId, name, approved);
     switch (answer.kind) {
       case 'installed':
         return c.json({ installed: answer.installed, missing: answer.missing }, 201);
       case 'not-allowed':
         return c.json(NOT_ALLOWED, 403);
-      case 'marketplace-not-found':
-        return c.json(MARKETPLACE_NOT_FOUND, 404);
+      case 'source-not-found':
+        return c.json(SOURCE_NOT_FOUND, 404);
       case 'plugin-not-found':
         return c.json(PLUGIN_NOT_FOUND, 404);
       case 'moved':
@@ -175,8 +199,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
         return c.json({ error: 'already_installed' } as const, 409);
       case 'invalid-plugin':
         return c.json({ error: 'invalid_plugin', problems: answer.problems } as const, 422);
-      case 'not-synced':
-        return c.json(PLUGIN_NOT_SYNCED, 409);
+      case 'not-read':
+        return c.json(PLUGIN_NOT_READ, 409);
     }
   });
 
@@ -201,8 +225,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
         return c.json({ error: 'plugin_unlisted' } as const, 409);
       case 'invalid-plugin':
         return c.json({ error: 'invalid_plugin', problems: answer.problems } as const, 422);
-      case 'not-synced':
-        return c.json(PLUGIN_NOT_SYNCED, 409);
+      case 'not-read':
+        return c.json(PLUGIN_NOT_READ, 409);
     }
   });
 
@@ -225,8 +249,8 @@ export function registerPluginRoutes(app: OpenAPIHono, deps: PluginRouteDeps): v
         return c.json({ error: 'plugin_unlisted' } as const, 409);
       case 'invalid-plugin':
         return c.json({ error: 'invalid_plugin', problems: answer.problems } as const, 422);
-      case 'not-synced':
-        return c.json(PLUGIN_NOT_SYNCED, 409);
+      case 'not-read':
+        return c.json(PLUGIN_NOT_READ, 409);
     }
   });
 

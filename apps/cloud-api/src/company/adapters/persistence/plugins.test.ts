@@ -54,37 +54,37 @@ describe('what a workspace makes Consola keep', () => {
   };
 
   async function addMarketplaces() {
-    for (const [index, marketplaceId] of MARKETPLACES.entries()) {
+    for (const [index, sourceId] of MARKETPLACES.entries()) {
       const added = {
         workspaceId: WORKSPACE,
-        marketplaceId,
-        repository: `sprocket/${marketplaceId}`,
+        sourceId,
+        repository: `sprocket/${sourceId}`,
         repositoryId: index + 1,
         ref: null,
         private: true,
         addedBy: 'ana',
         addedAt: iso(NOW),
       };
-      const list = listOf(marketplaceId, 0);
-      await store.insertMarketplace(added, list, 10);
+      const list = listOf(sourceId, 0);
+      await store.insertSource(added, list, 10);
     }
   }
 
-  const listOf = (marketplaceId: string, commit: number) => ({
-    repository: `sprocket/${marketplaceId}`,
-    repositoryId: MARKETPLACES.indexOf(marketplaceId) + 1,
+  const listOf = (sourceId: string, commit: number) => ({
+    repository: `sprocket/${sourceId}`,
+    repositoryId: MARKETPLACES.indexOf(sourceId) + 1,
     installationId: 41,
     commit: `c${commit}`,
     readAt: iso(NOW),
-    marketplace: { name: marketplaceId, description: '', plugins: [] },
+    marketplace: { name: sourceId, description: '', plugins: [] },
     problems: [],
   });
 
-  const folderOf = (marketplaceId: string, commit: number): SyncFolder => {
+  const folderOf = (sourceId: string, commit: number): SyncFolder => {
     const path = `f${random(12)}`;
     return random(3) === 0
       ? { home: 'public', repository: 'sprocket/open', commit: 'shared', path }
-      : { home: 'private', repository: `sprocket/${marketplaceId}`, commit: `c${commit}`, path };
+      : { home: 'private', repository: `sprocket/${sourceId}`, commit: `c${commit}`, path };
   };
 
   /** Stores the marketplace's own folders as a sync downloads them, before it saves. */
@@ -112,26 +112,26 @@ describe('what a workspace makes Consola keep', () => {
     const entries = await database.db.select().from(pluginEntries);
     const installs = await database.db.select().from(pluginInstalls);
     const keyOf = (row: {
-      marketplaceId: string;
+      sourceId: string;
       home: string | null;
       repository: string | null;
       commit: string | null;
       path: string | null;
     }) =>
       row.home === 'private'
-        ? `own ${row.marketplaceId} ${row.commit} ${row.path}`
+        ? `own ${row.sourceId} ${row.commit} ${row.path}`
         : `public ${folderKey({ repository: row.repository ?? '', commit: row.commit ?? '', path: row.path ?? '' })}`;
     const namings = [
       ...entries
         .filter((row) => row.path !== null)
         .map((row) => ({
-          marketplaceId: row.marketplaceId,
+          sourceId: row.sourceId,
           key: keyOf(row),
           bytes: row.bytes ?? 0,
           keeps: row.state === 'ready',
         })),
       ...installs.map((row) => ({
-        marketplaceId: row.marketplaceId,
+        sourceId: row.sourceId,
         key: keyOf(row),
         bytes: row.bytes,
         keeps: true,
@@ -140,10 +140,10 @@ describe('what a workspace makes Consola keep', () => {
     return { all: keptOf(namings), namings };
   }
 
-  const install = (marketplaceId: string, folder: SyncFolder, at: number): ApprovedInstall => ({
+  const install = (sourceId: string, folder: SyncFolder, at: number): ApprovedInstall => ({
     workspaceId: WORKSPACE,
     installId: `i${at}`,
-    marketplaceId,
+    sourceId,
     name: `n${at}`,
     ...folder,
     digest: `${folder.commit} ${folder.path}`,
@@ -171,19 +171,19 @@ describe('what a workspace makes Consola keep', () => {
       seed = start * 7919;
       await addMarketplaces();
       for (let round = 0; round < 8; round++) {
-        const marketplaceId = MARKETPLACES[random(2)] ?? 'm1';
-        const key = { workspaceId: WORKSPACE, marketplaceId };
+        const sourceId = MARKETPLACES[random(2)] ?? 'm1';
+        const key = { workspaceId: WORKSPACE, sourceId };
         const at = NOW + round * 100;
         const started = await store.startSync(key, { now: iso(at), cutOff: iso(at - 10) });
         if (started.kind !== 'started') throw new Error(started.kind);
         const before = new Map(
           (await database.db.select().from(pluginEntries))
-            .filter((row) => row.marketplaceId === marketplaceId)
+            .filter((row) => row.sourceId === sourceId)
             .map((row) => [row.name, row.state]),
         );
         const written = new Map<string, WrittenRow<Plugin>>();
         for (let entry = 0; entry < 8; entry++) {
-          const folder = folderOf(marketplaceId, round);
+          const folder = folderOf(sourceId, round);
           const bytes = sizeOf(folder.path);
           if (random(4) === 0) {
             written.set(`e${entry}`, { state: 'refused', problem: 'No.', folder, bytes });
@@ -199,7 +199,7 @@ describe('what a workspace makes Consola keep', () => {
           at,
         );
         await store.saveSync(key, started.startedAt, {
-          list: listOf(marketplaceId, round),
+          list: listOf(sourceId, round),
           written,
           unchanged: [],
           kept,
@@ -224,7 +224,7 @@ describe('what a workspace makes Consola keep', () => {
             };
             await database.db
               .insert(pluginInstalls)
-              .values(installRowOf(install(row.marketplaceId, folder, at)));
+              .values(installRowOf(install(row.sourceId, folder, at)));
           }
         }
         await store.dropUnused(iso(at + 1));
@@ -232,13 +232,13 @@ describe('what a workspace makes Consola keep', () => {
         const { all, namings } = await ruleOf();
         expect(all.bytes).toBeLessThanOrEqual(MOST.workspaceStored);
         for (const each of MARKETPLACES) {
-          const its = keptOf(namings.filter((naming) => naming.marketplaceId === each));
+          const its = keptOf(namings.filter((naming) => naming.sourceId === each));
           expect(its.bytes).toBeLessThanOrEqual(MOST.stored);
         }
         const contents = await database.db.select().from(pluginContents);
         const readKeys = contents
           .filter((row) => row.state === 'read')
-          .map((row) => `own ${row.marketplaceId} ${row.commit} ${row.path}`);
+          .map((row) => `own ${row.sourceId} ${row.commit} ${row.path}`);
         const own = [...all.kept.keys()].filter((each) => each.startsWith('own '));
         expect(readKeys.sort()).toEqual(own.sort());
         // The catalog is told exactly the public folders that are kept.

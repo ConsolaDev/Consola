@@ -1,9 +1,9 @@
 // What the plugins' use cases answer (CON-268), as the routes send it. Every text of a plugin or a
-// marketplace in one is untrusted: it was written in someone else's repository.
+// source in one is untrusted: it was written in someone else's repository.
 
 import type { PluginCarried } from '@consola/factory-spec';
 import type { Caller } from '../domain/caller.js';
-import type { CarriedChanges, GivenState } from '../domain/plugins.js';
+import type { CarriedChanges, GivenState, SourceKind } from '../domain/plugins.js';
 
 /** Something that could not be read, where (a path inside the repository or plugin), and why. */
 export type Problem = { path: string; message: string };
@@ -22,7 +22,7 @@ export type PluginSummary = {
   title: string;
   description: string;
   version?: string;
-  marketplaceId: string;
+  sourceId: string;
   repository: string;
   commit: string;
   installedAt: string;
@@ -32,29 +32,36 @@ export type PluginSummary = {
   problems: number;
 };
 
-export type MarketplaceView = {
-  marketplaceId: string;
+/** Where a plugin's files are, as its source's list says. */
+export type PlaceView =
+  | { kind: 'path'; path: string }
+  | { kind: 'github'; repository: string; path?: string; ref?: string; sha?: string }
+  | { kind: 'unsupported'; message: string };
+
+export type PluginSourceView = {
+  sourceId: string;
+  kind: SourceKind;
   repository: string;
   ref?: string;
+  /** The folder a link names. */
+  path?: string;
   title: string;
   description: string;
-  visibility: 'public' | 'private';
-  commit: string;
-  readAt: string;
   pluginCount: number;
-  /** How many of them a sync has read: the rest are pending. */
-  readCount: number;
+  /** Of a private source, how many of them a sync has read. */
+  readCount: number | null;
   problems: Problem[];
   syncState: 'ok' | 'syncing' | 'failed';
   /** Its last sync did not finish only for a limit: nothing went wrong, and it goes on by itself. */
   syncWaiting: boolean;
   syncedAt: string | null;
-  syncedCommit: string | null;
   syncProblem: string | null;
   nextSyncAt: string | null;
 };
 
-export type MarketplaceEntryView = {
+/** A plugin a source lists, with what is inside it as far as it is known. */
+export type AvailablePlugin = {
+  sourceId: string;
   name: string;
   title: string;
   description: string;
@@ -62,30 +69,28 @@ export type MarketplaceEntryView = {
   category?: string;
   keywords: string[];
   author?: string;
-  homepage?: string;
-  source:
-    | { kind: 'path'; path: string }
-    | { kind: 'github'; repository: string; path?: string; ref?: string; sha?: string }
-    | { kind: 'unsupported'; message: string };
+  place: PlaceView;
   installId: string | null;
-  state: 'ready' | 'refused' | 'pending';
+  state: 'ready' | 'refused' | 'not_read';
   commit: string | null;
   problem: string | null;
-};
-
-export type MarketplaceDetail = MarketplaceView & {
-  canManage: boolean;
-  owner?: string;
-  entries: MarketplaceEntryView[];
-};
-
-/** A plugin a marketplace of the workspace lists, with what is inside it as far as it is known. */
-export type AvailablePlugin = Omit<MarketplaceEntryView, 'homepage'> & {
-  marketplaceId: string;
-  /** Null until a sync stored it, and where the person may not see inside. */
+  /** Null until it is stored, and where the person may not see inside. */
   counts: PluginCounts | null;
   /** The https hosts of its remote MCP servers: none where `counts` is null. */
   serverHosts: string[];
+};
+
+export type PluginSourceDetail = {
+  canManage: boolean;
+  source: PluginSourceView;
+  plugins: AvailablePlugin[];
+};
+
+/** How the reading of one plugin, with what it needs, stands. */
+export type PluginReading = {
+  state: 'ready' | 'refused' | 'reading' | 'waiting' | 'failed';
+  problem: string | null;
+  resumesAt: string | null;
 };
 
 export type AvailablePlugins = { plugins: AvailablePlugin[] };
@@ -104,22 +109,18 @@ type McpFacts = {
 };
 type HookFacts = { event: string; matcher?: string; type: string; command?: string };
 
-/** Where a row came from: the install, and its plugin's and marketplace's titles. */
-type From = { installId: string; plugin: string; marketplace: string };
+/** Where a row came from: the install, and its plugin's and source's titles. */
+type From = { installId: string; plugin: string; source: string };
 
 export type PluginComponents = {
   skills: Array<From & SkillFacts>;
   mcpServers: Array<From & McpFacts>;
-  agents: Array<From & PartFacts & { model?: string }>;
-  commands: Array<From & PartFacts>;
-  hooks: Array<From & HookFacts>;
 };
 
 export type PluginsView = {
   canManage: boolean;
   gitHub: 'connected' | 'not_connected' | 'not_configured';
-  marketplaces: MarketplaceView[];
-  suggested: Array<{ repository: string; title: string; description: string }>;
+  sources: PluginSourceView[];
   plugins: PluginSummary[];
   components: PluginComponents;
 };
@@ -150,9 +151,9 @@ export type PluginDetail = PluginSummary &
   About &
   PluginParts & {
     canManage: boolean;
-    marketplace: string;
+    source: string;
     path: string;
-    marketplaceRepository: string;
+    listRepository: string;
     uncheckedCommit: string | null;
     /** Whether agents are given it. */
     given: GivenState;
@@ -176,7 +177,7 @@ export type PreviewedPlugin = About &
     path: string;
     visibility: 'public' | 'private';
     commit: string;
-    /** In words, when its files are from another repository than its marketplace's. */
+    /** In words, when its files are from another repository than its source's. */
     uncheckedCommit: string | null;
     dependencies: DependencyView[];
     counts: PluginCounts;
@@ -189,12 +190,12 @@ export type PreviewedPlugin = About &
 export type MissingPlugin = { name: string; neededBy: string; message: string };
 
 type Previewed = {
-  marketplaceId: string;
-  marketplace: string;
+  sourceId: string;
+  source: string;
   /** The repository whose list of plugins is trusted. */
-  marketplaceRepository: string;
-  /** The marketplace's commit its entries are of: an approval names it too. */
-  marketplaceCommit: string;
+  listRepository: string;
+  /** The commit the source's list is of: an approval names it too. */
+  listCommit: string;
   canManage: boolean;
   name: string;
   title: string;
@@ -223,64 +224,73 @@ export type PluginUpdatePreview = Previewed & {
 
 /** Exactly what a person saw in a preview, and approves. */
 export type PluginApproval = {
-  marketplaceCommit: string;
+  listCommit: string;
   /** Each plugin the preview named, with its commit and the digest of its `carried`. */
   plugins: Record<string, { commit: string; digest: string }>;
 };
 
 type NotAllowed = { kind: 'not-allowed' };
-type MarketplaceNotFound = { kind: 'marketplace-not-found' };
+type SourceNotFound = { kind: 'source-not-found' };
 type PluginNotFound = { kind: 'plugin-not-found' };
 /** None of that name, or a private one the workspace's GitHub connection does not cover. */
 type RepositoryNotFound = { kind: 'repository-not-found' };
-/** GitHub did not answer, or refused to for now, its rate limit included. */
+/** GitHub did not answer. */
 type RepositoryUnavailable = { kind: 'repository-unavailable' };
-/** No sync of its marketplace has stored the plugin yet. */
-type NotSynced = { kind: 'not-synced' };
-type InvalidMarketplace = { kind: 'invalid-marketplace'; problems: Problem[] };
+/** A limit on reading GitHub was reached. */
+type GitHubLimited = { kind: 'github-limited'; message: string; resetsAt: string | null };
+/** Its files, or those of a plugin it needs, are not stored yet. */
+type NotRead = { kind: 'not-read' };
+type InvalidSource = { kind: 'invalid-source'; problems: Problem[] };
 type InvalidPlugin = { kind: 'invalid-plugin'; problems: Problem[] };
 /** What would be installed is not exactly what was approved. Nothing was written. */
 type Moved = { kind: 'moved' };
 
-export type AddMarketplaceAnswer =
-  | { kind: 'added'; marketplace: MarketplaceView }
+export type LinkAnswer =
+  | { kind: 'found'; detail: PluginSourceDetail }
   | NotAllowed
-  | InvalidMarketplace
-  | { kind: 'exists' }
+  | InvalidSource
   | RepositoryNotFound
-  | RepositoryUnavailable;
+  | RepositoryUnavailable
+  | GitHubLimited;
 
-export type RefreshMarketplaceAnswer =
-  | { kind: 'refreshed'; marketplace: MarketplaceDetail }
+export type SyncSourceAnswer =
+  | { kind: 'synced'; source: PluginSourceView }
   | NotAllowed
-  | MarketplaceNotFound
-  | InvalidMarketplace
+  | SourceNotFound
+  | InvalidSource
   | RepositoryNotFound
-  | RepositoryUnavailable;
+  | RepositoryUnavailable
+  | GitHubLimited;
 
-export type RemoveMarketplaceAnswer =
+export type RemoveSourceAnswer =
   | { kind: 'removed' }
   | NotAllowed
-  | MarketplaceNotFound
+  | SourceNotFound
   | { kind: 'in-use'; plugins: NamedInstall[] };
+
+export type ReadAnswer =
+  | { kind: 'read'; reading: PluginReading }
+  | NotAllowed
+  | SourceNotFound
+  | PluginNotFound;
 
 export type PreviewAnswer =
   | { kind: 'read'; preview: PluginPreview }
   | NotAllowed
-  | MarketplaceNotFound
+  | SourceNotFound
   | PluginNotFound
   | InvalidPlugin
-  | NotSynced;
+  | NotRead;
 
 export type InstallAnswer =
   | { kind: 'installed'; installed: PluginSummary[]; missing: MissingPlugin[] }
   | NotAllowed
-  | MarketplaceNotFound
+  | SourceNotFound
   | PluginNotFound
   | InvalidPlugin
   | Moved
   | { kind: 'already-installed' }
-  | NotSynced;
+  | NotRead;
 
 export type UpdatePreviewAnswer =
   | { kind: 'read'; preview: PluginUpdatePreview }
@@ -288,7 +298,7 @@ export type UpdatePreviewAnswer =
   | PluginNotFound
   | InvalidPlugin
   | { kind: 'unlisted' }
-  | NotSynced;
+  | NotRead;
 
 export type UpdateAnswer =
   | {
@@ -302,7 +312,7 @@ export type UpdateAnswer =
   | InvalidPlugin
   | Moved
   | { kind: 'unlisted' }
-  | NotSynced;
+  | NotRead;
 
 export type RemovePluginAnswer =
   | { kind: 'removed' }
@@ -313,22 +323,22 @@ export type RemovePluginAnswer =
 /** The plugins' use cases, as the routes call them. */
 export type Plugins = {
   list(caller: Caller): Promise<PluginsView>;
-  /** Every plugin the workspace's marketplaces list, installed or not. */
+  /** Every plugin of the kept lists and the workspace's private sources, installed or not. */
   available(caller: Caller): Promise<AvailablePlugins>;
-  addMarketplace(
+  /** The plugins a GitHub link leads to. */
+  lookUpLink(caller: Caller, link: string): Promise<LinkAnswer>;
+  source(
     caller: Caller,
-    asked: { repository: string; ref?: string | undefined },
-  ): Promise<AddMarketplaceAnswer>;
-  marketplace(
-    caller: Caller,
-    marketplaceId: string,
-  ): Promise<{ kind: 'found'; marketplace: MarketplaceDetail } | MarketplaceNotFound>;
-  refreshMarketplace(caller: Caller, marketplaceId: string): Promise<RefreshMarketplaceAnswer>;
-  removeMarketplace(caller: Caller, marketplaceId: string): Promise<RemoveMarketplaceAnswer>;
-  preview(caller: Caller, marketplaceId: string, name: string): Promise<PreviewAnswer>;
+    sourceId: string,
+  ): Promise<{ kind: 'found'; detail: PluginSourceDetail } | SourceNotFound>;
+  syncSource(caller: Caller, sourceId: string): Promise<SyncSourceAnswer>;
+  removeSource(caller: Caller, sourceId: string): Promise<RemoveSourceAnswer>;
+  /** Reads a plugin someone opened, and what it needs, unless what is stored is right still. */
+  read(caller: Caller, sourceId: string, name: string): Promise<ReadAnswer>;
+  preview(caller: Caller, sourceId: string, name: string): Promise<PreviewAnswer>;
   install(
     caller: Caller,
-    marketplaceId: string,
+    sourceId: string,
     name: string,
     approved: PluginApproval,
   ): Promise<InstallAnswer>;

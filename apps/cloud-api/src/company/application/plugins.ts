@@ -9,7 +9,6 @@ import type {
 } from '@consola/factory-spec';
 import type { Caller } from '../domain/caller.js';
 import { mayManageConnections } from '../domain/connections.js';
-import { sameRepository } from '../../shared/pluginPlace.js';
 import { folderKey, NEVER_SYNCED } from '../../shared/pluginSync.js';
 import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
 import {
@@ -29,17 +28,16 @@ import {
   installFactsOf,
   isAccessLost,
   isSha,
-  MARKETPLACES_MAX,
-  mayReadMarketplace,
+  PRIVATE_SOURCES_MAX,
+  mayReadSource,
   neededBy,
   NOT_COVERED,
-  NOT_SYNCED_YET,
-  readRef,
+  NOT_READ_YET,
   readRepository,
   REVIEW_BYTES_MAX,
   serverHostsOf,
   shownSync,
-  SUGGESTED_MARKETPLACES,
+  sourceKindOf,
   textAt,
   titleOf,
   uncheckedCommitOf,
@@ -52,16 +50,17 @@ import type {
   Listing,
   PluginInstall,
   ReadyEntry,
-  StoredMarketplace,
+  StoredSource,
 } from '../domain/plugins.js';
 import type {
   InstalledForRun,
-  KeptMarketplace,
+  KeptSource,
   PluginStore,
   PrivateKey,
   PublicListing,
   PublicPluginCatalog,
   SyncAnswer,
+  Unreadable,
 } from './pluginPorts.js';
 import { coversPrivate, openPrivateByName } from './pluginRepositories.js';
 import type { RepositoryAccessPorts } from './pluginRepositories.js';
@@ -70,16 +69,15 @@ import type { PluginSyncs } from './pluginSync.js';
 import type {
   AvailablePlugin,
   DependencyView,
-  MarketplaceDetail,
-  MarketplaceEntryView,
-  MarketplaceView,
   MissingPlugin,
   NamedInstall,
   PluginApproval,
   PluginComponents,
   PluginDetail,
   PluginParts,
+  PluginReading,
   Plugins,
+  PluginSourceView,
   PluginSummary,
   PreviewedPlugin,
 } from './pluginViews.js';
@@ -115,26 +113,24 @@ export type PluginPorts = RepositoryAccessPorts & {
   wait: (ms: number) => Promise<void>;
 };
 
-type Everything = { marketplaces: StoredMarketplace[]; installs: PluginInstall[] };
+type Everything = { sources: StoredSource[]; installs: PluginInstall[] };
 
 const nowOf = (ports: { clock: { nowSeconds(): number } }): string =>
   new Date(ports.clock.nowSeconds() * 1000).toISOString();
 
-const publicKeyOf = (marketplace: { repositoryId: number; ref: string | null }) => ({
-  repositoryId: marketplace.repositoryId,
-  ref: marketplace.ref,
+const publicKeyOf = (source: { repositoryId: number; ref: string | null }) => ({
+  repositoryId: source.repositoryId,
+  ref: source.ref,
 });
 
-const privateKeyOf = (marketplace: PrivateKey): PrivateKey => ({
-  workspaceId: marketplace.workspaceId,
-  marketplaceId: marketplace.marketplaceId,
+const privateKeyOf = (source: PrivateKey): PrivateKey => ({
+  workspaceId: source.workspaceId,
+  sourceId: source.sourceId,
 });
 
 /** What an approval of a private marketplace's plugins is held to: its list, at the commit shown. */
-const privateListOf = (marketplace: StoredMarketplace) =>
-  marketplace.private
-    ? { key: privateKeyOf(marketplace), commit: marketplace.listing.commit }
-    : null;
+const privateListOf = (source: StoredSource) =>
+  source.private ? { key: privateKeyOf(source), commit: source.listing.commit } : null;
 
 /** A public listing as company reads it: every ready entry's files are the catalog's. */
 function listingOfPublic(listing: PublicListing): Listing {
@@ -153,7 +149,7 @@ function listingOfPublic(listing: PublicListing): Listing {
 }
 
 /** A listing the catalog does not hold (yet): nothing listed, and a sync to come. */
-function noListing(kept: KeptMarketplace): Listing {
+function noListing(kept: KeptSource): Listing {
   return {
     commit: '',
     readAt: kept.addedAt,
@@ -168,10 +164,7 @@ function noListing(kept: KeptMarketplace): Listing {
 
 const mcpFacts = (server: PluginMcpServer) => ({ ...server, connectable: connectable(server) });
 
-function summaryOf(
-  install: PluginInstall,
-  marketplace: StoredMarketplace | undefined,
-): PluginSummary {
+function summaryOf(install: PluginInstall, source: StoredSource | undefined): PluginSummary {
   const { facts } = install;
   return {
     installId: install.installId,
@@ -179,19 +172,19 @@ function summaryOf(
     title: titleOf({ name: install.name, displayName: facts.displayName }),
     description: facts.description,
     ...(facts.version === undefined ? {} : { version: facts.version }),
-    marketplaceId: install.marketplaceId,
+    sourceId: install.sourceId,
     repository: install.repository,
     commit: install.commit,
     installedAt: install.installedAt,
     installedBy: install.installedBy,
-    updateAvailable: updateOf(install, marketplace),
+    updateAvailable: updateOf(install, source),
     counts: facts.counts,
     problems: facts.problems,
   };
 }
 
-function marketplaceView(marketplace: StoredMarketplace, now: number): MarketplaceView {
-  const { listing, isLost } = marketplace;
+function sourceView(source: StoredSource, now: number): PluginSourceView {
+  const { listing, isLost } = source;
   const synced = shownSync(listing.sync, now);
   // Known from what is stored before a sync says so, when GitHub was disconnected.
   const isLostUnsaid = isLost && (synced.state === 'ok' || synced.state === 'waiting');
@@ -200,66 +193,56 @@ function marketplaceView(marketplace: StoredMarketplace, now: number): Marketpla
     : synced;
   const { plugins } = listing.marketplace;
   const isWaiting = sync.state === 'waiting';
+  const kind = sourceKindOf(source);
+  const read = () => plugins.filter(({ name }) => entryStateOf(source, name) !== undefined).length;
   return {
-    marketplaceId: marketplace.marketplaceId,
-    repository: marketplace.repository,
-    ...(marketplace.ref === null ? {} : { ref: marketplace.ref }),
+    sourceId: source.sourceId,
+    kind,
+    repository: source.repository,
+    ...(source.ref === null ? {} : { ref: source.ref }),
     title: listing.marketplace.name,
     description: listing.marketplace.description,
-    visibility: marketplace.private ? 'private' : 'public',
-    commit: listing.commit,
-    readAt: listing.readAt,
     pluginCount: plugins.length,
-    readCount: plugins.filter(({ name }) => entryStateOf(marketplace, name) !== undefined).length,
+    readCount: kind === 'private' ? read() : null,
     problems: listing.problems,
     syncState: sync.state === 'waiting' ? 'failed' : sync.state,
     syncWaiting: isWaiting,
-    syncedAt: sync.syncedAt,
-    syncedCommit: sync.syncedCommit,
+    syncedAt: kind === 'private' ? sync.syncedAt : listing.commit === '' ? null : listing.readAt,
     syncProblem: sync.problem,
     nextSyncAt: sync.state === 'syncing' ? null : sync.nextSyncAt,
   };
 }
 
-/** A marketplace's plugins, in its own order, as any member is shown them. */
-function entriesOf(
-  marketplace: StoredMarketplace,
-  installs: readonly PluginInstall[],
-): MarketplaceEntryView[] {
+type Listed = Omit<AvailablePlugin, 'counts' | 'serverHosts'>;
+
+/** A source's plugins, in its own order, as any member is shown them. */
+function entriesOf(source: StoredSource, installs: readonly PluginInstall[]): Listed[] {
+  const { sourceId } = source;
   const installed = new Map(
     installs
-      .filter((each) => each.marketplaceId === marketplace.marketplaceId)
+      .filter((each) => each.sourceId === sourceId)
       .map((each) => [each.name, each.installId]),
   );
-  const { plugins } = marketplace.listing.marketplace;
-  return plugins.map(({ manifest: _manifest, displayName, homepage, ...entry }) => {
-    const address = webAddress(homepage);
-    const state = entryStateOf(marketplace, entry.name);
+  const { plugins } = source.listing.marketplace;
+  return plugins.map((entry) => {
+    const { name, displayName, description, version, category, keywords, author } = entry;
+    const state = entryStateOf(source, name);
     return {
-      ...entry,
-      title: titleOf({ name: entry.name, displayName }),
-      ...(address === undefined ? {} : { homepage: address }),
-      installId: installed.get(entry.name) ?? null,
-      state: state?.state ?? 'pending',
+      sourceId,
+      name,
+      title: titleOf({ name, displayName }),
+      description,
+      ...(version === undefined ? {} : { version }),
+      ...(category === undefined ? {} : { category }),
+      keywords,
+      ...(author === undefined ? {} : { author }),
+      place: entry.source,
+      installId: installed.get(name) ?? null,
+      state: state?.state ?? 'not_read',
       commit: state?.commit ?? null,
       problem: state?.state === 'refused' ? state.problem : null,
     };
   });
-}
-
-function marketplaceDetail(
-  marketplace: StoredMarketplace,
-  installs: readonly PluginInstall[],
-  canManage: boolean,
-  now: number,
-): MarketplaceDetail {
-  const { owner } = marketplace.listing.marketplace;
-  return {
-    ...marketplaceView(marketplace, now),
-    canManage,
-    ...(owner === undefined ? {} : { owner }),
-    entries: entriesOf(marketplace, installs),
-  };
 }
 
 const NO_FILES: PluginFiles = { texts: [], binaries: [] };
@@ -288,13 +271,9 @@ function partsOf(plugin: Plugin, files: PluginFiles): PluginParts {
   };
 }
 
-function dependenciesOf(
-  plugin: Plugin,
-  marketplace: StoredMarketplace,
-  all: Everything,
-): DependencyView[] {
+function dependenciesOf(plugin: Plugin, source: StoredSource, all: Everything): DependencyView[] {
   return plugin.dependencies.map((needed) => {
-    const state = dependencyState(needed, marketplace, all);
+    const state = dependencyState(needed, source, all);
     return {
       name: needed.name,
       ...(needed.marketplace === undefined ? {} : { marketplace: needed.marketplace }),
@@ -313,47 +292,42 @@ const named = (installs: readonly PluginInstall[]): NamedInstall[] =>
 function detailOf(
   install: ApprovedInstall,
   files: PluginFiles | null,
-  marketplace: StoredMarketplace,
+  source: StoredSource,
   all: Everything,
   canManage: boolean,
 ): PluginDetail {
   const { plugin } = install;
   const given = givenOf(install, files);
   return {
-    ...summaryOf(install, marketplace),
+    ...summaryOf(install, source),
     ...aboutOf(plugin),
     ...partsOf(plugin, files ?? NO_FILES),
     canManage,
-    marketplace: marketplace.listing.marketplace.name,
+    source: source.listing.marketplace.name,
     path: install.path,
-    marketplaceRepository: install.marketplaceRepository,
+    listRepository: install.marketplaceRepository,
     uncheckedCommit: uncheckedCommitOf(install),
     given: given.state,
     notGiven: given.notGiven,
-    dependencies: dependenciesOf(plugin, marketplace, all),
+    dependencies: dependenciesOf(plugin, source, all),
     neededBy: named(neededBy(install, all)),
     problemList: plugin.problems,
   };
 }
 
 function componentsOf(all: Everything, plugins: ReadonlyMap<string, Plugin>): PluginComponents {
-  const titles = new Map(
-    all.marketplaces.map((each) => [each.marketplaceId, each.listing.marketplace.name]),
-  );
+  const titles = new Map(all.sources.map((each) => [each.sourceId, each.listing.marketplace.name]));
   const components: PluginComponents = {
     skills: [],
     mcpServers: [],
-    agents: [],
-    commands: [],
-    hooks: [],
   };
-  for (const { installId, marketplaceId, name } of all.installs) {
+  for (const { installId, sourceId, name } of all.installs) {
     const plugin = plugins.get(installId);
     if (!plugin) continue;
     const from = {
       installId,
       plugin: titleOf({ name, displayName: plugin.displayName }),
-      marketplace: titles.get(marketplaceId) ?? '',
+      source: titles.get(sourceId) ?? '',
     };
     for (const { files: _files, ...skill } of plugin.skills) {
       components.skills.push({ ...from, ...skill });
@@ -361,9 +335,6 @@ function componentsOf(all: Everything, plugins: ReadonlyMap<string, Plugin>): Pl
     for (const server of plugin.mcpServers) {
       components.mcpServers.push({ ...from, ...mcpFacts(server) });
     }
-    for (const agent of plugin.agents) components.agents.push({ ...from, ...agent });
-    for (const command of plugin.commands) components.commands.push({ ...from, ...command });
-    for (const hook of plugin.hooks) components.hooks.push({ ...from, ...hook });
   }
   return components;
 }
@@ -402,20 +373,20 @@ type Inside = Pick<AvailablePlugin, 'counts' | 'serverHosts'>;
  */
 async function insidesOf(
   ports: Pick<PluginPorts, 'store' | 'catalog'>,
-  marketplace: StoredMarketplace,
+  source: StoredSource,
 ): Promise<Map<string, Inside>> {
-  const { commit: listCommit, marketplace: list } = marketplace.listing;
+  const { commit: listCommit, marketplace: list } = source.listing;
   const wanted = list.plugins.flatMap(({ name }) => {
-    const state = entryStateOf(marketplace, name);
+    const state = entryStateOf(source, name);
     return state?.state === 'ready' ? [{ name, key: folderKey(state), digest: state.digest }] : [];
   });
   const insides = new Map<string, Inside>();
   for (let at = 0; at < wanted.length; at += INSIDES_PER_READ) {
     const batch = wanted.slice(at, at + INSIDES_PER_READ);
     const names = batch.map(({ name }) => name);
-    const ready: ReadonlyMap<string, Omit<ReadyEntry, 'home'>> = marketplace.private
-      ? await ports.store.privateReady(privateKeyOf(marketplace), names, listCommit)
-      : await ports.catalog.ready(publicKeyOf(marketplace), names, listCommit);
+    const ready: ReadonlyMap<string, Omit<ReadyEntry, 'home'>> = source.private
+      ? await ports.store.privateReady(privateKeyOf(source), names, listCommit)
+      : await ports.catalog.ready(publicKeyOf(source), names, listCommit);
     for (const { name, key, digest } of batch) {
       const found = ready.get(name);
       if (found?.digest !== digest || folderKey(found) !== key) continue;
@@ -426,9 +397,42 @@ async function insidesOf(
   return insides;
 }
 
+/** A source's plugins, as the person asking is shown them. */
+async function availableOf(
+  ports: Pick<PluginPorts, 'store' | 'catalog'>,
+  caller: Caller,
+  source: StoredSource,
+  installs: readonly PluginInstall[],
+): Promise<AvailablePlugin[]> {
+  // Every member sees what a source lists; inside a private one, only who may preview it.
+  const insides = mayReadSource(caller.role, source)
+    ? await insidesOf(ports, source)
+    : new Map<string, Inside>();
+  return entriesOf(source, installs).map((entry) => ({
+    ...entry,
+    ...(insides.get(entry.name) ?? { counts: null, serverHosts: [] }),
+  }));
+}
+
+const reading = (
+  state: PluginReading['state'],
+  more: Partial<Omit<PluginReading, 'state'>> = {},
+): PluginReading => ({ state, problem: null, resumesAt: null, ...more });
+
+/** How a stored plugin stands, for a page that asks for it to be read. */
+function storedReading(source: StoredSource, name: string): PluginReading {
+  const state = entryStateOf(source, name);
+  if (state?.state === 'ready') return reading('ready');
+  if (state?.state === 'refused') return reading('refused', { problem: state.problem });
+  const { sync } = source.listing;
+  return sync.state === 'syncing'
+    ? reading('reading')
+    : reading('waiting', { resumesAt: sync.nextSyncAt });
+}
+
 type Refusal =
   | { kind: 'invalid-plugin'; problems: PluginProblem[] }
-  | { kind: 'not-synced' }
+  | { kind: 'not-read' }
   | { kind: 'moved' };
 
 type Plan =
@@ -456,12 +460,12 @@ const TOO_MANY_PLUGINS = invalidPlugin(
 const TOO_MUCH_TO_REVIEW =
   'With the plugins before it, it is more than one review shows: install it on its own first.';
 
-const TOO_MANY_MARKETPLACES = {
-  kind: 'invalid-marketplace' as const,
+const TOO_MANY_SOURCES = {
+  kind: 'invalid-source' as const,
   problems: [
     {
-      path: 'repository',
-      message: `A workspace adds at most ${MARKETPLACES_MAX} marketplaces: remove one first.`,
+      path: 'link',
+      message: `A workspace has at most ${PRIVATE_SOURCES_MAX} private sources: remove one first.`,
     },
   ],
 };
@@ -472,30 +476,30 @@ const TOO_MANY_MARKETPLACES = {
  */
 async function plannedOf(
   ports: PluginPorts,
-  marketplace: StoredMarketplace,
+  source: StoredSource,
   names: readonly string[],
   room: { bytes: number },
 ): Promise<Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>> {
   const answers = new Map<string, Omit<PlannedPlugin, 'neededBy'> | Refusal>();
   const wanted: string[] = [];
   for (const name of names) {
-    const state = entryStateOf(marketplace, name);
-    if (state === undefined) answers.set(name, { kind: 'not-synced' });
+    const state = entryStateOf(source, name);
+    if (state === undefined) answers.set(name, { kind: 'not-read' });
     else if (state.state === 'refused') answers.set(name, invalidPlugin(state.problem));
     else wanted.push(name);
   }
   if (wanted.length === 0) return answers;
   // Where each led and what was read of it come together, of one sync and of this very reading of
   // the list. A sync since `marketplace` was read answers none that could be of two.
-  const { commit: listCommit } = marketplace.listing;
-  const ready: ReadonlyMap<string, ReadyEntry> = marketplace.private
-    ? await ports.store.privateReady(privateKeyOf(marketplace), wanted, listCommit)
-    : publicReady(await ports.catalog.ready(publicKeyOf(marketplace), wanted, listCommit));
+  const { commit: listCommit } = source.listing;
+  const ready: ReadonlyMap<string, ReadyEntry> = source.private
+    ? await ports.store.privateReady(privateKeyOf(source), wanted, listCommit)
+    : publicReady(await ports.catalog.ready(publicKeyOf(source), wanted, listCommit));
   for (const name of wanted) {
-    const entry = entryOf(marketplace.listing.marketplace, name);
+    const entry = entryOf(source.listing.marketplace, name);
     const found = ready.get(name);
     if (!entry || !found) {
-      answers.set(name, { kind: 'not-synced' });
+      answers.set(name, { kind: 'not-read' });
       continue;
     }
     const { home, repository, commit, path, digest, bytes, summary } = found;
@@ -507,13 +511,13 @@ async function plannedOf(
     const key = { repository, commit, path, digest };
     const files =
       home === 'private'
-        ? await ports.store.privateFiles(privateKeyOf(marketplace), key)
+        ? await ports.store.privateFiles(privateKeyOf(source), key)
         : await ports.catalog.files(key);
     if (files === null) {
-      answers.set(name, { kind: 'not-synced' });
+      answers.set(name, { kind: 'not-read' });
       continue;
     }
-    const marketplaceRepository = marketplace.repository;
+    const marketplaceRepository = source.repository;
     const approved = { name, repository, marketplaceRepository, entry, plugin: summary, files };
     const given = forRunOf(approved);
     const carried = charactersOf(given);
@@ -549,7 +553,7 @@ const publicReady = (
  */
 async function planOf(
   ports: PluginPorts,
-  marketplace: StoredMarketplace,
+  source: StoredSource,
   all: Everything,
   first: string,
   approval?: PluginApproval,
@@ -560,15 +564,15 @@ async function planOf(
     const approved = approvedFor(name);
     return approved?.commit === commit && approved.digest === digest;
   };
-  if (marketplace.isLost) return invalidPlugin(ACCESS_LOST);
+  if (source.isLost) return invalidPlugin(ACCESS_LOST);
   if (approval) {
-    if (approval.marketplaceCommit !== marketplace.listing.commit) return { kind: 'moved' };
+    if (approval.listCommit !== source.listing.commit) return { kind: 'moved' };
     const commits = Object.values(approval.plugins).map((each) => each.commit);
     if (approvedFor(first) === undefined || !commits.every(isSha)) return { kind: 'moved' };
   }
   const room = { bytes: REVIEW_BYTES_MAX };
-  const main = (await plannedOf(ports, marketplace, [first], room)).get(first);
-  if (!main || 'kind' in main) return main ?? { kind: 'not-synced' };
+  const main = (await plannedOf(ports, source, [first], room)).get(first);
+  if (!main || 'kind' in main) return main ?? { kind: 'not-read' };
   if (approval && !isApproved(main)) return { kind: 'moved' };
 
   const plugins: PlannedPlugin[] = [{ ...main, neededBy: null }];
@@ -581,7 +585,7 @@ async function planOf(
     for (const { name: by, plugin } of level) {
       for (const dependency of plugin.dependencies) {
         const { name } = dependency;
-        const state = dependencyState(dependency, marketplace, all);
+        const state = dependencyState(dependency, source, all);
         if (state.status === 'missing') {
           missing.push({ name, neededBy: by, message: state.message });
           continue;
@@ -596,15 +600,15 @@ async function planOf(
         } else asked.set(name, by);
       }
     }
-    const answers = await plannedOf(ports, marketplace, [...asked.keys()], room);
+    const answers = await plannedOf(ports, source, [...asked.keys()], room);
     level = [];
     for (const [name, by] of asked) {
-      const answer = answers.get(name) ?? { kind: 'not-synced' as const };
+      const answer = answers.get(name) ?? { kind: 'not-read' as const };
       if ('kind' in answer) {
         const message =
           answer.kind === 'invalid-plugin'
             ? (answer.problems[0]?.message ?? 'It could not be read.')
-            : NOT_SYNCED_YET;
+            : NOT_READ_YET;
         missing.push({ name, neededBy: by, message });
       } else level.push({ ...answer, neededBy: by });
     }
@@ -620,7 +624,7 @@ async function planOf(
 
 function previewedPlugin(
   planned: PlannedPlugin,
-  marketplace: StoredMarketplace,
+  source: StoredSource,
   all: Everything,
 ): PreviewedPlugin {
   const { name, plugin, files } = planned;
@@ -637,7 +641,7 @@ function previewedPlugin(
     visibility: planned.home === 'private' ? 'private' : 'public',
     commit: planned.commit,
     uncheckedCommit: uncheckedCommitOf(planned),
-    dependencies: dependenciesOf(plugin, marketplace, all),
+    dependencies: dependenciesOf(plugin, source, all),
     counts: countsOf(plugin),
     carried: forRunShown(planned.given),
     problems: plugin.problems,
@@ -646,17 +650,17 @@ function previewedPlugin(
 
 function previewOf(
   caller: Caller,
-  marketplace: StoredMarketplace,
+  source: StoredSource,
   all: Everything,
   name: string,
   plan: Extract<Plan, { kind: 'planned' }>,
 ) {
-  const plugins = plan.plugins.map((each) => previewedPlugin(each, marketplace, all));
+  const plugins = plan.plugins.map((each) => previewedPlugin(each, source, all));
   return {
-    marketplaceId: marketplace.marketplaceId,
-    marketplace: marketplace.listing.marketplace.name,
-    marketplaceRepository: marketplace.repository,
-    marketplaceCommit: marketplace.listing.commit,
+    sourceId: source.sourceId,
+    source: source.listing.marketplace.name,
+    listRepository: source.repository,
+    listCommit: source.listing.commit,
     canManage: mayManageConnections(caller.role),
     name,
     title: plugins[0]?.title ?? name,
@@ -668,13 +672,13 @@ function previewOf(
 const installOf = (
   ports: PluginPorts,
   caller: Caller,
-  marketplace: StoredMarketplace,
+  source: StoredSource,
   planned: PlannedPlugin,
   installId = ports.ids.newId(),
 ): ApprovedInstall => ({
   workspaceId: caller.workspaceId,
   installId,
-  marketplaceId: marketplace.marketplaceId,
+  sourceId: source.sourceId,
   name: planned.name,
   home: planned.home,
   repository: planned.repository,
@@ -700,7 +704,7 @@ async function everythingOf(
   },
   workspaceId: string,
 ): Promise<Everything> {
-  const { marketplaces: kept, installs } = await ports.store.everything(workspaceId);
+  const { sources: kept, installs } = await ports.store.everything(workspaceId);
   // What the workspace holds of GitHub now: none when this server has no GitHub App.
   const asksHeld = ports.github !== null && kept.some((each) => each.private);
   const held = asksHeld ? await ports.installations.ofWorkspace(workspaceId) : [];
@@ -725,7 +729,7 @@ async function everythingOf(
       ),
     ),
   });
-  const marketplaces = kept.map((each): StoredMarketplace => {
+  const sources = kept.map((each): StoredSource => {
     if (each.private) {
       const listing = each.listing ?? noListing(each);
       const isLost = listing.access !== undefined && isAccessLost(listing.access, heldIds);
@@ -739,19 +743,34 @@ async function everythingOf(
     const listing = listingOfPublic(found);
     return { ...each, repository: found.repository, listing, isLost: false };
   });
-  return { marketplaces, installs };
+  return { sources, installs };
+}
+
+const GITHUB_LIMITED =
+  'Consola can read only so much from GitHub an hour, and that is used up for now.';
+
+/** What a read GitHub, or a share of it, stopped answers. */
+function unreadableAnswer(failure: Unreadable) {
+  switch (failure.kind) {
+    case 'not-found':
+      return { kind: 'repository-not-found' } as const;
+    case 'unavailable':
+      return { kind: 'repository-unavailable' } as const;
+    case 'rate-limited': {
+      const { resetsAt } = failure;
+      return { kind: 'github-limited', message: GITHUB_LIMITED, resetsAt } as const;
+    }
+  }
 }
 
 /** An install of the workspace and the marketplace it came from, which stays while it is installed. */
-function installAndMarketplace(
+function installAndSource(
   all: Everything,
   installId: string,
-): { install: PluginInstall; marketplace: StoredMarketplace } | null {
+): { install: PluginInstall; source: StoredSource } | null {
   const install = all.installs.find((each) => each.installId === installId);
-  const marketplace = all.marketplaces.find(
-    (each) => each.marketplaceId === install?.marketplaceId,
-  );
-  return install && marketplace ? { install, marketplace } : null;
+  const source = all.sources.find((each) => each.sourceId === install?.sourceId);
+  return install && source ? { install, source } : null;
 }
 
 /** An install's stored files, wherever they live, or null when none are. */
@@ -777,17 +796,22 @@ export function createPlugins(ports: PluginPorts): Plugins {
   const waitedFor = <T>(sync: Promise<T>): Promise<T | null> =>
     Promise.race([sync, ports.wait(SYNC_WAIT_MS).then(() => null)]);
 
-  const marketplaceNow = async (caller: Caller, marketplaceId: string) => {
+  const sourceNow = async (caller: Caller, sourceId: string) => {
     const all = await everythingOf(ports, caller.workspaceId);
-    const marketplace = all.marketplaces.find((each) => each.marketplaceId === marketplaceId);
-    return { all, marketplace };
+    const source = all.sources.find((each) => each.sourceId === sourceId);
+    return { all, source };
   };
+
+  const detailOfSource = async (caller: Caller, source: StoredSource, all: Everything) => ({
+    canManage: mayManageConnections(caller.role),
+    source: sourceView(source, now()),
+    plugins: await availableOf(ports, caller, source, all.installs),
+  });
 
   /** A private repository an owner or admin named, read with the workspace's token, and added. */
   async function addPrivate(caller: Caller, repository: string, ref: string | null) {
     const opening = await openPrivateByName(ports, caller.workspaceId, repository);
-    if (opening.kind === 'not-found') return { kind: 'repository-not-found' } as const;
-    if (opening.kind !== 'opened') return { kind: 'repository-unavailable' } as const;
+    if (opening.kind !== 'opened') return unreadableAnswer(opening);
     let answer: Awaited<ReturnType<typeof readOwnList>>;
     try {
       answer = await readOwnList(opening.own, ref, nowOf(ports));
@@ -798,13 +822,12 @@ export function createPlugins(ports: PluginPorts): Plugins {
       ports.limits.reached(opening.installationId, answer.resetsAt);
     }
     if (answer.kind === 'invalid') {
-      return { kind: 'invalid-marketplace', problems: answer.problems } as const;
+      return { kind: 'invalid-source', problems: answer.problems } as const;
     }
-    if (answer.kind === 'not-found') return { kind: 'repository-not-found' } as const;
-    if (answer.kind !== 'read') return { kind: 'repository-unavailable' } as const;
+    if (answer.kind !== 'read') return unreadableAnswer(answer);
     const list = { ...answer.list, installationId: opening.installationId };
-    const key = { workspaceId: caller.workspaceId, marketplaceId: ports.ids.newId() };
-    const inserted = await store.insertMarketplace(
+    const key = { workspaceId: caller.workspaceId, sourceId: ports.ids.newId() };
+    const inserted = await store.insertSource(
       {
         ...key,
         repository: list.repository,
@@ -815,12 +838,12 @@ export function createPlugins(ports: PluginPorts): Plugins {
         addedAt: nowOf(ports),
       },
       list,
-      MARKETPLACES_MAX,
+      PRIVATE_SOURCES_MAX,
     );
     if (inserted === 'exists') return { kind: 'exists' } as const;
-    if (inserted === 'full') return TOO_MANY_MARKETPLACES;
+    if (inserted === 'full') return TOO_MANY_SOURCES;
     await waitedFor(ports.syncs.syncAdded(key, list));
-    return { kind: 'added', marketplaceId: key.marketplaceId } as const;
+    return { kind: 'added', sourceId: key.sourceId } as const;
   }
 
   /** A repository anyone can read: the catalog's, for every workspace, and added. */
@@ -829,19 +852,18 @@ export function createPlugins(ports: PluginPorts): Plugins {
     switch (opened.kind) {
       case 'opened':
         break;
-      case 'not-found':
-        return { kind: 'repository-not-found' } as const;
       case 'invalid':
-        return { kind: 'invalid-marketplace', problems: opened.problems } as const;
+        return { kind: 'invalid-source', problems: opened.problems } as const;
+      case 'not-found':
       case 'unavailable':
       case 'rate-limited':
-        return { kind: 'repository-unavailable' } as const;
+        return unreadableAnswer(opened);
     }
-    const marketplaceId = ports.ids.newId();
-    const inserted = await store.insertMarketplace(
+    const sourceId = ports.ids.newId();
+    const inserted = await store.insertSource(
       {
         workspaceId: caller.workspaceId,
-        marketplaceId,
+        sourceId,
         repository: opened.repository,
         repositoryId: opened.repositoryId,
         ref,
@@ -850,12 +872,12 @@ export function createPlugins(ports: PluginPorts): Plugins {
         addedAt: nowOf(ports),
       },
       null,
-      MARKETPLACES_MAX,
+      PRIVATE_SOURCES_MAX,
     );
     if (inserted === 'exists') return { kind: 'exists' } as const;
-    if (inserted === 'full') return TOO_MANY_MARKETPLACES;
+    if (inserted === 'full') return TOO_MANY_SOURCES;
     await waitedFor(opened.synced);
-    return { kind: 'added', marketplaceId } as const;
+    return { kind: 'added', sourceId } as const;
   }
 
   return {
@@ -865,17 +887,13 @@ export function createPlugins(ports: PluginPorts): Plugins {
         store.installedPlugins(caller.workspaceId),
         ports.installations.ofWorkspace(caller.workspaceId),
       ]);
-      const byId = new Map(all.marketplaces.map((each) => [each.marketplaceId, each]));
+      const byId = new Map(all.sources.map((each) => [each.sourceId, each]));
       const gitHub = held.length > 0 ? 'connected' : 'not_connected';
       return {
         canManage: mayManageConnections(caller.role),
         gitHub: ports.github === null ? 'not_configured' : gitHub,
-        marketplaces: all.marketplaces.map((each) => marketplaceView(each, now())),
-        suggested: SUGGESTED_MARKETPLACES.filter(
-          ({ repository }) =>
-            !all.marketplaces.some((each) => sameRepository(each.repository, repository)),
-        ).map((each) => ({ ...each })),
-        plugins: all.installs.map((each) => summaryOf(each, byId.get(each.marketplaceId))),
+        sources: all.sources.map((each) => sourceView(each, now())),
+        plugins: all.installs.map((each) => summaryOf(each, byId.get(each.sourceId))),
         components: componentsOf(all, plugins),
       };
     },
@@ -883,140 +901,120 @@ export function createPlugins(ports: PluginPorts): Plugins {
     async available(caller) {
       const all = await everythingOf(ports, caller.workspaceId);
       const plugins: AvailablePlugin[] = [];
-      for (const marketplace of all.marketplaces) {
-        const { marketplaceId } = marketplace;
-        // Every member sees what a marketplace lists; inside a private one, only who may preview it.
-        const insides = mayReadMarketplace(caller.role, marketplace)
-          ? await insidesOf(ports, marketplace)
-          : new Map<string, Inside>();
-        for (const { homepage: _homepage, ...entry } of entriesOf(marketplace, all.installs)) {
-          const inside = insides.get(entry.name) ?? { counts: null, serverHosts: [] };
-          plugins.push({ marketplaceId, ...entry, ...inside });
-        }
+      for (const source of all.sources) {
+        plugins.push(...(await availableOf(ports, caller, source, all.installs)));
       }
       return { plugins };
     },
 
-    async addMarketplace(caller, asked) {
+    async lookUpLink(caller, link) {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
-      const repository = readRepository(asked.repository);
+      const repository = readRepository(link);
       if (repository === null) {
-        const message = 'Enter a GitHub repository, like `sprocket/claude-code-marketplace`.';
-        return { kind: 'invalid-marketplace', problems: [{ path: 'repository', message }] };
+        const message = 'Enter a GitHub repository, like `sprocket/agent-plugins`.';
+        return { kind: 'invalid-source', problems: [{ path: 'link', message }] };
       }
-      const ref = readRef(asked.ref);
-      if (!ref.ok) {
-        return { kind: 'invalid-marketplace', problems: [{ path: 'ref', message: ref.message }] };
-      }
-      const { marketplaces } = await everythingOf(ports, caller.workspaceId);
-      const held = marketplaces.find((each) => sameRepository(each.repository, repository));
-      // One whose syncs do not finish may have lost its name to another repository: their ids say.
-      const isSettled = held?.listing.sync.state === 'ok' || held?.listing.sync.state === 'syncing';
-      if (isSettled) return { kind: 'exists' };
-      // Before anything is read; counted again as it is written.
-      if (marketplaces.length >= MARKETPLACES_MAX) return TOO_MANY_MARKETPLACES;
-
       // One the workspace covers as private is read with its token. Any other as anyone could.
       const isCovered = await coversPrivate(ports, caller.workspaceId, repository);
       let added = isCovered
-        ? await addPrivate(caller, repository, ref.ref)
-        : await addPublic(caller, repository, ref.ref);
+        ? await addPrivate(caller, repository, null)
+        : await addPublic(caller, repository, null);
       if (!isCovered && added.kind === 'repository-not-found') {
-        added = await addPrivate(caller, repository, ref.ref);
+        added = await addPrivate(caller, repository, null);
       }
-      if (added.kind !== 'added') return added;
-      const { marketplace } = await marketplaceNow(caller, added.marketplaceId);
-      if (!marketplace) return { kind: 'repository-unavailable' };
-      return { kind: 'added', marketplace: marketplaceView(marketplace, now()) };
+      if (added.kind !== 'added' && added.kind !== 'exists') return added;
+      const all = await everythingOf(ports, caller.workspaceId);
+      const source = all.sources.find(
+        (each) =>
+          (added.kind === 'added' && each.sourceId === added.sourceId) ||
+          each.repository.toLowerCase() === repository.toLowerCase(),
+      );
+      if (!source) return { kind: 'repository-unavailable' };
+      return { kind: 'found', detail: await detailOfSource(caller, source, all) };
     },
 
-    async marketplace(caller, marketplaceId) {
-      const { all, marketplace } = await marketplaceNow(caller, marketplaceId);
-      if (!marketplace) return { kind: 'marketplace-not-found' };
-      const canManage = mayManageConnections(caller.role);
-      return {
-        kind: 'found',
-        marketplace: marketplaceDetail(marketplace, all.installs, canManage, now()),
-      };
+    async source(caller, sourceId) {
+      const { all, source } = await sourceNow(caller, sourceId);
+      if (!source) return { kind: 'source-not-found' };
+      return { kind: 'found', detail: await detailOfSource(caller, source, all) };
     },
 
-    async refreshMarketplace(caller, marketplaceId) {
+    async read(caller, sourceId, name) {
+      const { source } = await sourceNow(caller, sourceId);
+      if (!source) return { kind: 'source-not-found' };
+      if (!mayReadSource(caller.role, source)) return { kind: 'not-allowed' };
+      if (!entryOf(source.listing.marketplace, name)) return { kind: 'plugin-not-found' };
+      return { kind: 'read', reading: storedReading(source, name) };
+    },
+
+    async syncSource(caller, sourceId) {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
-      const before = await marketplaceNow(caller, marketplaceId);
-      if (!before.marketplace) return { kind: 'marketplace-not-found' };
+      const before = await sourceNow(caller, sourceId);
+      if (!before.source) return { kind: 'source-not-found' };
       const { workspaceId } = caller;
-      const { repository } = before.marketplace;
-      const syncing: Promise<SyncAnswer> = before.marketplace.private
-        ? ports.syncs.refresh(privateKeyOf(before.marketplace))
-        : catalog.refresh({ ...publicKeyOf(before.marketplace), repository }, workspaceId);
+      const { repository } = before.source;
+      const syncing: Promise<SyncAnswer> = before.source.private
+        ? ports.syncs.refresh(privateKeyOf(before.source))
+        : catalog.refresh({ ...publicKeyOf(before.source), repository }, workspaceId);
       const answer = await waitedFor(syncing);
       if (answer?.kind === 'invalid') {
-        return { kind: 'invalid-marketplace', problems: answer.problems };
+        return { kind: 'invalid-source', problems: answer.problems };
       }
-      if (answer?.kind === 'failed') {
-        return answer.failure.kind === 'not-found'
-          ? { kind: 'repository-not-found' }
-          : { kind: 'repository-unavailable' };
-      }
-      const { all, marketplace } = await marketplaceNow(caller, marketplaceId);
-      if (!marketplace) return { kind: 'marketplace-not-found' };
-      return {
-        kind: 'refreshed',
-        marketplace: marketplaceDetail(marketplace, all.installs, true, now()),
-      };
+      if (answer?.kind === 'failed') return unreadableAnswer(answer.failure);
+      const { source } = await sourceNow(caller, sourceId);
+      if (!source) return { kind: 'source-not-found' };
+      return { kind: 'synced', source: sourceView(source, now()) };
     },
 
-    async removeMarketplace(caller, marketplaceId) {
+    async removeSource(caller, sourceId) {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
-      switch (await store.removeMarketplace(caller.workspaceId, marketplaceId)) {
+      switch (await store.removeSource(caller.workspaceId, sourceId)) {
         case 'removed':
           return { kind: 'removed' };
         case 'not_found':
-          return { kind: 'marketplace-not-found' };
+          return { kind: 'source-not-found' };
         case 'in_use': {
           const installs = await store.installs(caller.workspaceId);
           return {
             kind: 'in-use',
-            plugins: named(installs.filter((each) => each.marketplaceId === marketplaceId)),
+            plugins: named(installs.filter((each) => each.sourceId === sourceId)),
           };
         }
       }
     },
 
-    async preview(caller, marketplaceId, name) {
-      const { all, marketplace } = await marketplaceNow(caller, marketplaceId);
-      if (!marketplace) return { kind: 'marketplace-not-found' };
-      if (!mayReadMarketplace(caller.role, marketplace)) return { kind: 'not-allowed' };
-      if (!entryOf(marketplace.listing.marketplace, name)) return { kind: 'plugin-not-found' };
-      const plan = await planOf(ports, marketplace, all, name);
-      if (plan.kind === 'moved') return { kind: 'not-synced' };
+    async preview(caller, sourceId, name) {
+      const { all, source } = await sourceNow(caller, sourceId);
+      if (!source) return { kind: 'source-not-found' };
+      if (!mayReadSource(caller.role, source)) return { kind: 'not-allowed' };
+      if (!entryOf(source.listing.marketplace, name)) return { kind: 'plugin-not-found' };
+      const plan = await planOf(ports, source, all, name);
+      if (plan.kind === 'moved') return { kind: 'not-read' };
       if (plan.kind !== 'planned') return plan;
-      const install = all.installs.find(
-        (each) => each.marketplaceId === marketplaceId && each.name === name,
-      );
+      const install = all.installs.find((each) => each.sourceId === sourceId && each.name === name);
       return {
         kind: 'read',
         preview: {
-          ...previewOf(caller, marketplace, all, name, plan),
+          ...previewOf(caller, source, all, name, plan),
           installId: install?.installId ?? null,
           installedCommit: install?.commit ?? null,
         },
       };
     },
 
-    async install(caller, marketplaceId, name, approval) {
+    async install(caller, sourceId, name, approval) {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
-      const { all, marketplace } = await marketplaceNow(caller, marketplaceId);
-      if (!marketplace) return { kind: 'marketplace-not-found' };
-      if (!entryOf(marketplace.listing.marketplace, name)) return { kind: 'plugin-not-found' };
+      const { all, source } = await sourceNow(caller, sourceId);
+      if (!source) return { kind: 'source-not-found' };
+      if (!entryOf(source.listing.marketplace, name)) return { kind: 'plugin-not-found' };
       const installed = all.installs.some(
-        (each) => each.marketplaceId === marketplaceId && each.name === name,
+        (each) => each.sourceId === sourceId && each.name === name,
       );
       if (installed) return { kind: 'already-installed' };
-      const plan = await planOf(ports, marketplace, all, name, approval);
+      const plan = await planOf(ports, source, all, name, approval);
       if (plan.kind !== 'planned') return plan;
-      const installs = plan.plugins.map((each) => installOf(ports, caller, marketplace, each));
-      const privateList = privateListOf(marketplace);
+      const installs = plan.plugins.map((each) => installOf(ports, caller, source, each));
+      const privateList = privateListOf(source);
       switch (
         await store.insertInstalls(installs, {
           privateList,
@@ -1027,7 +1025,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
         case 'inserted':
           return {
             kind: 'installed',
-            installed: installs.map((each) => summaryOf(each, marketplace)),
+            installed: installs.map((each) => summaryOf(each, source)),
             missing: plan.missing,
           };
         case 'already_installed':
@@ -1041,25 +1039,25 @@ export function createPlugins(ports: PluginPorts): Plugins {
 
     async plugin(caller, installId) {
       const all = await everythingOf(ports, caller.workspaceId);
-      const found = installAndMarketplace(all, installId);
+      const found = installAndSource(all, installId);
       if (!found) return { kind: 'plugin-not-found' };
-      const { marketplace } = found;
+      const { source } = found;
       const install = await store.approved(caller.workspaceId, installId);
       if (!install) return { kind: 'plugin-not-found' };
       const files = await filesOfInstall(ports, install);
       const canManage = mayManageConnections(caller.role);
-      return { kind: 'found', plugin: detailOf(install, files, marketplace, all, canManage) };
+      return { kind: 'found', plugin: detailOf(install, files, source, all, canManage) };
     },
 
     async previewUpdate(caller, installId) {
       const all = await everythingOf(ports, caller.workspaceId);
-      const found = installAndMarketplace(all, installId);
+      const found = installAndSource(all, installId);
       if (!found) return { kind: 'plugin-not-found' };
-      const { install, marketplace } = found;
-      if (!mayReadMarketplace(caller.role, marketplace)) return { kind: 'not-allowed' };
-      if (!entryOf(marketplace.listing.marketplace, install.name)) return { kind: 'unlisted' };
-      const plan = await planOf(ports, marketplace, all, install.name);
-      if (plan.kind === 'moved') return { kind: 'not-synced' };
+      const { install, source } = found;
+      if (!mayReadSource(caller.role, source)) return { kind: 'not-allowed' };
+      if (!entryOf(source.listing.marketplace, install.name)) return { kind: 'unlisted' };
+      const plan = await planOf(ports, source, all, install.name);
+      if (plan.kind === 'moved') return { kind: 'not-read' };
       if (plan.kind !== 'planned') return plan;
       const [next] = plan.plugins;
       if (!next) throw new Error('A plan of no plugin.');
@@ -1070,7 +1068,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       return {
         kind: 'read',
         preview: {
-          ...previewOf(caller, marketplace, all, install.name, plan),
+          ...previewOf(caller, source, all, install.name, plan),
           installId,
           from: was.commit,
           to: next.commit,
@@ -1085,19 +1083,19 @@ export function createPlugins(ports: PluginPorts): Plugins {
     async update(caller, installId, approval) {
       if (!mayManageConnections(caller.role)) return { kind: 'not-allowed' };
       const all = await everythingOf(ports, caller.workspaceId);
-      const found = installAndMarketplace(all, installId);
+      const found = installAndSource(all, installId);
       if (!found) return { kind: 'plugin-not-found' };
-      const { install, marketplace } = found;
-      if (!entryOf(marketplace.listing.marketplace, install.name)) return { kind: 'unlisted' };
-      const plan = await planOf(ports, marketplace, all, install.name, approval);
+      const { install, source } = found;
+      if (!entryOf(source.listing.marketplace, install.name)) return { kind: 'unlisted' };
+      const plan = await planOf(ports, source, all, install.name, approval);
       if (plan.kind !== 'planned') return plan;
       const [next, ...newlyNeeded] = plan.plugins;
       if (!next) throw new Error('A plan of no plugin.');
-      const updated = installOf(ports, caller, marketplace, next, installId);
-      const added = newlyNeeded.map((each) => installOf(ports, caller, marketplace, each));
+      const updated = installOf(ports, caller, source, next, installId);
+      const added = newlyNeeded.map((each) => installOf(ports, caller, source, each));
       const written = await store.replaceInstall(updated, added, {
         fromCommit: install.commit,
-        privateList: privateListOf(marketplace),
+        privateList: privateListOf(source),
         relies: plan.relies,
         most: INSTALLED_MAX,
       });
@@ -1105,8 +1103,8 @@ export function createPlugins(ports: PluginPorts): Plugins {
       if (written === 'full') return TOO_MANY_PLUGINS;
       return {
         kind: 'updated',
-        updated: [summaryOf(updated, marketplace)],
-        added: added.map((each) => summaryOf(each, marketplace)),
+        updated: [summaryOf(updated, source)],
+        added: added.map((each) => summaryOf(each, source)),
         missing: plan.missing,
       };
     },
@@ -1117,7 +1115,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
       const install = all.installs.find((each) => each.installId === installId);
       if (!install) return { kind: 'plugin-not-found' };
       const needing = (installs: readonly PluginInstall[]) =>
-        neededBy(install, { marketplaces: all.marketplaces, installs });
+        neededBy(install, { sources: all.sources, installs });
       // Asked as it goes, of what is installed then: an install that needs it may be under way.
       let needed: PluginInstall[] = [];
       const removed = await store.removeInstall(caller.workspaceId, installId, (installs) => {

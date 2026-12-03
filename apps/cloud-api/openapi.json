@@ -5240,7 +5240,7 @@
         "properties": {
           "canManage": {
             "type": "boolean",
-            "description": "Whether the person may add and remove marketplaces, and install, update and remove plugins: an owner or admin."
+            "description": "Whether the person may add plugins from GitHub, and install, update and remove them: an owner or admin."
           },
           "gitHub": {
             "type": "string",
@@ -5251,18 +5251,12 @@
             ],
             "description": "Whether a private repository can be read: the workspace has GitHub connected, has not, or this server has no GitHub App."
           },
-          "marketplaces": {
+          "sources": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/MarketplaceView"
-            }
-          },
-          "suggested": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SuggestedMarketplace"
+              "$ref": "#/components/schemas/PluginSourceView"
             },
-            "description": "Marketplaces the workspace has not added."
+            "description": "The lists Consola keeps, then the workspace’s private sources, then the links a plugin is installed from."
           },
           "plugins": {
             "type": "array",
@@ -5277,19 +5271,27 @@
         "required": [
           "canManage",
           "gitHub",
-          "marketplaces",
-          "suggested",
+          "sources",
           "plugins",
           "components"
         ],
         "additionalProperties": false,
-        "description": "The workspace’s plugins and marketplaces."
+        "description": "The workspace’s plugins and their sources."
       },
-      "MarketplaceView": {
+      "PluginSourceView": {
         "type": "object",
         "properties": {
-          "marketplaceId": {
+          "sourceId": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "list",
+              "link",
+              "private"
+            ],
+            "description": "`list`: a public list Consola keeps, which every workspace sees. `link`: a public repository, or a folder of one, that someone linked. `private`: a private repository of the workspace."
           },
           "repository": {
             "type": "string",
@@ -5299,34 +5301,29 @@
             "type": "string",
             "description": "The branch, tag or commit it is read at, or left out for the repository’s default branch."
           },
+          "path": {
+            "type": "string",
+            "description": "The folder a link names. Left out for the whole repository."
+          },
           "title": {
             "type": "string"
           },
           "description": {
             "type": "string"
           },
-          "visibility": {
-            "type": "string",
-            "enum": [
-              "public",
-              "private"
-            ]
-          },
-          "commit": {
-            "type": "string",
-            "description": "The commit its list of plugins was last read at, 40 hex digits."
-          },
-          "readAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When its list of plugins was last read."
-          },
           "pluginCount": {
             "type": "integer"
           },
           "readCount": {
-            "type": "integer",
-            "description": "How many of its plugins a sync has read: those `ready` or `refused`. The rest are `pending`."
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a private source, how many of its plugins a sync has read. Null for a list or a link, whose plugins are read as someone opens them."
           },
           "problems": {
             "type": "array",
@@ -5341,7 +5338,7 @@
               "syncing",
               "failed"
             ],
-            "description": "`ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong)."
+            "description": "`ok`: its last sync finished. `syncing`: a sync runs now, or the first is on its way. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong)."
           },
           "syncWaiting": {
             "type": "boolean",
@@ -5357,19 +5354,7 @@
                 "type": "null"
               }
             ],
-            "description": "When its last sync that finished did, or null before the first."
-          },
-          "syncedCommit": {
-            "anyOf": [
-              {
-                "type": "string",
-                "description": "A commit’s full id, 40 hex digits."
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The commit its last sync that finished read, or null before the first."
+            "description": "When the list of a `list` or a `link` was last read, or when a private source’s last whole sync ended. Null before the first."
           },
           "syncProblem": {
             "anyOf": [
@@ -5396,25 +5381,22 @@
           }
         },
         "required": [
-          "marketplaceId",
+          "sourceId",
+          "kind",
           "repository",
           "title",
           "description",
-          "visibility",
-          "commit",
-          "readAt",
           "pluginCount",
           "readCount",
           "problems",
           "syncState",
           "syncWaiting",
           "syncedAt",
-          "syncedCommit",
           "syncProblem",
           "nextSyncAt"
         ],
         "additionalProperties": false,
-        "description": "A plugin marketplace the workspace added, as its syncs stored it. Only a sync reads GitHub."
+        "description": "Where plugins come from, as it is stored."
       },
       "PluginProblem": {
         "type": "object",
@@ -5434,27 +5416,6 @@
         "additionalProperties": false,
         "description": "Something that could not be read, where and why."
       },
-      "SuggestedMarketplace": {
-        "type": "object",
-        "properties": {
-          "repository": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "repository",
-          "title",
-          "description"
-        ],
-        "additionalProperties": false,
-        "description": "A marketplace the workspace could add."
-      },
       "PluginSummary": {
         "type": "object",
         "properties": {
@@ -5463,7 +5424,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The name its marketplace lists it under."
+            "description": "The name its source lists it under."
           },
           "title": {
             "type": "string",
@@ -5475,7 +5436,7 @@
           "version": {
             "type": "string"
           },
-          "marketplaceId": {
+          "sourceId": {
             "type": "string"
           },
           "repository": {
@@ -5504,7 +5465,7 @@
                 "type": "null"
               }
             ],
-            "description": "The commit an update would move it to, or null when the marketplace’s last read held nothing new."
+            "description": "The commit an update would move it to, or null when nothing new was found."
           },
           "counts": {
             "$ref": "#/components/schemas/PluginCounts"
@@ -5519,7 +5480,7 @@
           "name",
           "title",
           "description",
-          "marketplaceId",
+          "sourceId",
           "repository",
           "commit",
           "installedAt",
@@ -5574,35 +5535,14 @@
             "items": {
               "$ref": "#/components/schemas/PluginMcpRow"
             }
-          },
-          "agents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PluginAgentRow"
-            }
-          },
-          "commands": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PluginCommandRow"
-            }
-          },
-          "hooks": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PluginHookRow"
-            }
           }
         },
         "required": [
           "skills",
-          "mcpServers",
-          "agents",
-          "commands",
-          "hooks"
+          "mcpServers"
         ],
         "additionalProperties": false,
-        "description": "What every installed plugin brought, by kind."
+        "description": "The skills and MCP servers every installed plugin brought."
       },
       "PluginSkillRow": {
         "type": "object",
@@ -5614,9 +5554,9 @@
             "type": "string",
             "description": "The plugin’s title."
           },
-          "marketplace": {
+          "source": {
             "type": "string",
-            "description": "The marketplace’s title."
+            "description": "Its source’s title."
           },
           "name": {
             "type": "string"
@@ -5636,7 +5576,7 @@
         "required": [
           "installId",
           "plugin",
-          "marketplace",
+          "source",
           "name",
           "description",
           "path",
@@ -5654,9 +5594,9 @@
             "type": "string",
             "description": "The plugin’s title."
           },
-          "marketplace": {
+          "source": {
             "type": "string",
-            "description": "The marketplace’s title."
+            "description": "Its source’s title."
           },
           "name": {
             "type": "string"
@@ -5705,123 +5645,13 @@
         "required": [
           "installId",
           "plugin",
-          "marketplace",
+          "source",
           "name",
           "transport",
           "headers",
           "args",
           "needs",
           "connectable"
-        ],
-        "additionalProperties": false
-      },
-      "PluginAgentRow": {
-        "type": "object",
-        "properties": {
-          "installId": {
-            "type": "string"
-          },
-          "plugin": {
-            "type": "string",
-            "description": "The plugin’s title."
-          },
-          "marketplace": {
-            "type": "string",
-            "description": "The marketplace’s title."
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string",
-            "description": "Its file inside the plugin."
-          },
-          "model": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "installId",
-          "plugin",
-          "marketplace",
-          "name",
-          "description",
-          "path"
-        ],
-        "additionalProperties": false
-      },
-      "PluginCommandRow": {
-        "type": "object",
-        "properties": {
-          "installId": {
-            "type": "string"
-          },
-          "plugin": {
-            "type": "string",
-            "description": "The plugin’s title."
-          },
-          "marketplace": {
-            "type": "string",
-            "description": "The marketplace’s title."
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string",
-            "description": "Its file inside the plugin."
-          }
-        },
-        "required": [
-          "installId",
-          "plugin",
-          "marketplace",
-          "name",
-          "description",
-          "path"
-        ],
-        "additionalProperties": false
-      },
-      "PluginHookRow": {
-        "type": "object",
-        "properties": {
-          "installId": {
-            "type": "string"
-          },
-          "plugin": {
-            "type": "string",
-            "description": "The plugin’s title."
-          },
-          "marketplace": {
-            "type": "string",
-            "description": "The marketplace’s title."
-          },
-          "event": {
-            "type": "string"
-          },
-          "matcher": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "command": {
-            "type": "string",
-            "description": "What it would run, for a person to read. Consola runs no plugin hook."
-          }
-        },
-        "required": [
-          "installId",
-          "plugin",
-          "marketplace",
-          "event",
-          "type"
         ],
         "additionalProperties": false
       },
@@ -5833,19 +5663,19 @@
             "items": {
               "$ref": "#/components/schemas/AvailablePlugin"
             },
-            "description": "In the order the marketplaces were added, then each marketplace’s own. Their titles, repositories and syncs are `GET /api/plugins`’s."
+            "description": "Those of the lists Consola keeps, then those of each private source in the order they were added. No link’s. The sources themselves are `GET /api/plugins`’s."
           }
         },
         "required": [
           "plugins"
         ],
         "additionalProperties": false,
-        "description": "Every plugin of every marketplace the workspace added, as their syncs stored it."
+        "description": "Every plugin the workspace could install, as they are stored."
       },
       "AvailablePlugin": {
         "type": "object",
         "properties": {
-          "marketplaceId": {
+          "sourceId": {
             "type": "string"
           },
           "name": {
@@ -5872,8 +5702,8 @@
           "author": {
             "type": "string"
           },
-          "source": {
-            "$ref": "#/components/schemas/PluginSource"
+          "place": {
+            "$ref": "#/components/schemas/PluginPlace"
           },
           "installId": {
             "anyOf": [
@@ -5884,16 +5714,16 @@
                 "type": "null"
               }
             ],
-            "description": "The install, when the workspace has it installed from this marketplace."
+            "description": "The install, when the workspace has it installed from this source."
           },
           "state": {
             "type": "string",
             "enum": [
               "ready",
               "refused",
-              "pending"
+              "not_read"
             ],
-            "description": "`ready`: a sync stored its files, which a preview reads. `refused`: it cannot be installed (`problem` says why). `pending`: no sync has stored it yet."
+            "description": "`ready`: its files are stored, which a preview reads. `refused`: it cannot be installed (`problem` says why). `not_read`: no files Consola may offer now are stored. Opening it reads them (`POST …/plugins/{name}/read`); a private source’s sync does."
           },
           "commit": {
             "anyOf": [
@@ -5927,7 +5757,7 @@
                 "type": "null"
               }
             ],
-            "description": "What it brings, as its files were last stored: null unless `ready`, and for a member where the marketplace is private."
+            "description": "What it brings, as its files were last stored: null unless `ready`, and for a member where the source is private."
           },
           "serverHosts": {
             "type": "array",
@@ -5938,12 +5768,12 @@
           }
         },
         "required": [
-          "marketplaceId",
+          "sourceId",
           "name",
           "title",
           "description",
           "keywords",
-          "source",
+          "place",
           "installId",
           "state",
           "commit",
@@ -5952,9 +5782,9 @@
           "serverHosts"
         ],
         "additionalProperties": false,
-        "description": "A plugin a marketplace the workspace added lists, installed or not."
+        "description": "A plugin a source lists, installed or not."
       },
-      "PluginSource": {
+      "PluginPlace": {
         "anyOf": [
           {
             "type": "object",
@@ -6023,15 +5853,40 @@
             "additionalProperties": false
           }
         ],
-        "description": "Where a plugin’s files are: a folder of the marketplace’s own repository, another GitHub repository, or somewhere Consola does not read from, and why."
+        "description": "Where a plugin’s files are: a folder of its source’s own repository, another GitHub repository, or somewhere Consola does not read from, and why."
       },
-      "InvalidMarketplace": {
+      "PluginSourceDetail": {
+        "type": "object",
+        "properties": {
+          "canManage": {
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PluginSourceView"
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailablePlugin"
+            },
+            "description": "In the source’s own order. One alone when a link named that one."
+          }
+        },
+        "required": [
+          "canManage",
+          "source",
+          "plugins"
+        ],
+        "additionalProperties": false,
+        "description": "A source, and the plugins it lists."
+      },
+      "InvalidSource": {
         "type": "object",
         "properties": {
           "error": {
             "type": "string",
             "enum": [
-              "invalid_marketplace"
+              "invalid_source"
             ]
           },
           "problems": {
@@ -6047,268 +5902,58 @@
         ],
         "additionalProperties": false
       },
-      "NewMarketplace": {
-        "type": "object",
-        "properties": {
-          "repository": {
-            "type": "string",
-            "maxLength": 300,
-            "description": "A GitHub repository: `owner/name`, or its https://github.com address."
-          },
-          "ref": {
-            "type": "string",
-            "maxLength": 250,
-            "description": "A branch, tag or commit. Left out or empty, its default branch."
-          }
-        },
-        "required": [
-          "repository"
-        ]
-      },
-      "MarketplaceDetail": {
-        "type": "object",
-        "properties": {
-          "marketplaceId": {
-            "type": "string"
-          },
-          "repository": {
-            "type": "string",
-            "description": "On GitHub, as `owner/name`."
-          },
-          "ref": {
-            "type": "string",
-            "description": "The branch, tag or commit it is read at, or left out for the repository’s default branch."
-          },
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "visibility": {
-            "type": "string",
-            "enum": [
-              "public",
-              "private"
-            ]
-          },
-          "commit": {
-            "type": "string",
-            "description": "The commit its list of plugins was last read at, 40 hex digits."
-          },
-          "readAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When its list of plugins was last read."
-          },
-          "pluginCount": {
-            "type": "integer"
-          },
-          "readCount": {
-            "type": "integer",
-            "description": "How many of its plugins a sync has read: those `ready` or `refused`. The rest are `pending`."
-          },
-          "problems": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PluginProblem"
-            }
-          },
-          "syncState": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "syncing",
-              "failed"
-            ],
-            "description": "`ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong)."
-          },
-          "syncWaiting": {
-            "type": "boolean",
-            "description": "True only beside `failed`: nothing went wrong. A limit stopped its last sync (GitHub’s, the share of reads it may use, or what one sync reads), and it goes on by itself at `nextSyncAt`. False beside `failed`: something went wrong."
-          },
-          "syncedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When its last sync that finished did, or null before the first."
-          },
-          "syncedCommit": {
-            "anyOf": [
-              {
-                "type": "string",
-                "description": "A commit’s full id, 40 hex digits."
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The commit its last sync that finished read, or null before the first."
-          },
-          "syncProblem": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why its last sync did not finish, in words, or null."
-          },
-          "nextSyncAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it."
-          },
-          "canManage": {
-            "type": "boolean"
-          },
-          "owner": {
-            "type": "string"
-          },
-          "entries": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MarketplaceEntryView"
-            }
-          }
-        },
-        "required": [
-          "marketplaceId",
-          "repository",
-          "title",
-          "description",
-          "visibility",
-          "commit",
-          "readAt",
-          "pluginCount",
-          "readCount",
-          "problems",
-          "syncState",
-          "syncWaiting",
-          "syncedAt",
-          "syncedCommit",
-          "syncProblem",
-          "nextSyncAt",
-          "canManage",
-          "entries"
-        ],
-        "additionalProperties": false,
-        "description": "A marketplace, and the plugins it lists."
-      },
-      "MarketplaceEntryView": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "version": {
-            "type": "string"
-          },
-          "category": {
-            "type": "string"
-          },
-          "keywords": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "author": {
-            "type": "string"
-          },
-          "homepage": {
-            "type": "string",
-            "description": "Only ever an http(s) address."
-          },
-          "source": {
-            "$ref": "#/components/schemas/PluginSource"
-          },
-          "installId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The install, when the workspace has it installed from this marketplace."
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "ready",
-              "refused",
-              "pending"
-            ],
-            "description": "`ready`: a sync stored its files, which a preview reads. `refused`: it cannot be installed (`problem` says why). `pending`: no sync has stored it yet."
-          },
-          "commit": {
-            "anyOf": [
-              {
-                "type": "string",
-                "description": "A commit’s full id, 40 hex digits."
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The commit its stored files are of, or null when none are stored."
-          },
-          "problem": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why it cannot be installed, in words, or null."
-          }
-        },
-        "required": [
-          "name",
-          "title",
-          "description",
-          "keywords",
-          "source",
-          "installId",
-          "state",
-          "commit",
-          "problem"
-        ],
-        "additionalProperties": false,
-        "description": "A plugin a marketplace lists."
-      },
-      "MarketplaceInUse": {
+      "GitHubLimited": {
         "type": "object",
         "properties": {
           "error": {
             "type": "string",
             "enum": [
-              "marketplace_in_use"
+              "github_rate_limited"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "resetsAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When Consola may read GitHub again, or null when it is not known."
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "resetsAt"
+        ],
+        "additionalProperties": false
+      },
+      "NewPluginLink": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "A GitHub repository (`owner/name`, or its https://github.com address), or the address of a plugin’s folder in one."
+          }
+        },
+        "required": [
+          "link"
+        ]
+      },
+      "SourceInUse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "source_in_use"
             ]
           },
           "plugins": {
@@ -6337,23 +5982,69 @@
         ],
         "additionalProperties": false
       },
+      "PluginReading": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "refused",
+              "reading",
+              "waiting",
+              "failed"
+            ],
+            "description": "`ready`: it can be previewed and installed, with what it needs. `refused`: it cannot be (`problem`). `reading`: it is being read: ask again in two seconds. `waiting`: a limit stops it: ask again at `resumesAt`, or in 30 seconds when that is null. `failed`: GitHub did not answer. Nothing goes on without a page asking."
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot be installed, in words. Only for `refused`."
+          },
+          "resumesAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it may be read again. Only for `waiting`, when it is known."
+          }
+        },
+        "required": [
+          "state",
+          "problem",
+          "resumesAt"
+        ],
+        "additionalProperties": false,
+        "description": "How the reading of one plugin stands."
+      },
       "PluginPreview": {
         "type": "object",
         "properties": {
-          "marketplaceId": {
+          "sourceId": {
             "type": "string"
           },
-          "marketplace": {
+          "source": {
             "type": "string",
-            "description": "The marketplace’s title."
+            "description": "The source’s title."
           },
-          "marketplaceRepository": {
+          "listRepository": {
             "type": "string",
-            "description": "The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted."
+            "description": "The GitHub repository that lists it, as `owner/name`: whoever writes it is who is trusted."
           },
-          "marketplaceCommit": {
+          "listCommit": {
             "type": "string",
-            "description": "The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve."
+            "description": "The commit the source’s list is of, 40 hex digits. Sent back to approve."
           },
           "canManage": {
             "type": "boolean"
@@ -6380,7 +6071,7 @@
                 "type": "null"
               }
             ],
-            "description": "The install, when the workspace has it installed from this marketplace."
+            "description": "The install, when the workspace has it installed from this source."
           },
           "installedCommit": {
             "anyOf": [
@@ -6401,10 +6092,10 @@
           }
         },
         "required": [
-          "marketplaceId",
-          "marketplace",
-          "marketplaceRepository",
-          "marketplaceCommit",
+          "sourceId",
+          "source",
+          "listRepository",
+          "listCommit",
           "canManage",
           "name",
           "title",
@@ -6508,7 +6199,7 @@
                 "type": "null"
               }
             ],
-            "description": "What to say where its files are from another repository than its marketplace’s: Consola has not checked the commit. Null where they are the marketplace’s own."
+            "description": "What to say where its files are from another repository than its source’s, or the source is one commit: Consola has not checked the commit. Null otherwise."
           },
           "dependencies": {
             "type": "array",
@@ -6599,7 +6290,7 @@
           },
           "marketplace": {
             "type": "string",
-            "description": "The marketplace the plugin says it is in, when it says one."
+            "description": "The marketplace the plugin itself says it is in, when it says one."
           },
           "status": {
             "type": "string",
@@ -6608,7 +6299,7 @@
               "available",
               "missing"
             ],
-            "description": "`installed` for the workspace; `available` in the same marketplace, so it is installed with the plugin; `missing`: neither."
+            "description": "`installed` for the workspace; `available` in the same source, so it is installed with the plugin; `missing`: neither."
           },
           "installId": {
             "anyOf": [
@@ -6965,10 +6656,10 @@
       "PluginApproval": {
         "type": "object",
         "properties": {
-          "marketplaceCommit": {
+          "listCommit": {
             "type": "string",
             "maxLength": 64,
-            "description": "The preview’s `marketplaceCommit`."
+            "description": "The preview’s `listCommit`."
           },
           "plugins": {
             "type": "object",
@@ -6993,7 +6684,7 @@
           }
         },
         "required": [
-          "marketplaceCommit",
+          "listCommit",
           "plugins"
         ],
         "description": "Exactly what the person saw in a preview, and approves."
@@ -7006,7 +6697,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The name its marketplace lists it under."
+            "description": "The name its source lists it under."
           },
           "title": {
             "type": "string",
@@ -7018,7 +6709,7 @@
           "version": {
             "type": "string"
           },
-          "marketplaceId": {
+          "sourceId": {
             "type": "string"
           },
           "repository": {
@@ -7047,7 +6738,7 @@
                 "type": "null"
               }
             ],
-            "description": "The commit an update would move it to, or null when the marketplace’s last read held nothing new."
+            "description": "The commit an update would move it to, or null when nothing new was found."
           },
           "counts": {
             "$ref": "#/components/schemas/PluginCounts"
@@ -7075,17 +6766,17 @@
           "canManage": {
             "type": "boolean"
           },
-          "marketplace": {
+          "source": {
             "type": "string",
-            "description": "The marketplace’s title."
+            "description": "Its source’s title."
           },
           "path": {
             "type": "string",
             "description": "Its folder in the repository, empty for the root."
           },
-          "marketplaceRepository": {
+          "listRepository": {
             "type": "string",
-            "description": "The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted."
+            "description": "The GitHub repository that lists it, as `owner/name`: whoever writes it is who is trusted."
           },
           "uncheckedCommit": {
             "anyOf": [
@@ -7096,7 +6787,7 @@
                 "type": "null"
               }
             ],
-            "description": "What to say where its files are from another repository than its marketplace’s: Consola has not checked the commit. Null where they are the marketplace’s own."
+            "description": "What to say where its files are from another repository than its source’s, or the source is one commit: Consola has not checked the commit. Null otherwise."
           },
           "given": {
             "type": "string",
@@ -7195,7 +6886,7 @@
           "name",
           "title",
           "description",
-          "marketplaceId",
+          "sourceId",
           "repository",
           "commit",
           "installedAt",
@@ -7205,9 +6896,9 @@
           "problems",
           "keywords",
           "canManage",
-          "marketplace",
+          "source",
           "path",
-          "marketplaceRepository",
+          "listRepository",
           "uncheckedCommit",
           "given",
           "notGiven",
@@ -7227,20 +6918,20 @@
       "PluginUpdatePreview": {
         "type": "object",
         "properties": {
-          "marketplaceId": {
+          "sourceId": {
             "type": "string"
           },
-          "marketplace": {
+          "source": {
             "type": "string",
-            "description": "The marketplace’s title."
+            "description": "The source’s title."
           },
-          "marketplaceRepository": {
+          "listRepository": {
             "type": "string",
-            "description": "The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted."
+            "description": "The GitHub repository that lists it, as `owner/name`: whoever writes it is who is trusted."
           },
-          "marketplaceCommit": {
+          "listCommit": {
             "type": "string",
-            "description": "The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve."
+            "description": "The commit the source’s list is of, 40 hex digits. Sent back to approve."
           },
           "canManage": {
             "type": "boolean"
@@ -7312,10 +7003,10 @@
           }
         },
         "required": [
-          "marketplaceId",
-          "marketplace",
-          "marketplaceRepository",
-          "marketplaceCommit",
+          "sourceId",
+          "source",
+          "listRepository",
+          "listCommit",
           "canManage",
           "name",
           "title",
@@ -21887,10 +21578,10 @@
     "/api/plugins": {
       "get": {
         "summary": "The workspace’s plugins",
-        "description": "The marketplaces the workspace added, the plugins installed for it, and what they brought. Any member may read it. Nothing is asked of GitHub.",
+        "description": "Where the workspace’s plugins come from, the plugins installed for it, and what they brought. Any member may read it. Nothing is asked of GitHub.",
         "responses": {
           "200": {
-            "description": "The plugins and marketplaces.",
+            "description": "The plugins and their sources.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22012,7 +21703,7 @@
     "/api/plugins/available": {
       "get": {
         "summary": "Every plugin the workspace could install",
-        "description": "Every plugin the workspace’s marketplaces list, installed or not, with what is inside each one a sync has stored. Any member may read it; inside a private marketplace’s plugins, only an owner or admin sees. Nothing is asked of GitHub.",
+        "description": "Every plugin of the lists Consola keeps and of the workspace’s private sources, installed or not, with what is inside each one that is stored. Any member may read it; inside a private source’s plugins, only an owner or admin sees. Nothing is asked of GitHub.",
         "responses": {
           "200": {
             "description": "The plugins.",
@@ -22134,39 +21825,39 @@
         }
       }
     },
-    "/api/plugin-marketplaces": {
+    "/api/plugin-links": {
       "post": {
-        "summary": "Add a plugin marketplace",
-        "description": "Reads a GitHub repository’s `.claude-plugin/marketplace.json`, or takes a repository that is itself one plugin as a marketplace of one, and syncs it: stores the files of every plugin it lists. A large one answers once its list is stored, with `syncState` `syncing`, and syncs on. A private repository is read only when the workspace’s own GitHub connection covers it. Only an owner or admin may.",
+        "summary": "Find the plugins a GitHub link leads to",
+        "description": "Looks up a GitHub link. A public repository, or a plugin’s folder in one, is kept as a source of kind `link`: pick its plugins from the answer; it goes after two hours with nothing installed. One of a list Consola keeps answers that list. A private repository the workspace’s GitHub connection covers becomes a source of kind `private`, whose plugins join the workspace’s list. Only an owner or admin may.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewMarketplace"
+                "$ref": "#/components/schemas/NewPluginLink"
               }
             }
           }
         },
         "responses": {
-          "201": {
-            "description": "The marketplace, added.",
+          "200": {
+            "description": "The source, with the plugins the link leads to.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MarketplaceView"
+                  "$ref": "#/components/schemas/PluginSourceDetail"
                 }
               }
             }
           },
           "400": {
-            "description": "The repository’s name is not one, or it is no plugin marketplace Consola can read (`invalid_marketplace`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes.",
+            "description": "The link is not one Consola can read, or it leads to no plugin and no list of plugins (`invalid_source`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes.",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/InvalidMarketplace"
+                      "$ref": "#/components/schemas/InvalidSource"
                     },
                     {
                       "type": "object",
@@ -22289,26 +21980,11 @@
             }
           },
           "409": {
-            "description": "The workspace has added the repository already (`marketplace_exists`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "marketplace_exists"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
                     {
                       "type": "object",
                       "properties": {
@@ -22367,23 +22043,30 @@
             }
           },
           "503": {
-            "description": "GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again.",
+            "description": "GitHub did not answer (`repository_unavailable`), or a limit on reading it was reached: GitHub’s, or the workspace’s part of it (`github_rate_limited`). What is stored stays as it was.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "repository_unavailable"
-                      ]
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "repository_unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "$ref": "#/components/schemas/GitHubLimited"
                     }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -22391,27 +22074,27 @@
         }
       }
     },
-    "/api/plugin-marketplaces/{marketplaceId}": {
+    "/api/plugin-sources/{sourceId}": {
       "get": {
-        "summary": "A plugin marketplace",
-        "description": "The plugins it listed when it was last read. Any member may read it.",
+        "summary": "A source of plugins",
+        "description": "A source with the plugins it lists, as they are stored. Any member may read it. Nothing is asked of GitHub.",
         "parameters": [
           {
             "schema": {
               "type": "string"
             },
             "required": true,
-            "name": "marketplaceId",
+            "name": "sourceId",
             "in": "path"
           }
         ],
         "responses": {
           "200": {
-            "description": "The marketplace.",
+            "description": "The source.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MarketplaceDetail"
+                  "$ref": "#/components/schemas/PluginSourceDetail"
                 }
               }
             }
@@ -22483,7 +22166,7 @@
             }
           },
           "404": {
-            "description": "The workspace has no marketplace with that id (`marketplace_not_found`).",
+            "description": "The workspace sees no source with that id (`source_not_found`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22492,7 +22175,7 @@
                     "error": {
                       "type": "string",
                       "enum": [
-                        "marketplace_not_found"
+                        "source_not_found"
                       ]
                     }
                   },
@@ -22548,15 +22231,15 @@
         }
       },
       "delete": {
-        "summary": "Remove a plugin marketplace",
-        "description": "Forgets the marketplace, once no plugin of it is installed. Only an owner or admin may.",
+        "summary": "Remove a private source",
+        "description": "Forgets a private source and its files, once no plugin of it is installed. A list or a link is not removed (`source_not_found`). Only an owner or admin may.",
         "parameters": [
           {
             "schema": {
               "type": "string"
             },
             "required": true,
-            "name": "marketplaceId",
+            "name": "sourceId",
             "in": "path"
           }
         ],
@@ -22665,7 +22348,7 @@
             }
           },
           "404": {
-            "description": "The workspace has no marketplace with that id (`marketplace_not_found`).",
+            "description": "The workspace has no private source with that id.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22674,7 +22357,7 @@
                     "error": {
                       "type": "string",
                       "enum": [
-                        "marketplace_not_found"
+                        "source_not_found"
                       ]
                     }
                   },
@@ -22687,13 +22370,13 @@
             }
           },
           "409": {
-            "description": "Plugins of it are installed (`marketplace_in_use`, naming them). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "Plugins of it are installed (`source_in_use`, naming them). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/MarketplaceInUse"
+                      "$ref": "#/components/schemas/SourceInUse"
                     },
                     {
                       "type": "object",
@@ -22733,39 +22416,39 @@
         }
       }
     },
-    "/api/plugin-marketplaces/{marketplaceId}/refresh": {
+    "/api/plugin-sources/{sourceId}/sync": {
       "post": {
-        "summary": "Sync a plugin marketplace now",
-        "description": "Reads the repository again and stores what changed, as its daily sync would, and so says which installed plugins have an update. No installed plugin changes. A sync that does not finish leaves the marketplace as it was, saying why. A long one answers with `syncState` `syncing`, and syncs on. Only an owner or admin may.",
+        "summary": "Sync a source of plugins now",
+        "description": "Reads the source again, as its daily sync would, and so says which installed plugins have an update. No installed plugin changes. At most once in ten minutes. A long sync answers with `syncState` `syncing`, and goes on. Only an owner or admin may.",
         "parameters": [
           {
             "schema": {
               "type": "string"
             },
             "required": true,
-            "name": "marketplaceId",
+            "name": "sourceId",
             "in": "path"
           }
         ],
         "responses": {
           "200": {
-            "description": "The marketplace, as it was read now.",
+            "description": "The source, as it stands now.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MarketplaceDetail"
+                  "$ref": "#/components/schemas/PluginSourceView"
                 }
               }
             }
           },
           "400": {
-            "description": "The repository’s name is not one, or it is no plugin marketplace Consola can read (`invalid_marketplace`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes.",
+            "description": "The link is not one Consola can read, or it leads to no plugin and no list of plugins (`invalid_source`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes.",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/InvalidMarketplace"
+                      "$ref": "#/components/schemas/InvalidSource"
                     },
                     {
                       "type": "object",
@@ -22866,7 +22549,7 @@
             }
           },
           "404": {
-            "description": "The workspace has no marketplace with that id (`marketplace_not_found`), or the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`).",
+            "description": "The workspace sees no source with that id (`source_not_found`), or the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -22877,7 +22560,7 @@
                         "error": {
                           "type": "string",
                           "enum": [
-                            "marketplace_not_found"
+                            "source_not_found"
                           ]
                         }
                       },
@@ -22948,7 +22631,74 @@
             }
           },
           "503": {
-            "description": "GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again.",
+            "description": "GitHub did not answer (`repository_unavailable`), or a limit on reading it was reached: GitHub’s, or the workspace’s part of it (`github_rate_limited`). What is stored stays as it was.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "repository_unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "$ref": "#/components/schemas/GitHubLimited"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugin-sources/{sourceId}/plugins/{name}/read": {
+      "post": {
+        "summary": "Read a plugin from GitHub, if it has to be",
+        "description": "Reads the plugin, and the plugins it needs that the same source lists, unless what is stored is right still. It waits a few seconds, then says how the reading stands. A private source’s plugins are read by its sync alone: the answer says how that stands. Any member may; of a private source only an owner or admin.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sourceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The plugin’s name, as the source’s list writes it."
+            },
+            "required": true,
+            "description": "The plugin’s name, as the source’s list writes it.",
+            "name": "name",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How the reading stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginReading"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22957,7 +22707,7 @@
                     "error": {
                       "type": "string",
                       "enum": [
-                        "repository_unavailable"
+                        "invalid_request"
                       ]
                     }
                   },
@@ -22968,30 +22718,190 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The source is a private repository, whose plugins only an owner or admin may open (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace sees no source with that id (`source_not_found`), or the source lists no plugin of that name (`plugin_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "source_not_found"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "plugin_not_found"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
           }
         }
       }
     },
-    "/api/plugin-marketplaces/{marketplaceId}/plugins/{name}": {
+    "/api/plugin-sources/{sourceId}/plugins/{name}": {
       "get": {
-        "summary": "What a marketplace’s plugin would bring",
-        "description": "The plugin and the plugins it needs, from the files its marketplace’s last sync stored, each at the commit an install would pin. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.",
+        "summary": "What a plugin would bring",
+        "description": "The plugin and the plugins it needs, from their stored files, each at the commit an install would pin. Nothing is asked of GitHub. Any member may read it, but of a private source only an owner or admin.",
         "parameters": [
           {
             "schema": {
               "type": "string"
             },
             "required": true,
-            "name": "marketplaceId",
+            "name": "sourceId",
             "in": "path"
           },
           {
             "schema": {
               "type": "string",
-              "description": "The plugin’s name, as the marketplace’s entry writes it."
+              "description": "The plugin’s name, as the source’s list writes it."
             },
             "required": true,
-            "description": "The plugin’s name, as the marketplace’s entry writes it.",
+            "description": "The plugin’s name, as the source’s list writes it.",
             "name": "name",
             "in": "path"
           }
@@ -23052,7 +22962,7 @@
             }
           },
           "403": {
-            "description": "The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer.",
+            "description": "The source is a private repository, whose plugins only an owner or admin may open (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23093,7 +23003,7 @@
             }
           },
           "404": {
-            "description": "The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`).",
+            "description": "The workspace sees no source with that id (`source_not_found`), or the source lists no plugin of that name (`plugin_not_found`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -23104,7 +23014,7 @@
                         "error": {
                           "type": "string",
                           "enum": [
-                            "marketplace_not_found"
+                            "source_not_found"
                           ]
                         }
                       },
@@ -23134,7 +23044,7 @@
             }
           },
           "409": {
-            "description": "No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "Its files, or those of a plugin it needs, are not stored yet (`plugin_not_read`): ask for it to be read (`POST …/plugins/{name}/read`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23145,7 +23055,7 @@
                         "error": {
                           "type": "string",
                           "enum": [
-                            "plugin_not_synced"
+                            "plugin_not_read"
                           ]
                         }
                       },
@@ -23190,7 +23100,7 @@
             }
           },
           "422": {
-            "description": "The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
+            "description": "The plugin cannot be installed, as it was last read: its files are somewhere Consola does not read from or in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23202,26 +23112,26 @@
         }
       }
     },
-    "/api/plugin-marketplaces/{marketplaceId}/plugins/{name}/install": {
+    "/api/plugin-sources/{sourceId}/plugins/{name}/install": {
       "post": {
         "summary": "Install a plugin for the workspace",
-        "description": "Installs the plugin and the plugins it needs, each with exactly the stored files of the commit the preview showed, and the marketplace’s entry it was approved with. Nothing is asked of GitHub, and nothing of them changes until an owner or admin updates them. Only an owner or admin may.",
+        "description": "Installs the plugin and the plugins it needs, each with exactly the stored files of the commit the preview showed, and its list’s entry as it was approved. Nothing is asked of GitHub, and nothing of them changes until an owner or admin updates them. Only an owner or admin may.",
         "parameters": [
           {
             "schema": {
               "type": "string"
             },
             "required": true,
-            "name": "marketplaceId",
+            "name": "sourceId",
             "in": "path"
           },
           {
             "schema": {
               "type": "string",
-              "description": "The plugin’s name, as the marketplace’s entry writes it."
+              "description": "The plugin’s name, as the source’s list writes it."
             },
             "required": true,
-            "description": "The plugin’s name, as the marketplace’s entry writes it.",
+            "description": "The plugin’s name, as the source’s list writes it.",
             "name": "name",
             "in": "path"
           }
@@ -23348,7 +23258,7 @@
             }
           },
           "404": {
-            "description": "The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`).",
+            "description": "The workspace sees no source with that id (`source_not_found`), or the source lists no plugin of that name (`plugin_not_found`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -23359,7 +23269,7 @@
                         "error": {
                           "type": "string",
                           "enum": [
-                            "marketplace_not_found"
+                            "source_not_found"
                           ]
                         }
                       },
@@ -23389,7 +23299,7 @@
             }
           },
           "409": {
-            "description": "What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "What would be installed is not exactly what was approved: the source’s list moved since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this source already (`already_installed`). Or: Its files, or those of a plugin it needs, are not stored yet (`plugin_not_read`): ask for it to be read (`POST …/plugins/{name}/read`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23430,7 +23340,7 @@
                         "error": {
                           "type": "string",
                           "enum": [
-                            "plugin_not_synced"
+                            "plugin_not_read"
                           ]
                         }
                       },
@@ -23497,7 +23407,7 @@
             }
           },
           "422": {
-            "description": "The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
+            "description": "The plugin cannot be installed, as it was last read: its files are somewhere Consola does not read from or in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23854,7 +23764,7 @@
     "/api/plugins/{installId}/update": {
       "get": {
         "summary": "What updating an installed plugin would do",
-        "description": "The plugin as an update would leave it, from the files its marketplace’s last sync stored: what that adds, removes and changes, and the plugins it newly needs. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.",
+        "description": "The plugin as an update would leave it, from its stored files: what that adds, removes and changes, and the plugins it newly needs. Nothing is asked of GitHub. Any member may read it, but of a private source only an owner or admin.",
         "parameters": [
           {
             "schema": {
@@ -23921,7 +23831,7 @@
             }
           },
           "403": {
-            "description": "The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer.",
+            "description": "The source is a private repository, whose plugins only an owner or admin may open (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23984,7 +23894,7 @@
             }
           },
           "409": {
-            "description": "Its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "Its source no longer lists it (`plugin_unlisted`). Or: Its files, or those of a plugin it needs, are not stored yet (`plugin_not_read`): ask for it to be read (`POST …/plugins/{name}/read`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -24010,7 +23920,7 @@
                         "error": {
                           "type": "string",
                           "enum": [
-                            "plugin_not_synced"
+                            "plugin_not_read"
                           ]
                         }
                       },
@@ -24055,7 +23965,7 @@
             }
           },
           "422": {
-            "description": "The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
+            "description": "The plugin cannot be installed, as it was last read: its files are somewhere Consola does not read from or in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
             "content": {
               "application/json": {
                 "schema": {
@@ -24068,7 +23978,7 @@
       },
       "post": {
         "summary": "Update an installed plugin",
-        "description": "Moves the plugin to exactly the stored files of the commit the preview of the update showed, with its marketplace’s entry then, and installs the plugins it newly needs, each at the commit shown. Nothing is asked of GitHub. Only an owner or admin may.",
+        "description": "Moves the plugin to exactly the stored files of the commit the preview of the update showed, with its list’s entry then, and installs the plugins it newly needs, each at the commit shown. Nothing is asked of GitHub. Only an owner or admin may.",
         "parameters": [
           {
             "schema": {
@@ -24223,7 +24133,7 @@
             }
           },
           "409": {
-            "description": "What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "What would be installed is not exactly what was approved: the source’s list moved since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its source no longer lists it (`plugin_unlisted`). Or: Its files, or those of a plugin it needs, are not stored yet (`plugin_not_read`): ask for it to be read (`POST …/plugins/{name}/read`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -24264,7 +24174,7 @@
                         "error": {
                           "type": "string",
                           "enum": [
-                            "plugin_not_synced"
+                            "plugin_not_read"
                           ]
                         }
                       },
@@ -24331,7 +24241,7 @@
             }
           },
           "422": {
-            "description": "The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
+            "description": "The plugin cannot be installed, as it was last read: its files are somewhere Consola does not read from or in a private repository of its own, it is too large, or it is no plugin. `problems` says which.",
             "content": {
               "application/json": {
                 "schema": {

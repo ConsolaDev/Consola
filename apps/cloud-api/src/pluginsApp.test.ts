@@ -163,10 +163,10 @@ const AVAILABLE = '/api/plugins/available';
 const PLUGIN = '/api/plugins/{installId}';
 const UPDATE = '/api/plugins/{installId}/update';
 const MARKETPLACES = '/api/plugin-marketplaces';
-const MARKETPLACE = '/api/plugin-marketplaces/{marketplaceId}';
-const REFRESH = '/api/plugin-marketplaces/{marketplaceId}/refresh';
-const PREVIEW = '/api/plugin-marketplaces/{marketplaceId}/plugins/{name}';
-const INSTALL = '/api/plugin-marketplaces/{marketplaceId}/plugins/{name}/install';
+const MARKETPLACE = '/api/plugin-marketplaces/{sourceId}';
+const REFRESH = '/api/plugin-marketplaces/{sourceId}/refresh';
+const PREVIEW = '/api/plugin-marketplaces/{sourceId}/plugins/{name}';
+const INSTALL = '/api/plugin-marketplaces/{sourceId}/plugins/{name}/install';
 
 const filled = (route: string, values: Record<string, string>) =>
   route.replaceAll(/\{(\w+)\}/g, (_, key: string) => encodeURIComponent(values[key] ?? ''));
@@ -276,13 +276,13 @@ describe('a marketplace, and installing from it', () => {
         syncProblem: null,
       },
     });
-    const marketplaceId: string = added.body.marketplaceId;
+    const sourceId: string = added.body.sourceId;
     expect(await addMarketplace()).toMatchObject({
       status: 409,
       body: { error: 'marketplace_exists' },
     });
 
-    const detail = await ask('GET', MARKETPLACE, { marketplaceId }, member);
+    const detail = await ask('GET', MARKETPLACE, { sourceId }, member);
     expect(detail.status).toBe(200);
     expect(detail.body.entries).toMatchObject([
       { name: 'review-kit', state: 'ready', commit: market.branches.main, problem: null },
@@ -291,7 +291,7 @@ describe('a marketplace, and installing from it', () => {
 
     // From here on, everything is read from what the sync stored.
     const askedSoFar = gitHub.asked.length;
-    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'review-kit' }, member);
+    const preview = await ask('GET', PREVIEW, { sourceId, name: 'review-kit' }, member);
     expect(preview.status).toBe(200);
     expect(preview.body.plugins.map((each: { name: string }) => each.name)).toEqual([
       'review-kit',
@@ -302,22 +302,16 @@ describe('a marketplace, and installing from it', () => {
     const approval = approvalOf(preview.body);
     const moved = { ...approval, plugins: { 'review-kit': approval.plugins['review-kit'] } };
     expect(
-      await ask('POST', INSTALL, { marketplaceId, name: 'review-kit' }, owner, moved),
+      await ask('POST', INSTALL, { sourceId, name: 'review-kit' }, owner, moved),
     ).toMatchObject({ status: 409, body: { error: 'plugin_moved' } });
-    const installed = await ask(
-      'POST',
-      INSTALL,
-      { marketplaceId, name: 'review-kit' },
-      owner,
-      approval,
-    );
+    const installed = await ask('POST', INSTALL, { sourceId, name: 'review-kit' }, owner, approval);
     expect(installed).toMatchObject({ status: 201, body: { missing: [] } });
     expect(installed.body.installed.map((each: { name: string }) => each.name)).toEqual([
       'review-kit',
       'diff-tools',
     ]);
     expect(
-      await ask('POST', INSTALL, { marketplaceId, name: 'review-kit' }, owner, approval),
+      await ask('POST', INSTALL, { sourceId, name: 'review-kit' }, owner, approval),
     ).toMatchObject({ status: 409, body: { error: 'already_installed' } });
 
     const after = await ask('GET', PLUGINS, {}, member);
@@ -341,12 +335,12 @@ describe('a marketplace, and installing from it', () => {
 
   it('updates a plugin to what a refresh found, at the commit approved', async () => {
     const market = gitHub.repository(REPOSITORY, standardFiles());
-    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
-    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, owner);
+    const sourceId: string = (await addMarketplace()).body.sourceId;
+    const preview = await ask('GET', PREVIEW, { sourceId, name: 'diff-tools' }, owner);
     const installed = await ask(
       'POST',
       INSTALL,
-      { marketplaceId, name: 'diff-tools' },
+      { sourceId, name: 'diff-tools' },
       owner,
       approvalOf(preview.body),
     );
@@ -357,13 +351,13 @@ describe('a marketplace, and installing from it', () => {
     });
     // Synced a moment ago: a Refresh now answers what is stored, and asks nothing.
     const asked = gitHub.asked.length;
-    expect(await ask('POST', REFRESH, { marketplaceId }, owner)).toMatchObject({
+    expect(await ask('POST', REFRESH, { sourceId }, owner)).toMatchObject({
       status: 200,
       body: { commit: preview.body.marketplaceCommit, syncState: 'ok' },
     });
     expect(gitHub.asked).toHaveLength(asked);
     await tenMinutesLater();
-    expect(await ask('POST', REFRESH, { marketplaceId }, owner)).toMatchObject({
+    expect(await ask('POST', REFRESH, { sourceId }, owner)).toMatchObject({
       status: 200,
       body: { commit: to, syncedCommit: to },
     });
@@ -385,18 +379,18 @@ describe('a marketplace, and installing from it', () => {
     // Only a sync asks GitHub: no page, preview or update does.
     await ask('GET', PLUGINS, {}, member);
     await ask('GET', PLUGIN, { installId }, member);
-    await ask('GET', MARKETPLACE, { marketplaceId }, member);
+    await ask('GET', MARKETPLACE, { sourceId }, member);
     expect(gitHub.asked).toHaveLength(askedToRefresh);
   });
 
   it('keeps a plugin another needs, and a marketplace while a plugin of it is installed', async () => {
     gitHub.repository(REPOSITORY, standardFiles());
-    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
-    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'review-kit' }, owner);
+    const sourceId: string = (await addMarketplace()).body.sourceId;
+    const preview = await ask('GET', PREVIEW, { sourceId, name: 'review-kit' }, owner);
     const installed = await ask(
       'POST',
       INSTALL,
-      { marketplaceId, name: 'review-kit' },
+      { sourceId, name: 'review-kit' },
       owner,
       approvalOf(preview.body),
     );
@@ -407,14 +401,14 @@ describe('a marketplace, and installing from it', () => {
       status: 409,
       body: { error: 'plugin_needed', plugins: [{ installId: review, title: 'Review kit' }] },
     });
-    expect(await ask('DELETE', MARKETPLACE, { marketplaceId }, owner)).toMatchObject({
+    expect(await ask('DELETE', MARKETPLACE, { sourceId }, owner)).toMatchObject({
       status: 409,
       body: { error: 'marketplace_in_use' },
     });
     expect((await ask('DELETE', PLUGIN, { installId: review }, owner)).status).toBe(204);
     expect((await ask('DELETE', PLUGIN, { installId: diff }, owner)).status).toBe(204);
-    expect((await ask('DELETE', MARKETPLACE, { marketplaceId }, owner)).status).toBe(204);
-    expect((await ask('GET', MARKETPLACE, { marketplaceId }, owner)).status).toBe(404);
+    expect((await ask('DELETE', MARKETPLACE, { sourceId }, owner)).status).toBe(204);
+    expect((await ask('GET', MARKETPLACE, { sourceId }, owner)).status).toBe(404);
   });
 
   it('refuses what is not a repository, and a body of the wrong shape', async () => {
@@ -426,11 +420,11 @@ describe('a marketplace, and installing from it', () => {
       body: { error: 'repository_not_found' },
     });
     gitHub.repository(REPOSITORY, standardFiles());
-    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
+    const sourceId: string = (await addMarketplace()).body.sourceId;
     expect(
-      await ask('POST', INSTALL, { marketplaceId, name: 'review-kit' }, owner, { plugins: 'all' }),
+      await ask('POST', INSTALL, { sourceId, name: 'review-kit' }, owner, { plugins: 'all' }),
     ).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
-    expect(await ask('GET', PREVIEW, { marketplaceId, name: 'nowhere' }, owner)).toEqual({
+    expect(await ask('GET', PREVIEW, { sourceId, name: 'nowhere' }, owner)).toEqual({
       status: 404,
       body: { error: 'plugin_not_found' },
     });
@@ -448,43 +442,38 @@ describe('a marketplace, and installing from it', () => {
 
   it('is stored once for every workspace that adds it, and each sees its own alone', async () => {
     gitHub.repository(REPOSITORY, standardFiles());
-    const first: string = (await addMarketplace()).body.marketplaceId;
+    const first: string = (await addMarketplace()).body.sourceId;
     const downloads = () =>
       gitHub.asked.filter((url) => url.startsWith('https://codeload.github.com')).length;
     const downloaded = downloads();
     const stranger = await harness.member('owner');
-    const second: string = (await addMarketplace(stranger)).body.marketplaceId;
+    const second: string = (await addMarketplace(stranger)).body.sourceId;
     expect(second).not.toBe(first);
     expect(downloads()).toBe(downloaded);
-    const preview = await ask(
-      'GET',
-      PREVIEW,
-      { marketplaceId: second, name: 'diff-tools' },
-      stranger,
-    );
+    const preview = await ask('GET', PREVIEW, { sourceId: second, name: 'diff-tools' }, stranger);
     const installed = await ask(
       'POST',
       INSTALL,
-      { marketplaceId: second, name: 'diff-tools' },
+      { sourceId: second, name: 'diff-tools' },
       stranger,
       approvalOf(preview.body),
     );
     expect(installed.status).toBe(201);
     expect((await ask('GET', PLUGINS, {}, owner)).body.plugins).toEqual([]);
-    expect((await ask('DELETE', MARKETPLACE, { marketplaceId: first }, owner)).status).toBe(204);
+    expect((await ask('DELETE', MARKETPLACE, { sourceId: first }, owner)).status).toBe(204);
     const { installId } = installed.body.installed[0];
     expect((await ask('GET', PLUGIN, { installId }, stranger)).status).toBe(200);
   });
 
   it('is another workspace’s to see, and to change, and none of this one’s', async () => {
     gitHub.repository(REPOSITORY, standardFiles());
-    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
+    const sourceId: string = (await addMarketplace()).body.sourceId;
     const stranger = await harness.member('owner');
-    expect(await ask('GET', MARKETPLACE, { marketplaceId }, stranger)).toEqual({
+    expect(await ask('GET', MARKETPLACE, { sourceId }, stranger)).toEqual({
       status: 404,
       body: { error: 'marketplace_not_found' },
     });
-    expect(await ask('POST', REFRESH, { marketplaceId }, stranger)).toEqual({
+    expect(await ask('POST', REFRESH, { sourceId }, stranger)).toEqual({
       status: 404,
       body: { error: 'marketplace_not_found' },
     });
@@ -495,28 +484,22 @@ describe('a marketplace, and installing from it', () => {
 describe('a member', () => {
   it('is refused every change, and GitHub is never asked', async () => {
     gitHub.repository(REPOSITORY, standardFiles());
-    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
-    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, owner);
+    const sourceId: string = (await addMarketplace()).body.sourceId;
+    const preview = await ask('GET', PREVIEW, { sourceId, name: 'diff-tools' }, owner);
     const approval = approvalOf(preview.body);
-    const installed = await ask(
-      'POST',
-      INSTALL,
-      { marketplaceId, name: 'diff-tools' },
-      owner,
-      approval,
-    );
+    const installed = await ask('POST', INSTALL, { sourceId, name: 'diff-tools' }, owner, approval);
     const installId: string = installed.body.installed[0].installId;
     const asked = gitHub.asked.length;
 
     const refused = { status: 403, body: { error: 'not_allowed' } };
     expect(await addMarketplace(member)).toEqual(refused);
-    expect(await ask('POST', REFRESH, { marketplaceId }, member)).toEqual(refused);
-    expect(
-      await ask('POST', INSTALL, { marketplaceId, name: 'review-kit' }, member, approval),
-    ).toEqual(refused);
+    expect(await ask('POST', REFRESH, { sourceId }, member)).toEqual(refused);
+    expect(await ask('POST', INSTALL, { sourceId, name: 'review-kit' }, member, approval)).toEqual(
+      refused,
+    );
     expect(await ask('POST', UPDATE, { installId }, member, approval)).toEqual(refused);
     expect(await ask('DELETE', PLUGIN, { installId }, member)).toEqual(refused);
-    expect(await ask('DELETE', MARKETPLACE, { marketplaceId }, member)).toEqual(refused);
+    expect(await ask('DELETE', MARKETPLACE, { sourceId }, member)).toEqual(refused);
     expect(gitHub.asked).toHaveLength(asked);
   });
 });
@@ -527,16 +510,16 @@ describe('every plugin the workspace could install', () => {
     // With no marketplace too: an install of that id would be 404.
     expect(await ask('GET', AVAILABLE, {}, member)).toEqual({ status: 200, body: { plugins: [] } });
 
-    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
-    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, owner);
-    const at = { marketplaceId, name: 'diff-tools' };
+    const sourceId: string = (await addMarketplace()).body.sourceId;
+    const preview = await ask('GET', PREVIEW, { sourceId, name: 'diff-tools' }, owner);
+    const at = { sourceId, name: 'diff-tools' };
     const installed = await ask('POST', INSTALL, at, owner, approvalOf(preview.body));
     const installId: string = installed.body.installed[0].installId;
     const asked = gitHub.asked.length;
 
     const available = await ask('GET', AVAILABLE, {}, member);
     const ready = {
-      marketplaceId,
+      sourceId,
       state: 'ready',
       commit: market.branches.main,
       problem: null,
@@ -595,15 +578,15 @@ describe('every plugin the workspace could install', () => {
 describe('a limit for reading GitHub', () => {
   it('is said on the marketplace, with when it syncs again, and stops no one reading what is stored', async () => {
     gitHub.repository(REPOSITORY, standardFiles());
-    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
+    const sourceId: string = (await addMarketplace()).body.sourceId;
     const reset = Math.floor(Date.now() / 1000) + 600;
     gitHub.state.limitedUntil = reset;
     await tenMinutesLater();
     const unavailable = { status: 503, body: { error: 'repository_unavailable' } };
-    expect(await ask('POST', REFRESH, { marketplaceId }, owner)).toEqual(unavailable);
+    expect(await ask('POST', REFRESH, { sourceId }, owner)).toEqual(unavailable);
     const asked = gitHub.asked.length;
     const resetsAt = new Date(reset * 1000).toISOString();
-    expect(await ask('GET', MARKETPLACE, { marketplaceId }, member)).toMatchObject({
+    expect(await ask('GET', MARKETPLACE, { sourceId }, member)).toMatchObject({
       status: 200,
       body: {
         syncState: 'failed',
@@ -614,19 +597,13 @@ describe('a limit for reading GitHub', () => {
         readCount: 2,
       },
     });
-    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, member);
+    const preview = await ask('GET', PREVIEW, { sourceId, name: 'diff-tools' }, member);
     expect(preview.status).toBe(200);
     expect(
-      await ask(
-        'POST',
-        INSTALL,
-        { marketplaceId, name: 'diff-tools' },
-        owner,
-        approvalOf(preview.body),
-      ),
+      await ask('POST', INSTALL, { sourceId, name: 'diff-tools' }, owner, approvalOf(preview.body)),
     ).toMatchObject({ status: 201 });
     await tenMinutesLater();
-    expect((await ask('POST', REFRESH, { marketplaceId }, owner)).status).toBe(200);
+    expect((await ask('POST', REFRESH, { sourceId }, owner)).status).toBe(200);
     expect(gitHub.asked).toHaveLength(asked);
   });
 });
@@ -634,15 +611,15 @@ describe('a limit for reading GitHub', () => {
 describe('a plugin no sync has stored yet', () => {
   it('is said to be pending, and is neither previewed nor installed', async () => {
     gitHub.repository(REPOSITORY, standardFiles());
-    const marketplaceId: string = (await addMarketplace()).body.marketplaceId;
-    const preview = await ask('GET', PREVIEW, { marketplaceId, name: 'diff-tools' }, owner);
+    const sourceId: string = (await addMarketplace()).body.sourceId;
+    const preview = await ask('GET', PREVIEW, { sourceId, name: 'diff-tools' }, owner);
     await harness.db.catalog.execute(
       sql`delete from public_plugin_entry where name = 'diff-tools'`,
     );
-    const detail = await ask('GET', MARKETPLACE, { marketplaceId }, member);
+    const detail = await ask('GET', MARKETPLACE, { sourceId }, member);
     expect(detail.body.entries[1]).toMatchObject({ state: 'pending', commit: null });
     const notSynced = { status: 409, body: { error: 'plugin_not_synced' } };
-    const at = { marketplaceId, name: 'diff-tools' };
+    const at = { sourceId, name: 'diff-tools' };
     expect(await ask('GET', PREVIEW, at, member)).toEqual(notSynced);
     expect(await ask('POST', INSTALL, at, owner, approvalOf(preview.body))).toEqual(notSynced);
   });

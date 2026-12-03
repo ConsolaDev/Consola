@@ -24,7 +24,7 @@ import type {
   OwnContentKey,
   PluginInstall,
   ReadyEntry,
-  StoredMarketplace,
+  StoredSource,
 } from '../domain/plugins.js';
 
 /** A repository as GitHub describes it, and the commit a ref of it names now. */
@@ -196,7 +196,7 @@ export type PublicPluginCatalog = {
 // What a workspace keeps.
 
 /** A workspace's private marketplace. */
-export type PrivateKey = { workspaceId: string; marketplaceId: string };
+export type PrivateKey = { workspaceId: string; sourceId: string };
 
 /** A private listing with the repository it is of. */
 export type PrivateListingOf = {
@@ -253,10 +253,10 @@ export type PrivateContent = {
 };
 
 /** A marketplace a workspace adds. */
-export type NewMarketplace = Omit<StoredMarketplace, 'listing' | 'isLost'>;
+export type NewSource = Omit<StoredSource, 'listing' | 'isLost'>;
 
 /** A workspace's marketplace as it keeps it: a public one's listing is the catalog's. */
-export type KeptMarketplace = NewMarketplace & { listing: Listing | null };
+export type KeptSource = NewSource & { listing: Listing | null };
 
 /**
  * What a workspace keeps, every method for that workspace alone but the two that say otherwise: the
@@ -269,9 +269,7 @@ export type PluginStore = {
    * The marketplaces in the order they were added, a private one with its listing, and the installs
    * in their names' order: all as they were at one moment.
    */
-  everything(
-    workspaceId: string,
-  ): Promise<{ marketplaces: KeptMarketplace[]; installs: PluginInstall[] }>;
+  everything(workspaceId: string): Promise<{ sources: KeptSource[]; installs: PluginInstall[] }>;
   /** The installs alone, in their names' order. */
   installs(workspaceId: string): Promise<PluginInstall[]>;
   /** One install, with all that was approved of it, or null when the workspace has none of that id. */
@@ -283,8 +281,8 @@ export type PluginStore = {
    * repository with its id already, whatever its name was then; `full` when it has `most` already,
    * counted so that no two adds at once pass it.
    */
-  insertMarketplace(
-    added: NewMarketplace,
+  insertSource(
+    added: NewSource,
     privateList: PrivateList | null,
     most: number,
   ): Promise<'inserted' | 'exists' | 'full'>;
@@ -292,10 +290,7 @@ export type PluginStore = {
    * Removes a marketplace, unless a plugin of it is installed. A private one's listing and files go
    * in the same transaction.
    */
-  removeMarketplace(
-    workspaceId: string,
-    marketplaceId: string,
-  ): Promise<'removed' | 'not_found' | 'in_use'>;
+  removeSource(workspaceId: string, sourceId: string): Promise<'removed' | 'not_found' | 'in_use'>;
   /**
    * In one transaction, the installs, and, for a private marketplace, only while its list is of
    * `commit` and the files are stored: `already_installed` when the first is installed already,
@@ -410,10 +405,10 @@ export type PluginStore = {
   /** Every workspace's private listings whose next sync is due, the most overdue first. */
   due(now: string, cutOff: string): Promise<PrivateKey[]>;
   /** A workspace's private marketplaces, or those of a repository by its id on GitHub, with refs. */
-  privateMarketplacesOf(
+  privateSourcesOf(
     workspaceId: string,
     repositoryId?: number,
-  ): Promise<Array<{ marketplaceId: string; ref: string | null }>>;
+  ): Promise<Array<{ sourceId: string; ref: string | null }>>;
 };
 
 /**

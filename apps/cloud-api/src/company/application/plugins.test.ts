@@ -128,9 +128,9 @@ beforeEach(async () => {
 });
 
 /** A Refresh, late enough after the last sync to start one. */
-function refresh(caller: Parameters<Plugins['refreshMarketplace']>[0], marketplaceId: string) {
+function refresh(caller: Parameters<Plugins['sync']>[0], sourceId: string) {
   now += 600;
-  return plugins.refreshMarketplace(caller, marketplaceId);
+  return plugins.sync(caller, sourceId);
 }
 
 /** The marketplace most tests use: a plugin that needs another, and one on its own. */
@@ -148,11 +148,11 @@ const standardFiles = () => ({
 async function added(repository = REPOSITORY, caller = owner, ref?: string): Promise<string> {
   const answer = await plugins.addMarketplace(caller, { repository, ref });
   if (answer.kind !== 'added') throw new Error(`addMarketplace answered ${answer.kind}`);
-  return answer.marketplace.marketplaceId;
+  return answer.marketplace.sourceId;
 }
 
-async function previewed(marketplaceId: string, name: string, caller = owner) {
-  const answer = await plugins.preview(caller, marketplaceId, name);
+async function previewed(sourceId: string, name: string, caller = owner) {
+  const answer = await plugins.preview(caller, sourceId, name);
   if (answer.kind !== 'read') throw new Error(`preview answered ${JSON.stringify(answer)}`);
   return answer.preview;
 }
@@ -180,9 +180,9 @@ const approvalOf = (
   ),
 });
 
-async function installed(marketplaceId: string, name: string) {
-  const preview = await previewed(marketplaceId, name);
-  const answer = await plugins.install(owner, marketplaceId, name, approvalOf(preview));
+async function installed(sourceId: string, name: string) {
+  const preview = await previewed(sourceId, name);
+  const answer = await plugins.install(owner, sourceId, name, approvalOf(preview));
   if (answer.kind !== 'installed') throw new Error(`install answered ${JSON.stringify(answer)}`);
   return answer;
 }
@@ -579,7 +579,7 @@ describe('every plugin the workspace could install', () => {
     gitHub.askedSince();
 
     const available = await availableTo(member);
-    expect(available.map((each) => [each.marketplaceId, each.name])).toEqual([
+    expect(available.map((each) => [each.sourceId, each.name])).toEqual([
       [first, 'review-kit'],
       [first, 'diff-tools'],
       [first, 'notes'],
@@ -596,7 +596,7 @@ describe('every plugin the workspace could install', () => {
     ]);
     // Whole, so nothing an author wrote beside it (a homepage, a field of its own) is answered.
     expect(available[3]).toEqual({
-      marketplaceId: second,
+      sourceId: second,
       name: 'tracker',
       title: 'Tracker',
       description: 'Issues',
@@ -639,7 +639,7 @@ describe('every plugin the workspace could install', () => {
     const page = await plugins.marketplace(member, id);
     if (page.kind !== 'found') throw new Error(page.kind);
     expect(
-      shown.map(({ marketplaceId: _id, counts: _counts, serverHosts: _hosts, ...entry }) => entry),
+      shown.map(({ sourceId: _id, counts: _counts, serverHosts: _hosts, ...entry }) => entry),
     ).toEqual(page.marketplace.entries.map(({ homepage: _homepage, ...entry }) => entry));
   });
 
@@ -648,7 +648,7 @@ describe('every plugin the workspace could install', () => {
     gitHub.repository('sprocket/shared-tools', standardFiles());
     await added();
     const theirs = await added('sprocket/shared-tools', elsewhere);
-    expect((await availableTo(elsewhere)).map((each) => [each.marketplaceId, each.name])).toEqual([
+    expect((await availableTo(elsewhere)).map((each) => [each.sourceId, each.name])).toEqual([
       [theirs, 'review-kit'],
       [theirs, 'diff-tools'],
       [theirs, 'notes'],
@@ -899,7 +899,7 @@ describe('a member', () => {
       () => plugins.addMarketplace(member, { repository: 'sprocket/another-marketplace' }),
     ],
     ['refreshes one', (id: string) => refresh(member, id)],
-    ['removes one', (id: string) => plugins.removeMarketplace(member, id)],
+    ['removes one', (id: string) => plugins.removeSource(member, id)],
     [
       'previews a plugin of a private one',
       (id: string) => plugins.preview(member, id, 'review-kit'),
@@ -1124,7 +1124,7 @@ describe('a preview', () => {
     const id = await added();
     const preview = await previewed(id, 'review-kit');
     expect(preview).toMatchObject({
-      marketplaceId: id,
+      sourceId: id,
       marketplace: 'sprocket-tools',
       marketplaceCommit: sha,
       canManage: true,
@@ -1843,7 +1843,7 @@ describe('removing', () => {
       kind: 'needed',
       plugins: [{ installId: review, title: 'Review kit' }],
     });
-    expect(await plugins.removeMarketplace(owner, id)).toMatchObject({
+    expect(await plugins.removeSource(owner, id)).toMatchObject({
       kind: 'in-use',
       plugins: [{ title: 'diff-tools' }, { title: 'Review kit' }],
     });
@@ -1851,11 +1851,11 @@ describe('removing', () => {
     expect(await plugins.remove(owner, review ?? '')).toEqual({ kind: 'removed' });
     expect(await plugins.remove(owner, diff ?? '')).toEqual({ kind: 'removed' });
     expect(await written()).toEqual(NOTHING);
-    expect(await plugins.removeMarketplace(member, id)).toEqual({ kind: 'not-allowed' });
-    expect(await plugins.removeMarketplace(elsewhere, id)).toEqual({
+    expect(await plugins.removeSource(member, id)).toEqual({ kind: 'not-allowed' });
+    expect(await plugins.removeSource(elsewhere, id)).toEqual({
       kind: 'marketplace-not-found',
     });
-    expect(await plugins.removeMarketplace(owner, id)).toEqual({ kind: 'removed' });
+    expect(await plugins.removeSource(owner, id)).toEqual({ kind: 'removed' });
   });
 });
 
@@ -2102,7 +2102,7 @@ describe('installedPlugins', () => {
     const { installed: made } = await installed(id, 'notes');
     await database.db.insert(pluginContentFiles).values({
       workspaceId: owner.workspaceId,
-      marketplaceId: id,
+      sourceId: id,
       commit: made[0]?.commit ?? '',
       path: 'plugins/notes',
       filePath: 'logo.png',
@@ -2224,11 +2224,11 @@ describe('a sync that lands between two reads', () => {
 });
 
 describe('how many a workspace may have', () => {
-  const full = async (workspaceId: string, marketplaceId: string, count: number) => {
+  const full = async (workspaceId: string, sourceId: string, count: number) => {
     const rows = Array.from({ length: count }, (_, index) => ({
       workspaceId,
       installId: `full-${index}`,
-      marketplaceId,
+      sourceId,
       name: `full-${index}`,
       home: 'public',
       repository: REPOSITORY,
@@ -2327,7 +2327,7 @@ describe('how many a workspace may have', () => {
     await database.db.execute(sql.raw("update plugin_install set plugin = '{', entry = '{'"));
     expect(await plugins.marketplace(member, id)).toMatchObject({ kind: 'found' });
     expect(await previewed(id, 'diff-tools')).toMatchObject({ name: 'diff-tools' });
-    expect(await plugins.removeMarketplace(owner, id)).toMatchObject({
+    expect(await plugins.removeSource(owner, id)).toMatchObject({
       kind: 'in-use',
       plugins: [{ title: 'notes' }],
     });
@@ -2607,9 +2607,9 @@ describe('what a workspace removed', () => {
     const id = await added();
     expect((await privateFiles()).length).toBeGreaterThan(0);
     gitHub.state.down = true;
-    expect(await plugins.removeMarketplace(owner, id)).toEqual({ kind: 'removed' });
+    expect(await plugins.removeSource(owner, id)).toEqual({ kind: 'removed' });
     expect(await privateFiles()).toEqual([]);
-    expect(await store.privateListing({ workspaceId: 'acme', marketplaceId: id })).toBeNull();
+    expect(await store.privateListing({ workspaceId: 'acme', sourceId: id })).toBeNull();
   });
 
   it('takes a private plugin’s files with its last install, unless an entry is of them', async () => {
@@ -2679,11 +2679,11 @@ describe('what a workspace removed', () => {
   it('is kept nowhere by a sync that was reading it', async () => {
     gitHub.repository(REPOSITORY, standardFiles(), privately);
     const id = await added();
-    const key = { workspaceId: owner.workspaceId, marketplaceId: id };
+    const key = { workspaceId: owner.workspaceId, sourceId: id };
     const removing: PluginStore = {
       ...store,
       async keepContent(of, content) {
-        await store.removeMarketplace(of.workspaceId, of.marketplaceId);
+        await store.removeSource(of.workspaceId, of.sourceId);
         return store.keepContent(of, content);
       },
     };
@@ -2729,7 +2729,7 @@ describe('a private marketplace’s syncs', () => {
     const id = await added();
     market.push({ ...standardFiles(), 'README.md': 'New' });
     gitHub.askedSince();
-    expect(await plugins.refreshMarketplace(owner, id)).toMatchObject({
+    expect(await plugins.sync(owner, id)).toMatchObject({
       kind: 'refreshed',
       marketplace: { commit: market.sha },
     });
@@ -2893,7 +2893,7 @@ describe('a private marketplace’s syncs', () => {
   it('of one marketplace never run twice at once, nor save over one that took over', async () => {
     gitHub.repository(REPOSITORY, standardFiles(), privately);
     const id = await added();
-    const key = { workspaceId: owner.workspaceId, marketplaceId: id };
+    const key = { workspaceId: owner.workspaceId, sourceId: id };
     const at = (seconds: number) => new Date(seconds * 1000).toISOString();
     const first = await store.startSync(key, { now: at(now), cutOff: at(now - 1800) });
     if (first.kind !== 'started') throw new Error(first.kind);
@@ -2957,7 +2957,7 @@ describe('a person’s add or Refresh', () => {
         readCount: 0,
       },
     });
-    const id = answer.kind === 'added' ? answer.marketplace.marketplaceId : '';
+    const id = answer.kind === 'added' ? answer.marketplace.sourceId : '';
     expect(await plugins.preview(owner, id, 'notes')).toEqual({ kind: 'not-synced' });
     goOn();
     await expect.poll(async () => (await plugins.preview(owner, id, 'notes')).kind).toBe('read');

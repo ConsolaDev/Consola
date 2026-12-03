@@ -7998,7 +7998,7 @@ export interface paths {
         };
         /**
          * The workspace’s plugins
-         * @description The marketplaces the workspace added, the plugins installed for it, and what they brought. Any member may read it. Nothing is asked of GitHub.
+         * @description Where the workspace’s plugins come from, the plugins installed for it, and what they brought. Any member may read it. Nothing is asked of GitHub.
          */
         get: {
             parameters: {
@@ -8009,7 +8009,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The plugins and marketplaces. */
+                /** @description The plugins and their sources. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -8088,7 +8088,7 @@ export interface paths {
         };
         /**
          * Every plugin the workspace could install
-         * @description Every plugin the workspace’s marketplaces list, installed or not, with what is inside each one a sync has stored. Any member may read it; inside a private marketplace’s plugins, only an owner or admin sees. Nothing is asked of GitHub.
+         * @description Every plugin of the lists Consola keeps and of the workspace’s private sources, installed or not, with what is inside each one that is stored. Any member may read it; inside a private source’s plugins, only an owner or admin sees. Nothing is asked of GitHub.
          */
         get: {
             parameters: {
@@ -8169,7 +8169,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/plugin-marketplaces": {
+    "/api/plugin-links": {
         parameters: {
             query?: never;
             header?: never;
@@ -8179,8 +8179,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Add a plugin marketplace
-         * @description Reads a GitHub repository’s `.claude-plugin/marketplace.json`, or takes a repository that is itself one plugin as a marketplace of one, and syncs it: stores the files of every plugin it lists. A large one answers once its list is stored, with `syncState` `syncing`, and syncs on. A private repository is read only when the workspace’s own GitHub connection covers it. Only an owner or admin may.
+         * Find the plugins a GitHub link leads to
+         * @description Looks up a GitHub link. A public repository, or a plugin’s folder in one, is kept as a source of kind `link`: pick its plugins from the answer; it goes after two hours with nothing installed. One of a list Consola keeps answers that list. A private repository the workspace’s GitHub connection covers becomes a source of kind `private`, whose plugins join the workspace’s list. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -8191,26 +8191,26 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["NewMarketplace"];
+                    "application/json": components["schemas"]["NewPluginLink"];
                 };
             };
             responses: {
-                /** @description The marketplace, added. */
-                201: {
+                /** @description The source, with the plugins the link leads to. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MarketplaceView"];
+                        "application/json": components["schemas"]["PluginSourceDetail"];
                     };
                 };
-                /** @description The repository’s name is not one, or it is no plugin marketplace Consola can read (`invalid_marketplace`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
+                /** @description The link is not one Consola can read, or it leads to no plugin and no list of plugins (`invalid_source`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
                 400: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["InvalidMarketplace"] | {
+                        "application/json": components["schemas"]["InvalidSource"] | {
                             /** @enum {string} */
                             error: "invalid_request";
                         };
@@ -8258,16 +8258,13 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has added the repository already (`marketplace_exists`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
-                            /** @enum {string} */
-                            error: "marketplace_exists";
-                        } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -8288,7 +8285,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again. */
+                /** @description GitHub did not answer (`repository_unavailable`), or a limit on reading it was reached: GitHub’s, or the workspace’s part of it (`github_rate_limited`). What is stored stays as it was. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8297,7 +8294,7 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
-                        };
+                        } | components["schemas"]["GitHubLimited"];
                     };
                 };
             };
@@ -8308,7 +8305,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/plugin-marketplaces/{marketplaceId}": {
+    "/api/plugin-sources/{sourceId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -8316,27 +8313,27 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A plugin marketplace
-         * @description The plugins it listed when it was last read. Any member may read it.
+         * A source of plugins
+         * @description A source with the plugins it lists, as they are stored. Any member may read it. Nothing is asked of GitHub.
          */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    marketplaceId: string;
+                    sourceId: string;
                 };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description The marketplace. */
+                /** @description The source. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MarketplaceDetail"];
+                        "application/json": components["schemas"]["PluginSourceDetail"];
                     };
                 };
                 /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
@@ -8375,7 +8372,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no marketplace with that id (`marketplace_not_found`). */
+                /** @description The workspace sees no source with that id (`source_not_found`). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -8383,7 +8380,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "marketplace_not_found";
+                            error: "source_not_found";
                         };
                     };
                 };
@@ -8407,15 +8404,15 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove a plugin marketplace
-         * @description Forgets the marketplace, once no plugin of it is installed. Only an owner or admin may.
+         * Remove a private source
+         * @description Forgets a private source and its files, once no plugin of it is installed. A list or a link is not removed (`source_not_found`). Only an owner or admin may.
          */
         delete: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    marketplaceId: string;
+                    sourceId: string;
                 };
                 cookie?: never;
             };
@@ -8470,7 +8467,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no marketplace with that id (`marketplace_not_found`). */
+                /** @description The workspace has no private source with that id. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -8478,17 +8475,17 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "marketplace_not_found";
+                            error: "source_not_found";
                         };
                     };
                 };
-                /** @description Plugins of it are installed (`marketplace_in_use`, naming them). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Plugins of it are installed (`source_in_use`, naming them). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MarketplaceInUse"] | {
+                        "application/json": components["schemas"]["SourceInUse"] | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -8504,7 +8501,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/plugin-marketplaces/{marketplaceId}/refresh": {
+    "/api/plugin-sources/{sourceId}/sync": {
         parameters: {
             query?: never;
             header?: never;
@@ -8514,36 +8511,36 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sync a plugin marketplace now
-         * @description Reads the repository again and stores what changed, as its daily sync would, and so says which installed plugins have an update. No installed plugin changes. A sync that does not finish leaves the marketplace as it was, saying why. A long one answers with `syncState` `syncing`, and syncs on. Only an owner or admin may.
+         * Sync a source of plugins now
+         * @description Reads the source again, as its daily sync would, and so says which installed plugins have an update. No installed plugin changes. At most once in ten minutes. A long sync answers with `syncState` `syncing`, and goes on. Only an owner or admin may.
          */
         post: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    marketplaceId: string;
+                    sourceId: string;
                 };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description The marketplace, as it was read now. */
+                /** @description The source, as it stands now. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MarketplaceDetail"];
+                        "application/json": components["schemas"]["PluginSourceView"];
                     };
                 };
-                /** @description The repository’s name is not one, or it is no plugin marketplace Consola can read (`invalid_marketplace`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
+                /** @description The link is not one Consola can read, or it leads to no plugin and no list of plugins (`invalid_source`, saying why). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the body is not what the route takes. */
                 400: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["InvalidMarketplace"] | {
+                        "application/json": components["schemas"]["InvalidSource"] | {
                             /** @enum {string} */
                             error: "invalid_request";
                         };
@@ -8579,7 +8576,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), or the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`). */
+                /** @description The workspace sees no source with that id (`source_not_found`), or the repository is not one the workspace can read: none has that name, or it is private and not one the workspace’s GitHub connection covers, with no word on which (`repository_not_found`). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -8587,7 +8584,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "marketplace_not_found";
+                            error: "source_not_found";
                         } | {
                             /** @enum {string} */
                             error: "repository_not_found";
@@ -8609,7 +8606,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description GitHub did not answer, or refused to for now, its rate limit included. The marketplace keeps what its last sync stored, and says why and when it syncs again. */
+                /** @description GitHub did not answer (`repository_unavailable`), or a limit on reading it was reached: GitHub’s, or the workspace’s part of it (`github_rate_limited`). What is stored stays as it was. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8618,6 +8615,121 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "repository_unavailable";
+                        } | components["schemas"]["GitHubLimited"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugin-sources/{sourceId}/plugins/{name}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a plugin from GitHub, if it has to be
+         * @description Reads the plugin, and the plugins it needs that the same source lists, unless what is stored is right still. It waits a few seconds, then says how the reading stands. A private source’s plugins are read by its sync alone: the answer says how that stands. Any member may; of a private source only an owner or admin.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    sourceId: string;
+                    /** @description The plugin’s name, as the source’s list writes it. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description How the reading stands. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PluginReading"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The source is a private repository, whose plugins only an owner or admin may open (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The workspace sees no source with that id (`source_not_found`), or the source lists no plugin of that name (`plugin_not_found`). */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "source_not_found";
+                        } | {
+                            /** @enum {string} */
+                            error: "plugin_not_found";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
                         };
                     };
                 };
@@ -8629,7 +8741,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/plugin-marketplaces/{marketplaceId}/plugins/{name}": {
+    "/api/plugin-sources/{sourceId}/plugins/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -8637,16 +8749,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What a marketplace’s plugin would bring
-         * @description The plugin and the plugins it needs, from the files its marketplace’s last sync stored, each at the commit an install would pin. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.
+         * What a plugin would bring
+         * @description The plugin and the plugins it needs, from their stored files, each at the commit an install would pin. Nothing is asked of GitHub. Any member may read it, but of a private source only an owner or admin.
          */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    marketplaceId: string;
-                    /** @description The plugin’s name, as the marketplace’s entry writes it. */
+                    sourceId: string;
+                    /** @description The plugin’s name, as the source’s list writes it. */
                     name: string;
                 };
                 cookie?: never;
@@ -8686,7 +8798,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
+                /** @description The source is a private repository, whose plugins only an owner or admin may open (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8701,7 +8813,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`). */
+                /** @description The workspace sees no source with that id (`source_not_found`), or the source lists no plugin of that name (`plugin_not_found`). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -8709,14 +8821,14 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "marketplace_not_found";
+                            error: "source_not_found";
                         } | {
                             /** @enum {string} */
                             error: "plugin_not_found";
                         };
                     };
                 };
-                /** @description No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Its files, or those of a plugin it needs, are not stored yet (`plugin_not_read`): ask for it to be read (`POST …/plugins/{name}/read`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8724,7 +8836,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "plugin_not_synced";
+                            error: "plugin_not_read";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -8734,7 +8846,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                /** @description The plugin cannot be installed, as it was last read: its files are somewhere Consola does not read from or in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -8753,7 +8865,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/plugin-marketplaces/{marketplaceId}/plugins/{name}/install": {
+    "/api/plugin-sources/{sourceId}/plugins/{name}/install": {
         parameters: {
             query?: never;
             header?: never;
@@ -8764,15 +8876,15 @@ export interface paths {
         put?: never;
         /**
          * Install a plugin for the workspace
-         * @description Installs the plugin and the plugins it needs, each with exactly the stored files of the commit the preview showed, and the marketplace’s entry it was approved with. Nothing is asked of GitHub, and nothing of them changes until an owner or admin updates them. Only an owner or admin may.
+         * @description Installs the plugin and the plugins it needs, each with exactly the stored files of the commit the preview showed, and its list’s entry as it was approved. Nothing is asked of GitHub, and nothing of them changes until an owner or admin updates them. Only an owner or admin may.
          */
         post: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    marketplaceId: string;
-                    /** @description The plugin’s name, as the marketplace’s entry writes it. */
+                    sourceId: string;
+                    /** @description The plugin’s name, as the source’s list writes it. */
                     name: string;
                 };
                 cookie?: never;
@@ -8834,7 +8946,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no marketplace with that id (`marketplace_not_found`), or the marketplace lists no plugin of that name (`plugin_not_found`). */
+                /** @description The workspace sees no source with that id (`source_not_found`), or the source lists no plugin of that name (`plugin_not_found`). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -8842,14 +8954,14 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "marketplace_not_found";
+                            error: "source_not_found";
                         } | {
                             /** @enum {string} */
                             error: "plugin_not_found";
                         };
                     };
                 };
-                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this marketplace already (`already_installed`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description What would be installed is not exactly what was approved: the source’s list moved since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or it is installed from this source already (`already_installed`). Or: Its files, or those of a plugin it needs, are not stored yet (`plugin_not_read`): ask for it to be read (`POST …/plugins/{name}/read`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8863,7 +8975,7 @@ export interface paths {
                             error: "already_installed";
                         } | {
                             /** @enum {string} */
-                            error: "plugin_not_synced";
+                            error: "plugin_not_read";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -8885,7 +8997,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                /** @description The plugin cannot be installed, as it was last read: its files are somewhere Consola does not read from or in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -9107,7 +9219,7 @@ export interface paths {
         };
         /**
          * What updating an installed plugin would do
-         * @description The plugin as an update would leave it, from the files its marketplace’s last sync stored: what that adds, removes and changes, and the plugins it newly needs. Nothing is asked of GitHub. Any member may read it, but of a private marketplace only an owner or admin.
+         * @description The plugin as an update would leave it, from its stored files: what that adds, removes and changes, and the plugins it newly needs. Nothing is asked of GitHub. Any member may read it, but of a private source only an owner or admin.
          */
         get: {
             parameters: {
@@ -9153,7 +9265,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The marketplace is a private repository, whose plugins only an owner or admin may preview (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
+                /** @description The source is a private repository, whose plugins only an owner or admin may open (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9180,7 +9292,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Its source no longer lists it (`plugin_unlisted`). Or: Its files, or those of a plugin it needs, are not stored yet (`plugin_not_read`): ask for it to be read (`POST …/plugins/{name}/read`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -9191,7 +9303,7 @@ export interface paths {
                             error: "plugin_unlisted";
                         } | {
                             /** @enum {string} */
-                            error: "plugin_not_synced";
+                            error: "plugin_not_read";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -9201,7 +9313,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                /** @description The plugin cannot be installed, as it was last read: its files are somewhere Consola does not read from or in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -9215,7 +9327,7 @@ export interface paths {
         put?: never;
         /**
          * Update an installed plugin
-         * @description Moves the plugin to exactly the stored files of the commit the preview of the update showed, with its marketplace’s entry then, and installs the plugins it newly needs, each at the commit shown. Nothing is asked of GitHub. Only an owner or admin may.
+         * @description Moves the plugin to exactly the stored files of the commit the preview of the update showed, with its list’s entry then, and installs the plugins it newly needs, each at the commit shown. Nothing is asked of GitHub. Only an owner or admin may.
          */
         post: {
             parameters: {
@@ -9295,7 +9407,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description What would be installed is not exactly what was approved: the marketplace synced since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its marketplace no longer lists it (`plugin_unlisted`). Or: No sync of its marketplace has stored its files yet (`plugin_not_synced`): Refresh it, or wait for the sync under way. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description What would be installed is not exactly what was approved: the source’s list moved since, or a plugin is missing, extra, at another commit or would give agents something else (`plugin_moved`). Nothing changed; a new preview shows it as it is now. Or its source no longer lists it (`plugin_unlisted`). Or: Its files, or those of a plugin it needs, are not stored yet (`plugin_not_read`): ask for it to be read (`POST …/plugins/{name}/read`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -9309,7 +9421,7 @@ export interface paths {
                             error: "plugin_unlisted";
                         } | {
                             /** @enum {string} */
-                            error: "plugin_not_synced";
+                            error: "plugin_not_read";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -9331,7 +9443,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The plugin cannot be installed, as its marketplace’s last sync found it: its source is one Consola does not read from, it is in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
+                /** @description The plugin cannot be installed, as it was last read: its files are somewhere Consola does not read from or in a private repository of its own, it is too large, or it is no plugin. `problems` says which. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -11448,54 +11560,49 @@ export interface components {
             /** @enum {string} */
             token_endpoint_auth_method: "none";
         };
-        /** @description The workspace’s plugins and marketplaces. */
+        /** @description The workspace’s plugins and their sources. */
         PluginsView: {
-            /** @description Whether the person may add and remove marketplaces, and install, update and remove plugins: an owner or admin. */
+            /** @description Whether the person may add plugins from GitHub, and install, update and remove them: an owner or admin. */
             canManage: boolean;
             /**
              * @description Whether a private repository can be read: the workspace has GitHub connected, has not, or this server has no GitHub App.
              * @enum {string}
              */
             gitHub: "connected" | "not_connected" | "not_configured";
-            marketplaces: components["schemas"]["MarketplaceView"][];
-            /** @description Marketplaces the workspace has not added. */
-            suggested: components["schemas"]["SuggestedMarketplace"][];
+            /** @description The lists Consola keeps, then the workspace’s private sources, then the links a plugin is installed from. */
+            sources: components["schemas"]["PluginSourceView"][];
             plugins: components["schemas"]["PluginSummary"][];
             components: components["schemas"]["PluginComponents"];
         };
-        /** @description A plugin marketplace the workspace added, as its syncs stored it. Only a sync reads GitHub. */
-        MarketplaceView: {
-            marketplaceId: string;
+        /** @description Where plugins come from, as it is stored. */
+        PluginSourceView: {
+            sourceId: string;
+            /**
+             * @description `list`: a public list Consola keeps, which every workspace sees. `link`: a public repository, or a folder of one, that someone linked. `private`: a private repository of the workspace.
+             * @enum {string}
+             */
+            kind: "list" | "link" | "private";
             /** @description On GitHub, as `owner/name`. */
             repository: string;
             /** @description The branch, tag or commit it is read at, or left out for the repository’s default branch. */
             ref?: string;
+            /** @description The folder a link names. Left out for the whole repository. */
+            path?: string;
             title: string;
             description: string;
-            /** @enum {string} */
-            visibility: "public" | "private";
-            /** @description The commit its list of plugins was last read at, 40 hex digits. */
-            commit: string;
-            /**
-             * Format: date-time
-             * @description When its list of plugins was last read.
-             */
-            readAt: string;
             pluginCount: number;
-            /** @description How many of its plugins a sync has read: those `ready` or `refused`. The rest are `pending`. */
-            readCount: number;
+            /** @description Of a private source, how many of its plugins a sync has read. Null for a list or a link, whose plugins are read as someone opens them. */
+            readCount: number | null;
             problems: components["schemas"]["PluginProblem"][];
             /**
-             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong).
+             * @description `ok`: its last sync finished. `syncing`: a sync runs now, or the first is on its way. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong).
              * @enum {string}
              */
             syncState: "ok" | "syncing" | "failed";
             /** @description True only beside `failed`: nothing went wrong. A limit stopped its last sync (GitHub’s, the share of reads it may use, or what one sync reads), and it goes on by itself at `nextSyncAt`. False beside `failed`: something went wrong. */
             syncWaiting: boolean;
-            /** @description When its last sync that finished did, or null before the first. */
+            /** @description When the list of a `list` or a `link` was last read, or when a private source’s last whole sync ended. Null before the first. */
             syncedAt: string | null;
-            /** @description The commit its last sync that finished read, or null before the first. */
-            syncedCommit: string | null;
             /** @description Why its last sync did not finish, in words, or null. */
             syncProblem: string | null;
             /** @description When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it. */
@@ -11507,22 +11614,16 @@ export interface components {
             path: string;
             message: string;
         };
-        /** @description A marketplace the workspace could add. */
-        SuggestedMarketplace: {
-            repository: string;
-            title: string;
-            description: string;
-        };
         /** @description A plugin installed for the workspace. */
         PluginSummary: {
             installId: string;
-            /** @description The name its marketplace lists it under. */
+            /** @description The name its source lists it under. */
             name: string;
             /** @description Its display name, or its name when it has none. */
             title: string;
             description: string;
             version?: string;
-            marketplaceId: string;
+            sourceId: string;
             /** @description The GitHub repository its files came from, as `owner/name`. */
             repository: string;
             /** @description The commit its files were read at, 40 hex digits. */
@@ -11534,7 +11635,7 @@ export interface components {
             installedAt: string;
             /** @description The id of the person who installed it, or last updated it. */
             installedBy: string;
-            /** @description The commit an update would move it to, or null when the marketplace’s last read held nothing new. */
+            /** @description The commit an update would move it to, or null when nothing new was found. */
             updateAvailable: string | null;
             counts: components["schemas"]["PluginCounts"];
             /** @description How many parts of it could not be read. */
@@ -11548,20 +11649,17 @@ export interface components {
             commands: number;
             hooks: number;
         };
-        /** @description What every installed plugin brought, by kind. */
+        /** @description The skills and MCP servers every installed plugin brought. */
         PluginComponents: {
             skills: components["schemas"]["PluginSkillRow"][];
             mcpServers: components["schemas"]["PluginMcpRow"][];
-            agents: components["schemas"]["PluginAgentRow"][];
-            commands: components["schemas"]["PluginCommandRow"][];
-            hooks: components["schemas"]["PluginHookRow"][];
         };
         PluginSkillRow: {
             installId: string;
             /** @description The plugin’s title. */
             plugin: string;
-            /** @description The marketplace’s title. */
-            marketplace: string;
+            /** @description Its source’s title. */
+            source: string;
             name: string;
             description: string;
             /** @description Its folder inside the plugin. */
@@ -11573,8 +11671,8 @@ export interface components {
             installId: string;
             /** @description The plugin’s title. */
             plugin: string;
-            /** @description The marketplace’s title. */
-            marketplace: string;
+            /** @description Its source’s title. */
+            source: string;
             name: string;
             /**
              * @description `incomplete`: the plugin names a server without saying how to reach it.
@@ -11593,49 +11691,14 @@ export interface components {
             /** @description Whether the server can be connected as an MCP connection: one reached over HTTP at an `https` address. */
             connectable: boolean;
         };
-        PluginAgentRow: {
-            installId: string;
-            /** @description The plugin’s title. */
-            plugin: string;
-            /** @description The marketplace’s title. */
-            marketplace: string;
-            name: string;
-            description: string;
-            /** @description Its file inside the plugin. */
-            path: string;
-            model?: string;
-        };
-        PluginCommandRow: {
-            installId: string;
-            /** @description The plugin’s title. */
-            plugin: string;
-            /** @description The marketplace’s title. */
-            marketplace: string;
-            name: string;
-            description: string;
-            /** @description Its file inside the plugin. */
-            path: string;
-        };
-        PluginHookRow: {
-            installId: string;
-            /** @description The plugin’s title. */
-            plugin: string;
-            /** @description The marketplace’s title. */
-            marketplace: string;
-            event: string;
-            matcher?: string;
-            type: string;
-            /** @description What it would run, for a person to read. Consola runs no plugin hook. */
-            command?: string;
-        };
-        /** @description Every plugin of every marketplace the workspace added, as their syncs stored it. */
+        /** @description Every plugin the workspace could install, as they are stored. */
         AvailablePlugins: {
-            /** @description In the order the marketplaces were added, then each marketplace’s own. Their titles, repositories and syncs are `GET /api/plugins`’s. */
+            /** @description Those of the lists Consola keeps, then those of each private source in the order they were added. No link’s. The sources themselves are `GET /api/plugins`’s. */
             plugins: components["schemas"]["AvailablePlugin"][];
         };
-        /** @description A plugin a marketplace the workspace added lists, installed or not. */
+        /** @description A plugin a source lists, installed or not. */
         AvailablePlugin: {
-            marketplaceId: string;
+            sourceId: string;
             name: string;
             title: string;
             description: string;
@@ -11643,25 +11706,25 @@ export interface components {
             category?: string;
             keywords: string[];
             author?: string;
-            source: components["schemas"]["PluginSource"];
-            /** @description The install, when the workspace has it installed from this marketplace. */
+            place: components["schemas"]["PluginPlace"];
+            /** @description The install, when the workspace has it installed from this source. */
             installId: string | null;
             /**
-             * @description `ready`: a sync stored its files, which a preview reads. `refused`: it cannot be installed (`problem` says why). `pending`: no sync has stored it yet.
+             * @description `ready`: its files are stored, which a preview reads. `refused`: it cannot be installed (`problem` says why). `not_read`: no files Consola may offer now are stored. Opening it reads them (`POST …/plugins/{name}/read`); a private source’s sync does.
              * @enum {string}
              */
-            state: "ready" | "refused" | "pending";
+            state: "ready" | "refused" | "not_read";
             /** @description The commit its stored files are of, or null when none are stored. */
             commit: string | null;
             /** @description Why it cannot be installed, in words, or null. */
             problem: string | null;
-            /** @description What it brings, as its files were last stored: null unless `ready`, and for a member where the marketplace is private. */
+            /** @description What it brings, as its files were last stored: null unless `ready`, and for a member where the source is private. */
             counts: components["schemas"]["PluginCounts"] | null;
             /** @description The hosts of its remote MCP servers, in lowercase, each once: only of an https address whose host has nothing left to fill in. Empty where `counts` is null. */
             serverHosts: string[];
         };
-        /** @description Where a plugin’s files are: a folder of the marketplace’s own repository, another GitHub repository, or somewhere Consola does not read from, and why. */
-        PluginSource: {
+        /** @description Where a plugin’s files are: a folder of its source’s own repository, another GitHub repository, or somewhere Consola does not read from, and why. */
+        PluginPlace: {
             /** @enum {string} */
             kind: "path";
             path: string;
@@ -11677,105 +11740,64 @@ export interface components {
             kind: "unsupported";
             message: string;
         };
-        InvalidMarketplace: {
-            /** @enum {string} */
-            error: "invalid_marketplace";
-            problems: components["schemas"]["PluginProblem"][];
-        };
-        NewMarketplace: {
-            /** @description A GitHub repository: `owner/name`, or its https://github.com address. */
-            repository: string;
-            /** @description A branch, tag or commit. Left out or empty, its default branch. */
-            ref?: string;
-        };
-        /** @description A marketplace, and the plugins it lists. */
-        MarketplaceDetail: {
-            marketplaceId: string;
-            /** @description On GitHub, as `owner/name`. */
-            repository: string;
-            /** @description The branch, tag or commit it is read at, or left out for the repository’s default branch. */
-            ref?: string;
-            title: string;
-            description: string;
-            /** @enum {string} */
-            visibility: "public" | "private";
-            /** @description The commit its list of plugins was last read at, 40 hex digits. */
-            commit: string;
-            /**
-             * Format: date-time
-             * @description When its list of plugins was last read.
-             */
-            readAt: string;
-            pluginCount: number;
-            /** @description How many of its plugins a sync has read: those `ready` or `refused`. The rest are `pending`. */
-            readCount: number;
-            problems: components["schemas"]["PluginProblem"][];
-            /**
-             * @description `ok`: its last sync stored every plugin it lists that can be read. `syncing`: a sync runs now. `failed`: its last sync did not finish, and it keeps what was stored (`syncProblem` says why, `syncWaiting` whether anything went wrong).
-             * @enum {string}
-             */
-            syncState: "ok" | "syncing" | "failed";
-            /** @description True only beside `failed`: nothing went wrong. A limit stopped its last sync (GitHub’s, the share of reads it may use, or what one sync reads), and it goes on by itself at `nextSyncAt`. False beside `failed`: something went wrong. */
-            syncWaiting: boolean;
-            /** @description When its last sync that finished did, or null before the first. */
-            syncedAt: string | null;
-            /** @description The commit its last sync that finished read, or null before the first. */
-            syncedCommit: string | null;
-            /** @description Why its last sync did not finish, in words, or null. */
-            syncProblem: string | null;
-            /** @description When it syncs next on its own, or null while a sync runs. Syncs start in rounds, every ten minutes, so it may be a little past: then the next round has it. */
-            nextSyncAt: string | null;
+        /** @description A source, and the plugins it lists. */
+        PluginSourceDetail: {
             canManage: boolean;
-            owner?: string;
-            entries: components["schemas"]["MarketplaceEntryView"][];
+            source: components["schemas"]["PluginSourceView"];
+            /** @description In the source’s own order. One alone when a link named that one. */
+            plugins: components["schemas"]["AvailablePlugin"][];
         };
-        /** @description A plugin a marketplace lists. */
-        MarketplaceEntryView: {
-            name: string;
-            title: string;
-            description: string;
-            version?: string;
-            category?: string;
-            keywords: string[];
-            author?: string;
-            /** @description Only ever an http(s) address. */
-            homepage?: string;
-            source: components["schemas"]["PluginSource"];
-            /** @description The install, when the workspace has it installed from this marketplace. */
-            installId: string | null;
-            /**
-             * @description `ready`: a sync stored its files, which a preview reads. `refused`: it cannot be installed (`problem` says why). `pending`: no sync has stored it yet.
-             * @enum {string}
-             */
-            state: "ready" | "refused" | "pending";
-            /** @description The commit its stored files are of, or null when none are stored. */
-            commit: string | null;
-            /** @description Why it cannot be installed, in words, or null. */
-            problem: string | null;
-        };
-        MarketplaceInUse: {
+        InvalidSource: {
             /** @enum {string} */
-            error: "marketplace_in_use";
+            error: "invalid_source";
+            problems: components["schemas"]["PluginProblem"][];
+        };
+        GitHubLimited: {
+            /** @enum {string} */
+            error: "github_rate_limited";
+            message: string;
+            /** @description When Consola may read GitHub again, or null when it is not known. */
+            resetsAt: string | null;
+        };
+        NewPluginLink: {
+            /** @description A GitHub repository (`owner/name`, or its https://github.com address), or the address of a plugin’s folder in one. */
+            link: string;
+        };
+        SourceInUse: {
+            /** @enum {string} */
+            error: "source_in_use";
             plugins: {
                 installId: string;
                 title: string;
             }[];
         };
+        /** @description How the reading of one plugin stands. */
+        PluginReading: {
+            /**
+             * @description `ready`: it can be previewed and installed, with what it needs. `refused`: it cannot be (`problem`). `reading`: it is being read: ask again in two seconds. `waiting`: a limit stops it: ask again at `resumesAt`, or in 30 seconds when that is null. `failed`: GitHub did not answer. Nothing goes on without a page asking.
+             * @enum {string}
+             */
+            state: "ready" | "refused" | "reading" | "waiting" | "failed";
+            /** @description Why it cannot be installed, in words. Only for `refused`. */
+            problem: string | null;
+            /** @description When it may be read again. Only for `waiting`, when it is known. */
+            resumesAt: string | null;
+        };
         /** @description Everything installing a plugin would bring. */
         PluginPreview: {
-            marketplaceId: string;
-            /** @description The marketplace’s title. */
-            marketplace: string;
-            /** @description The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted. */
-            marketplaceRepository: string;
-            /** @description The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve. */
-            marketplaceCommit: string;
+            sourceId: string;
+            /** @description The source’s title. */
+            source: string;
+            /** @description The GitHub repository that lists it, as `owner/name`: whoever writes it is who is trusted. */
+            listRepository: string;
+            /** @description The commit the source’s list is of, 40 hex digits. Sent back to approve. */
+            listCommit: string;
             canManage: boolean;
             name: string;
             title: string;
             /** @description The plugins it needs that would not be installed with it, and why. */
             missing: components["schemas"]["MissingPlugin"][];
-            /** @description The install, when the workspace has it installed from this marketplace. */
+            /** @description The install, when the workspace has it installed from this source. */
             installId: string | null;
             installedCommit: string | null;
             /** @description Every plugin an install would bring, in order: the plugin, then the plugins it needs. */
@@ -11809,7 +11831,7 @@ export interface components {
             visibility: "public" | "private";
             /** @description The commit read, 40 hex digits. Sent back under its name in `plugins`. */
             commit: string;
-            /** @description What to say where its files are from another repository than its marketplace’s: Consola has not checked the commit. Null where they are the marketplace’s own. */
+            /** @description What to say where its files are from another repository than its source’s, or the source is one commit: Consola has not checked the commit. Null otherwise. */
             uncheckedCommit: string | null;
             dependencies: components["schemas"]["PluginDependencyView"][];
             counts: components["schemas"]["PluginCounts"];
@@ -11826,10 +11848,10 @@ export interface components {
         /** @description A plugin this one needs. */
         PluginDependencyView: {
             name: string;
-            /** @description The marketplace the plugin says it is in, when it says one. */
+            /** @description The marketplace the plugin itself says it is in, when it says one. */
             marketplace?: string;
             /**
-             * @description `installed` for the workspace; `available` in the same marketplace, so it is installed with the plugin; `missing`: neither.
+             * @description `installed` for the workspace; `available` in the same source, so it is installed with the plugin; `missing`: neither.
              * @enum {string}
              */
             status: "installed" | "available" | "missing";
@@ -11937,8 +11959,8 @@ export interface components {
         };
         /** @description Exactly what the person saw in a preview, and approves. */
         PluginApproval: {
-            /** @description The preview’s `marketplaceCommit`. */
-            marketplaceCommit: string;
+            /** @description The preview’s `listCommit`. */
+            listCommit: string;
             /** @description Each plugin of the preview’s `plugins`, by name, with its `commit` and its `carried.digest`: exactly those, each installed at exactly that commit, giving agents exactly that. */
             plugins: {
                 [key: string]: {
@@ -11950,13 +11972,13 @@ export interface components {
         /** @description An installed plugin, and everything it brought. */
         PluginDetail: {
             installId: string;
-            /** @description The name its marketplace lists it under. */
+            /** @description The name its source lists it under. */
             name: string;
             /** @description Its display name, or its name when it has none. */
             title: string;
             description: string;
             version?: string;
-            marketplaceId: string;
+            sourceId: string;
             /** @description The GitHub repository its files came from, as `owner/name`. */
             repository: string;
             /** @description The commit its files were read at, 40 hex digits. */
@@ -11968,7 +11990,7 @@ export interface components {
             installedAt: string;
             /** @description The id of the person who installed it, or last updated it. */
             installedBy: string;
-            /** @description The commit an update would move it to, or null when the marketplace’s last read held nothing new. */
+            /** @description The commit an update would move it to, or null when nothing new was found. */
             updateAvailable: string | null;
             counts: components["schemas"]["PluginCounts"];
             /** @description How many parts of it could not be read. */
@@ -11979,13 +12001,13 @@ export interface components {
             license?: string;
             keywords: string[];
             canManage: boolean;
-            /** @description The marketplace’s title. */
-            marketplace: string;
+            /** @description Its source’s title. */
+            source: string;
             /** @description Its folder in the repository, empty for the root. */
             path: string;
-            /** @description The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted. */
-            marketplaceRepository: string;
-            /** @description What to say where its files are from another repository than its marketplace’s: Consola has not checked the commit. Null where they are the marketplace’s own. */
+            /** @description The GitHub repository that lists it, as `owner/name`: whoever writes it is who is trusted. */
+            listRepository: string;
+            /** @description What to say where its files are from another repository than its source’s, or the source is one commit: Consola has not checked the commit. Null otherwise. */
             uncheckedCommit: string | null;
             /**
              * @description Whether agent runs are given it. `nothing`: it has no skill for agents. `refused`: it has, and none of it can be given, as an admin approved it. `not_approved`, `missing`: what is stored is not what was approved, or is not there, until an admin approves it again.
@@ -12011,13 +12033,13 @@ export interface components {
         };
         /** @description What updating an installed plugin would do. */
         PluginUpdatePreview: {
-            marketplaceId: string;
-            /** @description The marketplace’s title. */
-            marketplace: string;
-            /** @description The marketplace’s GitHub repository, as `owner/name`: whoever writes it is who is trusted. */
-            marketplaceRepository: string;
-            /** @description The marketplace’s commit its entries are of, 40 hex digits. Sent back to approve. */
-            marketplaceCommit: string;
+            sourceId: string;
+            /** @description The source’s title. */
+            source: string;
+            /** @description The GitHub repository that lists it, as `owner/name`: whoever writes it is who is trusted. */
+            listRepository: string;
+            /** @description The commit the source’s list is of, 40 hex digits. Sent back to approve. */
+            listCommit: string;
             canManage: boolean;
             name: string;
             title: string;

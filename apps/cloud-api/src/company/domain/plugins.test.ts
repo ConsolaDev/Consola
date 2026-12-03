@@ -17,7 +17,7 @@ import {
   forRunOf,
   installFactsOf,
   isAccessLost,
-  mayReadMarketplace,
+  mayReadSource,
   neededBy,
   NOT_SYNCED_YET,
   readRef,
@@ -35,7 +35,7 @@ import type {
   GivenPlugin,
   Listing,
   PluginInstall,
-  StoredMarketplace,
+  StoredSource,
 } from './plugins.js';
 import type { SyncFacts } from '../../shared/pluginSync.js';
 
@@ -107,9 +107,9 @@ const listing = (
   sync: SYNCED,
 });
 
-const marketplace = (over: Partial<StoredMarketplace> = {}): StoredMarketplace => ({
+const marketplace = (over: Partial<StoredSource> = {}): StoredSource => ({
   workspaceId: 'acme',
-  marketplaceId: 'm1',
+  sourceId: 'm1',
   repository: 'sprocket/claude-code-marketplace',
   repositoryId: 7,
   ref: null,
@@ -124,7 +124,7 @@ const marketplace = (over: Partial<StoredMarketplace> = {}): StoredMarketplace =
 const install = (over: Partial<PluginInstall> = {}): PluginInstall => ({
   workspaceId: 'acme',
   installId: 'i1',
-  marketplaceId: 'm1',
+  sourceId: 'm1',
   name: 'review-kit',
   home: 'public',
   repository: 'sprocket/claude-code-marketplace',
@@ -518,10 +518,10 @@ describe('what an update changes of everything a run gets', () => {
 
 describe('who may have a marketplace read', () => {
   it('is anyone for a public one, and an owner or admin for a private one', () => {
-    expect(mayReadMarketplace('member', { private: false })).toBe(true);
-    expect(mayReadMarketplace('member', { private: true })).toBe(false);
-    expect(mayReadMarketplace('admin', { private: true })).toBe(true);
-    expect(mayReadMarketplace('owner', { private: true })).toBe(true);
+    expect(mayReadSource('member', { private: false })).toBe(true);
+    expect(mayReadSource('member', { private: true })).toBe(false);
+    expect(mayReadSource('admin', { private: true })).toBe(true);
+    expect(mayReadSource('owner', { private: true })).toBe(true);
   });
 
   it('suggests Consola’s own marketplace first', () => {
