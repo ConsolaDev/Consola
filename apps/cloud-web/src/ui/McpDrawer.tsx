@@ -376,8 +376,9 @@ export function ConnectionDrawer({
   personOf: (personId: string) => string | null | undefined;
   onEdit: () => void;
   onShow: (connection: McpConnection) => void;
-  onChanged: () => Promise<void>;
-  onRemoved: () => Promise<void>;
+  /** Reads the list again, and answers whether what it read is shown. */
+  onChanged: () => Promise<boolean>;
+  onRemoved: () => Promise<unknown>;
   onClose: () => void;
 }) {
   const id = useId();

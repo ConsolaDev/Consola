@@ -1995,7 +1995,8 @@ answer holds a key, and the page never keeps one.
     `credentialVersion`: where that changed
     meanwhile (`isCrossed`), here and in an edit, what was typed is cleared
     (`forgetsSecrets`), nothing more is sent, and Show it again starts afresh on
-    the connection as it is now. Save it anyway says beside it what it forgets now, and that agents
+    the connection as it is now; where that cannot be read, the warning stays and
+    says so. Save it anyway says beside it what it forgets now, and that agents
     cannot use the connection until the new one works (`saveAnywayWords`). A
     sign-in page that never opens, or a person back from it, leaves the question
     and the Add dialog usable again (`useLeaving`). A change

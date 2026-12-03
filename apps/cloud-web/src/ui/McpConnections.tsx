@@ -24,7 +24,8 @@ export type McpLoad = NonNullable<McpList['shown']>;
 /**
  * Reads the workspace's MCP connections and the factories beside them, for the MCPs page.
  * `reload` reads both again: loud for the person's Try again, quiet (`true`) for the page's own
- * read after a change, which keeps the list when Consola Cloud does not answer. `show` puts a
+ * read after a change, which keeps the list when Consola Cloud does not answer; it answers whether
+ * what it read is shown. `show` puts a
  * connection a Check answered in its place and reads again, since a read in flight may predate
  * the check. Only the latest read asked is shown (`mcpReadAnswered`).
  */
@@ -64,7 +65,9 @@ export function useMcpConnections(workspaceId: string) {
             ? factories.factories.map(({ id, name }) => ({ id, name }))
             : null,
       };
+      const shown = asked === list.current.asked && connections.kind === 'loaded';
       apply(mcpReadAnswered(list.current, asked, read, quiet));
+      return shown;
     },
     [workspaceId, apply],
   );
@@ -73,7 +76,7 @@ export function useMcpConnections(workspaceId: string) {
     async (quiet = false) => {
       const next = mcpReadAsked(list.current);
       list.current = next.list;
-      await answer(next.asked, quiet);
+      return answer(next.asked, quiet);
     },
     [answer],
   );
@@ -99,7 +102,7 @@ export function useMcpConnections(workspaceId: string) {
 }
 
 /** Words with Try again after them: what could not be read, or may be out of date. */
-export function RetryNote({ words, onRetry }: { words: string; onRetry: () => Promise<void> }) {
+export function RetryNote({ words, onRetry }: { words: string; onRetry: () => Promise<unknown> }) {
   const [pending, setPending] = useState(false);
   return (
     <p className="mcp-quiet">

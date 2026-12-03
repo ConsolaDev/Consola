@@ -23,6 +23,8 @@ import {
   SERVICE_ACCOUNT_STAYS,
   SIGN_IN,
   SHOW_AGAIN,
+  SHOW_AGAIN_FAILED,
+  SHOWING_AGAIN,
   SIGN_IN_FAILED,
   SIGN_IN_NOT_OPENED,
   SIGN_IN_NOT_OPENED_HINT,
@@ -100,7 +102,8 @@ export function ActsAsSection({
   onBusy: (busy: boolean) => void;
   onSaid: (words: string) => void;
   onShow: (connection: McpConnection) => void;
-  onReload: () => Promise<void>;
+  /** Reads the connection again, and answers whether what it read is shown. */
+  onReload: () => Promise<boolean>;
 }) {
   const identity = actsAsIdentity(connection, personOf);
   const need = needOf(connection);
@@ -146,8 +149,9 @@ export function ActsAsSection({
           }}
           onReload={onReload}
           onAgain={async () => {
-            await onReload();
-            setRound((last) => last + 1);
+            const read = await onReload();
+            if (read) setRound((last) => last + 1);
+            return read;
           }}
         />
       ) : (
@@ -273,9 +277,9 @@ function ChangeActsAs({
   onClose: () => void;
   onBusy: (busy: boolean) => void;
   onChanged: (connection: McpConnection, words: string) => void;
-  onReload: () => Promise<void>;
-  /** Reads the connection again and asks the question afresh. */
-  onAgain: () => Promise<void>;
+  onReload: () => Promise<boolean>;
+  /** Reads the connection again and asks the question afresh: answers false when it was not read. */
+  onAgain: () => Promise<boolean>;
 }) {
   // The connection as it was when the question opened, whatever is read since: what is sent is for
   // the one the person was shown, and the API refuses another address, or another's change.
@@ -301,6 +305,8 @@ function ChangeActsAs({
   const [tried, setTried] = useState(false);
   const [pending, setPending] = useState<'change' | 'anyway' | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
+  // The connection being read again, and that it could not be.
+  const [again, setAgain] = useState<'reading' | 'unread' | null>(null);
   const [refused, setRefused] = useState<SecretProblems & { header?: string }>({});
   const form = useRef<HTMLFormElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -462,6 +468,14 @@ function ChangeActsAs({
     if (answer.kind === 'not-found') await onReload();
   }
 
+  async function showAgain() {
+    if (again === 'reading') return;
+    setAgain('reading');
+    const read = await onAgain();
+    // Read, the question is asked afresh in this one's place.
+    if (!read && stillOpen()) setAgain('unread');
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending !== null || crossed || !acts.maySend) return;
@@ -541,13 +555,14 @@ function ChangeActsAs({
           )}
           {shownFailure.crossed && (
             <p>
+              {again === 'unread' && `${SHOW_AGAIN_FAILED} `}
               <button
                 type="button"
                 className="mcp-link"
-                disabled={pending !== null}
-                onClick={() => void onAgain()}
+                aria-disabled={again === 'reading'}
+                onClick={() => void showAgain()}
               >
-                {SHOW_AGAIN}
+                {again === 'reading' ? SHOWING_AGAIN : SHOW_AGAIN}
               </button>
             </p>
           )}

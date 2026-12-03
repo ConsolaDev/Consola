@@ -175,7 +175,7 @@ export function McpConnectionDialog({
   relayConfigured?: boolean;
   /** Where the dialog is, which decides the fix its health sentence offers. */
   place: McpHealthPlace;
-  onSaved: () => Promise<void>;
+  onSaved: () => Promise<unknown>;
   /** Closes the dialog on what the connection just saved waits for, where the page can do it. */
   onEnterAgain?: (connection: McpConnection) => void;
   onClose: () => void;
@@ -203,6 +203,8 @@ export function McpConnectionDialog({
   const [tried, setTried] = useState(false);
   // Why what the form was opened on is no more: nothing is sent from it until it is shown again.
   const [crossed, setCrossed] = useState<string | null>(null);
+  // Why it could not be shown again.
+  const [unread, setUnread] = useState<string | null>(null);
   // What the API said is wrong, until something changes.
   const [refused, setRefused] = useState<McpProblems>({});
   const [pending, setPending] = useState(false);
@@ -454,6 +456,7 @@ export function McpConnectionDialog({
   /** Opens the form again on the connection as it is now, nothing typed kept. */
   async function showAgain(connectionId: string) {
     setPending(true);
+    setUnread(null);
     const answer = await mcpConnectionsService.load(workspace);
     setPending(false);
     const fresh =
@@ -461,7 +464,8 @@ export function McpConnectionDialog({
         ? answer.connections.connections.find((each) => each.connectionId === connectionId)
         : undefined;
     if (fresh === undefined) {
-      setCrossed(
+      // Why nothing was saved stays said, with why it is not shown again.
+      setUnread(
         answer.kind === 'loaded' ? messagesForMcpAnswer({ kind: 'not-found' }) : SHOW_AGAIN_FAILED,
       );
       return;
@@ -923,6 +927,7 @@ export function McpConnectionDialog({
               <NoticeCard tone="bad" title={NOTHING_CHANGED} role="alert">
                 <p>{crossed}</p>
                 <p>
+                  {unread !== null && `${unread} `}
                   <button
                     type="button"
                     className="mcp-link"

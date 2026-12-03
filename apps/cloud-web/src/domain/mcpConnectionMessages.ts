@@ -264,6 +264,7 @@ export const EDIT_MOVED =
   'This connection’s address changed meanwhile, so nothing was saved. Any key you typed was cleared.';
 /** Opens the form, or the question, again on the connection as it is now. */
 export const SHOW_AGAIN = 'Show it again';
+export const SHOWING_AGAIN = 'Reading it again…';
 /** Said when it could not be read again. */
 export const SHOW_AGAIN_FAILED = 'It couldn’t be read again. Try again in a moment.';
 

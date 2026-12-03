@@ -375,7 +375,7 @@ export function McpsPage({ me, workspace }: SectionProps) {
 }
 
 /** Reads again, saying so while it does. */
-function TryAgain({ onRetry }: { onRetry: () => Promise<void> }) {
+function TryAgain({ onRetry }: { onRetry: () => Promise<unknown> }) {
   const [pending, setPending] = useState(false);
   return (
     <div>
