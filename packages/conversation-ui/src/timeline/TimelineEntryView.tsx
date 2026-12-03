@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 import { ShowMessageMetaContext } from '../items/messageParts.tsx';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { McpSignInGroupView } from '../items/notices.tsx';
@@ -5,8 +7,7 @@ import { FoldView, ThinkingView, WorkingView } from '../log/TurnLines.tsx';
 import { WorkEntryView } from '../log/WorkEntry.tsx';
 import type { TimelineEntry } from './entries.ts';
 
-/** One entry of the timeline's list. */
-export function TimelineEntryView({ entry }: { readonly entry: TimelineEntry }) {
+function EntryView({ entry }: { readonly entry: TimelineEntry }) {
   switch (entry.kind) {
     case 'mcp_sign_in_group':
       return <McpSignInGroupView items={entry.items} />;
@@ -28,3 +29,6 @@ export function TimelineEntryView({ entry }: { readonly entry: TimelineEntry }) 
       );
   }
 }
+
+/** One entry of the timeline's list, drawn again only when it changed. */
+export const TimelineEntryView = memo(EntryView);

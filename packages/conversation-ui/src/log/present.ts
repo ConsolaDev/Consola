@@ -1,6 +1,6 @@
 /**
- * What a step's row shows beside its label: its icon, how it went, an edit's counts; and the icon
- * of a group. Pure. After t3's chat (`workEntryIconName`, `toolGroupSummaryIconName`).
+ * What a step's row shows beside its label: its icon, how it went, an edit's counts; and the line of
+ * a group. Pure. t3's words and icons are `conversation-client`'s.
  */
 import {
   formatSubagentDisplayTitle,
@@ -8,46 +8,19 @@ import {
   subagentDetailPreview,
 } from '@consola/conversation-client/state/subagent-display';
 import { workEntryLabel } from '@consola/conversation-client/work-log/entry';
+import { toolGroupIcon, workEntryIcon } from '@consola/conversation-client/work-log/icons';
 import {
-  resolveWorkEntryToolPresentation,
   summarizeToolGroup,
-  toolGroupAction,
   toolGroupSummaryKind,
   workEntryDisplayIndicatesToolFailure,
 } from '@consola/conversation-client/work-log/presentation';
-import type { ToolGroupSummaryKind } from '@consola/conversation-client/work-log/presentation';
 import {
   turnItemHasDetail,
   turnItemOutputText,
 } from '@consola/conversation-client/work-log/item-detail';
-import { isJavaScriptReplTool } from '@consola/harness-core/shared/toolActivity';
 
 import type { WorkStep } from '../timeline/nodes.ts';
 import type { LogIconName } from './icons.tsx';
-
-const GROUP_ICONS: Readonly<Record<ToolGroupSummaryKind, LogIconName>> = {
-  'pull-request': 'pull-request',
-  'link-pr': 'pull-request',
-  'unlink-pr': 'pull-request',
-  'list-prs': 'pull-request',
-  'watch-pr': 'pull-request',
-  'unwatch-pr': 'pull-request',
-  read: 'eye',
-  edit: 'pen',
-  command: 'terminal',
-  'thread-create': 'thread',
-  browser: 'browser',
-  device: 'device',
-  'code-search': 'search',
-  search: 'globe',
-  other: 'wrench',
-  update: 'hammer',
-  'dynamic-tool': 'hammer',
-  reasoning: 'brain',
-  'agent-tool': 'bot',
-  'tone-tool': 'zap',
-  mixed: 'hammer',
-};
 
 /** Whether a step is a request to the person, which is no tool of the agent's. */
 const isRequest = ({ answer }: WorkStep): boolean => answer !== undefined;
@@ -73,32 +46,11 @@ export function groupIcon(all: readonly WorkStep[]): LogIconName {
   const steps = all.filter((step) => !isRequest(step));
   if (steps.length === 0) return 'message';
   const surface = steps.findLast(({ entry }) => entry.toolSurface !== undefined)?.entry.toolSurface;
-  return surface ?? GROUP_ICONS[toolGroupSummaryKind(steps.map((step) => step.entry))];
+  return surface ?? toolGroupIcon(toolGroupSummaryKind(steps.map((step) => step.entry)));
 }
 
 /** The icon of one step. */
-export function stepIcon({ entry, item }: WorkStep): LogIconName {
-  switch (item.type) {
-    case 'reasoning':
-      return 'brain';
-    case 'subagent':
-      return 'bot';
-    case 'user_input_request':
-    case 'approval_request':
-      return 'message';
-    case 'dynamic_tool':
-      if (entry.viewedImagePath !== undefined) return 'image';
-      if (entry.toolSurface !== undefined) return entry.toolSurface;
-      if (isJavaScriptReplTool(item.toolName)) return 'code';
-      break;
-    default:
-      break;
-  }
-  const named = resolveWorkEntryToolPresentation(entry)?.icon;
-  if (named === 'pull-request' || named === 'browser' || named === 'device') return named;
-  const action = toolGroupAction(entry);
-  return action === 'other' ? 'wrench' : GROUP_ICONS[action];
-}
+export const stepIcon = ({ entry }: WorkStep): LogIconName => workEntryIcon(entry);
 
 /** How a step went, when that is worth a word: `exit 1`, `stopped`. */
 export interface StepOutcome {

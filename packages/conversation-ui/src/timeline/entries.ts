@@ -15,48 +15,52 @@
  *   the position markers find it. No other kind of entry has an `item`.
  */
 import type {
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2RuntimeRequest,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
+  RunId,
 } from '@consola/conversation';
 import {
   isLiveSubagentTurnItem,
   waitingOnSubagentsLabel,
 } from '@consola/conversation-client/state/subagent-runtime';
 import { deriveLatestThreadRun } from '@consola/conversation-client/state/thread-execution';
-import { turnItemOutputImages } from '@consola/conversation-client/work-log/item-detail';
 import { workEntryIsVisible } from '@consola/conversation-client/work-log/entry';
+import { turnItemOutputImages } from '@consola/conversation-client/work-log/item-detail';
 import {
-  liveThoughtLine,
   workEntriesViewedImages,
   workEntryDisplayIndicatesToolFailure,
-  workEntryHiddenByToolCallVisibility,
   workEntryIndicatesToolFailure,
 } from '@consola/conversation-client/work-log/presentation';
 import type { ToolCallVisibility } from '@consola/conversation-client/work-log/presentation';
 import { activeTurnOf } from '@consola/conversation-client/work-log/turn';
 import type { ActiveTurn } from '@consola/conversation-client/work-log/turn';
-
-import type { TurnItemImage, TurnItemRef } from '../items/itemSource.ts';
 import {
+  activeRunIds,
   attemptFolds,
+  attemptReader,
   failedRunIds,
   finalAnswerKeys,
   itemizedRunIds,
+  itemStartsResponse,
+  lastResponseIndex,
+  latestWords,
   liveSubagentKeys,
   retainedAnswerKeys,
   sameSubagentBatch,
+  shownNodes,
+  subagentsWaitedOn,
   turnFolds,
-} from './folds.ts';
-import type { TurnFold } from './folds.ts';
-import {
-  closedRequestIds,
-  isSteer,
-  isWaitingRequest,
-  startsResponse,
-  timelineNodes,
   withoutDelegations,
-} from './nodes.ts';
-import type { TimelineNode, WorkStep } from './nodes.ts';
+} from '@consola/conversation-client/work-log/turn-folds';
+import type { TurnFold } from '@consola/conversation-client/work-log/turn-folds';
+
+import type { TurnItemImage, TurnItemRef } from '../items/itemSource.ts';
+import { isWaitingRequest, timelineNodes } from './nodes.ts';
+import type { Requests, TimelineNode, WorkStep } from './nodes.ts';
 import { isMcpSignInNotice } from './rows.ts';
 import type { McpSignInNoticeItem, TimelineRow } from './rows.ts';
 
@@ -154,98 +158,7 @@ export const THINKING = 'Thinking';
 
 const ACTIVE_RUN = new Set(['preparing', 'starting', 'running', 'waiting']);
 const ACTIVE_ITEM = new Set(['pending', 'running', 'waiting']);
-
-function lastBoundaryIndex(nodes: readonly TimelineNode[]): number {
-  return nodes.findLastIndex(startsResponse);
-}
-
-/** The runs whose work is the turn under way, promptless restarts after its message included. */
-function activeRunIds(
-  nodes: readonly TimelineNode[],
-  turn: ActiveTurn | null,
-): ReadonlySet<string> {
-  if (turn === null) return new Set();
-  const runs = new Set<string>([turn.runId]);
-  for (const node of nodes.slice(lastBoundaryIndex(nodes) + 1)) {
-    if (node.kind !== 'user' && node.item.runId !== null) runs.add(node.item.runId);
-  }
-  return runs;
-}
-
-/** Answers to a steer that the turn went on after: zen keeps them. */
-function steerAnswerKeys(nodes: readonly TimelineNode[]): ReadonlySet<string> {
-  const keys = new Set<string>();
-  let waiting = false;
-  let candidate: string | null = null;
-  for (const node of nodes) {
-    if (node.item.type === 'reasoning') continue;
-    if (candidate !== null && node.kind === 'assistant') keys.add(candidate);
-    candidate = null;
-    if (isSteer(node)) waiting = true;
-    else if (node.kind === 'user') waiting = false;
-    else if (node.kind === 'assistant' && waiting) {
-      candidate = node.key;
-      waiting = false;
-    }
-  }
-  return keys;
-}
-
-/** The nodes the person's setting leaves (t3's `toolCallVisibility`). */
-function shownNodes(
-  nodes: readonly TimelineNode[],
-  visibility: ToolCallVisibility,
-  turn: ActiveTurn | null,
-): readonly TimelineNode[] {
-  if (visibility === 'showAll') return nodes;
-  if (visibility !== 'zen') {
-    // A tool with a card of its own is not a step, so no setting hides it.
-    return nodes.filter(
-      (node) =>
-        node.kind === 'card' || !workEntryHiddenByToolCallVisibility(node.step.entry, visibility),
-    );
-  }
-  const answering = turn !== null && !turn.ended;
-  const answeringFrom = answering ? lastBoundaryIndex(nodes) + 1 : nodes.length;
-  const finals = finalAnswerKeys(nodes);
-  const steerAnswers = steerAnswerKeys(nodes);
-  const retained = retainedAnswerKeys(nodes);
-  return nodes.filter((node, index) => {
-    if (node.kind === 'step' || node.kind === 'line' || node.kind === 'subagent') return false;
-    if (node.kind !== 'assistant') return true;
-    if (steerAnswers.has(node.key) || retained.has(node.key)) return true;
-    return (
-      finals.has(node.key) &&
-      index < answeringFrom &&
-      (!answering || node.item.runId !== turn.runId)
-    );
-  });
-}
-
-/** The last words of the turn under way, for the line that stands for it in zen. */
-function latestWords(nodes: readonly TimelineNode[]): string | null {
-  for (let index = nodes.length - 1; index > lastBoundaryIndex(nodes); index -= 1) {
-    const item = nodes[index]?.item;
-    if (item?.type !== 'assistant_message' && item?.type !== 'reasoning') continue;
-    const line = liveThoughtLine(item.text);
-    if (line !== '') return line;
-  }
-  return null;
-}
-
-/** How many subagents the run waits on: the ones it started last, with nothing done since. */
-function subagentsWaitedOn(nodes: readonly TimelineNode[], runId: string): number {
-  let running = 0;
-  for (let index = nodes.length - 1; index >= 0; index -= 1) {
-    const item = nodes[index]?.item;
-    if (item === undefined) break;
-    // Its own finished words are the agent saying that it waits.
-    if (item.type === 'assistant_message' && !item.streaming && item.runId === runId) continue;
-    if (item.type !== 'subagent' || item.runId !== runId) break;
-    if (isLiveSubagentTurnItem(item)) running += 1;
-  }
-  return running;
-}
+const NO_FOLDS: ReadonlySet<string> = new Set();
 
 // A list of the same steps is the same list, so a view that reads it draws again only when it moved.
 const stepLists = new WeakMap<WorkStep, readonly WorkStep[]>();
@@ -263,8 +176,13 @@ function sameList(steps: readonly WorkStep[]): readonly WorkStep[] {
 
 const fileName = (path: string): string => path.slice(path.search(/[^\\/]*$/u)) || path;
 
+// The images of one list of steps are one list too.
+const imageLists = new WeakMap<readonly WorkStep[], readonly StepImage[]>();
+
 /** The images of `steps`, once per file, in the order they were opened. */
 export function stepImages(steps: readonly WorkStep[]): readonly StepImage[] {
+  const kept = imageLists.get(steps);
+  if (kept !== undefined) return kept;
   const images: StepImage[] = [];
   const byPath = new Map<string, number>();
   for (const { key, entry, item, source } of steps) {
@@ -295,6 +213,7 @@ export function stepImages(steps: readonly WorkStep[]): readonly StepImage[] {
       });
     }
   }
+  imageLists.set(steps, images);
   return images;
 }
 
@@ -302,28 +221,59 @@ function succeeded({ entry }: WorkStep): boolean {
   return entry.toolLifecycleStatus === 'completed' && !workEntryIndicatesToolFailure(entry);
 }
 
-/** The rows an entry draws, by their keys. */
-export function entryRowKeys(entry: TimelineEntry): readonly string[] {
-  if (entry.kind === 'work') return entry.steps.map((step) => step.key);
-  return [entry.key];
+/** The items an entry draws. */
+export function entryItems(entry: TimelineEntry): readonly OrchestrationV2TurnItem[] {
+  switch (entry.kind) {
+    case 'work':
+      return entry.steps.map((step) => step.item);
+    case 'item':
+      return [entry.item];
+    case 'mcp_sign_in_group':
+      return entry.items;
+    default:
+      return [];
+  }
 }
 
 const lastThought = (steps: readonly WorkStep[]): WorkStep | null =>
   steps.findLast(({ entry }) => entry.itemType === 'reasoning') ?? null;
 
-export function timelineEntries(input: TimelineEntriesInput): readonly TimelineEntry[] {
-  const { projection, rows, live, visibility = 'showAll', openFolds = new Set<string>() } = input;
-  const turn = live ? activeTurnOf(projection) : null;
-  const everyNode = timelineNodes(projection, rows, {
-    drawsApps: input.drawsApps === true,
-    drawsSandboxLinks: input.drawsSandboxLinks === true,
+/** What a part of a thread is drawn from, beside its rows. */
+interface PartInput {
+  readonly rows: readonly TimelineRow[];
+  readonly live: boolean;
+  readonly visibility: ToolCallVisibility;
+  readonly openFolds: ReadonlySet<string>;
+  readonly drawsApps: boolean;
+  readonly drawsSandboxLinks: boolean;
+  readonly latestRunId: RunId | null;
+  /** The turn under way, for the part it is in. */
+  readonly turn: ActiveTurn | null;
+  readonly runs: ReadonlyMap<string, OrchestrationV2Run>;
+  readonly attempts: readonly OrchestrationV2RunAttempt[];
+  readonly executionNodes: ReadonlyMap<string, OrchestrationV2ExecutionNode>;
+  readonly requests: Requests;
+}
+
+/** The entries of one part of a thread, which shares no run with any other. */
+function partEntries(input: PartInput): readonly TimelineEntry[] {
+  const { live, visibility, openFolds, turn, runs, requests } = input;
+  const everyNode = timelineNodes(input.rows, {
+    drawsApps: input.drawsApps,
+    drawsSandboxLinks: input.drawsSandboxLinks,
+    runs: runs.values(),
+    requests,
+    attemptOf: attemptReader(input.attempts, input.executionNodes),
   });
   const nodes = withoutDelegations(shownNodes(everyNode, visibility, turn));
-  const closed = closedRequestIds(projection);
-  const asked = live && nodes.some((node) => isWaitingRequest(node, closed));
 
   const active = activeRunIds(nodes, turn);
-  const failed = failedRunIds(nodes, projection.runs);
+  // Something the turn under way waits on the person for; an older turn's holds up nothing.
+  const asked = nodes.some(
+    (node) =>
+      (node.item.runId === null || active.has(node.item.runId)) && isWaitingRequest(node, requests),
+  );
+  const failed = failedRunIds(nodes, runs.values());
   const itemized = itemizedRunIds(nodes, failed);
   const liveSubagents = liveSubagentKeys(nodes);
   const retained = retainedAnswerKeys(nodes);
@@ -331,13 +281,15 @@ export function timelineEntries(input: TimelineEntriesInput): readonly TimelineE
   const turns = foldsTurns
     ? turnFolds({
         nodes,
-        runs: projection.runs,
-        latestRunId: deriveLatestThreadRun(projection)?.runId ?? null,
+        runs,
+        latestRunId: input.latestRunId,
         unfolded: new Set([
           ...active,
           ...failed,
           // A record cut off in the middle of a turn: nobody knows how it ended.
-          ...projection.runs.flatMap((run) => (ACTIVE_RUN.has(run.status) ? [String(run.id)] : [])),
+          ...[...runs.values()].flatMap((run) =>
+            ACTIVE_RUN.has(run.status) ? [String(run.id)] : [],
+          ),
         ]),
         liveSubagents,
         retained,
@@ -358,7 +310,7 @@ export function timelineEntries(input: TimelineEntriesInput): readonly TimelineE
 
   const finals = finalAnswerKeys(nodes);
   const entries: TimelineEntry[] = [];
-  const headerIndex = turn === null ? -1 : lastBoundaryIndex(nodes) + 1;
+  const headerIndex = turn === null ? -1 : lastResponseIndex(nodes) + 1;
   let activity = false;
   const working = () => {
     if (turn === null) return;
@@ -521,3 +473,233 @@ export function timelineEntries(input: TimelineEntriesInput): readonly TimelineE
   }
   return entries;
 }
+
+/** A stretch of rows from where a turn starts to where the next does. */
+interface Block {
+  readonly rows: readonly TimelineRow[];
+  readonly runs: ReadonlySet<string>;
+  /** The requests it holds, by their ids. */
+  readonly requests: readonly string[];
+}
+
+/** Blocks that share their runs, with what was drawn of them. */
+interface Part {
+  readonly blocks: readonly Block[];
+  /** All it was drawn from: what it is drawn from again is compared with it, one by one. */
+  readonly facts: readonly unknown[];
+  readonly entries: readonly TimelineEntry[];
+}
+
+function makeBlock(rows: readonly TimelineRow[]): Block {
+  const runs = new Set<string>();
+  const requests: string[] = [];
+  for (const { item } of rows) {
+    if (item.runId !== null) runs.add(item.runId);
+    if (item.type === 'approval_request' || item.type === 'user_input_request') {
+      requests.push(item.requestId);
+    }
+  }
+  return { rows, runs, requests };
+}
+
+/** The blocks of `rows`, each the same object as before while its items are the same. */
+function blocksOf(
+  rows: readonly TimelineRow[],
+  before: ReadonlyMap<string, Block>,
+): readonly Block[] {
+  const blocks: Block[] = [];
+  let start = 0;
+  const close = (end: number) => {
+    const kept = before.get(rows[start]?.key ?? '');
+    let same = kept !== undefined && kept.rows.length === end - start;
+    for (let index = start; same && index < end; index += 1) {
+      same = kept?.rows[index - start]?.item === rows[index]?.item;
+    }
+    blocks.push(same && kept !== undefined ? kept : makeBlock(rows.slice(start, end)));
+    start = end;
+  };
+  for (let index = 1; index < rows.length; index += 1) {
+    const item = rows[index]?.item;
+    if (item !== undefined && itemStartsResponse(item)) close(index);
+  }
+  if (rows.length > 0) close(rows.length);
+  return blocks;
+}
+
+/**
+ * The blocks in parts that share no run, so each can be drawn by itself: a run whose items stand on
+ * both sides of a later message joins the blocks between, and the turn under way joins all from
+ * where it starts to the end.
+ */
+function partsOf(
+  blocks: readonly Block[],
+  turn: ActiveTurn | null,
+): ReadonlyArray<readonly Block[]> {
+  const last = new Map<string, number>();
+  for (const [index, block] of blocks.entries()) for (const run of block.runs) last.set(run, index);
+  if (turn !== null && last.has(turn.runId)) last.set(turn.runId, blocks.length - 1);
+  const parts: Block[][] = [];
+  let until = -1;
+  for (const [index, block] of blocks.entries()) {
+    if (index > until) parts.push([]);
+    parts.at(-1)?.push(block);
+    for (const run of block.runs) until = Math.max(until, last.get(run) ?? index);
+    until = Math.max(until, index);
+  }
+  return parts.length === 0 ? [[]] : parts;
+}
+
+const sameAll = (one: readonly unknown[], other: readonly unknown[]): boolean =>
+  one.length === other.length && one.every((each, index) => Object.is(each, other[index]));
+
+const sameStep = (one: LiveStep | null, other: LiveStep | null): boolean =>
+  one === other ||
+  (one !== null && other !== null && one.step === other.step && one.thought === other.thought);
+
+/** Whether two entries of one key draw the same. */
+function sameEntry(one: TimelineEntry, other: TimelineEntry): boolean {
+  switch (one.kind) {
+    case 'item':
+      return other.kind === 'item' && one.item === other.item && one.endsTurn === other.endsTurn;
+    case 'work':
+      return (
+        other.kind === 'work' &&
+        one.steps === other.steps &&
+        one.images === other.images &&
+        sameStep(one.live, other.live)
+      );
+    case 'mcp_sign_in_group':
+      return other.kind === one.kind && sameAll(one.items, other.items);
+    case 'working':
+      return other.kind === 'working' && one.startedAt === other.startedAt;
+    case 'thinking':
+      return other.kind === 'thinking' && one.label === other.label;
+    default:
+      return other.kind === one.kind && one.label === other.label && one.open === other.open;
+  }
+}
+
+const executionNodeMaps = new WeakMap<
+  readonly OrchestrationV2ExecutionNode[],
+  ReadonlyMap<string, OrchestrationV2ExecutionNode>
+>();
+
+function executionNodesOf(
+  nodes: readonly OrchestrationV2ExecutionNode[],
+): ReadonlyMap<string, OrchestrationV2ExecutionNode> {
+  const kept = executionNodeMaps.get(nodes);
+  if (kept !== undefined) return kept;
+  const made = new Map(nodes.map((node) => [String(node.id), node] as const));
+  executionNodeMaps.set(nodes, made);
+  return made;
+}
+
+/**
+ * Reads a thread's entries again and again as it changes: what it drew of a part of the thread is
+ * kept while nothing in it changed (a finished turn, mostly), and an entry that draws what it drew
+ * is the same object, so its view is not drawn again.
+ */
+export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly TimelineEntry[] {
+  let blocks: ReadonlyMap<string, Block> = new Map();
+  let parts: readonly Part[] = [];
+  let entries: readonly TimelineEntry[] = [];
+
+  return (input) => {
+    const {
+      projection,
+      rows,
+      live,
+      visibility = 'showAll',
+      openFolds = NO_FOLDS,
+      drawsApps = false,
+      drawsSandboxLinks = false,
+    } = input;
+    const turn = live ? activeTurnOf(projection) : null;
+    const latestRunId = deriveLatestThreadRun(projection)?.runId ?? null;
+    const runs = new Map(projection.runs.map((run) => [String(run.id), run] as const));
+    const requests = new Map<string, OrchestrationV2RuntimeRequest>(
+      projection.runtimeRequests.map((request) => [String(request.id), request]),
+    );
+    const attempts = new Map<string, OrchestrationV2RunAttempt[]>();
+    for (const attempt of projection.attempts) {
+      const own = attempts.get(attempt.runId);
+      if (own === undefined) attempts.set(attempt.runId, [attempt]);
+      else own.push(attempt);
+    }
+
+    const cut = blocksOf(rows, blocks);
+    blocks = new Map(cut.map((block) => [block.rows[0]?.key ?? '', block] as const));
+    const before = new Map(
+      parts.map((part) => [part.blocks[0]?.rows[0]?.key ?? '', part] as const),
+    );
+    const groups = partsOf(cut, turn);
+    let drawnBefore: ReadonlyMap<string, TimelineEntry> | null = null;
+    const drawn = groups.map((own, index): Part => {
+      const kept = before.get(own[0]?.rows[0]?.key ?? '');
+      const ownRuns = [...new Set(own.flatMap((block) => [...block.runs]))];
+      const under = index === groups.length - 1 ? turn : null;
+      const facts: readonly unknown[] = [
+        live,
+        visibility,
+        openFolds,
+        drawsApps,
+        drawsSandboxLinks,
+        // Which run is the latest matters to the part that holds it.
+        latestRunId === null || ownRuns.includes(latestRunId) ? latestRunId : 'another',
+        under?.runId,
+        under?.startedAt,
+        under?.ended,
+        under?.startingLabel,
+        // While a turn runs, what its items hang from may come after them.
+        under === null ? null : projection.nodes,
+        ...ownRuns.map((run) => runs.get(run)),
+        ...ownRuns.flatMap((run) => attempts.get(run) ?? []),
+        ...own.flatMap((block) => block.requests.map((request) => requests.get(request))),
+      ];
+      if (kept !== undefined && sameAll(kept.blocks, own) && sameAll(kept.facts, facts)) {
+        return kept;
+      }
+      const ids = new Set<string>(ownRuns);
+      if (under !== null) ids.add(under.runId);
+      const partRuns = new Map<string, OrchestrationV2Run>();
+      for (const id of ids) {
+        const run = runs.get(id);
+        if (run !== undefined) partRuns.set(id, run);
+      }
+      const made = partEntries({
+        rows: own.length === 1 && own[0] !== undefined ? own[0].rows : own.flatMap((b) => b.rows),
+        live,
+        visibility,
+        openFolds,
+        drawsApps,
+        drawsSandboxLinks,
+        latestRunId,
+        turn: under,
+        runs: partRuns,
+        attempts: [...ids].flatMap((id) => attempts.get(id) ?? []),
+        executionNodes: executionNodesOf(projection.nodes),
+        requests,
+      });
+      drawnBefore ??= new Map(entries.map((entry) => [entry.key, entry] as const));
+      const seen = drawnBefore;
+      return {
+        blocks: own,
+        facts,
+        entries: made.map((entry) => {
+          const was = seen.get(entry.key);
+          return was !== undefined && sameEntry(was, entry) ? was : entry;
+        }),
+      };
+    });
+    const unchanged = drawn.length === parts.length && sameAll(drawn, parts);
+    parts = drawn;
+    if (unchanged) return entries;
+    const next = drawn.flatMap((part) => part.entries);
+    if (!sameAll(next, entries)) entries = next;
+    return entries;
+  };
+}
+
+/** A thread's entries, read once. */
+export const timelineEntries = (input: TimelineEntriesInput): readonly TimelineEntry[] =>
+  makeTimelineEntries()(input);

@@ -2,7 +2,11 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from '@consola/conversation';
-import { describe, expect, it } from 'vite-plus/test';
+import { RunId } from '@consola/conversation';
+import * as presentation from '@consola/conversation-client/work-log/presentation';
+import { describe, expect, it, vi } from 'vite-plus/test';
+
+import { runtimeRequestOf } from '../testing/composer.ts';
 
 import { ITEM_FIXTURES, MCP_APP_TOOL, projectionOf } from '../testing/items.ts';
 import {
@@ -32,7 +36,7 @@ import {
   tool,
   under,
 } from '../testing/turns.ts';
-import { timelineEntries } from './entries.ts';
+import { makeTimelineEntries, timelineEntries } from './entries.ts';
 import type { TimelineEntriesInput, TimelineEntry, WorkEntry } from './entries.ts';
 import { timelineRows } from './rows.ts';
 
@@ -580,6 +584,160 @@ describe('images', () => {
     expect(entry?.kind === 'work' && entry.images).toMatchObject([
       { name: 'Image 1', image: { kind: 'output', index: 0 } },
     ]);
+  });
+});
+
+/** A long thread: `turns` turns of `steps` steps, the last of them under way. */
+function longThread(turns: number, steps: number): OrchestrationV2ThreadProjection {
+  const items: OrchestrationV2TurnItem[] = [];
+  const runs = [];
+  for (let turn = 0; turn < turns; turn += 1) {
+    const id = RunId.make(`run-${turn}`);
+    const last = turn === turns - 1;
+    const from = turn * 100;
+    runs.push(
+      run(id, last ? 'running' : 'completed', {
+        ordinal: turn + 1,
+        from,
+        to: last ? null : from + 90,
+      }),
+    );
+    items.push(prompt(`ask-${turn}`, 'Fix it.', { run: id, at: from }));
+    for (let step = 0; step < steps; step += 1) {
+      const place = { run: id, at: from + (step % 90) };
+      items.push(
+        step % 10 === 9
+          ? answer(`words-${turn}-${step}`, 'So far.', place)
+          : command(`step-${turn}-${step}`, 'ls', place),
+      );
+    }
+    items.push(answer(`end-${turn}`, 'Done.', { run: id, at: from + 90, streaming: last }));
+  }
+  return threadOf(items, runs);
+}
+
+/** `thread` with its last item's text `more` longer, as a host streams it. */
+function streamed(thread: OrchestrationV2ThreadProjection): OrchestrationV2ThreadProjection {
+  const rows = thread.visibleTurnItems;
+  const last = rows.at(-1);
+  if (last?.item.type !== 'assistant_message') throw new Error('The last item streams no text');
+  const item = { ...last.item, text: `${last.item.text} more` };
+  return { ...thread, visibleTurnItems: [...rows.slice(0, -1), { ...last, item }] };
+}
+
+describe('as a thread changes', () => {
+  const readOf = () => {
+    const entries = makeTimelineEntries();
+    return (
+      projection: OrchestrationV2ThreadProjection,
+      options: Partial<Omit<TimelineEntriesInput, 'projection' | 'rows'>> = {},
+    ) => entries({ projection, rows: timelineRows(projection), live: true, ...options });
+  };
+
+  it('keeps every entry but the one a text grew in', () => {
+    const again = readOf();
+    const thread = longThread(20, 40);
+    const openFolds = new Set(['run-3', 'run-7']);
+    const first = again(thread, { openFolds });
+    const second = again(streamed(thread), { openFolds });
+    expect(second).toHaveLength(first.length);
+    const changed = second.filter((entry, index) => entry !== first[index]);
+    expect(changed.map(said)).toEqual(['end-19']);
+  });
+
+  it('is the same list when nothing it draws changed', () => {
+    const again = readOf();
+    const thread = longThread(3, 10);
+    expect(again({ ...thread })).toBe(again(thread));
+  });
+
+  it('keeps finished turns as they were drawn, however much the turn under way changes', () => {
+    const again = readOf();
+    const thread = longThread(60, 90);
+    again(thread);
+    // What it reads of each item again: one that is kept is not read at all.
+    const reads = vi.spyOn(presentation, 'workEntryHiddenByToolCallVisibility');
+    const options = { visibility: 'hideSuccessful' as const };
+    again(thread, options);
+    const whole = reads.mock.calls.length;
+    reads.mockClear();
+    again(streamed(thread), options);
+    const changed = reads.mock.calls.length;
+    reads.mockRestore();
+    expect(whole).toBeGreaterThan(5000);
+    expect(changed).toBeLessThan(100);
+  });
+
+  it('draws what it would draw from nothing, whatever changed in between', () => {
+    // A thread that grows, stops, fails, is steered and is answered, one change at a time.
+    const steps: OrchestrationV2TurnItem[] = [
+      prompt('ask', 'Fix it.', { at: 0 }),
+      thought('why', 'The timer.', { at: 1 }),
+      command('a', 'ls', { at: 2, status: 'running' }),
+      approval('may-i', 'waiting', { at: 3 }),
+      under('root-1', command('old', 'ls', { at: 4 })),
+      prompt('steer', 'And this.', { at: 5, steer: true }),
+      under('root-2', command('new', 'ls', { at: 6 })),
+      subagent('child', 'Find timers', { at: 7, status: 'running' }),
+      answer('end', 'Done.', { at: 8 }),
+      prompt('again', 'More.', { run: RUN_2, at: 20 }),
+      command('late', 'ls', { at: 21 }),
+      command('b', 'ls', { run: RUN_2, at: 22, status: 'failed', exitCode: 1 }),
+      notice('one', 'Sign in.', { run: RUN_2, server: 'notion' }),
+      notice('two', 'Sign in.', { run: RUN_2, server: 'miro' }),
+      answer('end-2', 'There.', { run: RUN_2, at: 30, streaming: true }),
+    ];
+    const attempts = [
+      attempt('one', 'root-1', 'superseded'),
+      attempt('two', 'root-2', 'completed'),
+    ];
+    const again = readOf();
+    const check = (
+      thread: OrchestrationV2ThreadProjection,
+      options: Partial<Omit<TimelineEntriesInput, 'projection' | 'rows'>> = {},
+    ) => {
+      const fresh = timelineEntries({
+        projection: thread,
+        rows: timelineRows(thread),
+        live: true,
+        ...options,
+      });
+      expect(again(thread, options)).toEqual(fresh);
+    };
+    for (let count = 0; count <= steps.length; count += 1) {
+      const items = steps.slice(0, count);
+      const second = count > 9 ? [run(RUN_2, 'running', { ordinal: 2, from: 20 })] : [];
+      for (const status of ['running', 'completed', 'interrupted', 'failed'] as const) {
+        const ended = status === 'running' ? null : 18;
+        check(threadOf(items, [run(RUN_1, status, { from: 0, to: ended }), ...second], attempts));
+      }
+      const thread = threadOf(
+        items,
+        [run(RUN_1, 'completed', { from: 0, to: 18 }), ...second],
+        attempts,
+      );
+      for (const visibility of ['hideSuccessful', 'hideAll', 'zen'] as const) {
+        check(thread, { visibility });
+      }
+      check(thread, { openFolds: new Set([RUN_1, 'attempt:one']) });
+      check(thread, { live: false });
+      const request = runtimeRequestOf('request-may-i', 'resolved');
+      check({ ...thread, runtimeRequests: [{ ...request, decision: 'decline' }] });
+      check({ ...thread, runtimeRequests: [{ ...request, decision: 'accept' }] });
+    }
+    // Older turns come in before the ones already drawn.
+    check(threadOf([prompt('before', 'Earlier.', { run: null }), ...steps], [], attempts));
+  });
+
+  it('thinks on while only an older turn still shows a request', () => {
+    const items = [
+      prompt('ask', 'Fix it.'),
+      approval('old', 'waiting'),
+      answer('end', 'Done.'),
+      prompt('again', 'More.', { run: RUN_2 }),
+    ];
+    const runs = [...finished, run(RUN_2, 'running', { ordinal: 2, from: 800 })];
+    expect(read(threadOf(items, runs)).at(-1)).toBe('Thinking');
   });
 });
 

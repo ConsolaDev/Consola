@@ -4,20 +4,16 @@
  * again on each change of a thread.
  */
 import type {
+  OrchestrationV2Run,
   OrchestrationV2RunAttempt,
   OrchestrationV2RuntimeRequest,
-  OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
 } from '@consola/conversation';
 import { sandboxLinkPortOf } from '@consola/conversation/sandboxLink';
 import { turnItemTimes, workLogEntryOf } from '@consola/conversation-client/work-log/entry';
 import type { WorkLogEntry } from '@consola/conversation-client/work-log/entry';
-import { workEntryDisplayIndicatesToolFailure } from '@consola/conversation-client/work-log/presentation';
-import { resolveConsolaMcpToolDefinition } from '@consola/harness-core/shared/consolaMcpToolPresentation';
-import {
-  compactDynamicToolOutput,
-  mcpAppFromToolItem,
-} from '@consola/harness-core/shared/toolOutput';
+import type { LogNode, LogNodeKind } from '@consola/conversation-client/work-log/turn-folds';
+import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 
 import type { TurnItemRef } from '../items/itemSource.ts';
 import type { TimelineRow } from './rows.ts';
@@ -39,32 +35,9 @@ export interface WorkStep {
  */
 export type RequestAnswer = 'Approved' | 'Declined' | 'Answered' | 'Closed';
 
-export type TimelineNodeKind =
-  /** A message someone sent. */
-  | 'user'
-  | 'assistant'
-  /** Something the agent did, which joins its neighbours in a group. */
-  | 'step'
-  /** A line of the work log that never joins a group: a to-do list. */
-  | 'line'
-  | 'subagent'
-  | 'compaction'
-  /** An item with a view of its own, which never joins a group. */
-  | 'card';
-
-export interface TimelineNode {
-  readonly kind: TimelineNodeKind;
-  readonly key: string;
-  readonly item: OrchestrationV2TurnItem;
+/** One row, as the rules of a timeline read it (`work-log/turn-folds`), with the step it draws. */
+export interface TimelineNode extends LogNode {
   readonly step: WorkStep;
-  readonly startedAt: number;
-  /** When it was over, as far as its item says. */
-  readonly endedAt: number;
-  readonly attempt: OrchestrationV2RunAttempt | undefined;
-  /** It belongs to its turn's fold, hidden by it or not. */
-  readonly member: boolean;
-  /** Whether a finished turn's fold may hide it. */
-  readonly foldable: boolean;
 }
 
 interface ItemFacts {
@@ -80,7 +53,8 @@ interface ItemFacts {
 const factsByItem = new WeakMap<OrchestrationV2TurnItem, ItemFacts>();
 
 type Request = OrchestrationV2RuntimeRequest;
-type Requests = ReadonlyMap<string, Request>;
+/** The thread's requests, by their ids. */
+export type Requests = ReadonlyMap<string, Request>;
 const NO_REQUESTS: Requests = new Map();
 
 const ALLOWS: ReadonlySet<string> = new Set(['accept', 'acceptForSession', 'acceptAlways']);
@@ -131,48 +105,13 @@ export function stepOf(item: OrchestrationV2TurnItem): WorkStep {
 const WAITING = new Set<OrchestrationV2TurnItem['status']>(['pending', 'waiting', 'running']);
 
 /** Whether an item asks the person for something they have not answered yet. */
-function asksThePerson(item: OrchestrationV2TurnItem, closed: ReadonlySet<string>): boolean {
+function asksThePerson(item: OrchestrationV2TurnItem, requests: Requests): boolean {
   if (item.type !== 'approval_request' && item.type !== 'user_input_request') return false;
-  if (!WAITING.has(item.status) || closed.has(item.requestId)) return false;
+  if (!WAITING.has(item.status)) return false;
+  // One the thread does not list yet is the agent's live one.
+  const request = requests.get(item.requestId);
+  if (request !== undefined && request.status !== 'pending') return false;
   return item.type === 'approval_request' || item.questionAnswer === undefined;
-}
-
-/** The thread's requests, by their ids. */
-const requestsOf = (projection: OrchestrationV2ThreadProjection): Requests =>
-  new Map(projection.runtimeRequests.map((request) => [String(request.id), request] as const));
-
-/** Requests that were answered, or that nobody waits on any more. */
-export function closedRequestIds(projection: OrchestrationV2ThreadProjection): ReadonlySet<string> {
-  return new Set(
-    projection.runtimeRequests.flatMap((request) =>
-      request.status === 'pending' ? [] : [String(request.id)],
-    ),
-  );
-}
-
-/** The items an attempt made, by the node each hangs from. */
-function attemptReader(projection: OrchestrationV2ThreadProjection) {
-  if (projection.attempts.length === 0) return () => undefined;
-  const byRoot = new Map(
-    projection.attempts.map((attempt) => [String(attempt.rootNodeId), attempt] as const),
-  );
-  const nodes = new Map(projection.nodes.map((node) => [String(node.id), node] as const));
-  return (item: OrchestrationV2TurnItem): OrchestrationV2RunAttempt | undefined => {
-    if (item.nodeId === null || item.runId === null) return undefined;
-    const seen = new Set<string>();
-    let id: string | null = item.nodeId;
-    while (id !== null && !seen.has(id)) {
-      seen.add(id);
-      const own = byRoot.get(id);
-      if (own?.runId === item.runId) return own;
-      const node = nodes.get(id);
-      if (node === undefined) return undefined;
-      const root = byRoot.get(node.rootNodeId);
-      if (root?.runId === item.runId) return root;
-      id = node.parentNodeId;
-    }
-    return undefined;
-  };
 }
 
 /** What the timeline draws with a view of its own, so never as a step. */
@@ -184,7 +123,7 @@ export interface NodeOptions {
 }
 
 interface Classified {
-  readonly kind: TimelineNodeKind;
+  readonly kind: LogNodeKind;
   /** It counts towards its turn's fold. */
   readonly member: boolean;
   readonly foldable: boolean;
@@ -198,7 +137,7 @@ const STEP: Classified = { kind: 'step', member: true, foldable: true };
 function classify(
   row: TimelineRow,
   facts: ItemFacts,
-  closed: ReadonlySet<string>,
+  requests: Requests,
   options: NodeOptions,
 ): Classified {
   const { item } = row;
@@ -224,9 +163,9 @@ function classify(
         ? CARD
         : STEP;
     case 'approval_request':
-      return asksThePerson(item, closed) ? KEPT : STEP;
+      return asksThePerson(item, requests) ? KEPT : STEP;
     case 'user_input_request':
-      return item.questionAnswer !== undefined || asksThePerson(item, closed) ? KEPT : STEP;
+      return item.questionAnswer !== undefined || asksThePerson(item, requests) ? KEPT : STEP;
     case 'error':
     case 'notification':
     case 'fork':
@@ -260,17 +199,20 @@ function drawsNothing(row: TimelineRow, stopped: ReadonlySet<string>): boolean {
 
 const ENDED_RUN = new Set(['completed', 'interrupted', 'failed', 'cancelled', 'rolled_back']);
 
+/** What the nodes of some rows are read from, beside the rows. */
+export interface NodeSource extends NodeOptions {
+  readonly runs: Iterable<Pick<OrchestrationV2Run, 'id' | 'status'>>;
+  readonly requests: Requests;
+  readonly attemptOf: (item: OrchestrationV2TurnItem) => OrchestrationV2RunAttempt | undefined;
+}
+
 export function timelineNodes(
-  projection: OrchestrationV2ThreadProjection,
   rows: readonly TimelineRow[],
-  options: NodeOptions,
+  source: NodeSource,
 ): readonly TimelineNode[] {
-  const closed = closedRequestIds(projection);
-  const requests = requestsOf(projection);
-  const attemptOf = attemptReader(projection);
-  const stopped = new Set<string>(
-    projection.runs.flatMap((run) => (ENDED_RUN.has(run.status) ? [String(run.id)] : [])),
-  );
+  const { requests, attemptOf } = source;
+  const stopped = new Set<string>();
+  for (const run of source.runs) if (ENDED_RUN.has(run.status)) stopped.add(run.id);
   for (const { item } of rows) {
     if (item.type === 'run_interrupt_result' && item.runId !== null) stopped.add(item.runId);
   }
@@ -278,12 +220,13 @@ export function timelineNodes(
   for (const row of rows) {
     if (drawsNothing(row, stopped)) continue;
     const facts = factsOf(row, requests);
-    const { kind, member, foldable } = classify(row, facts, closed, options);
+    const { kind, member, foldable } = classify(row, facts, requests, source);
     nodes.push({
       kind,
       key: row.key,
       item: row.item,
       step: facts.step,
+      entry: facts.step.entry,
       startedAt: facts.startedAt,
       endedAt: facts.endedAt,
       attempt: attemptOf(row.item),
@@ -295,46 +238,5 @@ export function timelineNodes(
 }
 
 /** Whether a node still asks the person for something. */
-export const isWaitingRequest = (node: TimelineNode, closed: ReadonlySet<string>): boolean =>
-  asksThePerson(node.item, closed);
-
-/** A message sent into a turn under way, which is not where a turn starts. */
-export function isSteer(node: TimelineNode): boolean {
-  return (
-    node.item.type === 'user_message' &&
-    (node.item.inputIntent === 'steer' || node.item.inputIntent === 'promoted_queued_to_steer')
-  );
-}
-
-/** Where a turn starts: a message that is no steer, or a notification that woke the agent. */
-export function startsResponse(node: TimelineNode): boolean {
-  return (node.kind === 'user' && !isSteer(node)) || node.item.type === 'notification';
-}
-
-/**
- * Without the calls that only started a subagent, where that subagent has a row of its own (its id
- * is in the call's answer). A failed call keeps its row.
- */
-export function withoutDelegations(nodes: readonly TimelineNode[]): readonly TimelineNode[] {
-  const children = new Map<string, Set<string>>();
-  for (const { item } of nodes) {
-    if (item.type !== 'subagent' || item.origin !== 'app_owned' || item.runId === null) continue;
-    const ids = children.get(item.runId) ?? new Set<string>();
-    ids.add(item.subagentId);
-    children.set(item.runId, ids);
-  }
-  if (children.size === 0) return nodes;
-  return nodes.filter(({ item, step }) => {
-    if (item.type !== 'dynamic_tool' || item.runId === null) return true;
-    if (item.status !== 'running' && item.status !== 'completed') return true;
-    if (resolveConsolaMcpToolDefinition(item.toolName)?.summaryAction !== 'delegate') return true;
-    if (workEntryDisplayIndicatesToolFailure(step.entry)) return true;
-    const output = compactDynamicToolOutput(item.output);
-    return (
-      output === undefined ||
-      output.isError === true ||
-      output.taskId === undefined ||
-      children.get(item.runId)?.has(output.taskId) !== true
-    );
-  });
-}
+export const isWaitingRequest = (node: TimelineNode, requests: Requests): boolean =>
+  asksThePerson(node.item, requests);

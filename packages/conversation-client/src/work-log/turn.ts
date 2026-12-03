@@ -11,6 +11,7 @@ import type {
 import { orchestrationV2RunWorkStartedAt } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 
+import { formatDuration } from '../shared/orchestrationTimingCopy.ts';
 import { deriveThreadActivityRun } from '../state/threadExecution.ts';
 
 /** A turn under way. */
@@ -55,4 +56,10 @@ export function runElapsedMs(
     0,
     DateTime.toEpochMillis(run.completedAt) - DateTime.toEpochMillis(run.startedAt),
   );
+}
+
+/** How long a turn under way has worked, as t3 words it: whole seconds, then minutes and seconds. */
+export function workedFor(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return seconds < 60 ? `${seconds}s` : formatDuration(seconds * 1000);
 }

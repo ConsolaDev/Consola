@@ -37,7 +37,7 @@ import { LogContext } from '../log/context.ts';
 import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
-import { entryRowKeys, timelineEntries } from './entries.ts';
+import { entryItems, makeTimelineEntries } from './entries.ts';
 import type { TimelineEntry } from './entries.ts';
 import { timelineRows } from './rows.ts';
 import type { TimelineRow } from './rows.ts';
@@ -181,11 +181,13 @@ export function ConversationTimeline({
   const live = status !== undefined && status !== 'failed';
   const drawsApps = appHost !== undefined;
   const drawsSandboxLinks = sandboxLinks !== undefined;
+  // Reads the thread again with what it drew last, so an entry nothing changed is the same object.
+  const [readEntries] = useState(makeTimelineEntries);
   const entries = useMemo(
     () =>
       projection === null
         ? []
-        : timelineEntries({
+        : readEntries({
             projection,
             rows,
             live,
@@ -194,7 +196,16 @@ export function ConversationTimeline({
             drawsApps,
             drawsSandboxLinks,
           }),
-    [projection, rows, live, toolCallVisibility, openFolds, drawsApps, drawsSandboxLinks],
+    [
+      readEntries,
+      projection,
+      rows,
+      live,
+      toolCallVisibility,
+      openFolds,
+      drawsApps,
+      drawsSandboxLinks,
+    ],
   );
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
@@ -215,7 +226,6 @@ export function ConversationTimeline({
       itemSource,
       onOpenFileChange,
       workspaceRoot,
-      toolCallVisibility,
     }),
     [
       imagePolicy,
@@ -228,7 +238,6 @@ export function ConversationTimeline({
       itemSource,
       onOpenFileChange,
       workspaceRoot,
-      toolCallVisibility,
     ],
   );
 
@@ -313,8 +322,8 @@ export function ConversationTimeline({
     if (arrived.length === 0) return;
     for (const row of arrived) seen.add(row.key);
     // A step the person's setting hides is not announced either.
-    const drawn = announcesAll ? null : new Set(entries.flatMap(entryRowKeys));
-    const told = drawn === null ? arrived : arrived.filter((row) => drawn.has(row.key));
+    const drawn = announcesAll ? null : new Set(entries.flatMap(entryItems));
+    const told = drawn === null ? arrived : arrived.filter((row) => drawn.has(row.item));
     if (told.length > 0) setAnnouncement(announcementFor(told.map((row) => row.item)));
   }, [projection, rows, entries, announcesAll]);
 

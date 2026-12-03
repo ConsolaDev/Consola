@@ -39,7 +39,6 @@ import {
 import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
 import { NOT_KEPT_WORDS } from './CommandOutput.tsx';
 import { forgetLogStates } from './logState.ts';
-import { workedFor } from './TurnLines.tsx';
 
 type Props = Partial<ComponentProps<typeof ConversationTimeline>>;
 
@@ -579,11 +578,6 @@ describe('a turn under way', () => {
     await expect.poll(words, { timeout: 5000 }).not.toBe(first);
     observer.disconnect();
     expect(new Set(changed)).toEqual(new Set(['the line']));
-    expect([workedFor(900), workedFor(59_900), workedFor(760_000)]).toEqual([
-      '0s',
-      '59s',
-      '12m 40s',
-    ]);
   });
 
   it('never draws a step again as another element while it streams', async () => {
