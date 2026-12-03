@@ -68,6 +68,38 @@ export function subagentFacts(
   };
 }
 
+export interface PlacedSubagent {
+  readonly agent: SubagentFacts;
+  /** A subagent of one beside it, which comes right before it. */
+  readonly nested: boolean;
+}
+
+/**
+ * A group's subagents in order, each with those it started itself right under it. Claude lists a
+ * subagent's own subagents on the session's thread, beside the one that started them.
+ */
+export function nestedSubagents(agents: readonly SubagentFacts[]): readonly PlacedSubagent[] {
+  const ids = new Set(agents.map(({ step }) => String(step.item.subagentId)));
+  const startedBy = (agent: SubagentFacts): string | null => {
+    const id = agent.record?.parentNodeId;
+    return id !== undefined && ids.has(id) && id !== agent.step.item.subagentId ? id : null;
+  };
+  const placed: PlacedSubagent[] = [];
+  const seen = new Set<SubagentFacts>();
+  const place = (agent: SubagentFacts, nested: boolean) => {
+    if (seen.has(agent)) return;
+    seen.add(agent);
+    placed.push({ agent, nested });
+    for (const each of agents) {
+      if (startedBy(each) === String(agent.step.item.subagentId)) place(each, true);
+    }
+  };
+  for (const agent of agents) if (startedBy(agent) === null) place(agent, false);
+  // Two that name each other are drawn all the same.
+  for (const agent of agents) place(agent, false);
+  return placed;
+}
+
 /** States whose line needs no word before it: its ring and its time say it, and so does its answer. */
 const SAID_BY_ITS_LINE: ReadonlySet<SubagentState> = new Set<SubagentState>(['working', 'done']);
 

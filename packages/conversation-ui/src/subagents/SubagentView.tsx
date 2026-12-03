@@ -20,6 +20,11 @@ export interface SubagentViewProps extends SubagentBarProps {
   readonly title: string;
   /** The conversation that started it, or the subagent that did: where `onOpenParent` goes. */
   readonly parentTitle: string;
+  /**
+   * What it was asked (its record's `prompt`), drawn only where its thread holds no message of it:
+   * a Codex subagent's may not.
+   */
+  readonly task?: string | undefined;
   /** Its thread's timeline, as the app draws the conversation's; null until it follows it. */
   readonly timeline: ConversationTimelineProps | null;
   /** The person opened it, so the keyboard goes to the way back. */
@@ -62,6 +67,7 @@ export function SubagentView({
   threadId,
   title,
   parentTitle,
+  task,
   timeline,
   takeFocus = false,
   onOpenParent,
@@ -78,6 +84,7 @@ export function SubagentView({
         lead={
           <SubagentOf onOpenParent={onOpenParent} parentTitle={parentTitle} takeFocus={takeFocus} />
         }
+        task={task}
         taskTitle={title}
       />
       <SubagentBar live={live} {...bar} onOpenParent={onOpenParent} />

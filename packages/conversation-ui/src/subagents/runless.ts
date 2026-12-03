@@ -8,6 +8,7 @@ import {
   isProviderNativeSubagentThread,
   MessageId,
   RunId,
+  TurnItemId,
 } from '@consola/conversation';
 import type {
   OrchestrationV2ExecutionNode,
@@ -53,6 +54,63 @@ function placed(item: OrchestrationV2TurnItem, runId: RunId): OrchestrationV2Tur
   return made;
 }
 
+/** Whether a thread's last word is an answer that is whole. */
+export function endsInAnswer(rows: readonly TimelineRow[]): boolean {
+  const last = rows.findLast(({ item }) => item.type !== 'reasoning')?.item;
+  return last?.type === 'assistant_message' && !last.streaming;
+}
+
+/** When the subagent whose thread this is was done, or null while it is not. */
+export function doneAtOf(projection: OrchestrationV2ThreadProjection | null): number | null {
+  const root = projection === null ? null : rootTurnOf(projection);
+  return root?.status === 'completed' ? (root.completedAt?.epochMilliseconds ?? null) : null;
+}
+
+const tasks = new WeakMap<OrchestrationV2ThreadProjection['thread'], TimelineRow>();
+
+/** The task of a thread that holds none of its own, as its first message. */
+function taskRow(thread: OrchestrationV2ThreadProjection['thread'], text: string): TimelineRow {
+  const kept = tasks.get(thread);
+  if (kept?.item.type === 'user_message' && kept.item.text === text) return kept;
+  const id = TurnItemId.make(`subagent-task:${thread.id}`);
+  const row: TimelineRow = {
+    key: `${thread.id}/${id}`,
+    source: { threadId: thread.id, itemId: id },
+    item: {
+      id,
+      threadId: thread.id,
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: 'completed',
+      title: null,
+      startedAt: thread.createdAt,
+      completedAt: thread.createdAt,
+      updatedAt: thread.createdAt,
+      type: 'user_message',
+      createdBy: 'agent',
+      creationSource: 'provider',
+      messageId: MessageId.make(id),
+      inputIntent: 'turn_start',
+      text,
+      attachments: [],
+    },
+  };
+  tasks.set(thread, row);
+  return row;
+}
+
+export interface DrawnThreadOptions {
+  /** What the subagent was asked, for a thread that holds no message of it. */
+  readonly task?: string | undefined;
+  /** It is done, and its answer is on its way: it is drawn as still at work. */
+  readonly landing?: boolean | undefined;
+}
+
 export interface DrawnThread {
   readonly projection: OrchestrationV2ThreadProjection | null;
   readonly rows: readonly TimelineRow[];
@@ -61,8 +119,12 @@ export interface DrawnThread {
 /** The thread as the timeline draws it: `rows` and `projection` as they are for any other. */
 export function withSubagentTurns(
   projection: OrchestrationV2ThreadProjection | null,
-  rows: readonly TimelineRow[],
+  ownRows: readonly TimelineRow[],
+  { task = '', landing = false }: DrawnThreadOptions = {},
 ): DrawnThread {
+  const asks = task.trim() !== '' && !ownRows.some(({ item }) => item.type === 'user_message');
+  const rows =
+    projection !== null && asks ? [taskRow(projection.thread, task), ...ownRows] : ownRows;
   const root = projection === null ? null : rootTurnOf(projection);
   if (projection === null || root === null) return { projection, rows };
   const runs: OrchestrationV2Run[] = [];
@@ -111,7 +173,7 @@ export function withSubagentTurns(
   // The last turn is the root turn's own: it stands as that does, and starts when it did.
   if (runs.length === 0 && root.startedAt !== null) startedAt = root.startedAt;
   if (root.completedAt !== null) endedAt = root.completedAt;
-  close(runStatus(root.status));
+  close(landing ? 'waiting' : runStatus(root.status));
   return { projection: { ...projection, runs: [...projection.runs, ...runs] }, rows: drawn };
 }
 

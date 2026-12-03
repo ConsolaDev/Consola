@@ -8,9 +8,15 @@ import { answer, command, prompt, run, RUN_1, threadOf } from '../testing/turns.
 import { timelineEntries } from '../timeline/entries.ts';
 import { stepOf } from '../timeline/nodes.ts';
 import { timelineRows } from '../timeline/rows.ts';
-import { isSubagentStep, subagentFacts, subagentLine, subagentModel } from './agents.ts';
+import {
+  isSubagentStep,
+  nestedSubagents,
+  subagentFacts,
+  subagentLine,
+  subagentModel,
+} from './agents.ts';
 import { cutInTheMiddle } from './NowLine.tsx';
-import { subagentTimingOf, withSubagentTurns } from './runless.ts';
+import { doneAtOf, endsInAnswer, subagentTimingOf, withSubagentTurns } from './runless.ts';
 import {
   elapsedWords,
   groupTiming,
@@ -162,6 +168,27 @@ describe('a subagent’s row', () => {
     expect(text.length).toBeLessThan(300);
   });
 
+  it('comes right under the one that started it', () => {
+    const place = (id: string, startedBy?: string) => {
+      const item = agentItem(id);
+      const step = stepOf(item);
+      if (!isSubagentStep(step)) throw new Error('Not a subagent.');
+      const record = agentRecord(item);
+      const parentNodeId =
+        startedBy === undefined ? record.parentNodeId : agentItem(startedBy).subagentId;
+      return subagentFacts(step, { ...record, parentNodeId }, true);
+    };
+    const order = (...agents: Array<ReturnType<typeof place>>) =>
+      nestedSubagents(agents).map(
+        ({ agent, nested }) => `${nested ? '> ' : ''}${agent.step.item.id}`,
+      );
+    expect(order(place('a'), place('b'), place('c', 'a'))).toEqual(['a', '> c', 'b']);
+    expect(order(place('a'), place('b', 'elsewhere'))).toEqual(['a', 'b']);
+    // Two that name each other, or one that names itself, are drawn all the same.
+    expect(order(place('a', 'b'), place('b', 'a'))).toEqual(['a', '> b']);
+    expect(order(place('a', 'a'))).toEqual(['a']);
+  });
+
   it('names its model where the record does, by its provider’s own name where it lists it', () => {
     const item = agentItem('one');
     const providers = [
@@ -268,6 +295,40 @@ describe('a subagent’s own thread, which has no runs', () => {
       'working',
       'work',
     ]);
+  });
+
+  it('is under way until its answer lands, and then folds over it', () => {
+    const done = agentThread('one', work.slice(0, 1), {
+      status: 'completed',
+      from: 5000,
+      to: 101_000,
+    });
+    const rows = timelineRows(done);
+    expect(endsInAnswer(rows)).toBe(false);
+    expect(doneAtOf(done)).toBe(101_000);
+    const { projection, rows: drawn } = withSubagentTurns(done, rows, { landing: true });
+    if (projection === null) throw new Error('No thread.');
+    expect(kinds(timelineEntries({ projection, rows: drawn, live: true }))).toEqual([
+      'item',
+      'working',
+      'work',
+    ]);
+    expect(endsInAnswer(timelineRows(agentThread('one', work.slice(0, 2), { from: 5000 })))).toBe(
+      true,
+    );
+    expect(doneAtOf(agentThread('one', work, { from: 5000 }))).toBeNull();
+  });
+
+  it('is given the task it was asked where it holds no message of it, and only then', () => {
+    const thread = agentThread('one', work, { from: 5000 });
+    const rows = timelineRows(thread);
+    expect(withSubagentTurns(thread, rows, { task: 'Look.' }).rows.length).toBe(rows.length);
+    const untold = rows.filter(({ item }) => item.type !== 'user_message');
+    const told = withSubagentTurns(thread, untold, { task: 'Look.' }).rows;
+    expect(told[0]?.item).toMatchObject({ type: 'user_message', text: 'Look.' });
+    expect(told.length).toBe(rows.length);
+    expect(withSubagentTurns(thread, untold, { task: 'Look.' }).rows[0]?.item).toBe(told[0]?.item);
+    expect(withSubagentTurns(thread, untold, { task: ' ' }).rows.length).toBe(untold.length);
   });
 
   it('leaves any other thread as it is', () => {

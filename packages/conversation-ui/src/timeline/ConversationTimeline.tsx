@@ -41,7 +41,7 @@ import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import type { ModelPickerProvider } from '../modelPicker/models.ts';
 import { RowContexts } from '../subagents/RowContexts.tsx';
-import { withSubagentTurns } from '../subagents/runless.ts';
+import { useDrawnThread } from '../subagents/useDrawnThread.ts';
 import { useReturnPlace, useSubagentsOf } from '../subagents/useSubagentsOf.ts';
 import { announcementFor } from './announce.ts';
 import { entryRowKeys, timelineEntries } from './entries.ts';
@@ -129,6 +129,8 @@ export interface ConversationTimelineProps {
   readonly lead?: ReactNode;
   /** The thread's first message is a task of this name, folded to one line (`SubagentView`). */
   readonly taskTitle?: string | undefined;
+  /** The task itself, for a thread that holds no message of it (`SubagentView`). */
+  readonly task?: string | undefined;
   readonly 'aria-label'?: string | undefined;
 }
 
@@ -199,12 +201,14 @@ export function ConversationTimeline({
   onReturned,
   lead,
   taskTitle,
+  task,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
-  const drawn = useMemo(
-    () => withSubagentTurns(projection, timelineRows(projection, { hideUsageLimitNotice })),
+  const ownRows = useMemo(
+    () => timelineRows(projection, { hideUsageLimitNotice }),
     [projection, hideUsageLimitNotice],
   );
+  const drawn = useDrawnThread(projection, ownRows, task);
   const { rows } = drawn;
   const logState = useMemo(
     () => logStateOf(projection?.thread.id ?? NO_THREAD),

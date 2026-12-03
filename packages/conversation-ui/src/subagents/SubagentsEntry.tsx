@@ -8,7 +8,7 @@ import { ItemRow } from '../items/parts.tsx';
 import { useDisclosure } from '../log/context.ts';
 import { ChevronIcon } from '../log/icons.tsx';
 import type { WorkEntry } from '../timeline/entries.ts';
-import { isSubagentStep, subagentFacts } from './agents.ts';
+import { isSubagentStep, nestedSubagents, subagentFacts } from './agents.ts';
 import type { SubagentFacts } from './agents.ts';
 import { useSubagents } from './context.ts';
 import { useReturned } from './returning.ts';
@@ -93,8 +93,8 @@ function SubagentGroup({ entry }: { readonly entry: WorkEntry }) {
       </button>
       {opened ? (
         <ul aria-label={label} className="cui-agent-box" id={id}>
-          {agents.map(({ step }) => (
-            <li key={step.key}>
+          {nestedSubagents(agents).map(({ agent: { step }, nested }) => (
+            <li data-nested={nested || undefined} key={step.key}>
               <SubagentRow step={step} />
             </li>
           ))}

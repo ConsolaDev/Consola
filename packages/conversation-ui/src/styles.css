@@ -3951,6 +3951,10 @@
   padding-inline: 2px 8px;
 }
 
+.consola-conversation .cui-agent-box > li[data-nested] .cui-agent-row {
+  padding-left: 26px;
+}
+
 .consola-conversation .cui-agent-box .cui-log-body {
   margin-inline: 32px 8px;
 }
