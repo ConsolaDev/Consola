@@ -130,7 +130,10 @@ test('a new session is a conversation on the machine host, which runs on while i
     expect(await portsGiven(app, made.first.id)).toBe(1);
     // Main reads a picture an answer embeds by its path, for a conversation it knows alone.
     const shot = path.join(folder, 'shot.png');
-    fs.writeFileSync(shot, Buffer.from('\x89PNG\r\n\x1a\n and the rest', 'latin1'));
+    fs.writeFileSync(
+      shot,
+      Buffer.from('\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01', 'latin1'),
+    );
     const readImage = (sessionId: string, file: string) =>
       page.evaluate(
         async ([id, at]) => {
@@ -139,7 +142,7 @@ test('a new session is a conversation on the machine host, which runs on while i
         },
         [sessionId, file] as const,
       );
-    expect(await readImage(made.first.id, shot)).toEqual(['image/png', 21]);
+    expect(await readImage(made.first.id, shot)).toEqual(['image/png', 24]);
     expect(await readImage('no-such-session', shot)).toBeNull();
     expect(await readImage(made.first.id, stub)).toBeNull();
     await composer.fill(MESSAGE);

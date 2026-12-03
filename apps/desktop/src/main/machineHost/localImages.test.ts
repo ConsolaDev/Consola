@@ -6,11 +6,22 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   LOCAL_IMAGE_MAX_BYTES,
   LOCAL_IMAGE_READS_MAX,
-  rasterTypeOf,
   readLocalImage,
+  walkInside,
 } from './localImages';
+import { pictureHeaderOf } from './pictureSize';
 
-const PNG = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.alloc(40, 7)]);
+const pngOf = (width: number, height: number) => {
+  const size = Buffer.alloc(8);
+  size.writeUInt32BE(width, 0);
+  size.writeUInt32BE(height, 4);
+  return Buffer.concat([
+    Buffer.from('\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR', 'latin1'),
+    size,
+    Buffer.alloc(40, 7),
+  ]);
+};
+const PNG = pngOf(20, 10);
 
 let root: string;
 let outside: string;
@@ -91,6 +102,11 @@ describe('readLocalImage', () => {
     expect(await readLocalImage(good, [root])).not.toBeNull();
   });
 
+  it('reads no picture of too many pixels, however small its file', async () => {
+    expect(await readLocalImage(write(root, 'bomb.png', pngOf(30_000, 30_000)), [root])).toBeNull();
+    expect(await readLocalImage(write(root, 'wide.png', pngOf(8000, 5000)), [root])).not.toBeNull();
+  });
+
   it('reads nothing larger than the limit', async () => {
     const file = write(root, 'huge.png', PNG);
     fs.truncateSync(file, LOCAL_IMAGE_MAX_BYTES + 1);
@@ -98,15 +114,88 @@ describe('readLocalImage', () => {
   });
 });
 
-describe('rasterTypeOf', () => {
+describe.runIf(process.platform !== 'win32')('walkInside', () => {
+  /** Walks over `links` alone, every other name a plain folder or file; keeps what was looked at. */
+  const walk = async (file: string, links: Record<string, string> = {}) => {
+    const looked: string[] = [];
+    const at = await walkInside(file, ['/home/sprocket', '/tmp', '/private/tmp'], {
+      lstat: async (name) => {
+        looked.push(name);
+        return { isSymbolicLink: () => name in links };
+      },
+      readlink: async (name) => links[name],
+    });
+    return { at, looked };
+  };
+  const reached = (looked: string[]) => looked.filter((name) => name.startsWith('/net'));
+
+  it('follows links that stay inside, the folders’ own included', async () => {
+    expect((await walk('/tmp/a/shot.png', { '/tmp': 'private/tmp' })).at).toBe(
+      '/private/tmp/a/shot.png',
+    );
+    expect((await walk('/home/sprocket/l/shot.png', { '/home/sprocket/l': './x/../y' })).at).toBe(
+      '/home/sprocket/y/shot.png',
+    );
+  });
+
+  it('never looks at a network mount a path goes through and comes back from', async () => {
+    const { at, looked } = await walk('/net/secret.evil.test/x/../../../home/sprocket/shot.png');
+    expect(reached(looked)).toEqual([]);
+    expect(at).toBe('/home/sprocket/shot.png');
+  });
+
   it.each([
-    ['\xff\xd8\xff\xe0', 'image/jpeg'],
-    ['GIF89a', 'image/gif'],
-    ['RIFF\0\0\0\0WEBPVP8 ', 'image/webp'],
-    ['\0\0\0\x1cftypavif', 'image/avif'],
-    ['BM\0\0', 'image/bmp'],
-    ['<svg xmlns=', undefined],
-  ])('%j is %s', (head, type) => {
-    expect(rasterTypeOf(Buffer.from(head, 'latin1'))).toBe(type);
+    ['/home/sprocket/n/secret.evil.test/x.png', { '/home/sprocket/n': '/net' }],
+    ['/home/sprocket/n/secret.evil.test/x.png', { '/home/sprocket/n': '../../net' }],
+    ['/home/sprocket/n/x.png', { '/home/sprocket/n': '/net/evil.test/../../home/sprocket' }],
+  ])('never looks at one behind a link: %s', async (file, links) => {
+    const { at, looked } = await walk(file, links);
+    expect(reached(looked)).toEqual([]);
+    expect(at).toBeNull();
+  });
+
+  it('gives up on links that lead to each other', async () => {
+    const links = { '/tmp/a': '/tmp/b', '/tmp/b': '/tmp/a' };
+    expect((await walk('/tmp/a/shot.png', links)).at).toBeNull();
+  });
+});
+
+describe('pictureHeaderOf', () => {
+  const read = (head: string) => {
+    const header = pictureHeaderOf(Buffer.from(head, 'latin1'));
+    return header && [header.type, header.width, header.height];
+  };
+
+  it.each([
+    [
+      '\xff\xd8\xff\xe0\0\x04ab\xff\xc4\0\x03c\xff\xc2\0\x0b\x08\x01\0\x02\0abc',
+      'image/jpeg',
+      512,
+      256,
+    ],
+    ['GIF89a\x02\0\x03\0\0\0\0!\xf9\x01a\0,\0\0\0\0\0\x10\x05\0\0', 'image/gif', 4096, 5],
+    ['RIFF\0\0\0\0WEBPVP8X\0\0\0\0\0\0\0\0\x0f\0\0\x07\0\0', 'image/webp', 16, 8],
+    ['RIFF\0\0\0\0WEBPVP8L\0\0\0\0\x2f\x0f\xc0\x01\0', 'image/webp', 16, 8],
+    ['RIFF\0\0\0\0WEBPVP8 \0\0\0\0abc\x9d\x01\x2a\x10\0\x08\0', 'image/webp', 16, 8],
+  ])('%j', (head, type, width, height) => {
+    expect(read(head)).toEqual([type, width, height]);
+  });
+
+  it('reads a PNG', () => {
+    expect(pictureHeaderOf(pngOf(20, 10))).toEqual({ type: 'image/png', width: 20, height: 10 });
+  });
+
+  it.each([
+    '\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0',
+    '\xff\xd8\xff',
+    '\xff\xd8\xff\xe0\0\0',
+    'GIF89a',
+    'GIF89a\x02\0\x03\0\0\0\0!\xf9\xff',
+    'RIFF\0\0\0\0WEBPVP8X',
+    '<svg xmlns=',
+    'BM\0\0',
+    '',
+  ])('reads nothing from %j', (head) => {
+    expect(read(head)).toBeUndefined();
   });
 });

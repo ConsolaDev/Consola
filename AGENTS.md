@@ -1059,12 +1059,14 @@ socket is running any binary as the person, so:
   does; `keyboardToConversation` finds it there too.
 - **A picture an answer embeds by its path is main's to read**
   (`conversation:read-image`, `machineHost/localImages.ts`): only for a
-  conversation of the window's workspace, only a regular file whose bytes are
-  a raster picture of at most 20 MiB, and only in the home folder, the temporary
-  folders or the session's own (checked before the disk is touched, so naming
-  a network mount reaches no server, and again on the real path), a few at a
-  time. The view draws it from
-  a `blob:` URL (`loadLocalImage`), so `img-src` is unchanged.
+  conversation of the window's workspace, only a regular file that is a
+  PNG, JPEG, GIF or WebP by its bytes, of at most 20 MiB and 40 million pixels
+  as its header says, and only in the home folder, the temporary folders or
+  the session's own, a few at a time. The path is walked a part at a time
+  (`walkInside`), and no part, a link's target or a `..` included, is looked at
+  before it is known to be in one of those folders or on the way to one, so no
+  path reaches a server through a network mount. The view draws it from a
+  `blob:` URL (`loadLocalImage`), so `img-src` is unchanged.
 - **An MCP app's document is main's to serve (42.43, CON-211).** It is
   untrusted HTML, which the machine host saved for the session's thread
   (`userdata/attachments` in its state folder, shared by every session), and

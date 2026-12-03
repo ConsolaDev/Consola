@@ -31,12 +31,24 @@ function rememberSize(path: string, size: Size): void {
   }
 }
 
-/** The picture's own size, once decoded from its bytes; rejects when they are no picture. */
-async function decodedSize(image: Blob): Promise<Size> {
-  const bitmap = await createImageBitmap(image);
-  const { width, height } = bitmap;
-  bitmap.close();
-  return { width, height };
+/** The picture being measured, which the next one waits for. */
+let measuring: Promise<unknown> = Promise.resolve();
+
+/**
+ * The picture's own size, once decoded from its bytes; rejects when they are no picture. One at a
+ * time, so an answer that embeds many never holds them all decoded; none for a view that is `gone`
+ * by its turn.
+ */
+function decodedSize(image: Blob, gone: () => boolean): Promise<Size | null> {
+  const size = measuring.then(async () => {
+    if (gone()) return null;
+    const bitmap = await createImageBitmap(image);
+    const { width, height } = bitmap;
+    bitmap.close();
+    return { width, height };
+  });
+  measuring = size.catch(() => null);
+  return size;
 }
 
 /** What became of the image at `path`: its `blob:` URL and size, or null when there is none. */
@@ -65,9 +77,9 @@ export function LocalImage({ path, alt, width, height, fallback }: LocalImagePro
     const load = async (): Promise<Settled['drawn']> => {
       const image = await loadLocalImage(path);
       if (image === undefined || gone) return null;
-      const size = await decodedSize(image);
+      const size = await decodedSize(image, () => gone);
+      if (size === null || gone) return null;
       rememberSize(path, size);
-      if (gone) return null;
       url = URL.createObjectURL(image);
       return { url, ...size };
     };
@@ -88,7 +100,7 @@ export function LocalImage({ path, alt, width, height, fallback }: LocalImagePro
     return (
       <img
         alt={alt}
-        decoding="sync"
+        decoding="async"
         height={height ?? settled.drawn.height}
         src={settled.drawn.url}
         width={width ?? settled.drawn.width}
