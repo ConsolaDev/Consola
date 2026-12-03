@@ -46,6 +46,7 @@ export {
 } from './shared/composerTrigger.ts';
 export type { ComposerTrigger, ComposerTriggerKind } from './shared/composerTrigger.ts';
 export { formatProviderSkillDisplayName } from './shared/inlineSkills.ts';
+export { isSlashCommand } from './shared/composerTrigger.ts';
 export { isSkillReloadCommand, resolveProviderSkillSourceKind } from './providerSkills.ts';
 export type { ProviderSkillSourceKind } from './providerSkills.ts';
 

@@ -78,6 +78,10 @@
       "types": "./src/state/composerDispatch.ts",
       "import": "./src/state/composerDispatch.ts"
     },
+    "./state/thread-queue": {
+      "types": "./src/state/threadQueue.ts",
+      "import": "./src/state/threadQueue.ts"
+    },
     "./state/conversation": {
       "types": "./src/state/conversation.ts",
       "import": "./src/state/conversation.ts"
