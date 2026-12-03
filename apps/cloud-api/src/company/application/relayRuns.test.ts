@@ -346,6 +346,7 @@ describe('resolve', () => {
     const edited = await connections().edit(eli(), connectionId, {
       url: 'https://mcp.elsewhere.example/mcp',
       apiKey: 'lin_elsewhere',
+      shownUrl: URL,
     });
     expect(edited.kind).toBe('edited');
     expect((await store.toolLists(W)).get(connectionId)).toBeUndefined();

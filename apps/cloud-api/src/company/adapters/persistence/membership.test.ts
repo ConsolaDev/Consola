@@ -125,8 +125,7 @@ describe('leaving a workspace, in company’s tables', () => {
       version: 0,
       settings,
       tokens: {
-        access: sealed('at'),
-        accessExpiresAt: null,
+        access: { ...sealed('at'), issuedAt: null, expiresAt: null },
         refresh: sealed('rt'),
         grantedBy: 'person-lee',
       },

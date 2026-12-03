@@ -328,6 +328,12 @@ export const STARTS_WINDOW_SECONDS = 600;
 export const REFRESH_BEFORE_SECONDS = 120;
 
 /**
+ * How long a token is used, at the least, before another is asked for, in seconds: one of a few
+ * seconds would otherwise have its token address asked at every ask.
+ */
+export const REFRESH_APART_SECONDS = 5;
+
+/**
  * How long one refresh may hold a connection's lease, in seconds: past the longest its ask may
  * take (the app waits 25 s for the relay) and its saving after, so only a refresh whose process
  * died leaves one to be taken over.
@@ -357,11 +363,22 @@ export const REFUSED_AGAIN_SECONDS = 120;
 /** How long to wait before each try at saving a refresh, in milliseconds: the first at once. */
 export const REFRESH_SAVES_MS = [0, 500, 2000, 5000] as const;
 
-/** Whether an access token ending at `expiresAt` (ISO 8601, or null: unknown) may still be used. */
-export function tokenFresh(expiresAt: string | null, nowSeconds: number): boolean {
+/** When an access token came and when it ends (ISO 8601), each null when that is not known. */
+export type TokenLife = { issuedAt: string | null; expiresAt: string | null };
+
+/**
+ * Whether an access token may still be used as it is. It is refreshed `REFRESH_BEFORE_SECONDS`
+ * before its end, or past half of its life when that is shorter: one that lives a minute is always
+ * within two minutes of its end. Either way no sooner than `REFRESH_APART_SECONDS` after it came.
+ */
+export function tokenFresh({ issuedAt, expiresAt }: TokenLife, nowSeconds: number): boolean {
   if (expiresAt === null) return true;
   const ends = Date.parse(expiresAt) / 1000;
-  return Number.isFinite(ends) && ends - nowSeconds > REFRESH_BEFORE_SECONDS;
+  if (!Number.isFinite(ends)) return false;
+  const issued = issuedAt === null ? Number.NaN : Date.parse(issuedAt) / 1000;
+  if (!Number.isFinite(issued)) return ends - nowSeconds > REFRESH_BEFORE_SECONDS;
+  if (nowSeconds - issued < REFRESH_APART_SECONDS) return true;
+  return ends - nowSeconds > Math.min(REFRESH_BEFORE_SECONDS, (ends - issued) / 2);
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

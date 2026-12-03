@@ -11,7 +11,7 @@ import {
   RUN_WAITS_MS,
   tokenFresh,
 } from '../domain/mcpSignIn.js';
-import type { ConfiguredClient, OAuthSettings } from '../domain/mcpSignIn.js';
+import type { ConfiguredClient, OAuthSettings, TokenLife } from '../domain/mcpSignIn.js';
 import type { Sealed } from '../domain/slack.js';
 import type {
   BoundSealer,
@@ -94,7 +94,7 @@ const SERVER_REFUSED = 'its server refused its token.';
 
 /** A service account's token as its token address gave it, or why there is none. */
 export type ServiceToken =
-  | { kind: 'token'; token: string; expiresAt: string | null }
+  | ({ kind: 'token'; token: string } & TokenLife)
   /** It refused the client id, the secret or the scopes, with the OAuth error's code. */
   | { kind: 'refused'; code: string }
   /** It did not answer, or with no token and no error OAuth names: nothing is known. */
@@ -107,9 +107,13 @@ const reconnect = (why: string) => ({ kind: 'needs_reconnect', why }) as const;
 const secretOf = (secret: string, sealed: Sealed | null, expiresAt: string | null) =>
   ({ kind: 'secret', secret, sealed, expiresAt }) as const;
 
-/** When a token that lives `expiresIn` seconds from `nowSeconds` ends, as ISO 8601, or null. */
-export const endsAt = (nowSeconds: number, expiresIn: number | null): string | null =>
-  expiresIn === null ? null : new Date((nowSeconds + expiresIn) * 1000).toISOString();
+const isoOf = (seconds: number): string => new Date(seconds * 1000).toISOString();
+
+/** The life of a token asked for at `nowSeconds` that lives `expiresIn` seconds (null: not said). */
+export const lifeOf = (nowSeconds: number, expiresIn: number | null): TokenLife => ({
+  issuedAt: isoOf(nowSeconds),
+  expiresAt: expiresIn === null ? null : isoOf(nowSeconds + expiresIn),
+});
 
 /** A token to revoke, by what it is. */
 export type RevokedToken = { token: string; tokenKind: 'access_token' | 'refresh_token' };
@@ -221,7 +225,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       return {
         kind: 'token',
         token: answer.accessToken,
-        expiresAt: endsAt(asked, answer.expiresIn),
+        ...lifeOf(asked, answer.expiresIn),
       };
     }
     // A page in the way (a 403, a 404, HTML) says nothing of the credentials. The relay names a 401.
@@ -260,7 +264,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
   ): Credential | null {
     const { access } = now.secrets;
     if (access === null || access.sealed === refused) return null;
-    if (!tokenFresh(access.expiresAt, ports.clock.nowSeconds())) return null;
+    if (!tokenFresh(access, ports.clock.nowSeconds())) return null;
     const token = open(sealer, at, access, 'access_token');
     return token === null
       ? reconnect('its token does not open.')
@@ -331,12 +335,14 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       failed.set(clientSecret.sealed, ports.clock.nowSeconds() + REFRESH_FAILED_SECONDS);
       return UNAVAILABLE;
     }
-    const token: StoredSecret = {
+    const token: StoredSecret & TokenLife = {
       sealed: sealer.seal(
         answer.token,
         sealBinding(at.workspaceId, at.connectionId, 'access_token'),
       ),
       keyId: sealer.keyId,
+      issuedAt: answer.issuedAt,
+      expiresAt: answer.expiresAt,
     };
     const outcome = await savedRefresh(
       at,
@@ -349,7 +355,6 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       },
       {
         access: token,
-        accessExpiresAt: answer.expiresAt,
         refresh: null,
         grantedBy: clientSecret.grantedBy,
       },
@@ -424,8 +429,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       keyId: sealer.keyId,
     });
     const { accessToken, refreshToken: rotated } = answer;
-    const access = seal(accessToken, 'access_token');
-    const accessExpiresAt = endsAt(asked, answer.expiresIn);
+    const access = { ...seal(accessToken, 'access_token'), ...lifeOf(asked, answer.expiresIn) };
     const outcome = await savedRefresh(
       at,
       {
@@ -437,7 +441,6 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       },
       {
         access,
-        accessExpiresAt,
         refresh: rotated === null ? null : seal(rotated, 'refresh_token'),
         // A refresh renews the same person's sign-in.
         grantedBy: secrets.access.grantedBy,
@@ -445,7 +448,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     );
     switch (outcome) {
       case 'saved':
-        return secretOf(accessToken, access.sealed, accessExpiresAt);
+        return secretOf(accessToken, access.sealed, access.expiresAt);
       case 'superseded': {
         const latest = await store.signInNow(at.workspaceId, at.connectionId);
         if (latest === null || latest.version !== now.version) return UNAVAILABLE;
@@ -558,7 +561,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     /**
      * What `connection`'s calls carry now. One that is `needs_reconnect` carries nothing until it
      * is reconnected; `recheck`, a person's own Check or edit, tries what it holds all the same. A
-     * token within `REFRESH_BEFORE_SECONDS` of its end is refreshed first (or, for a service
+     * token close to its end (`tokenFresh`) is refreshed first (or, for a service
      * account, got afresh), as is one its server `refused` (its sealed text), while it is still the
      * one held: one saved since is answered as it is, and one with nothing to renew it needs
      * reconnecting. One found to need reconnecting is set so, and said in one report line by ids

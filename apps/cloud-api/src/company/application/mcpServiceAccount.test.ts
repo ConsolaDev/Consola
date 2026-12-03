@@ -540,6 +540,35 @@ describe('a run whose server answers 401 to a service account’s token', () => 
     });
   });
 
+  it('asks for a short token once for many asks, and never for one of no time at each', async () => {
+    let life = 60;
+    token = () => ({
+      kind: 'tokens',
+      accessToken: `at-${++issued}`,
+      refreshToken: null,
+      expiresIn: life,
+    });
+    const id = await added(serviceInput);
+    const asks = async (count: number) => {
+      const before = tokensAsked().length;
+      // Each ask as another process, which knows only what is stored.
+      for (let asked = 0; asked < count; asked += 1) {
+        expect(await runs(id).resolve('h', 'tracker')).toMatchObject({ kind: 'resolved' });
+      }
+      return tokensAsked().length - before;
+    };
+    expect(await asks(5)).toBe(0);
+    now += 29;
+    expect(await asks(3)).toBe(0);
+    now += 1;
+    expect(await asks(3)).toBe(1);
+    life = 0;
+    now += 30;
+    expect(await asks(4)).toBe(1);
+    now += 5;
+    expect(await asks(4)).toBe(1);
+  });
+
   it('changes nothing of a key, which a run does not judge', async () => {
     const id = await added({ ...base, ...workspace, apiKey: 'sk-sprocket-1' });
     expect(await runs(id).resolve('h', 'tracker', refused('sk-sprocket-1'))).toMatchObject({
@@ -778,11 +807,11 @@ describe('changing who a connection acts as', () => {
 
   const ELSEWHERE = 'https://mcp.cobalt.example/mcp';
 
-  it.each<[Kind, Partial<{ apiKey: string; header: string }>]>([
+  it.each<[Kind, Partial<{ apiKey: string; shownUrl: string; header: string }>]>([
     ['oauth', {}],
     ['client_credentials', {}],
-    ['api_key', { apiKey: 'sk-eli' }],
-    ['api_key', { apiKey: 'sk-eli', header: 'x-api-key' }],
+    ['api_key', { apiKey: 'sk-eli', shownUrl: SERVER }],
+    ['api_key', { apiKey: 'sk-eli', shownUrl: SERVER, header: 'x-api-key' }],
   ])('of %s is never sent to an address another’s edit was naming (%o)', async (from, more) => {
     const id = await KINDS[from]();
     await Promise.all(after);
@@ -829,7 +858,7 @@ describe('changing who a connection acts as', () => {
     // The address moves under a switch that is being checked: what is saved anyway is not saved.
     meanwhile = async () => {
       meanwhile = async () => {};
-      await mcp().edit(eli(), id, { url: ELSEWHERE, apiKey: 'sk-cobalt' });
+      await mcp().edit(eli(), id, { url: ELSEWHERE, apiKey: 'sk-cobalt', shownUrl: SERVER });
     };
     expect(await mcp().replaceCredentials(dana(), id, { ...key, saveAnyway: true })).toEqual({
       kind: 'connection-changed',
@@ -839,6 +868,27 @@ describe('changing who a connection acts as', () => {
       [ELSEWHERE, 'Bearer sk-cobalt'],
     ]);
     expect(await carried(id)).toMatchObject({ secret: 'sk-cobalt' });
+  });
+
+  it('keeps the tools it read, whatever an edit that began before it finds', async () => {
+    const id = await KINDS.api_key();
+    let switched: unknown;
+    // Dana's switch lands as the address Eli's edit named is being read.
+    meanwhile = async () => {
+      meanwhile = async () => {};
+      switched = await mcp().replaceCredentials(dana(), id, {
+        ...key,
+        url: ELSEWHERE,
+        apiKey: 'sk-dana',
+      });
+    };
+    probe = (header) => (header === 'Bearer sk-dana' ? LISTED : { kind: 'refused', message: '' });
+    await mcp().edit(eli(), id, { url: ELSEWHERE, apiKey: 'sk-eli', shownUrl: SERVER });
+    expect(switched).toMatchObject({ kind: 'replaced' });
+    expect(await viewed(id)).toMatchObject({
+      health: 'ok',
+      tools: { names: [{ name: 'list_tickets' }] },
+    });
   });
 
   it('is never undone by a sign-in that began before it', async () => {

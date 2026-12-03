@@ -1131,7 +1131,7 @@ describe('a signed-in connection’s calls', () => {
               client: { kind: 'registered', clientId: 'client-elsewhere', authMethod: 'none' },
             },
           },
-          tokens: { access, accessExpiresAt: access.expiresAt, refresh, grantedBy: 'person-eli' },
+          tokens: { access, refresh, grantedBy: 'person-eli' },
           clientSecret: null,
         });
         return store.claimRefresh(...args);
@@ -1395,8 +1395,7 @@ describe('a signed-in connection’s calls', () => {
         url: 'https://mcp.tracker.example/other',
       },
       tokens: {
-        access: held.access,
-        accessExpiresAt: null,
+        access: { ...held.access, issuedAt: null, expiresAt: null },
         refresh: held.access,
         grantedBy: 'person-eli',
       },

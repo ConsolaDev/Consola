@@ -303,10 +303,13 @@ describe('the connection store', () => {
         readAt: '2026-11-29T11:00:00.000Z',
       });
     }
-    await store.forgetTools(W, 'c1');
-    await store.forgetTools('other', 'c2');
+    // One whose credentials or address changed since keeps what was read after.
+    await store.forgetTools(W, 'c1', (await versionOf('c1')) + 1);
+    expect((await store.toolLists(W)).size).toBe(2);
+    await store.forgetTools(W, 'c1', await versionOf('c1'));
+    await store.forgetTools('other', 'c2', await versionOf('c2'));
     expect([...(await store.toolLists(W)).keys()]).toEqual(['c2']);
-    await store.forgetTools(W, 'missing');
+    await store.forgetTools(W, 'missing', 0);
   });
 
   it('leaves out a tool list that does not parse', async () => {
@@ -421,8 +424,11 @@ const signedIn = (id: string): StoredConnection => ({
 });
 
 const tokens = (n: number, refresh = true) => ({
-  access: secret(`access-${n}`),
-  accessExpiresAt: '2026-12-02T10:00:00.000Z',
+  access: {
+    ...secret(`access-${n}`),
+    issuedAt: '2026-12-02T09:00:00.000Z',
+    expiresAt: '2026-12-02T10:00:00.000Z',
+  },
   refresh: refresh ? secret(`refresh-${n}`) : null,
   grantedBy: 'person-dana',
 });
@@ -471,6 +477,7 @@ describe('a connection that signs in', () => {
       key: null,
       access: {
         ...secret('access-1'),
+        issuedAt: '2026-12-02T09:00:00.000Z',
         expiresAt: '2026-12-02T10:00:00.000Z',
         grantedBy: 'person-dana',
       },
@@ -669,6 +676,7 @@ describe('a connection that signs in', () => {
           key: null,
           access: {
             ...secret('access-1'),
+            issuedAt: '2026-12-02T09:00:00.000Z',
             expiresAt: '2026-12-02T10:00:00.000Z',
             grantedBy: 'person-dana',
           },
