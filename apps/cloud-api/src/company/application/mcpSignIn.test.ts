@@ -23,6 +23,7 @@ import { RUN_WAITS_MS, STARTS_PER_PERSON, STARTS_WINDOW_SECONDS } from '../domai
 import type { SignInOffer } from '../domain/mcpSignIn.js';
 import type {
   BoundSealer,
+  ClientCredentialsAnswer,
   ConnectionStore,
   DiscoverAnswer,
   RelaySignIn,
@@ -87,6 +88,8 @@ const eliAsking = { personId: 'person-eli', sessionId: 'session-of-person-eli' }
 
 type FakeRelay = {
   discovered: DiscoverAnswer;
+  /** Whether the server takes a client id and secret. */
+  clientCredentials: ClientCredentialsAnswer;
   registered: Awaited<ReturnType<RelaySignIn['register']>>;
   /** What the next exchange or refresh answers, by the number of tokens issued so far. */
   tokens: (n: number) => TokensAnswer;
@@ -104,6 +107,7 @@ function fakeRelay(): FakeRelay {
   let issued = 0;
   const relay: FakeRelay = {
     discovered: { kind: 'sign_in', ...OFFER },
+    clientCredentials: { kind: 'none', reason: 'not_offered' },
     registered: {
       kind: 'registered',
       clientId: 'client-registered',
@@ -126,6 +130,13 @@ function fakeRelay(): FakeRelay {
         asked.push({ route: 'discover', input: url });
         return relay.discovered;
       },
+      async options(url) {
+        asked.push({ route: 'options', input: url });
+        const { discovered: signIn, clientCredentials } = relay;
+        return signIn.kind === 'relay_unavailable'
+          ? signIn
+          : { kind: 'options', signIn, clientCredentials };
+      },
       async register(input) {
         asked.push({ route: 'register', input });
         return relay.registered;
@@ -142,6 +153,12 @@ function fakeRelay(): FakeRelay {
         await relay.meanwhile('refresh');
         issued += 1;
         return relay.tokens(issued);
+      },
+      async clientCredentials(input) {
+        asked.push({ route: 'clientCredentials', input });
+        issued += 1;
+        const answer = relay.tokens(issued);
+        return answer.kind === 'tokens' ? { ...answer, refreshToken: null } : answer;
       },
       async revoke(input) {
         asked.push({ route: 'revoke', input });
@@ -186,6 +203,7 @@ function connections(
         toolsHash: 'a'.repeat(64),
       }),
     },
+    relay: relay.port,
     ...createDrizzleStores(db),
     clock: { nowSeconds: () => now },
     ids: { newId: () => `conn-${++made}` },
@@ -1062,6 +1080,7 @@ describe('a signed-in connection’s calls', () => {
         const { access, refresh } = await secretsNow(connectionId);
         if (!access || !refresh || !before.settings.oauth) throw new Error('no sign-in');
         await store.saveSignIn(W, connectionId, {
+          version: before.credentialVersion,
           settings: {
             ...before.settings,
             oauth: {
@@ -1325,6 +1344,7 @@ describe('a signed-in connection’s calls', () => {
     if (!held.access || !held.refresh) throw new Error('no tokens');
     // The access token sealed for one connection, copied as another's, and as a refresh token.
     await store.saveSignIn(W, other, {
+      version: (await found(other)).credentialVersion,
       settings: {
         ...(await store.findMcp(W, connectionId))!.settings,
         url: 'https://mcp.tracker.example/other',

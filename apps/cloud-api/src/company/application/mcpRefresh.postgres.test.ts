@@ -147,8 +147,17 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
       secret: null,
       grants: [],
     });
-  const signIn = (of: ConnectionStore, n: number) =>
-    of.saveSignIn(W, 'c1', { settings, tokens: ended(n), clientSecret: null });
+  const versionNow = async () => (await store.findMcp(W, 'c1'))?.credentialVersion ?? 0;
+  const signIn = async (of: ConnectionStore, n: number) =>
+    of.saveSignIn(W, 'c1', {
+      version: await versionNow(),
+      settings,
+      tokens: ended(n),
+      clientSecret: null,
+    });
+  /** An address edit, over the connection as it is when it begins. */
+  const forget = async (of: ConnectionStore, to: typeof settings | typeof moved) =>
+    of.forgetSignIn(W, 'c1', await versionNow(), to);
 
   beforeEach(async () => {
     postgres = await openTestPostgres();
@@ -187,7 +196,7 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
     const held = await pool.connect();
     await held.query('begin');
     await held.query(`select 1 from connection_secret where connection_id = 'c1' for update`);
-    const changing = store.forgetSignIn(W, 'c1', moved);
+    const changing = forget(store, moved);
     await pause(200);
     const other = createConnectionStore(postgres.process(1).db);
     const inserted = await took(other.recordCalls([aCall('k1')]));
@@ -241,9 +250,9 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
   it('an address edit and a sign-in finishing at once never deadlock, and leave no tokens behind', async () => {
     const other = createConnectionStore(postgres.process(5).db);
     for (let n = 0; n < 60; n++) {
-      await store.forgetSignIn(W, 'c1', { ...moved, url: SERVER });
+      await forget(store, { ...moved, url: SERVER });
       await signIn(store, 1);
-      await Promise.all([other.forgetSignIn(W, 'c1', moved), signIn(store, 2)]);
+      await Promise.all([forget(other, moved), signIn(store, 2)]);
       const now = await store.signInNow(W, 'c1');
       expect(now?.settings.oauth === null).toBe(now?.secrets.access === null);
       expect(now?.settings.url).toBe(MOVED);
@@ -278,6 +287,7 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
       personId: 'person-eli',
       sessionId: 'session-eli',
       url: SERVER,
+      credentialVersion: 0,
       settings: oauth,
       verifier: seal('v', 'access_token').sealed,
       clientSecret: null,
@@ -287,7 +297,7 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
     for (let n = 0; n < 40; n++) {
       const refresh = seal('rt-x', 'refresh_token');
       await Promise.all([
-        a.forgetSignIn(W, 'c1', { ...moved, url: SERVER }),
+        forget(a, { ...moved, url: SERVER }),
         signIn(b, n),
         c.forgetPerson(W, 'person-eli'),
         d.insertSignIn(pending(n)),
@@ -295,10 +305,16 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
         b.saveRefresh(
           W,
           'c1',
-          { holder: `h-${n}`, url: SERVER, issuer: ISSUER, refresh: refresh.sealed },
+          {
+            kind: 'sign_in',
+            holder: `h-${n}`,
+            url: SERVER,
+            issuer: ISSUER,
+            refresh: refresh.sealed,
+          },
           ended(n),
         ),
-        c.needsReconnect(W, 'c1', null),
+        c.needsReconnect(W, 'c1', { version: 0, access: null }, null),
         d.recordCalls([aCall(`k-${n}`)]).catch(() => undefined),
         ...(n % 5 === 4 ? [a.remove(W, 'c1')] : []),
       ]);
@@ -317,7 +333,7 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
     await held.query('begin');
     await held.query(`select 1 from connection where connection_id = 'c1' for update`);
     const waited = await took(
-      expect(store.forgetSignIn(W, 'c1', moved)).rejects.toMatchObject({
+      expect(store.forgetSignIn(W, 'c1', 1, moved)).rejects.toMatchObject({
         cause: expect.objectContaining({ code: '55P03' }),
       }),
     );
