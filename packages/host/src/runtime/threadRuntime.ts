@@ -74,7 +74,7 @@ import {
 } from './orchestration.ts';
 import type { layerComposition } from './orchestration.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
-import { readTurnItemImage } from './turnItemImages.ts';
+import { OutputImages, outputImageOf, readViewedImage } from './turnItemImages.ts';
 
 /** One stored event of the thread: `{ sequence, event }`, and the command that caused it. */
 export type ThreadEvent = OrchestrationV2StoredEvent;
@@ -187,7 +187,7 @@ export type ThreadHandle = {
   ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
   /**
    * One image of one of the thread's items from `offset` (`turnItems.readImage`,
-   * `readTurnItemImage`): the file its tool opened, at the path the item's own record names, or one
+   * `turnItemImages.ts`): the file its tool opened, at the path the item's own record names, or one
    * of its result's images. Null when there is none to read, whatever the reason.
    */
   turnItemImage(
@@ -845,6 +845,7 @@ const makeItemReads = (
   commandOutput: CommandOutputHub.CommandOutputHub['Service'],
   cwd: string,
   failed: (operation: ThreadRuntimeError['operation']) => (cause: unknown) => ThreadRuntimeError,
+  images: OutputImages = new OutputImages(),
 ): ItemReads => ({
   item: (threadId, itemId) =>
     orchestrator.getTurnItem({ threadId, itemId }).pipe(
@@ -854,17 +855,26 @@ const makeItemReads = (
   commandOutput: (threadId, itemId) => commandOutput.subscribe({ threadId, itemId }),
   // Read whole, not projected for detail, which leaves an image's data out.
   image: (threadId, itemId, image, offset) =>
-    orchestrator.getTurnItem({ threadId, itemId }).pipe(
-      Effect.mapError(failed('read an image')),
-      Effect.flatMap((item) =>
-        item === null
-          ? Effect.succeed(null)
-          : Effect.tryPromise({
-              try: () => readTurnItemImage(item, image, offset, cwd),
+    Effect.suspend(() => {
+      const output = image.kind === 'output' ? image : null;
+      const key = `${threadId}/${itemId}/${output?.index ?? ''}`;
+      const kept = output === null ? null : images.kept(key, offset);
+      if (kept !== null) return Effect.succeed(images.chunk(key, kept, offset));
+      return orchestrator.getTurnItem({ threadId, itemId }).pipe(
+        Effect.mapError(failed('read an image')),
+        Effect.flatMap((item) => {
+          if (item === null) return Effect.succeed(null);
+          if (output === null) {
+            return Effect.tryPromise({
+              try: () => readViewedImage(item, offset, cwd),
               catch: failed('read an image'),
-            }),
-      ),
-    ),
+            });
+          }
+          const whole = outputImageOf(item, output.index);
+          return Effect.succeed(whole === null ? null : images.chunk(key, whole, offset));
+        }),
+      );
+    }),
 });
 
 /** What a client asking for another thread's command is told. */

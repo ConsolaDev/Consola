@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TURN_ITEM_IMAGE_CHUNK_MAX_BYTES } from '@consola/conversation/turnItemImage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { readImageFile } from './turnItemImages.ts';
+import { OUTPUT_IMAGES_KEPT, OutputImages, readImageFile } from './turnItemImages.ts';
+import type { OutputImage } from './turnItemImages.ts';
 
 /** What happens just after a path was looked at, before its file is opened. */
 let afterLook: (() => Promise<void>) | null = null;
@@ -126,5 +127,76 @@ describe('an image file a tool opened', () => {
     await write('other.png', PNG);
     afterLook = () => fsPromises.rename(at('other.png'), at('real.png'));
     expect(await readImageFile(at('real.png'), 0)).toBeNull();
+  });
+});
+
+describe('an image a tool returned', () => {
+  const CHUNK = TURN_ITEM_IMAGE_CHUNK_MAX_BYTES;
+  const imageOf = (bytes: number): OutputImage => ({
+    bytes: new Uint8Array(bytes).fill(7),
+    mimeType: 'image/png',
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const read = (images: OutputImages, key: string, offset: number, size: number) => {
+    const kept = images.kept(key, offset);
+    if (kept === null) decoded += 1;
+    return images.chunk(key, kept ?? imageOf(size), offset);
+  };
+  let decoded = 0;
+  beforeEach(() => {
+    decoded = 0;
+  });
+
+  /** Reads one whole, a chunk at a time, as a client does. */
+  function readWhole(images: OutputImages, key: string, size: number): void {
+    for (let offset = 0; offset < size; ) {
+      const chunk = read(images, key, offset, size);
+      if (chunk === null) throw new Error('No chunk');
+      expect(chunk.sizeBytes).toBe(size);
+      offset += chunk.data.length;
+    }
+  }
+
+  it('is decoded once, however many chunks it is read in', () => {
+    const images = new OutputImages();
+    readWhole(images, 'a', 10 * CHUNK);
+    expect(decoded).toBe(1);
+    // Nothing of it stays once its last chunk was read, nor of one that fits in a chunk.
+    readWhole(images, 'b', 100);
+    expect(decoded).toBe(2);
+    expect(images.size).toBe(0);
+  });
+
+  it('is decoded anew from its start, and not kept long after a reader left', async () => {
+    const images = new OutputImages();
+    read(images, 'a', 0, 3 * CHUNK);
+    read(images, 'a', 0, 3 * CHUNK);
+    expect(decoded).toBe(2);
+    expect(images.size).toBe(1);
+    read(images, 'a', CHUNK, 3 * CHUNK);
+    expect(decoded).toBe(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(images.size).toBe(0);
+    read(images, 'a', CHUNK, 3 * CHUNK);
+    expect(decoded).toBe(3);
+  });
+
+  it('is kept with few others', () => {
+    const images = new OutputImages();
+    for (let index = 0; index < 20; index += 1) read(images, `image-${index}`, 0, 2 * CHUNK);
+    expect(images.size).toBe(OUTPUT_IMAGES_KEPT);
+  });
+
+  it('is none past its end', () => {
+    const images = new OutputImages();
+    expect(read(images, 'a', 500, 100)).toBeNull();
+    expect(images.size).toBe(0);
   });
 });
