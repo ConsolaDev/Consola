@@ -29,6 +29,7 @@ import type {
   StoredConnection,
   ToolList,
 } from '../domain/mcpConnections.js';
+import type { TokenLife } from '../domain/mcpSignIn.js';
 import { tokenHostOf } from '../domain/mcpServiceAccount.js';
 import type {
   CheckFailure,
@@ -344,7 +345,7 @@ type Tried = {
   problem: CheckFailure | 'relay-not-configured' | 'relay-unavailable' | null;
   outcome: CheckOutcome;
   /** The token a service account's credentials gave. */
-  token: { token: string; expiresAt: string | null } | null;
+  token: ({ token: string } & TokenLife) | null;
 };
 
 const ownerOf = (connection: StoredConnection): Owner =>
@@ -586,7 +587,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         const outcome: CheckOutcome = { tools: null, health: 'unreachable', reason: null };
         return { problem: 'token_unreachable', outcome, token };
       }
-      token = { token: given.token, expiresAt: given.expiresAt };
+      token = { token: given.token, issuedAt: given.issuedAt, expiresAt: given.expiresAt };
     }
     if (ports.probe === null) {
       return { problem: 'relay-not-configured', outcome: unchecked, token };
@@ -1059,6 +1060,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
                   ? null
                   : {
                       ...sealed(sealer, here, 'access_token', token.token),
+                      issuedAt: token.issuedAt,
                       expiresAt: token.expiresAt,
                     },
             };

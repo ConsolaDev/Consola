@@ -12,7 +12,7 @@ import type {
 import { MCP_AUTH_KINDS, MCP_PROVIDER } from '../../domain/mcpConnections.js';
 import { readServiceAccount } from '../../domain/mcpServiceAccount.js';
 import { readOAuthSettings } from '../../domain/mcpSignIn.js';
-import type { PendingSignIn } from '../../domain/mcpSignIn.js';
+import type { PendingSignIn, TokenLife } from '../../domain/mcpSignIn.js';
 import type {
   Grant,
   McpSettings,
@@ -224,6 +224,7 @@ function signInSecretsOf(rows: readonly SecretRow[]): SignInSecrets {
       ? {
           sealed: access.sealed,
           keyId: access.keyId,
+          issuedAt: access.issuedAt?.toISOString() ?? null,
           expiresAt: access.expiresAt?.toISOString() ?? null,
           grantedBy: access.grantedBy,
         }
@@ -235,14 +236,16 @@ function signInSecretsOf(rows: readonly SecretRow[]): SignInSecrets {
   };
 }
 
+const timeOf = (text: string | null | undefined): Date | null =>
+  text === null || text === undefined ? null : new Date(text);
+
 /** A row of a secret. */
 const secretRow = (
   workspaceId: string,
   connectionId: string,
   purpose: Purpose,
-  secret: StoredSecret,
+  secret: StoredSecret & Partial<TokenLife>,
   grantedBy: string,
-  expiresAt: string | null = null,
 ): typeof connectionSecrets.$inferInsert => ({
   workspaceId,
   connectionId,
@@ -250,7 +253,8 @@ const secretRow = (
   purpose,
   sealed: secret.sealed,
   keyId: secret.keyId,
-  expiresAt: expiresAt === null ? null : new Date(expiresAt),
+  issuedAt: timeOf(secret.issuedAt),
+  expiresAt: timeOf(secret.expiresAt),
   grantedBy,
 });
 
@@ -269,7 +273,7 @@ function credentialRows(
     secretRow(workspaceId, connectionId, 'client_secret', clientSecret, grantedBy),
     ...(token === null
       ? []
-      : [secretRow(workspaceId, connectionId, 'access_token', token, grantedBy, token.expiresAt)]),
+      : [secretRow(workspaceId, connectionId, 'access_token', token, grantedBy)]),
   ];
 }
 
@@ -434,14 +438,7 @@ export async function forgetSignInsOf(
 
 /** A sign-in's or a refresh's tokens, as rows. A null refresh token is no row. */
 const tokenRows = (workspaceId: string, connectionId: string, tokens: TokensToSave) => [
-  secretRow(
-    workspaceId,
-    connectionId,
-    'access_token',
-    tokens.access,
-    tokens.grantedBy,
-    tokens.accessExpiresAt,
-  ),
+  secretRow(workspaceId, connectionId, 'access_token', tokens.access, tokens.grantedBy),
   ...(tokens.refresh === null
     ? []
     : [secretRow(workspaceId, connectionId, 'refresh_token', tokens.refresh, tokens.grantedBy)]),

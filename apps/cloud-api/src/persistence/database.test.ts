@@ -368,7 +368,10 @@ describe('the migrations of MCP servers in runs, sign-ins and plugins', () => {
       const atZero = (list: unknown[] | undefined) =>
         (list ?? []).map((row) => Object.assign({}, row, { credential_version: 0 }));
       expect(connections).toEqual(atZero(before[0]));
-      expect(secrets).toEqual(before[1]);
+      // And when a token kept before it was known came is not known (0019).
+      expect(secrets).toEqual(
+        (before[1] ?? []).map((row) => ({ ...Object(row), issued_at: null })),
+      );
       expect(signIns).toEqual(atZero(before[2]));
     } finally {
       await client.close();

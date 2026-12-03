@@ -421,8 +421,11 @@ const signedIn = (id: string): StoredConnection => ({
 });
 
 const tokens = (n: number, refresh = true) => ({
-  access: secret(`access-${n}`),
-  accessExpiresAt: '2026-12-02T10:00:00.000Z',
+  access: {
+    ...secret(`access-${n}`),
+    issuedAt: '2026-12-02T09:00:00.000Z',
+    expiresAt: '2026-12-02T10:00:00.000Z',
+  },
   refresh: refresh ? secret(`refresh-${n}`) : null,
   grantedBy: 'person-dana',
 });
@@ -471,6 +474,7 @@ describe('a connection that signs in', () => {
       key: null,
       access: {
         ...secret('access-1'),
+        issuedAt: '2026-12-02T09:00:00.000Z',
         expiresAt: '2026-12-02T10:00:00.000Z',
         grantedBy: 'person-dana',
       },
@@ -669,6 +673,7 @@ describe('a connection that signs in', () => {
           key: null,
           access: {
             ...secret('access-1'),
+            issuedAt: '2026-12-02T09:00:00.000Z',
             expiresAt: '2026-12-02T10:00:00.000Z',
             grantedBy: 'person-dana',
           },

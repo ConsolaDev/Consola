@@ -2421,7 +2421,10 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
 - **A refresh holds nothing while the service answers, and is saved before
   use** (the integrations design §4.7). `secretFor` refreshes a token within
   `REFRESH_BEFORE_SECONDS` (two minutes, past the relay's minute of keeping an
-  answer) of its end, in three steps. No lock, transaction or connection of the
+  answer) of its end, or past half its life when that is shorter
+  (`connection_secret.issued_at`, migration 0019, says when it came), and no
+  sooner than `REFRESH_APART_SECONDS` (5 s) after it came: a token of a few
+  seconds never has its address asked at every ask. It takes three steps. No lock, transaction or connection of the
   pool is held during the second.
   1. `claimRefresh` claims a lease (`connection_refresh`: a holder's id, and
      until when by the database's own clock, `REFRESH_LEASE_SECONDS`, 60 s) and
@@ -2516,8 +2519,8 @@ and `mcpCredentials.ts`.
   entered them. There is no refresh token.
 - **A token is got the way a refresh is**: under the same lease
   (`claimRefresh`), asked for once, saved before use, and only over the secret
-  and token it began from. A new one is got within `REFRESH_BEFORE_SECONDS` of
-  the last one's end. A token address that does not answer changes nothing, and
+  and token it began from. A new one is got when a sign-in's token would be
+  (`tokenFresh`). A token address that does not answer changes nothing, and
   neither does one that answers with no error OAuth names (a 403 or 404 page,
   HTML): it is asked again. Only an error OAuth names, or a 401, sets
   `needs_reconnect` with `credentials_refused`.
@@ -2528,7 +2531,8 @@ and `mcpCredentials.ts`.
   for `REFUSED_AGAIN_SECONDS`. A run's 401 never renews a sign-in and never
   judges a key: a person's Check does. So the relay says one only where the
   resolve's `auth` is `client_credentials`.
-- **A resolve is kept no longer than its token lives** (`until`).
+- **A resolve is kept no longer than its token lives** (`until`). A token of a
+  minute is renewed past half of it.
 - **Another address forgets the credentials**, as it does a sign-in.
 
 ### Changing who a connection acts as

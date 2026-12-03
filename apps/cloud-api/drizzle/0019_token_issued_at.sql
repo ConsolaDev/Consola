@@ -1,0 +1,1 @@
+ALTER TABLE "connection_secret" ADD COLUMN "issued_at" timestamp (3) with time zone;

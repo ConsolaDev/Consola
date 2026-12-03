@@ -19,6 +19,7 @@ import type {
   PendingSignIn,
   SignInOffer,
   SignInState,
+  TokenLife,
 } from '../domain/mcpSignIn.js';
 import type { McpCallRecord, RelayRun } from '../domain/relay.js';
 import type { Sealed } from '../domain/slack.js';
@@ -40,10 +41,11 @@ export type BoundSealer = {
 export type StoredSecret = { sealed: Sealed; keyId: string };
 
 /**
- * A sealed access token: when it ends (null: not said), and whose it is: the person whose sign-in
+ * A sealed access token: when it came (null: kept before that was) and when it ends (null: not
+ * said), and whose it is: the person whose sign-in
  * it is, or for a service account's the person who saved its credentials, whom it does not act as.
  */
-export type StoredToken = StoredSecret & { expiresAt: string | null; grantedBy: string };
+export type StoredToken = StoredSecret & TokenLife & { grantedBy: string };
 
 /** A connection's sealed secrets as they are now, each null when it has none. */
 export type SignInSecrets = {
@@ -63,7 +65,7 @@ export type CredentialToSave =
       kind: 'client_credentials';
       clientSecret: StoredSecret;
       /** The token the credentials gave when they were checked, if they were. */
-      token: (StoredSecret & { expiresAt: string | null }) | null;
+      token: (StoredSecret & TokenLife) | null;
     };
 
 /**
@@ -71,8 +73,7 @@ export type CredentialToSave =
  * on a refresh (the issuer did not rotate it), and keeps none on a sign-in.
  */
 export type TokensToSave = {
-  access: StoredSecret;
-  accessExpiresAt: string | null;
+  access: StoredSecret & TokenLife;
   refresh: StoredSecret | null;
   /** The person whose sign-in it is: who the connection acts as. */
   grantedBy: string;

@@ -52,8 +52,11 @@ const seal = (text: string, purpose: 'access_token' | 'refresh_token') => ({
 });
 /** Tokens that ended long ago, so the next ask refreshes them. */
 const ended = (n: number) => ({
-  access: seal(`at-${n}`, 'access_token'),
-  accessExpiresAt: new Date(0).toISOString(),
+  access: {
+    ...seal(`at-${n}`, 'access_token'),
+    issuedAt: null,
+    expiresAt: new Date(0).toISOString(),
+  },
   refresh: seal(`rt-${n}`, 'refresh_token'),
   grantedBy: 'person-eli',
 });

@@ -205,11 +205,42 @@ describe('the metadata document', () => {
 describe('a token’s life', () => {
   it('is refreshed two minutes before its end, and used when its end is not said', () => {
     const now = Date.parse('2026-12-02T10:00:00.000Z') / 1000;
-    expect(tokenFresh('2026-12-02T10:05:00.000Z', now)).toBe(true);
-    expect(tokenFresh('2026-12-02T10:01:59.000Z', now)).toBe(false);
-    expect(tokenFresh('2026-12-02T09:00:00.000Z', now)).toBe(false);
-    expect(tokenFresh(null, now)).toBe(true);
-    expect(tokenFresh('garbled', now)).toBe(false);
+    const ending = (expiresAt: string | null, issuedAt: string | null = null) =>
+      tokenFresh({ expiresAt, issuedAt }, now);
+    expect(ending('2026-12-02T10:05:00.000Z')).toBe(true);
+    expect(ending('2026-12-02T10:01:59.000Z')).toBe(false);
+    expect(ending('2026-12-02T09:00:00.000Z')).toBe(false);
+    expect(ending(null)).toBe(true);
+    expect(ending('garbled')).toBe(false);
+    expect(ending('garbled', '2026-12-02T09:59:00.000Z')).toBe(false);
+    // One of an hour still two minutes before its end.
+    expect(ending('2026-12-02T10:02:01.000Z', '2026-12-02T09:02:01.000Z')).toBe(true);
+    expect(ending('2026-12-02T10:02:00.000Z', '2026-12-02T09:02:00.000Z')).toBe(false);
+    // One that cannot be read when it came is as one nobody said it of.
+    expect(ending('2026-12-02T10:05:00.000Z', 'garbled')).toBe(true);
+    expect(ending('2026-12-02T10:01:59.000Z', 'garbled')).toBe(false);
+  });
+
+  it('is of a token that lives minutes or less past half of its life, and seconds apart at least', () => {
+    const now = Date.parse('2026-12-02T10:00:00.000Z') / 1000;
+    const at = (seconds: number) => new Date((now + seconds) * 1000).toISOString();
+    /** A token of `life` seconds, `age` seconds after it came. */
+    const fresh = (life: number, age: number) =>
+      tokenFresh({ issuedAt: at(-age), expiresAt: at(life - age) }, now);
+    expect([fresh(60, 0), fresh(60, 29), fresh(60, 30), fresh(60, 61)]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect([fresh(200, 99), fresh(200, 100)]).toEqual([true, false]);
+    expect([fresh(300, 179), fresh(300, 180)]).toEqual([true, false]);
+    // One of a few seconds is kept for as many as keep its address from being asked at every ask.
+    for (const life of [0, 1, 4, 8]) {
+      expect([fresh(life, 0), fresh(life, 4), fresh(life, 5)]).toEqual([true, true, false]);
+    }
+    // One that came in what is the future here (another process's clock) is judged by its end.
+    expect(fresh(60, -2)).toBe(true);
   });
 });
 

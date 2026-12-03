@@ -42,7 +42,7 @@ import { tokenHostOf } from '../domain/mcpServiceAccount.js';
 import type { NoClientCredentialsReason } from '../domain/mcpServiceAccount.js';
 import { wellKnownServer } from '../domain/mcpWellKnown.js';
 import type { WellKnownKey } from '../domain/mcpWellKnown.js';
-import { endsAt } from './mcpCredentials.js';
+import { lifeOf } from './mcpCredentials.js';
 import type { McpCredentials } from './mcpCredentials.js';
 import type { Clock, MembershipReader } from './ports.js';
 
@@ -342,8 +342,7 @@ export function createMcpSignIn(ports: McpSignInPorts) {
         version: pending.credentialVersion,
         settings: signedInSettings(connection.settings.url, oauth),
         tokens: {
-          access: seal(accessToken, 'access_token'),
-          accessExpiresAt: endsAt(now, answer.expiresIn),
+          access: { ...seal(accessToken, 'access_token'), ...lifeOf(now, answer.expiresIn) },
           refresh: refreshToken === null ? null : seal(refreshToken, 'refresh_token'),
           grantedBy: personId,
         },

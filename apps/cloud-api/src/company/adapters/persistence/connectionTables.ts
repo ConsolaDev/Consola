@@ -79,6 +79,8 @@ export const connectionSecrets = pgTable(
     purpose: text('purpose').notNull(),
     sealed: text('sealed').$type<Sealed>().notNull(),
     keyId: text('key_id').notNull(),
+    /** When an access token came, and when it ends; null for any other secret, or not known. */
+    issuedAt: at('issued_at'),
     expiresAt: at('expires_at'),
     grantedBy: text('granted_by').notNull(),
   },

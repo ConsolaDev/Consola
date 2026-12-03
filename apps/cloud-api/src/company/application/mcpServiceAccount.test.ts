@@ -540,6 +540,35 @@ describe('a run whose server answers 401 to a service account’s token', () => 
     });
   });
 
+  it('asks for a short token once for many asks, and never for one of no time at each', async () => {
+    let life = 60;
+    token = () => ({
+      kind: 'tokens',
+      accessToken: `at-${++issued}`,
+      refreshToken: null,
+      expiresIn: life,
+    });
+    const id = await added(serviceInput);
+    const asks = async (count: number) => {
+      const before = tokensAsked().length;
+      // Each ask as another process, which knows only what is stored.
+      for (let asked = 0; asked < count; asked += 1) {
+        expect(await runs(id).resolve('h', 'tracker')).toMatchObject({ kind: 'resolved' });
+      }
+      return tokensAsked().length - before;
+    };
+    expect(await asks(5)).toBe(0);
+    now += 29;
+    expect(await asks(3)).toBe(0);
+    now += 1;
+    expect(await asks(3)).toBe(1);
+    life = 0;
+    now += 30;
+    expect(await asks(4)).toBe(1);
+    now += 5;
+    expect(await asks(4)).toBe(1);
+  });
+
   it('changes nothing of a key, which a run does not judge', async () => {
     const id = await added({ ...base, ...workspace, apiKey: 'sk-sprocket-1' });
     expect(await runs(id).resolve('h', 'tracker', refused('sk-sprocket-1'))).toMatchObject({
