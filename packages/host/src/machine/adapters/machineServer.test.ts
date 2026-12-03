@@ -1094,6 +1094,105 @@ describe('the machine host', () => {
   );
 
   it(
+    "serves a session's subagents' threads on its own socket alone, as they work, and again after a restart",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('subagent').pipe(Scope.provide(scope)));
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      writeFileSync(join(own, 'calls.tsv'), '');
+      writeFakeClis(own, join(own, 'calls.tsv'), ['claude']);
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir: join(machine.home(), '.claude-personal'),
+        extraArgs: [],
+      };
+      const open = (sessionId: string) =>
+        call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd: replay.cwd,
+          harness,
+          model,
+          folderAnswer: 'yes',
+        });
+      const spec: SessionSpec = {
+        sessionId: 'session-sprocket-asks',
+        harness: 'claude',
+        cwd: replay.cwd,
+      };
+
+      // Paced, as a desktop test watches a subagent work.
+      const started = await startMachine(stateDir, socketPath, 'subagent', {
+        CONSOLA_TEST_REPLAY_PACE_MS: '50',
+      });
+      expect((await open(spec.sessionId)).status).toBe(201);
+      expect((await open('session-sprocket-elsewhere')).status).toBe(201);
+      const seen = await withSession(socketPath, spec.sessionId, (client) =>
+        Effect.gen(function* () {
+          expect(client.initialConfig.environment.capabilities.subagentThreads).toBe(true);
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+            sendMessage(spec, replay.text, {
+              instanceId: ProviderInstanceId.make('harness-personal'),
+              model,
+            }),
+          );
+          const states: string[] = [];
+          for (;;) {
+            const { subagents, runs } = yield* projectionOf(client, spec.sessionId);
+            states.push(...subagents.map((subagent) => subagent.status));
+            const child = subagents[0]?.childThreadId;
+            if (child != null && runs[0]?.status === 'completed') {
+              return { child, states, thread: yield* projectionOf(client, child) };
+            }
+            yield* Effect.sleep(Duration.millis(50));
+          }
+        }),
+      );
+      // It is seen working, then done.
+      expect(seen.states).toContain('running');
+      expect(seen.states.at(-1)).toBe('completed');
+      expect(seen.thread.thread.lineage).toMatchObject({
+        parentThreadId: spec.sessionId,
+        relationshipToParent: 'subagent',
+      });
+      expect(conversationOf(seen.thread).map((said) => said.type)).toEqual([
+        'user_message',
+        'assistant_message',
+      ]);
+
+      // Another session's socket reads nothing of it.
+      const foreign = await withSession(socketPath, 'session-sprocket-elsewhere', (client) =>
+        Effect.gen(function* () {
+          const followed = yield* projectionOf(client, seen.child).pipe(Effect.flip);
+          const item = yield* client.client[ORCHESTRATION_V2_WS_METHODS.getTurnItem]({
+            threadId: seen.child,
+            itemId: seen.thread.turnItems[0]?.id ?? TurnItemId.make('item:sprocket:none'),
+          }).pipe(Effect.flip);
+          return [followed, item].map(String);
+        }),
+      );
+      for (const refusal of foreign) expect(refusal).toContain(seen.child);
+      // Nor does a subagent's thread open as a session of its own.
+      expect((await open(seen.child)).status).not.toBe(201);
+      expect(await stopMachine(started)).toBe(0);
+
+      const again = await startMachine(stateDir, socketPath, 'none');
+      expect((await open(spec.sessionId)).status).toBe(201);
+      const reread = await withSession(socketPath, spec.sessionId, (client) =>
+        projectionOf(client, seen.child),
+      );
+      expect(conversationOf(reread)).toEqual(conversationOf(seen.thread));
+      expect(await stopMachine(again)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'stores an upload for its own session alone, and takes a message naming it once, as it stored it',
     async () => {
       const scope = await Effect.runPromise(Scope.make());
