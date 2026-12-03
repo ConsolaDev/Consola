@@ -26,6 +26,7 @@ import {
   command,
   edit,
   failure,
+  notice,
   prompt,
   question,
   readImage,
@@ -1212,6 +1213,23 @@ describe('in the timeline', () => {
     const rows = [...container.querySelectorAll('.cui-timeline-row')];
     expect(rows.map((row) => row.getAttribute('aria-posinset'))).toEqual(['1', '2', '3']);
     expect(rows.every((row) => row.getAttribute('aria-setsize') === '3')).toBe(true);
+  });
+
+  it('announces each sign-in of a group, whatever the setting', async () => {
+    const one = notice('one', 'Sign in to Notion.', { server: 'notion' });
+    const two = notice('two', 'Sign in to Miro.', { server: 'miro' });
+    for (const toolCallVisibility of ['showAll', 'hideSuccessful', 'hideAll', 'zen'] as const) {
+      const { container, redraw } = await draw(threadOf([prompt('ask', 'Go.'), one], RUNNING), {
+        status: 'live',
+        toolCallVisibility,
+      });
+      await redraw(threadOf([prompt('ask', 'Go.'), one, two], RUNNING), {
+        status: 'live',
+        toolCallVisibility,
+      });
+      const live = container.querySelector('.cui-timeline-frame > [aria-live="polite"]');
+      expect([toolCallVisibility, live?.textContent]).toEqual([toolCallVisibility, 'A notice.']);
+    }
   });
 
   it('has a copy button and a time under a turn’s last answer alone', async () => {
