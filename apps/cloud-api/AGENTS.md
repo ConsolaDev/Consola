@@ -2511,8 +2511,10 @@ and `mcpCredentials.ts`.
 - **A token is got the way a refresh is**: under the same lease
   (`claimRefresh`), asked for once, saved before use, and only over the secret
   and token it began from. A new one is got within `REFRESH_BEFORE_SECONDS` of
-  the last one's end. A token address that does not answer changes nothing. One
-  that refuses sets `needs_reconnect` with `credentials_refused`.
+  the last one's end. A token address that does not answer changes nothing, and
+  neither does one that answers with no error OAuth names (a 403 or 404 page,
+  HTML): it is asked again. Only an error OAuth names, or a 401, sets
+  `needs_reconnect` with `credentials_refused`.
 - **A 401 gets one new token.** If that is refused too, the connection is
   `credentials_refused`. This holds for a Check and for a run: the relay names
   the refused credential by its hash in its next resolve (`refused`), and

@@ -554,8 +554,10 @@ ids, scopes and tokens named, and nothing of it logs.
   client in Basic whose form does not. The answer is a Bearer
   access token a header can carry, its lifetime and a refresh token
   (`readTokens`), or `refused` (a status in the 400s, or an answer that is
-  none) or `unavailable` (no answer, a 408, 425, 429 or 5xx). Asked once:
-  never repeated, since a refresh token may rotate.
+  none) or `unavailable` (no answer, a 408, 425, 429 or 5xx). A 401 that names
+  no error is `invalid_client`, as RFC 6749 says a 401 is; any other answer
+  that names none is `other`, which says nothing of the credentials. Asked
+  once: never repeated, since a refresh token may rotate.
 - **`revoke`**: RFC 7009, `revoked` on a 2xx, `not_revoked` otherwise.
 - **The guard, a sign-in's size and time.** Every request goes through the
   relay's one guard (`adapters/net/oauthHttp.ts`: https, public addresses, no

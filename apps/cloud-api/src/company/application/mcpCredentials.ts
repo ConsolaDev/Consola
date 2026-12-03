@@ -82,6 +82,9 @@ export type Credential =
 /** A refresh's end, as every caller that shares it reads it: the address its token is for. */
 type Refreshed = { credential: Credential; url: string | null };
 
+/** The relay's code for a refusal that names no error OAuth does. */
+const NO_OAUTH_ERROR = 'other';
+
 /** Why a connection needs reconnecting once its server answers 401 to its token. */
 const SERVER_REFUSED = 'its server refused its token.';
 
@@ -90,7 +93,7 @@ export type ServiceToken =
   | { kind: 'token'; token: string; expiresAt: string | null }
   /** It refused the client id, the secret or the scopes, with the OAuth error's code. */
   | { kind: 'refused'; code: string }
-  /** It did not answer. */
+  /** It did not answer, or with no token and no error OAuth names: nothing is known. */
   | { kind: 'unavailable' }
   /** The relay did not, so nothing was asked of it. */
   | { kind: 'relay_unavailable' };
@@ -210,12 +213,16 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     } catch {
       answer = { kind: 'relay_unavailable' };
     }
-    return answer.kind === 'tokens'
-      ? {
-          kind: 'token',
-          token: answer.accessToken,
-          expiresAt: endsAt(asked, answer.expiresIn),
-        }
+    if (answer.kind === 'tokens') {
+      return {
+        kind: 'token',
+        token: answer.accessToken,
+        expiresAt: endsAt(asked, answer.expiresIn),
+      };
+    }
+    // A page in the way (a 403, a 404, HTML) says nothing of the credentials. The relay names a 401.
+    return answer.kind === 'refused' && answer.code === NO_OAUTH_ERROR
+      ? { kind: 'unavailable' }
       : answer;
   }
 

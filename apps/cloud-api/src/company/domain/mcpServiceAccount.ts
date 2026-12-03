@@ -73,7 +73,7 @@ export const CHECK_FAILURES = [
   'too_large',
   /** The token address refused the client id, the secret or the scopes. */
   'credentials_refused',
-  /** The token address did not answer. */
+  /** The token address did not answer, or as no token address does (a page, a 403 or a 404). */
   'token_unreachable',
 ] as const;
 export type CheckFailure = (typeof CHECK_FAILURES)[number];

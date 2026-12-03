@@ -374,6 +374,17 @@ describe('a connection that acts as a service account', () => {
     });
   });
 
+  it('is as it was when its token address answers with no error OAuth names', async () => {
+    const id = await added(serviceInput);
+    now += 3600;
+    // What the relay says of a 403 page, a 404 or HTML with a 200.
+    token = () => ({ kind: 'refused', code: 'other' });
+    expect(await carried(id)).toMatchObject({ kind: 'unavailable' });
+    expect(await found(id)).toMatchObject({ health: 'ok', reconnectReason: null });
+    token = () => given(++issued);
+    expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'at-2' });
+  });
+
   it('is as it was while its token address does not answer', async () => {
     const id = await added(serviceInput);
     now += 3600;
@@ -589,6 +600,7 @@ describe('changing who a connection acts as', () => {
         'credentials_refused',
       ],
       [() => (token = () => ({ kind: 'unavailable' })), service, 'token_unreachable'],
+      [() => (token = () => ({ kind: 'refused', code: 'other' })), service, 'token_unreachable'],
     ];
     for (const [set, input, reason] of refused) {
       set();
