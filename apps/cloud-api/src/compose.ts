@@ -364,6 +364,7 @@ export async function composeApi(
     credentials: mcpCredentials,
     relay: relaySignIn,
     membership,
+    sameSite,
     probe: relay
       ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, report })
       : null,

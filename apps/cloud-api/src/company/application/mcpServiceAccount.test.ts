@@ -161,6 +161,7 @@ const mcp = () =>
     },
     relay,
     membership,
+    sameSite,
     ...createDrizzleStores(db),
     clock,
     ids: { newId: () => `conn-${++made}` },
@@ -310,6 +311,27 @@ describe('a connection that acts as a service account', () => {
     expect(await mcp().add(eli(), serviceInput)).toEqual({ kind: 'token-host-moved' });
     expect(await store.listMcp(W)).toEqual([]);
     expect(tokensAsked()).toEqual([]);
+  });
+
+  it('of another site’s token host is added only once that is accepted, and nothing is sent before', async () => {
+    const url = 'https://mcp.trakcer.example/mcp';
+    const lookalike = { ...serviceInput, url };
+    const other = { kind: 'other-site', serverHost: 'mcp.trakcer.example', tokenHost: HOST };
+    expect(await mcp().add(eli(), lookalike)).toEqual(other);
+    expect(await store.listMcp(W)).toEqual([]);
+    expect(tokensAsked()).toEqual([]);
+    // Accepting it is for the host shown alone.
+    expect(
+      await mcp().add(eli(), {
+        ...lookalike,
+        acceptsOtherSite: true,
+        tokenHost: 'auth.trakcer.example',
+      }),
+    ).toEqual({ kind: 'token-host-moved' });
+    expect(await mcp().add(eli(), { ...lookalike, acceptsOtherSite: true })).toMatchObject({
+      kind: 'added',
+      connection: { url, serviceAccount: { tokenHost: HOST }, health: 'ok' },
+    });
   });
 
   it('is refused in words without its id or secret, or with a key', async () => {
@@ -642,6 +664,27 @@ describe('changing who a connection acts as', () => {
     ['removed', () => membership.remove(W, 'person-eli')],
     ['demoted', () => membership.put(W, 'person-eli', 'member')],
   ];
+
+  it('to a service account of another site’s token host is made only once that is accepted', async () => {
+    const id = await added({
+      ...base,
+      ...workspace,
+      url: 'https://mcp.trakcer.example/mcp',
+      apiKey: 'sk-sprocket-0',
+    });
+    const input = { ...service, url: 'https://mcp.trakcer.example/mcp' };
+    const other = { kind: 'other-site', serverHost: 'mcp.trakcer.example', tokenHost: HOST };
+    expect(await mcp().replaceCredentials(dana(), id, input)).toEqual(other);
+    expect(await mcp().replaceCredentials(dana(), id, { ...input, saveAnyway: true })).toEqual(
+      other,
+    );
+    expect(tokensAsked()).toEqual([]);
+    expect(await carried(id)).toMatchObject({ secret: 'sk-sprocket-0' });
+    expect(
+      await mcp().replaceCredentials(dana(), id, { ...input, acceptsOtherSite: true }),
+    ).toMatchObject({ kind: 'replaced' });
+    expect(tokensAsked()).toHaveLength(1);
+  });
 
   it.each(OUT)('is not made by someone %s while it was checked', async (_, out) => {
     const id = await KINDS.api_key();

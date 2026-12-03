@@ -82,6 +82,7 @@ const connections = () =>
     probe: { probe: async () => next },
     relay: null,
     membership,
+    sameSite: () => true,
     ...createDrizzleStores(db),
     clock: { nowSeconds: () => NOW },
     ids: { newId: () => `conn-${Math.random().toString(36).slice(2)}` },

@@ -2502,6 +2502,11 @@ and `mcpCredentials.ts`.
 - **The person is shown its host first**, and sends it back with the secret.
   Saving reads the metadata again: another host is 409 `token_host_moved`, and
   nothing is sent.
+- **Two sites need a yes.** A look-alike server can name a real service's token
+  host, and would be sent the account's token for it. So where the server and
+  the token host are not one site, adding and switching are 409 `other_site`,
+  with both hosts, until the person accepts it (`acceptsOtherSite: true`).
+  Nothing is sent before, and `saveAnyway` is no yes.
 - **Then it never moves.** The address is kept in the settings
   (`serviceAccount`) and every later ask uses that one, whatever the metadata
   says. A revocation address on another host is not kept: it would get the

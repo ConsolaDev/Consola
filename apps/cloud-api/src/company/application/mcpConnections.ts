@@ -45,6 +45,7 @@ import type {
   ProbeAnswer,
   RelayProbe,
   RelaySignIn,
+  SameSite,
   StoredSecret,
 } from './connectionPorts.js';
 import { seenFactory } from './factories.js';
@@ -97,6 +98,8 @@ export type McpConnectionPorts = {
   relay: Pick<RelaySignIn, 'options'> | null;
   /** Who is in which workspace, as `member` holds it now: a role is read again as a change is saved. */
   membership: MembershipReader;
+  /** Whether two hosts are one site. */
+  sameSite: SameSite;
   teams: TeamStore;
   /** The factories, and their versions' files, whose agent teams name servers. */
   factories: FactoryStore;
@@ -199,6 +202,8 @@ export type McpConnectionInput = McpDraft & {
   grants: GrantChoice[];
   /** For a service account: the host its secret goes to, as the person was shown it. */
   tokenHost?: string | undefined;
+  /** The person accepted that that host is another site's than the server's. */
+  acceptsOtherSite?: true | undefined;
 };
 
 const NOT_ALLOWED = { kind: 'not-allowed' } as const;
@@ -211,6 +216,11 @@ export type NoServiceAccount =
   | { kind: 'no-client-credentials'; reason: NoClientCredentialsReason }
   /** The server's token address is on another host than the one the person was shown. */
   | { kind: 'token-host-moved' }
+  /**
+   * The token host is another site's than the server's, and the person did not accept that: a server
+   * that names a real service's token host is given its token.
+   */
+  | { kind: 'other-site'; serverHost: string; tokenHost: string }
   | { kind: 'relay-not-configured' }
   | { kind: 'relay-unavailable' };
 
@@ -231,6 +241,8 @@ export type McpCredentialsInput =
       clientId: string;
       clientSecret: string;
       scope?: string | undefined;
+      /** As for a connection added (`McpConnectionInput`). `saveAnyway` is not it. */
+      acceptsOtherSite?: true | undefined;
       saveAnyway?: boolean | undefined;
     };
 
@@ -465,11 +477,13 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   /**
    * Where the server at `url` has a client id and secret exchanged, as the relay reads it now; or
    * why nowhere, or not at the host the person was shown (`tokenHost`): a server's metadata never
-   * sends a secret somewhere they were not told of.
+   * sends a secret somewhere they were not told of. Nor to another site than the server's, unless
+   * they accepted that: a look-alike server may name a real service's token host, and the account's
+   * token for that service is then sent to the server.
    */
   async function offerOf(
     url: string,
-    tokenHost: string,
+    { tokenHost, acceptsOtherSite }: { tokenHost: string; acceptsOtherSite: boolean },
   ): Promise<{ kind: 'offer'; offer: ClientCredentialsOffer } | NoServiceAccount> {
     if (ports.relay === null) return { kind: 'relay-not-configured' };
     const ways = await ports.relay.options(url);
@@ -478,9 +492,12 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     if (found.kind === 'none') return { kind: 'no-client-credentials', reason: found.reason };
     const { issuer, tokenEndpoint, revocationEndpoint, resource, authMethod } = found;
     const offer = { issuer, tokenEndpoint, revocationEndpoint, resource, authMethod };
-    return tokenHostOf(offer) === tokenHost
+    if (tokenHostOf(offer) !== tokenHost) return { kind: 'token-host-moved' };
+    const server = new URL(url);
+    const oneSite = ports.sameSite(new URL(tokenEndpoint).hostname, server.hostname);
+    return oneSite || acceptsOtherSite
       ? { kind: 'offer', offer }
-      : { kind: 'token-host-moved' };
+      : { kind: 'other-site', serverHost: server.host, tokenHost };
   }
 
   /**
@@ -851,7 +868,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * answer, it stays `unchecked`. A connection that signs in (`auth: 'oauth'`) is kept with no
      * key, `unchecked`, until a sign-in to it finishes (`mcpSignIn.ts`), which reads its tools. A
      * service account's (`auth: 'client_credentials'`) is kept only where the server takes one, at
-     * the token host the person was shown; then its token is asked for and its tools read, its
+     * the token host the person was shown, and accepted where it is another site's; then its token is asked for and its tools read, its
      * health saying why when they cannot be, as a key's does.
      */
     async add(caller: Caller, input: McpConnectionInput): Promise<McpAdding> {
@@ -882,7 +899,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       let secret: CredentialToSave | null = null;
       if (settings.auth === 'client_credentials') {
         const { clientId = '', clientSecret = '', scope = '' } = draft;
-        const found = await offerOf(draft.url, input.tokenHost ?? '');
+        const found = await offerOf(draft.url, {
+          tokenHost: input.tokenHost ?? '',
+          acceptsOtherSite: input.acceptsOtherSite === true,
+        });
         if (found.kind !== 'offer') return found;
         settings = serviceAccountSettings(draft.url, {
           ...found.offer,
@@ -1006,7 +1026,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
 
       let settings = settingsOf(draft);
       if (input.auth === 'client_credentials') {
-        const found = await offerOf(input.url, input.tokenHost);
+        const found = await offerOf(input.url, {
+          tokenHost: input.tokenHost,
+          acceptsOtherSite: input.acceptsOtherSite === true,
+        });
         if (found.kind !== 'offer') return found;
         const { clientId, scope = '' } = input;
         settings = serviceAccountSettings(input.url, {

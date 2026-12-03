@@ -67,6 +67,10 @@ const DISCOVERED = {
   authMethods: ['none'],
 };
 
+const OFFERED_TOKEN = `${ISSUER}/token`;
+/** Where the server has a client id and secret exchanged: a test may move it. */
+let offered = OFFERED_TOKEN;
+
 const ANSWERS: Record<string, unknown> = {
   '/internal/probe': {
     kind: 'tools',
@@ -80,7 +84,9 @@ const ANSWERS: Record<string, unknown> = {
     clientCredentials: {
       kind: 'offered',
       issuer: ISSUER,
-      tokenEndpoint: `${ISSUER}/token`,
+      get tokenEndpoint() {
+        return offered;
+      },
       revocationEndpoint: `${ISSUER}/revoke`,
       resource: SERVER_URL,
       authMethod: 'client_secret_basic',
@@ -271,6 +277,34 @@ describe('signing in to an MCP server', () => {
     expect(moved.status).toBe(409);
     expect(await answerOf('PUT', path, moved)).toEqual({ error: 'token_host_moved' });
     expect(asked.map((each) => each.path)).not.toContain('/internal/oauth/client-credentials');
+
+    offered = 'https://auth.cobalt.example/token';
+    const elsewhere = { ...service, tokenHost: 'auth.cobalt.example', saveAnyway: true };
+    const another = await replace(owner, elsewhere);
+    expect(another.status).toBe(409);
+    expect(await answerOf('PUT', path, another)).toEqual({
+      error: 'other_site',
+      serverHost: new URL(SERVER_URL).host,
+      tokenHost: 'auth.cobalt.example',
+    });
+    for (const accepts of [false, 'yes', null]) {
+      const odd = await replace(owner, { ...elsewhere, acceptsOtherSite: accepts });
+      expect(odd.status).toBe(400);
+    }
+    const addPath = '/api/mcp-connections';
+    const add = await harness.app.request(addPath, {
+      method: 'POST',
+      headers: owner.headers,
+      body: JSON.stringify({
+        ...{ name: 'tracker-two', displayName: 'Tracker two', url: SERVER_URL },
+        ...{ auth: 'client_credentials', clientId: 'sprocket-agent', clientSecret: 'cs-2' },
+        tokenHost: 'auth.cobalt.example',
+      }),
+    });
+    expect(add.status).toBe(409);
+    expect(await answerOf('POST', addPath, add)).toMatchObject({ error: 'other_site' });
+    expect(asked.map((each) => each.path)).not.toContain('/internal/oauth/client-credentials');
+    offered = OFFERED_TOKEN;
 
     const replaced = await replace(owner, service);
     expect(replaced.status).toBe(200);
