@@ -695,15 +695,15 @@ Nothing deploys the relay yet. Nothing here waits for its first deployment:
 the doors no longer share one `HOST` (Linear CON-269), and the internal door
 listens on `INTERNAL_HOST`, loopback unless set ("Configuration").
 
-Deploy the API first, then the relay. An older API refuses to read what a newer
-relay answers it (a probe's `unauthorized`), while a newer API works with an
-older relay, but for the sign-ins it does not serve yet.
+Deploy the relay first, then the API, then the web app: an older relay refuses
+every resolve that holds a field it does not know (`auth`), so an API deployed
+first would cut every run off from its servers.
 
-Service accounts are the other way: deploy the relay first. Its two new routes
-(`options`, `client-credentials`) change nothing for an older API. A newer API
-asking an older relay how a server may be connected answers `relay_unavailable`.
-An older API refuses a resolve that names a refused credential; the relay then
-keeps to the one it had.
+Between the two, a newer relay works with an older API. It reads a resolve with
+no `auth` as a key's, so it never names a refused credential to it. One thing is
+said wrong until the API follows: a Check whose server answers 401 says the
+relay did not answer, since an older API does not read the probe's
+`unauthorized`. Nothing is changed by it.
 
 ## Tests
 

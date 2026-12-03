@@ -79,6 +79,9 @@ import type { Clock, FactoryStore, Ids, MembershipReader, TeamStore } from './po
  * exchanged for a token at the address the server's own metadata names, which the relay reads and
  * whose host the person was shown. Nobody's leaving ends it.
  *
+ * A service account's token is never revoked: not as its connection goes, nor one a switch got and
+ * did not keep. It is short-lived, and another connection of the account may hold the same one.
+ *
  * Who a connection acts as is changed on the same connection (`replaceCredentials`, and a sign-in):
  * its id, its name in files, its owner, its grants and the plugin it comes from stay. A key or a
  * service account's credentials are checked with the server before they replace what is held, and
@@ -684,12 +687,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     return 'failed';
   }
 
-  /**
-   * Revokes the tokens of what went, but for those in `keep`, after the answer: a slow service holds
-   * no one up.
-   */
-  const revokeLater = (signIn: ForgottenSignIn | null, keep: readonly string[] = []) => {
-    if (signIn !== null) ports.later(() => ports.credentials.revoke(signIn, keep));
+  /** Revokes the tokens of a sign-in that went, after the answer: a slow service holds no one up. */
+  const revokeLater = (signIn: ForgottenSignIn | null) => {
+    if (signIn !== null) ports.later(() => ports.credentials.revoke(signIn));
   };
 
   /**
@@ -711,8 +711,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
 
   /**
    * Changes a connection that signs in, or acts as a service account: its name shown, or its
-   * address, which forgets its sign-in or its credentials (its tokens and client secret go, revoked
-   * as far as the service answers, and its tools), so it acts nowhere until someone signs in, or
+   * address, which forgets its sign-in or its credentials (its tokens and client secret go, a
+   * sign-in's revoked as far as the service answers, and its tools), so it acts nowhere until someone signs in, or
    * enters credentials, again. It takes no key and no other header. Null when what it acts with
    * changed meanwhile: nothing was changed.
    */
@@ -1016,8 +1016,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * Replaces what a connection acts with, whichever it held, by a key or a service account's
      * credentials: checked with the server first, so a failed check changes nothing and says why,
      * unless the person asked to save them all the same (`saveAnyway`), as adding a connection
-     * does. The connection's id, name, owner, grants and plugin stay. What went is forgotten, and
-     * its tokens revoked as far as the service answers. Who replaced it is kept with the secrets
+     * does. The connection's id, name, owner, grants and plugin stay. What went is forgotten, and a
+     * sign-in's tokens revoked as far as the service answers. A token got for a change that failed,
+     * or lost to another, is left to run out. Who replaced it is kept with the secrets
      * (`granted_by`) and said in a report line, by ids. Someone who may no longer manage by the time
      * it is saved changes nothing, and what they saved as they lost that is let go of.
      */
@@ -1102,7 +1103,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       ports.report(
         `${about(workspaceId, connectionId)}: ${personId} replaced what it acts with (${stored.settings.auth} by ${settings.auth}).`,
       );
-      revokeLater(saved.replaced, token === null ? [] : [token.token]);
+      revokeLater(saved.replaced);
       if (!(await mayStillManage(caller))) {
         await notKept(stored, stored.credentialVersion + 1, settings);
         return NOT_ALLOWED;
@@ -1176,8 +1177,8 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     },
 
     /**
-     * Removes a connection, with its key or its sign-in, grants, tools and calls. The tokens that
-     * went with it are revoked as far as the service answers.
+     * Removes a connection, with its key, its sign-in or its credentials, grants, tools and calls. A
+     * sign-in's tokens are revoked as far as the service answers.
      */
     async remove(caller: Caller, connectionId: string): Promise<McpRemoving> {
       if (!mayManageConnections(caller.role)) return NOT_ALLOWED;
