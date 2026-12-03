@@ -10,8 +10,8 @@
  *
  * `makeItemSource` puts the three together as promises, for a view that runs no effects
  * (`@consola/conversation-ui`'s `ConversationItemSource`, whose shape it answers). The host serves
- * the session's own thread and its side chats alone, and takes a file's path from the item's own
- * record, so a row names an item and never a path.
+ * the session's own thread, its side chats and its subagents' threads alone, and takes a file's
+ * path from the item's own record, so a row names an item and never a path.
  */
 import { ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
 import type { OrchestrationV2TurnItem, ThreadId, TurnItemId } from '@consola/conversation';
