@@ -13,6 +13,7 @@ import type {
 import { accountToCreate, mayStartSession, sendSignInCode } from '../../application/signIn.js';
 import { workspaceForNewSession } from '../../application/workspaces.js';
 import type { CloudConfig } from '../../../config.js';
+import { LOOPBACK_PROXIES } from '../../domain/clientAddress.js';
 import { personAsking } from '../../domain/person.js';
 import type { PersonAsking, SignedIn } from '../../domain/person.js';
 import {
@@ -148,12 +149,12 @@ function rememberedSignIn() {
 }
 
 /**
- * What Better Auth needs of the configuration: where the web app is, the secret, Google, and
- * GitHub's sign-in app if there is one.
+ * What Better Auth needs of the configuration: where the web app is, the secret, Google,
+ * GitHub's sign-in app if there is one, and the proxies in front of the API.
  */
 export type AuthSettings = Pick<
   CloudConfig,
-  'publicUrl' | 'authSecret' | 'google' | 'githubSignIn'
+  'publicUrl' | 'authSecret' | 'google' | 'githubSignIn' | 'trustedProxies'
 >;
 
 /**
@@ -173,8 +174,13 @@ export type AuthSettings = Pick<
  * when `baseURL` is https. Its cookie cache stays off, so every request reads its session from
  * the database, where `SessionStore` writes the active workspace. Its origin check keeps its
  * default. Rate limiting is turned on here, since Better Auth's default is on only when
- * NODE_ENV is production; it counts per client address from `x-forwarded-for`, which the web
- * app's proxy sets.
+ * NODE_ENV is production. It counts per client address, read from the right end of
+ * `x-forwarded-for`, where the connection's own address always is (`addClientAddress`, in
+ * `adapters/http`), past the proxies on this machine (`LOOPBACK_PROXIES`) and the deployment's
+ * (`trustedProxies`): so each of those must add to the header or set it, and a caller that is none
+ * of them is the client, whatever it wrote there. A request whose every hop is trusted (a browser
+ * on this machine, in development) has no client, and all of those share one limit. A session's
+ * `ip_address` is read the same way; nothing else here reads one.
  */
 export function createAuth(
   deps: {
@@ -215,6 +221,9 @@ export function createAuth(
     secret: config.authSecret,
     trustedOrigins: [config.publicUrl],
     rateLimit: { enabled: true },
+    advanced: {
+      ipAddress: { trustedProxies: [...LOOPBACK_PROXIES, ...config.trustedProxies] },
+    },
     onAPIError: { errorURL: config.publicUrl },
     database: drizzleAdapter(db, { provider: 'pg', schema }),
     disabledPaths,

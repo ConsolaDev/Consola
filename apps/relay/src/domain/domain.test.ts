@@ -8,6 +8,7 @@ import {
   isCredentialHeaders,
   reportedTool,
 } from './calls.js';
+import { CannotListen, addressOf, startedWords } from './doors.js';
 import { LIMITS } from './limits.js';
 import {
   APP_DOCUMENT_URI_CHARS,
@@ -442,5 +443,40 @@ describe('the run door’s calls', () => {
     ]) {
       expect(isCredentialHeaders(headers)).toBe(false);
     }
+  });
+});
+
+describe('the doors', () => {
+  it('are written as a host and port, an IPv6 host in brackets', () => {
+    expect(addressOf('127.0.0.1', 3300)).toBe('127.0.0.1:3300');
+    expect(addressOf('relay.internal', 3300)).toBe('relay.internal:3300');
+    expect(addressOf('::1', 3301)).toBe('[::1]:3301');
+    expect(addressOf('fe80::1%en0', 3301)).toBe('[fe80::1%en0]:3301');
+  });
+
+  it('say which one could not listen, where, and the failure’s code', () => {
+    expect(new CannotListen('internal door', '::1', 3301, 'EADDRINUSE').message).toBe(
+      'The internal door could not listen on [::1]:3301 (EADDRINUSE).',
+    );
+    expect(new CannotListen('run door', '10.0.0.5', 3300, null).message).toBe(
+      'The run door could not listen on 10.0.0.5:3300.',
+    );
+  });
+
+  it('say where they listen as the relay starts, and nothing secret', () => {
+    const running = {
+      runHost: '0.0.0.0',
+      runPort: 3300,
+      internalHost: '::1',
+      internalPort: 3301,
+    };
+    expect(startedWords(running, { apiUrl: 'http://127.0.0.1:3100', allowLoopback: false })).toBe(
+      'Consola relay: the run door on http://0.0.0.0:3300, the internal door on http://[::1]:3301, for the API at http://127.0.0.1:3100',
+    );
+    expect(
+      startedWords(running, { apiUrl: 'http://127.0.0.1:3100', allowLoopback: true }).endsWith(
+        ' for the API at http://127.0.0.1:3100 (loopback allowed)',
+      ),
+    ).toBe(true);
   });
 });

@@ -17,8 +17,9 @@ import { useConversationView } from '../context.ts';
 import { CopyAction } from '../copy/IconAction.tsx';
 import { DrawBoundary, PlainText } from '../items/DrawBoundary.tsx';
 import { fenceOf } from './fence.ts';
-import { allowedSrcset, imageHost, imageSourceAllowed } from './imagePolicy.ts';
+import { allowedSrcset, imageHost, imageSourceAllowed, localImagePath } from './imagePolicy.ts';
 import { isLiveAddress, linkHostHint } from './linkHost.ts';
+import { LocalImage } from './LocalImage.tsx';
 import { readMarkdown } from './pipeline.ts';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
 import { tableText } from './tableText.ts';
@@ -139,10 +140,23 @@ function MarkdownImage({
   alt,
   width,
   height,
-}: ComponentProps<'img'> & ExtraProps) {
+  'data-in-link': inLink,
+}: ComponentProps<'img'> & ExtraProps & { readonly 'data-in-link'?: string }) {
   const { imagePolicy } = useConversationView();
   if (typeof src !== 'string' || !imageSourceAllowed(imagePolicy, src)) {
-    return <BlockedImage alt={alt} src={src} />;
+    const blocked = <BlockedImage alt={alt} src={src} />;
+    const path = typeof src === 'string' ? localImagePath(src) : null;
+    if (path === null) return blocked;
+    return (
+      <LocalImage
+        alt={alt ?? ''}
+        fallback={blocked}
+        height={height}
+        inLink={inLink !== undefined}
+        path={path}
+        width={width}
+      />
+    );
   }
   // A srcset that is not a simple list of allowed images goes; the image keeps its own src.
   const drawnSrcSet = srcSet === undefined ? null : allowedSrcset(imagePolicy, srcSet);
@@ -274,11 +288,16 @@ export interface MarkdownProps {
 }
 
 function MarkdownView({ text, className, chips }: MarkdownProps): ReactNode {
-  const { imagePolicy } = useConversationView();
+  const { imagePolicy, loadLocalImage } = useConversationView();
+  const loadsLocal = loadLocalImage !== undefined;
   const components = chips === undefined ? COMPONENTS : CHIP_COMPONENTS;
   const drawn = useMemo(
-    () => readMarkdown(text, { components, rehypePlugins: [[rehypeImagePolicy, imagePolicy]] }),
-    [text, components, imagePolicy],
+    () =>
+      readMarkdown(text, {
+        components,
+        rehypePlugins: [[rehypeImagePolicy, imagePolicy, loadsLocal]],
+      }),
+    [text, components, imagePolicy, loadsLocal],
   );
   const plain = <PlainText text={text} />;
   if (drawn === null) return plain;

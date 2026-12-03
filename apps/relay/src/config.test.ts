@@ -19,18 +19,32 @@ function problemsOf(env: Record<string, string | undefined>): string[] {
 }
 
 describe('loadConfig', () => {
-  it('defaults the ports', () => {
+  it('defaults the hosts and ports, keeping INTERNAL_HOST on loopback even when HOST is set', () => {
     expect(loadConfig(valid)).toEqual({
       secret: SECRET,
       apiUrl: 'http://127.0.0.1:3100',
       host: '127.0.0.1',
       runPort: 3300,
+      internalHost: '127.0.0.1',
       internalPort: 3301,
       allowLoopback: false,
     });
     expect(
       loadConfig({ ...valid, HOST: '0.0.0.0', RUN_PORT: '4300', INTERNAL_PORT: '4301' }),
-    ).toMatchObject({ host: '0.0.0.0', runPort: 4300, internalPort: 4301 });
+    ).toMatchObject({
+      host: '0.0.0.0',
+      runPort: 4300,
+      internalHost: '127.0.0.1',
+      internalPort: 4301,
+    });
+    expect(loadConfig({ ...valid, HOST: '0.0.0.0', INTERNAL_HOST: '   ' })).toMatchObject({
+      host: '0.0.0.0',
+      internalHost: '127.0.0.1',
+    });
+    expect(loadConfig({ ...valid, HOST: '0.0.0.0', INTERNAL_HOST: ' 10.0.0.5 ' })).toMatchObject({
+      host: '0.0.0.0',
+      internalHost: '10.0.0.5',
+    });
     expect(loadConfig({ ...valid, RUN_PORT: '0', INTERNAL_PORT: '0' })).toMatchObject({
       runPort: 0,
       internalPort: 0,

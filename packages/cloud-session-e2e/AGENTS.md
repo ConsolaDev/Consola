@@ -17,12 +17,13 @@ a Consola cloud session end to end, with no Google, no credential and no
 sandbox provider. Each of its cases starts:
 
 - the cloud app as it is built, `@consola/cloud-api`'s `dist/main.js`, on a
-  PGlite folder of the test's own, with every variable it reads set by the
-  test (`DATABASE_URL`, `PORT`, `PUBLIC_URL`, a `BETTER_AUTH_SECRET`, stand-in
-  Google settings, `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`, and a
-  `PASS_PRIVATE_KEY` and a `SESSION_SECRETS_KEY` made for the run, and the
-  GitHub App's settings and
-  `BETTER_AUTH_SECRETS` empty): the app's `main.ts` loads
+  PGlite folder of the test's own, with every variable it reads (`config.ts`)
+  set by the test (`appEnvironment`: `DATABASE_URL`, `API_HOST`, `PORT`,
+  `PUBLIC_URL`, a `BETTER_AUTH_SECRET`, stand-in Google settings,
+  `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`, and a `PASS_PRIVATE_KEY` and a
+  `SESSION_SECRETS_KEY` made for the run, and `TRUSTED_PROXIES`, the GitHub
+  App's settings, GitHub sign-in's, the relay's, email's, the connections'
+  and `BETTER_AUTH_SECRETS` empty): the app's `main.ts` loads
   `apps/cloud-api/.env` for any variable left unset, and in a worktree that
   file is the developer's own. A variable set empty is unset to the app but
   set to that loader, so the file cannot fill it;

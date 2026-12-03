@@ -274,6 +274,77 @@ describe("a sent message's attachments", () => {
   });
 });
 
+describe("a sent message's images, loaded by the app", () => {
+  const loadedTimeline = (load: (attachment: ChatAttachment) => Promise<Blob | undefined>) => (
+    <ConversationTimeline loadAttachmentImage={load} projection={projectionOf([SENT])} />
+  );
+
+  it('holds a square for each image while it loads, then draws it as a thumbnail that opens the lightbox', async () => {
+    const asked: string[] = [];
+    const arrive = new Map<string, (image: Blob | undefined) => void>();
+    const { container } = await render(
+      loadedTimeline((attachment) => {
+        asked.push(attachment.id);
+        return new Promise((resolve) => arrive.set(attachment.id, resolve));
+      }),
+    );
+    await frames();
+    const message = container.querySelector('.cui-user-message') as HTMLElement;
+    const squares = () => [...message.querySelectorAll('.cui-attachment-loading')];
+    // The images alone are asked for, never the file.
+    expect([...new Set(asked)]).toEqual(['image-1', 'image-2']);
+    expect(squares().map((square) => square.getAttribute('aria-label'))).toEqual([
+      'search.png',
+      'filters.png',
+    ]);
+    const before = squares()[0]?.getBoundingClientRect();
+    expect([before?.width, before?.height]).toEqual([64, 64]);
+
+    arrive.get('image-1')?.(pngFile('search.png'));
+    await expect.poll(() => named(message, 'Preview search.png')).not.toBeNull();
+    const thumbnail = named(message, 'Preview search.png');
+    expect(thumbnail?.querySelector('img')?.src).toMatch(/^blob:/);
+    expect(thumbnail?.getBoundingClientRect().width).toBe(before?.width);
+    expect(squares()).toHaveLength(1);
+
+    arrive.get('image-2')?.(pngFile('filters.png'));
+    await expect.poll(() => named(message, 'Preview filters.png')).not.toBeNull();
+    await pressNamed(message, 'Preview filters.png');
+    await expect.poll(caption).toBe('filters.png (2/2)');
+    expect(lightbox()?.querySelector<HTMLImageElement>('.cui-lightbox-image')?.src).toMatch(
+      /^blob:/,
+    );
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(lightbox).toBeNull();
+  });
+
+  it('draws an image that does not load as a tile with its name', async () => {
+    const { container } = await render(
+      loadedTimeline((attachment) =>
+        attachment.id === 'image-1'
+          ? Promise.resolve(undefined)
+          : Promise.reject(new Error('Gone')),
+      ),
+    );
+    const message = () => container.querySelector('.cui-user-message') as HTMLElement;
+    await expect
+      .poll(() =>
+        [...message().querySelectorAll('.cui-attachment-name')].map((name) => name.textContent),
+      )
+      .toEqual(['search.png', 'filters.png', 'trace.log']);
+    expect(message().querySelector('img, .cui-attachment-loading')).toBeNull();
+  });
+
+  it('never draws a loaded image that is not a plain picture', async () => {
+    const { container } = await render(
+      loadedTimeline(async () => new Blob(['<svg/>'], { type: 'image/svg+xml' })),
+    );
+    const message = () => container.querySelector('.cui-user-message') as HTMLElement;
+    await expect.poll(() => message().querySelectorAll('.cui-attachment-name').length).toBe(3);
+    expect(message().querySelector('img')).toBeNull();
+  });
+});
+
 /** The relative luminance of a computed `rgb()`/`rgba()` colour, and its alpha. */
 function colour(value: string) {
   const [r = 0, g = 0, b = 0, alpha = 1] = (value.match(/[\d.]+/g) ?? []).map(Number);

@@ -12,6 +12,7 @@ const placeholder: AuthSettings = {
   publicUrl: 'http://localhost:5175',
   google: { clientId: 'placeholder', clientSecret: 'placeholder' },
   githubSignIn: null,
+  trustedProxies: [],
 };
 
 const { db } = openMemoryDatabase();

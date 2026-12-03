@@ -58,6 +58,21 @@ export function imageSourceAllowed(policy: ImagePolicy, src: string): boolean {
   return policy.origins.has(url.origin);
 }
 
+/**
+ * The path of a picture on the conversation's own computer, when `src` is one: an absolute path
+ * (`/tmp/shot.png`), as Markdown percent-encoded it. Never `//host/…`, which a page reads as a web
+ * address. The page never loads it: the app reads it (`loadLocalImage`).
+ */
+export function localImagePath(src: string): string | null {
+  if (!/^\/[^/\\]/.test(src)) return null;
+  try {
+    const path = decodeURIComponent(src);
+    return /^\/[^/\\]/.test(path) ? path : null;
+  } catch {
+    return src;
+  }
+}
+
 /** The ASCII whitespace HTML parts a `srcset` candidate's words on; nothing else is a space. */
 const SRCSET_SPACE = /[\t\n\f\r ]+/;
 

@@ -20,6 +20,7 @@ import {
   ProviderInstanceId,
   WsThreadRpcGroup,
 } from '@consola/conversation';
+import { AttachmentReadRpcGroup } from '@consola/conversation/attachmentRead';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
 import { SideChatsRpcGroup } from '@consola/conversation/sideChats';
 import { TurnItemImageRpcGroup } from '@consola/conversation/turnItemImage';
@@ -186,7 +187,8 @@ export const WsProjectsSearchEntriesRpc = Rpc.make(HOST_WS_METHODS.projectsSearc
 
 /**
  * Every method the client calls: the thread's, the session's two, the composer's two, an
- * attachment's upload (`@consola/conversation/attachmentUpload`), an item's images
+ * attachment's upload (`@consola/conversation/attachmentUpload`), an attached image's read
+ * (`@consola/conversation/attachmentRead`), an item's images
  * (`@consola/conversation/turnItemImage`) and the session's side chats
  * (`@consola/conversation/sideChats`), the last three Consola's own: a host without one refuses it.
  */
@@ -197,6 +199,7 @@ export const ConversationRpcGroup = WsThreadRpcGroup.add(
   WsProjectsSearchEntriesRpc,
 )
   .merge(AttachmentUploadRpcGroup)
+  .merge(AttachmentReadRpcGroup)
   .merge(TurnItemImageRpcGroup)
   .merge(SideChatsRpcGroup);
 

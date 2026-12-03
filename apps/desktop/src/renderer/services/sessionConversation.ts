@@ -1,5 +1,5 @@
 import { EnvironmentId, ThreadId } from '@consola/conversation';
-import type { ModelSelection, RuntimeMode } from '@consola/conversation';
+import type { ChatAttachment, ModelSelection, RuntimeMode } from '@consola/conversation';
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -18,6 +18,7 @@ import type {
 import { errorDisplayMessage } from '@consola/conversation-client/errors';
 import { composerCommand } from '@consola/conversation-client/operations';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
+import { readAttachmentImage } from '@consola/conversation-client/operations/attachment-read';
 import { makeSideChatStarter } from '@consola/conversation-client/operations/side-chat';
 import type {
   SideChatMessage,
@@ -66,6 +67,7 @@ import type {
   ConversationFolderQuestion,
 } from '../../shared/machineConversation';
 import type { Session } from '../../shared/workspace';
+import { AttachmentImages } from './attachmentImages';
 import { conversationBridge } from './conversationBridge';
 import type { OpenedConversation } from './conversationBridge';
 import { heldConversation, holdConversation } from './conversationRegistry';
@@ -101,6 +103,10 @@ import type { HeldConversation } from './conversationRegistry';
  * - **An MCP app's document is main's to serve** (42.43, CON-211): its address is asked of main
  *   by the session and the attachment its tool row names (`appDocumentUrl`), and its commands run
  *   through the conversation as the composer's do (`runAppCommand`).
+ * - **A message's images are the host's** (`loadAttachmentImage`): the thread names an image by the
+ *   id the host stored it under, so the window reads its bytes over the same port and keeps the
+ *   ones it drew last (`attachmentImages.ts`). An image shows the same just sent, after a restart
+ *   or in another window.
  * - **The models are the host's, of the thread's own provider.** It follows the config the host
  *   streams (`subscribeServerConfig`, as cloud-web's chat does) and hands the pane the thread's
  *   own provider instance as the host lists it (`provider`): a session keeps its harness, so
@@ -210,6 +216,14 @@ export interface SessionConversation {
    * the app's attachment, asked anew each time an app's frame opens; undefined for none.
    */
   readonly appDocumentUrl: (app: McpAppReference) => Promise<string | undefined>;
+  /**
+   * An image a message of `threadId` (the session's thread, or one of its side chats) carries, as
+   * its bytes; undefined when the host has none to give.
+   */
+  readonly loadAttachmentImage: (
+    threadId: ThreadId,
+    attachment: ChatAttachment,
+  ) => Promise<Blob | undefined>;
   /**
    * What the next message carries for the person's pick: the pick on the thread's own instance,
    * of a model its provider lists, with only the options that model offers (its thinking level,
@@ -535,6 +549,10 @@ export function openSessionConversation(
     ),
   );
 
+  const images = new AttachmentImages((threadId, attachment) =>
+    runtime.runPromise(readAttachmentImage(threadId, attachment)),
+  );
+
   runtime.runFork(
     Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
@@ -634,6 +652,9 @@ export function openSessionConversation(
     appDocumentUrl(app) {
       if (closed) return Promise.resolve(undefined);
       return ports.appDocumentAddress(sessionId, app.attachmentId);
+    },
+    loadAttachmentImage(threadId, attachment) {
+      return closed ? Promise.resolve(undefined) : images.load(threadId, attachment);
     },
     async answerFolder(answer) {
       if (closed || last.kind !== 'question' || answering.busy) return;
@@ -744,6 +765,7 @@ export function openSessionConversation(
       closed = true;
       listeners.clear();
       refused(new Error(CLOSED_WORDS));
+      images.clear();
       void runtime.dispose();
     },
   };

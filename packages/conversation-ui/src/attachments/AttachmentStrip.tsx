@@ -2,12 +2,13 @@
  * A row of attachments, as t3's chat draws them: an image is a small square thumbnail with no
  * text, which dims on hover or focus and shows a magnifier, and opens the lightbox over the row's
  * images when pressed; any other file (or an image with no preview to draw) is a tile as tall,
- * with a file's mark, its name and its size. Where the row can lose one (the composer's draft),
+ * with a file's mark, its name and its size. An image still loading is an empty square as large as
+ * its thumbnail, so nothing moves as it comes. Where the row can lose one (the composer's draft),
  * each has a round × on its top right corner.
  *
  * No name is drawn on a thumbnail, so its buttons carry it: "Preview <name>", "Remove <name>", and
  * the image's own alt text. Every image is drawn through `AttachmentImage`, so only from the
- * person's own file or a preview `attachmentPreviewAllowed` lets through.
+ * person's own file, an image the app loaded or a preview `attachmentPreviewAllowed` lets through.
  */
 import { useRef, useState } from 'react';
 
@@ -26,6 +27,8 @@ export interface StripAttachment {
   readonly sizeText: string | null;
   /** Its image, when it has one to draw: a thumbnail; else a tile with its name. */
   readonly image?: AttachmentImageSource | undefined;
+  /** Its image is on its way: an empty thumbnail holds its place. */
+  readonly loading?: boolean | undefined;
 }
 
 export function AttachmentStrip({
@@ -98,6 +101,19 @@ export function AttachmentStrip({
                     <ZoomInIcon />
                   </span>
                 </button>
+                {removeButton(attachment)}
+              </li>
+            );
+          }
+          if (attachment.loading === true) {
+            return (
+              <li className="cui-attachment" data-attachment="image" key={attachment.key}>
+                <span
+                  aria-busy="true"
+                  aria-label={attachment.name}
+                  className="cui-attachment-loading"
+                  role="img"
+                />
                 {removeButton(attachment)}
               </li>
             );
