@@ -475,9 +475,19 @@ test('conversation sessions draw recorded threads, and their composer answers in
   const sessions = sessionList(page);
   await sessions.getByText('Fix the flaky search test', { exact: true }).click();
   await expect(pane).toContainText('fails about one run in five on CI');
-  await pane.getByRole('button', { name: /^Worked/ }).click();
+  await pane.getByRole('button', { name: 'Worked for 2m 16s' }).click();
   await pane.getByRole('button', { name: /Ran 2 commands/ }).click();
+  // A command is named by what it is for; opened, its row shows it and what it printed.
+  const output = '✓ src/catalog/search.test.ts (60 tests)';
+  await expect(pane).not.toContainText(output);
+  await pane.getByRole('button', { name: /^Run the search tests 20 times/ }).click();
   await expect(pane).toContainText('pnpm --filter catalog-portal test -- search --repeat 20');
+  await expect(pane).toContainText(output);
+  // An edit's row shows its change, and says so when git has none to open.
+  await pane.getByRole('button', { name: /search\.test\.ts/ }).click();
+  await expect(pane).toContainText('await vi.advanceTimersByTimeAsync(1000);');
+  await pane.getByRole('button', { name: 'Open in Changes' }).click();
+  await expect(page.getByText('Git has no uncommitted change in that file.')).toBeVisible();
   await expect(pane).toContainText('It now drives the index with fake timers');
   await sessions.getByText('Ship the search fix', { exact: true }).click();
 

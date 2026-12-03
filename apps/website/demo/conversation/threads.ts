@@ -33,6 +33,8 @@ export const minutesAgo = (minutes: number) => DateTime.makeUnsafe(Date.now() - 
 
 /** What a turn writes, in order: each item takes the thread's next ordinal. */
 export interface TurnWriter {
+  /** How long the next item takes. */
+  takes(seconds: number): void;
   user(
     text: string,
     messageId?: MessageId,
@@ -40,7 +42,8 @@ export interface TurnWriter {
   ): void;
   reasoning(text: string): void;
   search(pattern: string, results: ItemOf<'file_search'>['results']): void;
-  command(input: string, output: string, exitCode: number): void;
+  /** A command, with what it is for in the agent's words (Claude's description of it). */
+  command(description: string, input: string, output: string, exitCode: number): void;
   fileChange(fileName: string, diff: string, additions: number, deletions: number): void;
   approval(requestId: string, prompt: string, reason: string): void;
   answer(text: string): void;
@@ -60,6 +63,22 @@ const STILL_OPEN: ReadonlySet<OrchestrationV2TurnItem['status']> = new Set([
   'running',
   'waiting',
 ]);
+
+/**
+ * An item as the thread hands it over, as the host's wire does: without a command's output or an
+ * edit's change, which a row reads once it is opened (`ThreadWriter`'s `turnItems` keep them).
+ */
+function handedOver(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (item.type === 'command_execution' && item.output !== undefined) {
+    const { output: _output, ...rest } = item;
+    return { ...rest, outputOmitted: true };
+  }
+  if (item.type === 'file_change') {
+    const { diffStr: _diffStr, ...rest } = item;
+    return rest;
+  }
+  return item;
+}
 
 /**
  * A thread being written, from nothing or from a projection: its items, and its runs, one per
@@ -103,12 +122,11 @@ export class ThreadWriter {
   ): RunId {
     const runId = RunId.make(`${this.threadId}:run-${this.runs.length + 1}`);
     let userMessageId = MessageId.make(`${runId}:message`);
-    write(
-      this.writer(runId, at, (messageId) => {
-        userMessageId = messageId ?? userMessageId;
-        return userMessageId;
-      }),
-    );
+    const { turn, now } = this.writer(runId, at, (messageId) => {
+      userMessageId = messageId ?? userMessageId;
+      return userMessageId;
+    });
+    write(turn);
     this.runs.push({
       id: runId,
       threadId: this.threadId,
@@ -122,7 +140,7 @@ export class ThreadWriter {
       status,
       requestedAt: at,
       startedAt: at,
-      completedAt: ACTIVE_RUN.has(status) ? null : at,
+      completedAt: ACTIVE_RUN.has(status) ? null : now(),
       checkpointId: null,
       contextHandoffId: null,
     });
@@ -131,7 +149,9 @@ export class ThreadWriter {
 
   /** More of turn `runId`, written at `at`. */
   extend(runId: RunId, at: DateTime.Utc, write: (turn: TurnWriter) => void): void {
-    write(this.writer(runId, at, (messageId) => messageId ?? MessageId.make(`${runId}:message`)));
+    write(
+      this.writer(runId, at, (messageId) => messageId ?? MessageId.make(`${runId}:message`)).turn,
+    );
   }
 
   /** Turn `runId` ends `status` at `at`. */
@@ -150,7 +170,11 @@ export class ThreadWriter {
     });
   }
 
-  /** The thread as the host projects it: every item visible, in the order it was written. */
+  /**
+   * The thread as the host projects it: every item visible, in the order it was written. Its rows
+   * hold what the host hands over; `turnItems` is the demo's whole record, which an opened row
+   * reads (`sessionConversation.ts`).
+   */
   projection(): OrchestrationV2ThreadProjection {
     const at = this.items.at(-1)?.updatedAt ?? DateTime.makeUnsafe(Date.now());
     const visibleTurnItems: OrchestrationV2ProjectedTurnItem[] = this.items.map(
@@ -159,7 +183,7 @@ export class ThreadWriter {
         visibility: 'local',
         sourceThreadId: this.threadId,
         sourceItemId: item.id,
-        item,
+        item: handedOver(item),
       }),
     );
     return {
@@ -210,10 +234,14 @@ export class ThreadWriter {
     runId: RunId,
     at: DateTime.Utc,
     messageIdOf: (messageId: MessageId | undefined) => MessageId,
-  ): TurnWriter {
+  ): { readonly turn: TurnWriter; readonly now: () => DateTime.Utc } {
+    let startedAt = at;
+    let clock = at;
     /** The fields of the next item: its ids, the next ordinal, and `status`. */
     const next = (kind: string, status: OrchestrationV2TurnItem['status']) => {
       const ordinal = this.items.length;
+      const from = startedAt;
+      startedAt = clock;
       return {
         id: TurnItemId.make(`${runId}:${kind}-${ordinal}`),
         threadId: this.threadId,
@@ -226,15 +254,18 @@ export class ThreadWriter {
         ordinal,
         status,
         title: null,
-        startedAt: at,
-        completedAt: STILL_OPEN.has(status) ? null : at,
-        updatedAt: at,
+        startedAt: from,
+        completedAt: STILL_OPEN.has(status) ? null : clock,
+        updatedAt: clock,
       };
     };
     const add = (item: OrchestrationV2TurnItem) => {
       this.items.push(item);
     };
-    return {
+    const turn: TurnWriter = {
+      takes: (seconds) => {
+        clock = DateTime.makeUnsafe(clock.epochMilliseconds + seconds * 1000);
+      },
       user: (text, messageId, attachments = []) =>
         add({
           ...next('user', 'completed'),
@@ -250,9 +281,10 @@ export class ThreadWriter {
         add({ ...next('reasoning', 'completed'), type: 'reasoning', text, streaming: false }),
       search: (pattern, results) =>
         add({ ...next('search', 'completed'), type: 'file_search', pattern, results }),
-      command: (input, output, exitCode) =>
+      command: (description, input, output, exitCode) =>
         add({
           ...next('command', exitCode === 0 ? 'completed' : 'failed'),
+          title: description,
           type: 'command_execution',
           input,
           output,
@@ -287,6 +319,7 @@ export class ThreadWriter {
       notice: (message) =>
         add({ ...next('notice', 'completed'), type: 'run_interrupt_result', message }),
     };
+    return { turn, now: () => clock };
   }
 }
 
@@ -303,6 +336,7 @@ export const PUSH_APPROVAL = {
   /** The rest of the turn once the person allowed the push. */
   allowed(turn: TurnWriter): void {
     turn.command(
+      'Push the branch to GitHub',
       'git push -u origin fix/flaky-search',
       "To github.com:sprocket/catalog-portal.git\n * [new branch]      fix/flaky-search -> fix/flaky-search\nbranch 'fix/flaky-search' set up to track 'origin/fix/flaky-search'.",
       0,
@@ -325,9 +359,11 @@ const RECORDED_THREADS = {
       turn.user(
         '`search.test.ts` fails about one run in five on CI. Can you find out why and fix it?',
       );
+      turn.takes(4);
       turn.reasoning(
         'A test that fails only sometimes usually waits on real time. I will look for sleeps first.',
       );
+      turn.takes(2);
       turn.search('sleep(', [
         {
           fileName: 'src/catalog/search.test.ts',
@@ -337,22 +373,28 @@ const RECORDED_THREADS = {
         },
         { fileName: 'src/catalog/index.test.ts', line: 4, preview: 'await sleep(50);' },
       ]);
+      turn.takes(19);
       turn.command(
+        'Run the search tests',
         'pnpm --filter catalog-portal test -- search',
-        ' ✗ search › returns the newest products first\n   Expected 3 results, received 2\n Test Files  1 failed (1)',
+        ' \u001b[31m✗\u001b[0m search › returns the newest products first\n   Expected 3 results, received 2\n Test Files  1 failed (1)',
         1,
       );
+      turn.takes(11);
       turn.fileChange(
         'src/catalog/search.test.ts',
         "@@ -15,6 +15,7 @@\n   it('returns the newest products first', async () => {\n+    vi.useFakeTimers();\n     index.add(products);\n-    await sleep(1000);\n+    await vi.advanceTimersByTimeAsync(1000);\n     const results = await search('lamp');\n     expect(results).toHaveLength(3);",
         2,
         1,
       );
+      turn.takes(94);
       turn.command(
+        'Run the search tests 20 times',
         'pnpm --filter catalog-portal test -- search --repeat 20',
-        ' ✓ src/catalog/search.test.ts (60 tests)\n Test Files  1 passed (1)',
+        ' \u001b[32m✓\u001b[0m src/catalog/search.test.ts (60 tests)\n Test Files  \u001b[32m1 passed\u001b[0m (1)',
         0,
       );
+      turn.takes(6);
       turn.answer(
         [
           'The test waited one second of real time for the search index to refresh. On a busy CI machine the refresh took longer, so the search ran early and found two products instead of three.',
@@ -374,7 +416,9 @@ const RECORDED_THREADS = {
       turn.user(
         'Commit the search test fix on a branch and push it, so I can open a pull request.',
       );
+      turn.takes(5);
       turn.command(
+        'Commit the fix on a new branch',
         'git switch -c fix/flaky-search && git commit -am "test: drive the search index with fake timers"',
         "Switched to a new branch 'fix/flaky-search'\n[fix/flaky-search 3f2a9c1] test: drive the search index with fake timers\n 1 file changed, 2 insertions(+), 1 deletion(-)",
         0,
@@ -392,6 +436,7 @@ const RECORDED_THREADS = {
     const thread = new ThreadWriter('catalog-cache', 'Explain the catalog cache');
     thread.turn('completed', minutesAgo(95), (turn) => {
       turn.user('How does the catalog page cache product data? I want to know before I touch it.');
+      turn.takes(3);
       turn.search('productCache', [
         {
           fileName: 'src/catalog/cache.ts',
@@ -404,6 +449,7 @@ const RECORDED_THREADS = {
           preview: 'const products = await productCache.load(ids);',
         },
       ]);
+      turn.takes(9);
       turn.answer(
         [
           'The catalog page reads products through one cache, `productCache` in `src/catalog/cache.ts`:',
