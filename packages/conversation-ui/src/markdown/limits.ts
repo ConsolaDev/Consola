@@ -225,15 +225,15 @@ export function withinLimits(source: string): boolean {
 }
 
 const MAX_TREE_DEPTH = 100;
-/** Tags that open in a text, whatever closes: at most this deep, at most this many. */
-const MAX_TAGS = 500;
+/** Tags in a text, the closing ones too: at most this many, and so at most this deep. */
+const MAX_TAGS = 800;
 /**
  * What the tree costs to parse as HTML and to draw: its nodes and its tags, each with the
  * formatting tags before it, which the HTML parser may open again around it.
  */
 const MAX_TREE_COST = 8000;
 
-const TAG = /<([a-z][a-z0-9-]*)(>?)/giu;
+const TAG = /<(\/?)([a-z][a-z0-9-]*)(>?)/giu;
 /** Tags the HTML parser opens again in the next block while they are left open. */
 const FORMATTING = /^(?:b|big|code|em|font|i|s|small|strike|strong|tt|u)$/u;
 /** Of these it keeps one open at most: the next one closes it. */
@@ -246,6 +246,8 @@ interface TreeNode {
   readonly type: string;
   readonly value?: string;
   readonly children?: readonly TreeNode[];
+  /** A table's columns. */
+  readonly align?: readonly unknown[] | null;
 }
 
 /** Throws for a tree over the limits. A remark plugin, the last of them. */
@@ -266,13 +268,16 @@ export function limitTree() {
       const [node, depth] = item;
       if (depth > MAX_TREE_DEPTH) throw new Error('nested too deeply');
       spend(formatting + (node.type === 'code' || node.type === 'table' ? FRAMED : 1));
+      // Every row is drawn with every column, however few cells it was written with.
+      if (node.type === 'table') spend((node.align?.length ?? 0) * (node.children?.length ?? 0));
       if (node.type === 'html') {
-        // Whatever looks like a tag's start counts as one, in a comment or an attribute too.
-        for (const [, named = '', bare] of (node.value ?? '').matchAll(TAG)) {
+        // Whatever looks like a tag counts as one, in a comment or an attribute too; a closing one
+        // costs as an opening one does, and lowers nothing.
+        for (const [, closes, named = '', bare] of (node.value ?? '').matchAll(TAG)) {
           tags += 1;
           if (tags > MAX_TAGS) throw new Error('too many tags');
           const name = named.toLowerCase();
-          if (FORMATTING.test(name) || LONE_FORMATTING.test(name)) {
+          if (closes === '' && (FORMATTING.test(name) || LONE_FORMATTING.test(name))) {
             const most = LONE_FORMATTING.test(name) ? 1 : bare === '>' ? MAX_ALIKE : Infinity;
             const before = alike.get(name) ?? 0;
             alike.set(name, before + 1);

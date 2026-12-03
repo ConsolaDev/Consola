@@ -261,5 +261,13 @@ export function hostileMarkdown(size: number): Readonly<Record<string, string>> 
     fenceInItems: rep('1. a\n   ~~~\n   b\n   ~~~\n'),
     quoteLazyFence: rep('> a\n```\n'),
     nestedFence: rep('> - ```\n'),
+    // Closing tags alone, and tables whose rows are drawn far wider than they are written.
+    closeFont: rep('</font>'),
+    closeMix: rep('</b></i></p></div>'),
+    closePara: rep('</b>x\n\n'),
+    closeP2: rep('</p><b>'),
+    wideRows: `${rep('|a', 500)}\n${rep('|-', 500)}\n${rep('a\n')}`,
+    wideRows2: `${rep('|a', 300)}\n${rep('|-', 300)}\n${rep('a\n', 300)}`,
+    manyWide: rep(`${rep('|a', 60)}\n${rep('|-', 60)}\n${rep('a\n', 20)}\n`),
   };
 }
