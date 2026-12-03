@@ -10,6 +10,14 @@ import { WrapIcon } from '../copy/icons.tsx';
 import { CodeTokens } from './CodeTokens.tsx';
 import { languageOfPath } from './languages.ts';
 
+/**
+ * Characters that draw nothing, or turn the text around them: what is drawn is then not what is
+ * copied. Control characters, zero-width ones, text-direction marks and tags. An emoji's own
+ * joiner is not one.
+ */
+const HIDDEN =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]/u;
+
 export interface CodeBlockProps {
   /** The code, drawn and copied exactly as it is. */
   readonly code: string;
@@ -34,6 +42,9 @@ export function CodeBlock({
         <span className="cui-code-title" data-file={title != null || undefined}>
           {title ?? language ?? 'text'}
         </span>
+        {HIDDEN.test(code) ? (
+          <span className="cui-code-hidden">Holds hidden characters</span>
+        ) : null}
         <span className="cui-code-actions">
           <IconAction
             label="Wrap lines"
@@ -43,7 +54,7 @@ export function CodeBlock({
           >
             <WrapIcon />
           </IconAction>
-          <CopyAction label="Copy code" text={code} />
+          <CopyAction label="Copy code" text={() => code} />
         </span>
       </div>
       <pre className="cui-code-pre">

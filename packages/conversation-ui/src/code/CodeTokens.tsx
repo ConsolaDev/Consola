@@ -11,7 +11,7 @@ import { memo, useLayoutEffect, useRef, useState } from 'react';
 import type { CodeLine } from './kinds.ts';
 import { codeLanguage } from './languages.ts';
 import type { CodeLanguage } from './languages.ts';
-import { colour, keepColours, keptColours } from './tokens.ts';
+import { colour, keepColours, keptColours, keptStart } from './tokens.ts';
 import type { ColouredCode } from './tokens.ts';
 
 /** One line. A block that grows draws its new lines alone, since the others stay the same object. */
@@ -34,24 +34,27 @@ const Line = memo(function Line({ line }: { readonly line: CodeLine }) {
 function useColours(code: string, language: CodeLanguage | null): ColouredCode | null {
   const [latest, setLatest] = useState<ColouredCode | null>(null);
   /** What the block was last coloured as, and whole, for the next text to carry on from. */
-  const held = useRef<{ code: string; coloured: ColouredCode } | null>(null);
+  const held = useRef<{ code: string; coloured: ColouredCode | null } | null>(null);
   const known = language === null ? undefined : keptColours(language, code);
+
+  const settled = known !== undefined && known.stage !== 'partial';
 
   useLayoutEffect(() => {
     if (language === null || code === '') return;
-    if (known !== undefined) {
-      held.current = { code, coloured: known };
+    if (settled) {
+      held.current = { code, coloured: keptColours(language, code) ?? null };
       return;
     }
     const before = held.current;
     const grewFrom = before !== null && code.startsWith(before.code) ? before.code : undefined;
-    const from = before?.coloured.language === language ? before.coloured : null;
-    return colour(language, code, from, (coloured, done) => {
+    const from =
+      before?.coloured?.language === language ? before.coloured : keptStart(language, code);
+    return colour(language, code, from, (coloured) => {
       held.current = { code, coloured };
+      keepColours(code, coloured, grewFrom);
       setLatest(coloured);
-      if (done) keepColours(code, coloured, grewFrom);
     });
-  }, [code, language, known]);
+  }, [code, language, settled]);
 
   return known ?? (latest?.language === language ? latest : null);
 }

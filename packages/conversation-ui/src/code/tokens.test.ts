@@ -5,7 +5,19 @@ import type { Tokenizer } from './highlighter.ts';
 import type { CodeLine, TokenKind } from './kinds.ts';
 import { CODE_LANGUAGES } from './languages.ts';
 import type { CodeLanguage } from './languages.ts';
-import { advance, colouredPart, keepColours, keptColours, MAX_COLOURED_CHARS } from './tokens.ts';
+import {
+  advance,
+  colouredPart,
+  keepColours,
+  keptColours,
+  FIRST_LINES,
+  keptStart,
+  leftPlain,
+  MAX_COLOURED_CHARS,
+  MAX_LINE_CHARS,
+  MOST_MS,
+  SLOW_LINE_MS,
+} from './tokens.ts';
 import type { ColouredCode } from './tokens.ts';
 
 const textOf = (lines: readonly CodeLine[]) =>
@@ -18,10 +30,14 @@ const drawn = (coloured: ColouredCode) =>
 function whole(tokenizer: Tokenizer, language: CodeLanguage, code: string): ColouredCode {
   let from: ColouredCode | null = null;
   for (;;) {
-    const { coloured, done } = advance(tokenizer, language, from, code);
-    if (done) return coloured;
-    from = coloured;
+    from = advance(tokenizer, language, from, code);
+    if (from.stage !== 'partial') return from;
   }
+}
+
+function uncut(coloured: ColouredCode | null): ColouredCode {
+  if (coloured === null) throw new Error('Nothing was coloured.');
+  return coloured;
 }
 
 /** The kind each piece of text was given. */
@@ -128,13 +144,13 @@ describe('colouring code', () => {
     const tokenizer = await loadTokenizer('typescript');
     const code = `/* a comment\nover lines */\nconst a = \`one\n\${two}\`;\n${'const b = 2;\n'.repeat(30)}export {};`;
     let read = 0;
-    const counting: Tokenizer = (text, state) => {
+    const counting: Tokenizer = (text, state, limitMs) => {
       read += text.length;
-      return tokenizer(text, state);
+      return tokenizer(text, state, limitMs);
     };
     let from: ColouredCode | null = null;
     for (let end = 1; end <= code.length; end += 1) {
-      const { coloured } = advance(counting, 'typescript', from, code.slice(0, end), () => 0);
+      const coloured = advance(counting, 'typescript', from, code.slice(0, end), () => 0);
       expect(drawn(coloured)).toBe(code.slice(0, end));
       if (from !== null) {
         // A line drawn before is the same line, so it is not drawn again.
@@ -151,19 +167,145 @@ describe('colouring code', () => {
   it('starts again when the text it carried on from changed', async () => {
     const tokenizer = await loadTokenizer('typescript');
     const first = whole(tokenizer, 'typescript', 'const a = 1;\nconst b = 2;\n');
-    const { coloured } = advance(tokenizer, 'typescript', first, '// other\nconst b = 2;\n');
+    const coloured = advance(tokenizer, 'typescript', first, '// other\nconst b = 2;\n');
     expect(drawn(coloured)).toBe('// other\nconst b = 2;\n');
     expect(coloured.lines[0]?.[0]?.kind).toBe('comment');
   });
 
-  it('stops for the page after a slice', async () => {
+  it('stops for the page after a slice, the clock read after every line', async () => {
     const tokenizer = await loadTokenizer('json');
     const code = '{"a": 1}\n'.repeat(500);
     let clock = 0;
-    const { coloured, done } = advance(tokenizer, 'json', null, code, () => (clock += 10));
-    expect(done).toBe(false);
-    expect(coloured.lines).toHaveLength(10);
+    const coloured = advance(tokenizer, 'json', null, code, () => (clock += 4));
+    expect(coloured.stage).toBe('partial');
+    expect(coloured.lines).toHaveLength(2);
+    expect(coloured.spentMs).toBe(8);
     expect(code.startsWith(coloured.text)).toBe(true);
+  });
+
+  it('gives up on a block with a slow line, and leaves it plain from there', async () => {
+    const tokenizer = await loadTokenizer('json');
+    const code = '{"a": 1}\n{"b": 2}\n{"c": 3}\n';
+    let clock = 0;
+    let limits: number[] = [];
+    const slow: Tokenizer = (text, state, limitMs) => {
+      limits.push(limitMs);
+      clock += text.includes('b') ? SLOW_LINE_MS + 1 : 0;
+      return tokenizer(text, state, limitMs);
+    };
+    // A language's first lines are given more, as its regexes are made then.
+    expect(advance(slow, 'json', null, code, () => clock).stage).not.toBe('gave-up');
+    whole(slow, 'json', '[1]\n'.repeat(FIRST_LINES));
+    const coloured = advance(slow, 'json', null, code, () => clock);
+    expect(coloured.stage).toBe('gave-up');
+    expect(drawn(coloured)).toBe('{"a": 1}\n');
+    // Grown or asked again, it stays given up on, with nothing read.
+    limits = [];
+    expect(advance(slow, 'json', coloured, `${code}{"d": 4}\n`, () => clock)).toBe(coloured);
+    expect(limits).toEqual([]);
+  });
+
+  it('keeps the time a block took as it grows, and gives each line only what is left', async () => {
+    const tokenizer = await loadTokenizer('json');
+    let clock = 0;
+    const limits: number[] = [];
+    const steady: Tokenizer = (text, state, limitMs) => {
+      limits.push(limitMs);
+      clock += 200;
+      return tokenizer(text, state, limitMs);
+    };
+    let from: ColouredCode | null = null;
+    let code = '';
+    for (let grown = 0; grown < 40; grown += 1) {
+      code += '{"a": 1}\n';
+      from = advance(steady, 'json', from, code, () => clock);
+    }
+    expect(from?.stage).toBe('gave-up');
+    expect(from?.spentMs).toBe(MOST_MS);
+    expect(limits).toHaveLength(MOST_MS / 200);
+    expect(limits.at(-1)).toBe(200);
+    // Another text in the same block carries the time on.
+    const other = advance(
+      steady,
+      'json',
+      { ...uncut(from), stage: 'partial' },
+      '[1]\n',
+      () => clock,
+    );
+    expect(other.stage).toBe('gave-up');
+  });
+
+  it('asks no grammar to read a very long line, or one that repeats a character at length', async () => {
+    expect(leftPlain('x'.repeat(MAX_LINE_CHARS + 1))).toBe(true);
+    expect(leftPlain(`a${'<'.repeat(101)}b`)).toBe(true);
+    expect(leftPlain(`${' '.repeat(200)}const a = 1;`)).toBe(false);
+    expect(leftPlain(`// ${'-'.repeat(80)}`)).toBe(false);
+    const asked: string[] = [];
+    const tokenizer = await loadTokenizer('json');
+    const noting: Tokenizer = (text, state, limitMs) => {
+      asked.push(text);
+      return tokenizer(text, state, limitMs);
+    };
+    const code = `{"a": "${'ab'.repeat(300)}"}\n[${'<'.repeat(200)}\n{"b": 2}`;
+    expect(drawn(whole(noting, 'json', code))).toBe(code);
+    expect(asked).toEqual(['{"b": 2}']);
+  });
+
+  // Nothing can stop a regex half way, so no grammar may hold one that takes exponential time.
+  // These are the lines that did (CSS's and SCSS's escapes, Go's structs), and the shapes the
+  // fuzzing that found them was made of. The bound is wide, for a loaded machine: exponential
+  // time is minutes.
+  it('reads a hostile line in any language, as long as one is read, in bounded time', async () => {
+    const back = '\\';
+    const units = [
+      ...[
+        `a${back}`,
+        `${back}a`,
+        `.a${back}aa`,
+        back,
+        '{',
+        '(',
+        '<',
+        '[',
+        '"',
+        '`',
+        '~',
+        'a<',
+        'a(',
+      ],
+      ...[
+        '(a,',
+        '<a ',
+        'a ',
+        'a_',
+        'A',
+        '1.',
+        '$(',
+        '${',
+        '/*',
+        '//',
+        '- ',
+        '# ',
+        '=>',
+        'a.',
+        '<<',
+      ],
+    ];
+    let slowest = { ms: 0, what: '' };
+    for (const language of CODE_LANGUAGES) {
+      const tokenizer = await loadTokenizer(language);
+      for (const before of ['', 'a', '{', '(', '.']) {
+        for (const unit of units) {
+          const line = (before + unit.repeat(MAX_LINE_CHARS)).slice(0, MAX_LINE_CHARS);
+          if (leftPlain(line)) continue;
+          const startedAt = performance.now();
+          tokenizer(line, undefined, 1000);
+          const ms = performance.now() - startedAt;
+          if (ms > slowest.ms) slowest = { ms, what: `${language} ${before}|${unit}` };
+        }
+      }
+    }
+    expect(slowest.ms, slowest.what).toBeLessThan(3000);
   });
 
   it('colours the start of a very long text alone', async () => {
@@ -175,6 +317,17 @@ describe('colouring code', () => {
     expect(colouredPart('x'.repeat(MAX_COLOURED_CHARS + 1))).toBe('');
     const coloured = whole(await loadTokenizer('typescript'), 'typescript', code);
     expect(drawn(coloured)).toBe(part);
+  });
+
+  it('finds the longest block kept that a text starts with', async () => {
+    const tokenizer = await loadTokenizer('yaml');
+    const short = 'name: a\n';
+    const longer = 'name: a\non: push\n';
+    keepColours(short, whole(tokenizer, 'yaml', short));
+    keepColours(longer, whole(tokenizer, 'yaml', longer));
+    expect(keptStart('yaml', `${longer}jobs: {}`)?.text).toBe(longer);
+    expect(keptStart('yaml', 'name: b')).toBeNull();
+    expect(keptStart('json', longer)).toBeNull();
   });
 
   it('keeps what it coloured, and a longer block in place of the one it grew from', async () => {

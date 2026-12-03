@@ -34,7 +34,7 @@ describe('the names of languages', () => {
   it('reads a file’s language from its name', () => {
     for (const [path, language] of [
       ['src/catalog/search.test.ts', 'typescript'],
-      ['C:\\sprocket\\deploy.PS1', 'powershell'],
+      [String.raw`C:\sprocket\deploy.PS1`, 'powershell'],
       ['Dockerfile', 'docker'],
       ['Makefile', 'make'],
       ['.gitignore', 'ini'],

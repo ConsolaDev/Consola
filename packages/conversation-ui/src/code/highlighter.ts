@@ -9,20 +9,12 @@ import {
   createShikiPrimitive,
   getLastGrammarStateFromMap,
 } from '@shikijs/primitive';
-import type { ThemeRegistration } from '@shikijs/primitive';
+import type { LanguageRegistration, ThemeRegistration } from '@shikijs/primitive';
 
 import { GRAMMARS } from './grammars.ts';
 import { PLAIN_SCOPES, TOKEN_KINDS } from './kinds.ts';
 import type { CodeLine, CodeToken, TokenKind } from './kinds.ts';
 import type { CodeLanguage } from './languages.ts';
-
-/** A line longer than this is drawn plain: a grammar's regexes can take long on one. */
-const MAX_LINE_CHARS = 1000;
-/**
- * The most one line may take before the rest of it is drawn plain. A language's first lines are
- * its slowest, as its regexes are made when they are first used.
- */
-const LINE_TIME_LIMIT_MS = 500;
 
 const KINDS = Object.keys(TOKEN_KINDS) as TokenKind[];
 /** A kind's colour in the theme, which only says which kind a token is: the page's CSS colours it. */
@@ -80,29 +72,72 @@ function lineOf(
   return pieces;
 }
 
+const GO_ONE_LINE_STRUCT = String.raw`(?<=\{)((?:\s*(?:(?:\w+,\s*)+{0,1}\w+\s+)?`;
+
+/**
+ * A grammar's regex that a short hostile line would hold the page with, in the form used instead.
+ * Nothing can stop a regex half way, so the two kinds that fuzzing found to take exponential time
+ * (`tokens.test.ts` keeps it so) never run:
+ *
+ * - CSS's and SCSS's escapes (`\\(?:\h{1,6}|.)`) match one text in many ways. `\\.` matches the same
+ *   names in one, since the hex digits after the first are letters of the name anyway.
+ * - Go's rule for a struct written on one line nests a repeat in a repeat. It matches nothing.
+ */
+function safeRegex(pattern: string): string {
+  if (pattern.startsWith(GO_ONE_LINE_STRUCT)) return '(?!)';
+  return pattern.replaceAll(String.raw`\\(?:\h{1,6}|.)`, String.raw`\\.`);
+}
+
+const REGEX_KEYS = new Set(['match', 'begin', 'end', 'while']);
+
+/** A grammar with every regex in it safe, copied. */
+function withSafeRegexes<Part>(part: Part): Part {
+  if (Array.isArray(part)) return part.map(withSafeRegexes) as Part;
+  if (part === null || typeof part !== 'object') return part;
+  return Object.fromEntries(
+    Object.entries(part).map(([key, value]) => [
+      key,
+      REGEX_KEYS.has(key) && typeof value === 'string' ? safeRegex(value) : withSafeRegexes(value),
+    ]),
+  ) as Part;
+}
+
+const safeGrammars = new Map<string, LanguageRegistration>();
+
+/** The grammar Shiki is given: safe, and the same object each time one is asked for. */
+function safeGrammar(registration: LanguageRegistration): LanguageRegistration {
+  const made = safeGrammars.get(registration.name);
+  if (made !== undefined) return made;
+  // A grammar that comes later must not change one already in use: a state kept between two
+  // updates belongs to the grammar it was read from.
+  const safe = { ...withSafeRegexes(registration), embeddedLangsLazy: [] };
+  safeGrammars.set(registration.name, safe);
+  return safe;
+}
+
 /** Where a language's grammar stands after a line; opaque to whoever keeps it. */
 export type LineState = ReturnType<typeof getLastGrammarStateFromMap>;
 
-/** Colours lines of one language, each from where the lines before it left off. */
+/**
+ * Colours lines of one language, each from where the lines before it left off. A line that takes
+ * longer than `limitMs` is coloured as far as it got.
+ */
 export type Tokenizer = (
   text: string,
   state: LineState,
+  limitMs: number,
 ) => { readonly lines: readonly CodeLine[]; readonly state: LineState };
 
 /** A language's tokenizer. Rejects when its grammar cannot be loaded. */
 export async function loadTokenizer(language: CodeLanguage): Promise<Tokenizer> {
   const { default: registrations } = await GRAMMARS[language]();
-  // A grammar that comes later must not change one already in use: a state kept between two
-  // updates belongs to the grammar it was read from.
-  shiki.loadLanguageSync(
-    ...registrations.map((registration) => ({ ...registration, embeddedLangsLazy: [] })),
-  );
-  return (text, state) => {
+  shiki.loadLanguageSync(...registrations.map(safeGrammar));
+  return (text, state, limitMs) => {
     const tokens = codeToTokensBase(shiki, text, {
       lang: language,
       theme: THEME_NAME,
-      tokenizeMaxLineLength: MAX_LINE_CHARS,
-      tokenizeTimeLimit: LINE_TIME_LIMIT_MS,
+      // Zero would be no limit.
+      tokenizeTimeLimit: Math.max(1, limitMs),
       ...(state === undefined ? {} : { grammarState: state }),
     });
     const parts = text.split(/(\r?\n)/u);
