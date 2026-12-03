@@ -26,8 +26,7 @@ API's database, keys or tenants.
 **Two doors, on two listeners**, so a firewall can tell them apart:
 
 - **The run door** (`HOST`, `127.0.0.1`; `RUN_PORT`, 3300), for sandboxes:
-  `/mcp/{server}` (Streamable HTTP), with `Authorization: Bearer <run token>`,
-  and unauthenticated `GET /healthz` for load-balancer and kubelet probes.
+  `/mcp/{server}` (Streamable HTTP), with `Authorization: Bearer <run token>`.
   Per MCP session the relay is an MCP server to the agent's CLI and an MCP
   client to the server, never a byte pipe: it lists and admits only the tools
   the run was given, reads only the MCP app documents of those tools ("MCP
@@ -36,8 +35,9 @@ API's database, keys or tenants.
   `INTERNAL_PORT`, 3301), for the API alone, never exposed to the internet:
   `POST /internal/probe` with `Authorization: Bearer <RELAY_SECRET>`, which
   connects to a server with the credential the API sends and answers its tools,
-  so the API itself never connects to a customer's address, and unauthenticated
-  `GET /healthz` for probes.
+  so the API itself never connects to a customer's address.
+
+Both doors also answer `GET /healthz`, with no token ("The health check").
 
 What it asks the API, with `RELAY_SECRET` (`apps/cloud-api/AGENTS.md`, "The
 relay"): `POST /api/relay/resolve` (what a run's token reaches on one server,
@@ -272,11 +272,10 @@ holds to, as Claude's CLI was seen to behave against it (Linear CON-227's
 spike: `server/discover` first, never a `DELETE`, a 404 answered by a new
 session, a 401 marking the server failed):
 
-- **`/mcp/{server}` and `GET /healthz` only**: `/mcp/{server}` takes a name
-  files give a server (`SERVER_NAME_PATTERN`); `GET /healthz` answers 200
-  `{"ok":true}` (`Cache-Control: no-store`) with no token, no body read, no API
-  call and no log (non-GET on `/healthz` is 405); anything else is a 404. The
-  server speaks web-standard `Request` and `Response` (the SDK's
+- **`/mcp/{server}` alone**, a name files give a server
+  (`SERVER_NAME_PATTERN`); anything else is a 404. `/healthz` never reaches it:
+  it is answered first ("The health check"). The server speaks web-standard
+  `Request` and `Response` (the SDK's
   `WebStandardStreamableHTTPServerTransport`, which its Node transport only
   wraps), so the listener carries bytes and nothing more.
 - **The run's token first.** `Authorization: Bearer <token>` with a token of
@@ -466,11 +465,25 @@ as two SHA-256 digests in constant time (`bearerCheck`) before the body is
 read, and exactly `{ url, headers }` (an address of at most 2048 characters,
 a credential's headers: `isCredentialHeaders`). It answers 200 with `probe`'s
 answer, which the API's `readProbeAnswer` reads strictly, within
-`LIMITS.connectMs` whatever the server does, never cached. It also answers
-unauthenticated `GET /healthz` with 200 `{"ok":true}`
-(`Cache-Control: no-store`), reading no body, calling nothing and logging
-nothing (non-GET on `/healthz` is 405). Only the run door
+`LIMITS.connectMs` whatever the server does, never cached. Only the run door
 is routed by the development tunnel.
+
+## The health check
+
+`GET /healthz`, for load-balancer and kubelet probes, is one handler in front
+of both doors (`withHealth` in `adapters/node/health.ts`, put there by
+`compose.ts`), so the doors cannot answer it differently. It takes no token,
+reads no body, calls nothing and logs nothing. Every answer is JSON with
+`Cache-Control: no-store`:
+
+- **200 `{"ok":true}`** while the relay runs.
+- **503 `{"ok":false}`** once it is stopping, on both doors. `close` turns the
+  503 on first, then ends the sessions while the doors still listen, then stops
+  the doors.
+- **405 `{"error":"method_not_allowed"}`**, with `Allow: GET`, for any other
+  method.
+
+Every other path (`/healthz/more` too) is the door's.
 
 ## The rings
 
@@ -481,8 +494,9 @@ that speaks it:
 - `src/domain/` holds the rules and the values they speak of (`refused.ts`:
   why the guard refuses a connection; `limits.ts`, `tools.ts`, `words.ts`
   and `calls.ts`: the numbers, a server's tools, what the relay says and how
-  a run's calls are held and recorded), and `src/application/` the use cases
-  and their ports (`ports.ts`, `probe.ts`, `runDoor.ts`, `resolveCache.ts`,
+  a run's calls are held and recorded; `doors.ts`: how the doors' addresses
+  are written, and the error of one that cannot listen), and
+  `src/application/` the use cases and their ports (`ports.ts`, `probe.ts`, `runDoor.ts`, `resolveCache.ts`,
   `reporter.ts`). Both are pure: no package, no `node:` builtin, and no
   global that reaches the machine, the network or the clock
   (`MACHINE_GLOBALS`: `fetch`, timers, `Date`, `crypto`, `console`,
@@ -495,9 +509,10 @@ that speaks it:
 - `src/adapters/mcp` is MCP, both ways, over `@modelcontextprotocol/sdk`
   alone (`upstream.ts`, `runServer.ts`): it is handed the guard's `fetch`,
   never builds one.
-- `src/adapters/node` is the listeners and the internal door (`server.ts`,
-  `internalDoor.ts`), over `node:http`'s server alone, and the hash and the
-  comparison of the secret and a run token's tag (`hasher.ts`), over
+- `src/adapters/node` is the listeners, the health check and the internal door
+  (`server.ts`, `health.ts`, `internalDoor.ts`), over `node:http`'s server
+  alone, and the hash and the comparison of the secret and a run token's tag
+  (`hasher.ts`), over
   `node:crypto`'s `createHash`, `createHmac` and `timingSafeEqual` alone.
 - No adapter reads the environment: `src/config.ts` is a pure parser of it,
   `src/compose.ts` the one place adapters are built, and `src/main.ts` the
@@ -541,15 +556,27 @@ the API (`ci-scope.mjs`).
   connection out go to this machine's loopback (development and tests, against
   a stub server); `false` or unset, never. Any other value refuses to start.
 
+As it starts, the relay prints the address each door really listens on (for
+`HOST=localhost`, `127.0.0.1` or `[::1]`). When a door cannot listen, the
+relay prints that door's name, host and port and the failure's code
+(`CannotListen`), nothing else of the configuration, and exits.
+
 ## Before deploying
 
 The two doors listen on separate hosts (`HOST` for the run door;
 `INTERNAL_HOST` for the internal door, defaulting to `127.0.0.1` even when
-`HOST` is set), and both answer unauthenticated `GET /healthz` for load-balancer
-and kubelet probes. When deploying with `INTERNAL_HOST` set to a non-loopback
+`HOST` is set). When deploying with `INTERNAL_HOST` set to a non-loopback
 interface (such as `0.0.0.0` behind an internal ClusterIP Service), keep
 `INTERNAL_PORT` unreachable from the internet via network policy / firewall so
 only the API can reach it.
+
+**In Kubernetes, probe only the run door.** Both doors answer `GET /healthz`
+("The health check"), but Kubernetes probes the pod's own IP. `INTERNAL_HOST`
+defaults to `127.0.0.1`, which a probe of the pod's IP never reaches, so a
+probe of the internal door would always fail. Probe it only when
+`INTERNAL_HOST` is set to an address outside loopback. The run door needs
+`HOST=0.0.0.0` (or the pod's IP) for the same reason. Probing one door is
+enough: they are one process, and both answer 503 once it is stopping.
 
 ## Tests
 
@@ -588,7 +615,8 @@ probe without a signal does not typecheck; the session ended, and a call's
 result, its tool's error, the server's MCP error (the credential redacted)
 and the caller's own abort, and an app's document read through the guard (its
 policy kept, the server's error its own, a document past the cap refused).
-`domain/domain.test.ts` holds the canonical JSON,
+`domain/domain.test.ts` holds the canonical JSON, the doors' addresses as
+written and what the relay says as it starts or cannot,
 the limits (the API's, read from its reader), the depth, the words, the
 cleaning of a server's, the credential masked everywhere (keys,
 `__proto__`, 100 000 levels), the run token's shape, a credential's
@@ -632,15 +660,20 @@ another token or server, a session the door ended, the idle sweep, the
 sessions of a run (initializes that come together included) and closing.
 `adapters/node/node.test.ts` holds the hash, the secret compared as two
 32-byte digests (`timingSafeEqual` spied), the run token's tag (the test
-vector the API's `relayTokens.test.ts` holds too), the internal door and the
-listeners (a connection whose body had not arrived when it was answered is
-ended with the answer, `Connection: close`); `adapters/api/relayApi.test.ts` the API's routes against
+vector the API's `relayTokens.test.ts` holds too), the health check, the
+internal door and the listeners (a connection whose body had not arrived when
+it was answered is ended with the answer, `Connection: close`; each door on
+its own host, a part that needs `::1` and is skipped where it cannot be bound;
+the run door stopped when the internal one cannot listen, and the error naming
+the door that failed); `adapters/api/relayApi.test.ts` the API's routes against
 `fakeApi.ts`. `relay.test.ts` holds the whole: the relay `startRelay`
 builds, on port 0, asking `fakeApi.ts`, reaching `stubMcpServer.ts`, driven
 by the SDK's client as an agent's CLI: only its tools, a wrong token (a
 forged tag never asked of the API), a flood of forged tokens that stops no
 minted one, a session under another token, `server/discover`, a redirect,
-the internal door, lists asked together reaching the server once, a report
+the internal door, the health check on both doors (its 503 while sessions are
+still ending included), the start-up error, lists asked together reaching the
+server once, a report
 for every call, the credential masked and progress passed on, a grant
 removed, a run that ended mid-session, an idle session the sweep ends, and
 an MCP app end to end (its tool passed with its `_meta.ui`, its document read

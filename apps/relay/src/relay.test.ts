@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Clock } from './application/ports.js';
-import { SWEEP_EVERY_MS, startRelay, systemClock } from './compose.js';
+import { CannotListen, SWEEP_EVERY_MS, startRelay, systemClock } from './compose.js';
 import type { RunningRelay } from './compose.js';
 import type { RelayConfig } from './config.js';
 import { LIMITS } from './domain/limits.js';
@@ -332,16 +332,73 @@ describe('the relay', () => {
       expect(ok.headers.get('cache-control')).toBe('no-store');
       expect(await ok.json()).toEqual({ ok: true });
 
-      const posted = await fetch(`http://127.0.0.1:${port}/healthz`, { method: 'POST' });
-      expect(posted.status).toBe(405);
-      const deleted = await fetch(`http://127.0.0.1:${port}/healthz`, { method: 'DELETE' });
-      expect(deleted.status).toBe(405);
+      for (const method of ['POST', 'DELETE', 'HEAD']) {
+        const refused = await fetch(`http://127.0.0.1:${port}/healthz`, { method });
+        expect([method, refused.status]).toEqual([method, 405]);
+        expect(refused.headers.get('allow')).toBe('GET');
+        expect(refused.headers.get('cache-control')).toBe('no-store');
+      }
       const missing = await fetch(`http://127.0.0.1:${port}/healthz/more`);
       expect(missing.status).toBe(404);
     }
     expect(api.asked).toEqual([]);
     expect(api.calls).toEqual([]);
     expect(lines).toEqual([]);
+  });
+
+  it('answers 503 on /healthz at both doors while it stops, until its sessions have ended', async () => {
+    // The server answers the request that ends its session only when the test lets it, and the
+    // relay waits 20 s for that, not its usual 2 s. So the relay is still stopping while the test
+    // looks, even on a busy machine.
+    const limits: { closeMs: number } = LIMITS;
+    const waiting = vi.spyOn(limits, 'closeMs', 'get').mockReturnValue(20_000);
+    let letEnd = (): void => {};
+    const endAfter = new Promise<void>((done) => {
+      letEnd = done;
+    });
+    try {
+      const { relay, server, stop } = await setUp({ stub: { endAfter } });
+      await agent(relay);
+      const stopping = stop();
+      await until(
+        () => server.requests.some((request) => request.method === 'DELETE'),
+        'the relay to end the server’s session',
+      );
+      for (const port of [relay.runPort, relay.internalPort]) {
+        const answer = await fetch(`http://127.0.0.1:${port}/healthz`);
+        expect(answer.status).toBe(503);
+        expect(answer.headers.get('content-type')).toBe('application/json');
+        expect(answer.headers.get('cache-control')).toBe('no-store');
+        expect(await answer.json()).toEqual({ ok: false });
+      }
+      expect(server.ended).toEqual([]);
+      letEnd();
+      await stopping;
+      expect(server.ended).toHaveLength(1);
+    } finally {
+      letEnd();
+      waiting.mockRestore();
+    }
+  });
+
+  it('names the door that could not listen, and nothing else of its configuration', async () => {
+    const { relay, api } = await setUp();
+    const failed: unknown = await startRelay(
+      {
+        secret: RELAY_SECRET,
+        apiUrl: api.apiUrl,
+        host: '127.0.0.1',
+        runPort: 0,
+        internalHost: '127.0.0.1',
+        internalPort: relay.internalPort,
+        allowLoopback: true,
+      },
+      { log: () => {}, clock: systemClock },
+    ).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(CannotListen);
+    expect(failed).toMatchObject({
+      message: `The internal door could not listen on 127.0.0.1:${relay.internalPort} (EADDRINUSE).`,
+    });
   });
 
   it('lists asked together in one session reach the server once', async () => {

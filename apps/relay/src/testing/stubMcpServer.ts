@@ -130,6 +130,8 @@ export type StubOptions = {
   pageSize?: number;
   /** Answers each `tools/list` this many milliseconds late. */
   listDelayMs?: number;
+  /** Takes a `DELETE` at once, but ends the session and answers only once this has settled. */
+  endAfter?: Promise<void>;
   /** Answers 401, with a body, to any request whose `header` is not `value`. */
   key?: { header: string; value: string };
   /**
@@ -290,6 +292,7 @@ export async function startStubMcpServer(options: StubOptions = {}): Promise<Stu
       response.writeHead(401, { 'content-type': 'text/plain' }).end(STUB_REFUSAL_BODY);
       return;
     }
+    if (request.method === 'DELETE') await options.endAfter;
     const id = request.headers['mcp-session-id'];
     let transport = typeof id === 'string' ? sessions.get(id) : undefined;
     if (transport === undefined) {

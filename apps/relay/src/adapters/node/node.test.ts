@@ -1,9 +1,13 @@
 import { timingSafeEqual } from 'node:crypto';
-import { connect } from 'node:net';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import { connect, createServer } from 'node:net';
+import type { Server as NetServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { UpstreamTarget } from '../../application/ports.js';
 import type { ProbeAnswer } from '../../application/probe.js';
+import { CannotListen, addressOf } from '../../domain/doors.js';
 import { bearerCheck, runTokenCheck, sha256 } from './hasher.js';
+import { HEALTH_PATH, withHealth } from './health.js';
 import { createInternalDoor } from './internalDoor.js';
 import { readCapped, serveRelay } from './server.js';
 import type { Handler } from './server.js';
@@ -14,7 +18,8 @@ vi.mock('node:crypto', async (importOriginal) => {
 });
 
 /**
- * The listeners, the internal door and the hash, on loopback: no test reaches the network.
+ * The listeners, the health check, the internal door and the hash, on loopback: no test reaches
+ * the network.
  */
 
 const SECRET = 'sprocket-relay-secret-0123456789abcdefghij';
@@ -197,17 +202,66 @@ describe('the internal door', () => {
     expect(door.asked).toEqual([]);
   });
 
-  it('answers GET /healthz with no auth, no body read, no probe and no log, and refuses other methods', async () => {
-    const door = internalDoor(async () => TOOLS);
-    const ok = await door.handle(new Request('http://relay.internal/healthz', { method: 'GET' }));
+  it('answers 500 for a probe that failed in the relay, quoting nothing', async () => {
+    const door = internalDoor(async () => {
+      throw new TypeError(`Cannot read ${KEY}`);
+    });
+    const answer = await door.handle(probeRequest());
+    expect(answer.status).toBe(500);
+    const text = await answer.text();
+    expect(text).not.toContain('sk-sprocket');
+    expect(door.lines.join('\n')).not.toContain('sk-sprocket');
+    expect(door.lines).toEqual(['the internal door’s probe failed in the relay: TypeError']);
+  });
+});
+
+describe('the health check', () => {
+  /** A door behind the health check, which records what reached it. */
+  function behind(stopping: () => boolean = () => false) {
+    const reached: string[] = [];
+    const handle = withHealth(async (request) => {
+      reached.push(new URL(request.url).pathname);
+      return new Response('the door');
+    }, stopping);
+    return { handle, reached };
+  }
+  const health = (method = 'GET') => new Request(`http://relay.invalid${HEALTH_PATH}`, { method });
+
+  it('answers GET itself, with no token, and the door never sees it', async () => {
+    const { handle, reached } = behind();
+    const ok = await handle(health());
     expect(ok.status).toBe(200);
     expect(ok.headers.get('content-type')).toBe('application/json');
     expect(ok.headers.get('cache-control')).toBe('no-store');
     expect(await ok.json()).toEqual({ ok: true });
+    expect(reached).toEqual([]);
+  });
 
+  it('answers 503 once the relay is stopping', async () => {
+    let stopping = false;
+    const { handle, reached } = behind(() => stopping);
+    expect((await handle(health())).status).toBe(200);
+    stopping = true;
+    const answer = await handle(health());
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get('content-type')).toBe('application/json');
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(await answer.json()).toEqual({ ok: false });
+    expect(reached).toEqual([]);
+  });
+
+  it('refuses any other method, its body unread, and says which it takes', async () => {
+    const { handle, reached } = behind();
+    for (const method of ['HEAD', 'POST', 'PUT', 'DELETE']) {
+      const refused = await handle(health(method));
+      expect([method, refused.status]).toEqual([method, 405]);
+      expect(refused.headers.get('allow')).toBe('GET');
+      expect(refused.headers.get('cache-control')).toBe('no-store');
+      expect(await refused.json()).toEqual({ error: 'method_not_allowed' });
+    }
     let pulled = false;
-    const posted = await door.handle(
-      new Request('http://relay.internal/healthz', {
+    const posted = await handle(
+      new Request(`http://relay.invalid${HEALTH_PATH}`, {
         method: 'POST',
         body: new ReadableStream<Uint8Array>(
           {
@@ -223,33 +277,17 @@ describe('the internal door', () => {
       } as RequestInit),
     );
     expect(posted.status).toBe(405);
-    expect(posted.headers.get('cache-control')).toBe('no-store');
-    expect(await posted.json()).toEqual({ error: 'method_not_allowed' });
     expect(pulled).toBe(false);
-
-    for (const method of ['HEAD', 'PUT', 'DELETE']) {
-      const refused = await door.handle(new Request('http://relay.internal/healthz', { method }));
-      expect([method, refused.status]).toEqual([method, 405]);
-    }
-    expect(
-      (await door.handle(new Request('http://relay.internal/healthz/more', { method: 'GET' })))
-        .status,
-    ).toBe(404);
-    expect(door.asked).toEqual([]);
-    expect(door.lines).toEqual([]);
-    expect(vi.mocked(timingSafeEqual)).not.toHaveBeenCalled();
+    expect(reached).toEqual([]);
   });
 
-  it('answers 500 for a probe that failed in the relay, quoting nothing', async () => {
-    const door = internalDoor(async () => {
-      throw new TypeError(`Cannot read ${KEY}`);
-    });
-    const answer = await door.handle(probeRequest());
-    expect(answer.status).toBe(500);
-    const text = await answer.text();
-    expect(text).not.toContain('sk-sprocket');
-    expect(door.lines.join('\n')).not.toContain('sk-sprocket');
-    expect(door.lines).toEqual(['the internal door’s probe failed in the relay: TypeError']);
+  it('hands every other path to the door, even as the relay stops', async () => {
+    const { handle, reached } = behind(() => true);
+    for (const path of ['/', '/healthz/more', '/mcp/linear', '/internal/probe']) {
+      const answer = await handle(new Request(`http://relay.invalid${path}`));
+      expect(await answer.text()).toBe('the door');
+    }
+    expect(reached).toEqual(['/', '/healthz/more', '/mcp/linear', '/internal/probe']);
   });
 });
 
@@ -296,6 +334,49 @@ function rawExchange(
     socket.write(`${head}\r\n\r\n${body}`);
   });
 }
+
+/** Listens on `host`, on a port of its own, with a plain listener of the test's: its port. */
+const listenOn = (server: NetServer, host: string): Promise<number> =>
+  new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, host, () => {
+      const address = server.address();
+      if (typeof address === 'object' && address !== null) resolve(address.port);
+      else reject(new Error('The listener has no port.'));
+    });
+  });
+
+const closed = (server: NetServer): Promise<void> =>
+  new Promise((resolve) => {
+    server.close(() => resolve());
+  });
+
+/** Every listener that started listening while `act` ran, as Node itself reports them. */
+async function listenersOf(act: () => Promise<unknown>): Promise<NetServer[]> {
+  const started: NetServer[] = [];
+  const note = (message: unknown) => {
+    started.push((message as { server: NetServer }).server);
+  };
+  subscribe('tracing:net.server.listen:asyncEnd', note);
+  try {
+    await act();
+  } finally {
+    unsubscribe('tracing:net.server.listen:asyncEnd', note);
+  }
+  return started;
+}
+
+/** Whether this machine can listen on ::1: some have IPv6 off. */
+const ipv6 = await (async () => {
+  const server = createServer();
+  try {
+    await listenOn(server, '::1');
+  } catch {
+    return false;
+  }
+  await closed(server);
+  return true;
+})();
 
 describe('the listeners', () => {
   it('end a connection whose body was not read before the answer, so a sender cannot hold it', async () => {
@@ -344,7 +425,26 @@ describe('the listeners', () => {
     ).toBe('internal /internal/probe');
   });
 
-  it('bind the run door and the internal door on separate hosts', async () => {
+  it('say the address each door really listens on', async () => {
+    const served = await serveRelay({
+      run: { host: 'localhost', port: 0, handle: async () => new Response('run'), maxBytes: 1024 },
+      internal: {
+        host: '127.0.0.1',
+        port: 0,
+        handle: async () => new Response('internal'),
+        maxBytes: 1024,
+      },
+      log: () => {},
+    });
+    closers.push(() => served.close());
+    expect(['127.0.0.1', '::1']).toContain(served.runHost);
+    expect(served.internalHost).toBe('127.0.0.1');
+    const at = addressOf(served.runHost, served.runPort);
+    expect(await (await fetch(`http://${at}/`)).text()).toBe('run');
+  });
+
+  it.skipIf(!ipv6)('bind the run door and the internal door on separate hosts', async () => {
+    const asked: string[] = [];
     const served = await serveRelay({
       run: {
         host: '127.0.0.1',
@@ -355,7 +455,11 @@ describe('the listeners', () => {
       internal: {
         host: '::1',
         port: 0,
-        handle: async (request) => new Response(`internal ${new URL(request.url).pathname}`),
+        handle: async (request) => {
+          const { pathname } = new URL(request.url);
+          asked.push(pathname);
+          return new Response(`internal ${pathname}`);
+        },
         maxBytes: 1024,
       },
       log: () => {},
@@ -369,22 +473,64 @@ describe('the listeners', () => {
     expect(await (await fetch(`http://[::1]:${served.internalPort}/internal/probe`)).text()).toBe(
       'internal /internal/probe',
     );
-    // The internal door listens on ::1 alone, never 127.0.0.1.
-    await expect(fetch(`http://127.0.0.1:${served.internalPort}/internal/probe`)).rejects.toThrow();
+    // The internal door is on ::1 alone: whatever may hold its port number on 127.0.0.1, a
+    // request there never reaches it.
+    await fetch(`http://127.0.0.1:${served.internalPort}/elsewhere`, {
+      signal: AbortSignal.timeout(2000),
+    }).catch(() => null);
+    expect(asked).toEqual(['/internal/probe']);
+  });
 
-    // When the internal host cannot be bound, serveRelay rejects and stops the run door.
-    await expect(
-      serveRelay({
-        run: { host: '127.0.0.1', port: 0, handle: async () => new Response(null), maxBytes: 1024 },
-        internal: {
-          host: '203.0.113.1',
+  it('stop the run door when the internal door cannot listen, and name the door that failed', async () => {
+    // A listener of the test's own holds the internal door's port.
+    const holder = createServer();
+    const held = await listenOn(holder, '127.0.0.1');
+    closers.push(() => closed(holder));
+    let failed: unknown;
+    const started = await listenersOf(async () => {
+      failed = await serveRelay({
+        run: {
+          host: '127.0.0.1',
           port: 0,
-          handle: async () => new Response(null),
+          handle: async () => new Response('run'),
+          maxBytes: 1024,
+        },
+        internal: {
+          host: '127.0.0.1',
+          port: held,
+          handle: async () => new Response('internal'),
           maxBytes: 1024,
         },
         log: () => {},
-      }),
-    ).rejects.toMatchObject({ code: 'EADDRNOTAVAIL' });
+      }).catch((error: unknown) => error);
+    });
+    expect(failed).toBeInstanceOf(CannotListen);
+    expect(failed).toMatchObject({
+      door: 'internal door',
+      host: '127.0.0.1',
+      port: held,
+      code: 'EADDRINUSE',
+    });
+    // The run door did listen, the one listener that started, and no longer does.
+    expect(started.map((server) => server.listening)).toEqual([false]);
+  });
+
+  it('name the run door when it is the one that cannot listen', async () => {
+    const holder = createServer();
+    const held = await listenOn(holder, '127.0.0.1');
+    closers.push(() => closed(holder));
+    const failed: unknown = await serveRelay({
+      run: { host: '127.0.0.1', port: held, handle: async () => new Response(), maxBytes: 1024 },
+      internal: { host: '127.0.0.1', port: 0, handle: async () => new Response(), maxBytes: 1024 },
+      log: () => {},
+    }).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(CannotListen);
+    expect(failed).toMatchObject({
+      door: 'run door',
+      host: '127.0.0.1',
+      port: held,
+      code: 'EADDRINUSE',
+    });
   });
 
   it('carry a request’s method, headers and body, and refuse one past the cap', async () => {
