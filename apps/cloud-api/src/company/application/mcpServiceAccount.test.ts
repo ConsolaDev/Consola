@@ -688,6 +688,60 @@ describe('changing who a connection acts as', () => {
     expect((await found(id)).settings.serviceAccount?.clientId).toBe('sprocket-other');
   });
 
+  it('gives a run that began after it nothing of the sign-in it replaced', async () => {
+    const id = await KINDS.oauth();
+    now += 3600;
+    const { refresh } = relay;
+    const { releaseRefresh } = store;
+    let letGo: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let saved: () => void = () => {};
+    const renewed = new Promise<void>((resolve) => {
+      saved = resolve;
+    });
+    relay.refresh = async () => ({
+      kind: 'tokens',
+      accessToken: 'at-person-2',
+      refreshToken: 'rt-person-2',
+      expiresIn: 3600,
+    });
+    // The refresh saved its token, and its callers are not answered yet.
+    store.releaseRefresh = async (...lease) => {
+      saved();
+      await held;
+      return releaseRefresh(...lease);
+    };
+    try {
+      const cases = credentials();
+      const before = await found(id);
+      const first = cases.secretFor(before);
+      await renewed;
+      token = () => ({ kind: 'unavailable' });
+      const switched = await mcp().replaceCredentials(dana(), id, { ...service, saveAnyway: true });
+      expect(switched).toMatchObject({ kind: 'replaced' });
+      const next = cases.secretFor(await found(id));
+      // Long enough for it to join the refresh under way, were it to.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      letGo();
+      expect(await next).toMatchObject({ kind: 'unavailable' });
+      expect(await first).toMatchObject({ secret: 'at-person-2' });
+      // One that read the connection before the switch, and asks after it, gets nothing either.
+      expect(await cases.secretFor(before)).toMatchObject({ kind: 'unavailable' });
+    } finally {
+      relay.refresh = refresh;
+    }
+  });
+
+  it('answers no token of a later sign-in of the same kind to one that asked before it', async () => {
+    const id = await KINDS.oauth();
+    const before = await found(id);
+    expect(await (await begun(id, dana()))()).toBe('connected');
+    expect(await credentials().secretFor(before)).toMatchObject({ kind: 'unavailable' });
+    expect(await carried(id)).toMatchObject({ secret: 'at-person' });
+  });
+
   it('keeps who made it with the secrets, and says it by ids alone', async () => {
     const id = await KINDS.api_key();
     await mcp().replaceCredentials(dana(), id, service);

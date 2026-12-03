@@ -2434,16 +2434,17 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
      may be spent, so the new one is kept. A save that fails is tried four
      times. Tokens whose sign-in was forgotten meanwhile are revoked.
 
-  Callers in one process share one refresh per connection, and one that could
-  not reach the service is not asked again for `REFRESH_FAILED_SECONDS` (5 s).
+  Callers in one process share one refresh per connection and
+  `credential_version`, and one that could not reach the service is not asked again for `REFRESH_FAILED_SECONDS` (5 s).
   Another process looks again every half second until the lease goes or ends.
   A run's caller waits `RUN_WAITS_MS` (4 s: the relay gives up on a resolve at
   5 s) and is told `unavailable`; a Check waits 25 s. The refresh goes on, and
   the next ask uses what it saved. A refresh the service refuses sets
   `needs_reconnect`, only while the token is still the one it began from
   (`needsReconnect`), and a later save that succeeds takes that back. A token
-  is for the address it was signed in at: a caller that read another gets
-  `unavailable`. A token whose end the service never said is used until a call
+  is of one `credential_version`, so of one person or account at one address:
+  a caller that read another version gets `unavailable`, never a token of what
+  the connection acted with before, or since. A token whose end the service never said is used until a call
   fails. A Check whose token the server answers 401 to (the relay's
   `unauthorized`) renews it once, the same way (`secretFor`'s `refused`: the
   sealed token that was sent, read with it), and asks the server once more. Only

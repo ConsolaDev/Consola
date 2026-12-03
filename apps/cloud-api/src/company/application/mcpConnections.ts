@@ -305,6 +305,9 @@ const HEALTH_OF: Record<
   too_large: 'refused',
 };
 
+/** How many times a Check begins: again when the connection was given other credentials under it. */
+const CHECKS = 2;
+
 /** What a server told the relay. */
 type Told = Exclude<ProbeAnswer, { kind: 'relay_unavailable' }>;
 
@@ -1053,12 +1056,17 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       if (probe === null) return { kind: 'relay-not-configured' };
       if (sealer === null) return NOT_CONFIGURED;
       const { workspaceId } = caller;
-      const stored = await store.findMcp(workspaceId, connectionId);
-      if (stored === null) return NOT_FOUND;
-
-      const checked = await checkNow(probe, stored);
-      if (checked === 'relay-unavailable' || checked === 'unavailable') {
-        return { kind: 'relay-unavailable' };
+      for (let tried = 1; tried <= CHECKS; tried += 1) {
+        const stored = await store.findMcp(workspaceId, connectionId);
+        if (stored === null) return NOT_FOUND;
+        const checked = await checkNow(probe, stored);
+        if (checked === 'relay-unavailable') return { kind: 'relay-unavailable' };
+        if (checked !== 'unavailable') break;
+        const now = await store.findMcp(workspaceId, connectionId);
+        if (now?.credentialVersion === stored.credentialVersion) {
+          return { kind: 'relay-unavailable' };
+        }
+        // Given other credentials, or another address, as it was checked: checked as it is now.
       }
       const connection = await viewFor(caller, connectionId);
       return connection === null ? NOT_FOUND : { kind: 'checked', connection };
