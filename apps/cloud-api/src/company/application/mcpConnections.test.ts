@@ -192,6 +192,7 @@ describe('add', () => {
         scheme: 'bearer',
         auth: 'api_key',
         actsAs: null,
+        serviceAccount: null,
         owner: { kind: 'workspace' },
         health: 'ok',
         reconnectReason: null,

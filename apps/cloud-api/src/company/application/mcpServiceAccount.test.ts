@@ -1,0 +1,692 @@
+import { createHash } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { systemWaits } from '../adapters/clock/systemWaits.js';
+import { createConnectionStore } from '../adapters/persistence/connections.js';
+import type { Database } from '../adapters/persistence/database.js';
+import {
+  makeTestWorkspace,
+  openTestDatabase,
+} from '../adapters/persistence/database.test-helpers.js';
+import { createDrizzleStores } from '../adapters/persistence/stores.js';
+import { createSignInStateSigner, signInRandom } from '../adapters/relay/signInSecrets.js';
+import { sameSite } from '../adapters/relay/sites.js';
+import { createBoundSealer } from '../adapters/sealing/secretSealer.js';
+import type { CloudSession } from '../domain/cloudSession.js';
+import { sealBinding } from '../domain/mcpConnections.js';
+import type { StoredConnection } from '../domain/mcpConnections.js';
+import { REFRESH_BEFORE_SECONDS } from '../domain/mcpSignIn.js';
+import type { RelayRun } from '../domain/relay.js';
+import type {
+  ClientCredentialsAnswer,
+  ConnectionStore,
+  ProbeAnswer,
+  RelaySignIn,
+  TokensAnswer,
+} from './connectionPorts.js';
+import { createMcpConnections } from './mcpConnections.js';
+import type { McpConnectionInput, McpCredentialsInput } from './mcpConnections.js';
+import { createMcpCredentials } from './mcpCredentials.js';
+import { createMcpSignIn } from './mcpSignIn.js';
+import { callerAs, fakeMembership } from './membership.test-helpers.js';
+import type { FakeMembership } from './membership.test-helpers.js';
+import { createRelayRuns } from './relayRuns.js';
+
+/**
+ * Service accounts, and changing who a connection acts as, on the real stores and a real sealer.
+ * The relay is stood in for: sprocket's tracker, its issuer and every secret are made up.
+ */
+
+const W = 'sprocket';
+const SERVER = 'https://mcp.tracker.example/mcp';
+const ISSUER = 'https://auth.tracker.example';
+const HOST = 'auth.tracker.example';
+const START = 1_796_000_000;
+const SECRET = 'cs-sprocket-0123456789';
+
+const LISTED: ProbeAnswer = {
+  kind: 'tools',
+  tools: [{ name: 'list_tickets', inputSchema: {}, readOnly: true }],
+  toolsHash: 'a'.repeat(64),
+};
+const OFFERED: ClientCredentialsAnswer = {
+  kind: 'offered',
+  issuer: ISSUER,
+  tokenEndpoint: `${ISSUER}/token`,
+  revocationEndpoint: `${ISSUER}/revoke`,
+  resource: SERVER,
+  authMethod: 'client_secret_post',
+};
+
+let db: Database;
+let close: () => Promise<void>;
+let store: ConnectionStore;
+let membership: FakeMembership;
+let sealer: ReturnType<typeof createBoundSealer>;
+let now: number;
+let reported: string[];
+let after: Array<Promise<void>>;
+let made: number;
+let issued: number;
+let offer: ClientCredentialsAnswer;
+/** What the token address answers: by default a token of an hour, numbered. */
+let token: () => TokensAnswer;
+/** What the server answers a probe with this credential. */
+let probe: (header: string) => ProbeAnswer;
+/** What happens while a probe is under way. */
+let meanwhile: () => Promise<void>;
+let asked: Array<{ route: string; input: Record<string, unknown> }>;
+let probed: Array<Record<string, string>>;
+
+const later = (task: () => Promise<void>) => void after.push(task());
+const eli = () => callerAs('person-eli', 'admin', W);
+const dana = () => callerAs('person-dana', 'owner', W);
+const clock = { nowSeconds: () => now };
+
+const given = (n: number): TokensAnswer => ({
+  kind: 'tokens',
+  accessToken: `at-${n}`,
+  refreshToken: null,
+  expiresIn: 3600,
+});
+
+const relay: RelaySignIn = {
+  async discover(url) {
+    asked.push({ route: 'discover', input: { url } });
+    return {
+      kind: 'sign_in',
+      resource: SERVER,
+      issuer: ISSUER,
+      authorizationEndpoint: `${ISSUER}/authorize`,
+      tokenEndpoint: `${ISSUER}/token`,
+      registrationEndpoint: `${ISSUER}/register`,
+      revocationEndpoint: `${ISSUER}/revoke`,
+      scope: null,
+      clientIdMetadataDocument: false,
+      issPromised: true,
+      authMethods: ['none'],
+    };
+  },
+  async options(url) {
+    const signIn = await this.discover(url);
+    if (signIn.kind === 'relay_unavailable') return signIn;
+    return { kind: 'options', signIn, clientCredentials: offer };
+  },
+  async register() {
+    return { kind: 'registered', clientId: 'client-1', clientSecret: null, authMethod: 'none' };
+  },
+  async exchange() {
+    return { kind: 'tokens', accessToken: 'at-person', refreshToken: 'rt-person', expiresIn: 3600 };
+  },
+  async refresh() {
+    return { kind: 'unavailable' };
+  },
+  async clientCredentials(input) {
+    asked.push({ route: 'clientCredentials', input });
+    return token();
+  },
+  async revoke(input) {
+    asked.push({ route: 'revoke', input });
+    return true;
+  },
+};
+const tokensAsked = () => asked.filter((each) => each.route === 'clientCredentials');
+const revoked = () => asked.filter((e) => e.route === 'revoke').map((e) => e.input.token);
+
+const credentials = () =>
+  createMcpCredentials({
+    store,
+    sealer,
+    relay,
+    configured: [],
+    clock,
+    ids: { newId: () => `lease-${++made}` },
+    waits: systemWaits,
+    report: (line) => reported.push(line),
+  });
+
+const mcp = () =>
+  createMcpConnections({
+    store,
+    sealer,
+    credentials: credentials(),
+    probe: {
+      async probe({ headers }) {
+        probed.push(headers);
+        await meanwhile();
+        return probe(Object.values(headers)[0] ?? '');
+      },
+    },
+    relay,
+    ...createDrizzleStores(db),
+    clock,
+    ids: { newId: () => `conn-${++made}` },
+    loopback: false,
+    later,
+    report: (line) => reported.push(line),
+  });
+
+const signIn = () =>
+  createMcpSignIn({
+    store,
+    sealer,
+    relay,
+    states: createSignInStateSigner('sprocket-auth-secret-that-is-long-enough-to-derive'),
+    random: signInRandom,
+    membership,
+    clock,
+    publicUrl: 'https://consola.sprocket.example',
+    configured: [],
+    loopback: false,
+    sameSite,
+    credentials: credentials(),
+    later,
+    afterSignIn: (target) => mcp().afterSignIn(target),
+    report: (line) => reported.push(line),
+  });
+
+const base = { name: 'tracker', displayName: 'Tracker', url: SERVER, apiKey: '' };
+const workspace = { owner: { kind: 'workspace' as const }, grants: [] };
+const serviceInput: McpConnectionInput = {
+  ...base,
+  ...workspace,
+  auth: 'client_credentials',
+  clientId: 'sprocket-agent',
+  clientSecret: SECRET,
+  tokenHost: HOST,
+};
+const key: McpCredentialsInput = { auth: 'api_key', url: SERVER, apiKey: 'sk-sprocket-1' };
+const service: McpCredentialsInput = {
+  auth: 'client_credentials',
+  url: SERVER,
+  tokenHost: HOST,
+  clientId: 'sprocket-agent',
+  clientSecret: SECRET,
+};
+
+async function added(input: McpConnectionInput): Promise<string> {
+  const answer = await mcp().add(eli(), input);
+  if (answer.kind !== 'added') throw new Error(`not added: ${answer.kind}`);
+  return answer.connection.connectionId;
+}
+const found = async (id: string): Promise<StoredConnection> => {
+  const connection = await store.findMcp(W, id);
+  if (connection === null) throw new Error('gone');
+  return connection;
+};
+const viewed = async (id: string) =>
+  (await mcp().list(eli())).connections.find((each) => each.connectionId === id);
+const secrets = async (id: string) => (await store.signInNow(W, id))?.secrets;
+/** What calls to the connection carry now, as a run's would. */
+const carried = async (id: string) => credentials().secretFor(await found(id));
+
+/** Begins a sign-in to `id` as `who`, and answers the callback that finishes it. */
+async function begun(id: string, who = eli()) {
+  const cases = signIn();
+  const start = await cases.start(who, id, { url: SERVER, signInHost: HOST });
+  if (start.kind !== 'started') throw new Error(`not started: ${start.kind}`);
+  const state = new URL(start.url).searchParams.get('state') ?? '';
+  return async () =>
+    (
+      await cases.finish(
+        { personId: who.personId, sessionId: who.sessionId },
+        { code: 'code-1', state, iss: ISSUER },
+      )
+    ).result;
+}
+
+beforeEach(async () => {
+  ({ db, close } = await openTestDatabase());
+  store = createConnectionStore(db);
+  membership = fakeMembership();
+  await makeTestWorkspace(db, membership, W, [
+    ['person-dana', 'owner'],
+    ['person-eli', 'admin'],
+  ]);
+  sealer = createBoundSealer(Buffer.alloc(32, 7).toString('base64'));
+  now = START;
+  reported = [];
+  after = [];
+  made = 0;
+  issued = 0;
+  asked = [];
+  probed = [];
+  offer = OFFERED;
+  token = () => given(++issued);
+  probe = () => LISTED;
+  meanwhile = async () => {};
+});
+afterEach(async () => {
+  await Promise.all(after);
+  await close();
+});
+
+describe('a connection that acts as a service account', () => {
+  it('is added with its secret sealed, its token got from the host shown, and its tools read', async () => {
+    const id = await added(serviceInput);
+    expect(await viewed(id)).toMatchObject({
+      auth: 'client_credentials',
+      actsAs: null,
+      serviceAccount: { clientId: 'sprocket-agent', tokenHost: HOST, scope: null },
+      health: 'ok',
+      tools: { names: [{ name: 'list_tickets', readOnly: true }] },
+    });
+    expect(tokensAsked()).toEqual([
+      {
+        route: 'clientCredentials',
+        input: {
+          clientId: 'sprocket-agent',
+          clientSecret: SECRET,
+          authMethod: 'client_secret_post',
+          tokenEndpoint: `${ISSUER}/token`,
+          resource: SERVER,
+          scope: null,
+        },
+      },
+    ]);
+    expect(probed).toEqual([{ authorization: 'Bearer at-1' }]);
+    const held = await secrets(id);
+    expect(held).toMatchObject({ key: null, refresh: null });
+    expect(
+      held?.clientSecret &&
+        sealer.open(held.clientSecret.sealed, sealBinding(W, id, 'client_secret')),
+    ).toBe(SECRET);
+    const all = JSON.stringify([await viewed(id), await found(id), reported]);
+    expect(all).not.toContain(SECRET);
+    expect(all).not.toContain('at-1');
+  });
+
+  it('is not added where the server takes none, or its token address is not at the host shown', async () => {
+    offer = { kind: 'none', reason: 'not_offered' };
+    expect(await mcp().add(eli(), serviceInput)).toEqual({
+      kind: 'no-client-credentials',
+      reason: 'not_offered',
+    });
+    offer = { ...OFFERED, tokenEndpoint: 'https://auth.cobalt.example/token' };
+    expect(await mcp().add(eli(), serviceInput)).toEqual({ kind: 'token-host-moved' });
+    expect(await store.listMcp(W)).toEqual([]);
+    expect(tokensAsked()).toEqual([]);
+  });
+
+  it('is refused in words without its id or secret, or with a key', async () => {
+    expect(
+      await mcp().add(eli(), {
+        ...serviceInput,
+        apiKey: 'sk-1',
+        clientId: 'a b',
+        clientSecret: '',
+        scope: 'read  write',
+      }),
+    ).toMatchObject({
+      kind: 'invalid',
+      problems: [
+        { field: 'apiKey' },
+        { field: 'clientId' },
+        { field: 'clientSecret' },
+        { field: 'scope' },
+      ],
+    });
+  });
+
+  it('never sends its secret anywhere but the address it was saved with', async () => {
+    const id = await added(serviceInput);
+    offer = { ...OFFERED, tokenEndpoint: 'https://auth.cobalt.example/token' };
+    now += 3600;
+    expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'at-2' });
+    expect(tokensAsked().map((each) => each.input.tokenEndpoint)).toEqual([
+      `${ISSUER}/token`,
+      `${ISSUER}/token`,
+    ]);
+  });
+
+  it('keeps its token until it is close to its end, then gets one for every caller at once', async () => {
+    const id = await added(serviceInput);
+    now += 3600 - REFRESH_BEFORE_SECONDS - 1;
+    expect(await carried(id)).toMatchObject({ secret: 'at-1' });
+    now += 1;
+    const cases = credentials();
+    const connection = await found(id);
+    const all = await Promise.all([1, 2, 3].map(() => cases.secretFor(connection)));
+    expect(all.map((each) => each.kind === 'secret' && each.secret)).toEqual([
+      'at-2',
+      'at-2',
+      'at-2',
+    ]);
+    expect(tokensAsked()).toHaveLength(2);
+    // Another process reads the one that was saved.
+    expect(await carried(id)).toMatchObject({ secret: 'at-2' });
+    expect(tokensAsked()).toHaveLength(2);
+  });
+
+  it('needs new credentials once its token address refuses them, and a Check that works clears it', async () => {
+    token = () => ({ kind: 'refused', code: 'invalid_client' });
+    const id = await added(serviceInput);
+    expect(await viewed(id)).toMatchObject({
+      health: 'needs_reconnect',
+      reconnectReason: 'credentials_refused',
+    });
+    expect(await carried(id)).toMatchObject({ kind: 'needs_reconnect' });
+    expect(tokensAsked()).toHaveLength(1);
+    expect(reported.join('\n')).toContain('invalid_client');
+    token = () => given(++issued);
+    expect(await mcp().check(eli(), id)).toMatchObject({
+      kind: 'checked',
+      connection: { health: 'ok', reconnectReason: null },
+    });
+  });
+
+  it('is as it was while its token address does not answer', async () => {
+    const id = await added(serviceInput);
+    now += 3600;
+    token = () => ({ kind: 'unavailable' });
+    expect(await carried(id)).toEqual({ kind: 'unavailable' });
+    expect((await found(id)).health).toBe('ok');
+    expect(await mcp().check(eli(), id)).toEqual({ kind: 'relay-unavailable' });
+  });
+
+  it('gets one new token on a 401, and needs a person on the second', async () => {
+    const id = await added(serviceInput);
+    probe = (header) =>
+      header === 'Bearer at-1' ? { kind: 'unauthorized', message: 'no' } : LISTED;
+    expect(await mcp().check(eli(), id)).toMatchObject({ connection: { health: 'ok' } });
+    expect(tokensAsked()).toHaveLength(2);
+    probe = () => ({ kind: 'unauthorized', message: 'no' });
+    expect(await mcp().check(eli(), id)).toMatchObject({
+      connection: { health: 'needs_reconnect', reconnectReason: 'credentials_refused' },
+    });
+    expect(tokensAsked()).toHaveLength(3);
+  });
+
+  it('stays when the person who saved it leaves, and a person’s sign-in ends', async () => {
+    const id = await added(serviceInput);
+    const other = await added({ ...base, ...workspace, name: 'other', auth: 'oauth' });
+    expect(await (await begun(other))()).toBe('connected');
+    const gone = await store.forgetPerson(W, 'person-eli');
+    expect(gone.map((each) => each.connectionId)).toEqual([other]);
+    expect(await carried(id)).toMatchObject({ kind: 'secret', secret: 'at-1' });
+    expect(await found(id)).toMatchObject({ health: 'ok', reconnectReason: null });
+    expect(await found(other)).toMatchObject({ reconnectReason: 'person_left' });
+  });
+
+  it('holds nothing at another address, until its credentials are entered again', async () => {
+    const id = await added(serviceInput);
+    const moved = 'https://mcp.cobalt.example/mcp';
+    expect(await mcp().edit(dana(), id, { url: moved })).toMatchObject({
+      kind: 'edited',
+      connection: { url: moved, auth: 'client_credentials', serviceAccount: null, tools: null },
+    });
+    await Promise.all(after);
+    expect(revoked()).toEqual(['at-1']);
+    expect(await secrets(id)).toEqual({
+      key: null,
+      access: null,
+      refresh: null,
+      clientSecret: null,
+    });
+    expect(await carried(id)).toMatchObject({ kind: 'needs_reconnect' });
+    expect(await mcp().edit(dana(), id, { apiKey: 'sk-1' })).toMatchObject({
+      kind: 'invalid',
+      problems: [{ field: 'apiKey' }],
+    });
+  });
+});
+
+describe('a run whose server answers 401 to a service account’s token', () => {
+  const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+  const refused = (secret: string, again = false) => ({
+    credential: hash(JSON.stringify({ authorization: `Bearer ${secret}` })),
+    again,
+  });
+
+  function runs(connectionId: string) {
+    const run: RelayRun = {
+      workspaceId: W,
+      sessionId: 'session-1',
+      agent: 'lead',
+      factoryId: 'factory-1',
+      servers: [{ name: 'tracker', connectionId, tools: ['list_tickets'], bare: false }],
+      createdAt: new Date(now * 1000).toISOString(),
+    };
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fields `resolve` reads
+    const session = { workspaceId: W, status: 'running' } as CloudSession;
+    return createRelayRuns({
+      store: {
+        ...store,
+        grants: async () => [
+          {
+            connectionId,
+            factoryId: 'factory-1',
+            access: 'read',
+            grantedBy: 'person-eli',
+            grantedAt: run.createdAt,
+          },
+        ],
+      },
+      tokens: {
+        insert: async () => {},
+        findByHash: async () => run,
+        findForSessions: async () => [run],
+      },
+      tokenMaker: { mint: () => ({ token: 't', hash: 'h' }), hashOf: hash },
+      sessions: { find: async () => session },
+      credentials: credentials(),
+      clock,
+      ids: { newId: () => 'call-1' },
+      report: (line) => reported.push(line),
+    });
+  }
+
+  it('gets one new token, and the connection needs a person when that is refused too', async () => {
+    const id = await added(serviceInput);
+    const cases = runs(id);
+    expect(await cases.resolve('h', 'tracker')).toMatchObject({
+      answer: { headers: { authorization: 'Bearer at-1' } },
+    });
+    expect(await cases.resolve('h', 'tracker', refused('at-1'))).toMatchObject({
+      answer: { headers: { authorization: 'Bearer at-2' } },
+    });
+    // Another of the run's agents met the old one: it is answered the new, and nothing is asked.
+    expect(await cases.resolve('h', 'tracker', refused('at-1'))).toMatchObject({
+      answer: { headers: { authorization: 'Bearer at-2' } },
+    });
+    expect(tokensAsked()).toHaveLength(2);
+    expect(await cases.resolve('h', 'tracker', refused('at-2', true))).toEqual({ kind: 'unknown' });
+    expect(await found(id)).toMatchObject({
+      health: 'needs_reconnect',
+      reconnectReason: 'credentials_refused',
+    });
+    expect(await cases.resolve('h', 'tracker')).toEqual({ kind: 'unknown' });
+    expect(tokensAsked()).toHaveLength(2);
+  });
+
+  it('is answered no longer than its token lives', async () => {
+    token = () => ({ kind: 'tokens', accessToken: 'at-s', refreshToken: null, expiresIn: 30 });
+    const id = await added(serviceInput);
+    expect(await runs(id).resolve('h', 'tracker')).toMatchObject({
+      answer: { until: new Date((now + 30) * 1000).toISOString() },
+    });
+  });
+
+  it('changes nothing of a key, which a run does not judge', async () => {
+    const id = await added({ ...base, ...workspace, apiKey: 'sk-sprocket-1' });
+    expect(await runs(id).resolve('h', 'tracker', refused('sk-sprocket-1', true))).toMatchObject({
+      kind: 'resolved',
+    });
+    expect((await found(id)).health).toBe('ok');
+  });
+});
+
+describe('changing who a connection acts as', () => {
+  const KINDS = {
+    api_key: () => added({ ...base, ...workspace, apiKey: 'sk-sprocket-0' }),
+    client_credentials: () => added(serviceInput),
+    oauth: async () => {
+      const id = await added({ ...base, ...workspace, auth: 'oauth' });
+      expect(await (await begun(id))()).toBe('connected');
+      return id;
+    },
+  };
+  type Kind = keyof typeof KINDS;
+  const CARRIES: Record<Kind, string> = {
+    api_key: 'sk-sprocket-1',
+    client_credentials: 'at-',
+    oauth: 'at-person',
+  };
+
+  it.each<[Kind, Kind]>([
+    ['api_key', 'client_credentials'],
+    ['api_key', 'oauth'],
+    ['client_credentials', 'api_key'],
+    ['client_credentials', 'oauth'],
+    ['oauth', 'api_key'],
+    ['oauth', 'client_credentials'],
+  ])('from %s to %s keeps the connection, and forgets what it held', async (from, to) => {
+    const id = await KINDS[from]();
+    const before = await viewed(id);
+    const held = await carried(id);
+    if (to === 'oauth') {
+      const finish = await begun(id, dana());
+      // What it held works until the sign-in finishes.
+      expect(await carried(id)).toEqual(held);
+      expect(await finish()).toBe('connected');
+    } else {
+      expect(await mcp().replaceCredentials(dana(), id, to === 'api_key' ? key : service)).toEqual({
+        kind: 'replaced',
+        connection: await viewed(id),
+      });
+    }
+    const kept = await viewed(id);
+    expect(kept).toMatchObject({ auth: to, health: 'ok', name: 'tracker' });
+    const { connectionId, name, displayName, url, owner, grants } = before ?? {};
+    expect(kept).toMatchObject({ connectionId, name, displayName, url, owner, grants });
+    expect(kept?.actsAs).toBe(to === 'oauth' ? 'person-dana' : null);
+    expect(kept?.serviceAccount?.clientId ?? null).toBe(
+      to === 'client_credentials' ? 'sprocket-agent' : null,
+    );
+    const carries = await carried(id);
+    expect(carries.kind === 'secret' && carries.secret).toContain(CARRIES[to]);
+    // Nothing of what it held is kept, and what can be revoked is.
+    const left = await secrets(id);
+    expect([left?.key, left?.access, left?.refresh, left?.clientSecret].map(Boolean)).toEqual(
+      {
+        api_key: [true, false, false, false],
+        client_credentials: [false, true, false, true],
+        oauth: [false, true, true, false],
+      }[to],
+    );
+    await Promise.all(after);
+    expect(revoked()).toEqual(
+      { api_key: [], client_credentials: ['at-1'], oauth: ['rt-person', 'at-person'] }[from],
+    );
+  });
+
+  it('is checked first: credentials that do not work change nothing, and say why', async () => {
+    const id = await KINDS.oauth();
+    const before = JSON.stringify([await found(id), await secrets(id)]);
+    const refused: Array<[() => void, McpCredentialsInput, string]> = [
+      [() => (probe = () => ({ kind: 'unauthorized', message: '' })), key, 'unauthorized'],
+      [() => (probe = () => ({ kind: 'unreachable', message: '' })), key, 'unreachable'],
+      [() => (probe = () => ({ kind: 'refused', message: '' })), service, 'refused'],
+      [() => (probe = () => ({ kind: 'unauthorized', message: '' })), service, 'unauthorized'],
+      [
+        () => (token = () => ({ kind: 'refused', code: 'invalid_client' })),
+        service,
+        'credentials_refused',
+      ],
+      [() => (token = () => ({ kind: 'unavailable' })), service, 'token_unreachable'],
+    ];
+    for (const [set, input, reason] of refused) {
+      set();
+      expect(await mcp().replaceCredentials(dana(), id, input)).toEqual({
+        kind: 'check-failed',
+        reason,
+      });
+      expect(JSON.stringify([await found(id), await secrets(id)])).toBe(before);
+    }
+    await Promise.all(after);
+    expect(revoked()).toEqual([]);
+    // Saved all the same when asked, as adding does: the page says what is wrong.
+    expect(
+      await mcp().replaceCredentials(dana(), id, { ...service, saveAnyway: true }),
+    ).toMatchObject({ kind: 'replaced', connection: { auth: 'client_credentials' } });
+  });
+
+  it('is not made at an address, or a token host, the person was not shown', async () => {
+    const id = await KINDS.api_key();
+    const elsewhere = 'https://mcp.cobalt.example/mcp';
+    expect(await mcp().replaceCredentials(dana(), id, { ...key, url: elsewhere })).toEqual({
+      kind: 'address-changed',
+    });
+    expect(
+      await mcp().replaceCredentials(dana(), id, { ...service, tokenHost: 'auth.cobalt.example' }),
+    ).toEqual({ kind: 'token-host-moved' });
+    expect(tokensAsked()).toEqual([]);
+    expect(await mcp().replaceCredentials(callerAs('person-fay', 'member', W), id, key)).toEqual({
+      kind: 'not-allowed',
+    });
+  });
+
+  it('leaves what another change made while it was checked', async () => {
+    const id = await KINDS.api_key();
+    meanwhile = async () => {
+      meanwhile = async () => {};
+      await mcp().replaceCredentials(eli(), id, { ...key, apiKey: 'sk-eli' });
+    };
+    expect(await mcp().replaceCredentials(dana(), id, service)).toEqual({
+      kind: 'connection-changed',
+    });
+    expect(await carried(id)).toMatchObject({ secret: 'sk-eli' });
+  });
+
+  it('is never undone by a sign-in that began before it', async () => {
+    const id = await KINDS.oauth();
+    const finish = await begun(id, dana());
+    expect(await mcp().replaceCredentials(eli(), id, service)).toMatchObject({ kind: 'replaced' });
+    expect(await finish()).toBe('connection_changed');
+    expect(await found(id)).toMatchObject({ settings: { auth: 'client_credentials' } });
+    expect(await carried(id)).toMatchObject({ secret: 'at-1' });
+  });
+
+  it('is not marked by a Check, or a renewal, of what it held before', async () => {
+    const id = await KINDS.client_credentials();
+    // A Check of the service account is under way as the connection moves to a key.
+    meanwhile = async () => {
+      meanwhile = async () => {};
+      await mcp().replaceCredentials(dana(), id, key);
+    };
+    probe = (header) => (header === 'Bearer at-1' ? { kind: 'unauthorized', message: '' } : LISTED);
+    await mcp().check(eli(), id);
+    expect(await found(id)).toMatchObject({ health: 'ok', settings: { auth: 'api_key' } });
+    // A token asked for with credentials that were replaced meanwhile is not kept.
+    expect(await mcp().replaceCredentials(dana(), id, service)).toMatchObject({ kind: 'replaced' });
+    const was = await secrets(id);
+    now += 3600;
+    const { clientCredentials } = relay;
+    const other: McpCredentialsInput = { ...service, clientId: 'sprocket-other' };
+    let replaced: Promise<unknown> = Promise.resolve();
+    relay.clientCredentials = async (input) => {
+      if (input.clientId === 'sprocket-agent') {
+        replaced = mcp().replaceCredentials(dana(), id, other);
+        await replaced;
+      }
+      return clientCredentials.call(relay, input);
+    };
+    try {
+      expect(await carried(id)).toEqual({ kind: 'unavailable' });
+    } finally {
+      relay.clientCredentials = clientCredentials;
+    }
+    const kept = await secrets(id);
+    expect(kept?.clientSecret?.sealed).not.toBe(was?.clientSecret?.sealed);
+    expect((await found(id)).settings.serviceAccount?.clientId).toBe('sprocket-other');
+  });
+
+  it('keeps who made it with the secrets, and says it by ids alone', async () => {
+    const id = await KINDS.api_key();
+    await mcp().replaceCredentials(dana(), id, service);
+    expect((await secrets(id))?.clientSecret?.grantedBy).toBe('person-dana');
+    expect(reported.at(-1)).toBe(
+      `MCP connection ${id} (workspace ${W}): person-dana replaced what it acts with (api_key by client_credentials).`,
+    );
+    expect(reported.join('\n')).not.toContain(SECRET);
+  });
+});
