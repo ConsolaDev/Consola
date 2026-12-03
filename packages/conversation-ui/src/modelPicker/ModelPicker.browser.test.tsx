@@ -557,7 +557,7 @@ async function arrowTo(
 }
 
 describe('the speed switcher', () => {
-  it('is a chip in the foot, left of the access mode, naming the speed', async () => {
+  it('is a chip in the foot, naming the speed', async () => {
     await opened({ onRuntimeModeChange: async () => {} });
     const foot = document.querySelector('.cui-model-foot') as HTMLElement;
     const chip = speedChip() as HTMLButtonElement;
@@ -569,8 +569,6 @@ describe('the speed switcher', () => {
     expect(chip.querySelector('.cui-glyph-chevron')).not.toBeNull();
     expect(chip.querySelector('.cui-glyph-bolt')).toBeNull();
     expect(chip.querySelector('.cui-glyph-workflow')).toBeNull();
-    const access = document.querySelector('.cui-model-access') as HTMLElement;
-    expect(chip.getBoundingClientRect().right).toBeLessThan(access.getBoundingClientRect().left);
     // No inline control is left in the foot.
     expect(foot.querySelector('[role="radiogroup"], [role="switch"]')).toBeNull();
     expect(switcher()).toBeNull();
@@ -829,16 +827,16 @@ describe('the speed switcher', () => {
       first: { instanceId: CLAUDE.instanceId, model: 'claude-opus-5-5-workflows' },
     });
     expect(speedChip()).toBeNull();
-    // The access mode stays in the foot.
-    expect(document.querySelector('.cui-model-foot .cui-model-access')).not.toBeNull();
+    // With no speed there is no foot.
+    expect(document.querySelector('.cui-model-foot')).toBeNull();
     expect(levelsColumn()?.contains(ultracodeSwitch())).toBe(true);
   });
 
   it('has no chip for a model that offers neither, and goes when one is picked', async () => {
     await opened({ first: { instanceId: CLAUDE.instanceId, model: SONNET.slug } });
     expect(speedChip()).toBeNull();
-    // The access mode stays in the foot.
-    expect(document.querySelector('.cui-model-foot .cui-model-access')).not.toBeNull();
+    // With no speed there is no foot.
+    expect(document.querySelector('.cui-model-foot')).toBeNull();
     await userEvent.click(document.querySelectorAll('.cui-model-row')[0] as HTMLElement);
     await expect.poll(speedChip).not.toBeNull();
     await userEvent.click(document.querySelectorAll('.cui-model-row')[1] as HTMLElement);
@@ -851,18 +849,16 @@ describe('the speed switcher', () => {
     expect(switcher()).toBeNull();
   });
 
-  it('keeps both chips inside the foot in a narrow panel', async () => {
+  it('keeps its chip inside the foot in a narrow panel', async () => {
     await page.viewport(414, 800);
     try {
       await opened({ onRuntimeModeChange: async () => {} });
       const foot = (
         document.querySelector('.cui-model-foot') as HTMLElement
       ).getBoundingClientRect();
-      for (const control of [speedChip(), document.querySelector('.cui-model-access')]) {
-        const box = (control as HTMLElement).getBoundingClientRect();
-        expect(box.left).toBeGreaterThanOrEqual(foot.left);
-        expect(box.right).toBeLessThanOrEqual(foot.right);
-      }
+      const box = (speedChip() as HTMLElement).getBoundingClientRect();
+      expect(box.left).toBeGreaterThanOrEqual(foot.left);
+      expect(box.right).toBeLessThanOrEqual(foot.right);
     } finally {
       await page.viewport(1100, 800);
     }
@@ -921,18 +917,34 @@ describe('the next message', () => {
   });
 });
 
+/** The picker drawn, its panel closed. */
+const renderHeld = (props: Partial<ModelPickerProps>, told: Told = newTold()) =>
+  render(<Held {...props} told={told} />);
+
 describe('the access mode', () => {
+  it('is named beside the chip while the panel is closed, and is not in the panel', async () => {
+    const { container } = await render(
+      <Held onRuntimeModeChange={async () => {}} runtimeMode="auto" told={newTold()} />,
+    );
+    const access = container.querySelector<HTMLElement>('button.cui-model-access');
+    expect(panel()).toBeNull();
+    expect(access?.textContent).toBe('Auto');
+    await userEvent.click(trigger(container));
+    await expect.poll(panel).not.toBeNull();
+    expect(panel()?.querySelector('.cui-model-access')).toBeNull();
+  });
+
   it('is said, not offered, where the app cannot change it', async () => {
     await opened();
     const access = document.querySelector('.cui-model-access');
     expect(access?.tagName).toBe('SPAN');
     expect(access?.textContent).toContain('Supervised');
-    expect(document.querySelector('.cui-model-foot button.cui-model-access')).toBeNull();
+    expect(document.querySelector('button.cui-model-access')).toBeNull();
   });
 
   it('is the permissions switcher where the app can change it, of every mode the provider offers', async () => {
     const told = newTold();
-    await opened({
+    await renderHeld({
       runtimeMode: 'approval-required',
       onRuntimeModeChange: async (mode) => {
         told.modes.push(mode);
@@ -948,13 +960,12 @@ describe('the access mode', () => {
       .toEqual(['Supervised', 'Auto-accept edits', 'Auto', 'Full access']);
     await userEvent.click(segments()[3] as HTMLElement);
     expect(told.modes).toEqual(['full-access']);
-    // The switcher closes once the change is taken; the model picker stays open.
+    // The switcher closes once the change is taken.
     await expect.poll(() => document.querySelector('.cui-permissions-popover')).toBeNull();
-    expect(panel()).not.toBeNull();
   });
 
   it("offers only the modes the thread's provider lists", async () => {
-    await opened({
+    await renderHeld({
       providers: [{ ...CLAUDE, supportedRuntimeModes: ['approval-required', 'full-access'] }],
       onRuntimeModeChange: async () => {},
     });

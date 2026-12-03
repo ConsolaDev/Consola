@@ -47,7 +47,7 @@
   color: var(--color-text-primary);
 }
 .info-section-toggle:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
@@ -98,7 +98,7 @@
   color: var(--color-text-primary);
 }
 .info-section-action:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
@@ -160,7 +160,7 @@ button.info-row:hover {
   background: var(--info-row-tint);
 }
 button.info-row:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
@@ -255,7 +255,7 @@ button.info-row:focus-visible {
 }
 .info-open-in-main:focus-visible,
 .info-open-in-more:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 .info-open-in-main:disabled,
@@ -588,7 +588,7 @@ button.info-row:focus-visible {
   color: var(--color-text-primary);
 }
 .info-quiet-action:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
 .info-quiet-action[aria-busy="true"] {

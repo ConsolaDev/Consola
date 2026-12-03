@@ -92,6 +92,7 @@ describe('an approval that was answered', () => {
     expect(groupSummary(steps)).toEqual({
       label: 'Ran 1 command and changed 1 file',
       failed: 0,
+      declined: 0,
     });
     const [first, second] = steps;
     expect(groupIcon(first && second ? [first, second] : [])).toBe('terminal');
@@ -103,7 +104,11 @@ describe('an approval that was answered', () => {
       approval('b', 'cancelled'),
       { ...question('q', null), status: 'cancelled' },
     ]);
-    expect(groupSummary(steps)).toEqual({ label: '3 requests', failed: 0 });
+    expect(groupSummary(steps)).toEqual({
+      label: '3 requests',
+      failed: 0,
+      declined: 0,
+    });
     expect(groupIcon(steps)).toBe('message');
   });
 });

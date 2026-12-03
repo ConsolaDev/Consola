@@ -340,7 +340,7 @@
 }
 
 .inbox-row:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: -1px;
 }
 
@@ -438,7 +438,7 @@
 }
 
 .inbox-row-gate-mark:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 1px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -858,7 +858,7 @@
 }
 
 .inbox-pane-run:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
 
@@ -3198,7 +3198,7 @@
 }
 
 .inbox-detail-diff:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
@@ -3221,7 +3221,7 @@
 }
 
 .inbox-detail-diff-lines:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
@@ -3320,7 +3320,7 @@
 }
 
 .inbox-detail-diff:focus-visible .diff-row[data-active] {
-  outline: 1px solid color-mix(in srgb, var(--color-accent) 70%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--color-focus) 70%, transparent);
   outline-offset: -1px;
 }
 

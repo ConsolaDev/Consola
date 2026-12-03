@@ -36,6 +36,7 @@ export type LogIconName =
   | 'terminal'
   | 'thread'
   | 'todo'
+  | 'waiting'
   | 'wrap'
   | 'wrench'
   | 'zap';
@@ -160,6 +161,10 @@ const ICONS: Readonly<Record<LogIconName, ReactNode>> = {
   terminal: <path d="m3 11.75 3.5-3.75L3 4.25M8.5 12.25H13" />,
   thread: <path d="M3 4.25h10M3 8h6.5M3 11.75h10" />,
   todo: <path d="m2.5 4.5 1 1L5.25 3.5M2.5 10.5l1 1 1.75-2M8 4.75h5.5M8 10.75h5.5" />,
+  // A raised hand: it is the person's turn.
+  waiting: (
+    <path d="M4.7 9.1V4.6a1.05 1.05 0 0 1 2.1 0v2.9V3.3a1.05 1.05 0 0 1 2.1 0v4.2V4.1a1.05 1.05 0 0 1 2.1 0v3.6V6a1.05 1.05 0 0 1 2.1 0v3.6a4.2 4.2 0 0 1-4.2 4.15h-.7c-1.5 0-2.4-.5-3.25-1.45L2.8 9.9a1.02 1.02 0 0 1 1.5-1.4l.4.6" />
+  ),
   wrap: (
     <path d="M2.5 3.75h11M2.5 8h8.25a2.25 2.25 0 0 1 0 4.5H8M2.5 12.5h2.25M9.75 10.75 8 12.5l1.75 1.75" />
   ),
@@ -186,6 +191,38 @@ export function LogIcon({ name }: { readonly name: LogIconName }) {
       width="16"
     >
       {ICONS[name]}
+    </svg>
+  );
+}
+
+/**
+ * The ring in the icon's place of what runs. It spins; with reduced motion it is whole and still,
+ * around a dot, so nothing rests on the motion alone.
+ */
+export function RunningRing() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="cui-log-ring"
+      fill="none"
+      focusable="false"
+      height="16"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeWidth="1.75"
+      viewBox="0 0 16 16"
+      width="16"
+    >
+      <circle className="cui-log-ring-track" cx="8" cy="8" r="5.75" />
+      <path className="cui-log-ring-arc" d="M8 2.25a5.75 5.75 0 0 1 5.75 5.75" />
+      <circle
+        className="cui-log-ring-dot"
+        cx="8"
+        cy="8"
+        fill="currentColor"
+        r="2.25"
+        stroke="none"
+      />
     </svg>
   );
 }

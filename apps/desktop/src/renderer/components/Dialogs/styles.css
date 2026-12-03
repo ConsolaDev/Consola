@@ -140,7 +140,7 @@
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  color: white;
+  color: var(--color-accent-text);
   cursor: pointer;
   transition: background var(--transition-fast);
 }

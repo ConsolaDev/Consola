@@ -14,6 +14,7 @@
 import type {
   ChatAttachment,
   OrchestrationV2ThreadProjection,
+  RunId,
   ThreadId,
 } from '@consola/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
@@ -35,8 +36,10 @@ import type { ConversationViewSettings } from '../context.ts';
 import type { ConversationAppHost } from '../apps/appHost.ts';
 import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
+import { currentFailure as currentFailureOf } from '../items/failure.ts';
 import type { HostMessagePresenter } from '../items/hostMessages.ts';
 import type { ConversationItemSource, OpenFileChange } from '../items/itemSource.ts';
+import type { ConversationSignIn } from '../items/signIn.ts';
 import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import type { ModelPickerProvider } from '../modelPicker/models.ts';
@@ -47,9 +50,14 @@ import { useReturnPlace, useSubagentsOf } from '../subagents/useSubagentsOf.ts';
 import { announcementFor } from './announce.ts';
 import { ACTIVE_RUN, entryItems, makeTimelineEntries } from './entries.ts';
 import type { TimelineEntry } from './entries.ts';
+import { PositionRail } from './PositionRail.tsx';
+import { positionInView, positionMarks } from './positions.ts';
+import type { PositionMark } from './positions.ts';
 import { revealOpened } from './reveal.ts';
 import { timelineRows } from './rows.ts';
 import type { TimelineRow } from './rows.ts';
+import { movedBy } from './stay.ts';
+import type { LaidEntry } from './stay.ts';
 import { TimelineEntryView } from './TimelineEntryView.tsx';
 
 /** How near the end, in pixels, still counts as at the end. */
@@ -61,6 +69,8 @@ const ESTIMATED_LINE_PX = 34;
 const OVERSCAN_ROWS = 6;
 /** How tall `lead` is, above the rows. */
 const LEAD_PX = 44;
+/** The room a jump to a message leaves above it. */
+const JUMP_OFFSET_PX = 24;
 
 export interface ConversationTimelineProps {
   /** The thread as `conversation-client` holds it (`ConversationThreadState.stream.projection`). */
@@ -102,6 +112,18 @@ export interface ConversationTimelineProps {
    * own limit message) while the composer's usage-limit strip shows the same stop.
    */
   readonly hideUsageLimitNotice?: boolean | undefined;
+  /**
+   * How a run that failed because its agent is signed out is fixed (`items/signIn.ts`): the app's
+   * sign-in, and where it stands. Left out (a cloud session, whose machine the person cannot sign
+   * in), the row says what happened and offers no sign-in.
+   */
+  readonly signIn?: ConversationSignIn | undefined;
+  /**
+   * Sends a failed run's message again (`resendCommand`), on the person's press. It settles once
+   * the host took the message and fails with what refused it, whose words the row says. Left out,
+   * no row offers to.
+   */
+  readonly onTryAgain?: ((runId: RunId) => Promise<void>) | undefined;
   /**
    * Reads what the projection leaves out of a step, for a row the person opens
    * (`ConversationItemSource`). Without it, an opened row says its output was not kept.
@@ -158,8 +180,10 @@ const NO_FOLDS: ReadonlySet<string> = new Set();
 /** The state of a thread not loaded yet: nothing is open in it. */
 const NO_THREAD = '';
 
-function atEnd(element: HTMLElement): boolean {
-  return element.scrollHeight - element.scrollTop - element.clientHeight <= FOLLOW_SLACK_PX;
+/** Whether the view is at the end. Where a jump left it (`jumpedTo`), only its very end is. */
+function atEnd(element: HTMLElement, jumpedTo: number): boolean {
+  const slack = Math.abs(element.scrollTop - jumpedTo) <= 1 ? 1 : FOLLOW_SLACK_PX;
+  return element.scrollHeight - element.scrollTop - element.clientHeight <= slack;
 }
 
 /** Scrolls to the end, and keeps where that left the view (`scrollTop`, as the view clamped it). */
@@ -195,6 +219,8 @@ export function ConversationTimeline({
   skills,
   hostMessages,
   hideUsageLimitNotice,
+  signIn,
+  onTryAgain,
   itemSource,
   onOpenFileChange,
   workspaceRoot,
@@ -267,7 +293,9 @@ export function ConversationTimeline({
       return runId === null ? running.size > 0 : running.has(String(runId));
     });
   }, [logState, drawnThread.projection, rows, live]);
+  const marks = useMemo(() => positionMarks(rows, entries), [rows, entries]);
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
+  const currentFailure = useMemo(() => currentFailureOf(projection), [projection]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
   const originsKey = (imageOrigins ?? []).join('\n');
   const imagePolicy = useMemo(
@@ -283,6 +311,9 @@ export function ConversationTimeline({
       skills,
       hostMessages,
       firstMessageId,
+      currentFailure,
+      signIn,
+      onTryAgain,
       taskTitle,
       itemSource,
       onOpenFileChange,
@@ -296,6 +327,9 @@ export function ConversationTimeline({
       skills,
       hostMessages,
       firstMessageId,
+      currentFailure,
+      signIn,
+      onTryAgain,
       taskTitle,
       itemSource,
       onOpenFileChange,
@@ -321,6 +355,10 @@ export function ConversationTimeline({
   const settling = useRef(opensAt.returns);
   /** Where the view last was (`scrollTop`): as a scroll event found it, or as the end left it. */
   const lastTop = useRef(0);
+  /** Where the rail last left the view: short of the end there, the view does not follow it. */
+  const jumpedTo = useRef(Number.NaN);
+  /** The row the rail last went to, marked for a moment as it comes into view. */
+  const [landed, setLanded] = useState<string | null>(null);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
 
   const scrollMargin = lead === undefined ? 0 : LEAD_PX;
@@ -331,12 +369,18 @@ export function ConversationTimeline({
     getScrollElement: () => scroller.current,
     estimateSize: (index) => (isItemEntry(entries[index]) ? ESTIMATED_ROW_PX : ESTIMATED_LINE_PX),
     overscan: OVERSCAN_ROWS,
+    scrollPaddingStart: JUMP_OFFSET_PX,
     getItemKey: (index) => entries[index]?.key ?? index,
     scrollMargin,
     initialOffset: opensAt.top,
     initialMeasurementsCache: opensAt.sizes,
   });
   const totalSize = virtualizer.getTotalSize();
+  const virtualItems = virtualizer.getVirtualItems();
+  const viewTop = virtualizer.scrollOffset ?? 0;
+  const viewBottom = viewTop + (virtualizer.scrollRect?.height ?? 0);
+  // A pixel more than the jump's own room, for a scroll position rounded to the device's pixels.
+  const inView = positionInView(marks, virtualItems, viewTop, viewBottom, JUMP_OFFSET_PX + 1);
 
   // Reaching the end follows it again; only a move towards the start, from where the view last
   // was, leaves it. A scroll event is dispatched before the frame's resize observations, and
@@ -349,7 +393,7 @@ export function ConversationTimeline({
     const movedUp = element.scrollTop < lastTop.current;
     lastTop.current = element.scrollTop;
     if (settling.current) return;
-    if (atEnd(element)) {
+    if (atEnd(element, jumpedTo.current)) {
       following.current = true;
       setAwayFromEnd(false);
     } else if (movedUp) {
@@ -369,7 +413,8 @@ export function ConversationTimeline({
   }, []);
 
   // What the person opens or closes stays where they pressed it, but for what would open out of
-  // sight (`reveal.ts`): the list does not follow the end away from it. It follows again once the end is in sight (below), or on the way back to it.
+  // sight (`reveal.ts`): the list does not follow the end away from it. It follows again once the
+  // end is in sight (below), or on the way back to it.
   const hold = useCallback(() => {
     following.current = false;
   }, []);
@@ -393,7 +438,8 @@ export function ConversationTimeline({
   // What opens below the view comes into sight, after the person's own press.
   useEffect(() => {
     const element = scroller.current;
-    return element === null ? undefined : revealOpened(element);
+    const frame = element?.parentElement;
+    return element === null || frame == null ? undefined : revealOpened(element, frame);
   }, []);
 
   // How wide the room kept for a scrollbar is, which its rows take from their own gutter.
@@ -403,6 +449,19 @@ export function ConversationTimeline({
     const room = (element.offsetWidth - element.clientWidth) / 2;
     element.style.setProperty('--cui-scrollbar', `${room}px`);
   }, []);
+
+  // Going to a message leaves the end, unless the view already stands as near it as it can.
+  const toMark = (mark: PositionMark) => {
+    const element = scroller.current;
+    if (element === null) return;
+    setLanded(mark.key);
+    const target = virtualizer.getOffsetForIndex(mark.entryIndex, 'start')?.[0];
+    if (target !== undefined && Math.abs(target - element.scrollTop) <= 1) return;
+    following.current = false;
+    // At once: the virtualizer leaves rows unmeasured, with gaps after them, through a smooth one.
+    virtualizer.scrollToIndex(mark.entryIndex, { align: 'start' });
+    jumpedTo.current = element.scrollTop;
+  };
 
   // The view itself getting shorter or taller (a window resized, a panel opened, a composer
   // growing) keeps the end in sight too, while following.
@@ -437,6 +496,29 @@ export function ConversationTimeline({
     if (told.length > 0) setAnnouncement(announcementFor(told.map((row) => row.item)));
   }, [projection, rows, entries, announcesAll]);
 
+  // What the view shows stays put when entries above it come or go (a turn that ends folds its
+  // steps), unless the view follows the end.
+  const drawn = useRef<readonly LaidEntry[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the entries are what it runs after, not what it reads
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null || following.current) return;
+    const by = movedBy(
+      drawn.current,
+      virtualizer.measurementsCache,
+      lastTop.current + JUMP_OFFSET_PX,
+    );
+    if (by === 0) return;
+    // A list that got shorter than where the view stood has already moved it to its new end.
+    const shortened = element.scrollTop >= element.scrollHeight - element.clientHeight - 1;
+    const stoodAt = shortened ? Math.max(lastTop.current, element.scrollTop) : element.scrollTop;
+    element.scrollTop = stoodAt + by;
+    jumpedTo.current += by;
+  }, [entries]);
+  useLayoutEffect(() => {
+    drawn.current = virtualItems;
+  });
+
   // After every change of what is drawn (a row added, a row measured taller), keep the end in
   // sight if the view was following it; else see whether the end came into sight by itself.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the entries and their measured size are what it runs after, not what it reads
@@ -449,7 +531,7 @@ export function ConversationTimeline({
     }
     lastTop.current = element.scrollTop;
     if (settling.current) return;
-    const there = atEnd(element);
+    const there = atEnd(element, jumpedTo.current);
     following.current = there;
     setAwayFromEnd(!there);
   }, [totalSize, entries]);
@@ -462,7 +544,7 @@ export function ConversationTimeline({
       const element = scroller.current;
       settling.current = false;
       if (element === null) return;
-      const there = atEnd(element);
+      const there = atEnd(element, jumpedTo.current);
       following.current = there;
       setAwayFromEnd(!there);
     });
@@ -507,7 +589,7 @@ export function ConversationTimeline({
             {loading ? <MessagesPlaceholder /> : null}
             {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
             <ul className="cui-timeline-rows" style={{ height: totalSize }}>
-              {virtualizer.getVirtualItems().map((virtualRow) => {
+              {virtualItems.map((virtualRow) => {
                 const entry = entries[virtualRow.index];
                 if (entry === undefined) return null;
                 return (
@@ -517,7 +599,11 @@ export function ConversationTimeline({
                     className="cui-timeline-row"
                     data-entry-kind={entry.kind}
                     data-index={virtualRow.index}
+                    data-landed={landed === virtualRow.key ? '' : undefined}
                     key={virtualRow.key}
+                    onAnimationEnd={(event) => {
+                      if (event.animationName === 'cui-landed') setLanded(null);
+                    }}
                     ref={virtualizer.measureElement}
                     style={{ transform: `translateY(${virtualRow.start - scrollMargin}px)` }}
                   >
@@ -527,6 +613,17 @@ export function ConversationTimeline({
               })}
             </ul>
           </section>
+          {marks.length < 2 ? null : (
+            <PositionRail
+              atEnd={viewBottom >= scrollMargin + totalSize - 1}
+              current={inView.current}
+              from={inView.from}
+              marks={marks}
+              onJump={toMark}
+              scroller={scroller}
+              to={inView.to}
+            />
+          )}
           <div aria-atomic="true" aria-live="polite" className="cui-visually-hidden">
             {announcement}
           </div>

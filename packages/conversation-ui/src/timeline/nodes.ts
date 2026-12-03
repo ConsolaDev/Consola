@@ -26,6 +26,23 @@ export interface WorkStep {
   readonly entry: WorkLogEntry;
   /** How a request to the person ended, for a step that is one. */
   readonly answer?: RequestAnswer | undefined;
+  /** What the person was asked about this step, and what they answered. */
+  readonly request?: StepRequest | undefined;
+}
+
+/** The requests about one step, as far as its own line says them. */
+export interface StepRequest {
+  /**
+   * `waiting` is for the person. `allowed` and `refused` are their recorded decision, the last one
+   * where they were asked more than once. `over` is an end with no decision this build knows.
+   */
+  readonly state: 'waiting' | 'allowed' | 'refused' | 'over';
+  /** What it waits for. */
+  readonly asks: 'approval' | 'answer';
+  /** When the last of them was answered, in epoch milliseconds: the step started to run then. */
+  readonly answeredAt: number | null;
+  /** The person allowed it at least once, so it may have done something even if later refused. */
+  readonly ran: boolean;
 }
 
 /**
@@ -38,6 +55,8 @@ export type RequestAnswer = 'Approved' | 'Declined' | 'Answered' | 'Closed';
 /** One row, as the rules of a timeline read it (`work-log/turn-folds`), with the step it draws. */
 export interface TimelineNode extends LogNode {
   readonly step: WorkStep;
+  /** It is the card of a request that waits, about a step of this timeline. */
+  readonly about?: true | undefined;
 }
 
 interface ItemFacts {
@@ -48,6 +67,8 @@ interface ItemFacts {
   readonly app: boolean;
   /** It is Consola's sandbox link tool, and a link was made. */
   readonly link: boolean;
+  /** What a request about it names it by, where that is certain (`nativeKey`). */
+  readonly native: string | null;
 }
 
 const factsByItem = new WeakMap<OrchestrationV2TurnItem, ItemFacts>();
@@ -72,25 +93,100 @@ function answerOf(item: OrchestrationV2TurnItem, requests: Requests): RequestAns
   return item.status === 'completed' ? 'Answered' : 'Closed';
 }
 
-function factsOf(row: TimelineRow, requests: Requests = NO_REQUESTS): ItemFacts {
+/**
+ * The item of the harness's own that `item` is, within its thread and run. A request and the step
+ * it is about name the same one. Null where the harness is not certain, or no run is known.
+ */
+function nativeKey({
+  threadId,
+  runId,
+  nativeItemRef: ref,
+}: OrchestrationV2TurnItem): string | null {
+  if (ref?.strength !== 'strong' || ref.nativeId === null || runId === null) return null;
+  return JSON.stringify([threadId, runId, ref.driver, ref.nativeId]);
+}
+
+const isRequestItem = ({ type }: OrchestrationV2TurnItem): boolean =>
+  type === 'approval_request' || type === 'user_input_request';
+
+/** What one request says of its step. */
+function requestOf(item: OrchestrationV2TurnItem, requests: Requests): StepRequest {
+  const asks = item.type === 'approval_request' ? 'approval' : 'answer';
+  if (asksThePerson(item, requests)) {
+    return { state: 'waiting', asks, answeredAt: null, ran: false };
+  }
+  const answer = answerOf(item, requests);
+  const answered =
+    item.type === 'approval_request' || item.type === 'user_input_request'
+      ? requests.get(item.requestId)?.resolvedAt
+      : undefined;
+  const { completedAt, updatedAt } = turnItemTimes(item);
+  return {
+    state: answer === 'Approved' ? 'allowed' : answer === 'Declined' ? 'refused' : 'over',
+    asks,
+    answeredAt: answered?.epochMilliseconds ?? completedAt ?? updatedAt,
+    ran: answer === 'Approved',
+  };
+}
+
+/** Two requests about one step, the later one second. */
+function bothRequests(one: StepRequest, other: StepRequest): StepRequest {
+  const waits = one.state === 'waiting' ? one : other.state === 'waiting' ? other : null;
+  const last = other.state === 'over' ? one : other;
+  return {
+    state: (waits ?? last).state,
+    asks: (waits ?? last).asks,
+    answeredAt:
+      one.answeredAt === null || other.answeredAt === null
+        ? (one.answeredAt ?? other.answeredAt)
+        : Math.max(one.answeredAt, other.answeredAt),
+    ran: one.ran || other.ran,
+  };
+}
+
+const sameRequest = (one: StepRequest | undefined, other: StepRequest | undefined): boolean =>
+  one === other ||
+  (one !== undefined &&
+    other !== undefined &&
+    one.state === other.state &&
+    one.asks === other.asks &&
+    one.answeredAt === other.answeredAt &&
+    one.ran === other.ran);
+
+function factsOf(
+  row: TimelineRow,
+  requests: Requests = NO_REQUESTS,
+  request?: StepRequest,
+): ItemFacts {
   const { item } = row;
   const answer = answerOf(item, requests);
   const kept = factsByItem.get(item);
-  if (kept !== undefined && kept.step.key === row.key && kept.step.answer === answer) return kept;
+  if (
+    kept !== undefined &&
+    kept.step.key === row.key &&
+    kept.step.answer === answer &&
+    sameRequest(kept.step.request, request)
+  ) {
+    return kept;
+  }
   const times = turnItemTimes(item);
+  const entry = workLogEntryOf(item);
   const tool = item.type === 'dynamic_tool' ? item : undefined;
   const facts: ItemFacts = {
     step: {
       key: row.key,
       item,
       source: row.source,
-      entry: workLogEntryOf(item),
+      // What the person refused is declined, however its harness ended it.
+      entry: request?.state === 'refused' ? { ...entry, toolLifecycleStatus: 'declined' } : entry,
       ...(answer === undefined ? {} : { answer }),
+      ...(request === undefined ? {} : { request }),
     },
     startedAt: times.startedAt,
     endedAt: times.updatedAt,
     app: tool !== undefined && mcpAppFromToolItem(tool) !== undefined,
     link: tool !== undefined && tool.status !== 'failed' && sandboxLinkPortOf(tool) !== null,
+    native: nativeKey(item),
   };
   factsByItem.set(item, facts);
   return facts;
@@ -197,6 +293,61 @@ function drawsNothing(row: TimelineRow, stopped: ReadonlySet<string>): boolean {
   );
 }
 
+/** The steps a request can be about: those drawn as steps, by the harness's own name for them. */
+function stepKeys(
+  rows: readonly TimelineRow[],
+  requests: Requests,
+  options: NodeOptions,
+): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const row of rows) {
+    if (isRequestItem(row.item) || row.item.type === 'reasoning') continue;
+    // What is asked about a step does not change what the step is drawn as.
+    const facts = factsByItem.get(row.item) ?? factsOf(row, requests);
+    if (facts.native === null) continue;
+    const { kind } = classify(row, facts, requests, options);
+    if (kind === 'step' || kind === 'subagent') keys.add(facts.native);
+  }
+  return keys;
+}
+
+interface JoinedRequests {
+  /** What was asked about each step, by the harness's own name for it. */
+  readonly byStep: ReadonlyMap<string, StepRequest>;
+  /** The requests those are, by the keys of their rows. */
+  readonly rows: ReadonlySet<string>;
+}
+
+const NONE_JOINED: JoinedRequests = { byStep: new Map(), rows: new Set() };
+
+/**
+ * Which requests are about a step of `rows`: those that name the same item of the harness's own.
+ * Never by their words, which two steps can share.
+ */
+function joinedRequests(
+  rows: readonly TimelineRow[],
+  requests: Requests,
+  options: NodeOptions,
+): JoinedRequests {
+  const asked = rows.flatMap((row) => {
+    if (!isRequestItem(row.item)) return [];
+    const key = nativeKey(row.item);
+    return key === null ? [] : [{ row, key }];
+  });
+  if (asked.length === 0) return NONE_JOINED;
+  const steps = stepKeys(rows, requests, options);
+  const byStep = new Map<string, StepRequest>();
+  const joined = new Set<string>();
+  for (const { row, key } of asked) {
+    if (!steps.has(key)) continue;
+    joined.add(row.key);
+    const request = requestOf(row.item, requests);
+    const before = byStep.get(key);
+    byStep.set(key, before === undefined ? request : bothRequests(before, request));
+  }
+  return { byStep, rows: joined };
+}
+
 const ENDED_RUN = new Set(['completed', 'interrupted', 'failed', 'cancelled', 'rolled_back']);
 
 /** What the nodes of some rows are read from, beside the rows. */
@@ -216,11 +367,17 @@ export function timelineNodes(
   for (const { item } of rows) {
     if (item.type === 'run_interrupt_result' && item.runId !== null) stopped.add(item.runId);
   }
+  const joined = joinedRequests(rows, requests, source);
   const nodes: TimelineNode[] = [];
   for (const row of rows) {
     if (drawsNothing(row, stopped)) continue;
-    const facts = factsOf(row, requests);
+    const own = factsByItem.get(row.item)?.native ?? nativeKey(row.item);
+    const request = own === null || isRequestItem(row.item) ? undefined : joined.byStep.get(own);
+    const facts = factsOf(row, requests, request);
     const { kind, member, foldable } = classify(row, facts, requests, source);
+    const about = joined.rows.has(row.key);
+    // An approval that was answered is said by its step.
+    if (about && kind === 'step' && row.item.type === 'approval_request') continue;
     nodes.push({
       kind,
       key: row.key,
@@ -232,6 +389,7 @@ export function timelineNodes(
       attempt: attemptOf(row.item),
       member,
       foldable,
+      ...(about && kind === 'card' && asksThePerson(row.item, requests) ? { about: true } : {}),
     });
   }
   return nodes;
@@ -240,3 +398,11 @@ export function timelineNodes(
 /** Whether a node still asks the person for something. */
 export const isWaitingRequest = (node: TimelineNode, requests: Requests): boolean =>
   asksThePerson(node.item, requests);
+
+/** Whether a step waits for the person rather than run. */
+export const stepWaits = ({ entry, request }: WorkStep): boolean =>
+  request?.state === 'waiting' && entry.toolLifecycleStatus === 'inProgress';
+
+/** Since when a step runs, in epoch milliseconds: since the person's answer, where it waited. */
+export const stepRunsSince = ({ item, request }: WorkStep): number =>
+  Math.max(turnItemTimes(item).startedAt, request?.answeredAt ?? 0);

@@ -58,6 +58,12 @@ const source: ConversationItemSource = {
       return () => clearTimeout(timer);
     }
     if (itemId === 'loading') return () => {};
+    if (itemId.startsWith('quiet')) {
+      const timer = setTimeout(() =>
+        onChange({ view: { ...EMPTY_COMMAND_OUTPUT, running: true } }),
+      );
+      return () => clearTimeout(timer);
+    }
     const whole = WHOLE_OUTPUTS.get(itemId);
     if (whole !== undefined) {
       const timer = setTimeout(() => {

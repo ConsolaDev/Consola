@@ -37,6 +37,9 @@ export {
   type HostMessagePresentation,
   type HostMessagePresenter,
 } from './items/hostMessages.ts';
+export { type CurrentFailure, currentFailure } from './items/failure.ts';
+export { resendCommand } from './items/resend.ts';
+export type { ConversationSignIn, ConversationSignInState } from './items/signIn.ts';
 export { ShowMessageMetaContext } from './items/messageParts.tsx';
 export { CodeBlock, type CodeBlockProps } from './code/CodeBlock.tsx';
 export { CodeTokens, type CodeTokensProps } from './code/CodeTokens.tsx';

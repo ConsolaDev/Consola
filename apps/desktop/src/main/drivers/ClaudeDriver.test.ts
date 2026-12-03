@@ -1502,3 +1502,11 @@ describe("Claude's profile folder (slice 3-B Task 17, Call 21)", () => {
     expect(driver.profileDir({ extraArgs: [] }, {})).toBe(path.join(os.homedir(), '.claude'));
   });
 });
+
+describe("Claude's own sign-in", () => {
+  it("is `claude auth login` of the harness's binary, with the CLI's default login", () => {
+    expect(
+      driver.signInCommand({ binaryPath: '/opt/sprocket/bin/claude', extraArgs: ['--verbose'] }),
+    ).toEqual({ binary: '/opt/sprocket/bin/claude', args: ['auth', 'login'] });
+  });
+});

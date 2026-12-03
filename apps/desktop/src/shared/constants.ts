@@ -169,6 +169,10 @@ export const IPC_CHANNELS = {
   CONVERSATION_OPEN_PORT: 'conversation:open-port', // Ask for a port to a session's conversation; main builds the open from its records
   CONVERSATION_PORT: 'conversation:port', // Main → preload: the port, under its ask's request id
   CONVERSATION_ANSWER_FOLDER: 'conversation:answer-folder', // The person's answer to the folder question main last put for a session
+  CONVERSATION_SIGN_IN: 'conversation:sign-in', // Start the CLI's own sign-in for a session's harness, from its failed run
+  CONVERSATION_CANCEL_SIGN_IN: 'conversation:cancel-sign-in', // Give up that sign-in
+  CONVERSATION_SIGN_IN_STATE: 'conversation:sign-in-state', // Where a session's harness's sign-in stands
+  CONVERSATION_SIGN_IN_CHANGED: 'conversation:sign-in-changed', // Main → a window with a session on that harness
   CONVERSATION_APP_DOCUMENT_ADDRESS: 'conversation:app-document-address', // Where an MCP app's saved document is served for this window, by session and attachment id
 
   // Window identity (main -> one renderer)
@@ -282,6 +286,8 @@ export const BUILT_IN_HARNESS_ID = 'default';
 export const HARNESS_DRIVERS: ReadonlyArray<{
   id: HarnessDriverId;
   label: string;
+  /** What the person calls the agent, in a sentence about it: "Claude is signed out". */
+  agentName: string;
   description: string;
   available: boolean;
   /** Binary this CLI installs as, shown as the binary-path placeholder. */
@@ -307,10 +313,16 @@ export const HARNESS_DRIVERS: ReadonlyArray<{
   defaultTitleModel?: string;
   /** Whether this CLI's transcripts can be read back (title regeneration). */
   supportsConversationReading: boolean;
+  /**
+   * Whether Consola can start this CLI's own sign-in. Must match whether the
+   * driver implements `signInCommand`.
+   */
+  supportsSignIn: boolean;
 }> = [
   {
     id: 'claude',
     label: 'Claude Code',
+    agentName: 'Claude',
     description: "Anthropic's Claude Code CLI.",
     available: true,
     binaryName: 'claude',
@@ -320,10 +332,12 @@ export const HARNESS_DRIVERS: ReadonlyArray<{
     supportsCapabilities: true,
     defaultTitleModel: 'haiku',
     supportsConversationReading: true,
+    supportsSignIn: true,
   },
   {
     id: 'codex',
     label: 'Codex',
+    agentName: 'Codex',
     description: "OpenAI's Codex CLI.",
     available: true,
     binaryName: 'codex',
@@ -332,10 +346,12 @@ export const HARNESS_DRIVERS: ReadonlyArray<{
     launchArgsPlaceholder: 'e.g. --sandbox read-only',
     supportsCapabilities: true,
     supportsConversationReading: true,
+    supportsSignIn: true,
   },
   {
     id: 'antigravity',
     label: 'Antigravity',
+    agentName: 'Antigravity',
     description: "Google's Antigravity CLI.",
     available: true,
     binaryName: 'agy',
@@ -343,6 +359,7 @@ export const HARNESS_DRIVERS: ReadonlyArray<{
     launchArgsPlaceholder: 'e.g. --mode plan',
     supportsCapabilities: true,
     supportsConversationReading: true,
+    supportsSignIn: false,
   },
 ];
 

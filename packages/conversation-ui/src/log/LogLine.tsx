@@ -5,7 +5,8 @@
 import type { ReactNode } from 'react';
 
 import { useSaidAt } from '../items/times.ts';
-import { ChevronIcon, LogIcon } from './icons.tsx';
+import { RanFor } from './Elapsed.tsx';
+import { ChevronIcon, LogIcon, RunningRing } from './icons.tsx';
 import type { LogIconName } from './icons.tsx';
 
 export interface LogLineProps {
@@ -21,8 +22,15 @@ export interface LogLineProps {
   readonly controls?: string | undefined;
   /** When it happened, in epoch milliseconds. */
   readonly time?: number | undefined;
-  /** Something is under way: the label shimmers. */
-  readonly shimmer?: boolean | undefined;
+  /**
+   * What it is doing now, drawn in its icon's place: a ring for a step that runs or an agent that
+   * thinks, a raised hand for one that waits for the person.
+   */
+  readonly mark?: 'running' | 'thinking' | 'waiting' | undefined;
+  /** Since when, in epoch milliseconds: how long that is shows at the right, in its time's place. */
+  readonly since?: number | null | undefined;
+  /** A marked line that is still: the rows under it say what runs. */
+  readonly still?: boolean | undefined;
   /** A line of its own above this one, in the same button. */
   readonly above?: ReactNode;
 }
@@ -36,23 +44,28 @@ export function LogLine({
   onToggle,
   controls,
   time,
-  shimmer = false,
+  mark,
+  since = null,
+  still = false,
   above,
 }: LogLineProps) {
   const said = useSaidAt(time);
+  const active = mark === 'running' || mark === 'thinking';
   const content = (
     <>
       {above}
-      <span className="cui-log-content" data-failed={failed || undefined}>
-        <LogIcon name={icon} />
+      <span className="cui-log-content" data-failed={failed || undefined} data-mark={mark}>
+        {active ? <RunningRing /> : <LogIcon name={mark === 'waiting' ? 'waiting' : icon} />}
         <span className="cui-log-words">
-          <span className={shimmer ? 'cui-log-label cui-log-shimmer' : 'cui-log-label'}>
+          {mark === 'running' ? <span className="cui-visually-hidden">Running: </span> : null}
+          <span className={active && !still ? 'cui-log-label cui-log-shimmer' : 'cui-log-label'}>
             {label}
           </span>
           {detail}
         </span>
         <span className="cui-log-end">
-          {said === null ? null : (
+          {since === null ? null : <RanFor from={since} />}
+          {said === null || since !== null ? null : (
             <time aria-hidden="true" className="cui-log-time" dateTime={said.iso} title={said.full}>
               {said.label}
             </time>

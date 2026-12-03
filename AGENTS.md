@@ -1234,6 +1234,19 @@ socket is running any binary as the person, so:
   again, or for the pane to be shown again, which asks again (a worktree
   that could not be rebuilt or a folder not there yet may not last);
   `unavailable` is tried again with backoff.
+- **Signing in from a failed run.** A run that failed because its agent is
+  signed out offers Sign in on its row, and then Resend message (conversation-ui's
+  `ConversationSignIn`, `useConversationSignIn`). The window names the session
+  and the failed run; main finds the harness in its own records and runs its
+  CLI's own sign-in (`HarnessDriver.signInCommand`, `main/harnessSignIn/`),
+  which opens the person's browser and keeps the credential itself. One runs
+  at a time per harness, for ten minutes at most, in a process group that
+  Cancel and quitting end. What it prints can hold the sign-in link, so it is
+  never logged, and a window sees at most one line of it with every address
+  taken out (`signInWords.ts`). Its state names the runs it was asked for, so
+  a run that fails signed out later reads as signed out again. Only the
+  person's press starts one, and only their press sends the message again
+  (`sendAgain`).
 - **Main follows every open conversation itself** (42.38, CON-206), with or
   without a window on it, since a turn runs on in the host after its pane
   closes: `ConversationFollowers` gives each session `ConversationService`
@@ -2310,7 +2323,12 @@ Two invariants are load-bearing:
   offers them, its speed and Ultracode (Claude's Fast mode and Ultracode, read
   from the model's option descriptors, never a driver id). The host keeps it
   on the thread, which a reopen follows as recorded; the record's `model`
-  stays the one it opened on, never written.
+  stays the one it opened on, never written. The renderer remembers the pick
+  by harness (`newSessionPicksStore`, on localStorage): a conversation with no
+  messages yet sends it, options included, with its first message. It
+  remembers the New session dialog's harness by workspace too, for the dialog
+  and a quick session, until the workspace's default changes; what main
+  launches itself stays on the default.
 - **Deleting a harness archives it.** The record has to outlive removal, or
   every conversation started under it would resume against the wrong profile.
 
@@ -2609,7 +2627,7 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
-- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, and where an MCP app's saved document is served for the window (`conversation:app-document-address`)
+- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, where an MCP app's saved document is served for the window (`conversation:app-document-address`), and the CLI's own sign-in for a session's harness (`conversation:sign-in`, by the session and its failed run)
 
 Every terminal message carries `instanceId`; there is one terminal per session.
 

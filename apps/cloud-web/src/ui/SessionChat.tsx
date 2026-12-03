@@ -538,7 +538,7 @@ function ConnectionLine({
 /**
  * What the composer's bottom row says of the model: an agent run's, said with the file that sets
  * it; for a person's session, the picker of the thread's own provider's models (a session keeps
- * its harness), with the thread's access mode said in its foot. Nothing until the thread and its
+ * its harness), with the thread's access mode said beside it. Nothing until the thread and its
  * provider are known.
  */
 function ModelControls({

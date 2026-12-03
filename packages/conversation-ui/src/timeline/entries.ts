@@ -59,7 +59,7 @@ import {
 import type { TurnFold } from '@consola/conversation-client/work-log/turn-folds';
 
 import type { TurnItemImage, TurnItemRef } from '../items/itemSource.ts';
-import { isWaitingRequest, timelineNodes } from './nodes.ts';
+import { isWaitingRequest, stepRunsSince, stepWaits, timelineNodes } from './nodes.ts';
 import type { Requests, TimelineNode, WorkStep } from './nodes.ts';
 import { isMcpSignInNotice } from './rows.ts';
 import type { McpSignInNoticeItem, TimelineRow } from './rows.ts';
@@ -74,12 +74,24 @@ export interface StepImage {
   readonly pending: boolean;
 }
 
-/** The step an agent is on: its line, and the thought above it. */
+/** What an agent is doing among some steps, as their line says it. */
 export interface LiveStep {
-  /** The step the line names, or null when the last one failed and the agent goes on thinking. */
+  /**
+   * `running`: a step runs. `waiting`: none runs, and one waits for the person. `thinking`: none
+   * does either, and the agent is between two steps.
+   */
+  readonly doing: 'running' | 'waiting' | 'thinking';
+  /**
+   * The step the line names: the latest that runs, or waits. While the agent thinks, the last one
+   * there is, or null when that one failed.
+   */
   readonly step: WorkStep | null;
   /** The last thought of these steps. */
   readonly thought: WorkStep | null;
+  /** The steps that run now, oldest first, a thought that still comes among them. */
+  readonly running: readonly WorkStep[];
+  /** Since when the agent thinks, in epoch milliseconds. */
+  readonly since: number | null;
 }
 
 interface EntryBase {
@@ -245,8 +257,47 @@ export function entryItems(entry: TimelineEntry): readonly OrchestrationV2TurnIt
   }
 }
 
+const isThought = ({ entry }: WorkStep): boolean => entry.itemType === 'reasoning';
+
 const lastThought = (steps: readonly WorkStep[]): WorkStep | null =>
-  steps.findLast(({ entry }) => entry.itemType === 'reasoning') ?? null;
+  steps.findLast(isThought) ?? null;
+
+/** What the agent is doing among some steps, where it is there at all. */
+function liveStepOf(
+  nodes: readonly TimelineNode[],
+  steps: readonly WorkStep[],
+  /** They are the last of their turn. */
+  atEnd: boolean,
+  /** Between two steps, the agent thinks. */
+  thinks: boolean,
+): LiveStep | null {
+  const latest = steps.at(-1);
+  if (latest === undefined) return null;
+  const thought = atEnd ? lastThought(steps) : null;
+  const unfinished = steps.filter(
+    (step) =>
+      step.entry.toolLifecycleStatus === 'inProgress' &&
+      // A thought that something came after is over, whatever its item says.
+      (!isThought(step) || (atEnd && step === latest)),
+  );
+  const running = unfinished.filter((step) => !stepWaits(step));
+  const runs = running.findLast((step) => !isThought(step));
+  if (runs !== undefined) return { doing: 'running', step: runs, thought, running, since: null };
+  const waits = unfinished.findLast(stepWaits);
+  if (waits !== undefined) return { doing: 'waiting', step: waits, thought, running, since: null };
+  const live = { doing: 'thinking', thought, running } as const;
+  const thinking = running.at(-1);
+  if (thinking !== undefined) {
+    return { ...live, step: thinking, since: stepRunsSince(thinking) };
+  }
+  if (!thinks) return null;
+  const since = nodes.reduce((last, node) => Math.max(last, node.endedAt), 0);
+  if (succeeded(latest)) return { ...live, step: latest, since };
+  return latest.entry.toolLifecycleStatus !== 'declined' &&
+    workEntryDisplayIndicatesToolFailure(latest.entry)
+    ? { ...live, step: null, since }
+    : null;
+}
 
 /** What a part of a thread is drawn from, beside its rows. */
 interface PartInput {
@@ -264,6 +315,8 @@ interface PartInput {
   readonly attempts: readonly OrchestrationV2RunAttempt[];
   readonly executionNodes: ReadonlyMap<string, OrchestrationV2ExecutionNode>;
   readonly requests: Requests;
+  /** The runs a usage limit stopped, whether or not a row says so. */
+  readonly limitedRuns: ReadonlySet<string>;
 }
 
 /** The entries of one part of a thread, which shares no run with any other. */
@@ -285,7 +338,7 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
       (node.item.runId === null || active.has(node.item.runId)) && isWaitingRequest(node, requests),
   );
   const failed = failedRunIds(nodes, runs.values());
-  const itemized = itemizedRunIds(nodes, failed);
+  const itemized = itemizedRunIds(nodes, failed, input.limitedRuns);
   const liveSubagents = liveSubagentKeys(nodes);
   const retained = retainedAnswerKeys(nodes);
   const foldsTurns = visibility !== 'zen';
@@ -334,31 +387,12 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
     const visible = sameList(
       steps.map((node) => node.step).filter((step) => workEntryIsVisible(step.entry)),
     );
-    const latest = visible.at(-1);
-    if (latest === undefined) return;
+    if (visible.length === 0) return;
     const { runId } = first.item;
     const inTurn = turn !== null && runId !== null && active.has(runId);
-    const running = inTurn
-      ? visible.findLast(
-          ({ entry }) =>
-            entry.toolLifecycleStatus === 'inProgress' &&
-            // A thought that something came after is over, whatever its item says.
-            (entry.itemType !== 'reasoning' || (atEnd && entry === latest.entry)),
-        )
-      : undefined;
-    let liveStep: LiveStep | null = null;
-    if (running !== undefined) {
-      liveStep = { step: running, thought: atEnd ? lastThought(visible) : null };
-    } else if (inTurn && atEnd && !asked && !turn.ended) {
-      // Between two steps, the last one stands for the agent; after one that failed, it thinks on.
-      if (succeeded(latest)) liveStep = { step: latest, thought: lastThought(visible) };
-      else if (
-        latest.entry.toolLifecycleStatus !== 'declined' &&
-        workEntryDisplayIndicatesToolFailure(latest.entry)
-      ) {
-        liveStep = { step: null, thought: lastThought(visible) };
-      }
-    }
+    const liveStep = inTurn
+      ? liveStepOf(steps, visible, atEnd, atEnd && !asked && !turn.ended)
+      : null;
     activity ||= liveStep !== null;
     entries.push({
       kind: 'work',
@@ -369,6 +403,14 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
       images: stepImages(visible),
     });
   };
+
+  const itemEntry = (node: TimelineNode): ItemEntry => ({
+    kind: 'item',
+    key: node.key,
+    item: node.item,
+    source: node.step.source,
+    ...(finals.has(node.key) && !active.has(node.item.runId ?? '') ? { endsTurn: true } : {}),
+  });
 
   for (let index = 0; index < nodes.length; index += 1) {
     const node = nodes[index];
@@ -401,22 +443,31 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
 
     if (node.kind === 'step') {
       const steps = [node];
+      /** The cards of requests that stand between these steps: drawn after them. */
+      const cards: TimelineNode[] = [];
+      let passed: TimelineNode[] = [];
       const lone = node.item.runId !== null && itemized.has(node.item.runId);
+      const goesWith = (next: TimelineNode) =>
+        !hidden(next) &&
+        !startsFold(next) &&
+        next.item.runId === node.item.runId &&
+        next.attempt?.id === node.attempt?.id;
       while (!lone) {
-        const next = nodes[index + 1];
-        if (
-          next?.kind !== 'step' ||
-          hidden(next) ||
-          startsFold(next) ||
-          next.item.runId !== node.item.runId ||
-          next.attempt?.id !== node.attempt?.id
-        ) {
+        const next = nodes[index + passed.length + 1];
+        if (next === undefined || !goesWith(next)) break;
+        if (next.kind === 'step') {
+          steps.push(next);
+          cards.push(...passed);
+          index += passed.length + 1;
+          passed = [];
+        } else if (next.about === true) {
+          passed.push(next);
+        } else {
           break;
         }
-        steps.push(next);
-        index += 1;
       }
-      work(steps, index === nodes.length - 1);
+      work(steps, index + passed.length === nodes.length - 1);
+      for (const card of cards) entries.push(itemEntry(card));
       continue;
     }
     if (node.kind === 'subagent') {
@@ -428,15 +479,24 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
         steps.push(next.step);
         index += 1;
       }
-      const runningNow = live
-        ? steps.findLast((step) => isLiveSubagentTurnItem(step.item))
-        : undefined;
+      const alive = live ? steps.filter((step) => isLiveSubagentTurnItem(step.item)) : [];
+      const running = alive.filter((step) => !stepWaits(step));
+      const last = running.at(-1) ?? alive.at(-1);
       entries.push({
         kind: 'work',
         key: `work:${node.key}`,
         steps: sameList(steps),
         subagents: true,
-        live: runningNow === undefined ? null : { step: runningNow, thought: null },
+        live:
+          last === undefined
+            ? null
+            : {
+                doing: running.length === 0 ? 'waiting' : 'running',
+                step: last,
+                thought: null,
+                running,
+                since: null,
+              },
         images: [],
       });
       continue;
@@ -454,13 +514,7 @@ function partEntries(input: PartInput): readonly TimelineEntry[] {
         continue;
       }
     }
-    entries.push({
-      kind: 'item',
-      key: node.key,
-      item: node.item,
-      source: node.step.source,
-      ...(finals.has(node.key) && !active.has(node.item.runId ?? '') ? { endsTurn: true } : {}),
-    });
+    entries.push(itemEntry(node));
   }
   if (headerIndex === nodes.length) working();
 
@@ -567,7 +621,13 @@ const sameAll = (one: readonly unknown[], other: readonly unknown[]): boolean =>
 
 const sameStep = (one: LiveStep | null, other: LiveStep | null): boolean =>
   one === other ||
-  (one !== null && other !== null && one.step === other.step && one.thought === other.thought);
+  (one !== null &&
+    other !== null &&
+    one.doing === other.doing &&
+    one.step === other.step &&
+    one.thought === other.thought &&
+    one.since === other.since &&
+    sameAll(one.running, other.running));
 
 /** Whether two entries of one key draw the same. */
 function sameEntry(one: TimelineEntry, other: TimelineEntry): boolean {
@@ -646,6 +706,15 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
       else own.push(attempt);
     }
 
+    // Read from the thread: while the composer's strip says it, no row does.
+    const limitedRuns = new Set(
+      projection.visibleTurnItems.flatMap(({ item }) =>
+        item.type === 'error' && item.failure.class === 'usage_limit' && item.runId !== null
+          ? [String(item.runId)]
+          : [],
+      ),
+    );
+
     const cut = blocksOf(rows, blocks);
     blocks = new Map(cut.map((block) => [block.rows[0]?.key ?? '', block] as const));
     const before = new Map(
@@ -666,6 +735,7 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
         drawsSandboxLinks,
         // Which run is the latest matters to the part that holds it.
         latestRunId === null || ownRuns.includes(latestRunId) ? latestRunId : 'another',
+        ownRuns.filter((run) => limitedRuns.has(run)).join(' '),
         under?.runId,
         under?.startedAt,
         under?.ended,
@@ -700,6 +770,7 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
         attempts: [...ids].flatMap((id) => attempts.get(id) ?? []),
         executionNodes: executionNodesOf(projection.nodes),
         requests,
+        limitedRuns,
       });
       drawnBefore ??= new Map(entries.map((entry) => [entry.key, entry] as const));
       const seen = drawnBefore;

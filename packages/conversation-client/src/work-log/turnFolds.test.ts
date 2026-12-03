@@ -364,6 +364,8 @@ describe('runs that failed', () => {
     const failed = new Set<string>([RUN_1]);
     expect([...itemizedRunIds(nodesOf(error('broke')), failed)]).toEqual([RUN_1]);
     expect([...itemizedRunIds(nodesOf(error('limit', { limit: true })), failed)]).toEqual([]);
+    // The limit is said elsewhere.
+    expect([...itemizedRunIds(nodesOf(), failed, new Set([RUN_1]))]).toEqual([]);
     expect([
       ...itemizedRunIds(nodesOf(error('limit', { limit: true }), error('broke')), failed),
     ]).toEqual([RUN_1]);

@@ -10,8 +10,12 @@ import type { TerminalSpanStyle } from '@consola/conversation-client/shared/term
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 
+import { useConversationView } from '../context.ts';
+import { stepRunsSince } from '../timeline/nodes.ts';
 import type { WorkStep } from '../timeline/nodes.ts';
 import { cutEdges } from './cutEdges.ts';
+import { RunningFor } from './Elapsed.tsx';
+import type { StepDoing } from './present.ts';
 import { readable } from './readable.ts';
 import { useCommandOutput } from './reads.ts';
 import type { DetailState } from './reads.ts';
@@ -70,20 +74,54 @@ function TerminalText({ text }: { readonly text: string }) {
   });
 }
 
-/** What stands in for text that is not there. */
-export function ReadingLine({
-  reading,
-  empty,
+/** What an opened row says of a step that never ended, in a turn that is over. */
+const NOT_ENDED_WORDS = 'It has not ended.';
+
+/** What a step that runs says in the place of what it has not printed or answered yet. */
+export function RunningLine({
+  step,
+  prints = false,
 }: {
+  readonly step: WorkStep;
+  /** What it prints is followed as it comes, and it has printed nothing. */
+  readonly prints?: boolean | undefined;
+}) {
+  return (
+    <div className="cui-log-note">
+      <RunningFor from={stepRunsSince(step)} />
+      {prints ? ' No output yet.' : null}
+    </div>
+  );
+}
+
+export interface ReadingLineProps {
+  readonly step: WorkStep;
+  readonly doing: StepDoing | null;
   readonly reading: DetailState;
   /** What to say when all was read and there is nothing. */
   readonly empty: ReactNode;
-}) {
+}
+
+/** What stands in for text that is not there. A step that waits says so under what it shows. */
+export function ReadingLine({ step, doing, reading, empty }: ReadingLineProps) {
+  const { itemSource } = useConversationView();
   switch (reading.state) {
     case 'loading':
       return <div className="cui-log-note">Loading…</div>;
     case 'running':
-      return <div className="cui-log-note">Still running</div>;
+      if (doing === 'waiting') return null;
+      if (doing === 'running') {
+        return <RunningLine prints={reading.followed === true} step={step} />;
+      }
+      return (
+        <div className="cui-log-note">
+          {reading.followed === true
+            ? 'Running. No output yet.'
+            : itemSource === undefined
+              ? NOT_KEPT_WORDS
+              : NOT_ENDED_WORDS}
+        </div>
+      );
     case 'gone':
       return <div className="cui-log-note">This is no longer available.</div>;
     case 'not-kept':
@@ -102,7 +140,12 @@ export function ReadingLine({
   }
 }
 
-export function CommandOutput({ step }: { readonly step: WorkStep }) {
+export interface CommandOutputProps {
+  readonly step: WorkStep;
+  readonly doing: StepDoing | null;
+}
+
+export function CommandOutput({ step, doing }: CommandOutputProps) {
   const { text, truncated, reading } = useCommandOutput(step);
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -118,7 +161,10 @@ export function CommandOutput({ step }: { readonly step: WorkStep }) {
     return cutEdges(element);
   }, []);
 
-  if (text === '') return <ReadingLine empty="No output." reading={reading} />;
+  const line = (empty: string | null) => (
+    <ReadingLine doing={doing} empty={empty} reading={reading} step={step} />
+  );
+  if (text === '') return line('No output.');
   return (
     <>
       <div
@@ -131,9 +177,12 @@ export function CommandOutput({ step }: { readonly step: WorkStep }) {
       >
         {truncated ? <div className="cui-log-cut">Earlier output is not shown</div> : null}
         <TerminalText text={text} />
+        {reading.state === 'running' && doing !== 'waiting' ? (
+          <div className="cui-log-cut">Running…</div>
+        ) : null}
       </div>
       {/* What came before it failed stays. */}
-      {reading.state === 'failed' ? <ReadingLine empty={null} reading={reading} /> : null}
+      {reading.state === 'failed' ? line(null) : null}
     </>
   );
 }

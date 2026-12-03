@@ -200,14 +200,22 @@ export const makeClaudeCapabilitiesCacheKey = Effect.fn('makeClaudeCapabilitiesC
   },
 );
 
-/** Separate spawn env from login commands to preserve literal paths, including relative inherited values. */
+/** Whether a path stands on its own, on either platform, with no folder to read it from. */
+const isAbsolutePath = (value: string) => /^(?:\/|\\\\|[A-Za-z]:[\\/])/u.test(value);
+
+/**
+ * What a signed-out Claude tells the person, true wherever it is read: the command that signs in,
+ * with the literal `CLAUDE_CONFIG_DIR` the CLI was started with (it names the Keychain login), and
+ * the folder to run it from when that is relative.
+ */
 export const claudeSignedOutMessage = (input: {
   readonly configDir: string | undefined;
   readonly cwd: string;
 }): string => {
-  const configuration =
-    input.configDir !== undefined
-      ? ` from ${quotePath(input.cwd)}, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}`
-      : '';
-  return `Claude could not authenticate. For subscription login, run \`claude auth login\` on this environment's machine${configuration}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
+  const { configDir } = input;
+  const profile =
+    configDir === undefined
+      ? ''
+      : `${isAbsolutePath(configDir) ? '' : ` from ${quotePath(input.cwd)}`} with CLAUDE_CONFIG_DIR set to ${quotePath(configDir)}`;
+  return `Claude is signed out. Run \`claude auth login\`${profile} on this machine, then send the message again. If you use an API key, check this profile's key instead.`;
 };

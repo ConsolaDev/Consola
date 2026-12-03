@@ -141,6 +141,41 @@ describe('what other steps say', () => {
     ).toBe('Created src/a.ts +1 more');
   });
 
+  it('never says that what runs, waits or was declined has been done', () => {
+    const declined = { status: 'cancelled', toolNonExecutionKind: 'declined' } as const;
+    const said = (item: OrchestrationV2TurnItem) =>
+      [{ status: 'running' } as const, { status: 'waiting' } as const, declined].map((change) =>
+        labelOf({ ...item, ...change }),
+      );
+    const all = (words: string) => [words, words, words];
+    const edit: ItemOf<'file_change'> = {
+      ...base(),
+      type: 'file_change',
+      fileName: `${ROOT}/src/search.ts`,
+    };
+    expect(said(edit)).toEqual(all('Edit src/search.ts'));
+    for (const [operation, words] of [
+      ['create', 'Create'],
+      ['delete', 'Delete'],
+      ['move', 'Move'],
+      ['rename', 'Rename'],
+    ]) {
+      const changes = [{ path: 'src/a.ts', operation }] as ItemOf<'file_change'>['changes'];
+      expect(said({ ...edit, changes })).toEqual(all(`${words} src/a.ts`));
+    }
+    expect(said(tool('Grep', { pattern: 'clock', path: `${ROOT}/src` }))).toEqual(
+      all('Search clock in src'),
+    );
+    expect(said({ ...base(), type: 'file_search', pattern: 'sleep(' })).toEqual(
+      all('Search sleep('),
+    );
+    expect(said({ ...base(), type: 'web_search', patterns: ['fake timers'] })).toEqual(
+      all('Search the web for “fake timers”'),
+    );
+    expect(said({ ...base(), type: 'web_search' })).toEqual(all('Search the web'));
+    expect(said(tool('lookup', {}, 'Searched for it'))).toEqual(all('Search for it'));
+  });
+
   it('is the file read, the search made and the tool used', () => {
     expect(labelOf(tool('Read', { file_path: `${ROOT}/src/search.ts` }, 'Read search.ts'))).toBe(
       'Read src/search.ts',

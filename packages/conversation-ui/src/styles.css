@@ -162,6 +162,210 @@
   outline-offset: 2px;
 }
 
+/*
+ * Where the person is in the conversation (`timeline/PositionRail.tsx`): in the column's left
+ * margin, so it moves nothing. With less than 48px of margin it shows only under the pointer or
+ * with the keyboard, in the rows' own gutter, its bars shorter. It keeps clear of what a row draws
+ * past its column: a line's hover (4px) and the copy button under an answer (5px). The bars move by
+ * `transform` alone.
+ */
+.consola-conversation .cui-rail-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  container-type: size;
+  pointer-events: none;
+}
+
+.consola-conversation .cui-rail {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 11px;
+  height: min((var(--cui-rail-count) - 1) * 12px, max(64px, 100% - 236px));
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.consola-conversation .cui-rail:is(:hover, :focus-within) {
+  opacity: 1;
+}
+
+.consola-conversation .cui-rail-strip {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* The first and the last bar are taken from a little past them too. */
+.consola-conversation .cui-rail-strip::before {
+  position: absolute;
+  inset: -4px 0;
+  content: "";
+}
+
+.consola-conversation .cui-rail-strip:focus {
+  outline: none;
+}
+
+.consola-conversation :is(.cui-rail-strip, .cui-rail-step):focus-visible {
+  border-radius: var(--radius-2);
+  outline: 2px solid var(--focus-8);
+  outline-offset: 2px;
+}
+
+.consola-conversation .cui-rail-step {
+  position: absolute;
+  left: 0;
+  display: none;
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--radius-3);
+  background: none;
+  color: var(--gray-11);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.consola-conversation .cui-rail-step[data-direction="previous"] {
+  bottom: calc(100% + 6px);
+}
+
+.consola-conversation .cui-rail-step[data-direction="next"] {
+  top: calc(100% + 6px);
+}
+
+.consola-conversation .cui-rail-step:is(:hover, :focus-visible) {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+  opacity: 1;
+}
+
+.consola-conversation .cui-rail-step:disabled {
+  color: var(--gray-8);
+  cursor: default;
+}
+
+.consola-conversation .cui-rail-bar {
+  position: absolute;
+  left: 0;
+  width: 11px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: var(--gray-a7);
+  transform: scaleX(var(--cui-bar-length));
+  transform-origin: left;
+}
+
+@container (min-width: calc(52rem + 96px)) {
+  .consola-conversation .cui-rail {
+    left: 12px;
+    width: clamp(24px, (100% - var(--cui-content-width)) / 2 - 17px, 40px);
+    opacity: 1;
+  }
+
+  .consola-conversation .cui-rail-step {
+    display: block;
+  }
+
+  .consola-conversation .cui-rail-bar {
+    width: 24px;
+  }
+}
+
+.consola-conversation .cui-rail-bar[data-in-view] {
+  background: var(--gray-11);
+}
+
+.consola-conversation .cui-rail-bar[data-running] {
+  background: var(--accent-9);
+}
+
+.consola-conversation .cui-rail-bar[data-pointed] {
+  background: var(--gray-12);
+}
+
+.consola-conversation .cui-rail-preview {
+  position: absolute;
+  left: 40px;
+  box-sizing: border-box;
+  width: min(320px, 100cqi - 80px);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-4);
+  background: var(--color-panel-solid);
+  box-shadow: var(--shadow-3);
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+  pointer-events: none;
+}
+
+.consola-conversation .cui-rail-question {
+  overflow: hidden;
+  color: var(--gray-12);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-rail-answer {
+  display: -webkit-box;
+  margin-top: var(--space-1);
+  overflow: hidden;
+  color: var(--gray-11);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* Without a fine pointer, the edge is for scrolling and the device's own back swipe. */
+@media not (pointer: fine) {
+  .consola-conversation .cui-rail-layer {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation :is(.cui-rail, .cui-rail-step) {
+    transition: opacity 150ms ease-out;
+  }
+
+  .consola-conversation .cui-rail-bar {
+    transition:
+      transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 160ms ease-out;
+  }
+
+  .consola-conversation .cui-rail-bar[data-running] {
+    animation: cui-pulse 1.6s ease-in-out infinite;
+  }
+
+  .consola-conversation .cui-rail-preview {
+    animation: cui-fade-in 120ms ease-out;
+  }
+
+  .consola-conversation .cui-timeline-row[data-landed] .cui-user-message {
+    animation: cui-landed 900ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+@keyframes cui-landed {
+  from {
+    box-shadow: 0 0 0 3px var(--accent-a6);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
 /* One item. */
 
 .consola-conversation .cui-item {
@@ -245,25 +449,166 @@
   background: var(--color-panel-solid);
 }
 
+/*
+ * Notices and failures: quiet rows, never a block of colour. Each is an icon in a column of its
+ * own, then words; only the icon carries a colour (a warning's, an error's), so what the row says
+ * reads as text. A failure that stands in the way has the person's moves on its right.
+ */
+.consola-conversation :is(.cui-notice, .cui-failure) {
+  --cui-notice-gap: var(--space-2);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--cui-notice-gap);
+  align-items: start;
+}
+
 .consola-conversation .cui-notice {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-3);
-  background: var(--gray-a2);
   color: var(--gray-11);
 }
 
-.consola-conversation .cui-notice[data-level="warning"] {
-  background: var(--amber-a3);
+/* The icon sits on the first line of the words, whatever their size. */
+.consola-conversation .cui-notice-icon {
+  display: inline-flex;
+  align-items: center;
+  height: var(--line-height-2);
+  color: var(--gray-11);
+}
+
+.consola-conversation
+  :is(.cui-notice[data-level="warning"], .cui-failure[data-tone="warning"])
+  > .cui-notice-icon {
   color: var(--amber-11);
 }
 
-.consola-conversation .cui-notice[data-level="error"] {
-  background: var(--red-a3);
+.consola-conversation
+  :is(.cui-notice[data-level="error"], .cui-failure[data-tone="danger"])
+  > .cui-notice-icon {
   color: var(--red-11);
 }
 
-.consola-conversation .cui-notice > .cui-disclosure {
+.consola-conversation .cui-failure[data-tone="success"] > .cui-notice-icon {
+  color: var(--green-11);
+}
+
+.consola-conversation .cui-notice-text {
+  min-width: 0;
+}
+
+/* A fold that is the line itself reads as the line does. */
+.consola-conversation .cui-notice-text > .cui-disclosure {
   margin-top: 0;
+}
+
+.consola-conversation .cui-notice-text > .cui-disclosure > summary {
+  font-size: inherit;
+}
+
+/* The words, then the move at the right; on a narrow pane, below. */
+.consola-conversation .cui-failure-body {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.consola-conversation .cui-failure-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-5);
+}
+
+.consola-conversation .cui-failure-words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.consola-conversation .cui-failure-title {
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.consola-conversation .cui-failure-line,
+.consola-conversation .cui-failure-message {
+  max-width: 72ch;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-failure-message {
+  margin: 0;
+}
+
+.consola-conversation :is(.cui-failure-line, .cui-failure-message) code {
+  padding: 0.1em 0.3em;
+  border-radius: var(--radius-1);
+  background: var(--gray-a3);
+  font-family: var(--code-font-family);
+  font-size: 0.9em;
+}
+
+.consola-conversation .cui-failure-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  /* A size 1 button is taller than the title's line: centred on it. */
+  margin-top: calc((var(--line-height-2) - var(--space-5)) / 2);
+}
+
+@container (max-width: 30rem) {
+  .consola-conversation .cui-failure-columns {
+    flex-direction: column;
+  }
+
+  .consola-conversation .cui-failure-actions {
+    margin-top: 0;
+  }
+}
+
+/* Under the details: for a person who signed in somewhere else. */
+.consola-conversation .cui-failure-aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-failure-refusal {
+  color: var(--red-11);
+  font-size: var(--font-size-1);
+}
+
+/* The padlock: its shackle hinged on its left leg, lifted open once the person is back in. */
+.consola-conversation .cui-lock {
+  display: inline-flex;
+}
+
+.consola-conversation .cui-lock-shackle {
+  transform-box: view-box;
+  transform-origin: 5.25px 7.25px;
+}
+
+.consola-conversation .cui-failure[data-unlocked="true"] .cui-lock-shackle {
+  transform: translateY(-0.75px) rotate(-24deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-failure > .cui-notice-icon {
+    transition: color 240ms ease-out;
+  }
+
+  .consola-conversation .cui-lock-shackle {
+    transition: transform 460ms cubic-bezier(0.34, 1.6, 0.64, 1);
+  }
+
+  .consola-conversation .cui-lock[data-phase="waiting"] .cui-lock-keyhole {
+    animation: cui-keyhole-breath 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes cui-keyhole-breath {
+  50% {
+    opacity: 0.25;
+  }
 }
 
 .consola-conversation .cui-unknown {
@@ -1666,7 +2011,7 @@
 }
 
 /*
- * The panel: a rail, the models and their thinking levels side by side, the access mode below.
+ * The panel: a rail, the models and their thinking levels side by side, the speed below.
  * Its sizes are pixels, as its text's are (Radix's), never rems: an app may set its own root size
  * (the desktop's is 14px), which would narrow the columns and leave the text as wide.
  */
@@ -2055,18 +2400,18 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1) var(--space-2);
-  /* With the access mode's own padding, its text ends where the heading's and the checks do. */
   padding: var(--space-1);
   border-top: 1px solid var(--gray-a4);
 }
 
 /*
- * The foot's two chips: the speed's chip (`SpeedControl`) on its left, the access mode
- * (`PermissionsControl`) on its right, said or pressed alike. On a narrow panel the foot wraps.
+ * Two chips drawn alike: the speed's (`SpeedControl`) in the panel's foot, and the access mode's
+ * (`PermissionsControl`) beside the picker's own chip, said or pressed.
  */
 .consola-conversation :is(.cui-model-access, .cui-speed-chip) {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 6px;
   height: 26px;
   padding: 0 var(--space-2);
@@ -3143,7 +3488,7 @@
 }
 
 /* A label that is shrunk by less than a pixel is cut short all the same, so this one never is. */
-.consola-conversation .cui-log-label:has(+ .cui-log-outcome:not([data-failed])) {
+.consola-conversation .cui-log-label:has(+ .cui-log-outcome:not([data-failed], [data-kept])) {
   flex-shrink: 0;
   max-width: 100%;
 }
@@ -3156,7 +3501,7 @@
   text-overflow: ellipsis;
 }
 
-.consola-conversation .cui-log-outcome[data-failed],
+.consola-conversation .cui-log-outcome:is([data-failed], [data-kept]),
 .consola-conversation .cui-log-counts {
   flex: none;
 }
@@ -3221,7 +3566,90 @@
   }
 }
 
-/* The step an agent is on: a light passes over its words. */
+/* What runs: a ring in the icon's place, which spins; with reduced motion, whole around a dot. */
+.consola-conversation .cui-log-ring {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent-11);
+}
+
+.consola-conversation .cui-log-ring-track {
+  opacity: 0.25;
+}
+
+.consola-conversation .cui-log-ring-arc {
+  transform-origin: 8px 8px;
+}
+
+.consola-conversation .cui-log-ring-dot {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-log-ring-arc {
+    animation: cui-log-ring 0.9s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .consola-conversation .cui-log-ring-track {
+    opacity: 1;
+  }
+
+  .consola-conversation .cui-log-ring-arc {
+    display: none;
+  }
+
+  .consola-conversation .cui-log-ring-dot {
+    display: inline;
+  }
+}
+
+@keyframes cui-log-ring {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* How long it has run, always in sight. */
+.consola-conversation .cui-log-ran {
+  flex: none;
+  color: var(--gray-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.consola-conversation .cui-log-ran:empty {
+  display: none;
+}
+
+.consola-conversation .cui-log-content[data-mark] .cui-log-label {
+  color: var(--gray-12);
+}
+
+/*
+ * What waits for the person. Its amber is a little stronger than the theme's, which stands out too
+ * little under the pointer in light. Its words keep their room, and the label gives way.
+ */
+.consola-conversation :is(.cui-log-line, .cui-log-request) {
+  --cui-log-amber: color-mix(in srgb, var(--amber-11) 85%, var(--amber-12));
+}
+
+.consola-conversation .cui-log-content[data-mark="waiting"] > .cui-log-icon,
+.consola-conversation .cui-log-waiting {
+  color: var(--cui-log-amber);
+}
+
+.consola-conversation :is(.cui-log-waiting, .cui-log-beside) {
+  flex: none;
+  white-space: pre;
+}
+
+.consola-conversation .cui-log-beside {
+  color: var(--gray-11);
+}
+
+/* The step an agent is on: a shade passes over its words. */
 .consola-conversation .cui-log-shimmer {
   color: var(--gray-12);
 }
@@ -3231,15 +3659,15 @@
     background:
       linear-gradient(
         100deg,
-        var(--gray-11) 0%,
-        var(--gray-11) 35%,
-        var(--gray-12) 50%,
-        var(--gray-11) 65%,
-        var(--gray-11) 100%
+        var(--gray-12) 0%,
+        var(--gray-12) 35%,
+        var(--gray-11) 50%,
+        var(--gray-12) 65%,
+        var(--gray-12) 100%
       )
       0 0 / 300% 100%;
     background-clip: text;
-    color: transparent;
+    -webkit-text-fill-color: transparent;
     animation: cui-log-shimmer 2.4s linear infinite;
   }
 }
@@ -3440,6 +3868,21 @@
 .consola-conversation .cui-log-note {
   font-size: var(--font-size-1);
   line-height: 18px;
+}
+
+/* What the person was asked about a step, and answered: under what it shows. */
+.consola-conversation .cui-log-request {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) 0 0;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  line-height: 18px;
+}
+
+.consola-conversation .cui-log-request[data-waiting] {
+  color: var(--cui-log-amber);
 }
 
 .consola-conversation .cui-log-note[data-tone="danger"] {

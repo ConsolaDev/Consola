@@ -20,6 +20,7 @@ import {
   question,
   readFile,
   readImage,
+  requestOf,
   run,
   RUN_1,
   RUN_2,
@@ -29,6 +30,7 @@ import {
   threadOf,
   todos,
   tool,
+  withRequests,
   WORKSPACE_ROOT,
 } from './turns.ts';
 
@@ -138,12 +140,47 @@ const groupSteps = [
   }),
 ];
 
+const now = () => Math.floor((Date.now() - at(0).epochMilliseconds) / 1000);
+
+/** The turn real Claude records in its own order, so many seconds ago. */
+const clockTurn = (ago: number) => {
+  const from = now() - ago;
+  const find = (status: 'running' | 'failed' = 'running') =>
+    command(
+      'quiet-find',
+      String.raw`find /Users/ada/code /private/tmp \( -name node_modules -o -name .git \) -prune -o -path "*/src/clock.js" -print 2>/dev/null | head -20`,
+      {
+        at: from + 4,
+        title: 'Search more widely for src/clock.js',
+        status,
+        native: 'toolu_find',
+      },
+    );
+  return {
+    from,
+    find,
+    opening: [
+      prompt('ask', 'Fix src/clock.js and src/search.js so node test.js passes.', { at: from }),
+      thought(
+        'why',
+        'I can’t find the files in the current directory, so I’m widening the search to the wider workspace. I’ll start with the code folder.',
+        { at: from + 1, until: from + 3 },
+      ),
+    ],
+    mayFind: (status: 'waiting' | 'completed') =>
+      approval('may-find', status, {
+        at: from + 4,
+        native: 'toolu_find',
+        prompt: 'find /Users/ada/code /private/tmp -path "*/src/clock.js" -print | head -20',
+      }),
+    runs: [run(RUN_1, 'running', { from })],
+  };
+};
+
 interface State {
   readonly live: boolean;
   readonly make: () => OrchestrationV2ThreadProjection;
 }
-
-const now = () => Math.floor((Date.now() - at(0).epochMilliseconds) / 1000);
 
 export const STATES = {
   live: {
@@ -167,6 +204,120 @@ export const STATES = {
         ],
         [run(RUN_1, 'running', { from: now() - 252 })],
       ),
+  },
+  waitingApproval: {
+    live: true,
+    make: () => {
+      const { opening, find, mayFind, runs } = clockTurn(139);
+      return withRequests(
+        threadOf([...opening, find(), mayFind('waiting')], runs),
+        requestOf('may-find'),
+      );
+    },
+  },
+  approvedRunning: {
+    live: true,
+    make: () => {
+      const { from, opening, find, mayFind, runs } = clockTurn(139);
+      return withRequests(
+        threadOf([...opening, find(), mayFind('completed')], runs),
+        requestOf('may-find', 'accept', from + 36),
+      );
+    },
+  },
+  runningAndWaiting: {
+    live: true,
+    make: () => {
+      const { from, opening, find, mayFind, runs } = clockTurn(139);
+      const suite = command('quiet-suite', 'node test.js', {
+        at: from + 90,
+        title: 'Run the tests',
+        status: 'running',
+        native: 'toolu_suite',
+      });
+      const maySuite = approval('may-suite', 'waiting', {
+        at: from + 90,
+        native: 'toolu_suite',
+        prompt: 'node test.js',
+      });
+      return withRequests(
+        threadOf([...opening, find(), mayFind('completed'), suite, maySuite], runs),
+        requestOf('may-find', 'accept', from + 36),
+        requestOf('may-suite'),
+      );
+    },
+  },
+  declined: {
+    live: true,
+    make: () => {
+      const { from, opening, find, mayFind, runs } = clockTurn(60);
+      const clock = edit('edit-clock', `${WORKSPACE_ROOT}/src/clock.js`, {
+        at: from + 30,
+        status: 'running',
+      });
+      return withRequests(
+        threadOf([...opening, find('failed'), mayFind('completed'), clock], runs),
+        requestOf('may-find', 'decline', from + 20),
+      );
+    },
+  },
+  twoRunning: {
+    live: true,
+    make: () => {
+      const { from, opening, runs } = clockTurn(80);
+      const running = (id: string, title: string, after: number) =>
+        command(id, 'node test.js', { at: from + after, title, status: 'running' });
+      return threadOf(
+        [
+          ...opening,
+          command('a1', 'git status', {
+            at: from + 5,
+            title: 'Look at what changed',
+            output: 'nothing to commit, working tree clean',
+          }),
+          running('quiet-one', 'Run the clock tests', 12),
+          running('two', 'Run the search tests', 40),
+        ],
+        runs,
+      );
+    },
+  },
+  betweenSteps: {
+    live: true,
+    make: () => {
+      const { from, opening, runs } = clockTurn(80);
+      return threadOf(
+        [
+          ...opening,
+          command('a1', 'git status', {
+            at: from + 5,
+            title: 'Look at what changed',
+            output: 'nothing to commit, working tree clean',
+          }),
+          readFile('read', `${WORKSPACE_ROOT}/src/clock.js`, { at: from + 50, until: from + 51 }),
+        ],
+        runs,
+      );
+    },
+  },
+  subagentsRunning: {
+    live: true,
+    make: () => {
+      const { from, opening, runs } = clockTurn(80);
+      return threadOf(
+        [
+          ...opening,
+          subagent('child-1', 'Find sleeping tests', {
+            at: from + 10,
+            status: 'running',
+            progress: 'Read 12 files',
+          }),
+          subagent('child-2', 'Find timers', { at: from + 12, status: 'running' }),
+          subagent('child-3', 'Find waits', { at: from + 12, result: 'None.' }),
+        ],
+        runs,
+      );
+    },
   },
   thinking: {
     live: true,

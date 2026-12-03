@@ -1,5 +1,13 @@
-import type { RuntimeMode } from '@consola/conversation';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { RunId, RuntimeMode } from '@consola/conversation';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   ConversationComposer,
   ConversationDropArea,
@@ -24,15 +32,19 @@ import type {
   SessionConversationView,
 } from '../../services/sessionConversation';
 import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
+import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
 import { swallowHeldKeyRepeats } from '../SidePanel/keyboardAfterClose';
 import { useComposerDraft, useQuestionDrafts } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
+import { rememberedSelection, useModelPick } from './modelPicks';
+import { sendAgain } from './sendAgain';
 import { OpenSubagentView } from './OpenSubagent';
 import { useSessionFolder } from './sessionFolder';
 import type { SessionFolder } from './sessionFolder';
+import { useConversationSignIn } from './signIn';
 import { useComposerUsageLimit } from './usageLimit';
 
 /** What the stage calls the conversation itself, beside its subagents' threads. */
@@ -57,9 +69,10 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * own window. Nothing here listens to the page's messages: a frame can post to the window.
  *
  * The composer's bottom row holds the model picker (`ModelControls`): the thread's own provider's
- * models as the host lists them (a session keeps its harness), their thinking levels, and in its
- * foot the permissions switcher of the thread's access mode. The pick goes with the next message
- * (`modelSelection`); with none, the thread keeps its model. While its panel is open, ⌘1–9 pick
+ * models as the host lists them (a session keeps its harness), their thinking levels, and beside it
+ * the permissions switcher of the thread's access mode. The pick goes with the next message
+ * (`modelSelection`) and is remembered for its harness, so a conversation with no messages yet
+ * starts on the last one (`modelPicks.ts`); with none, the thread keeps its model. While its panel is open, ⌘1–9 pick
  * there and go no further, so the window's workspace chord (`useKeyboardShortcuts`, on `window`)
  * does not fire too. A change of the access mode goes to the machine host at once
  * (`set-runtime-mode`, which it applies from the next message), and once the host took it main
@@ -69,6 +82,11 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * usage-limit strip (`useComposerUsageLimit`): when the limit resets, as main learned it from the
  * harness's CLI, and Snooze until reset (or Wake now) through main's snoozer, as the terminal's
  * strip offers it.
+ *
+ * A run that failed because its agent is signed out offers Sign in on its row
+ * (`useConversationSignIn`): main runs the CLI's own sign-in for the session's harness, which opens
+ * the person's browser, and the row then offers Resend message, which sends that run's message
+ * again (`sendAgain`). Nothing is started or sent but on the person's press.
  *
  * `/side` and `/btw` (CON-262) start a side chat of the thread through the conversation
  * (`startSideChat`), in the thread's access mode and on the next message's model, and bring the
@@ -88,7 +106,7 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * (`settingsStore.toolCallVisibility`), applied as it changes.
  */
 export default function ConversationPane({ facts }: { facts: TabFacts }) {
-  const { id, claudeSessionId } = facts.session;
+  const { id, claudeSessionId, harnessId } = facts.session;
   const folder = useSessionFolder(facts);
   const key = conversationKey({ id, claudeSessionId });
   const conversation = useMemo(
@@ -104,6 +122,7 @@ export default function ConversationPane({ facts }: { facts: TabFacts }) {
       key={key}
       sessionId={id}
       sessionName={facts.session.name}
+      harnessId={harnessId}
       conversation={conversation}
       folder={folder}
     />
@@ -113,11 +132,13 @@ export default function ConversationPane({ facts }: { facts: TabFacts }) {
 function ConversationView({
   sessionId,
   sessionName,
+  harnessId,
   conversation,
   folder,
 }: {
   sessionId: string;
   sessionName: string;
+  harnessId: string;
   conversation: SessionConversation;
   folder: SessionFolder;
 }) {
@@ -173,12 +194,18 @@ function ConversationView({
           },
     [conversation, providerDriver, view.composerCatalog, view.freshContext],
   );
-  const [picked, setPicked] = useState<ModelPickerProps['selection'] | null>(null);
+  const [picked, setPicked] = useModelPick(sessionId, harnessId);
+  const remembered = useNewSessionPicksStore((store) => store.models[harnessId]);
   const { access } = view;
   const state = view.conversation;
   // The person's pick goes with the next message while the thread's provider still offers it;
-  // with none, the thread's model stays.
-  const modelSelection = picked === null ? undefined : conversation.modelSelection(picked);
+  // with none, a conversation with no messages yet starts on the model last picked on its harness,
+  // and any other keeps its thread's model.
+  const started = state?.stream.projection;
+  const fresh = started?.runs.length === 0 && started.messages.length === 0;
+  const threadModel = view.threadModel;
+  const wanted = picked ?? (fresh ? rememberedSelection(threadModel, remembered) : null);
+  const modelSelection = wanted === null ? undefined : conversation.modelSelection(wanted);
   // `/side` and `/btw` (CON-262): a side chat on the thread's access mode and the next message's
   // model, shown in the side panel's Side chats tab once started (the keyboard stays here).
   const sideChatsOffered = view.sideChatsOffered;
@@ -208,6 +235,15 @@ function ConversationView({
     [menus, sideChat],
   );
 
+  // A run that failed signed out offers the CLI's own sign-in, and then the message again.
+  const projection = state?.stream.projection ?? null;
+  const live = state?.phase === 'live';
+  const signIn = useConversationSignIn(sessionId, projection, live);
+  const tryAgain = useCallback(
+    (runId: RunId) => sendAgain(conversation, runId, modelSelection),
+    [conversation, modelSelection],
+  );
+
   if (access.kind === 'question') {
     return (
       <div className="conversation-pane" data-conversation-pane>
@@ -234,7 +270,6 @@ function ConversationView({
     );
   }
 
-  const projection = state?.stream.projection ?? null;
   // What the conversation's timeline and a subagent's share.
   const timeline = {
     imageOrigins: CONVERSATION_IMAGE_ORIGINS,
@@ -270,7 +305,9 @@ function ConversationView({
                 status={state === null ? 'loading' : (state.thread ?? undefined)}
                 error={state?.error ?? null}
                 appHost={appHost}
-                hideUsageLimitNotice={state?.phase === 'live' && usageLimit !== null}
+                hideUsageLimitNotice={live && usageLimit !== null}
+                signIn={signIn}
+                onTryAgain={live ? tryAgain : undefined}
                 {...timeline}
               />
             </div>
@@ -360,7 +397,7 @@ async function changeRuntimeMode(
 
 /**
  * The model picker of the composer's bottom row: the thread's own provider's models (a session
- * keeps its harness), the person's favourites (`modelFavouritesStore`) and, in its foot, the
+ * keeps its harness), the person's favourites (`modelFavouritesStore`) and, beside its chip, the
  * permissions switcher of the thread's access mode, of the modes the provider offers. Nothing
  * until the thread and its provider are known.
  */

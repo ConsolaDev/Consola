@@ -49,6 +49,8 @@ import '@consola/conversation-ui/styles.css';
       onOpenSubagent={openSubagent}  // optional: opens a subagent's own thread ("Subagents")
       providers={providers}  // optional: the host's providers, which name a subagent's model
       toolCallVisibility="showAll"  // optional: which steps are drawn
+      signIn={signIn}                    // optional: the app's sign-in for a signed-out agent ("A failed run")
+      onTryAgain={tryAgain}              // optional: sends a failed run's message again ("A failed run")
     />
     <ConversationComposer
       threadId={state.threadId}
@@ -229,7 +231,8 @@ chat draws them: one line each, opened on a press. t3's wording is
 - **What never joins a group**: a question or approval that waits, an answered
   question, an error, a notice, a sign-in, a notification, a to-do list, an MCP
   app, a sandbox link card. Steps of another run or attempt do not join either.
-  Once a run failed (but not on a usage limit), its steps are drawn one by one.
+  Once a run failed (but not on a usage limit, even while the composer's strip
+  says it in the rows' place), its steps are drawn one by one.
 - **What folds.** A turn that is over folds to its time and its last answer. A
   turn stays open while it runs or streams, when it failed, when it is the
   latest and was stopped, and when a record was cut off in it. A fold never
@@ -239,6 +242,43 @@ chat draws them: one line each, opened on a press. t3's wording is
   no files is not drawn, and a stop's request goes once the turn stopped.
 - **Live** is `status` being set and not `failed`. A stored record has no
   status, so nothing in it is under way.
+- **A step and its approval are one line** (`timeline/nodes.ts`,
+  `joinedRequests`). A request joins the step it is about when both name the
+  same item of the harness's own (`nativeItemRef`: same driver and `nativeId`,
+  both `strong`) in the same thread and a known run, never by their words.
+  Claude's and Codex's do; an ACP agent's are `weak`, so its approvals keep a
+  row of their own, as does one about a step with a card of its own. Once
+  answered, a joined approval is no row (so a setting that hides its step hides
+  it too), and the step carries it (`WorkStep.request`): allowed says "You
+  approved this" in the opened step alone; refused makes the step `declined`,
+  however its harness ended it, with "You declined this" and no output or exit
+  code. Only a recorded decision this build knows counts (`answerOf`). Asked
+  more than once, the last answer does. A group's summary leaves declined steps
+  out and counts them apart ("· 1 declined").
+- **A request that waits keeps its card**, never grouped or folded. A joined one
+  that stands between steps is drawn after them, so they stay one entry and no
+  key changes as it is asked and answered.
+- **What the agent is doing** (`LiveStep.doing`, `log/present.ts`'s `stepDoing`
+  for one row):
+  - `running`: a ring in the icon's place, the label at full strength with the
+    shimmer, and how long it has run at the right, always in sight, from two
+    seconds on (`log/Elapsed.tsx`, which draws itself alone). A step that waited
+    counts from the answer. With reduced motion the ring is whole, still and
+    around a dot. A screen reader hears "Running:" before the label, never the
+    time.
+  - `waiting`: the harness records a command that waits for approval as
+    `running`, so this is read from its request. A raised hand and "Waiting for
+    your approval" (or "answer") in amber, with no motion and no time.
+  - `thinking`: nothing runs or waits. "Thinking", with the ring and since when,
+    and "· after Read src/clock.ts" for the step before it.
+  A closed line names the latest step that runs, with "+2 more running" and
+  "· 1 waiting for you". An opened group's line is still and repeats no step:
+  "3 steps · 1 running" (a thought is no step, as in t3's counts). A command
+  opened with no output says "Running for 1m 43s. No output yet."; with output
+  it ends in "Running…". None of it shows in a stored record or an earlier turn.
+- **What was not done does not say that it was**: an edit or a search that runs,
+  waits or was declined is "Edit <path>" and "Search …", in the past only once
+  it is done (`work-log/entry`).
 - **Labels** (`work-log/entry`, `workEntryLabel`): a command's own description
   when its title is one (`isCommandDescription`), else the command without its
   leading `cd … &&` and with short paths; a thought's first sentence; "Edited
@@ -297,8 +337,13 @@ chat draws them: one line each, opened on a press. t3's wording is
   `zen`, which shows the answers alone. A hidden step is not announced.
 - **Where it differs from t3**, on purpose: descriptions as labels, the
   checkpoint's line, notices and sign-ins kept in zen, a step that never ended
-  still listed in its group, a group's failed steps counted on its line, and a
-  turn that ends with something open in it (t3 folds it all the same).
+  still listed in its group, a group's failed steps counted on its line, a turn
+  that ends with something open in it (t3 folds it all the same), an approval
+  joined to its step (t3 draws both), waiting told apart from running, the marks
+  and the time on a running step's own row (t3 shimmers the group's line alone),
+  an opened live group's line that counts its steps (t3 repeats the running
+  one), and "Thinking · after …" between two steps (t3 keeps the last step's
+  name, as if it still ran).
 
 ## Code, messages and copying
 
@@ -403,6 +448,36 @@ How text is drawn, as t3's chat draws it, in Consola's look.
   message. What folds shows its words, then one arrow that turns (`Disclosure`, `LogLine`, a
   turn's line, Markdown's `<details>`). A block of code, what an opened row shows and a program's
   text in a card share their frame and their type (the stylesheet's "One family").
+
+## A failed run
+
+`items/FailureView.tsx` draws an `error` item: what happened, one sentence of what to do, the
+person's moves, and the provider's words and code folded under Details. Only the icon carries a
+colour. A `system_notice` is a quiet line with the same icon column (`items/notices.tsx`).
+
+- **Current or history.** `currentFailure` (`items/failure.ts`) is the error that ended the
+  thread's latest executed run. The timeline puts it in the context, and only that row is drawn in
+  full and offers a way on. Every other error is one muted line. A row drawn with no timeline
+  around it counts as standing, with no moves.
+- **Signed out** is `isProviderSignedOut`, the failure's code (`PROVIDER_SIGNED_OUT_CODE`, set by
+  Claude's and Codex's harnesses), never its words. The app hands in `signIn`
+  (`ConversationSignIn`: who, which profile, where the sign-in stands, start and cancel). Without
+  it (cloud-web, where the person cannot sign the machine in) the row says the host's words and
+  offers no sign-in.
+- **Resend message** is the app's `onTryAgain(runId)`, which sends `resendCommand(projection, runId)`:
+  the person's own message as a new one, null for a host's, an agent's or an app's message. It is
+  offered where it may help (`mayTryAgain`), never for a usage limit. It names the message since
+  "try again" beside Sign in reads as signing in again. While signed out, Sign in is the one move in
+  sight; resending is under Details, for a person who signed in somewhere else.
+- **Nothing is pressed for the person.** Signing in and sending again are two presses. A press
+  within `PRESS_GUARD_MS` of a step's change counts for neither step, since the main button is one
+  button whose words change.
+- **State is the app's.** The list is virtualized, so the row keeps only what is in flight.
+- **The keyboard** stays on the main button; a button that goes hands it to the next one, or to the
+  list. A failure is an alert once; later steps are said politely.
+- **Motion:** the padlock's shackle opens when the row sees the sign-in go through, and its keyhole
+  breathes while the browser has it. Neither with reduced motion, and nothing else moves.
+- The dev page draws every state: `?view=failures` (`dev/failures.tsx`).
 
 ## Every item is untrusted
 
@@ -935,7 +1010,7 @@ what the person picks.
   onSelectionChange={setPicked}     // then modelSelection={picked} on the composer
   favourites={favourites}           // the app keeps them
   onFavouritesChange={keepFavourites}
-  runtimeMode={thread.runtimeMode}  // in the panel's foot
+  runtimeMode={thread.runtimeMode}  // beside the chip
   onRuntimeModeChange={setMode}     // optional: the permissions switcher (below)
   shortcutModifier="⌘"              // or "Ctrl+": how the shortcuts are written
 />
@@ -985,9 +1060,8 @@ what the person picks.
   it alone, under the model's name with no Thinking Level heading; picking
   such a model still closes the panel, as for any model with no levels. The
   switch describes itself by the words (`aria-describedby`).
-- **The speed** sits in the panel's foot on the left, the access mode on its
-  right, where t3's chat puts it (its `ComposerPickerFooter`: `SpeedControl`,
-  then `PermissionsMenu`; t3 had `UltracodeControl` there too, which Consola
+- **The speed** sits in the panel's foot, where t3's chat puts it (its
+  `ComposerPickerFooter`; t3 had `UltracodeControl` there too, which Consola
   draws under the levels instead), as a chip that opens a switcher of its own,
   drawn as the access mode's is ("The speed" below). t3 never draws the speed
   or Ultracode in the composer's row, at any width: the row has the picker's
@@ -1000,8 +1074,7 @@ what the person picks.
   "Standard" and "Fast") is the speed, a bolt on a choice labelled Fast and an
   echoed one on Ultrafast; an `ultracode` boolean is Ultracode. Any harness
   that declares one of those ids gets the control; a model that declares no
-  speed has no chip in the foot (one with Ultracode alone included), and a
-  foot with neither it nor an access mode is not drawn. A press on either sets
+  speed (one with Ultracode alone included) has no foot. A press on either sets
   the option on the selection (`withOption`, off as `false`, never left out,
   so a thread that ran fast, or with Ultracode, stops). The options go out
   with the next message's `modelSelection`, as the level does, and stay on the
@@ -1009,8 +1082,8 @@ what the person picks.
   Ultracode a thread still holds as a Claude level (`effort: ultracode`, the
   catalog before `withUltracodeToggle`) reads as on, through harness-core's
   `withLegacyUltracodeEffort`.
-- **The access mode** (`RuntimeMode`) is in the panel's foot, as t3's chat has
-  it ("The access mode" below).
+- **The access mode** (`RuntimeMode`) is beside the chip, in the composer's row,
+  so it is always in sight ("The access mode" below).
 - **Favourites** are the app's to keep (`favourites`, `onFavouritesChange`),
   by a model's driver and slug (`ModelFavourite`), so a star holds in every
   session of that harness; `modelFavouritesOf` reads them back from an app's
@@ -1033,17 +1106,16 @@ what the person picks.
 
 ## The access mode
 
-`modelPicker/PermissionsControl.tsx`, in the model picker's foot, where t3's
-chat puts it (its `PermissionsMenu`; t3 also shows a chip in the composer's
-row while a thread's mode differs from the person's default, which Consola
-does not draw): what the thread may do unasked. The words are t3's
+`modelPicker/PermissionsControl.tsx`, drawn by the model picker beside its chip,
+in the composer's row, so the mode is always in sight and not only while the
+picker's panel is open (t3 put its `PermissionsMenu` in the panel's foot): what the thread may do unasked. The words are t3's
 (`modelPicker/permissions.ts`, `RUNTIME_MODE_WORDS`): Supervised
 (`approval-required`, a lock), Auto-accept edits (a pen), Auto (a shield with a
 check) and Full access (a shield struck through).
 
 - **Said, or offered.** Without `onRuntimeModeChange` the mode is said, with
   what it lets the agent do for a screen reader, and nothing is pressed (a
-  cloud session: its host offers no change). With it, the foot is a chip (the
+  cloud session: its host offers no change). With it, it is a chip (the
   mode's glyph, its name and a chevron up, named "Permissions: <mode>") that
   opens a panel above it: "Permissions", a Radix Themes `SegmentedControl` of
   the modes offered, one glyph each, named for a screen reader and described
@@ -1068,17 +1140,15 @@ check) and Full access (a shield struck through).
   follows the thread's projection; a refusal is said in the host's words
   (`refusalText`, as the composer says one) under it, and the panel stays.
   Escape closes it, the keyboard back on the chip.
-- The panel is a Radix Themes `Popover` of its own, nested in the picker's,
-  drawn in a portal: its content carries the root class
+- The panel is a Radix Themes `Popover` of its own, drawn in a portal: its content carries the root class
   (`.consola-conversation.cui-permissions-popover`).
 
 ## The speed
 
-`modelPicker/SpeedControl.tsx`, in the model picker's foot on the left, with
+`modelPicker/SpeedControl.tsx`, in the model picker's foot, with
 its words and pages in `modelPicker/modes.ts` (CON-262): a model's speed,
-drawn the way the access mode is ("The access mode" above), so the foot holds
-two chips alike. t3's chat drew it as a control in its foot; this puts it
-behind a chip with what each speed does. Ultracode is not here: it sits in the
+drawn the way the access mode's chip is ("The access mode" above). t3's chat drew it
+as a control in its foot; this puts it behind a chip with what each speed does. Ultracode is not here: it sits in the
 Thinking Level column ("The model picker" above), as the Claude app's Effort
 menu has it, with its words and page from the same `modes.ts`.
 
@@ -1317,7 +1387,9 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - Inside `.radix-themes`, a theme of radius "none" makes `var(--radius-full)`
   0px, so a pill gives its radius literally (`9999px`).
 - Radix's `--accent-contrast` is text on an accent fill; links use
-  `--accent-11`.
+  `--accent-11`. Each app sets what the accent takes (near-black on cyan, where
+  white scores only 3:1) and `--focus-8` in its own theme, so no rule here
+  names a colour for either.
 - The elements the allowlist lets through have styles here (`details`, `kbd`,
   `sub`/`sup`, `picture`, tables, task lists): the guide of the chat this
   replaced (`agent-ui`) assumed t3 drew no raw HTML, so it styled none of them.
@@ -1350,9 +1422,11 @@ follows the page's theme. Status chips are Radix `Badge`s.
   takes a bite out of it, so it reads on any background. Nothing in it moves
   with `prefers-reduced-motion`, and it uses the system's colours where they
   are forced.
-- Twelve `@keyframes` (`cui-pulse`, a streaming answer's dot, `cui-fade-in`,
+- Fourteen `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
+  bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
   the lightbox opening, `cui-limit-in` and `cui-gauge-settle`, the
-  usage-limit strip coming in, `cui-log-shimmer`, the current step, and the
+  usage-limit strip coming in, `cui-log-shimmer`, the current step,
+  `cui-keyhole-breath`, a sign-in the browser has, and the
   subagents' `cui-agent-turn`, `-badge`, `-check`, `-now-in`, `-now-out`,
   `-lit` and `-enter`) and one registered property (`--cui-agent-bite`) are
   page-global, as they all are; they are prefixed so no page's own collides.
@@ -1373,10 +1447,9 @@ follows the page's theme. Status chips are Radix `Badge`s.
   app draws in it. Its outline is 2px dashed in `--accent-9`, inset
   `--space-1`, `--radius-5`; the composer's pill is a 9999px pill on the card's
   own fill, veiling what the card holds.
-- The model picker's foot holds two chips alike, the speed's
-  (`.cui-speed-chip`) on its left and the access mode's on its right (ghost,
-  26px, `--gray-11`, on `--gray-a3` under the pointer or while open), and
-  wraps on a narrow panel. The picker's own chip draws its bolt and workflow
+- The speed's chip (`.cui-speed-chip`, in the model picker's foot) and the
+  access mode's (beside the picker's chip) are drawn alike: ghost, 26px,
+  `--gray-11`, on `--gray-a3` under the pointer or while open. The picker's own chip draws its bolt and workflow
   glyph at 12px in `--gray-11`, as its level's words.
 - The Ultracode row (`.cui-model-ultracode`) sits under the levels after a
   1px `--gray-a4` divider inset as a level's row is, its row a level's height
@@ -1439,6 +1512,32 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   (`MessagesPlaceholder`): still, hidden from a screen reader (the line is
   what it hears), and drawn only after 300 ms, so a conversation that loads
   fast never flashes it.
+- **The position rail** (`timeline/PositionRail.tsx`, its marks from the pure
+  `timeline/positions.ts`) behaves as t3's timeline minimap: it stands in the
+  left margin once there are two messages, a bar per message of the person's
+  (neighbours share one where the rail is too short). `positionMarks(rows,
+  entries)` finds a message by the entry that draws it (its row's key), never
+  by an item's index; a turn's size and answer come from the rows, so they are
+  the same whatever is folded or hidden. Pointing previews the message
+  and its turn's last answer, as plain text; a press goes there, leaving
+  `JUMP_OFFSET_PX` above it and never taking the keyboard; Previous and Next
+  turn stand above and below. With the keyboard the arrows, Home and End
+  preview, Enter or Space goes, Escape dismisses. With under 48px of margin
+  it shows only under the pointer or with the keyboard, in the rows' gutter;
+  without a fine pointer, never. It keeps clear of what a row draws past its
+  column (a line's hover, an answer's copy button). The look is Consola's: a
+  bar is longer the more its turn holds (a log scale), bars swell near the
+  pointer, the bars of the turns in view are lit, and the message gone to is
+  ringed for a moment. A running turn's bar pulses in the accent: the latest
+  message's while the list says "Working for", so between two steps too, and
+  any turn's with a step or a subagent under way; none in a stored record.
+- **Where a jump leaves the view is kept.** It leaves the end as the person's
+  own scroll does, and short of the end by less than `FOLLOW_SLACK_PX` it does
+  not follow it either (`jumpedTo`). A press on the rail ends what brings an
+  opened row into sight (`reveal.ts` listens on the frame that holds both).
+  What the view shows stays put when entries above it come or go, as a turn
+  that ends folds its steps (`timeline/stay.ts`), unless the view follows the
+  end.
 - The virtualizer's functions change with every measure, so the React
   Compiler would skip the component (`react/incompatible-library`, disabled
   there with that reason).
@@ -1609,6 +1708,15 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   closed group and a thread where the row is gone; a subagent's view loading, at
   work, done, refused, nested and at 360px, its task its own or handed in, its
   answer waited for; hostile titles and words as text.
+  The position rail over the work log (`timeline/PositionRail.browser.test.tsx`):
+  a jump lands on its message with the turns above folded, open and never
+  measured, or hidden by the person's setting; it stays there through new
+  steps, short of the end too, and as a turn ends and folds above it; an opened
+  row and a jump do not fight; the running bar between steps, after a steer and
+  in a stored record; and the rail clear of the rows from 360 to 1400px.
+  A failed turn in the work log (`timeline/FailedTurn.browser.test.tsx`): its
+  steps one by one and its failure a row with its moves, whatever the setting;
+  an older one, with one quiet line; and the strip in place of its rows.
   The composer, over a runner that records each command
   (`testing/composer.ts`): Enter sends the text as typed, Shift+Enter breaks
   the line, an input method's Enter and empty text send nothing, nor does a
@@ -1703,10 +1811,11 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   its page's, at their sections) and a Pi provider's (its own words, no
   page); no chip for a model that offers Ultracode and no speed, nor for one
   that offers neither, and the chip coming and going as a model is picked;
-  both chips inside the foot in a narrow panel, and no foot where the app
-  names no access mode and the model offers no speed; and a message sent from
+  the chip inside the foot in a narrow panel, and no foot where the model
+  offers no speed; and a message sent from
   a composer the picker sits in carries the speed and Ultracode with the
-  level; the access mode is said with no button, or the permissions switcher
+  level; the access mode is beside the closed picker's chip and never in its
+  panel, said with no button, or the permissions switcher
   where the app can change it, of every mode a provider that lists none
   offers or of the modes its provider lists;
   a star calls back with the favourites and fills the Favourites tab; Escape

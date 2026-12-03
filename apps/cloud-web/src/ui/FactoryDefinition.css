@@ -522,7 +522,7 @@
 }
 
 .file-tree-icon-button:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
   color: var(--text);
 }
@@ -606,7 +606,7 @@
 }
 
 .file-tree-row:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -787,7 +787,7 @@
 }
 
 .file-tree-restore:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -954,7 +954,7 @@
 }
 
 .md-view-option:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1036,7 +1036,7 @@
 
 .editor-tab-open:focus-visible,
 .editor-tab-close:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -1164,7 +1164,7 @@
 }
 
 .problems-head:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -1263,7 +1263,7 @@
 }
 
 .problem:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 

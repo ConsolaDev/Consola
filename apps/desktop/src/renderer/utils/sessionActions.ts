@@ -14,6 +14,8 @@ import { ipcErrorMessage } from './ipcErrorMessage';
 import { NEW_SESSION_NAME, generateSessionInstanceId } from '../../shared/workspace';
 import type { SessionCheckout } from '../../shared/sessionCheckout';
 import type { SessionDeleteOutcome } from '../../shared/worktreeCleanup';
+import { isSelectableHarness, useHarnessStore } from '../stores/harnessStore';
+import { newSessionHarnessId } from '../stores/newSessionPicksStore';
 import { useNewSessionDialogStore } from '../stores/newSessionDialogStore';
 import type { NewSessionDestination } from '../stores/newSessionDialogStore';
 
@@ -197,7 +199,12 @@ export async function createSessionAndOpen(
       name: NEW_SESSION_NAME,
       workspaceId,
       instanceId: generateSessionInstanceId(workspaceId),
-      harnessId: options.harnessId ?? workspace.defaultHarnessId,
+      harnessId:
+        options.harnessId ??
+        newSessionHarnessId(
+          workspace,
+          useHarnessStore.getState().harnesses.filter(isSelectableHarness),
+        ),
       model: options.model,
       scopeId,
       groupId,

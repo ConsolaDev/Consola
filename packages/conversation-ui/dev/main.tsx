@@ -15,6 +15,7 @@
  * address can pick the first view (`?appearance=dark&turn=idle&mode=full-access`), and
  * `?items=text` draws a conversation of text alone: code, tables, long messages, plans, to-do
  * lists and the lines between them.
+ * `?view=failures` draws the notices and failures instead (`failures.tsx`).
  */
 import '@radix-ui/themes/styles.css';
 import '../src/styles.css';
@@ -40,6 +41,7 @@ import {
   RUNTIME_MODES,
 } from '../src/index.ts';
 import type { ComposerCommandRunner, ComposerDraft, ModelFavourite } from '../src/index.ts';
+import { FailuresPage } from './failures.tsx';
 import { CLAUDE, OPUS_HIGH } from '../src/testing/models.ts';
 import { queuedMessage, runOf } from '../src/testing/composer.ts';
 import {
@@ -226,7 +228,13 @@ function DevPage() {
     setRuntimeMode(mode);
   };
   return (
-    <Theme appearance={appearance} hasBackground style={{ height: '100%' }}>
+    <Theme
+      accentColor="cyan"
+      appearance={appearance}
+      grayColor="slate"
+      hasBackground
+      style={{ height: '100%' }}
+    >
       <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
         <div style={{ padding: 8, display: 'flex', gap: 8 }}>
           <button
@@ -299,7 +307,19 @@ const root = document.getElementById('root');
 if (root !== null) {
   createRoot(root).render(
     <StrictMode>
-      <DevPage />
+      {shown.get('view') === 'failures' ? (
+        <Theme
+          accentColor="cyan"
+          appearance={shown.get('appearance') === 'dark' ? 'dark' : 'light'}
+          grayColor="slate"
+          hasBackground
+          style={{ height: '100%' }}
+        >
+          <FailuresPage />
+        </Theme>
+      ) : (
+        <DevPage />
+      )}
     </StrictMode>,
   );
 }

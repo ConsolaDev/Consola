@@ -17,6 +17,8 @@ import type { HarnessConfig, HarnessDriver } from './drivers';
 export class HarnessCapabilitiesCache {
   private readonly settled = new Map<string, HarnessCapabilitiesResult>();
   private readonly pending = new Map<string, Promise<HarnessCapabilitiesResult>>();
+  /** How often each harness's answer was forgotten, so a probe begun before is not kept. */
+  private readonly forgotten = new Map<string, number>();
 
   public async get(
     driver: HarnessDriver,
@@ -44,6 +46,17 @@ export class HarnessCapabilitiesCache {
     return this.settled.get(signature(driver.id, config));
   }
 
+  /**
+   * Forget this harness's answer, one still on its way included, so the next
+   * ask re-probes: who it is signed in as has changed.
+   */
+  public forget(driver: HarnessDriver, config: HarnessConfig): void {
+    const key = signature(driver.id, config);
+    this.settled.delete(key);
+    this.pending.delete(key);
+    this.forgotten.set(key, (this.forgotten.get(key) ?? 0) + 1);
+  }
+
   /** Forget every answer, so the next ask re-probes. */
   public clear(): void {
     this.settled.clear();
@@ -54,6 +67,8 @@ export class HarnessCapabilitiesCache {
     config: HarnessConfig,
     key: string,
   ): Promise<HarnessCapabilitiesResult> {
+    const begun = this.forgotten.get(key) ?? 0;
+    const current = () => (this.forgotten.get(key) ?? 0) === begun;
     try {
       if (!driver.probeCapabilities) {
         // Not a failure and never going to change while this build
@@ -68,7 +83,7 @@ export class HarnessCapabilitiesCache {
 
       const capabilities = await driver.probeCapabilities(config);
       const result: HarnessCapabilitiesResult = { supported: true, ...capabilities };
-      this.settled.set(key, result);
+      if (current()) this.settled.set(key, result);
       return result;
     } catch (error) {
       // Deliberately not remembered. A failure here is usually temporary
@@ -80,7 +95,7 @@ export class HarnessCapabilitiesCache {
         reason: error instanceof Error ? error.message : String(error),
       };
     } finally {
-      this.pending.delete(key);
+      if (current()) this.pending.delete(key);
     }
   }
 }
