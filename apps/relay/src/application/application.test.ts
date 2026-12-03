@@ -11,6 +11,7 @@ import type {
   CallResult,
   Progress,
   ReadResult,
+  RefusedCredential,
   ReportAnswer,
   ResolveAnswer,
   ResolvePort,
@@ -53,8 +54,10 @@ const reach = (untilMs: number, overrides: Partial<RunReach> = {}): RunReach => 
 });
 
 /** An API whose answer to every resolve is `answer`, counting what it is asked. */
-function fakeApi(answer: (token: string, server: string) => ResolveAnswer) {
-  const asked: Array<{ token: string; server: string }> = [];
+function fakeApi(
+  answer: (token: string, server: string, refused?: RefusedCredential) => ResolveAnswer,
+) {
+  const asked: Array<{ token: string; server: string; refused?: RefusedCredential }> = [];
   const reported: CallReport[][] = [];
   let reportAnswer: ReportAnswer = 'recorded';
   const api: ResolvePort & {
@@ -67,9 +70,9 @@ function fakeApi(answer: (token: string, server: string) => ResolveAnswer) {
     answerReports(next) {
       reportAnswer = next;
     },
-    async resolve(token, server) {
-      asked.push({ token, server });
-      return answer(token, server);
+    async resolve(token, server, refused) {
+      asked.push({ token, server, ...(refused === undefined ? {} : { refused }) });
+      return answer(token, server, refused);
     },
     async report(calls) {
       reported.push([...calls]);
@@ -655,6 +658,8 @@ type FakeServer = {
   open: UpstreamOpener;
   /** Every target opened, and the events each was handed. */
   opened: Array<{ target: UpstreamTarget; events: UpstreamEvents | undefined }>;
+  /** The credentials it answered 401 to, in order. */
+  refused: string[];
   calls: Array<{ name: string; args: unknown }>;
   closed: number;
   /** What it lists now, and how many lists it was asked. */
@@ -667,8 +672,10 @@ type FakeServer = {
   /** Every resource it was asked to read, and how it answers a read. */
   reads: string[];
   read: (uri: string) => Promise<ReadResult>;
-  /** Fails the next open with this. */
+  /** Fails every open with this. */
   failOpen?: UpstreamFailed;
+  /** The credentials it takes, when set: any other is a 401. */
+  takes?: string[];
   /** Each open's handshake waits for this, when set. */
   openGate?: Promise<void>;
 };
@@ -677,6 +684,7 @@ type FakeServer = {
 function fakeServer(): FakeServer {
   const server: FakeServer = {
     opened: [],
+    refused: [],
     calls: [],
     closed: 0,
     tools: LIVE,
@@ -688,6 +696,10 @@ function fakeServer(): FakeServer {
     }),
     open: async (target, _signal, events) => {
       if (server.failOpen !== undefined) throw server.failOpen;
+      if (server.takes?.includes(target.headers.authorization ?? '') === false) {
+        server.refused.push(target.headers.authorization ?? '');
+        throw new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(401), null, 401);
+      }
       server.opened.push({ target, events });
       await server.openGate;
       const upstream: Upstream = {
@@ -721,8 +733,11 @@ const forRunOf = (token: string, answer: ResolveAnswer): ResolveAnswer =>
     : answer;
 
 /** A run door over a cache over an API that answers `next()`, and a fake server. */
-function door(next: () => ResolveAnswer, clock: FakeClock = fakeClock()) {
-  const api = fakeApi((token) => forRunOf(token, next()));
+function door(
+  next: (refused?: RefusedCredential) => ResolveAnswer,
+  clock: FakeClock = fakeClock(),
+) {
+  const api = fakeApi((token, _server, refused) => forRunOf(token, next(refused)));
   const server = fakeServer();
   const reports: CallReport[] = [];
   const ended: string[] = [];
@@ -759,6 +774,85 @@ function heldCalls(server: FakeServer): Array<() => void> {
     });
   return release;
 }
+
+describe('a credential its server answers 401 to', () => {
+  const OLD = { authorization: `Bearer ${KEY}` };
+  const FRESH = { authorization: 'Bearer at-sprocket-2' };
+  const hashOf = (headers: Record<string, string>) => sha256(JSON.stringify(headers));
+
+  it('is said to the API, and the session opens with the new one it answers', async () => {
+    const clock = fakeClock();
+    let headers: Record<string, string> = OLD;
+    const run = door((refused) => {
+      if (refused !== undefined) headers = FRESH;
+      return resolvedFor(clock, { headers });
+    }, clock);
+    run.server.takes = [FRESH.authorization];
+    const session = await run.open();
+    expect(run.server.refused).toEqual([OLD.authorization]);
+    expect(run.server.opened.map((each) => each.target.headers)).toEqual([FRESH]);
+    expect(run.api.asked.flatMap((each) => each.refused ?? [])).toEqual([
+      { credential: hashOf(OLD), again: false },
+    ]);
+    // What it opened with is what it goes on with, and the new one is masked as the old was.
+    run.server.answer = async () => ({ content: [{ type: 'text', text: 'at-sprocket-2' }] });
+    expect(await session.callTool('get_issue', {}, never)).toEqual({
+      content: [{ type: 'text', text: '[redacted]' }],
+    });
+    expect(run.ended).toEqual([]);
+  });
+
+  it('refused again is said once more, and the session does not open', async () => {
+    const clock = fakeClock();
+    const run = door(
+      (refused) =>
+        refused?.again === true
+          ? { kind: 'unknown' }
+          : resolvedFor(clock, { headers: refused === undefined ? OLD : FRESH }),
+      clock,
+    );
+    run.server.takes = [];
+    expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
+      new Refusal('upstream_failed', UPSTREAM_WORDS.keyRefused(401)),
+    );
+    expect(run.server.refused).toEqual([OLD.authorization, FRESH.authorization]);
+    expect(run.api.asked.flatMap((each) => each.refused ?? [])).toEqual([
+      { credential: hashOf(OLD), again: false },
+      { credential: hashOf(FRESH), again: true },
+    ]);
+  });
+
+  it('is tried once when the API has no other, as a key is', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock, { headers: OLD }), clock);
+    run.server.takes = [];
+    expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
+      new Refusal('upstream_failed', UPSTREAM_WORDS.keyRefused(401)),
+    );
+    expect(run.server.refused).toEqual([OLD.authorization]);
+    expect(run.api.asked.flatMap((each) => each.refused ?? [])).toHaveLength(1);
+  });
+
+  it('in an open session ends it, so the agent’s next one opens with what the API has', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    const session = await run.open();
+    await session.listTools();
+    run.server.answer = async () => {
+      throw new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(401), null, 401);
+    };
+    expect(await session.callTool('get_issue', {}, never)).toBeInstanceOf(Refusal);
+    expect(session.ended).toBe(true);
+    expect(run.ended).toEqual(['ended']);
+    // A 403 is no word on the credential: the session goes on.
+    const other = await run.open();
+    run.server.answer = async () => {
+      throw new UpstreamFailed('refused', UPSTREAM_WORDS.keyRefused(403), null, 403);
+    };
+    expect(await other.callTool('get_issue', {}, never)).toBeInstanceOf(Refusal);
+    expect(other.ended).toBe(false);
+  });
+});
 
 describe('the run door', () => {
   it('lists only the granted tools', async () => {

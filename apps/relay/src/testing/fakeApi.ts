@@ -48,6 +48,8 @@ export type FakeApi = {
   /** The resolves asked, and the calls recorded, in order. */
   readonly asked: Array<{ token: string; server: string }>;
   readonly calls: FakeCall[];
+  /** The credentials the relay said a server refused, in order. */
+  readonly refused: Array<{ credential: string; again: boolean }>;
   /** How many requests came without the secret. */
   refusedSecrets: number;
   /** Answers every request with this status (and an empty JSON object), when set. */
@@ -88,6 +90,16 @@ const isRecord = (value: unknown): value is object =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): boolean =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+/** A refused credential as the API's contract takes one. */
+const isRefused = (value: unknown): value is { credential: string; again: boolean } =>
+  isRecord(value) &&
+  Object.keys(value).length === 2 &&
+  'credential' in value &&
+  'again' in value &&
+  typeof value.credential === 'string' &&
+  /^[0-9a-f]{64}$/.test(value.credential) &&
+  typeof value.again === 'boolean';
 
 /** A call as the API's `readRelayCalls` reads one, or null. */
 function readCall(value: unknown): FakeCall | null {
@@ -156,6 +168,7 @@ export async function startFakeApi(options: { now?: () => number } = {}): Promis
     runs,
     asked: [],
     calls: [],
+    refused: [],
     refusedSecrets: 0,
     failWith: undefined,
     resolveBody: undefined,
@@ -190,7 +203,7 @@ export async function startFakeApi(options: { now?: () => number } = {}): Promis
     if (request.method === 'POST' && request.url === '/api/relay/resolve') {
       if (
         !isRecord(body) ||
-        Object.keys(body).length !== 2 ||
+        Object.keys(body).some((name) => !['token', 'server', 'refused'].includes(name)) ||
         !('token' in body && 'server' in body) ||
         typeof body.token !== 'string' ||
         typeof body.server !== 'string'
@@ -199,6 +212,13 @@ export async function startFakeApi(options: { now?: () => number } = {}): Promis
         return;
       }
       api.asked.push({ token: body.token, server: body.server });
+      if ('refused' in body) {
+        if (!isRefused(body.refused)) {
+          json(response, 400, { error: 'invalid_request' });
+          return;
+        }
+        api.refused.push(body.refused);
+      }
       if (api.resolveDelayMs !== undefined) {
         await new Promise((later) => setTimeout(later, api.resolveDelayMs));
       }
