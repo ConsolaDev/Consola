@@ -622,10 +622,9 @@ describe('going back', () => {
   it('keeps the row in sight in a short conversation that grew meanwhile', async () => {
     const agent = agentItem('one', { title: 'Find timers', from: START });
     const thread = (after: Parameters<typeof threadOf>[0]) =>
-      withRecords(
-        threadOf([prompt('ask', 'Look.'), agent, ...after], [run(RUN_1, 'running')]),
-        [agentRecord(agent)],
-      );
+      withRecords(threadOf([prompt('ask', 'Look.'), agent, ...after], [run(RUN_1, 'running')]), [
+        agentRecord(agent),
+      ]);
     const tall = Array.from({ length: 40 }, (_, index) => `Line ${index} of the answer.`).join(
       '\n\n',
     );
@@ -650,10 +649,9 @@ describe('going back', () => {
   it('follows the end again in a conversation that is at it', async () => {
     const agent = agentItem('one', { title: 'Find timers', from: START });
     const thread = (after: Parameters<typeof threadOf>[0]) =>
-      withRecords(
-        threadOf([prompt('ask', 'Look.'), agent, ...after], [run(RUN_1, 'running')]),
-        [agentRecord(agent)],
-      );
+      withRecords(threadOf([prompt('ask', 'Look.'), agent, ...after], [run(RUN_1, 'running')]), [
+        agentRecord(agent),
+      ]);
     const { container, rerender } = await render(<App projection={thread([])} />, { height: 400 });
     await frames(4);
     await click(rowOf(container));

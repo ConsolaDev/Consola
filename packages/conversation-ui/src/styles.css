@@ -4447,10 +4447,10 @@
   min-height: 32px;
   margin: 0 var(--space-4) -1px;
   padding: 2px var(--space-2) 3px var(--space-3);
-  border: 1px solid var(--accent-a5);
+  border: 1px solid light-dark(var(--sand-a4), var(--amber-a4));
   border-bottom: 0;
   border-radius: var(--radius-5) var(--radius-5) 0 0;
-  background: var(--accent-a2);
+  background: light-dark(var(--sand-a2), var(--amber-a2));
   background-clip: padding-box;
   font-size: var(--font-size-1);
   line-height: var(--line-height-1);
@@ -4461,8 +4461,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent-9);
-  box-shadow: 0 0 0 3px var(--accent-a4);
+  background: var(--amber-9);
+  box-shadow: 0 0 0 3px var(--amber-a4);
 }
 
 .consola-conversation .cui-agent-waits-words {
@@ -4479,6 +4479,7 @@
   box-sizing: border-box;
   height: 24px;
   margin: 0;
+  color: var(--gray-12);
 }
 
 @media (prefers-reduced-motion: no-preference) {

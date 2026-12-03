@@ -59,6 +59,7 @@ function WaitingStrip({ onAnswer }: { readonly onAnswer: () => void }) {
       <Button
         aria-label={`${ANSWER_IT} the conversation`}
         className="cui-agent-waits-button"
+        color="gray"
         onClick={onAnswer}
         size="1"
         type="button"

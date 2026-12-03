@@ -37,7 +37,7 @@ export function useReturned<E extends HTMLElement>(
     arrived();
     // The rows above it are measured in the frames that follow, which moves it.
     afterFrames(2, () => {
-      if (document.activeElement === row) row.scrollIntoView({ block: 'nearest' });
+      if (row.ownerDocument.activeElement === row) row.scrollIntoView({ block: 'nearest' });
     });
   }, [here, arrived]);
 
