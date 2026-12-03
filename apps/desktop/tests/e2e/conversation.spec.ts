@@ -55,6 +55,8 @@ const portsGiven = (app: ElectronApplication, sessionId: string) =>
 const sessionRow = (page: Page, name: string) =>
   page.locator('.session-nav-item').filter({ hasText: name });
 const pane = (page: Page) => page.locator('[data-conversation-pane]');
+/** An answer's own text (its Markdown), without the copy button and the time under it. */
+const answerText = (page: Page) => pane(page).locator('.cui-assistant-message > .cui-markdown');
 
 test('a new session is a conversation on the machine host, which runs on while its pane is away', async () => {
   test.setTimeout(240_000);
@@ -163,7 +165,7 @@ test('a new session is a conversation on the machine host, which runs on while i
     // And back: the turn ran on while the pane was away, its answer is drawn from what the window
     // held, and the window's client stayed connected all along: main handed out no second port.
     await sessionRow(page, TITLE).click();
-    await expect(answer).toHaveText(ANSWER, { timeout: 10_000 });
+    await expect(answerText(page)).toHaveText(ANSWER, { timeout: 10_000 });
     await expect(answer).toHaveAttribute('aria-busy', 'false', { timeout: 10_000 });
     await expect(pane(page).getByRole('button', { name: 'Stop' })).toHaveCount(0);
     await expect(pane(page).locator('.cui-composer textarea')).toBeVisible();
@@ -294,9 +296,7 @@ test('a finished turn folds to its answer, and an opened command shows its outpu
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
     await composer.fill(COMMAND_MESSAGE);
     await composer.press('Enter');
-    await expect(pane(page).locator('.cui-assistant-message').last()).toHaveText(COMMAND_ANSWER, {
-      timeout: 60_000,
-    });
+    await expect(answerText(page).last()).toHaveText(COMMAND_ANSWER, { timeout: 60_000 });
 
     // The turn is over: it folds to its time and its answer, its command out of sight.
     const fold = pane(page).getByRole('button', { name: /^Worked/ });
@@ -317,7 +317,7 @@ test('a finished turn folds to its answer, and an opened command shows its outpu
     await fold.click();
     await expect(command).toHaveCount(0);
     await expect(output).toHaveCount(0);
-    await expect(pane(page).locator('.cui-assistant-message').last()).toHaveText(COMMAND_ANSWER);
+    await expect(answerText(page).last()).toHaveText(COMMAND_ANSWER);
   } finally {
     await app.close().catch(() => undefined);
     removeProfile(userDataDir);

@@ -81,6 +81,8 @@ const FAKE_CLAUDE = [
 ].join('\n');
 
 const pane = (page: Page) => page.locator('[data-conversation-pane]');
+/** An answer's own text (its Markdown), without the copy button and the time under it. */
+const answerText = (page: Page) => pane(page).locator('.cui-assistant-message > .cui-markdown');
 
 /** The app's frame, once it has loaded its document from main's scheme. */
 async function appFrame(page: Page): Promise<Frame> {
@@ -184,9 +186,7 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
     await composer.fill(MESSAGE);
     await composer.press('Enter');
-    await expect(pane(page).locator('.cui-assistant-message').last()).toHaveText(ANSWER, {
-      timeout: 90_000,
-    });
+    await expect(answerText(page).last()).toHaveText(ANSWER, { timeout: 90_000 });
 
     // The scrape is drawn as its app, from main's scheme, in a sandboxed frame.
     const appRow = pane(page).locator('[data-mcp-app="claude.ai Firecrawl.firecrawl_scrape"]');
