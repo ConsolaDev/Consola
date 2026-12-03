@@ -245,7 +245,14 @@ describe('a link as a person types it', () => {
     expect(readRef('release-2.0')).toEqual({ ok: true, ref: 'release-2.0' });
     for (const ref of [
       ...['..', '-x', 'a b', 'x/../y', 'x/', 'a~1', 'a@{1}', 'release/2.0'],
-      ...['refs/pull/1/head', 'pull/1/head', 'refs%2Fpull', 'a\\b', 'a\u0000b', 'a\u200bb'],
+      ...[
+        'refs/pull/1/head',
+        'pull/1/head',
+        'refs%2Fpull',
+        String.raw`a\b`,
+        'a\u0000b',
+        'a\u200bb',
+      ],
     ]) {
       expect(readRef(ref)).toMatchObject({ ok: false });
     }

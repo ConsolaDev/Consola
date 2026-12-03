@@ -114,7 +114,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
       const sourceId = randomUUID();
       const stores = upTo(4).map((): PluginStore => createPluginStore(database.company));
       const [store = createPluginStore(database.company)] = stores;
-      const marketplace = { workspaceId, sourceId, ref: null, private: false };
+      const marketplace = { workspaceId, sourceId, ref: null, path: '', private: false };
       await store.insertSource(
         {
           ...marketplace,
@@ -138,7 +138,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
         };
       };
       const at = (most: Partial<typeof INSTALLED_MAX> = {}, relies: string[] = []) => ({
-        ...{ privateList: null, relies },
+        ...{ source: null, privateList: null, relies },
         most: { ...INSTALLED_MAX, ...most },
       });
       const held = () => store.installs(workspaceId);
@@ -170,7 +170,14 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
         await store.insertInstalls([needed], at({ installs: 1000 }));
         const market = {
           ...{ workspaceId, sourceId, repository: 'sprocket/market', repositoryId: 7 },
-          ...{ ref: null, private: false, addedBy: 'ana', addedAt: iso(NOW), isLost: false },
+          ...{
+            ref: null,
+            path: '',
+            private: false,
+            addedBy: 'ana',
+            addedAt: iso(NOW),
+            isLost: false,
+          },
           listing: {
             ...{ commit: '', readAt: iso(NOW), problems: [], entries: {} },
             marketplace: { name: 'market', description: '', plugins: [] },
@@ -185,7 +192,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
           stores[2]?.removeInstall(
             workspaceId,
             needed.installId,
-            (installs) => neededBy(needed, { marketplaces: [market], installs }).length > 0,
+            (installs) => neededBy(needed, { sources: [market], installs }).length > 0,
           ),
         ]);
         // One of the two, whichever came first.
@@ -195,6 +202,29 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
         ]).toContainEqual([inserted, removed]);
         const names = new Set((await held()).map((each) => each.name));
         expect(names.has(needing.name)).toBe(names.has(needed.name));
+      }
+    });
+
+    it('never loses a source that is installed from as it is cleaned up', async () => {
+      const { workspaceId, stores, store, install, at, held } = await workspace();
+      for (const round of upTo(ROUNDS)) {
+        const source = {
+          ...{ workspaceId, sourceId: randomUUID(), repository: 'sprocket/linked' },
+          ...{ repositoryId: 1000 + round, ref: null, path: '', private: false },
+          ...{ addedBy: 'ana', addedAt: iso(NOW) },
+        };
+        await store.insertSource(source, null, 30);
+        const one = { ...install(`linked-${round}`), sourceId: source.sourceId };
+        const [inserted] = await Promise.all([
+          stores[1]?.insertInstalls([one], at({ installs: 1000 })),
+          stores[2]?.dropUnusedSources(iso(NOW + 1)),
+          stores[3]?.dropUnusedSources(iso(NOW + 1)),
+        ]);
+        // Whichever came first: the install has its source, or there is neither.
+        const { sources } = await store.everything(workspaceId);
+        const isThere = sources.some((each) => each.sourceId === source.sourceId);
+        const isInstalled = (await held()).some((each) => each.installId === one.installId);
+        expect([inserted, isInstalled]).toEqual(isThere ? ['inserted', true] : ['changed', false]);
       }
     });
 

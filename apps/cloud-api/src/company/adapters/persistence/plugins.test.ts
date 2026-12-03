@@ -61,6 +61,7 @@ describe('what a workspace makes Consola keep', () => {
         repository: `sprocket/${sourceId}`,
         repositoryId: index + 1,
         ref: null,
+        path: '',
         private: true,
         addedBy: 'ana',
         addedAt: iso(NOW),
