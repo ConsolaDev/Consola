@@ -199,8 +199,10 @@ function shownNodes(
 ): readonly TimelineNode[] {
   if (visibility === 'showAll') return nodes;
   if (visibility !== 'zen') {
+    // A tool with a card of its own is not a step, so no setting hides it.
     return nodes.filter(
-      (node) => !workEntryHiddenByToolCallVisibility(node.step.entry, visibility),
+      (node) =>
+        node.kind === 'card' || !workEntryHiddenByToolCallVisibility(node.step.entry, visibility),
     );
   }
   const answering = turn !== null && !turn.ended;

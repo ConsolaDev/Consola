@@ -497,6 +497,44 @@ describe('which steps are drawn', () => {
     expect(read(thread, { visibility: 'zen' })).toEqual(['ask', 'warned', 'end']);
   });
 
+  it.each(['showAll', 'hideSuccessful', 'hideAll', 'zen'] as const)(
+    'never hides what is not a step of its own: %s',
+    (visibility) => {
+      const link = tool('link', 'mcp__t3-code__consola_sandbox_link', { port: 3000 });
+      const cards = threadOf(
+        [
+          prompt('ask', 'Fix it.'),
+          command('ok', 'ls'),
+          MCP_APP_TOOL,
+          link,
+          question('asks', null),
+          approval('may-i', 'waiting'),
+          failure('broke', { status: 'completed' }),
+          notice('warned', 'Nearly full.'),
+          notice('sign-in', 'Sign in.', { server: 'notion' }),
+        ],
+        [run(RUN_1, 'waiting')],
+      );
+      const drawn = read(cards, { visibility, drawsApps: true, drawsSandboxLinks: true });
+      expect(drawn).toEqual(
+        expect.arrayContaining([
+          'ask',
+          'dynamic-tool-app',
+          'link',
+          'asks',
+          'may-i',
+          'broke',
+          'warned',
+          'sign-in',
+        ]),
+      );
+      expect(drawn.includes('[ok]')).toBe(visibility === 'showAll');
+      // With no view of its own, a tool is a step like any other.
+      const plain = read(cards, { visibility });
+      expect(plain.some((each) => each.includes('link'))).toBe(visibility === 'showAll');
+    },
+  );
+
   it('says the latest words in place of the answer under way, in zen', () => {
     const under_way = [
       prompt('ask', 'Fix it.'),
