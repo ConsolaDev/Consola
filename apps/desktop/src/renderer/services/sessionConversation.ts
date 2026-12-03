@@ -26,7 +26,6 @@ import type {
 import { followSideChats } from '@consola/conversation-client/state/side-chats';
 import type { SessionSideChat } from '@consola/conversation-client/state/side-chats';
 import { followThread } from '@consola/conversation-client/state/thread';
-import type { ConversationThreadState } from '@consola/conversation-client/state/thread';
 import { HOST_WS_METHODS, subscribe } from '@consola/conversation-client/rpc';
 import type { HostConfigStreamEvent } from '@consola/conversation-client/rpc';
 import {
@@ -56,6 +55,7 @@ import type {
   ConversationState,
 } from '@consola/conversation-client/state/conversation';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Stream from 'effect/Stream';
@@ -68,8 +68,12 @@ import type {
 import type { Session } from '../../shared/workspace';
 import { conversationBridge } from './conversationBridge';
 import type { OpenedConversation } from './conversationBridge';
-import { heldConversation, holdConversation } from './conversationRegistry';
+import { conversationKey, heldConversation, holdConversation } from './conversationRegistry';
 import type { HeldConversation } from './conversationRegistry';
+import { makeConversationSubagents } from './conversationSubagents';
+import type { ConversationSubagents, FollowedThread, ThreadFollow } from './conversationSubagents';
+
+export { conversationKey };
 
 /**
  * A session's conversation on the machine host, as the window holds it (42.39, CON-207): the one
@@ -117,6 +121,9 @@ import type { HeldConversation } from './conversationRegistry';
  *   shows is followed over the same port too (`sideChat`), for as long as the conversation is
  *   held. Which one the side panel shows is kept here (`selectedSideChat`), so it outlives the
  *   tab's view.
+ * - **Its subagents** are threads of their own on the host, which a window may read and never write
+ *   to, on a host that says so (`subagentThreads`). Which are open, and what follows each, is
+ *   `conversationSubagents.ts`; each is followed over the same port.
  * - **What a row shows once opened is read over the conversation too** (`itemSource`,
  *   `conversation-client`'s `makeItemSource`): a command's output, an edit's change, an image, by
  *   the row's own thread and item, so a side chat's rows read through it as well. It follows a
@@ -162,7 +169,7 @@ export interface SessionConversationView {
   /** The thread's access mode, once it is loaded; the host offers no way to change it. */
   readonly runtimeMode: RuntimeMode | null;
   /**
-   * Reads what an opened row shows, of the session's thread and its side chats: one of two
+   * Reads what an opened row shows, of the session's thread, its side chats and subagents: one of two
    * sources for the conversation's whole life, with a command's output as it runs once the host's
    * config says it streams one, and without it before.
    */
@@ -183,12 +190,7 @@ export interface SessionConversationView {
 }
 
 /** One side chat's thread as the window follows it (`SessionConversation.sideChat`). */
-export interface SideChatFollow {
-  /** Its thread now: null until the follower has a state. */
-  readonly view: () => ConversationThreadState | null;
-  /** Calls `onChange` after each change; answers the way to stop. */
-  readonly subscribe: (onChange: () => void) => () => void;
-}
+export type SideChatFollow = ThreadFollow;
 
 export interface SessionConversation {
   readonly sessionId: string;
@@ -246,6 +248,8 @@ export interface SessionConversation {
   readonly selectSideChat: (threadId: ThreadId) => void;
   /** One side chat's thread, followed over the conversation's port from the first ask on. */
   readonly sideChat: (threadId: ThreadId) => SideChatFollow;
+  /** The conversation's subagents, and which of them the person has open. */
+  readonly subagents: ConversationSubagents;
   /** Lets the conversation go: the port closes and the client stops. The host's runs on. */
   readonly close: () => void;
 }
@@ -433,11 +437,6 @@ const NO_RECORD = {
   ),
 };
 
-/** The key a session's conversation is held under: the session and the conversation it names. */
-export function conversationKey(session: Pick<Session, 'id' | 'claudeSessionId'>): string {
-  return `${session.id}:${session.claudeSessionId}`;
-}
-
 /**
  * The window's conversation for a session: the one it holds, or a new one, opened now and held
  * (`conversationRegistry.ts`).
@@ -496,7 +495,7 @@ export function openSessionConversation(
   };
   let providers: HostProviders = [];
   const sideChatStarter = makeSideChatStarter();
-  const sideChatFollows = new Map<string, SideChatFollow>();
+  const sideChatFollows = new Map<string, FollowedThread>();
   let catalog: ComposerCatalogKeeper | null = null;
   const listeners = new Set<() => void>();
   const show = (next: Partial<SessionConversationView>) => {
@@ -515,6 +514,44 @@ export function openSessionConversation(
     // The composer's catalog follows the thread's provider as the host lists it.
     if (catalog !== null && !closed) runtime.runFork(catalog.provider(provider));
   };
+
+  /** Another thread of the session's, followed over its port until it is stopped. */
+  const follow = (threadId: ThreadId): FollowedThread => {
+    let state: ReturnType<ThreadFollow['view']> = null;
+    const heard = new Set<() => void>();
+    const fiber = closed
+      ? null
+      : runtime.runFork(
+          Effect.gen(function* () {
+            const followed = yield* followThread(threadId);
+            yield* SubscriptionRef.changes(followed.state).pipe(
+              Stream.runForEach((next) =>
+                Effect.sync(() => {
+                  state = next;
+                  for (const listener of [...heard]) listener();
+                }),
+              ),
+            );
+          }).pipe(Effect.scoped),
+        );
+    return {
+      view: () => state,
+      subscribe(onChange) {
+        heard.add(onChange);
+        return () => {
+          heard.delete(onChange);
+        };
+      },
+      stop() {
+        heard.clear();
+        if (fiber !== null) Effect.runFork(Fiber.interrupt(fiber));
+      },
+    };
+  };
+  const subagents = makeConversationSubagents({
+    projection: () => view.conversation?.stream.projection ?? null,
+    follow,
+  });
 
   const port = portProviderOf(sessionId, ports, (answer) => {
     last = answer;
@@ -561,6 +598,7 @@ export function openSessionConversation(
               if (freshContext !== view.freshContext) show({ freshContext });
               const sideChatsOffered = capabilities?.sideChats === true;
               if (sideChatsOffered !== view.sideChatsOffered) show({ sideChatsOffered });
+              subagents.changed(capabilities?.subagentThreads === true);
               const source =
                 capabilities?.commandOutputStreaming === true ? streamingItemSource : itemSource;
               if (source !== view.itemSource) show({ itemSource: source });
@@ -594,6 +632,7 @@ export function openSessionConversation(
               runtimeMode: shown?.runtimeMode ?? null,
             });
             if (shown?.providerInstanceId !== before) showProvider();
+            subagents.changed();
           }),
         ),
       );
@@ -698,35 +737,11 @@ export function openSessionConversation(
     sideChat(threadId) {
       const known = sideChatFollows.get(threadId);
       if (known !== undefined) return known;
-      let state: ConversationThreadState | null = null;
-      const listeners = new Set<() => void>();
-      if (!closed) {
-        runtime.runFork(
-          Effect.gen(function* () {
-            const thread = yield* followThread(threadId);
-            yield* SubscriptionRef.changes(thread.state).pipe(
-              Stream.runForEach((next) =>
-                Effect.sync(() => {
-                  state = next;
-                  for (const listener of listeners) listener();
-                }),
-              ),
-            );
-          }).pipe(Effect.scoped),
-        );
-      }
-      const follow: SideChatFollow = {
-        view: () => state,
-        subscribe(onChange) {
-          listeners.add(onChange);
-          return () => {
-            listeners.delete(onChange);
-          };
-        },
-      };
-      sideChatFollows.set(threadId, follow);
-      return follow;
+      const opened = follow(threadId);
+      sideChatFollows.set(threadId, opened);
+      return opened;
     },
+    subagents,
     retry() {
       if (last.kind === 'question') return;
       last = { kind: 'none' };
@@ -743,6 +758,8 @@ export function openSessionConversation(
       if (closed) return;
       closed = true;
       listeners.clear();
+      subagents.close();
+      for (const sideChat of sideChatFollows.values()) sideChat.stop();
       refused(new Error(CLOSED_WORDS));
       void runtime.dispose();
     },
