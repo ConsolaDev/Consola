@@ -180,7 +180,7 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
             isLost: false,
           },
           listing: {
-            ...{ commit: '', readAt: iso(NOW), problems: [], entries: {} },
+            ...{ commit: '', readAt: iso(NOW), pluginCount: 0, problems: [], entries: {} },
             marketplace: { name: 'market', description: '', plugins: [] },
             sync: {
               ...{ state: 'ok' as const, problem: null, syncedAt: null, syncedCommit: null },

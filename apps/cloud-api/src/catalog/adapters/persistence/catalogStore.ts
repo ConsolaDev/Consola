@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
+import type {
+  Marketplace,
+  MarketplaceEntry,
+  Plugin,
+  PluginFiles,
+  PluginProblem,
+} from '@consola/factory-spec';
 import {
   and,
   asc,
@@ -33,6 +39,7 @@ import type {
   CatalogKey,
   CatalogListing,
   ContentKey,
+  ListingPart,
   ReadyEntry,
 } from '../../domain/catalog.js';
 import type { Database, Transaction } from './database.js';
@@ -40,6 +47,7 @@ import {
   publicPluginEntries,
   publicPluginFilePaths,
   publicPluginFiles,
+  publicPluginListed,
   publicPluginListings,
   publicPluginRepositories,
   publicPlugins,
@@ -101,6 +109,13 @@ const theListing = (key: CatalogKey) =>
     eq(publicPluginListings.listPath, key.path),
   );
 
+const itsListed = (key: CatalogKey) =>
+  and(
+    eq(publicPluginListed.repositoryId, key.repositoryId),
+    eq(publicPluginListed.refKey, refKeyOf(key.ref)),
+    eq(publicPluginListed.listPath, key.path),
+  );
+
 const itsEntries = (key: CatalogKey) =>
   and(
     eq(publicPluginEntries.repositoryId, key.repositoryId),
@@ -129,6 +144,7 @@ const anyOf = (keys: readonly ContentKey[]): SQL | undefined => or(...keys.map(t
 const entryColumns = {
   repositoryId: publicPluginEntries.repositoryId,
   refKey: publicPluginEntries.refKey,
+  listPath: publicPluginEntries.listPath,
   name: publicPluginEntries.name,
   state: publicPluginEntries.state,
   repository: publicPluginEntries.repository,
@@ -162,7 +178,23 @@ function namingOf(row: EntryRow): Array<Naming & { name: string }> {
   return [{ name, key, bytes: row.bytes ?? 0, keeps: row.state === 'ready' }];
 }
 
-function listingOf(row: ListingRow, entries: readonly EntryRow[]): CatalogListing {
+/** A listing's key as one text, from a row of it. */
+const keyTextOf = ({
+  listPath,
+  ...row
+}: {
+  repositoryId: number;
+  refKey: string;
+  listPath: string;
+}) => `${row.repositoryId} ${row.refKey} ${listPath}`;
+
+type ListedRow = Pick<typeof publicPluginListed.$inferSelect, 'entry'>;
+
+function listingOf(
+  row: ListingRow,
+  listed: readonly ListedRow[],
+  entries: readonly EntryRow[],
+): CatalogListing {
   return {
     repositoryId: row.repositoryId,
     repository: row.repository,
@@ -170,7 +202,11 @@ function listingOf(row: ListingRow, entries: readonly EntryRow[]): CatalogListin
     path: row.listPath,
     commit: row.commit,
     readAt: row.readAt.toISOString(),
-    marketplace: parsed<Marketplace>(row.marketplace, 'marketplace'),
+    marketplace: {
+      ...parsed<Omit<Marketplace, 'plugins'>>(row.marketplace, 'marketplace'),
+      plugins: listed.map((each) => parsed<MarketplaceEntry>(each.entry, 'entry')),
+    },
+    pluginCount: row.pluginCount,
     problems: parsed<PluginProblem[]>(row.problems, "marketplace's problems"),
     entries: Object.fromEntries(entries.map((entry) => [entry.name, entryOf(entry)])),
     sync: {
@@ -184,14 +220,79 @@ function listingOf(row: ListingRow, entries: readonly EntryRow[]): CatalogListin
   };
 }
 
-/** The columns a list is kept in. */
-const listColumns = (list: PublicList) => ({
-  repository: list.repository,
-  commit: list.commit,
-  readAt: new Date(list.readAt),
-  marketplace: JSON.stringify(list.marketplace),
-  problems: JSON.stringify(list.problems),
-});
+/** The columns a list is kept in, but its plugins, which are rows of their own (`keepListed`). */
+function listColumns(list: PublicList) {
+  const { plugins, ...marketplace } = list.marketplace;
+  return {
+    repository: list.repository,
+    commit: list.commit,
+    readAt: new Date(list.readAt),
+    marketplace: JSON.stringify(marketplace),
+    pluginCount: plugins.length,
+    problems: JSON.stringify(list.problems),
+  };
+}
+
+/** Keeps a list's plugins in the place of those it had, with its listing held. */
+async function keepListed(tx: Transaction, key: CatalogKey, list: PublicList): Promise<void> {
+  await tx.delete(publicPluginListed).where(itsListed(key));
+  const rows = list.marketplace.plugins.map((entry, position) => ({
+    ...{ repositoryId: key.repositoryId, refKey: refKeyOf(key.ref), listPath: key.path },
+    ...{ name: entry.name, position, entry: JSON.stringify(entry) },
+  }));
+  await inBatches(rows, ROWS_PER_INSERT, (batch) => tx.insert(publicPluginListed).values(batch));
+}
+
+/** Parts of listings, all as they were at one moment, so no part of one is of two syncs. */
+async function partsOf(db: Database, parts: readonly ListingPart[]): Promise<CatalogListing[]> {
+  if (parts.length === 0) return [];
+  // All of it, the plugins named, or none.
+  const wanted = (
+    its: (key: CatalogKey) => SQL | undefined,
+    name: typeof publicPluginListed.name | typeof publicPluginEntries.name,
+  ) =>
+    parts.flatMap(({ names, ...key }) =>
+      names === null
+        ? [its(key)]
+        : names.length > 0
+          ? [and(its(key), inArray(name, [...names]))]
+          : [],
+    );
+  const { refKey, listPath, repositoryId, entry } = publicPluginListed;
+  return db.transaction(
+    async (tx) => {
+      const rows = await tx
+        .select()
+        .from(publicPluginListings)
+        .where(or(...parts.map(theListing)));
+      const listed = wanted(itsListed, publicPluginListed.name);
+      const entries = wanted(itsEntries, publicPluginEntries.name);
+      const listedRows =
+        listed.length === 0
+          ? []
+          : await tx
+              .select({ repositoryId, refKey, listPath, entry })
+              .from(publicPluginListed)
+              .where(or(...listed))
+              .orderBy(asc(publicPluginListed.position));
+      const entryRows =
+        entries.length === 0
+          ? []
+          : await tx
+              .select(entryColumns)
+              .from(publicPluginEntries)
+              .where(or(...entries));
+      return rows.map((row) =>
+        listingOf(
+          row,
+          listedRows.filter((each) => keyTextOf(each) === keyTextOf(row)),
+          entryRows.filter((each) => keyTextOf(each) === keyTextOf(row)),
+        ),
+      );
+    },
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
+}
 
 function entryRow(key: CatalogKey, name: string, row: WrittenRow<Plugin>, checkedAt: Date) {
   return {
@@ -439,22 +540,6 @@ async function foldersKnown(
 
 /** The public plugin catalog's tables, every workspace's. */
 export function createCatalogStore(db: Database): CatalogStore {
-  /** A listing with its entries, as one sync left them: both are read at one moment. */
-  async function listingNow(key: CatalogKey): Promise<CatalogListing | null> {
-    return db.transaction(
-      async (tx) => {
-        const [row] = await tx.select().from(publicPluginListings).where(theListing(key));
-        if (!row) return null;
-        const entries = await tx
-          .select(entryColumns)
-          .from(publicPluginEntries)
-          .where(itsEntries(key));
-        return listingOf(row, entries);
-      },
-      { isolationLevel: 'repeatable read', accessMode: 'read only' },
-    );
-  }
-
   async function dropListings(used: CatalogUse, at: Date, cutOff: Date): Promise<number> {
     const listed = new Set(used.listings.map(catalogKeyText));
     const rows = await db
@@ -622,16 +707,12 @@ export function createCatalogStore(db: Database): CatalogStore {
   }
 
   return {
-    listing: listingNow,
-
-    async listings(keys) {
-      const found: CatalogListing[] = [];
-      for (const key of keys) {
-        const listing = await listingNow(key);
-        if (listing) found.push(listing);
-      }
-      return found;
+    async listing(key, names) {
+      const [listing] = await partsOf(db, [{ ...key, names: names ?? null }]);
+      return listing ?? null;
     },
+
+    listings: (parts) => partsOf(db, parts),
 
     async ensureListings(lists, now) {
       for (const { repositoryId, repository, title, description } of lists) {
@@ -645,7 +726,7 @@ export function createCatalogStore(db: Database): CatalogStore {
             repository,
             commit: '',
             readAt: new Date(now),
-            marketplace: JSON.stringify({ name: title, description, plugins: [] }),
+            marketplace: JSON.stringify({ name: title, description }),
             problems: '[]',
             syncState: 'syncing',
           })
@@ -657,23 +738,27 @@ export function createCatalogStore(db: Database): CatalogStore {
       if (!isPublicList(list)) throw new Error(NOT_READ_AS_ANYONE);
       const { repositoryId, refKey, listPath } = publicPluginListings;
       await quietly('Keeping a public listing', () =>
-        db
-          .insert(publicPluginListings)
-          .values({
-            repositoryId: key.repositoryId,
-            refKey: refKeyOf(key.ref),
-            ref: key.ref,
-            listPath: key.path,
-            ...listColumns(list),
-            syncState: 'ok',
-            syncedAt: new Date(list.readAt),
-            syncedCommit: list.commit,
-            nextSyncAt: new Date(nextSyncAt),
-          })
-          .onConflictDoUpdate({
-            target: [repositoryId, refKey, listPath],
-            set: { unusedSince: null },
-          }),
+        db.transaction(async (tx) => {
+          const [made] = await tx
+            .insert(publicPluginListings)
+            .values({
+              repositoryId: key.repositoryId,
+              refKey: refKeyOf(key.ref),
+              ref: key.ref,
+              listPath: key.path,
+              ...listColumns(list),
+              syncState: 'ok',
+              syncedAt: new Date(list.readAt),
+              syncedCommit: list.commit,
+              nextSyncAt: new Date(nextSyncAt),
+            })
+            .onConflictDoUpdate({
+              target: [repositoryId, refKey, listPath],
+              set: { unusedSince: null },
+            })
+            .returning({ isNew: sql<boolean>`(xmax = 0)` });
+          if (made?.isNew) await keepListed(tx, key, list);
+        }),
       );
     },
 
@@ -707,8 +792,12 @@ export function createCatalogStore(db: Database): CatalogStore {
       return { kind: there ? 'busy' : 'missing' };
     },
 
-    async rows(key) {
-      const rows = await db.select(entryColumns).from(publicPluginEntries).where(itsEntries(key));
+    async rows(key, names) {
+      const named = names && inArray(publicPluginEntries.name, [...names]);
+      const rows = await db
+        .select(entryColumns)
+        .from(publicPluginEntries)
+        .where(and(itsEntries(key), named));
       return new Map(
         rows.map((row): [string, RowFacts] => {
           const { repository, commit, path } = row;
@@ -757,6 +846,7 @@ export function createCatalogStore(db: Database): CatalogStore {
             .where(itsSync(key, startedAt))
             .returning({ repositoryId: publicPluginListings.repositoryId });
           if (saved.length === 0) return 'superseded' as const;
+          await keepListed(tx, key, list);
 
           // What has no room is left out, or its row stays as it was.
           const before = await tx

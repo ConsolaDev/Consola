@@ -154,10 +154,12 @@ function entryOf(row: EntryRow): EntryState {
 }
 
 function listingOf(row: ListingRow, entries: readonly EntryRow[]): Listing {
+  const marketplace = parsed<Marketplace>(row.marketplace, 'marketplace');
   return {
     commit: row.commit,
     readAt: row.readAt.toISOString(),
-    marketplace: parsed<Marketplace>(row.marketplace, 'marketplace'),
+    marketplace,
+    pluginCount: marketplace.plugins.length,
     problems: parsed<PluginProblem[]>(row.problems, "marketplace's problems"),
     entries: Object.fromEntries(entries.map((entry) => [entry.name, entryOf(entry)])),
     sync: {

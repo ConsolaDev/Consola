@@ -886,7 +886,7 @@ describe('a repository that nobody can see any more', () => {
     const catalog = catalogOf();
     const { key } = await open(catalog);
     const listing = { ...key, repository: REPOSITORY };
-    const shown = async () => (await catalog.listings([key]))[0]?.entries ?? {};
+    const shown = async () => (await catalog.listings([{ ...key, names: null }]))[0]?.entries ?? {};
     const ready = async () => {
       const { commit } = await listingOf(key);
       return [...(await catalog.ready(key, ['kit', 'kit-again'], commit)).keys()];
@@ -1189,7 +1189,7 @@ describe('a list Consola keeps', () => {
 
   it('loads by itself at first, with every plugin of its own repository', async () => {
     const { catalog } = setUp();
-    expect((await catalog.listings([key])).length).toBe(0);
+    expect((await catalog.listings([{ ...key, names: null }])).length).toBe(0);
     expect(await catalog.syncDue()).toBe(1);
     expect(await statesOf(key)).toEqual({ notes: 'ready', 'review-kit': 'ready' });
     // Its list, then its own folders: no call for them, and none to another repository.

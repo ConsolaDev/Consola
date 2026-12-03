@@ -490,6 +490,91 @@ describe('plugin sources', () => {
   const entry = (repositoryId: number, name: string) =>
     `insert into public_plugin_entry (repository_id, ref_key, name, state, checked_at) values (${repositoryId}, '', '${name}', 'refused', '2026-12-01')`;
 
+  it('keeps each list’s plugins word for word as rows of their own, and what was read of them', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0015_single_plugins');
+    try {
+      const plugins = [
+        {
+          ...{ name: 'notes', description: 'It’s “notes”', keywords: [] },
+          ...{ source: { kind: 'path', path: 'plugins/notes' }, manifest: { b: [1.5], a: null } },
+        },
+        {
+          ...{ name: 'atlas', description: '', keywords: ['x'], manifest: {} },
+          source: { kind: 'path', path: 'plugins/atlas' },
+        },
+      ];
+      const list = { name: 'sprocket-tools', description: 'Tools', owner: 'Sprocket', plugins };
+      const add = (id: number, marketplace: unknown) =>
+        client.query(
+          `insert into public_plugin_listing (repository_id, ref_key, repository, commit, read_at, marketplace, problems, sync_state, next_sync_at) values ($1, '', 'sprocket/list', 'c1', '2026-12-01', $2, '[]', 'ok', '2026-12-03')`,
+          [id, JSON.stringify(marketplace)],
+        );
+      await add(1, list);
+      await add(2, { ...list, owner: undefined, plugins: [] });
+      // One that Postgres does not read as JSON is emptied, and read again at once.
+      await add(3, { ...list, description: 'a\u0000b' });
+      await add(4, { ...list, description: 'a\ud800b' });
+      const refused = (id: number, name: string, problem: string) =>
+        client.query(
+          `insert into public_plugin_entry (repository_id, ref_key, name, state, repository, repository_key, commit, path, bytes, problem, checked_at) values ($1, '', $2, 'refused', 'a/b', 'a/b', 'c1', '', 5, $3, '2026-12-01')`,
+          [id, name, problem],
+        );
+      await refused(1, 'notes', 'GitHub did not answer for it. The next sync tries again.');
+      await refused(1, 'atlas', 'This plugin is in a private repository of its own. Add that one.');
+      await refused(1, 'large', 'It holds too much.');
+
+      await migrateTheRest();
+
+      const rows = async (text: string) => (await client.query(text)).rows;
+      const listed = await rows(
+        'select repository_id, name, position, entry from public_plugin_listed order by 1, 3',
+      );
+      expect(listed).toEqual(
+        plugins.map((entry, position) => ({
+          ...{ repository_id: 1, name: entry.name, position },
+          entry: JSON.stringify(entry),
+        })),
+      );
+      expect(
+        await rows(
+          'select repository_id, commit, marketplace, plugin_count, next_sync_at is null as due from public_plugin_listing order by 1',
+        ),
+      ).toEqual([
+        {
+          ...{ repository_id: 1, commit: 'c1', plugin_count: 2, due: false },
+          marketplace: expect.any(String) as string,
+        },
+        {
+          ...{ repository_id: 2, commit: 'c1', plugin_count: 0, due: false },
+          marketplace: expect.any(String) as string,
+        },
+        {
+          ...{ repository_id: 3, commit: '', plugin_count: 0, due: true },
+          marketplace: expect.any(String) as string,
+        },
+        {
+          ...{ repository_id: 4, commit: '', plugin_count: 0, due: true },
+          marketplace: expect.any(String) as string,
+        },
+      ]);
+      const [first, second] = await rows(
+        'select marketplace from public_plugin_listing order by repository_id',
+      ).then((all) => all.map((row) => JSON.parse(String(Object(row).marketplace)) as unknown));
+      const { plugins: _plugins, ...head } = list;
+      expect(first).toEqual(head);
+      expect(second).toEqual({ name: head.name, description: head.description });
+      // What GitHub did not answer for is not read; what is about a repository names no files.
+      expect(
+        await rows('select name, repository, commit from public_plugin_entry order by name'),
+      ).toEqual([
+        { name: 'atlas', repository: null, commit: null },
+        { name: 'large', repository: 'a/b', commit: 'c1' },
+      ]);
+    } finally {
+      await client.close();
+    }
+  });
+
   it('gives the kept lists their own ids, and every install keeps its source', async () => {
     const { client, migrateTheRest } = await migratedAsFarAs('0014_plugins');
     try {

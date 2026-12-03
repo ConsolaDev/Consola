@@ -12,6 +12,7 @@ import type {
   PublicAsker,
   PublicKey,
   PublicListing,
+  PublicPart,
   PublicPluginCatalog,
   PublicReading,
   RepositoryReader,
@@ -230,13 +231,14 @@ export type FakeGitHub = ReturnType<typeof fakeGitHub>;
 
 /**
  * What a test says of the fake catalog's reading: `isLazy`, a plugin is read as someone opens it, as
- * in the real one, and otherwise with its list; `answers`, how opening a plugin goes, by its name; and
- * `askers`, who each read was counted for.
+ * in the real one, and otherwise with its list; `answers`, how opening a plugin goes, by its name;
+ * `askers`, who each read was counted for; and `parts`, how much of each list was read.
  */
 export type FakeCatalogState = {
   isLazy: boolean;
   answers: Map<string, PublicReading>;
   askers: PublicAsker[];
+  parts: PublicPart[];
 };
 
 /**
@@ -246,7 +248,7 @@ export type FakeCatalogState = {
  */
 export function fakeCatalog(
   gitHub: Pick<ReturnType<typeof fakeGitHub>, 'reader'>,
-  state: FakeCatalogState = { isLazy: false, answers: new Map(), askers: [] },
+  state: FakeCatalogState = { isLazy: false, answers: new Map(), askers: [], parts: [] },
 ) {
   /** The plugins someone opened, where nothing is read until then. */
   const opened = new Set<string>();
@@ -349,6 +351,7 @@ export function fakeCatalog(
       commit: sha,
       readAt: '2026-12-02T09:00:00.000Z',
       marketplace: list.marketplace,
+      pluginCount: list.marketplace.plugins.length,
       problems: list.problems,
       entries,
       sync: {
@@ -416,15 +419,23 @@ export function fakeCatalog(
       if (answer.kind === 'kept') return { kind: 'synced', cut: false };
       return answer.kind === 'invalid' ? answer : failed(answer, key);
     },
-    listings: async (keys) =>
-      keys.flatMap((key) => {
+    listings: async (parts) => {
+      state.parts.push(...parts);
+      return parts.flatMap(({ names, ...key }) => {
         const listing = kept.get(textOf(key))?.listing;
         if (!listing) return [];
+        const isAsked = (name: string) => names === null || names.includes(name);
+        const { plugins } = listing.marketplace;
         const entries = Object.fromEntries(
-          Object.entries(listing.entries).filter(([name]) => isRead(key, name)),
+          Object.entries(listing.entries).filter(([name]) => isRead(key, name) && isAsked(name)),
         );
-        return [{ ...listing, entries }];
-      }),
+        const marketplace = {
+          ...listing.marketplace,
+          plugins: plugins.filter(({ name }) => isAsked(name)),
+        };
+        return [{ ...listing, marketplace, pluginCount: plugins.length, entries }];
+      });
+    },
     async ready(key, names, commit) {
       const found = kept.get(textOf(key));
       if (found?.listing.commit !== commit) return new Map();

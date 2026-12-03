@@ -106,6 +106,7 @@ const listing = (
       entry('unread', { kind: 'path', path: 'plugins/unread' }),
     ],
   },
+  pluginCount: 4,
   problems: [],
   entries,
   sync: SYNCED,

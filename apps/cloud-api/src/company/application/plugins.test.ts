@@ -103,7 +103,7 @@ beforeEach(async () => {
     },
   };
   store = createPluginStore(database.db);
-  catalogState = { isLazy: false, answers: new Map(), askers: [] };
+  catalogState = { isLazy: false, answers: new Map(), askers: [], parts: [] };
   catalog = fakeCatalog(gitHub, catalogState);
   const repositories = {
     reader: gitHub.reader,
@@ -3129,6 +3129,77 @@ describe('a list Consola keeps', () => {
       kind: 'github-limited',
       resetsAt: '2026-12-02T12:00:00.000Z',
     });
+  });
+});
+
+describe('how much of a public list is read', () => {
+  /** The parts read since the last time this was asked, by the lists' repositories' ids. */
+  const partsRead = () =>
+    catalogState.parts
+      .splice(0)
+      .map(({ repositoryId, names }) => ({ repositoryId, names }))
+      .sort((a, b) => a.repositoryId - b.repositoryId);
+  const linked = async (name: string) => {
+    const { repository } = gitHub.repository(name, standardFiles());
+    return { repositoryId: repository.id, sourceId: await added(name) };
+  };
+  const heads = () => KEPT_LISTS.map(({ repositoryId }) => ({ repositoryId, names: [] }));
+  const sorted = (parts: Array<{ repositoryId: number; names: string[] | null }>) =>
+    parts.sort((a, b) => a.repositoryId - b.repositoryId);
+
+  it('is, for the pages, only the plugins installed from a link, and nothing of one with none', async () => {
+    await listLoaded();
+    const used = await linked('sprocket/used');
+    await linked('sprocket/unused');
+    const { installed: made } = await installed(used.sourceId, 'review-kit');
+    const names = ['diff-tools', 'review-kit'];
+    partsRead();
+
+    await plugins.list(member);
+    const ofInstalls = [...heads(), { repositoryId: used.repositoryId, names }];
+    expect(partsRead()).toEqual(sorted(ofInstalls));
+
+    await plugins.available(member);
+    expect(partsRead()).toEqual(
+      sorted([
+        ...KEPT_LISTS.map(({ repositoryId }) => ({ repositoryId, names: null })),
+        { repositoryId: used.repositoryId, names },
+      ]),
+    );
+
+    const installId = made.find(({ name }) => name === 'review-kit')?.installId ?? '';
+    expect(await plugins.plugin(member, installId)).toMatchObject({
+      plugin: { dependencies: [{ name: 'diff-tools', status: 'installed' }] },
+    });
+    expect(partsRead()).toEqual(sorted(ofInstalls));
+
+    // Asked for, a link is read whole, and no other is.
+    expect(await pluginsOf(used.sourceId)).toHaveLength(3);
+    expect(partsRead().filter((part) => part.names === null)).toEqual([
+      { repositoryId: used.repositoryId, names: null },
+    ]);
+    expect(await sourceOf(used.sourceId)).toMatchObject({ pluginCount: 3 });
+    const { sources } = await plugins.list(member);
+    expect(sources.find(({ sourceId }) => sourceId === used.sourceId)).toMatchObject({
+      ...{ title: 'sprocket-tools', pluginCount: 3 },
+    });
+  });
+
+  it('is, as a plugin is opened, that plugin and those it needs, each time it is asked again', async () => {
+    catalogState.isLazy = true;
+    await listLoaded();
+    const { sourceId } = await linked('sprocket/link');
+    partsRead();
+    for (const id of [sourceId, LIST.sourceId]) {
+      expect(await plugins.read(member, id, 'review-kit')).toMatchObject({
+        reading: { state: 'ready' },
+      });
+    }
+    const read = partsRead();
+    expect(read.every(({ names }) => names !== null && names.length <= 1)).toBe(true);
+    // Whole, only where what an install would bring is shown.
+    await previewed(sourceId, 'review-kit');
+    expect(partsRead().filter(({ names }) => names === null)).toHaveLength(1);
   });
 });
 

@@ -220,3 +220,72 @@ describe('what a public marketplace makes the catalog keep', () => {
     },
   );
 });
+
+describe('a list', () => {
+  const key = { repositoryId: 5, ref: null, path: '' };
+  const listWith = async (commit: string, names: readonly string[]): Promise<PublicList> => {
+    const repository = 'sprocket/list';
+    const proof = await readerOfAnyone().readFolders(repository, commit, []);
+    if (proof.kind === 'spent') throw new Error('spent');
+    const plugins = names.map((name) => ({
+      ...{ name, description: `The ${name} plugin.`, keywords: [], manifest: { name } },
+      source: { kind: 'path' as const, path: name },
+    }));
+    const marketplace = { name: 'tools', description: 'Tools', plugins };
+    return {
+      ...{ repositoryId: 5, repository, commit, readAt: iso(NOW), marketplace, problems: [], proof },
+    };
+  };
+  const shown = async (names?: readonly string[]) => {
+    const listing = await store.listing(key, names);
+    return {
+      name: listing?.marketplace.name,
+      count: listing?.pluginCount,
+      plugins: listing?.marketplace.plugins.map((each) => each.name),
+    };
+  };
+
+  it('is read whole in its own order, or only the plugins named, or none of them', async () => {
+    const many = Array.from({ length: 1200 }, (_, index) => `p${1200 - index}`);
+    const list = await listWith('c1', many);
+    await store.createListing(key, list, iso(NOW));
+    expect((await store.listing(key))?.marketplace).toEqual(list.marketplace);
+    expect(await shown()).toMatchObject({ count: 1200, plugins: many });
+    expect(await shown(['p7', 'p900', 'nowhere'])).toEqual({
+      ...{ name: 'tools', count: 1200, plugins: ['p900', 'p7'] },
+    });
+    expect(await shown([])).toEqual({ name: 'tools', count: 1200, plugins: [] });
+
+    // Several at once, each as much as is asked for.
+    const other = { ...key, path: 'folder' };
+    await store.createListing(other, await listWith('c1', ['p7']), iso(NOW));
+    const parts = await store.listings([
+      { ...key, names: ['p1'] },
+      { ...other, names: null },
+      { ...key, repositoryId: 6, names: null },
+    ]);
+    expect(
+      parts
+        .map(({ path, marketplace }) => [path, marketplace.plugins.map((each) => each.name)])
+        .sort(),
+    ).toEqual([
+      ['', ['p1']],
+      ['folder', ['p7']],
+    ]);
+  });
+
+  it('is kept as it is when it is looked up again, and whole as a sync reads it again', async () => {
+    await store.createListing(key, await listWith('c1', ['a', 'b']), iso(NOW));
+    await store.createListing(key, await listWith('c2', ['c']), iso(NOW));
+    expect(await shown()).toMatchObject({ count: 2, plugins: ['a', 'b'] });
+    const started = await store.startSync(key, { now: iso(NOW), cutOff: iso(NOW - 10) });
+    if (started.kind !== 'started') throw new Error(started.kind);
+    await store.saveSync(key, started.startedAt, {
+      list: await listWith('c3', ['b', 'd', 'a']),
+      ...{ written: new Map(), unchanged: [], kept: [], mayStay: [], dropped: [], noRoom: [] },
+      most: { stored: 1, workspaceStored: 1 },
+      ...{ now: iso(NOW), nextSyncAt: iso(NOW), cut: null },
+    });
+    expect(await shown()).toMatchObject({ count: 3, plugins: ['b', 'd', 'a'] });
+  });
+});

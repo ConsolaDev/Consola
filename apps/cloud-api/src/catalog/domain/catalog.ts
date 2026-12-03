@@ -37,8 +37,15 @@ export type CatalogEntry =
   | { state: 'refused'; problem: string; commit: string | null };
 
 /**
- * A public marketplace as its syncs stored it. `marketplace` holds every entry's own fields as their
- * author wrote them: internal, never answered or logged.
+ * How much of a list is read: all its plugins (`names` null), or those named alone. A list may hold
+ * more than a megabyte, so what needs a plugin or two of it, or none, reads no more.
+ */
+export type ListingPart = CatalogKey & { names: readonly string[] | null };
+
+/**
+ * A public marketplace as its syncs stored it: all of it, or a part (`ListingPart`), whose
+ * `marketplace.plugins` and `entries` hold the plugins named alone. `marketplace` holds every entry's
+ * own fields as their author wrote them: internal, never answered or logged.
  */
 export type CatalogListing = {
   repositoryId: number;
@@ -50,6 +57,8 @@ export type CatalogListing = {
   commit: string;
   readAt: string;
   marketplace: Marketplace;
+  /** How many plugins the whole list has, whatever part of it was read. */
+  pluginCount: number;
   problems: PluginProblem[];
   /** Each entry that was read, by its name; none yet, not read. */
   entries: Record<string, CatalogEntry>;

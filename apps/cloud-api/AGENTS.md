@@ -122,6 +122,7 @@ workspace's. `CATALOG_TABLES` names each, with its reason:
 | Table | What it holds |
 | --- | --- |
 | `public_plugin_listing` | a public list of plugins, by its repository's id on GitHub, its ref and the folder a link names |
+| `public_plugin_listed` | each plugin that list names, as the list says it |
 | `public_plugin_entry` | each plugin of it that was read, and where that led |
 | `public_plugin` | a public plugin's folder, of a repository at a commit |
 | `public_plugin_file`, `public_plugin_file_path` | each file's text, once, by its SHA-256, and which folders hold it |
@@ -2581,8 +2582,9 @@ installs, updates and runs read what was stored.
 - **Where things are stored.** Public content once, for every workspace, in
   the catalog; everything of a workspace's own in company's tables.
   - The catalog (`catalog/adapters/persistence/catalogTables.ts`): a public
-    list at a commit, each entry that was read with what factory-spec read of it, each public plugin's folder at a commit, and each text once by
-    its SHA-256.
+    list at a commit, each of its entries as a row of its own, each entry that
+    was read with what factory-spec read of it, each public plugin's folder at
+    a commit, and each text once by its SHA-256.
   - Company (`adapters/persistence/pluginTables.ts`, each with
     `workspace_id`): `plugin_marketplace` (its sources, by their repositories'
     ids on GitHub, with a ref and a folder), `plugin_install` (the commit, the
@@ -2595,6 +2597,15 @@ installs, updates and runs read what was stored.
   - Company names a catalog row by its keys (a repository's id and ref, or a
     repository, a commit and a folder), with no foreign key.
   - What was read is JSON as text, since `json` and `jsonb` refuse `\u0000`.
+- **No page reads lists it does not show** (`PartOf`, `everythingOf`). A list may
+  be over a megabyte, and a workspace may have thirty links. Of a public
+  source's list a use case reads all of it, or only the plugins it asks about
+  (`names`), which are rows of their own. Those installed are always read. All
+  of it is read only by the pages that show it: `available` (the kept lists), a
+  source's own page, and a preview, install or update of one of its plugins. A
+  link that nothing is installed from is not read unless it is asked for, and
+  opening a plugin, which a page asks again every few seconds, reads that plugin
+  and what it needs.
 - **Only what anyone can read enters the catalog.** Its reader takes no
   credential, and each answer is recorded with the repository and commit it
   is of (`publicReads.ts`). The store checks that record at run time and takes

@@ -113,6 +113,13 @@
       "when": 1796275699592,
       "tag": "0015_single_plugins",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796278541710,
+      "tag": "0016_plugin_lists",
+      "breakpoints": true
     }
   ]
 }

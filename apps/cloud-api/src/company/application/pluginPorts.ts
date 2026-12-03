@@ -116,6 +116,9 @@ export type Unreadable = { kind: 'not-found' } | { kind: 'unavailable' } | RateL
 /** A public list in the catalog: a repository, by its id on GitHub, at a ref, or a folder of it. */
 export type PublicKey = { repositoryId: number; ref: string | null; path: string };
 
+/** How much of a public list is read: all its plugins (`names` null), or those named alone. */
+export type PublicPart = PublicKey & { names: readonly string[] | null };
+
 /** Where an entry of a public list led when it was last read. */
 export type PublicEntryState =
   | {
@@ -166,7 +169,10 @@ export type PublicListing = {
   /** Empty before a kept list's first read. */
   commit: string;
   readAt: string;
+  /** With the plugins of the part that was asked for. */
   marketplace: Marketplace;
+  /** How many the whole list has. */
+  pluginCount: number;
   problems: PluginProblem[];
   entries: Record<string, PublicEntryState>;
   sync: SyncFacts;
@@ -207,7 +213,8 @@ export type PublicPluginCatalog = {
   read(key: PublicKey, name: string, asker: PublicAsker): Promise<PublicReading>;
   /** A person's Sync now, unless one began in the last ten minutes. */
   refresh(listing: PublicKey & { repository: string }, asker: PublicAsker): Promise<SyncAnswer>;
-  listings(keys: readonly PublicKey[]): Promise<PublicListing[]>;
+  /** As much of each as is asked for. */
+  listings(parts: readonly PublicPart[]): Promise<PublicListing[]>;
   /**
    * Each named ready entry as one sync left it, where it led and what was read there together, while
    * its list is of `commit`.

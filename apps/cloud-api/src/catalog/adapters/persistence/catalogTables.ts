@@ -20,8 +20,9 @@ const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 
 /**
  * A public list of plugins as its last sync read it, by its repository's id on GitHub, the ref it is
  * read at (`ref_key`, `` for the default branch) and the folder a link names, which is a list of that
- * one plugin (`list_path`, `` for the whole repository): its list (factory-spec's `Marketplace`, with
- * every entry's own fields, as JSON), its problems, and how its syncs stand: `commit` is empty before
+ * one plugin (`list_path`, `` for the whole repository): its list (`marketplace`, factory-spec's
+ * `Marketplace` as JSON, without its plugins, which are rows of `public_plugin_listed`: `plugin_count`
+ * of them), its problems, and how its syncs stand: `commit` is empty before
  * the first read of a list Consola keeps, `sync_started_at` names the
  * sync that runs, and `sync_round_at` is when the round of syncs that goes on began, once one left
  * some of its entries for the next. `unused_since` is when the workspaces stopped using it, or null
@@ -38,6 +39,7 @@ export const publicPluginListings = pgTable(
     commit: text('commit').notNull(),
     readAt: at('read_at').notNull(),
     marketplace: text('marketplace').notNull(),
+    pluginCount: integer('plugin_count').notNull().default(0),
     problems: text('problems').notNull(),
     syncState: text('sync_state').notNull(),
     syncProblem: text('sync_problem'),
@@ -53,6 +55,38 @@ export const publicPluginListings = pgTable(
       name: 'public_plugin_listing_pk',
       columns: [table.repositoryId, table.refKey, table.listPath],
     }),
+  ],
+);
+
+/**
+ * Each plugin a public list names, in the list's own order: its entry (factory-spec's
+ * `MarketplaceEntry`, with the fields its author wrote, as JSON). Apart from its list, so that one of
+ * them is read without the rest, which may be more than a megabyte.
+ */
+export const publicPluginListed = pgTable(
+  'public_plugin_listed',
+  {
+    repositoryId: bigint('repository_id', { mode: 'number' }).notNull(),
+    refKey: text('ref_key').notNull(),
+    listPath: text('list_path').notNull().default(''),
+    name: text('name').notNull(),
+    position: integer('position').notNull(),
+    entry: text('entry').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'public_plugin_listed_pk',
+      columns: [table.repositoryId, table.refKey, table.listPath, table.name],
+    }),
+    foreignKey({
+      name: 'public_plugin_listed_listing_fk',
+      columns: [table.repositoryId, table.refKey, table.listPath],
+      foreignColumns: [
+        publicPluginListings.repositoryId,
+        publicPluginListings.refKey,
+        publicPluginListings.listPath,
+      ],
+    }).onDelete('cascade'),
   ],
 );
 

@@ -72,8 +72,9 @@ export type EntryState =
   | { state: 'refused'; problem: string; commit: string | null };
 
 /**
- * A source's list as it was last read: shared for a public one, the workspace's for a private one.
- * `marketplace` holds every entry's own fields as their author wrote them: internal, never answered
+ * A source's list as it was last read: shared for a public one, the workspace's for a private one. Of
+ * a public one only a part may be read, the plugins of it that are asked about: then `marketplace`
+ * and `entries` hold those alone. `marketplace` holds every entry's own fields as their author wrote them: internal, never answered
  * or logged.
  */
 export type Listing = {
@@ -81,6 +82,8 @@ export type Listing = {
   commit: string;
   readAt: string;
   marketplace: Marketplace;
+  /** How many plugins the whole list has, whatever part of it was read. */
+  pluginCount: number;
   problems: PluginProblem[];
   /** Each entry that was read, by the entry's name. */
   entries: Record<string, EntryState>;

@@ -48,6 +48,7 @@ import type {
   CatalogKey,
   CatalogListing,
   ContentKey,
+  ListingPart,
   PinnedContent,
 } from '../domain/catalog.js';
 import type { CatalogPorts, PublicList, Resolved } from './ports.js';
@@ -654,7 +655,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     }
 
     const key: CatalogKey = { repositoryId: id, ref, path };
-    const known = await store.listing(key);
+    const known = await store.listing(key, []);
     const isThere = known !== null && (await store.touchListing(key)) === 'touched';
     const now = clock.nowSeconds();
     if (isThere && (known.commit === sha || !maySyncForPerson(known.sync, now))) {
@@ -696,18 +697,21 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
 
   /** A stored version of an entry that may still be offered, when nothing newer can be read now. */
   async function olderOr(key: CatalogKey, name: string, otherwise: Reading): Promise<Reading> {
-    const entries = (await store.listing(key))?.entries ?? {};
+    const entries = (await store.listing(key, [name]))?.entries ?? {};
     const entry = Object.hasOwn(entries, name) ? entries[name] : undefined;
     if (entry?.state !== 'ready') return otherwise;
     return (await offered([entry])).has(folderKey(entry)) ? { state: 'ready' } : otherwise;
   }
 
-  /** An entry of a listing with what it needs to be read, or null when the list has none of it. */
+  /**
+   * An entry of a listing with what it needs to be read, or null when the list has none of it. No
+   * other plugin of the list is read: a page asks again every few seconds.
+   */
   async function opened(key: CatalogKey, name: string, anyone: NotingReader) {
-    const listing = await store.listing(key);
-    const entry = listing?.marketplace.plugins.find((each) => each.name === name);
+    const listing = await store.listing(key, [name]);
+    const [entry] = listing?.marketplace.plugins ?? [];
     if (!listing || !entry) return null;
-    const row = (await store.rows(key)).get(name) ?? null;
+    const row = (await store.rows(key, [name])).get(name) ?? null;
     return { listing, entry, toSync: entryToSync(anyone, listing, key.ref, entry, row) };
   }
 
@@ -747,7 +751,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       now: isoOf(clock.nowSeconds()),
     });
     if (saved === 'moved') return { state: 'reading' };
-    const entries = (await store.listing(key))?.entries ?? {};
+    const entries = (await store.listing(key, [name]))?.entries ?? {};
     const after = Object.hasOwn(entries, name) ? entries[name] : undefined;
     if (after?.state === 'refused') return { state: 'refused', problem: after.problem };
     return olderOr(key, name, { state: 'reading' });
@@ -848,9 +852,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       return found.kind === 'invalid' ? found : { kind: 'failed', failure: found };
     },
 
-    /** As pages show them, each ready entry with whether it is offered. */
-    async listings(keys: readonly CatalogKey[]): Promise<ShownListing[]> {
-      const listings = await store.listings(keys);
+    /** As much of each as is asked for, as pages show it: each ready entry with whether it is offered. */
+    async listings(parts: readonly ListingPart[]): Promise<ShownListing[]> {
+      const listings = await store.listings(parts);
       const isOffered = await offered(
         listings.flatMap(({ entries }) =>
           Object.values(entries).flatMap((each) => (each.state === 'ready' ? [each] : [])),

@@ -15,6 +15,7 @@ import type {
   CatalogKey,
   CatalogListing,
   ContentKey,
+  ListingPart,
   PinnedContent,
   ReadyEntry,
 } from '../domain/catalog.js';
@@ -158,9 +159,10 @@ export type RepositorySeen = { id: number | null; publicAt: string | null; asked
 
 /** The catalog's tables. A failure never carries a file's text in its message. */
 export type CatalogStore = {
-  listing(key: CatalogKey): Promise<CatalogListing | null>;
-  /** Each with the entries its list then had: one sync's, never parts of two. */
-  listings(keys: readonly CatalogKey[]): Promise<CatalogListing[]>;
+  /** With every plugin of its list, or, with `names`, with those alone. */
+  listing(key: CatalogKey, names?: readonly string[]): Promise<CatalogListing | null>;
+  /** As much of each as is asked for, with the entries its list then had: one sync's, never parts of two. */
+  listings(parts: readonly ListingPart[]): Promise<CatalogListing[]>;
   /** An empty listing for each kept list that has none: it holds nothing read, and is due. */
   ensureListings(lists: readonly KeptList[], now: string): Promise<void>;
   /** Keeps a listing just read, unless there is one already. Its daily sync is at `nextSyncAt`. */
@@ -178,8 +180,8 @@ export type CatalogStore = {
   ): Promise<
     { kind: 'started'; startedAt: string; roundAt: string | null } | { kind: 'busy' | 'missing' }
   >;
-  /** A listing's entries' rows, as a sync compares with them. */
-  rows(key: CatalogKey): Promise<Map<string, RowFacts>>;
+  /** A listing's entries' rows, or those of `names` alone, as a sync compares with them. */
+  rows(key: CatalogKey, names?: readonly string[]): Promise<Map<string, RowFacts>>;
   /**
    * Saves what the sync that started at `startedAt` found, in one transaction: `superseded`, and
    * nothing written, when another took over. An entry whose folder is not stored is left pending.
