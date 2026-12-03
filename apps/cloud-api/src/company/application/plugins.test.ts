@@ -3341,6 +3341,22 @@ describe('a link', () => {
     expect(await syncs.cleanUp()).toBe(1);
   });
 
+  it('shows when this workspace looked it up, never when another did', async () => {
+    gitHub.repository(REPOSITORY, standardFiles());
+    await added();
+    // The same list, read for another workspace: this one's answer says its own time.
+    now += 90 * 60;
+    const asked = now;
+    const theirs = await added(REPOSITORY, elsewhere);
+    const shown = await sourceOf(theirs, elsewhere);
+    expect(Date.parse(shown.syncedAt ?? '') / 1000).toBeGreaterThan(asked);
+    // Nothing of it is synced each day until something is installed, so no time gives the other away.
+    expect(shown.nextSyncAt).toBeNull();
+    const notes = approvalOf(await previewed(theirs, 'notes', elsewhere));
+    await plugins.install(elsewhere, theirs, 'notes', notes);
+    expect((await sourceOf(theirs, elsewhere)).nextSyncAt).not.toBeNull();
+  });
+
   it('is used by the catalog’s round once any workspace has a plugin of it installed', async () => {
     const { repository } = gitHub.repository(REPOSITORY, standardFiles());
     gitHub.repository('sprocket/other', standardFiles());

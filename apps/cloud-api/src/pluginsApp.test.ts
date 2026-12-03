@@ -629,7 +629,9 @@ describe('a limit for reading GitHub', () => {
   it('is said with when it ends, and stops no one reading what is stored', async () => {
     gitHub.repository(REPOSITORY, standardFiles());
     const sourceId = await linked();
-    await opened(sourceId, 'diff-tools');
+    for (const name of ['diff-tools', 'review-kit']) await opened(sourceId, name);
+    // A link syncs by itself once something of it is installed.
+    await installed(sourceId, 'diff-tools');
     const reset = Math.floor(Date.now() / 1000) + 600;
     gitHub.state.limitedUntil = reset;
     const resetsAt = new Date(reset * 1000).toISOString();
@@ -648,7 +650,7 @@ describe('a limit for reading GitHub', () => {
         },
       },
     });
-    expect(await installed(sourceId, 'diff-tools')).toHaveLength(1);
+    expect(await installed(sourceId, 'review-kit')).toHaveLength(1);
     await tenMinutesLater();
     expect((await ask('POST', SYNC, { sourceId }, owner)).status).toBe(200);
     expect(gitHub.asked).toHaveLength(asked);

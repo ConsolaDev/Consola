@@ -2551,6 +2551,12 @@ installs, updates and runs read what was stored.
 - **A source is matched by its id, or by its repository's id on GitHub
   (with the ref and the folder), never by a name**, which changes hands
   (`insertSource` answers the id of the one it found).
+- **What one workspace's link shows another.** A public list and its plugins are
+  stored once, so some of what others did can be seen. A plugin someone already
+  opened is `ready` at once, with no wait. A list someone just synced reads as
+  synced then, and a sync under way shows. When another workspace looked a link
+  up is not shown: an unchanged list says this workspace's own lookup time, and
+  a link with nothing installed names no next sync. Nothing says who it was.
 - **A link's row goes** two hours after it was last looked up with nothing
   installed from it (`dropUnusedSources`), under the workspace's lock, so none
   goes from under an install. A kept list has a row only once something of it

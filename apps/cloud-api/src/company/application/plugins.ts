@@ -206,7 +206,22 @@ function summaryOf(install: PluginInstall, source: StoredSource | undefined): Pl
   };
 }
 
-function sourceView(source: StoredSource, now: number): PluginSourceView {
+/**
+ * When a source's list was last read. A link's is the workspace's own last lookup of it, when that is
+ * later: the list is shared, and the time it was read may be another workspace's lookup.
+ */
+function syncedAtOf(source: StoredSource, kind: SourceKind): string | null {
+  const { listing, addedAt } = source;
+  if (kind === 'private') return listing.sync.syncedAt;
+  if (listing.commit === '') return null;
+  return kind === 'link' && addedAt > listing.readAt ? addedAt : listing.readAt;
+}
+
+function sourceView(
+  source: StoredSource,
+  installs: readonly PluginInstall[],
+  now: number,
+): PluginSourceView {
   const { listing, isLost } = source;
   const synced = shownSync(listing.sync, now);
   // Known from what is stored before a sync says so, when GitHub was disconnected.
@@ -216,6 +231,8 @@ function sourceView(source: StoredSource, now: number): PluginSourceView {
     : synced;
   const isWaiting = sync.state === 'waiting';
   const kind = sourceKindOf(source);
+  const isUnused =
+    kind === 'link' && installs.every((install) => install.sourceId !== source.sourceId);
   const kept = kind === 'list' ? keptListOf(source) : null;
   const read = () =>
     listing.marketplace.plugins.filter(({ name }) => offeredStateOf(source, name) !== undefined)
@@ -233,9 +250,10 @@ function sourceView(source: StoredSource, now: number): PluginSourceView {
     problems: listing.problems,
     syncState: sync.state === 'waiting' ? 'failed' : sync.state,
     syncWaiting: isWaiting,
-    syncedAt: kind === 'private' ? sync.syncedAt : listing.commit === '' ? null : listing.readAt,
+    syncedAt: syncedAtOf(source, kind),
     syncProblem: sync.problem,
-    nextSyncAt: sync.state === 'syncing' ? null : sync.nextSyncAt,
+    // A link syncs by itself only once something of it is installed.
+    nextSyncAt: sync.state === 'syncing' || isUnused ? null : sync.nextSyncAt,
   };
 }
 
@@ -959,7 +977,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
     const plugins = await availableOf(ports, caller, source, all.installs);
     return {
       canManage: mayManageConnections(caller.role),
-      source: sourceView(source, now()),
+      source: sourceView(source, all.installs, now()),
       plugins: only === null ? plugins : plugins.filter(({ name }) => name === only),
     };
   };
@@ -1138,7 +1156,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
               sourceKindOf(each) !== 'link' ||
               all.installs.some((install) => install.sourceId === sourceId),
           )
-          .map((each) => sourceView(each, now())),
+          .map((each) => sourceView(each, all.installs, now())),
         plugins: all.installs.map((each) => summaryOf(each, byId.get(each.sourceId))),
         components: componentsOf(all, plugins),
       };
@@ -1211,9 +1229,9 @@ export function createPlugins(ports: PluginPorts): Plugins {
         return { kind: 'invalid-source', problems: answer.problems };
       }
       if (answer?.kind === 'failed') return unreadableAnswer(answer.failure);
-      const { source } = await sourceNow(caller, sourceId, someOf(sourceId, []));
+      const { all, source } = await sourceNow(caller, sourceId, someOf(sourceId, []));
       if (!source) return { kind: 'source-not-found' };
-      return { kind: 'synced', source: sourceView(source, now()) };
+      return { kind: 'synced', source: sourceView(source, all.installs, now()) };
     },
 
     async removeSource(caller, sourceId) {
