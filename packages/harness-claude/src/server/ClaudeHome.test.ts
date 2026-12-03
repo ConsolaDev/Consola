@@ -145,7 +145,7 @@ describe('claudeSignedOutMessage', () => {
     expect(claudeSignedOutMessage({ configDir: '/synthetic/.claude', cwd })).toContain(
       'Run `claude auth login` with CLAUDE_CONFIG_DIR set to "/synthetic/.claude" on this machine',
     );
-    expect(claudeSignedOutMessage({ configDir: 'C:\\Claude', cwd })).not.toContain(cwd);
+    expect(claudeSignedOutMessage({ configDir: String.raw`C:\Claude`, cwd })).not.toContain(cwd);
     expect(claudeSignedOutMessage({ configDir: '.claude', cwd })).toContain(
       'Run `claude auth login` from "/synthetic/project" with CLAUDE_CONFIG_DIR set to ".claude" on this machine',
     );
