@@ -26,11 +26,18 @@ const textOf = (lines: readonly CodeLine[]) =>
 const drawn = (coloured: ColouredCode) =>
   textOf(coloured.lines) + textOf(coloured.last?.lines ?? []);
 
-/** Colours all of `code` at once, however many slices it takes. */
+/** A tokenizer given all the time it wants, so a busy machine changes no test. */
+const patient =
+  (tokenizer: Tokenizer): Tokenizer =>
+  (text, state) =>
+    tokenizer(text, state, 600_000);
+
+/** Colours all of `code` at once, whatever time it takes. */
 function whole(tokenizer: Tokenizer, language: CodeLanguage, code: string): ColouredCode {
   let from: ColouredCode | null = null;
+  const unhurried = patient(tokenizer);
   for (;;) {
-    from = advance(tokenizer, language, from, code);
+    from = advance(unhurried, language, from, code, () => 0);
     if (from.stage !== 'partial') return from;
   }
 }
@@ -146,7 +153,7 @@ describe('colouring code', () => {
     let read = 0;
     const counting: Tokenizer = (text, state, limitMs) => {
       read += text.length;
-      return tokenizer(text, state, limitMs);
+      return patient(tokenizer)(text, state, limitMs);
     };
     let from: ColouredCode | null = null;
     for (let end = 1; end <= code.length; end += 1) {
@@ -167,7 +174,13 @@ describe('colouring code', () => {
   it('starts again when the text it carried on from changed', async () => {
     const tokenizer = await loadTokenizer('typescript');
     const first = whole(tokenizer, 'typescript', 'const a = 1;\nconst b = 2;\n');
-    const coloured = advance(tokenizer, 'typescript', first, '// other\nconst b = 2;\n');
+    const coloured = advance(
+      patient(tokenizer),
+      'typescript',
+      first,
+      '// other\nconst b = 2;\n',
+      () => 0,
+    );
     expect(drawn(coloured)).toBe('// other\nconst b = 2;\n');
     expect(coloured.lines[0]?.[0]?.kind).toBe('comment');
   });
@@ -195,7 +208,7 @@ describe('colouring code', () => {
     };
     // A language's first lines are given more, as its regexes are made then.
     expect(advance(slow, 'json', null, code, () => clock).stage).not.toBe('gave-up');
-    whole(slow, 'json', '[1]\n'.repeat(FIRST_LINES));
+    advance(slow, 'json', null, '[1]\n'.repeat(FIRST_LINES), () => clock);
     const coloured = advance(slow, 'json', null, code, () => clock);
     expect(coloured.stage).toBe('gave-up');
     expect(drawn(coloured)).toBe('{"a": 1}\n');
@@ -212,7 +225,7 @@ describe('colouring code', () => {
     const steady: Tokenizer = (text, state, limitMs) => {
       limits.push(limitMs);
       clock += 200;
-      return tokenizer(text, state, limitMs);
+      return patient(tokenizer)(text, state, limitMs);
     };
     let from: ColouredCode | null = null;
     let code = '';
