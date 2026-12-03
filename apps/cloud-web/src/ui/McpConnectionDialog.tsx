@@ -84,6 +84,7 @@ import { Words } from './McpConnections';
 import { ToolChips } from './McpTools';
 import { NoticeCard } from './NoticeCard';
 import { useActAs } from './useActAs';
+import { useHeldEscape } from './useHeldEscape';
 import { useStillOpen } from './useStillOpen';
 import './NewFactoryDialog.css';
 import './McpConnections.css';
@@ -310,6 +311,8 @@ export function McpConnectionDialog({
     return address === null ? problems : { ...problems, url: address };
   }
   const messages: McpProblems = { ...(tried ? formProblems() : {}), ...refused };
+
+  useHeldEscape(pending);
 
   function change(next: McpDraft) {
     setDraft(next);
@@ -542,10 +545,10 @@ export function McpConnectionDialog({
         event.stopPropagation();
         if (!pending) onClose();
       }}
-      // Chrome honours a prevented `cancel` once per user action, so a second Escape mid-save
-      // closes the element anyway: the page's state follows the dialog. A save still running
-      // finishes and its `onSaved` still reads the list; nothing opens again. The close the
-      // effect's own cleanup queued arrives with the dialog open again, and is not one.
+      // Escape mid-save is held (`useHeldEscape`). Should the browser close it all the same, the page's
+      // state follows the dialog: a save still running finishes and its `onSaved` still reads the
+      // list; nothing opens again. The close the effect's own cleanup queued arrives with the dialog
+      // open again, and is not one.
       onClose={(event) => {
         if (mcpDialogClosed(event.currentTarget)) onClose();
       }}

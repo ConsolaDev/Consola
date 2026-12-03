@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onSlash, panelShortcutAria, panelShortcutWords, shortcutModifier } from './keyboard';
+import {
+  holdEscape,
+  onSlash,
+  panelShortcutAria,
+  panelShortcutWords,
+  shortcutModifier,
+} from './keyboard';
 
 describe("a shortcut's modifier", () => {
   it('is ⌘ on Apple’s platforms and Ctrl+ elsewhere', () => {
@@ -20,6 +26,31 @@ describe("the panel's shortcut", () => {
   it('is named for assistive technology by the key the platform uses', () => {
     expect(panelShortcutAria('MacIntel')).toBe('Meta+\\');
     expect(panelShortcutAria('Linux x86_64')).toBe('Control+\\');
+  });
+});
+
+describe('Escape, held', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is taken before anything else hears it, and from the browser, until it is let go', () => {
+    const listeners = new Map<(event: unknown) => void, boolean>();
+    vi.stubGlobal('window', {
+      addEventListener: (_: string, listener: (event: unknown) => void, capture: boolean) =>
+        listeners.set(listener, capture),
+      removeEventListener: (_: string, listener: (event: unknown) => void) =>
+        listeners.delete(listener),
+    });
+    const letGo = holdEscape();
+    expect([...listeners.values()]).toEqual([true]);
+    const press = (key: string) => {
+      const event = { key, preventDefault: vi.fn(), stopImmediatePropagation: vi.fn() };
+      for (const listener of listeners.keys()) listener(event);
+      return [event.preventDefault, event.stopImmediatePropagation].map((f) => f.mock.calls.length);
+    };
+    expect(press('Escape')).toEqual([1, 1]);
+    expect(press('Enter')).toEqual([0, 0]);
+    letGo();
+    expect(press('Escape')).toEqual([0, 0]);
   });
 });
 

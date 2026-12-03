@@ -202,8 +202,8 @@ The app is built in layers, and imports point inward only.
   (`viewport.ts`: `isNarrowWindow`, `onNarrowWindowChange`), the keyboard
   (`keyboard.ts`: how this browser's platform writes a shortcut's modifier,
   `shortcutModifier`, `⌘` or `Ctrl+`, the panel's shortcut as it is said,
-  `panelShortcutWords` and `panelShortcutAria`, and the page's own keys,
-  `onPanelShortcut` and `onEscape`), and the browser's storage, for a
+  `panelShortcutWords` and `panelShortcutAria`, the page's own keys,
+  `onPanelShortcut` and `onEscape`, and `holdEscape`), and the browser's storage, for a
   convenience only (`foldStore.ts`: `readUnfolded`, `writeUnfolded`;
   `panelStore.ts`: `readPanelShown`, `writePanelShown`, whether the panel
   beside the rail is shown;
@@ -1914,7 +1914,9 @@ answer holds a key, and the page never keeps one.
   its facts; for owners and admins Check (never where it acts as no one,
   `mayCheck`), Edit, Change and Remove, the last two asking
   in place, where Escape answers (`DetailDrawer`'s `onEscape`, wherever the
-  keyboard is) and goes no further. Check is off, saying why, on a server with no relay (`relayConfigured`). A server that
+  keyboard is) and goes no further. While a change or a removal is under way
+  nothing closes the drawer or answers in it (`busy`, `useHeldEscape`), so how it
+  ended is always said. Check is off, saying why, on a server with no relay (`relayConfigured`). A server that
   is not added says what to weigh first (`trustServerWords`, by its host). What a
   server is, which may stand beside its vendor's logo, is said in Consola's own words for a
   well-known service, else as the plugin's that names it (`aboutMcp`: "The Jira plugin says: …"). Under
@@ -1943,7 +1945,7 @@ answer holds a key, and the page never keeps one.
   so the API reads the server again only when its address, header or key
   changed. Once saved it shows the tools the relay read, which are read-only,
   or the health that says why not. Escape closes it alone, never what is
-  under it, and closing it hands the keyboard back to what opened it: it
+  under it, and not mid-save (`useHeldEscape`); closing it hands the keyboard back to what opened it: it
   closes in a layout effect's cleanup, while it is still in the page, since
   a dialog React has already taken out restores nothing.
   The page's state follows the dialog's `close` event only while the dialog
@@ -1993,7 +1995,8 @@ answer holds a key, and the page never keeps one.
     `credentialVersion`: where that changed
     meanwhile (`isCrossed`), here and in an edit, what was typed is cleared
     (`forgetsSecrets`), nothing more is sent, and Show it again starts afresh on
-    the connection as it is now. A change
+    the connection as it is now. Save it anyway says beside it what it forgets now, and that agents
+    cannot use the connection until the new one works (`saveAnywayWords`). A change
     that worked is said quietly under it (`actsNowWords`). A sentence that a
     service account is better stands only beside the button that does it.
 

@@ -1,5 +1,5 @@
 import { Check, LoaderCircle } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ActAs, SecretProblems, ServiceMethod } from '../domain/mcpActAs';
 import {
@@ -72,6 +72,7 @@ export function ActsAsSection({
   personOf,
   onAsk,
   onClose,
+  onBusy,
   onSaid,
   onShow,
   onReload,
@@ -92,6 +93,8 @@ export function ActsAsSection({
   personOf: (personId: string) => string | null | undefined;
   onAsk: (start: ActsAsStart) => void;
   onClose: () => void;
+  /** A change is under way, which has still to say how it ended; or is over. */
+  onBusy: (busy: boolean) => void;
   onSaid: (words: string) => void;
   onShow: (connection: McpConnection) => void;
   onReload: () => Promise<void>;
@@ -132,6 +135,7 @@ export function ActsAsSection({
           nameOf={nameOf}
           personOf={personOf}
           onClose={onClose}
+          onBusy={onBusy}
           onChanged={(changed, words) => {
             onSaid(words);
             onClose();
@@ -241,7 +245,8 @@ type Failure = {
  * Who a connection acts as, changed in place: the question, who keeps their access, what happens to
  * what it used, and one button. New credentials are tried first; what does not work changes nothing,
  * says why, and may be saved all the same. A sign-in leaves for the service's page, and what the
- * connection used stays until the server takes the new one. Escape answers it and goes no further.
+ * connection used stays until the server takes the new one. Escape answers it and goes no further; while
+ * something is being tried it does nothing, so how that ended is always said.
  */
 function ChangeActsAs({
   me,
@@ -251,6 +256,7 @@ function ChangeActsAs({
   nameOf,
   personOf,
   onClose,
+  onBusy,
   onChanged,
   onReload,
   onAgain,
@@ -262,6 +268,7 @@ function ChangeActsAs({
   nameOf: (factoryId: string) => string;
   personOf: (personId: string) => string | null | undefined;
   onClose: () => void;
+  onBusy: (busy: boolean) => void;
   onChanged: (connection: McpConnection, words: string) => void;
   onReload: () => Promise<void>;
   /** Reads the connection again and asks the question afresh. */
@@ -316,6 +323,11 @@ function ChangeActsAs({
     if (wasPending.current && pending === null && lost) submitButton.current?.focus();
     wasPending.current = pending !== null;
   }, [pending]);
+
+  useLayoutEffect(() => {
+    onBusy(pending !== null);
+    return () => onBusy(false);
+  }, [pending, onBusy]);
 
   const crossed = failure?.crossed === true;
   const own = actAs === 'service_account' ? acts.problems() : {};

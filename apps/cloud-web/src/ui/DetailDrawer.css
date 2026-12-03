@@ -53,9 +53,14 @@
   cursor: pointer;
 }
 
-.detail-drawer-close:hover {
+.detail-drawer-close:hover:not(:disabled) {
   background: var(--gray-a3);
   color: var(--gray-12);
+}
+
+.detail-drawer-close:disabled {
+  color: var(--gray-8);
+  cursor: default;
 }
 
 .detail-drawer-close:focus-visible {

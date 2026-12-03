@@ -53,6 +53,21 @@ export function onEscape(listener: () => void): () => void {
 }
 
 /**
+ * Takes Escape from everything on the page, the browser's own closing of a dialog included, until what
+ * it returns is called. (A dialog's `cancel` can be refused only once for each thing the person does,
+ * so a second Escape would close one that refused the first.)
+ */
+export function holdEscape(): () => void {
+  const heard = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  window.addEventListener('keydown', heard, true);
+  return () => window.removeEventListener('keydown', heard, true);
+}
+
+/**
  * Hears `/` anywhere on the page, with no modifier, unless the person is typing somewhere or a
  * modal dialog is open over the page. Returns what stops it.
  */

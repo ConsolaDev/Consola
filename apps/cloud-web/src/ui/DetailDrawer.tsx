@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { mcpDialogClosed, openMcpDialog } from '../domain/mcpConnections';
 import { CLOSE } from '../domain/pluginMessages';
+import { useHeldEscape } from './useHeldEscape';
 import './DetailDrawer.css';
 
 /** The longest line the head holds; a longer one is whole at the body's top instead. */
@@ -26,6 +27,7 @@ export function DetailDrawer({
   state,
   actions,
   onEscape,
+  busy = false,
   onClose,
   children,
 }: {
@@ -37,6 +39,8 @@ export function DetailDrawer({
   actions?: ReactNode;
   /** What Escape answers in place of closing it: a question open in it, wherever the keyboard is. */
   onEscape?: () => void;
+  /** Something in it has still to say how it ended: until then nothing closes it, or answers in it. */
+  busy?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -45,6 +49,7 @@ export function DetailDrawer({
   const isLong = said !== null && said.length > LINE_SHOWN;
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  useHeldEscape(busy);
   // Closed in a layout effect's cleanup, while it is still in the page, so it hands the keyboard
   // back to what opened it (as the MCP dialog does).
   useLayoutEffect(() => {
@@ -62,18 +67,27 @@ export function DetailDrawer({
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
         event.stopPropagation();
-        (onEscape ?? onClose)();
+        if (!busy) (onEscape ?? onClose)();
       }}
       onClose={(event) => {
-        if (event.target === event.currentTarget && mcpDialogClosed(event.currentTarget)) onClose();
+        if (event.target !== event.currentTarget || !mcpDialogClosed(event.currentTarget)) return;
+        // Closed by the browser all the same (a phone's back gesture, twice).
+        if (busy) event.currentTarget.showModal();
+        else onClose();
       }}
       onClick={(event) => {
         // What is in it covers all of it, so only a press beside it is on the dialog itself.
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget && !busy) onClose();
       }}
     >
       <div className="detail-drawer-panel">
-        <button type="button" className="detail-drawer-close" aria-label={CLOSE} onClick={onClose}>
+        <button
+          type="button"
+          className="detail-drawer-close"
+          aria-label={CLOSE}
+          disabled={busy}
+          onClick={onClose}
+        >
           <X size={16} aria-hidden="true" />
         </button>
         <header className="detail-drawer-head">

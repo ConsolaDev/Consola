@@ -392,6 +392,8 @@ export function ConnectionDrawer({
   const noOne = actsAsNoOne(connection);
   // The question of who agents act as, open; it goes with the drawer.
   const [changing, setChanging] = useState<ActsAsStart | null>(null);
+  // It is being changed, and has still to say how that ended.
+  const [changeBusy, setChangeBusy] = useState(false);
   // Said under who it acts as, once that changed here.
   const [actsSaid, setActsSaid] = useState<string | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
@@ -550,6 +552,7 @@ export function ConnectionDrawer({
       onEscape={
         open !== null ? () => setChanging(null) : asking ? () => setAsking(false) : undefined
       }
+      busy={changeBusy || pending === 'remove'}
       onClose={onClose}
     >
       {asking && (
@@ -638,6 +641,7 @@ export function ConnectionDrawer({
           personOf={personOf}
           onAsk={ask}
           onClose={() => setChanging(null)}
+          onBusy={setChangeBusy}
           onSaid={setActsSaid}
           onShow={onShow}
           onReload={onChanged}
