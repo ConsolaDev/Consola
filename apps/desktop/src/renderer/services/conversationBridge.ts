@@ -1,3 +1,8 @@
+import type {
+  ConversationSignInAnswer,
+  ConversationSignInChange,
+  HarnessSignInState,
+} from '../../shared/harnessSignIn';
 import { CONVERSATION_PORT_MESSAGE } from '../../shared/machineConversation';
 import type {
   ConversationFolderAnswer,
@@ -172,5 +177,28 @@ export const conversationBridge = {
   async readImage(sessionId: string, path: string): Promise<Blob | undefined> {
     const image = await window.conversationAPI.readImage(sessionId, path);
     return image ? new Blob([new Uint8Array(image.bytes)], { type: image.type }) : undefined;
+  },
+
+  /**
+   * Starts the CLI's own sign-in for the session's harness, from the run that failed signed out.
+   * The window names the session and the run; main does the rest.
+   */
+  signIn(sessionId: string, runId: string): Promise<ConversationSignInAnswer> {
+    return window.conversationAPI.signIn(sessionId, runId);
+  },
+
+  /** Gives up a sign-in that waits for the person's browser. */
+  cancelSignIn(sessionId: string): Promise<void> {
+    return window.conversationAPI.cancelSignIn(sessionId);
+  },
+
+  /** Where the session's harness's sign-in stands now. */
+  signInState(sessionId: string): Promise<HarnessSignInState> {
+    return window.conversationAPI.signInState(sessionId);
+  },
+
+  /** Hears each change of a sign-in, for this window's sessions. Returns the unsubscribe. */
+  onSignInChanged(callback: (change: ConversationSignInChange) => void): () => void {
+    return window.conversationAPI.onSignInChanged(callback);
   },
 };

@@ -80,7 +80,7 @@
 }
 
 .file-tool:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -140,7 +140,7 @@
 }
 
 .file-step:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -152,7 +152,7 @@
 }
 
 .file-scroll:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

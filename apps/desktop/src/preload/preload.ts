@@ -27,6 +27,7 @@ import type { SessionCheckout, CheckoutContext, CheckoutInfo } from '../shared/s
 import type { BranchFacts } from '../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../shared/branchPullRequest';
 import type { OpenInAPI } from '../shared/openIn';
+import type { ConversationSignInChange } from '../shared/harnessSignIn';
 import { CONVERSATION_PORT_MESSAGE } from '../shared/machineConversation';
 import type { ConversationAPI } from '../shared/machineConversation';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
@@ -802,6 +803,14 @@ contextBridge.exposeInMainWorld('conversationAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS, sessionId, attachmentId),
   readImage: (sessionId, path) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_READ_IMAGE, sessionId, path),
+  signIn: (sessionId, runId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_SIGN_IN, sessionId, runId),
+  cancelSignIn: (sessionId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_CANCEL_SIGN_IN, sessionId),
+  signInState: (sessionId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_SIGN_IN_STATE, sessionId),
+  onSignInChanged: (callback) =>
+    subscribe<ConversationSignInChange>(IPC_CHANNELS.CONVERSATION_SIGN_IN_CHANGED, callback),
 } satisfies ConversationAPI);
 
 // Electron's bridge cannot pass a MessagePort, so a conversation's port goes on to the page from

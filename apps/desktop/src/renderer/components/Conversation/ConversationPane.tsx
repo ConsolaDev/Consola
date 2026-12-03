@@ -1,4 +1,4 @@
-import type { RuntimeMode } from '@consola/conversation';
+import type { RunId, RuntimeMode } from '@consola/conversation';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   ConversationComposer,
@@ -30,6 +30,8 @@ import { isMac } from '../../utils/platform';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
 import { rememberedSelection, useModelPick } from './modelPicks';
+import { sendAgain } from './sendAgain';
+import { useConversationSignIn } from './signIn';
 import { useComposerUsageLimit } from './usageLimit';
 
 /** What the pane says above the conversation when the host refused its thread. */
@@ -64,6 +66,11 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * usage-limit strip (`useComposerUsageLimit`): when the limit resets, as main learned it from the
  * harness's CLI, and Snooze until reset (or Wake now) through main's snoozer, as the terminal's
  * strip offers it.
+ *
+ * A run that failed because its agent is signed out offers Sign in on its row
+ * (`useConversationSignIn`): main runs the CLI's own sign-in for the session's harness, which opens
+ * the person's browser, and the row then offers Resend message, which sends that run's message
+ * again (`sendAgain`). Nothing is started or sent but on the person's press.
  *
  * `/side` and `/btw` (CON-262) start a side chat of the thread through the conversation
  * (`startSideChat`), in the thread's access mode and on the next message's model, and bring the
@@ -164,6 +171,15 @@ function ConversationView({
     [menus, sideChat],
   );
 
+  // A run that failed signed out offers the CLI's own sign-in, and then the message again.
+  const projection = state?.stream.projection ?? null;
+  const live = state?.phase === 'live';
+  const signIn = useConversationSignIn(sessionId, projection, live);
+  const tryAgain = useCallback(
+    (runId: RunId) => sendAgain(conversation, runId, modelSelection),
+    [conversation, modelSelection],
+  );
+
   if (access.kind === 'question') {
     return (
       <div className="conversation-pane" data-conversation-pane>
@@ -190,7 +206,6 @@ function ConversationView({
     );
   }
 
-  const projection = state?.stream.projection ?? null;
   // The pane is the conversation's drop area: files dropped anywhere on it join the composer's
   // draft, and none is left for the window to load. An image's lightbox draws on the dialogs'
   // layer (`--cui-overlay-layer` in `tokens.css`), above a shown page of the in-app browser.
@@ -214,6 +229,9 @@ function ConversationView({
           loadLocalImage={loadLocalImage}
           appHost={appHost}
           skills={view.composerCatalog.skills}
+          hideUsageLimitNotice={live && usageLimit !== null}
+          signIn={signIn}
+          onTryAgain={live ? tryAgain : undefined}
         />
       </div>
       {state && (

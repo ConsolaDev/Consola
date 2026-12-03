@@ -101,7 +101,7 @@
 
 .run-status-badge[data-tone="running"] {
   background: var(--cyan);
-  color: rgb(3 24 32);
+  color: var(--on-cyan);
 }
 
 .run-status-badge[data-tone="needs-you"] {

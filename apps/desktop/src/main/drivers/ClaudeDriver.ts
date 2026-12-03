@@ -704,6 +704,11 @@ export class ClaudeDriver implements HarnessDriver {
     return { ...baseEnv, [this.configDirEnvVar]: config.configDir };
   }
 
+  /** `claude auth login`, with the CLI's default login: the person chooses any other there. */
+  public signInCommand(config: HarnessConfig): { binary: string; args: readonly string[] } {
+    return { binary: this.resolveBinary(config), args: ['auth', 'login'] };
+  }
+
   public async probeHealth(config: HarnessConfig): Promise<HarnessProbeResult> {
     const resolvedBinary = this.resolveBinary(config);
     const account = readAccount(config);

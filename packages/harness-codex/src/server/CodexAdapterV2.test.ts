@@ -12,6 +12,7 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
+  PROVIDER_SIGNED_OUT_CODE,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -9497,6 +9498,93 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       assert.equal(terminal?.status, 'failed');
       if (terminal?.status !== 'failed') return;
       assert.equal(terminal.failure.message, message);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect('says Codex is signed out when its sign-in cannot be renewed', () =>
+    Effect.gen(function* () {
+      const nativeThreadId = 'native-signed-out';
+      const nativeTurnId = 'turn-signed-out';
+      const message = 'Your access token could not be refreshed. Please log out and sign in again.';
+      const error = { message, codexErrorInfo: 'unauthorized', additionalDetails: null };
+      const usage = {
+        totalTokens: 1,
+        inputTokens: 1,
+        cachedInputTokens: 0,
+        outputTokens: 0,
+        reasoningOutputTokens: 0,
+      };
+      const transcript = makeCodexReplayTranscript({
+        scenario: 'codex-signed-out',
+        entries: [
+          ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: 'say hi' }),
+          {
+            type: 'emit_inbound',
+            label: 'error',
+            frame: {
+              method: 'error',
+              params: { threadId: nativeThreadId, turnId: nativeTurnId, willRetry: false, error },
+            },
+          },
+          {
+            type: 'emit_inbound',
+            label: 'turn/completed',
+            frame: {
+              method: 'turn/completed',
+              params: {
+                threadId: nativeThreadId,
+                turn: { ...makeCodexReplayTurn({ id: nativeTurnId, status: 'failed' }), error },
+              },
+            },
+          },
+          // Notifications dispatch in order, so this marks turn/completed as handled.
+          {
+            type: 'emit_inbound',
+            label: 'usage',
+            frame: {
+              method: 'thread/tokenUsage/updated',
+              params: {
+                threadId: nativeThreadId,
+                turnId: nativeTurnId,
+                tokenUsage: { total: usage, last: usage, modelContextWindow: 200_000 },
+              },
+            },
+          },
+        ],
+      });
+      const harness = yield* makeCodexReplayHarness(transcript);
+      yield* harness.runtime.startTurn(
+        makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          text: 'say hi',
+          attemptId: RunAttemptId.make('attempt-signed-out'),
+        }),
+      );
+      yield* harness.until(
+        () =>
+          harness.terminalEvents().length > 0 ||
+          harness.events.some(
+            (event) =>
+              event.type === 'provider_turn.updated' && event.providerTurn.tokenUsage != null,
+          ),
+      );
+      const terminal = harness.terminalEvents()[0];
+      assert.equal(terminal?.status, 'failed');
+      if (terminal?.status !== 'failed') return;
+      assert.equal(terminal.failure.message, message);
+      assert.equal(terminal.failure.code, PROVIDER_SIGNED_OUT_CODE);
+      assert.equal(terminal.failure.class, 'provider_error');
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

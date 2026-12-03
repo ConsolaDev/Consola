@@ -4,7 +4,9 @@
  * summary behind a disclosure where the item carries one.
  */
 import { contextCompactionLabel } from '@consola/conversation-client/work-log/presentation';
+import type { ReactNode } from 'react';
 
+import { FailureIcon, InfoIcon, PlugIcon, WarningIcon } from './icons.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import type { ItemOf } from './messages.tsx';
 import { Disclosure, ItemHeader, ItemRow, Tag } from './parts.tsx';
@@ -36,54 +38,85 @@ export function RunInterruptResultView({
   );
 }
 
+type NoticeLevel = 'info' | 'warning' | 'error';
+
+/** A quiet line of the timeline: its icon, and what it says. */
+function NoticeLine({
+  level,
+  icon,
+  children,
+}: {
+  readonly level: NoticeLevel;
+  readonly icon: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="cui-notice" data-level={level} role={level === 'info' ? undefined : 'note'}>
+      <span className="cui-notice-icon">{icon}</span>
+      <div className="cui-notice-text">{children}</div>
+    </div>
+  );
+}
+
+const LEVEL_ICONS: Record<NoticeLevel, () => ReactNode> = {
+  info: InfoIcon,
+  warning: WarningIcon,
+  error: FailureIcon,
+};
+
+function systemNoticeText(item: ItemOf<'system_notice'>): string {
+  const message = item.message.trim();
+  if (item.mcpSignIn === undefined) return message;
+  const { server } = item.mcpSignIn;
+  if (message === '') return `${server} needs a sign-in.`;
+  // The host's own sentence, with the server's name leading it instead.
+  const lead = `The ${server} MCP server needs a sign-in`;
+  return message.startsWith(lead)
+    ? `${server} needs a sign-in${message.slice(lead.length)}`
+    : message;
+}
+
 export function SystemNoticeView({ item }: { readonly item: ItemOf<'system_notice'> }) {
   const level = item.level ?? 'info';
+  const LevelIcon = LEVEL_ICONS[level];
   return (
     <ItemRow
       kind={item.type}
       status={item.status}
       tone={level === 'error' ? 'danger' : level === 'warning' ? 'warning' : 'plain'}
     >
-      <div className="cui-notice" data-level={level} role={level === 'info' ? undefined : 'note'}>
-        {item.message}
-        {item.mcpSignIn === undefined ? null : (
-          <div className="cui-item-detail">{item.mcpSignIn.server} asks you to sign in.</div>
-        )}
-      </div>
+      <NoticeLine icon={item.mcpSignIn === undefined ? <LevelIcon /> : <PlugIcon />} level={level}>
+        {systemNoticeText(item)}
+      </NoticeLine>
     </ItemRow>
   );
 }
 
-const FAILURE_CLASSES: Record<ItemOf<'error'>['failure']['class'], string> = {
-  usage_limit: 'Usage limit',
-  provider_error: 'The agent failed',
-  transport_error: 'The connection to the agent failed',
-  permission_error: 'Not allowed',
-  validation_error: 'Refused',
-  unknown: 'Something went wrong',
-};
-
-export function ErrorView({ item }: { readonly item: ItemOf<'error'> }) {
-  const { failure, retry } = item;
+/**
+ * Two or more adjacent MCP sign-in notices collapsed into one expandable row (matching t3code
+ * #40785), so multiple unauthenticated servers never flood the thread under the latest message.
+ */
+export function McpSignInGroupView({
+  items,
+}: {
+  readonly items: ReadonlyArray<ItemOf<'system_notice'>>;
+}) {
   return (
-    <ItemRow kind={item.type} status={item.status} tone="danger">
-      <div className="cui-notice" data-level="error" role="alert">
-        <ItemHeader label={FAILURE_CLASSES[failure.class]} detail={failure.code ?? undefined} />
-        <div>{failure.message}</div>
-        {retry === undefined ? null : (
-          <div className="cui-item-detail">
-            {retry.maxAttempts === null
-              ? `Retrying (attempt ${retry.attempt})`
-              : `Retrying (attempt ${retry.attempt} of ${retry.maxAttempts})`}
-          </div>
-        )}
-        {failure.resetAt === undefined || failure.resetAt === null ? null : (
-          <div className="cui-item-detail">Resets at {failure.resetAt}</div>
-        )}
-      </div>
+    <ItemRow kind="system_notice" status="completed" tone="plain">
+      <NoticeLine icon={<PlugIcon />} level="info">
+        <Disclosure summary={`${items.length} MCP servers need a sign-in`}>
+          <ul className="cui-list">
+            {items.map((item) => (
+              <li key={item.id}>{systemNoticeText(item)}</li>
+            ))}
+          </ul>
+        </Disclosure>
+      </NoticeLine>
     </ItemRow>
   );
 }
+
+export { ErrorView } from './FailureView.tsx';
 
 export function CompactionView({ item }: { readonly item: ItemOf<'compaction'> }) {
   return (

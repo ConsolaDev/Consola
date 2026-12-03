@@ -7,6 +7,7 @@ import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
 
 import {
+  claudeSignedOutMessage,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
@@ -130,4 +131,23 @@ it.layer(NodeServices.layer)('ClaudeHome', (it) => {
         ).toBe('instance');
       }),
   );
+});
+
+describe('claudeSignedOutMessage', () => {
+  it('names the command alone for the default profile', () => {
+    expect(claudeSignedOutMessage({ configDir: undefined, cwd: '/synthetic/project' })).toBe(
+      "Claude is signed out. Run `claude auth login` on this machine, then send the message again. If you use an API key, check this profile's key instead.",
+    );
+  });
+
+  it('names the profile folder, and where to run from only when that folder is relative', () => {
+    const cwd = '/synthetic/project';
+    expect(claudeSignedOutMessage({ configDir: '/synthetic/.claude', cwd })).toContain(
+      'Run `claude auth login` with CLAUDE_CONFIG_DIR set to "/synthetic/.claude" on this machine',
+    );
+    expect(claudeSignedOutMessage({ configDir: String.raw`C:\Claude`, cwd })).not.toContain(cwd);
+    expect(claudeSignedOutMessage({ configDir: '.claude', cwd })).toContain(
+      'Run `claude auth login` from "/synthetic/project" with CLAUDE_CONFIG_DIR set to ".claude" on this machine',
+    );
+  });
 });

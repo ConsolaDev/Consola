@@ -111,6 +111,7 @@ import {
   isCompactionCommandMessage,
   parseGoalCommand,
   OrchestrationV2ProviderGoal,
+  PROVIDER_SIGNED_OUT_CODE,
   ProviderDriverKind,
   isDelegatedAppThread,
 } from '@consola/conversation';
@@ -5851,6 +5852,8 @@ interface ClaudeLiveQueryContext {
   claudeCodeVersion: string | undefined;
   permissionMode: PermissionMode;
   stopping: boolean;
+  // Its last turn failed signed out: only a process started after the sign-in reads it for sure.
+  signedOut: boolean;
   // A turn that had not attached when the CLI exited fails its start with this cause.
   exitCause: Cause.Cause<ClaudeAgentSdkQueryRunnerError> | undefined;
   readonly subagentsFromEarlierProcesses: ReadonlySet<ActiveClaudeSubagent>;
@@ -6532,6 +6535,27 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
   const announcedMcpSignIns = new Set<string>();
   const mcpSignInKey = (nativeThreadId: string, server: string) =>
     `${nativeThreadId}\u0000${server}`;
+  // Plugin-bundled MCP servers ship with installed plugins; unconnected ones are skipped alongside
+  // claude.ai connectors (matching t3code #40083/#40085).
+  const isClaudePluginMcpServer = (server: {
+    readonly name: string;
+    readonly scope?: string | undefined;
+    readonly source?: string | undefined;
+  }): boolean =>
+    server.source === 'plugin' || server.scope === 'plugin' || server.name.startsWith('plugin:');
+  const isClaudeAiMcpServer = (server: {
+    readonly name: string;
+    readonly scope?: string | undefined;
+    readonly source?: string | undefined;
+  }): boolean =>
+    server.scope === 'claudeai' ||
+    server.source === 'claudeai' ||
+    server.name.startsWith('claude.ai ');
+  const isSkippedClaudeMcpSignInServer = (server: {
+    readonly name: string;
+    readonly scope?: string | undefined;
+    readonly source?: string | undefined;
+  }): boolean => isClaudeAiMcpServer(server) || isClaudePluginMcpServer(server);
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
@@ -9554,12 +9578,14 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             }),
             Effect.orElseSucceed((): readonly ClaudeMcpServerStatus[] => []),
           );
-          liveQuery.checkMcpSignIns = statuses.some((status) => status.status === 'pending');
+          liveQuery.checkMcpSignIns = statuses.some(
+            (status) => status.status === 'pending' && !isSkippedClaudeMcpSignInServer(status),
+          );
           for (const status of statuses) {
             const key = mcpSignInKey(liveQuery.nativeThreadId, status.name);
             if (status.status === 'connected') announcedMcpSignIns.delete(key);
-            // Every claude.ai connector the user never connected reports this too.
-            if (status.status !== 'needs-auth' || status.scope === 'claudeai') continue;
+            // Every claude.ai connector and plugin-bundled server the user never connected reports this too.
+            if (status.status !== 'needs-auth' || isSkippedClaudeMcpSignInServer(status)) continue;
             if (announcedMcpSignIns.has(key)) continue;
             announcedMcpSignIns.add(key);
             const nativeItemId = `mcp-sign-in:${context.providerTurnId}:${status.name}`;
@@ -13149,9 +13175,6 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           }
 
           if (message.type === 'result') {
-            if (context === (yield* Ref.get(activeTurn))) {
-              yield* announceMcpSignIns(liveQuery, context);
-            }
             const contextUsage = context.streamUsage?.usage ?? context.compactionTokens;
             if (resultsReportingNewContextWindow.has(message) && contextUsage !== undefined) {
               yield* emitContextUsage(context, contextUsage);
@@ -13277,10 +13300,18 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               resetTimes.length > 0 && resetTimes.every((time) => time !== null)
                 ? resetTimes.reduce((latest, time) => (time > latest ? time : latest), '')
                 : null;
+            // Only where the sign-out is what ended the turn, never an error the CLI listed itself.
+            const signedOut =
+              resultFailure !== null &&
+              !permissionDenied &&
+              resultFailure.message === context.authenticationFailureMessage;
+            liveQuery.signedOut = signedOut;
             const terminalFailure =
               resultFailure?.class === 'usage_limit'
                 ? { ...resultFailure, resetAt }
-                : resultFailure;
+                : resultFailure !== null && signedOut
+                  ? { ...resultFailure, code: PROVIDER_SIGNED_OUT_CODE }
+                  : resultFailure;
             const status = interrupted
               ? 'interrupted'
               : limitedCompaction !== null
@@ -13308,6 +13339,13 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 });
               }
               return;
+            }
+            if (
+              status === 'completed' &&
+              terminalFailure === null &&
+              context === (yield* Ref.get(activeTurn))
+            ) {
+              yield* announceMcpSignIns(liveQuery, context);
             }
             yield* finalizeActiveTurn({
               context,
@@ -14271,7 +14309,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             existing.queryPolicyKey === queryPolicyKey &&
             !existing.stopping &&
             // A pinned head already decides where a fresh process resumes.
-            resumeSessionAt === undefined
+            (resumeSessionAt === undefined || existing.signedOut)
           ) {
             // Decided before the transcript read: with no pending wakeup then, none can fire during it.
             const keepsWork =
@@ -14281,7 +14319,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 nativeThreadId,
                 (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [],
               ));
-            if (yield* liveProcessMissedTranscriptMessages(existing)) {
+            if (existing.signedOut || (yield* liveProcessMissedTranscriptMessages(existing))) {
               if (keepsWork) {
                 yield* Effect.logWarning(
                   'orchestration-v2.claude-stale-process-kept-for-background-work',
@@ -14549,6 +14587,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             claudeCodeVersion: undefined,
             permissionMode: queryOptions.permissionMode,
             stopping: false,
+            signedOut: false,
             exitCause: undefined,
             handedOffSubagents: new Set(),
             subagentsFromEarlierProcesses: new Set(
@@ -14619,8 +14658,8 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                     context.checkMcpSignIns = (message.mcp_servers ?? []).some(
                       (server) =>
                         (server.status === 'pending' || server.status === 'needs-auth') &&
-                        // claude.ai connectors the user never connected need a sign-in too.
-                        !server.name.startsWith('claude.ai '),
+                        // claude.ai connectors and installed plugin MCP servers the user never connected need a sign-in too.
+                        !isSkippedClaudeMcpSignInServer(server),
                     );
                   }
                   if (

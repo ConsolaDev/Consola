@@ -1,9 +1,11 @@
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
-import type { ChatAttachment } from '@consola/conversation';
+import type { ChatAttachment, RunId } from '@consola/conversation';
 import { createContext, useContext } from 'react';
 
 import type { ConversationAppHost } from './apps/appHost.ts';
+import type { CurrentFailure } from './items/failure.ts';
 import type { HostMessagePresenter } from './items/hostMessages.ts';
+import type { ConversationSignIn } from './items/signIn.ts';
 import type { ConversationSandboxLinks } from './links/sandboxLinks.ts';
 import { NO_IMAGES } from './markdown/imagePolicy.ts';
 import type { ImagePolicy } from './markdown/imagePolicy.ts';
@@ -50,6 +52,18 @@ export interface ConversationViewSettings {
    * with it is told it opens the thread (`HostMessage.first`).
    */
   readonly firstMessageId?: string | undefined;
+  /**
+   * The failure that ended the thread's latest run, which the timeline reads from the projection
+   * (`currentFailure`): the one failed row that offers a way on. Every other is history.
+   */
+  readonly currentFailure?: CurrentFailure | null | undefined;
+  /**
+   * How a run that failed because its agent is signed out is fixed (`items/signIn.ts`). Without
+   * it, the row says what happened and offers no sign-in.
+   */
+  readonly signIn?: ConversationSignIn | undefined;
+  /** Sends a failed run's message again. Without it, no row offers to. */
+  readonly onTryAgain?: ((runId: RunId) => Promise<void>) | undefined;
 }
 
 const DEFAULT_SETTINGS: ConversationViewSettings = { imagePolicy: NO_IMAGES };

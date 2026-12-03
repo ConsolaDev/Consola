@@ -27,6 +27,12 @@
   /* Cyan as a fill (a dot, a ring), and as text, which needs the darker one on white. */
   --cyan: #00c2ff;
   --cyan-text: #067b9f;
+  /* What sits on a cyan fill: near-black, as on the desktop. White scores only 2 to 3:1 there. */
+  --on-cyan: #111111;
+  /* A cyan button, hovered: the desktop's `--color-accent-hover`. */
+  --cyan-hover: rgb(0, 168, 222);
+  /* The keyboard's outline: cyan scores only 2.1:1 on white, its text colour 4.8:1. */
+  --focus-ring: var(--cyan-text);
   --cyan-muted: rgba(0, 194, 255, 0.25);
   --cyan-glow: rgba(0, 194, 255, 0.45);
   --danger: #d44c47;
@@ -88,6 +94,8 @@
     --dot: rgba(255, 255, 255, 0.16);
     --cyan: #19aad8;
     --cyan-text: #19aad8;
+    --on-cyan: #050505;
+    --cyan-hover: rgb(117, 204, 231);
     --cyan-muted: rgba(25, 170, 216, 0.25);
     --cyan-glow: rgba(25, 170, 216, 0.55);
     --danger: #eb5757;
@@ -142,6 +150,27 @@
   --color-panel-solid: var(--bg-pop);
 }
 
+/* Radix's cyan, held to the same rules as the desktop's (`styles/themes/radix.css`): near-black on
+   the accent, and the page's own keyboard outline. The conversation reads these too. */
+.radix-themes[data-accent-color] {
+  --cyan-contrast: var(--on-cyan);
+  --focus-8: var(--focus-ring);
+}
+
+/* A solid button takes the page's cyan, so every blue button is one blue. Only the button: a thin
+   mark in Radix's own, darker cyan stays visible on white. */
+.radix-themes
+  .rt-BaseButton.rt-variant-solid:where(:not([data-accent-color]), [data-accent-color=""]) {
+  --accent-9: var(--cyan);
+  --accent-10: var(--cyan-hover);
+}
+
+/* Accent text on its own tint (a soft button): Radix's #107d98 scores 4.3:1 there, 4:1 hovered. */
+.radix-themes:is(.light, .light-theme) {
+  --cyan-11: #0b6a82;
+  --cyan-a11: #0b6a82;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -159,7 +188,7 @@ code {
 }
 
 :focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -953,7 +982,7 @@ code {
 }
 
 .nav-row:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -1027,7 +1056,7 @@ code {
 }
 
 .sidebar-group-button:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -1058,7 +1087,7 @@ code {
 }
 
 .sidebar-note-action:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1109,7 +1138,7 @@ button.factory-row-toggle:hover {
 }
 
 .factory-row-toggle:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -1201,7 +1230,7 @@ button.factory-row-toggle:hover {
 }
 
 .switcher-trigger:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -1502,14 +1531,14 @@ button.factory-row-toggle:hover {
 }
 
 .button.primary {
-  border-color: var(--accent-9);
-  background: var(--accent-9);
-  color: var(--accent-contrast);
+  border-color: var(--cyan);
+  background: var(--cyan);
+  color: var(--on-cyan);
 }
 
 .button.primary:hover:not(:disabled) {
-  border-color: var(--accent-10);
-  background: var(--accent-10);
+  border-color: var(--cyan-hover);
+  background: var(--cyan-hover);
 }
 
 .form {
