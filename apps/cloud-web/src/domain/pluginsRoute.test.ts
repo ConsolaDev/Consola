@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  COMMANDS_SECTION_ID,
-  HOOKS_SECTION_ID,
   hashOfAvailable,
   hashOfListed,
   hashOfMarketplace,
@@ -9,23 +7,17 @@ import {
   hashUnder,
   PLUGINS_HASH_LIST,
   PLUGINS_SECTION_ID,
+  pluginsHashOfOldPart,
   pluginsPageKey,
   pluginsRouteKey,
   pluginsRouteOfHash,
   SKILLS_SECTION_ID,
-  SUBAGENTS_SECTION_ID,
 } from './pluginsRoute';
 import { sectionIdOfHash } from './sections';
 
 describe('the plugin pages’ addresses', () => {
   it('are sections’ ids, which the dashboard reads', () => {
-    expect([
-      PLUGINS_SECTION_ID,
-      SKILLS_SECTION_ID,
-      SUBAGENTS_SECTION_ID,
-      COMMANDS_SECTION_ID,
-      HOOKS_SECTION_ID,
-    ]).toEqual(['plugins', 'skills', 'subagents', 'commands', 'hooks']);
+    expect([PLUGINS_SECTION_ID, SKILLS_SECTION_ID]).toEqual(['plugins', 'skills']);
     for (const hash of [PLUGINS_HASH_LIST, hashOfPlugin('i-1'), hashOfMarketplace('m-1')]) {
       expect(sectionIdOfHash(hash)).toBe(PLUGINS_SECTION_ID);
     }
@@ -88,6 +80,19 @@ describe('pluginsRouteOfHash', () => {
   it('is null for a hash that is not the section’s', () => {
     for (const hash of ['', '#/settings/connections', '#/pluginsx', '#/skills', '#/mcps']) {
       expect(pluginsRouteOfHash(hash), hash).toBeNull();
+    }
+  });
+});
+
+describe('an address of a section Customize no longer has', () => {
+  it('leads to Plugins', () => {
+    for (const section of ['subagents', 'commands', 'hooks']) {
+      for (const rest of ['', '/', '/x', '?x=1']) {
+        expect(pluginsHashOfOldPart(`#/${section}${rest}`)).toBe(PLUGINS_HASH_LIST);
+      }
+    }
+    for (const hash of ['', '#/plugins', '#/skills', '#/mcps', '#/hooksx', '#/plugins/hooks']) {
+      expect(pluginsHashOfOldPart(hash), hash).toBeNull();
     }
   });
 });

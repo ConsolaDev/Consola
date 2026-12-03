@@ -78,28 +78,10 @@ export const PART_WORDS: Record<PluginPart, { title: string; one: string; many: 
   hooks: { title: 'Hooks', one: 'hook', many: 'hooks' },
 };
 
-/** The pages that list one kind across every plugin. */
-export type PartPage = 'skills' | 'agents' | 'commands' | 'hooks';
-
-/** What each of those pages says under its title. */
-export const PART_INTROS: Record<PartPage, string> = {
-  skills:
-    'What the installed plugins teach your agents. A factory’s agents get these skills in every run.',
-  agents:
-    'The helpers the installed plugins define. Consola shows them, and does not run them yet.',
-  commands:
-    'The commands the installed plugins define. Consola shows them, and does not run them yet.',
-  hooks:
-    'What the installed plugins would run on their own, at set moments. Consola shows them, and never runs them.',
-};
-
-/** What each of those pages says when no plugin brings any. */
-export const PART_EMPTY: Record<PartPage, string> = {
-  skills: 'No skills yet. They come with the plugins you install.',
-  agents: 'No subagents yet. They come with the plugins you install.',
-  commands: 'No commands yet. They come with the plugins you install.',
-  hooks: 'No hooks yet. They come with the plugins you install.',
-};
+/** What the Skills page says under its title, and when no plugin brings any. */
+export const SKILLS_INTRO =
+  'What the installed plugins teach your agents. A factory’s agents get these skills in every run.';
+export const SKILLS_EMPTY = 'No skills yet. They come with the plugins you install.';
 
 export const GO_TO_PLUGINS = 'Go to Plugins';
 

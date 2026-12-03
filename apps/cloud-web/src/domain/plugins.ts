@@ -1,18 +1,12 @@
 import type { components } from './apiContract';
-import {
-  COMMANDS_SECTION_ID,
-  HOOKS_SECTION_ID,
-  SKILLS_SECTION_ID,
-  SUBAGENTS_SECTION_ID,
-} from './pluginsRoute';
 import type { Refusal } from './refusal';
 import type { UpdateStanding } from './pluginUpdate';
 import { oneLineOf } from './unseen';
 
 /**
  * Agent plugins as the web app sees them (CON-268): the marketplaces an owner or admin added, the
- * plugins installed from them for the whole workspace, and what those plugins bring: skills, MCP
- * servers, subagents, commands and hooks, each in a page of its own under Customize. The API is the
+ * plugins installed from them for the whole workspace, and what those plugins bring: skills and MCP
+ * servers, each in a page of its own under Customize, subagents, commands and hooks. The API is the
  * authority on every rule here. Every name and text of a plugin is someone else's: it is shown as
  * text, on one line where it names something (`oneLine`), and never run.
  */
@@ -101,14 +95,6 @@ export type PluginFailure =
 export const PLUGIN_PARTS = ['skills', 'mcpServers', 'agents', 'commands', 'hooks'] as const;
 
 export type PluginPart = (typeof PLUGIN_PARTS)[number];
-
-/** The pages that list one kind of part across every plugin, by the section's id. */
-export const PART_SECTIONS = {
-  skills: SKILLS_SECTION_ID,
-  agents: SUBAGENTS_SECTION_ID,
-  commands: COMMANDS_SECTION_ID,
-  hooks: HOOKS_SECTION_ID,
-} as const;
 
 /** The parts whose rows open on a text: a skill's `SKILL.md`, an agent's or a command's file. */
 export type TextPart = 'skills' | 'agents' | 'commands';
@@ -267,15 +253,6 @@ export function sortRows<Row extends { name: string; plugin: string }>(
 ): Row[] {
   return [...rows].sort(
     (a, b) => byText.compare(a.name, b.name) || byText.compare(a.plugin, b.plugin),
-  );
-}
-
-/** Hooks in one list: by their event, then by the plugin they came from. */
-export function sortHooks<Row extends { event: string; plugin: string }>(
-  rows: readonly Row[],
-): Row[] {
-  return [...rows].sort(
-    (a, b) => byText.compare(a.event, b.event) || byText.compare(a.plugin, b.plugin),
   );
 }
 

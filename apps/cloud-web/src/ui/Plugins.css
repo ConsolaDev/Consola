@@ -1,5 +1,5 @@
 /* Customize's plugin pages (CON-268): Plugins, a marketplace's page, a plugin's drawer, Skills,
-   Subagents, Commands and Hooks, and the dialog that shows what an install or an update would
+   and the dialog that shows what an install or an update would
    bring. Their rows, headers, drawer, facts and notices are the shared pieces' (`ItemRow.css`,
    `CustomizeHeader.css`, `DetailDrawer.css`, `FactsList.css`, `NoticeCard.css`), and the dialog is
    New factory's (`NewFactoryDialog.css`); this sheet holds only what those lack, every class

@@ -1,17 +1,16 @@
+import { sectionIdOfHash } from './sections';
+
 /**
  * Where Customize's plugin pages are, as the address names them. Plugins is `#/plugins` and a
  * marketplace `#/plugins/marketplaces/<id>`. One plugin is a drawer over the page it was opened
  * from: an installed one is `#/plugins/<installId>` and an available one
  * `#/plugins/available/<marketplaceId>/<name>`, over Plugins, and any plugin of a marketplace is
- * `#/plugins/marketplaces/<id>/<name>`, over its marketplace. Skills, Subagents, Commands and Hooks are one page each, what every installed plugin brought. An
- * id never changes once a link may hold it.
+ * `#/plugins/marketplaces/<id>/<name>`, over its marketplace. Skills is one page, the skills every
+ * installed plugin brought. An id never changes once a link may hold it.
  */
 
 export const PLUGINS_SECTION_ID = 'plugins';
 export const SKILLS_SECTION_ID = 'skills';
-export const SUBAGENTS_SECTION_ID = 'subagents';
-export const COMMANDS_SECTION_ID = 'commands';
-export const HOOKS_SECTION_ID = 'hooks';
 
 /** Where the Plugins section is: its list or a marketplace, and the plugin open over it. */
 export type PluginsRoute =
@@ -68,6 +67,14 @@ export function pluginsRouteOfHash(hash: string): PluginsRoute | null {
 
 /** The hash of the Plugins list. */
 export const PLUGINS_HASH_LIST = `#/${PLUGINS_SECTION_ID}`;
+
+/** The sections Customize once had for parts of plugins agents never get. */
+const OLD_PART_SECTIONS: ReadonlySet<string | null> = new Set(['subagents', 'commands', 'hooks']);
+
+/** Where an address of one of those sections leads now, or null for any other: the Plugins list. */
+export function pluginsHashOfOldPart(hash: string): string | null {
+  return OLD_PART_SECTIONS.has(sectionIdOfHash(hash)) ? PLUGINS_HASH_LIST : null;
+}
 
 /** The hash of an installed plugin, over the list. */
 export function hashOfPlugin(installId: string): string {

@@ -22,7 +22,6 @@ import {
   rowKey,
   searchEntries,
   shortCommit,
-  sortHooks,
   sortPlugins,
   sortRows,
   suggestionsLeft,
@@ -391,12 +390,6 @@ describe('lists', () => {
     expect(
       sortRows([row('b', 'x'), row('A', 'z'), row('a', 'y')]).map((r) => `${r.name}${r.plugin}`),
     ).toEqual(['ay', 'Az', 'bx']);
-    expect(
-      sortHooks([
-        { event: 'Stop', plugin: 'a' },
-        { event: 'PreToolUse', plugin: 'b' },
-      ])[0]?.event,
-    ).toBe('PreToolUse');
     const plugin = (title: string) => ({ title }) as PluginSummary;
     expect(sortPlugins([plugin('kit 10'), plugin('kit 2')]).map((p) => p.title)).toEqual([
       'kit 2',
