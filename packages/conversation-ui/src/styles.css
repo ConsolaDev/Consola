@@ -2435,11 +2435,11 @@
 }
 
 .consola-conversation .cui-code-escape {
-  color: var(--teal-11);
+  color: var(--pink-11);
 }
 
 .consola-conversation .cui-code-constant {
-  color: var(--orange-11);
+  color: var(--tomato-11);
 }
 
 .consola-conversation .cui-code-function {
@@ -2479,7 +2479,7 @@
 }
 
 .consola-conversation .cui-code-inserted {
-  color: var(--green-11);
+  color: var(--grass-11);
 }
 
 .consola-conversation .cui-code-deleted {
@@ -2544,7 +2544,7 @@
 .consola-conversation .cui-code-hidden {
   flex: none;
   margin-inline-start: auto;
-  color: var(--amber-11);
+  color: var(--red-11);
   font-size: var(--font-size-1);
 }
 
@@ -2712,52 +2712,129 @@
  * Messages (`items/messages.tsx`): the person's bubble, a long message folded, and the line under
  * each with its time and its copy button, which comes on hover or with the keyboard in it.
  */
+.consola-conversation .cui-msg {
+  position: relative;
+}
+
+/* A person's message: the bubble at the right, its line in the free space beside it. */
 .consola-conversation .cui-msg-person {
   display: flex;
-  flex-direction: column;
+  flex-direction: row-reverse;
   align-items: flex-end;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 
 .consola-conversation .cui-msg-person > .cui-user-message {
   box-sizing: border-box;
+  flex: none;
   min-width: 0;
-  max-width: 80%;
+  max-width: min(80%, calc(100% - 96px));
   margin-left: 0;
   padding: var(--space-3);
   border-radius: 16px;
 }
 
+/*
+ * A message's line takes no room of its own, so nothing moves as it comes: a person's stands
+ * beside the bubble, level with its last line, and an answer's in the 16px that are between rows
+ * anyway, above the next row's own edge.
+ */
 .consola-conversation .cui-msg-meta {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 24px;
-  margin-top: var(--space-1);
+  min-width: 0;
   color: var(--gray-11);
   font-size: var(--font-size-1);
+  line-height: 16px;
   opacity: 0;
   transition: opacity 120ms ease-out;
 }
 
-.consola-conversation .cui-msg-meta[data-end] {
-  margin-top: 0;
-  padding-inline-end: var(--space-1);
+.consola-conversation .cui-msg-person > .cui-msg-meta {
+  flex: 0 1 auto;
+  height: 24px;
+  margin-bottom: 10px;
+}
+
+.consola-conversation .cui-msg-meta .cui-msg-time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-assistant-message > .cui-msg-meta {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  height: 16px;
+}
+
+.consola-conversation .cui-assistant-message > .cui-msg-meta .cui-msg-action {
+  height: 16px;
+}
+
+/* The line is over the next row's empty edge, so a press on it reaches it; never over the list's
+   own button. */
+.consola-conversation .cui-timeline-rows {
+  isolation: isolate;
+}
+
+.consola-conversation .cui-timeline-row:has(.cui-assistant-message > .cui-msg-meta) {
+  z-index: 1;
+}
+
+.consola-conversation
+  .cui-timeline-row:has(.cui-assistant-message > .cui-msg-meta):is(:hover, :focus-within) {
+  z-index: 2;
+}
+
+/* Where less than 16px would be between the rows, and at the list's end. */
+.consola-conversation
+  .cui-timeline-row:has(.cui-assistant-message > .cui-msg-meta):is(
+    :has(
+      + .cui-timeline-row:is(
+          [data-entry-kind="work"],
+          [data-entry-kind="thinking"],
+          [data-entry-kind="attempt_fold"]
+        )
+    ),
+    :not(:has(+ .cui-timeline-row))
+  ) {
+  padding-bottom: 15px;
+}
+
+.consola-conversation
+  .cui-timeline-row:has(.cui-assistant-message > .cui-msg-meta):has(
+    + .cui-timeline-row:is([data-entry-kind="working"], [data-entry-kind="turn_fold"])
+  ) {
+  padding-bottom: 12px;
 }
 
 .consola-conversation .cui-msg:is(:hover, :focus-within) .cui-msg-meta {
   opacity: 1;
 }
 
+/* On a touch screen there is no hover: the line is there, large enough to press, and has its room. */
 @media (pointer: coarse) {
   .consola-conversation .cui-msg-meta {
     opacity: 1;
+  }
+
+  .consola-conversation .cui-assistant-message > .cui-msg-meta {
+    position: static;
+    height: 24px;
+    margin-top: var(--space-1);
+  }
+
+  .consola-conversation .cui-assistant-message > .cui-msg-meta .cui-msg-action {
+    height: 24px;
   }
 }
 
 /* A time reads the same under a message and at the end of a line. */
 .consola-conversation :is(.cui-msg-time, .cui-log-time) {
-  color: var(--gray-10);
+  color: var(--gray-11);
   font-size: var(--font-size-1);
   font-variant-numeric: tabular-nums;
 }
