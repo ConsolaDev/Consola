@@ -170,6 +170,7 @@ export const IPC_CHANNELS = {
   CONVERSATION_PORT: 'conversation:port', // Main → preload: the port, under its ask's request id
   CONVERSATION_ANSWER_FOLDER: 'conversation:answer-folder', // The person's answer to the folder question main last put for a session
   CONVERSATION_APP_DOCUMENT_ADDRESS: 'conversation:app-document-address', // Where an MCP app's saved document is served for this window, by session and attachment id
+  CONVERSATION_READ_IMAGE: 'conversation:read-image', // A picture on this computer that an answer embeds by its path, for a window that holds the session's workspace
 
   // Window identity (main -> one renderer)
   WINDOW_WORKSPACE_CHANGED: 'window:workspace-changed',

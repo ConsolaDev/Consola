@@ -6,6 +6,8 @@
  *   with its alt text and its host; or plain text saying so, when the address is not a web
  *   address or the image sits inside a link already (`[![](image)](address)`), since a link may
  *   not hold another;
+ * - an `<img>` whose `src` is a local path stays an element without its `srcset` when the app reads
+ *   local images (`loadsLocal`): `Markdown.tsx` draws it from the bytes the app hands it;
  * - an allowed `<img>` loads lazily, without a referrer, and loses a `srcset` that is not a
  *   simple list of allowed images (`allowedSrcset`), keeping its `src`;
  * - a `<source>` (inside `<picture>`) whose `srcset` is not one is removed, and so is every
@@ -18,7 +20,7 @@
  */
 import type { Element, ElementContent, Root, RootContent } from 'hast';
 
-import { allowedSrcset, imageHost, imageSourceAllowed } from './imagePolicy.ts';
+import { allowedSrcset, imageHost, imageSourceAllowed, localImagePath } from './imagePolicy.ts';
 import type { ImagePolicy } from './imagePolicy.ts';
 
 const text = (value: string): ElementContent => ({ type: 'text', value });
@@ -74,6 +76,7 @@ function imageAllowed(policy: ImagePolicy, element: Element): boolean {
 
 function visit(
   policy: ImagePolicy,
+  loadsLocal: boolean,
   children: Array<RootContent | ElementContent>,
   inPicture = false,
   inLink = false,
@@ -83,6 +86,11 @@ function visit(
     if (child?.type !== 'element') continue;
     if (child.tagName === 'img') {
       if (!imageAllowed(policy, child)) {
+        const src = stringProperty(child, 'src');
+        if (loadsLocal && src !== undefined && localImagePath(src) !== null) {
+          delete child.properties.srcSet;
+          continue;
+        }
         children[index] = blockedImageElement(
           stringProperty(child, 'src'),
           stringProperty(child, 'alt'),
@@ -116,7 +124,7 @@ function visit(
         candidate.properties.srcSet = drawn;
         return true;
       });
-      visit(policy, child.children, true, inLink);
+      visit(policy, loadsLocal, child.children, true, inLink);
       continue;
     }
     if (child.tagName === 'source' && !inPicture) {
@@ -125,13 +133,13 @@ function visit(
       index -= 1;
       continue;
     }
-    visit(policy, child.children, false, inLink || child.tagName === 'a');
+    visit(policy, loadsLocal, child.children, false, inLink || child.tagName === 'a');
   }
 }
 
-/** The rehype plugin: `[rehypeImagePolicy, policy]`, after `rehype-sanitize`. */
-export function rehypeImagePolicy(policy: ImagePolicy) {
+/** The rehype plugin: `[rehypeImagePolicy, policy, loadsLocal]`, after `rehype-sanitize`. */
+export function rehypeImagePolicy(policy: ImagePolicy, loadsLocal = false) {
   return (tree: Root): void => {
-    visit(policy, tree.children);
+    visit(policy, loadsLocal, tree.children);
   };
 }

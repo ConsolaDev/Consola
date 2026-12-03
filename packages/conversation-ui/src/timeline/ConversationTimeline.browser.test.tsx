@@ -413,3 +413,63 @@ describe('where the thread stands', () => {
     expect(scroller.scrollHeight).toBe(scroller.clientHeight);
   });
 });
+
+describe('pictures on the conversation’s own computer', () => {
+  it('load without moving what the person reads, scrolling up, down and up again', async () => {
+    const canvas = new OffscreenCanvas(1600, 1000);
+    canvas.getContext('2d')?.fillRect(0, 0, 1600, 1000);
+    const picture = await canvas.convertToBlob({ type: 'image/png' });
+    const loadLocalImage = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return picture;
+    };
+    const items = conversation(60).map((item, index) =>
+      index % 6 === 0
+        ? userMessage(`user-${index}`, index, `A picture\n\n![shot](/tmp/${index}.png)`)
+        : item,
+    );
+    const { container } = await render(
+      <ConversationTimeline loadLocalImage={loadLocalImage} projection={projectionOf(items)} />,
+    );
+    const scroller = scrollerOf(container);
+    const loaded = async () => {
+      await expect
+        .poll(async () => {
+          await frames(2);
+          return container.querySelector('[data-loading-image]');
+        })
+        .toBeNull();
+    };
+    await loaded();
+    await settledAtEnd(scroller);
+    expect(container.querySelector('img')).not.toBeNull();
+
+    const rowsInView = () => {
+      const view = scroller.getBoundingClientRect();
+      const tops = new Map<string | undefined, number>();
+      for (const row of container.querySelectorAll<HTMLElement>('.cui-timeline-row')) {
+        const { top, bottom } = row.getBoundingClientRect();
+        if (bottom > view.top && top < view.bottom) tops.set(row.dataset.index, top);
+      }
+      return tops;
+    };
+    let compared = 0;
+    for (const step of [-150, 150, -150]) {
+      for (let moves = 0; moves < 10; moves += 1) {
+        const before = rowsInView();
+        await act(async () => {
+          scroller.scrollTop += step;
+          scroller.dispatchEvent(new Event('scroll'));
+        });
+        await loaded();
+        for (const [index, top] of rowsInView()) {
+          const was = before.get(index);
+          if (was === undefined) continue;
+          compared += 1;
+          expect(Math.abs(top - (was - step)), `row ${index}`).toBeLessThanOrEqual(2);
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(30);
+  });
+});

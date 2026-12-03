@@ -246,6 +246,16 @@ Drawing an answer fetches every image URL in it, and a URL can carry data out
   plain text when the address is not a web address, or when the image sits
   inside a link already (`[![](image)](address)`), since a link may not hold
   another.
+- **A picture on the conversation's own computer** (`![a screenshot](/tmp/shot.png)`,
+  which the harnesses' instructions tell agents to write) is the app's to read:
+  with `loadLocalImage`, an absolute path (`localImagePath`, never `//host`) is
+  drawn from the bytes the app hands back, as a `blob:` URL
+  (`markdown/LocalImage.tsx`), and the page never loads the path. It is drawn once
+  decoded, and holds its last size while it loads again, so a row redrawn as it
+  scrolls into sight does not move what the person reads; the timeline keeps
+  their place as one above the view grows. Without it, or
+  when the app reads none, it is a refused image like any other. The path is
+  untrusted, so the app decides which files it reads; cloud-web gives none.
 - A `srcset` is kept only when it is a simple list (`allowedSrcset`): split
   on every comma, each candidate is a URL alone or a URL then one width or
   density descriptor (`640w`, `2x`, `1.5x`), no URL holds whitespace, a comma

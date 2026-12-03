@@ -301,3 +301,73 @@ describe('images', () => {
     expect(requested.filter((url) => url.includes('/blocked/'))).toEqual([]);
   });
 });
+
+describe('a picture on the conversation’s own computer', () => {
+  const PNG = Uint8Array.from(
+    atob(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    ),
+    (char) => char.charCodeAt(0),
+  );
+  const draw = (text: string, loadLocalImage?: (path: string) => Promise<Blob | undefined>) =>
+    render(
+      <ConversationViewContext.Provider
+        value={{ imagePolicy: makeImagePolicy([]), loadLocalImage }}
+      >
+        <Markdown text={text} />
+      </ConversationViewContext.Provider>,
+    );
+
+  it('is drawn from the bytes the app reads, and its path is never loaded', async () => {
+    const asked: string[] = [];
+    const { container } = await draw(
+      '![the shot](</tmp/local only/shot.png>)\n\n<img src="/tmp/raw.png" srcset="/tmp/set.png 2x">',
+      async (path) => {
+        asked.push(path);
+        return new Blob([PNG], { type: 'image/png' });
+      },
+    );
+    await expect.poll(() => container.querySelectorAll('img').length).toBe(2);
+    await imagesSettled(container);
+    expect(asked).toEqual(['/tmp/local only/shot.png', '/tmp/raw.png']);
+    for (const image of container.querySelectorAll('img')) {
+      expect(image.getAttribute('src')).toMatch(/^blob:/);
+      expect(image.getAttribute('srcset')).toBeNull();
+      expect(image.naturalWidth).toBe(1);
+    }
+    expect(container.querySelector('img')?.alt).toBe('the shot');
+    const requests = await commands.pageRequests();
+    expect(requests.filter((url) => /local%20only|\/tmp\/(raw|set)/.test(url))).toEqual([]);
+  });
+
+  it('is refused in words when the app reads none, a broken one, fails, or reads no files', async () => {
+    const text = '![the shot](/tmp/gone.png)';
+    const broken = async () => new Blob([PNG.slice(0, 20)], { type: 'image/png' });
+    for (const load of [
+      async () => undefined,
+      broken,
+      () => Promise.reject(new Error('no')),
+      undefined,
+    ]) {
+      const { container } = await draw(text, load);
+      await expect
+        .poll(() => container.querySelector('[data-blocked-image]')?.textContent)
+        .toBe('Image not loaded: the shot');
+      expect(container.querySelector('img')).toBeNull();
+    }
+  });
+
+  it('is never asked for by an address that is not an absolute path', async () => {
+    const asked: string[] = [];
+    const { container } = await draw(
+      '![a](//evil.sprocket.test/a.png) ![b](shot.png) ![c](/%2Fevil/b.png) ![d](https:/evil/c.png)',
+      async (path) => {
+        asked.push(path);
+        return undefined;
+      },
+    );
+    await frames();
+    expect(container.querySelectorAll('[data-blocked-image]')).toHaveLength(4);
+    expect(asked).toEqual([]);
+  });
+});

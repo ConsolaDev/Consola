@@ -800,6 +800,8 @@ contextBridge.exposeInMainWorld('conversationAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_ANSWER_FOLDER, sessionId, answer),
   appDocumentAddress: (sessionId, attachmentId) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS, sessionId, attachmentId),
+  readImage: (sessionId, path) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_READ_IMAGE, sessionId, path),
 } satisfies ConversationAPI);
 
 // Electron's bridge cannot pass a MessagePort, so a conversation's port goes on to the page from

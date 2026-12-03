@@ -969,6 +969,8 @@ export function installMock() {
     }),
     // No host runs, so no app document is served.
     appDocumentAddress: async () => null,
+    // The page reads no file of the visitor's computer.
+    readImage: async () => null,
   };
   // The demo has no secrets: no automation names one, and nothing is bound.
   const secretsAPI: Window['secretsAPI'] = {

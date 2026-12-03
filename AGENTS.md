@@ -816,7 +816,7 @@ Bridge services are in `src/renderer/services/`:
 - `gitBridge.ts` - Git status
 - `browserBridge.ts` - In-app browser tabs and page actions
 - `labsBridge.ts` - Which hidden sections this computer turned on
-- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, and an MCP app's document address
+- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, an MCP app's document address, and a picture an answer embeds by its path
 
 The website's demo runs the renderer against a hand-written stand-in for the
 whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
@@ -1057,6 +1057,14 @@ socket is running any binary as the person, so:
   app is drawn in its tool's place, from the document main serves (below).
   Mounting it takes the keyboard into the composer, as a terminal's pane
   does; `keyboardToConversation` finds it there too.
+- **A picture an answer embeds by its path is main's to read**
+  (`conversation:read-image`, `machineHost/localImages.ts`): only for a
+  conversation of the window's workspace, only a regular file whose bytes are
+  a raster picture of at most 20 MiB, and only in the home folder, the temporary
+  folders or the session's own (checked before the disk is touched, so naming
+  a network mount reaches no server, and again on the real path), a few at a
+  time. The view draws it from
+  a `blob:` URL (`loadLocalImage`), so `img-src` is unchanged.
 - **An MCP app's document is main's to serve (42.43, CON-211).** It is
   untrusted HTML, which the machine host saved for the session's thread
   (`userdata/attachments` in its state folder, shared by every session), and
@@ -2549,7 +2557,7 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
-- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, and where an MCP app's saved document is served for the window (`conversation:app-document-address`)
+- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, a picture an answer embeds by its path (`conversation:read-image`), and where an MCP app's saved document is served for the window (`conversation:app-document-address`)
 
 Every terminal message carries `instanceId`; there is one terminal per session.
 

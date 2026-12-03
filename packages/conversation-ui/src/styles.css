@@ -957,6 +957,15 @@
   border-radius: var(--radius-2);
 }
 
+/* A picture drawn before, loading again: its place, at the size it was drawn. */
+.consola-conversation .cui-image-loading {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: var(--radius-2);
+  background: var(--gray-a2);
+  vertical-align: middle;
+}
+
 .consola-conversation .cui-markdown input[type="checkbox"] {
   margin: 0 0.4em 0 0;
   vertical-align: middle;
