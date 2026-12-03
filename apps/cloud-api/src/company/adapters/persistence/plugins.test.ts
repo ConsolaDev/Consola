@@ -211,6 +211,7 @@ describe('what a workspace makes Consola keep', () => {
           now: iso(at),
           nextSyncAt: iso(at + 100),
           cut: null,
+          isRoundOver: true,
         });
         if (random(2) === 0) {
           const rows = await database.db.select().from(pluginEntries);

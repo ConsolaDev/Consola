@@ -7,6 +7,7 @@ import {
   DAILY_SYNC_SECONDS,
   folderKey,
   isoOf,
+  isSilenceOver,
   nextDailySync,
   stopWords,
   SYNC_CUT_OFF_SECONDS,
@@ -17,6 +18,7 @@ import {
 } from '../../shared/pluginSync.js';
 import type {
   AskedPlace,
+  EntriesRead,
   EntryToSync,
   FolderSource,
   FolderState,
@@ -292,6 +294,12 @@ function entryToSync(
 const isOfFolder = (row: RowFacts | null, place: EntryToSync['place']): boolean =>
   place.kind === 'folder' && row?.folder?.key === folderKey(place.folder);
 
+/** Whether an entry is a folder of a kept list's own repository, whose plugins are read for everyone. */
+const isOwnOfKept = (key: CatalogKey, list: PublicList, { place }: EntryToSync): boolean =>
+  keptListOf(key) !== null &&
+  place.kind === 'folder' &&
+  sameRepository(place.folder.repository, list.repository);
+
 /**
  * The entries a sync reads: those some workspace installed, where there is something to ask (the
  * entry leads to another folder or commit than was read, names a branch, or was refused), and, of a
@@ -303,14 +311,38 @@ function entriesOfSync(
   entries: readonly EntryToSync[],
   installed: ReadonlySet<string>,
 ): EntryToSync[] {
-  const isKept = keptListOf(key) !== null;
-  return entries.filter(({ name, row, place }) => {
-    const isOwn =
-      place.kind === 'folder' && sameRepository(place.folder.repository, list.repository);
-    if (isKept && isOwn) return true;
+  return entries.filter((entry) => {
+    const { name, row, place } = entry;
+    if (isOwnOfKept(key, list, entry)) return true;
     if (!installed.has(name) || place.kind === 'refused') return false;
     return place.kind === 'ask' || row?.state === 'refused' || !isOfFolder(row, place);
   });
+}
+
+/**
+ * How a list that workspaces share stands after a sync that left some of its plugins, and when the next
+ * one goes on. A limit is said, with no plugin named. A GitHub that did not answer is the list's own
+ * failure only where its sync reads for everyone, a kept list's own folders: of a plugin that is read
+ * since some workspace installed it, nothing is said (`said` null).
+ */
+function cutOf(
+  key: CatalogKey,
+  list: PublicList,
+  entries: readonly EntryToSync[],
+  read: Pick<EntriesRead<Plugin>, 'left' | 'silent' | 'limit'>,
+  now: number,
+): { nextAt: number; said: Pick<SyncStop, 'state' | 'problem'> | null } {
+  const silent = new Set(read.silent);
+  const limited = read.left.filter((name) => !silent.has(name));
+  if (limited.length > 0) {
+    const { nextAt, ...said } = cutWords({ stop: read.limit, left: limited }, now, true);
+    return { nextAt, said };
+  }
+  const left = entries.flatMap((entry) =>
+    silent.has(entry.name) && isOwnOfKept(key, list, entry) ? [entry.name] : [],
+  );
+  const { nextAt, ...said } = cutWords({ stop: { kind: 'unavailable' }, left }, now, true);
+  return { nextAt, said: left.length > 0 ? said : null };
 }
 
 /** Reads that note what they find of each repository. */
@@ -573,7 +605,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     const kept = [...same].filter((name) => !reached.has(name));
     const now = clock.nowSeconds();
     const isCut = read.left.length > 0;
-    const cut = isCut ? cutWords(read, now) : null;
+    const isSilent = isSilenceOver(read, started.roundAt, now);
+    const cut = isCut ? cutOf(key, list, entries, read, now) : null;
+    const nextAt = cut === null || isSilent ? daily() : cut.nextAt;
     const saved = await store.saveSync(key, startedAt, {
       list,
       written: read.written,
@@ -584,8 +618,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       noRoom: read.noRoom,
       most: syncLimits,
       now: isoOf(now),
-      nextSyncAt: isoOf(cut?.nextAt ?? daily()),
-      cut,
+      nextSyncAt: isoOf(nextAt),
+      cut: cut?.said ?? null,
+      isRoundOver: !isCut || isSilent,
     });
     if (saved === 'superseded') return { kind: 'busy' };
     if (now - cleanedAt >= CLEAN_UP_SECONDS) await cleanUp();

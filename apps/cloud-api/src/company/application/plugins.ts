@@ -219,6 +219,23 @@ function syncedAtOf(source: StoredSource, kind: SourceKind): string | null {
   return kind === 'link' && addedAt > listing.readAt ? addedAt : listing.readAt;
 }
 
+/**
+ * Of a public list, the plugins this workspace installed whose newest version was not read: GitHub does
+ * not answer for one, say. The list is shared, so its own words name no plugin some workspace has.
+ */
+function unreadOf(source: StoredSource, installs: readonly PluginInstall[]): PluginProblem[] {
+  const unread = installs.filter(
+    ({ sourceId, name }) =>
+      sourceId === source.sourceId &&
+      entryOf(source.listing.marketplace, name) !== null &&
+      entryStateOf(source, name) === undefined,
+  );
+  return unread.map(({ name }) => ({
+    path: '',
+    message: `The newest version of ${name} could not be read yet. What is installed keeps working.`,
+  }));
+}
+
 function sourceView(
   source: StoredSource,
   installs: readonly PluginInstall[],
@@ -249,7 +266,8 @@ function sourceView(
     description: kept?.description ?? listing.marketplace.description,
     pluginCount: listing.pluginCount,
     readCount: kind === 'private' ? read() : null,
-    problems: listing.problems,
+    problems:
+      kind === 'private' ? listing.problems : [...listing.problems, ...unreadOf(source, installs)],
     syncState: sync.state === 'waiting' ? 'failed' : sync.state,
     syncWaiting: isWaiting,
     syncedAt: syncedAtOf(source, kind),

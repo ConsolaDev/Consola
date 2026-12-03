@@ -2573,7 +2573,8 @@ installs, updates and runs read what was stored.
   is known) or `failed` (GitHub did not answer). Only what is read or refused is
   kept, and nothing goes on without a page asking. Of a private source nothing is
   asked: the answer is how its sync left the plugin and what it needs, and while
-  one of them is not read it is `waiting`, with the next sync's time. What is stored is right, and
+  one of them is not read it is `waiting`, with the next sync's time. What is
+  stored is right, and
   nothing is asked, while the row is of the same entry, leads where the entry
   leads now (a branch: asked in the last 20 hours), and its repository was found
   public in the last 20 hours. A reading that has started serves everyone who
@@ -2666,11 +2667,21 @@ installs, updates and runs read what was stored.
   reads each plugin back, one at a time, to parse it. One sync reads at most
   `SYNC_LIMITS` (300 plugins, 64 MiB of text, five minutes). What is past them,
   or a limit of GitHub's stops, is left for the next sync: the marketplace says
-  how many and names a few. The next one takes the longest unread first. An
-  entry is read whole or left as it was, and one whose words changed but was
-  not read yet is `pending`. Asking GitHub ends at 60% of the time, so downloads
+  how many, and a private one names a few. The next one takes the longest unread
+  first. An entry is read whole or left as it was, and one whose words changed but
+  was not read yet is `pending`. Asking GitHub ends at 60% of the time, so downloads
   always get some. An entry that pins a commit its repository lacks is refused
   alone: a private repository is lost only when it cannot be found itself.
+- **One plugin GitHub never answers for costs little.** When that is all a sync
+  left, the list is synced again in an hour, three times
+  (`SILENCE_RETRY_SECONDS`, counted from `sync_round_at`), and then daily
+  (`isSilenceOver`). That ends the round of syncs, so branches are asked again
+  too. A public list is no failure for it and says nothing of it, unless it is
+  a kept list's own folder, which is read for everyone. A workspace that
+  installed the plugin is told in its own view of the source's `problems`
+  (`unreadOf`).
+- **A list that workspaces share names no plugin in its own words**
+  (`cutWords`, `leftOutWords`): its syncs read what some workspace installed.
 - **A sync that only waits is not a failure.** One a limit stopped (GitHub's, its
   share of reads, or `SYNC_LIMITS`) is kept as `waiting`; one that went wrong
   (GitHub did not answer, the repository or its list cannot be read) as `failed`
@@ -2738,13 +2749,12 @@ installs, updates and runs read what was stored.
   marketplaces and all its installs may make Consola keep 2 GiB, wherever it
   is stored (`workspaceStored`), counted under the workspace's lock. A plugin
   there is no room for is `refused` in words, or its stored version stays when
-  it has one, and the marketplace names it in `problems`. What is installed is
-  not touched.
+  it has one, and a private marketplace names it in `problems`. What is installed
+  is not touched.
 - **What GitHub did not answer for is not read, and never refused.** It says
   nothing of a plugin: a version already stored stays as it was, and one with
   none is kept as `unread`, which no page is shown and which only puts it behind
-  the others next time. The sync says how many are still to read and goes on in
-  an hour, and a plugin that needs one of them has no plan until it is read.
+  the others next time. The sync goes on in an hour, and a plugin that needs one of them has no plan until it is read.
 - **A refusal about a repository is asked again.** A repository that was hidden,
   gone, or answered 404 once says nothing of a plugin's files. So its refusal is
   kept with no folder and no commit (`isUnread`), and is asked again: by the next

@@ -299,6 +299,8 @@ export type SyncedListing = {
   nextSyncAt: string;
   /** Why it left some for the next one, and how that stands, or null when it reached them all. */
   cut: Pick<SyncStop, 'state' | 'problem'> | null;
+  /** Whether the next sync begins a round of syncs, rather than go on with this one's. */
+  isRoundOver: boolean;
 };
 
 /**

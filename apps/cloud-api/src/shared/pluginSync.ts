@@ -41,6 +41,12 @@ export const DAILY_SPREAD_SECONDS = 2 * 60 * 60;
 /** A sync that failed for GitHub's not answering is tried again after this. */
 export const FAILED_SYNC_RETRY_SECONDS = 60 * 60;
 /**
+ * Plugins GitHub does not answer for are asked of again that often for this long, so three times. Then
+ * they wait for the daily sync, which asks as often again: no plugin has its list synced every hour
+ * for good.
+ */
+export const SILENCE_RETRY_SECONDS = 3 * FAILED_SYNC_RETRY_SECONDS;
+/**
  * A sync started this long ago that never finished was cut off (the process stopped). Well over
  * what one may take (`SYNC_LIMITS.seconds`), so it is never one that still runs.
  */
@@ -114,30 +120,47 @@ export function stopWords(stop: ReadStop, now: number): SyncStop {
 /** The most names a sync's words give of the plugins it left. */
 const NAMED_MAX = 5;
 
-function leftWords(left: readonly string[]): string {
+function leftWords(left: readonly string[], isShared: boolean): string {
   const named = left.slice(0, NAMED_MAX).join(', ');
   const more = left.length - NAMED_MAX;
-  const which = more > 0 ? `${named} and ${more} more` : named;
+  const which = isShared ? '' : `: ${more > 0 ? `${named} and ${more} more` : named}`;
   return left.length === 1
-    ? `One plugin is still to read: ${which}.`
-    : `${left.length} plugins are still to read: ${which}.`;
+    ? `One plugin is still to read${which}.`
+    : `${left.length} plugins are still to read${which}.`;
 }
 
 /**
- * What a sync that left some plugins unread says, naming them (their names are letters, digits,
- * `.`, `_` and `-`, as factory-spec reads them), and when it goes on.
+ * What a sync that left some plugins unread says, and when it goes on. It names a few of them (their
+ * names are letters, digits, `.`, `_` and `-`, as factory-spec reads them), but for a list workspaces
+ * share (`isShared`): its syncs read what some workspace installed, which is nobody else's business.
  */
 export function cutWords(
   cut: { stop: ReadStop | null; left: readonly string[] },
   now: number,
+  isShared = false,
 ): SyncStop {
-  const left = leftWords(cut.left);
+  const left = leftWords(cut.left, isShared);
   if (cut.stop === null) {
     const problem = `It holds more than one sync reads, so it goes on in a few minutes. ${left}`;
     return { state: 'waiting', problem, nextAt: now };
   }
   const stopped = stopWords(cut.stop, now);
   return { ...stopped, problem: `${stopped.problem} ${left}` };
+}
+
+/**
+ * Whether all a sync left is what GitHub did not answer for, and its round of syncs asked often enough
+ * (`SILENCE_RETRY_SECONDS`): then the round is over, and the next one is the daily sync's.
+ */
+export function isSilenceOver(
+  { left, silent }: { left: readonly string[]; silent: readonly string[] },
+  roundAt: string | null,
+  now: number,
+): boolean {
+  const isAllSilent = left.length > 0 && silent.length === left.length;
+  return (
+    isAllSilent && roundAt !== null && now - Date.parse(roundAt) / 1000 >= SILENCE_RETRY_SECONDS
+  );
 }
 
 /**
@@ -286,6 +309,8 @@ export type EntriesRead<Summary> = {
    * one GitHub did not answer for that was not ready: that one is not read (`written`).
    */
   left: string[];
+  /** Of `left`, those GitHub did not answer for, or was not asked of once it did not answer. */
+  silent: string[];
   /** The rows of `left` that stay. */
   leftStay: string[];
   /** Of `written`, those whose own row may stay in their place: it is of the very same entry. */
@@ -296,6 +321,8 @@ export type EntriesRead<Summary> = {
   noRoom: string[];
   /** What stopped it, when GitHub or a share of it did. */
   stop: ReadStop | null;
+  /** The limit, GitHub's or a share, that did: null when none did. */
+  limit: ReadStop | null;
 };
 
 export type EntriesSync<Files, Summary> = {
@@ -352,11 +379,13 @@ export async function syncEntries<Files, Summary>(
     unchanged: [],
     reachedBefore: [],
     left: [],
+    silent: [],
     leftStay: [],
     mayStay: [],
     dropped: [],
     noRoom: [],
     stop: null,
+    limit: null,
   };
   /** There is no room for it: its row stays, or one says so. */
   const passOver = ({ name, row }: EntryToSync) => {
@@ -375,6 +404,7 @@ export async function syncEntries<Files, Summary>(
       silence = stop;
       result.written.set(name, { state: 'unread', folder: null });
       result.left.push(name);
+      result.silent.push(name);
     }
   };
   const isOut = (tally: Map<FolderHome, number>, home: FolderHome) => {
@@ -388,8 +418,10 @@ export async function syncEntries<Files, Summary>(
   // Asking which commit a ref names and downloading are limited apart, and each home's apart.
   const askStopped = new Map<FolderHome, ReadStop>();
   const readStopped = new Map<FolderHome, ReadStop>();
-  const leave = ({ name, row }: EntryToSync) => {
+  /** It is left for the next sync: for `stop`, when one kept it from being asked of or downloaded. */
+  const leave = ({ name, row }: EntryToSync, stop?: ReadStop | null) => {
     result.left.push(name);
+    if (stop?.kind === 'unavailable') result.silent.push(name);
     if (row) result.leftStay.push(name);
   };
 
@@ -415,8 +447,9 @@ export async function syncEntries<Files, Summary>(
       result.reachedBefore.push(name);
       continue;
     }
-    if (askStopped.has(place.home) || nowSeconds() >= asksEnd) {
-      leave(entry);
+    const askStop = askStopped.get(place.home);
+    if (askStop || nowSeconds() >= asksEnd) {
+      leave(entry, askStop);
       continue;
     }
     const asked = await place.ask();
@@ -436,12 +469,14 @@ export async function syncEntries<Files, Summary>(
   const states = new Map<string, FolderState>();
   /** Stored folders there was no asking of whether they are still public. */
   const unasked = new Set<string>();
+  const knownStop = new Map<FolderHome, ReadStop | null>();
   for (const home of ['private', 'public'] as const) {
     const folders = folded.map(({ folder }) => folder).filter((folder) => folder.home === home);
     if (folders.length === 0) continue;
     const known = await sources[home].known(folders, checksEnd);
     for (const [key, state] of known.states) states.set(`${home} ${key}`, state);
     for (const key of known.unasked) unasked.add(`${home} ${key}`);
+    knownStop.set(home, known.stop);
     if (known.stop && !askStopped.has(home)) askStopped.set(home, known.stop);
   }
   const groups = new Map<string, SyncFolder[]>();
@@ -517,7 +552,7 @@ export async function syncEntries<Files, Summary>(
     const { name, row } = entry;
     const state = states.get(homeKey(folder));
     if (unasked.has(homeKey(folder))) {
-      leave(entry);
+      leave(entry, knownStop.get(folder.home));
       continue;
     }
     if (isRefusedAsBefore({ entry, folder })) {
@@ -531,7 +566,7 @@ export async function syncEntries<Files, Summary>(
         result.noRoom.push(name);
         passOver(entry);
       } else if (stop) unanswered(entry, stop);
-      else leave(entry);
+      else leave(entry, readStopped.get(folder.home));
       continue;
     }
     if (state.state === 'refused') {
@@ -567,5 +602,6 @@ export async function syncEntries<Files, Summary>(
   }
   const stops = [...askStopped.values(), ...readStopped.values()];
   result.stop = worstStop(silence === null ? stops : [...stops, silence]);
+  result.limit = worstStop(stops.filter(({ kind }) => kind !== 'unavailable'));
   return result;
 }

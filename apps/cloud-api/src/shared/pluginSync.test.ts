@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { NO_SUCH_REF, placeOf } from './pluginPlace.js';
-import { cutWords, folderKey, resetOf, stopWords, syncEntries } from './pluginSync.js';
+import {
+  cutWords,
+  folderKey,
+  isSilenceOver,
+  resetOf,
+  stopWords,
+  syncEntries,
+} from './pluginSync.js';
 import type {
   AskedPlace,
   EntryToSync,
@@ -424,6 +431,30 @@ describe('syncEntries', () => {
       expect(read.left).toEqual(names(9));
       expect([...read.written.keys()]).toEqual(names(3));
       expect(read.stop).toEqual({ kind: 'unavailable' });
+      // All of it for GitHub's silence, the plugins it was not asked of any more included.
+      expect([read.silent, read.limit]).toEqual([names(9), null]);
+    });
+
+    it('is told apart from a limit, which left others', async () => {
+      const limited = { kind: 'rate-limited', resetsAt: null } as const;
+      const { sync } = running({
+        limits: { foldersPerDownload: 1 },
+        refuses: ({ path }) => (path === 'p0' ? { kind: 'unavailable' } : limited),
+      });
+      const read = await sync(names(3).map((name) => at(name)));
+      expect([read.left, read.silent, read.limit]).toEqual([names(3), ['p0'], limited]);
+    });
+
+    it('is asked of again for three hours, then not in that round of syncs', () => {
+      const roundAt = new Date(AT * 1000).toISOString();
+      const all = { left: ['notes'], silent: ['notes'] };
+      expect(isSilenceOver(all, null, AT)).toBe(false);
+      expect(isSilenceOver(all, roundAt, AT + 3 * 3600 - 1)).toBe(false);
+      expect(isSilenceOver(all, roundAt, AT + 3 * 3600)).toBe(true);
+      // While a limit left others, the round goes on to them.
+      const some = { left: ['notes', 'review-kit'], silent: ['notes'] };
+      expect(isSilenceOver(some, roundAt, AT + 9 * 3600)).toBe(false);
+      expect(isSilenceOver({ left: [], silent: [] }, roundAt, AT + 9 * 3600)).toBe(false);
     });
   });
 });
@@ -451,6 +482,14 @@ describe('what a sync says', () => {
         '8 plugins are still to read: p0, p1, p2, p3, p4 and 3 more.',
     );
     expect(nextAt).toBe(AT);
+  });
+
+  it('names none of a list that workspaces share', () => {
+    const one = cutWords({ stop: null, left: ['notes'] }, AT, true);
+    expect(one.problem).toMatch(/One plugin is still to read\.$/);
+    expect(cutWords({ stop: null, left: names(8) }, AT, true).problem).toMatch(
+      /8 plugins are still to read\.$/,
+    );
   });
 
   it('waits for a limit, and failed only when something went wrong', () => {

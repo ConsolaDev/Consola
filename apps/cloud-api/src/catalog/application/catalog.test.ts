@@ -394,7 +394,8 @@ describe('a sync', () => {
     expect(await statesOf(key)).toEqual({ a: 'ready', b: 'ready' });
     const { sync } = await listingOf(key);
     expect(sync).toMatchObject({ state: 'waiting' });
-    expect(sync.problem).toContain('3 plugins are still to read: c, d, e.');
+    // A list is shared: which of its plugins someone installed is said to nobody else.
+    expect(sync.problem).toMatch(/3 plugins are still to read\.$/);
 
     expect(await catalog.syncDue()).toBe(1);
     expect(await statesOf(key)).toMatchObject({ c: 'ready', d: 'ready' });
@@ -475,7 +476,7 @@ describe('how much one marketplace may hold', () => {
     expect(listing.entries.three).toMatchObject({
       problem: expect.stringContaining('holds more than the 9000 bytes Consola keeps of one'),
     });
-    expect(listing.problems.at(-1)?.message).toContain('three');
+    expect(listing.problems.at(-1)?.message).toMatch(/one plugin was left out .* stored\.$/);
 
     const second = push({ ...list, ...big('one', 1500), ...big('two', 4000), ...big('three', 10) });
     now += 600;
@@ -1369,13 +1370,72 @@ describe('a list Consola keeps', () => {
     expect(entries).toEqual({});
     expect(sync).toMatchObject({
       state: 'failed',
-      problem: expect.stringMatching(/^GitHub did not answer. 2 plugins are still to read: /),
+      problem: 'GitHub did not answer. 2 plugins are still to read.',
       nextSyncAt: new Date((now + 3600) * 1000).toISOString(),
     });
     expect(await catalog.read(key, 'notes', SPROCKET)).toEqual({ state: 'ready' });
     now += 3600;
     await catalog.syncDue();
     expect(await statesOf(key)).toEqual({ notes: 'ready', 'review-kit': 'ready' });
+  });
+
+  describe('with an installed plugin elsewhere that GitHub never answers for', () => {
+    /** One round each ten minutes, as the process runs them, and how many of them synced the list. */
+    const syncsIn = async (catalog: Catalog, hours: number) => {
+      let syncs = 0;
+      for (let round = 0; round < hours * 6; round++) {
+        now += 600;
+        await catalog.syncDue();
+        syncs += asked().filter((each) => each === `resolve ${LIST.repository}`).length;
+      }
+      return syncs;
+    };
+
+    it('is no failed list, and names it to nobody', async () => {
+      const { catalog, pinned, list } = setUp();
+      wanted = ['pinned'];
+      gitHub.state.unanswered.add('sprocket/pinned');
+      await catalog.syncDue();
+      const { sync, problems, entries } = await listingOf(key);
+      expect(sync).toMatchObject({ state: 'ok', problem: null, syncedCommit: expect.any(String) });
+      expect(entries.pinned).toBeUndefined();
+      expect(JSON.stringify([sync, problems])).not.toContain('pinned');
+      // Nor one whose version changed since.
+      gitHub.state.unanswered.clear();
+      await catalog.read(key, 'pinned', SPROCKET);
+      expect(await statesOf(key)).toMatchObject({ pinned: 'ready' });
+      list.push(kept(pinned.push(pluginFiles('', 'pinned', 'Newer.'))));
+      gitHub.state.unanswered.add('sprocket/pinned');
+      now += 26 * HOUR;
+      await catalog.syncDue();
+      expect((await listingOf(key)).sync).toMatchObject({ state: 'ok', problem: null });
+    });
+
+    it('is asked of it every hour three times, then daily', async () => {
+      const { catalog } = setUp();
+      wanted = ['pinned'];
+      gitHub.state.unanswered.add('sprocket/pinned');
+      await catalog.syncDue();
+      gitHub.askedSince();
+      expect(await syncsIn(catalog, 12)).toBe(3);
+      expect(await syncsIn(catalog, 48)).toBeLessThanOrEqual(3 * 4);
+      // It is read as soon as GitHub answers for it.
+      gitHub.state.unanswered.clear();
+      await syncsIn(catalog, 26);
+      expect(await statesOf(key)).toMatchObject({ pinned: 'ready' });
+    });
+
+    it('is read daily of everything else', async () => {
+      const { catalog, moving } = setUp();
+      await catalog.syncDue();
+      await catalog.read(key, 'moving', SPROCKET);
+      wanted = ['pinned', 'moving'];
+      gitHub.state.unanswered.add('sprocket/pinned');
+      await syncsIn(catalog, 26);
+      const moved = moving.push(pluginFiles('', 'moving', 'Newer.'));
+      await syncsIn(catalog, 30);
+      expect((await listingOf(key)).entries.moving).toMatchObject({ commit: moved });
+    });
   });
 
   it('is never read of another repository that has its name', async () => {

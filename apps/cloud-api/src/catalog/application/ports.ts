@@ -120,8 +120,13 @@ export type SyncedListing = {
   most: Pick<SyncLimits, 'stored' | 'workspaceStored'>;
   now: string;
   nextSyncAt: string;
-  /** Why it left some for the next one, and how that stands, or null when it reached them all. */
+  /**
+   * Why it left some for the next one, and how that stands, as everyone sees it: null when nothing of
+   * the list itself is left.
+   */
   cut: Pick<SyncStop, 'state' | 'problem'> | null;
+  /** Whether the next sync begins a round of syncs, rather than go on with this one's. */
+  isRoundOver: boolean;
 };
 
 /** What opening one entry read: its new row, or null when the one it has is right. */

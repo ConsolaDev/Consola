@@ -2870,8 +2870,21 @@ describe('a private source’s plugins that GitHub did not answer for', () => {
       expect(await plugins.read(owner, id, name)).toEqual({ kind: 'read', reading: waiting });
     }
     expect(await plugins.read(owner, id, 'notes')).toMatchObject({ reading: { state: 'ready' } });
+    // Every hour three times, then daily: it never syncs every hour for good.
+    const hours = async () => {
+      const { nextSyncAt: next } = await sourceOf(id);
+      return Math.floor((Date.parse(next ?? '') / 1000 - now) / 3600);
+    };
+    const until: number[] = [];
+    for (let sync = 0; sync < 3; sync++) {
+      now += 3700;
+      await syncs.syncDue();
+      until.push(await hours());
+    }
+    expect(until).toEqual([0, 0, expect.any(Number)]);
+    expect(until[2]).toBeGreaterThanOrEqual(22);
     isSilent = false;
-    now += 3700;
+    now += 26 * 3600;
     await syncs.syncDue();
     expect(await states()).toMatchObject({ 'diff-tools': 'ready' });
     expect(await plugins.read(owner, id, 'review-kit')).toMatchObject({
@@ -3098,6 +3111,7 @@ describe('a private marketplace’s syncs', () => {
       now: at(now),
       nextSyncAt: at(now),
       cut: null,
+      isRoundOver: true,
     });
     expect(saved).toBe('superseded');
     const stopped = { state: 'failed', problem: 'stale', nextSyncAt: at(now) } as const;
@@ -3465,6 +3479,24 @@ describe('a link', () => {
     });
     expect((await store.everything(owner.workspaceId)).sources).toEqual([]);
     expect(gitHub.minted).toHaveLength(gitHub.revoked.length);
+  });
+});
+
+describe('a plugin installed from a public list, whose newer version is not read', () => {
+  it('is said to the workspace that installed it, and to no other', async () => {
+    await listLoaded();
+    await installed(LIST.sourceId, 'notes');
+    const problems = async (caller: typeof owner) =>
+      (await plugins.list(caller)).sources.find((each) => each.sourceId === LIST.sourceId)
+        ?.problems;
+    expect(await problems(owner)).toEqual([]);
+    // Its entry changed, and GitHub does not answer for it.
+    catalogState.isLazy = true;
+    const message =
+      'The newest version of notes could not be read yet. What is installed keeps working.';
+    expect(await problems(owner)).toEqual([{ path: '', message }]);
+    expect((await sourceOf(LIST.sourceId, member)).problems).toEqual([{ path: '', message }]);
+    expect(await problems(elsewhere)).toEqual([]);
   });
 });
 
