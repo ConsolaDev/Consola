@@ -5,11 +5,11 @@ import {
   PASS_TYPE,
 } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
-import { documentRefused, passRefused, preflight } from './answers.js';
+import { documentRefused, healthy, passRefused, preflight } from './answers.js';
 import { judgeGrant, readGrant } from './appDocuments.js';
 import { towardBrowser, towardHost } from './headers.js';
 import { bearerOf, judgePass, readPass } from './pass.js';
-import { kindOf } from './requests.js';
+import { isHealthProbe, kindOf } from './requests.js';
 import { hostSuffixOf, sessionOfHost } from './sessionHost.js';
 
 const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
@@ -65,6 +65,53 @@ describe('a request’s kind', () => {
     expect(kindOf('POST', '/api/auth/websocket-ticket/rpc')).toBe('with-pass');
     expect(kindOf('GET', '/ws')).toBe('with-pass');
     expect(kindOf('GET', '/mcp')).toBe('with-pass');
+    expect(kindOf('GET', '/healthz')).toBe('with-pass');
+  });
+
+  it('answers GET /healthz only on hosts outside every configured gateway suffix', async () => {
+    const suffixes = ['.sessions.localhost', '.apps.localhost', '.links.localhost'];
+    for (const host of [
+      '10.0.1.5',
+      '127.0.0.1',
+      'localhost',
+      '[::1]',
+      'session-gateway.default.svc.cluster.local',
+      'not-sessions.localhost',
+    ]) {
+      expect([host, isHealthProbe('GET', '/healthz', host, suffixes)]).toEqual([host, true]);
+    }
+    for (const host of [
+      `${SESSION}-0123456789abcdef0123.sessions.localhost`,
+      'bad.sessions.localhost',
+      'BAD.SESSIONS.LOCALHOST',
+      'bad.sessions.localhost.',
+      'sessions.localhost',
+      `${SESSION}-0123456789abcdef0123.apps.localhost`,
+      'bad.apps.localhost',
+      'apps.localhost',
+      `${SESSION}-5173.links.localhost`,
+      'bad.links.localhost',
+      'links.localhost',
+      '',
+    ]) {
+      expect([host, isHealthProbe('GET', '/healthz', host, suffixes)]).toEqual([host, false]);
+    }
+    for (const method of ['POST', 'HEAD', 'PUT', 'OPTIONS']) {
+      expect([method, isHealthProbe(method, '/healthz', '127.0.0.1', suffixes)]).toEqual([
+        method,
+        false,
+      ]);
+    }
+    for (const path of ['/', '/health', '/healthz/', '/healthz/extra']) {
+      expect([path, isHealthProbe('GET', path, '127.0.0.1', suffixes)]).toEqual([path, false]);
+    }
+
+    const answer = healthy();
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get('content-type')).toBe('application/json');
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(answer.headers.get('access-control-allow-origin')).toBeNull();
+    expect(await answer.json()).toEqual({ ok: true });
   });
 });
 

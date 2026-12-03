@@ -10,10 +10,15 @@ export type RelayConfig = {
   secret: string;
   /** `API_URL`: the API's origin, `http://127.0.0.1:3100` in development. */
   apiUrl: string;
-  /** `HOST` (`127.0.0.1` when unset): where both doors listen. */
+  /** `HOST` (`127.0.0.1` when unset): where the run door listens. */
   host: string;
   /** `RUN_PORT` (3300 when unset): the run door, for sandboxes. */
   runPort: number;
+  /**
+   * `INTERNAL_HOST` (`127.0.0.1` when unset, even when `HOST` is set): where the internal door
+   * listens, for the API alone.
+   */
+  internalHost: string;
   /** `INTERNAL_PORT` (3301 when unset): the internal door, for the API alone, never exposed. */
   internalPort: number;
   /**
@@ -104,9 +109,18 @@ export function loadConfig(env: Record<string, string | undefined>): RelayConfig
   }
 
   const host = value('HOST') || DEFAULT_HOST;
+  const internalHost = value('INTERNAL_HOST') || DEFAULT_HOST;
 
   if (problems.length > 0 || apiUrl === null || runPort === null || internalPort === null) {
     throw new ConfigError(problems);
   }
-  return { secret, apiUrl, host, runPort, internalPort, allowLoopback: loopback === 'true' };
+  return {
+    secret,
+    apiUrl,
+    host,
+    runPort,
+    internalHost,
+    internalPort,
+    allowLoopback: loopback === 'true',
+  };
 }
