@@ -2670,7 +2670,10 @@ installs, updates and runs read what was stored.
     workspace, and a person. A GitHub token later changes the reader
     `compose.ts` hands the catalog, for API calls only, and these numbers;
     downloads stay without one, so "anyone can read it" is still proved.
-  - A workspace connects at most `PRIVATE_SOURCES_MAX` (30) and installs at most
+  - A workspace has at most `LINKS_MAX` (30) links, those with something
+    installed and those looked up in the last two hours, counted as one is
+    written (400 `invalid_source` past it).
+    It connects at most `PRIVATE_SOURCES_MAX` (30) and installs at most
     `INSTALLED_MAX` (200 plugins, 16 MiB of files for agents and 8 MiB of what
     was read of them), counted as they are written, under an advisory lock of
     that workspace. Every write takes that lock first, then the marketplace's

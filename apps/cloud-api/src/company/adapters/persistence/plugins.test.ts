@@ -67,7 +67,7 @@ describe('what a workspace makes Consola keep', () => {
         addedAt: iso(NOW),
       };
       const list = listOf(sourceId, 0);
-      await store.insertSource(added, list, 10);
+      await store.insertSource(added, list, { private: 10, links: 10, unusedBefore: iso(0) });
     }
   }
 

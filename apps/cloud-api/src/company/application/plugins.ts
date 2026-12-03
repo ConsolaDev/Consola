@@ -12,7 +12,7 @@ import { mayManageConnections } from '../domain/connections.js';
 import { KEPT_LISTS, keptListOf } from '../../shared/pluginLists.js';
 import type { KeptList } from '../../shared/pluginLists.js';
 import { sameRepository } from '../../shared/pluginPlace.js';
-import { folderKey, NEVER_SYNCED } from '../../shared/pluginSync.js';
+import { folderKey, isoOf, NEVER_SYNCED, UNUSED_GRACE_SECONDS } from '../../shared/pluginSync.js';
 import type { FolderHome, SyncFacts } from '../../shared/pluginSync.js';
 import {
   ACCESS_LOST,
@@ -30,6 +30,7 @@ import {
   installFactsOf,
   isAccessLost,
   isSha,
+  LINKS_MAX,
   PRIVATE_SOURCES_MAX,
   mayReadSource,
   neededBy,
@@ -484,15 +485,16 @@ const TOO_MUCH_TO_REVIEW =
 const PRIVATE_FOLDER =
   'This repository is private. Link to the repository itself: all its plugins join your list.';
 
-const TOO_MANY_SOURCES = {
+const tooMany = (message: string) => ({
   kind: 'invalid-source' as const,
-  problems: [
-    {
-      path: 'link',
-      message: `A workspace has at most ${PRIVATE_SOURCES_MAX} private sources: remove one first.`,
-    },
-  ],
-};
+  problems: [{ path: 'link', message }],
+});
+const TOO_MANY_SOURCES = tooMany(
+  `A workspace has at most ${PRIVATE_SOURCES_MAX} private sources: remove one first.`,
+);
+const TOO_MANY_LINKS = tooMany(
+  `A workspace has at most ${LINKS_MAX} links. One that nothing is installed from goes two hours after it was last looked up.`,
+);
 
 /**
  * What a plugin installed or approved now would hold, as it is stored. Only as
@@ -867,6 +869,12 @@ const filesOfInstall = (
 export function createPlugins(ports: PluginPorts): Plugins {
   const { store, catalog } = ports;
   const now = () => ports.clock.nowSeconds();
+  /** How many sources a workspace may have now. */
+  const sourcesMax = () => ({
+    private: PRIVATE_SOURCES_MAX,
+    links: LINKS_MAX,
+    unusedBefore: isoOf(now() - UNUSED_GRACE_SECONDS),
+  });
 
   /** A sync, waited for a while: what it did, or null when it goes on after the answer. */
   const waitedFor = <T>(sync: Promise<T>): Promise<T | null> =>
@@ -951,7 +959,7 @@ export function createPlugins(ports: PluginPorts): Plugins {
         ...{ addedBy: caller.personId, addedAt: nowOf(ports) },
       },
       list,
-      PRIVATE_SOURCES_MAX,
+      sourcesMax(),
     );
     if (added.kind === 'full') return TOO_MANY_SOURCES;
     const { sourceId } = added;
@@ -988,9 +996,9 @@ export function createPlugins(ports: PluginPorts): Plugins {
         ...{ private: false, addedBy: caller.personId, addedAt: nowOf(ports) },
       },
       null,
-      PRIVATE_SOURCES_MAX,
+      sourcesMax(),
     );
-    if (added.kind === 'full') return TOO_MANY_SOURCES;
+    if (added.kind === 'full') return TOO_MANY_LINKS;
     return linked(caller, added.sourceId);
   }
 

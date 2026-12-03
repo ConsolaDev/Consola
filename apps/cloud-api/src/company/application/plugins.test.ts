@@ -22,6 +22,7 @@ import {
   INSTALLED_MAX,
   NOT_WHAT_WAS_APPROVED,
   PLUGINS_INSTALLED_MAX,
+  LINKS_MAX,
   PRIVATE_SOURCES_MAX,
 } from '../domain/plugins.js';
 import { callerAs } from './membership.test-helpers.js';
@@ -2402,6 +2403,51 @@ describe('how many a workspace may have', () => {
     expect(await plugins.lookUpLink(owner, 'sprocket/tools-0')).toMatchObject({ kind: 'found' });
     gitHub.repository('sprocket/open-tools', standardFiles());
     expect(await plugins.lookUpLink(owner, 'sprocket/open-tools')).toMatchObject({ kind: 'found' });
+  });
+});
+
+describe('how many links a workspace may have', () => {
+  const links = (count: number) =>
+    Array.from({ length: count }, (_, index) => `sprocket/link-${index}`);
+  const FULL = {
+    kind: 'invalid-source',
+    problems: [{ path: 'link', message: expect.stringContaining('at most 30 links') as string }],
+  };
+
+  it('is held to, and one looked up again, a kept list or another workspace’s is no more', async () => {
+    for (const name of links(LINKS_MAX + 1)) gitHub.repository(name, standardFiles());
+    await listLoaded();
+    const list = await plugins.preview(owner, LIST.sourceId, 'notes');
+    if (list.kind !== 'read') throw new Error(list.kind);
+    await plugins.install(owner, LIST.sourceId, 'notes', approvalOf(list.preview));
+    const [first = '', ...rest] = links(LINKS_MAX);
+    const id = await added(first);
+    await installed(id, 'diff-tools');
+    for (const name of rest) await added(name);
+    const more = `sprocket/link-${LINKS_MAX}`;
+    expect(await plugins.lookUpLink(owner, more)).toEqual(FULL);
+    expect(await added(first)).toBe(id);
+    expect(await plugins.lookUpLink(owner, LIST.repository)).toMatchObject({ kind: 'found' });
+    expect(await plugins.lookUpLink(elsewhere, more)).toMatchObject({ kind: 'found' });
+  });
+
+  it('counts those installed from, and those looked up in the last two hours, alone', async () => {
+    for (const name of links(LINKS_MAX + 2)) gitHub.repository(name, standardFiles());
+    const [old = '', kept = '', ...rest] = links(LINKS_MAX);
+    const oldId = await added(old);
+    await installed(await added(kept), 'notes');
+    now += UNUSED_GRACE_SECONDS;
+    // Not cleaned up yet, and no one of the thirty any more; the one installed from is.
+    for (const name of rest) await added(name);
+    expect(await plugins.lookUpLink(owner, `sprocket/link-${LINKS_MAX}`)).toMatchObject({
+      kind: 'found',
+    });
+    expect((await store.everything(owner.workspaceId)).sources).toHaveLength(LINKS_MAX + 1);
+    expect(await plugins.lookUpLink(owner, `sprocket/link-${LINKS_MAX + 1}`)).toEqual(FULL);
+    // Nor is it one again by being looked up, while there are thirty.
+    expect(await plugins.lookUpLink(owner, old)).toEqual(FULL);
+    expect(await syncs.cleanUp()).toBe(1);
+    expect(await plugins.source(owner, oldId)).toEqual({ kind: 'source-not-found' });
   });
 });
 

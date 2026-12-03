@@ -319,12 +319,13 @@ export type PluginStore = {
    * Adds a source, with its list when it is private. `exists`, with the source's id, when the
    * workspace has it already, by the repository's id on GitHub and never by its name: a private one
    * whatever its ref, a link of the same ref and folder, which then has its time again. `full` when it
-   * has `most` private ones already, counted so that no two adds at once pass it.
+   * has as many of its kind as `most` says, counted so that no two adds at once pass it. A link with
+   * nothing installed from it that was looked up before `unusedBefore` is none of them.
    */
   insertSource(
     added: NewSource,
     privateList: PrivateList | null,
-    most: number,
+    most: { private: number; links: number; unusedBefore: string },
   ): Promise<{ kind: 'inserted' | 'exists'; sourceId: string } | { kind: 'full' }>;
   /**
    * Removes a private source, unless a plugin of it is installed. Its listing and files go in the

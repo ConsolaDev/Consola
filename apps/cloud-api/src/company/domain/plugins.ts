@@ -246,6 +246,8 @@ export const isAccessLost = (
  * day and kept, so one workspace never takes more than its part of that work.
  */
 export const PRIVATE_SOURCES_MAX = 30;
+/** The most links: those something is installed from, and those looked up a short while ago. */
+export const LINKS_MAX = 30;
 export const PLUGINS_INSTALLED_MAX = 200;
 
 /**
