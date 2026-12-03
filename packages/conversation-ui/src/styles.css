@@ -181,7 +181,7 @@
   position: absolute;
   top: 50%;
   left: 0;
-  width: 8px;
+  width: 11px;
   height: min((var(--cui-rail-count) - 1) * 12px, max(64px, 100% - 236px));
   transform: translateY(-50%);
   opacity: 0;
