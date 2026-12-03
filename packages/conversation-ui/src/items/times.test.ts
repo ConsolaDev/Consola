@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { saidAt } from './times.ts';
 
@@ -26,5 +26,13 @@ describe('when something was said', () => {
     expect(said?.full).toMatch(/Thursday,? 3 December 2026/);
     expect(said?.iso).toBe(new Date('2026-12-03T09:41:00').toISOString());
     expect(saidAt(Number.NaN, now)).toBeNull();
+  });
+
+  it('makes each formatter once, however many times are said', () => {
+    const made = vi.spyOn(Intl, 'DateTimeFormat');
+    for (let minute = 0; minute < 500; minute += 1) saidAt(minute * 60_000, 0, 'en-GB');
+    const count = made.mock.calls.length;
+    made.mockRestore();
+    expect(count).toBeLessThanOrEqual(3);
   });
 });

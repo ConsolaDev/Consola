@@ -261,6 +261,81 @@ describe('a group and its rows', () => {
     expect(box.clientHeight).toBeGreaterThan(before + 20);
   });
 
+  it('draws the rows near its box alone, with the opened ones, however many there are', async () => {
+    const count = 2000;
+    const { source } = sourceOf();
+    const thread_ = threadOf(
+      [
+        answer('say', 'Looking.'),
+        ...Array.from({ length: count }, (_, index) => command(`c${index}`, `echo ${index}`)),
+        question('asks', null),
+      ],
+      RUNNING,
+    );
+    const { container } = await draw(
+      thread_,
+      { status: 'live', itemSource: source },
+      { height: 700 },
+    );
+    await press(container, `Ran ${count} commands`);
+    const box = container.querySelector<HTMLElement>('ul.cui-log-steps');
+    if (box === null) throw new Error('The group has no box');
+    const rows = () => [...box.querySelectorAll<HTMLElement>(':scope > li')];
+    const scroll = async (top: number) => {
+      await act(async () => {
+        box.scrollTop = top;
+        box.dispatchEvent(new Event('scroll'));
+      });
+      await frames(4);
+    };
+    /** The places of the rows drawn, and the labels of those in sight. */
+    const places = () => rows().map((row) => Number(row.getAttribute('aria-posinset')));
+    const inSight = () => {
+      const view = box.getBoundingClientRect();
+      return rows()
+        .filter((row) => {
+          const { top, bottom } = row.getBoundingClientRect();
+          return top >= view.top - 1 && bottom <= view.bottom + 1;
+        })
+        .map((row) => row.querySelector('.cui-log-label')?.textContent);
+    };
+    expect(rows().length).toBeLessThan(50);
+    // A screen reader hears how many there are, and which each is.
+    expect(new Set(rows().map((row) => row.getAttribute('aria-setsize')))).toEqual(
+      new Set([String(count)]),
+    );
+    expect(places()).toEqual([...places()].sort((one, other) => one - other));
+    expect(inSight()[0]).toBe('echo 0');
+    const rowHeight = rows()[0]?.getBoundingClientRect().height ?? 0;
+    expect(Math.abs(box.scrollHeight - count * rowHeight)).toBeLessThan(60);
+
+    // One opened keeps what it shows out of sight, and the box as tall as with it.
+    await press(container, 'echo 3');
+    const opened = box.querySelector('.cui-log-body');
+    const height = box.clientHeight;
+    expect(opened).not.toBeNull();
+    await scroll(30_000);
+    expect(inSight().length).toBeGreaterThan(5);
+    expect(box.querySelector('.cui-log-body')).toBe(opened);
+    expect(box.clientHeight).toBe(height);
+    expect(rows().length).toBeLessThan(60);
+    expect(places()[0]).toBe(4);
+    expect(places()).toEqual([...places()].sort((one, other) => one - other));
+    await scroll(0);
+    expect(inSight()[0]).toBe('echo 0');
+    expect(box.querySelector('.cui-log-body')).toBe(opened);
+
+    // The keyboard goes row by row, past what was drawn at first, and keeps its row as they scroll.
+    line(container, 'echo 10').focus();
+    for (let index = 11; index < 60; index += 1) await userEvent.keyboard('{Tab}');
+    expect(document.activeElement?.textContent).toContain('echo 59');
+    const focused = document.activeElement;
+    await scroll(40_000);
+    expect(document.activeElement).toBe(focused);
+    await userEvent.keyboard('{Tab}');
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('stays open as rows scroll out and back, and when the pane is drawn again', async () => {
     const long = [
       command('top', 'ls', { title: 'The first step' }),
@@ -728,21 +803,52 @@ describe('a turn under way', () => {
     expect(turnRow?.textContent).toContain('Worked for 12m 40s');
   });
 
-  it('keeps open what the person opened, as another step joins it', async () => {
+  it('keeps a row as the person opened it, as others join it and its group ends', async () => {
     const { source } = sourceOf();
     const { container, redraw } = await draw(
       threadOf([asked, doing('a', 'Step one', 'running')], RUNNING),
       { status: 'live', itemSource: source },
     );
+    const head = line(container, 'Step one');
+    head.focus();
     await press(container, 'Step one');
-    expect(container.querySelector('.cui-log-code')).not.toBeNull();
+    const body = container.querySelector('.cui-log-body');
+    const code = container.querySelector('.cui-log-code');
+    expect(code).not.toBeNull();
+    const same = (inGroup: boolean) => {
+      // What it shows is the very elements that were there, its line keeps the keyboard, and it
+      // stands in a list once it is one of several.
+      expect(container.querySelector('.cui-log-body')).toBe(body);
+      expect(container.querySelector('.cui-log-code')).toBe(code);
+      expect(document.activeElement).toBe(head);
+      expect(container.querySelector('ul[aria-label="Steps"] .cui-log-code') !== null).toBe(
+        inGroup,
+      );
+    };
+    same(false);
+    // Another joins it: a live group.
     await redraw(
       threadOf(
         [asked, doing('a', 'Step one', 'completed'), doing('b', 'Step two', 'running')],
         RUNNING,
       ),
     );
-    expect(container.querySelector('.cui-log-steps .cui-log-code')).not.toBeNull();
+    same(true);
+    expect(line(container, 'Step two')).toBe(head);
+    // The agent says something: a finished group.
+    await redraw(
+      threadOf(
+        [
+          asked,
+          doing('a', 'Step one', 'completed'),
+          doing('b', 'Step two', 'completed'),
+          answer('end', 'Done.', { streaming: true, status: 'running' }),
+        ],
+        RUNNING,
+      ),
+    );
+    same(true);
+    expect(line(container, 'Ran 2 commands')).toBe(head);
   });
 
   it('hides the steps the person’s setting hides', async () => {
