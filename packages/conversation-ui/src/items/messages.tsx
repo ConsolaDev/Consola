@@ -2,28 +2,25 @@
 import type { ChatAttachment, OrchestrationV2TurnItem } from '@consola/conversation';
 
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
-import { useContext, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import { formatDuration } from '@consola/conversation-client/shared/duration';
+import { useContext, useId, useMemo, useState } from 'react';
 
 import { AttachmentStrip } from '../attachments/AttachmentStrip.tsx';
 import { useConversationView } from '../context.ts';
 import { CopyAction } from '../copy/IconAction.tsx';
-import {
-  AlertIcon,
-  BellIcon,
-  StepDoneIcon,
-  StepPendingIcon,
-  StepRunningIcon,
-  StoppedIcon,
-} from '../copy/icons.tsx';
+import { useDisclosure } from '../log/context.ts';
+import { LogIcon } from '../log/icons.tsx';
+import type { LogIconName } from '../log/icons.tsx';
+import { LogLine } from '../log/LogLine.tsx';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
 import { messageCopyText } from '../markdown/copyText.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { hostPresentation } from './hostMessages.ts';
 import { Folded, MessageMeta, ShowMessageMetaContext } from './messageParts.tsx';
-import { Disclosure, formatBytes, ItemHeader, ItemRow, StatusBadge, Tag } from './parts.tsx';
+import { Disclosure, formatBytes, ItemRow, StatusBadge, Tag } from './parts.tsx';
 import type { ItemStatus } from './parts.tsx';
 import { readPlan } from './plan.ts';
+import { StepItem } from './StepItem.tsx';
 
 export type ItemOf<K extends OrchestrationV2TurnItem['type']> = Extract<
   OrchestrationV2TurnItem,
@@ -161,13 +158,7 @@ export function AssistantMessageView({
 
 export function ReasoningView({ item }: { readonly item: ItemOf<'reasoning'> }) {
   if (item.text.trim() === '' && !item.streaming) return <ItemRow kind={item.type}>{null}</ItemRow>;
-  return (
-    <ItemRow kind={item.type} status={item.status} tone="work">
-      <Disclosure summary={item.streaming ? 'Thinking…' : 'Thought'}>
-        <Markdown className="cui-muted" text={item.text} />
-      </Disclosure>
-    </ItemRow>
-  );
+  return <StepItem item={item} />;
 }
 
 export function ProposedPlanView({ item }: { readonly item: ItemOf<'proposed_plan'> }) {
@@ -198,58 +189,88 @@ export function ProposedPlanView({ item }: { readonly item: ItemOf<'proposed_pla
 }
 
 const STEPS = {
-  pending: { label: 'To do', icon: <StepPendingIcon /> },
-  running: { label: 'In progress', icon: <StepRunningIcon /> },
-  completed: { label: 'Done', icon: <StepDoneIcon /> },
+  pending: { label: 'To do', icon: 'step-pending' },
+  running: { label: 'In progress', icon: 'step-running' },
+  completed: { label: 'Done', icon: 'step-done' },
 } as const;
 
+/** A to-do list: its line, and its steps under its words. */
 export function TodoListView({ item }: { readonly item: ItemOf<'todo_list'> }) {
   const done = item.steps.filter((step) => step.status === 'completed').length;
   return (
     <ItemRow kind={item.type} status={item.status} tone="work">
-      <ItemHeader label="To-do list" detail={`${done} of ${item.steps.length} done`} />
-      {item.explanation?.trim() ? <Markdown className="cui-muted" text={item.explanation} /> : null}
-      <ol className="cui-steps cui-msg-steps">
-        {item.steps.map((step) => (
-          <li className="cui-step" data-step-status={step.status} key={step.id}>
-            <span aria-label={STEPS[step.status].label} className="cui-step-mark" role="img">
-              {STEPS[step.status].icon}
-            </span>
-            <span className="cui-msg-step-text">{step.text}</span>
-          </li>
-        ))}
-      </ol>
+      <LogLine
+        detail={
+          <span className="cui-log-outcome">
+            · {done} of {item.steps.length} done
+          </span>
+        }
+        icon="todo"
+        label="To-do list"
+        time={item.updatedAt.epochMilliseconds}
+      />
+      <div className="cui-msg-todo">
+        {item.explanation?.trim() ? (
+          <Markdown className="cui-muted" text={item.explanation} />
+        ) : null}
+        <ol className="cui-msg-steps">
+          {item.steps.map((step) => (
+            <li className="cui-step" data-step-status={step.status} key={step.id}>
+              <span aria-label={STEPS[step.status].label} className="cui-step-mark" role="img">
+                <LogIcon name={STEPS[step.status].icon} />
+              </span>
+              <span className="cui-msg-step-text">{step.text}</span>
+              {step.durationMs === undefined ? null : (
+                <span className="cui-item-detail">{formatDuration(step.durationMs)}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
     </ItemRow>
   );
 }
 
-const OUTCOMES: Record<ItemOf<'notification'>['outcome'], string> = {
-  completed: 'Finished',
-  failed: 'Failed',
-  cancelled: 'Stopped',
-  updated: 'Updated',
-  unknown: 'Finished',
+const OUTCOMES: Record<
+  ItemOf<'notification'>['outcome'],
+  { readonly words: string; readonly icon: LogIconName }
+> = {
+  completed: { words: 'finished', icon: 'bell' },
+  failed: { words: 'failed', icon: 'alert' },
+  cancelled: { words: 'stopped', icon: 'stopped' },
+  updated: { words: 'updated', icon: 'bell' },
+  unknown: { words: 'finished', icon: 'bell' },
 };
 
-const OUTCOME_ICONS: Partial<Record<ItemOf<'notification'>['outcome'], ReactNode>> = {
-  completed: <StepDoneIcon />,
-  failed: <AlertIcon />,
-  cancelled: <StoppedIcon />,
-};
-
-/** One line: what happened, and how it ended; more about it behind a disclosure. */
+/** One line: what happened and how it ended, which opens to more about it. */
 export function NotificationView({ item }: { readonly item: ItemOf<'notification'> }) {
+  const [opened, toggle] = useDisclosure(`${item.threadId}/${item.id}`);
+  const id = useId();
+  const { words, icon } = OUTCOMES[item.outcome];
+  const detail = item.detail?.trim() ?? '';
+  const failed = item.outcome === 'failed';
   return (
     <ItemRow kind={item.type} status={item.status} tone="work">
-      <div className="cui-msg-notification" data-outcome={item.outcome}>
-        {OUTCOME_ICONS[item.outcome] ?? <BellIcon />}
-        <span className="cui-item-label">{item.summary}</span>
-        <span className="cui-item-detail">{OUTCOMES[item.outcome]}</span>
-      </div>
-      {item.detail?.trim() ? (
-        <Disclosure summary="Details">
-          <Markdown className="cui-muted" text={item.detail} />
-        </Disclosure>
+      <LogLine
+        controls={id}
+        detail={
+          <span className="cui-log-outcome" data-failed={failed || undefined}>
+            · {words}
+          </span>
+        }
+        failed={failed}
+        icon={icon}
+        label={item.summary}
+        onToggle={detail === '' ? undefined : toggle}
+        opened={opened && detail !== ''}
+        time={(item.completedAt ?? item.updatedAt).epochMilliseconds}
+      />
+      {opened && detail !== '' ? (
+        <div className="cui-log-body" id={id}>
+          <div className="cui-log-prose">
+            <Markdown className="cui-muted" text={detail} />
+          </div>
+        </div>
       ) : null}
     </ItemRow>
   );

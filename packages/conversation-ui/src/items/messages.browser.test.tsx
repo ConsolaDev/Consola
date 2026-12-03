@@ -168,6 +168,14 @@ describe('a proposed plan', () => {
 });
 
 describe('a to-do list', () => {
+  it('says how long a step took, where that is known', async () => {
+    const { container } = await draw({
+      ...ITEM_FIXTURES.todo_list,
+      steps: [{ id: 'step-1', text: 'Find it', status: 'completed', durationMs: 125_000 }],
+    });
+    expect(container.querySelector('.cui-step')?.textContent).toContain('2m 5s');
+  });
+
   it('says where each step stands, to a screen reader too', async () => {
     const { container } = await draw(ITEM_FIXTURES.todo_list);
     expect(container.textContent).toContain('1 of 3 done');
@@ -182,9 +190,9 @@ describe('the lines between messages', () => {
   it('draws every sample, with no row wider than the view', async () => {
     for (const item of TEXT_ITEMS) {
       const { container } = await render(
-        <div className="consola-conversation" style={{ width: 328 }}>
-          {/* As a row of the list holds it: a block, never a flex item. */}
-          <div>
+        <div className="consola-conversation" style={{ width: 360 }}>
+          {/* As a row of the list holds it: a block with a gutter, never a flex item. */}
+          <div style={{ padding: '8px 16px' }}>
             <TurnItemView item={item} />
           </div>
         </div>,
@@ -232,11 +240,23 @@ describe('the lines between messages', () => {
     expect(from.container.textContent).toBe('Forked from another conversation');
   });
 
-  it('draws a notification on one line, its detail behind a disclosure', async () => {
+  it('draws a notification as a line that opens to its detail, with its time as any line has', async () => {
     const { container } = await draw(ITEM_FIXTURES.notification);
-    expect(container.querySelector('.cui-msg-notification')?.textContent).toBe(
-      'The catalog-portal build finishedFinished',
+    const line = container.querySelector<HTMLButtonElement>('button.cui-log-line');
+    expect(line?.textContent).toContain('The catalog-portal build finished· finished');
+    expect(line?.getAttribute('aria-expanded')).toBe('false');
+    expect(line?.querySelector('time')?.dateTime).toBe('2026-11-28T10:00:00.000Z');
+    await act(async () => line?.click());
+    expect(container.querySelector('.cui-log-prose')?.textContent).toContain(
+      'All 42 checks passed.',
     );
-    expect(container.querySelector('details')?.open).toBe(false);
+  });
+
+  it('says a time the same way on a line and under a message', async () => {
+    const line = await draw(ITEM_FIXTURES.notification);
+    const message = await draw(assistantMessage('answer', 0, 'Done.'));
+    const [first, second] = [line, message].map(({ container }) => container.querySelector('time'));
+    expect(first?.textContent).toBe(second?.textContent);
+    expect(first?.title).toBe(second?.title);
   });
 });

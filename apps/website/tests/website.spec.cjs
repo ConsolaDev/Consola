@@ -470,11 +470,13 @@ test('conversation sessions draw recorded threads, and their composer answers in
   await pane.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(pane).toContainText('Pushed fix/flaky-search');
 
-  // A finished turn, with its tool calls.
+  // A finished turn: its answer, with what it did folded away until it is opened.
   await page.getByRole('button', { name: 'Home', exact: true }).click();
   const sessions = sessionList(page);
   await sessions.getByText('Fix the flaky search test', { exact: true }).click();
   await expect(pane).toContainText('fails about one run in five on CI');
+  await pane.getByRole('button', { name: /^Worked/ }).click();
+  await pane.getByRole('button', { name: /Ran 2 commands/ }).click();
   await expect(pane).toContainText('pnpm --filter catalog-portal test -- search --repeat 20');
   await expect(pane).toContainText('It now drives the index with fake timers');
   await sessions.getByText('Ship the search fix', { exact: true }).click();

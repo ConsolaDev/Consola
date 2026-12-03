@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import {
   classifyToolActivity,
+  COMMAND_DESCRIPTION_MAX_LENGTH,
+  commandDescription,
   deriveToolActivityPresentation,
   dynamicToolSurface,
   mergeToolActivityData,
@@ -50,6 +52,54 @@ describe('toolActivity', () => {
       expect(dynamicToolSurface(name, { code: 'await fs.readFile(path);' })).toBeUndefined();
     }
     expect(dynamicToolSurface('github.js', { code: 'await sky.click(app);' })).toBeUndefined();
+  });
+});
+
+describe('commandDescription', () => {
+  it('reads the description of a command as one trimmed line', () => {
+    expect(commandDescription({ command: 'pnpm test', description: 'Run the tests' })).toBe(
+      'Run the tests',
+    );
+    expect(commandDescription({ description: '  Run the\n\t tests\u2028now ' })).toBe(
+      'Run the tests now',
+    );
+  });
+
+  it('drops control, invisible and broken characters', () => {
+    expect(
+      commandDescription({ description: 'Run\u202E the\u200B \u200B te\u0007sts\uD83D' }),
+    ).toBe('Run the tests');
+    expect(commandDescription({ description: '\u001B[31mRed\u001B[0m' })).toBe('[31mRed[0m');
+  });
+
+  it('answers none for a call that says nothing', () => {
+    for (const input of [
+      undefined,
+      null,
+      'Run the tests',
+      [{ description: 'Run the tests' }],
+      {},
+      { description: 4 },
+      { description: ' \n\u200B ' },
+    ]) {
+      expect(commandDescription(input)).toBeUndefined();
+    }
+  });
+
+  it('caps a long one, never inside a character', () => {
+    expect(commandDescription({ description: 'a'.repeat(COMMAND_DESCRIPTION_MAX_LENGTH) })).toBe(
+      'a'.repeat(COMMAND_DESCRIPTION_MAX_LENGTH),
+    );
+    const capped = commandDescription({ description: '😀'.repeat(300) }) ?? '';
+    expect(Array.from(capped)).toHaveLength(COMMAND_DESCRIPTION_MAX_LENGTH);
+    expect(capped).toBe(`${'😀'.repeat(COMMAND_DESCRIPTION_MAX_LENGTH - 1)}…`);
+    expect(commandDescription({ description: `Run${' '.repeat(5000)}the tests` })).toBe('Run…');
+  });
+
+  it('takes time in proportion to a long one', () => {
+    expectQuick(() => {
+      commandDescription({ description: `a${' \u200B'.repeat(LONG)}b` });
+    });
   });
 });
 

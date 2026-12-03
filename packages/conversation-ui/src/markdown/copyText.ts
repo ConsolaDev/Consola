@@ -13,7 +13,7 @@ import ReactMarkdown from 'react-markdown';
 
 import { infoOf } from './fence.ts';
 import type { Placed } from './fence.ts';
-import { isLiveAddress } from './linkHost.ts';
+import { webAddress } from './imagePolicy.ts';
 import { CLEAN, PARSE_HTML, REMARK_PLUGINS, REMARK_REHYPE_OPTIONS } from './pipeline.ts';
 import { tableText } from './tableText.ts';
 
@@ -24,6 +24,8 @@ interface MarkdownNode extends Placed {
   readonly value?: string;
   readonly url?: string;
   readonly title?: string | null;
+  readonly lang?: string | null;
+  readonly meta?: string | null;
   readonly align?: readonly unknown[] | null;
 }
 
@@ -41,20 +43,37 @@ const wordsOf = (node: MarkdownNode): string =>
   node.value ?? node.children?.map(wordsOf).join('') ?? '';
 
 /**
- * Whether the view draws a link's words, and its address as a live link. The address's path and
+ * Whether the view draws a link's words, and its address as a live link. A web address's path and
  * query are then copied without being drawn: that is what copying a link is, and its host is drawn
- * beside it (a decision, `AGENTS.md`).
+ * beside it (a decision, `AGENTS.md`). An email is plain only as itself: its words are its address.
  */
-const isPlainLink = (node: MarkdownNode): boolean =>
-  (node.title ?? '') === '' &&
-  isLiveAddress(node.url ?? '') &&
-  wordsOf(node).replaceAll(NOT_SEEN, '') !== '';
+function isPlainLink(node: MarkdownNode): boolean {
+  if ((node.title ?? '') !== '') return false;
+  const url = node.url ?? '';
+  const words = wordsOf(node);
+  if (webAddress(url) === null) return url === `mailto:${words}` && !url.includes('?');
+  return words.replaceAll(NOT_SEEN, '') !== '';
+}
+
+/**
+ * Whether the view draws all a code block was written with: an indented block, or a fence whose
+ * first line says one word at most. Anything that cannot be confirmed is not.
+ */
+function isPlainCode(node: MarkdownNode, source: string): boolean {
+  const language = node.lang ?? '';
+  if ((node.meta ?? '') !== '' || !ONE_WORD.test(language)) return false;
+  const start = node.position?.start.offset;
+  if (start === undefined) return false;
+  const info = infoOf(node, source);
+  if (info !== null) return ONE_WORD.test(info) && info.trim() === language;
+  return language === '' && !/^[ \t]*(?:`{3}|~{3})/u.test(source.slice(start, start + 200));
+}
 
 /** Whether the view draws all a tree was written as: plain Markdown, and nothing else anywhere. */
 function isPlain(node: MarkdownNode, source: string): boolean {
   if (!PLAIN_TYPES.has(node.type)) return false;
   if (node.type === 'link' && !isPlainLink(node)) return false;
-  if (node.type === 'code' && !ONE_WORD.test(infoOf(node, source) ?? '')) return false;
+  if (node.type === 'code' && !isPlainCode(node, source)) return false;
   if (node.type === 'table') {
     const columns = node.align?.length ?? 0;
     // A row's cells past the table's columns are not drawn.
@@ -106,7 +125,8 @@ function read(markdown: string): Read {
     remarkPlugins: [
       ...REMARK_PLUGINS,
       () => (tree: MarkdownNode) => {
-        answer.plain = isPlain(tree, markdown);
+        // A byte order mark moves every place in the tree by one, so what is read there would be wrong.
+        answer.plain = !markdown.includes('\ufeff') && isPlain(tree, markdown);
       },
     ],
     remarkRehypeOptions: REMARK_REHYPE_OPTIONS,

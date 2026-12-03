@@ -3,6 +3,8 @@
  * otherwise, and the year only when it is another one. In the person's own locale and time zone.
  */
 
+import { useMemo, useState } from 'react';
+
 export interface SaidAt {
   /** The short time, drawn. */
   readonly label: string;
@@ -18,6 +20,12 @@ const sameDay = (one: Date, other: Date) =>
   one.getDate() === other.getDate();
 
 const CLOCK: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+
+/** How `at` reads, as of when the view that says it was first drawn. */
+export function useSaidAt(at: number | null | undefined): SaidAt | null {
+  const [drawnAt] = useState(() => Date.now());
+  return useMemo(() => (at == null ? null : saidAt(at, drawnAt)), [at, drawnAt]);
+}
 
 /** How `at` reads at `now`, or null for a time that is none. */
 export function saidAt(at: number, now: number, locale?: string): SaidAt | null {

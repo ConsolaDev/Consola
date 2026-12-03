@@ -18,12 +18,12 @@ const SHOWN: Record<keyof typeof ITEM_FIXTURES, string> = {
   notification: 'The catalog-portal build finished',
   user_message: 'failing-run.png',
   assistant_message: 'The test waits on a timer.',
-  reasoning: 'Thought',
+  reasoning: 'The failure only shows on a slow machine, so the timer is the suspect.',
   proposed_plan: 'Replace the real timer with the test clock.',
   todo_list: '1 of 3 done',
   user_input_request: 'Should I change only',
   file_change: 'src/catalog/search.test.ts',
-  command_execution: '$ pnpm --filter catalog-portal test',
+  command_execution: 'pnpm --filter catalog-portal test',
   file_search: 'sleep(',
   web_search: 'vitest fake timers advance',
   approval_request: 'git push origin fix/flaky-search',
@@ -39,7 +39,7 @@ const SHOWN: Record<keyof typeof ITEM_FIXTURES, string> = {
   secret_request: 'SPROCKET_NPM_TOKEN',
   link_request: 'Runs the benchmark on the build machine.',
   feedback_request: 'The search tool skips test files',
-  subagent: 'Read 12 files',
+  subagent: 'Two tests sleep: search.test.ts and index.test.ts.',
   dynamic_tool: 'sprocket.lookup_ticket',
 };
 

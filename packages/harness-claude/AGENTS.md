@@ -166,6 +166,16 @@ block (`link_pull_request`, `watch_pull_request`, ...), whose tools are t3's
 too. A session with none named (t3's own server) or with `orchestration` (an
 agent run) gets them as before.
 
+### Command titles
+
+Claude says what a command is for in its tool's `description` (`Bash` and
+`Monitor`). The adapter makes it the item's title from the moment the call
+starts (harness-core's `commandDescription`: one line, no control or invisible
+characters, at most 200 characters), so a conversation's row reads "Run the
+tests" rather than the command. The command stays the item's `input`.
+The title is the agent's own words: a label to show, never a reason to trust
+the command. An approval always shows the command itself.
+
 ### The Claude Agent SDK
 
 `@anthropic-ai/claude-agent-sdk` is closed source: an ordinary npm dependency

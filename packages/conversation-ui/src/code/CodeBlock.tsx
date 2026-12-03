@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 
 import { CopyAction, IconAction } from '../copy/IconAction.tsx';
-import { WrapIcon } from '../copy/icons.tsx';
+import { LogIcon } from '../log/icons.tsx';
 import { CodeTokens } from './CodeTokens.tsx';
 import { holdsHiddenCharacters } from './hidden.ts';
 import { languageOfPath } from './languages.ts';
@@ -44,7 +44,7 @@ export function CodeBlock({
             pressed={wrapped}
             tooltip={wrapped ? 'Do not wrap lines' : undefined}
           >
-            <WrapIcon />
+            <LogIcon name="wrap" />
           </IconAction>
           <CopyAction label="Copy code" text={() => code} />
         </span>

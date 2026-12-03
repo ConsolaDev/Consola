@@ -41,7 +41,9 @@ icons are each harness's own `client`).
   driver and capabilities, how it builds a prompt and its attachments, how it
   reads a failure or a sign-in, its extensions to the protocol) and the turn's
   bookkeeping (tool calls, edits and their diffs, subagents, usage,
-  continuation after a settled turn).
+  continuation after a settled turn). A command whose call carries a
+  `description` (Claude's, over ACP) has it as its title, cleaned by
+  harness-core's `commandDescription`; an approval shows the command itself.
 - `clientPolicy`: what the client side of ACP grants the agent: which file
   reads and writes, terminal commands and permission requests are approved by
   the runtime mode and which ask the person (`acpPermissionDisposition`,

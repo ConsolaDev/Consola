@@ -7,14 +7,7 @@ import { contextCompactionLabel } from '@consola/conversation-client/work-log/pr
 import { useState } from 'react';
 
 import { resetClockWords } from '../composer/usageLimit.ts';
-import {
-  AlertIcon,
-  CompactIcon,
-  ConversationIcon,
-  ForkIcon,
-  HandoffIcon,
-  StoppedIcon,
-} from '../copy/icons.tsx';
+import { LogIcon } from '../log/icons.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { Divider } from './Divider.tsx';
 import type { ItemOf } from './messages.tsx';
@@ -30,7 +23,7 @@ export function RunInterruptRequestView({
       <Divider
         active={item.status === 'running' || item.status === 'pending'}
         detail={item.unresponsiveAt === undefined ? undefined : 'The agent has not stopped yet.'}
-        icon={<StoppedIcon />}
+        icon={<LogIcon name="stopped" />}
         label={item.message.trim() || 'Stopping the turn'}
       />
     </ItemRow>
@@ -44,7 +37,10 @@ export function RunInterruptResultView({
 }) {
   return (
     <ItemRow kind={item.type} status={item.status}>
-      <Divider icon={<StoppedIcon />} label={item.message.trim() || 'The turn stopped'} />
+      <Divider
+        icon={<LogIcon name="stopped" />}
+        label={item.message.trim() || 'The turn stopped'}
+      />
     </ItemRow>
   );
 }
@@ -150,7 +146,7 @@ export function CompactionView({ item }: { readonly item: ItemOf<'compaction'> }
     <ItemRow kind={item.type} status={item.status}>
       <Divider
         active={item.status === 'running' || item.status === 'pending'}
-        icon={item.status === 'failed' ? <AlertIcon /> : <CompactIcon />}
+        icon={<LogIcon name={item.status === 'failed' ? 'alert' : 'compact'} />}
         label={contextCompactionLabel(item)}
         tone={item.status === 'failed' ? 'danger' : 'plain'}
       />
@@ -178,7 +174,7 @@ export function HandoffView({ item }: { readonly item: ItemOf<'handoff'> }) {
     <ItemRow kind={item.type} status={item.status}>
       <Divider
         detail={`${from ? `from ${from}, ` : ''}with ${HANDOFF_STRATEGIES[item.strategy]}`}
-        icon={<HandoffIcon />}
+        icon={<LogIcon name="handoff" />}
         label={`Handed over to ${target}`}
         tone={item.status === 'failed' ? 'danger' : 'plain'}
       />
@@ -195,7 +191,7 @@ export function ForkView({ item }: { readonly item: ItemOf<'fork'> }) {
   return (
     <ItemRow kind={item.type} status={item.status}>
       <Divider
-        icon={<ForkIcon />}
+        icon={<LogIcon name="fork" />}
         label={
           // The conversation the fork made says where it came from.
           item.threadId === item.targetThreadId
@@ -212,7 +208,7 @@ export function ThreadCreatedView({ item }: { readonly item: ItemOf<'thread_crea
     <ItemRow kind={item.type} status={item.status}>
       <Divider
         detail={item.targetProviderInstanceId}
-        icon={<ConversationIcon />}
+        icon={<LogIcon name="message" />}
         label={`Started a conversation on ${item.targetModel}`}
       />
     </ItemRow>

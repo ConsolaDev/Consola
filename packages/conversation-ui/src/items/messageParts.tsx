@@ -6,7 +6,7 @@ import { createContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 
 import { CopyAction } from '../copy/IconAction.tsx';
-import { saidAt } from './times.ts';
+import { useSaidAt } from './times.ts';
 
 /**
  * Whether a finished answer draws its line (its copy button and time). The list that draws the
@@ -75,8 +75,7 @@ export function Folded({
 
 /** When something was said: the time, its day too when it was not today, the date as its tooltip. */
 export function MessageTime({ at }: { readonly at: number }) {
-  const [drawnAt] = useState(() => Date.now());
-  const said = saidAt(at, drawnAt);
+  const said = useSaidAt(at);
   return said === null ? null : (
     <time className="cui-msg-time" dateTime={said.iso} title={said.full}>
       {said.label}

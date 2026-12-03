@@ -5,7 +5,7 @@
 import { IconButton, Tooltip } from '@radix-ui/themes';
 import type { ReactNode } from 'react';
 
-import { CheckIcon, CopyIcon, CrossIcon } from './icons.tsx';
+import { LogIcon } from '../log/icons.tsx';
 import { useCopy } from './useCopy.ts';
 
 export interface IconActionProps {
@@ -37,6 +37,7 @@ export function IconAction({ label, tooltip, onPress, pressed, children }: IconA
   );
 }
 
+const STATE_ICONS = { idle: 'copy', copied: 'check', failed: 'cross' } as const;
 const SAID = { idle: '', copied: 'Copied', failed: 'Could not copy' } as const;
 
 /** Copies what `text` answers, saying so on the button and to a screen reader. */
@@ -56,7 +57,7 @@ export function CopyAction({
         onPress={() => void copy(text)}
         tooltip={state === 'idle' ? undefined : SAID[state]}
       >
-        {state === 'copied' ? <CheckIcon /> : state === 'failed' ? <CrossIcon /> : <CopyIcon />}
+        <LogIcon name={STATE_ICONS[state]} />
       </IconAction>
       <span aria-live="polite" className="cui-visually-hidden">
         {SAID[state]}
