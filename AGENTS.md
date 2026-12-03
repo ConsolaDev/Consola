@@ -2285,7 +2285,12 @@ Two invariants are load-bearing:
   offers them, its speed and Ultracode (Claude's Fast mode and Ultracode, read
   from the model's option descriptors, never a driver id). The host keeps it
   on the thread, which a reopen follows as recorded; the record's `model`
-  stays the one it opened on, never written.
+  stays the one it opened on, never written. The renderer remembers the pick
+  by harness (`newSessionPicksStore`, on localStorage): a conversation with no
+  messages yet sends it, options included, with its first message. It
+  remembers the New session dialog's harness by workspace too, for the dialog
+  and a quick session, until the workspace's default changes; what main
+  launches itself stays on the default.
 - **Deleting a harness archives it.** The record has to outlive removal, or
   every conversation started under it would resume against the wrong profile.
 
