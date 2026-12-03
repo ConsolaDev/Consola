@@ -25,7 +25,7 @@ import {
   HEADER_BEARER_LABEL,
   HEADER_OTHER_LABEL,
   headerNameHint,
-  HOW_SENT,
+  howSentWords,
   HOW_TO_GET,
   howToGetOf,
   KEY_ACTS_AS,
@@ -288,14 +288,15 @@ function KeyHeaderChoice({
 }) {
   const id = useId();
   const choice = headerChoiceOf(held);
-  const [open, setOpen] = useState(choice === 'other');
+  // Open where there is a header to name.
+  const [open, setOpen] = useState(choice === 'other' && held.header === '');
   return (
     <details
       className="act-as-how"
       open={open || error !== undefined}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>{HOW_SENT}</summary>
+      <summary>{howSentWords(held)}</summary>
       <div className="mcp-choice">
         <label>
           <input

@@ -7,11 +7,12 @@ import type { PluginServerState } from './pluginServers';
 import { oneLine } from './plugins';
 import type { McpRow } from './plugins';
 import { messageForRefusal } from './refusal';
-import { actsAsNoOne } from './mcpConnections';
+import { actsAsNoOne, headerChoiceOf } from './mcpConnections';
 import type {
   CheckFailure,
   FactoryMcpConnections,
   FactoryName,
+  KeyHeader,
   McpAccess,
   McpConnection,
   McpFailure,
@@ -724,7 +725,6 @@ export const METHOD_LEGEND = 'How the service account connects';
 /** Said under a key: a pasted key is never called a service account's. */
 export const KEY_ACTS_AS = 'Agents act as whoever this key belongs to.';
 export const HOW_TO_GET = 'How to get one';
-export const HOW_SENT = 'How it is sent';
 export const CLIENT_ID_LABEL = 'Client ID';
 export const CLIENT_SECRET_LABEL = 'Client secret';
 export const API_KEY_LABEL = 'API key';
@@ -734,6 +734,14 @@ export const SCOPES_HINT = 'Leave empty unless the service asks for them. One sp
 /** Where a secret goes: the one host it is sent to. */
 export function whereSecretGoes(host: string): string {
   return `Sealed, and sent only to ${host}.`;
+}
+
+/** Over how a key is sent, folded away: the header it goes in, where it is not the usual one. */
+export function howSentWords({ header, scheme }: KeyHeader): string {
+  const named = header.trim();
+  return headerChoiceOf({ header, scheme }) === 'other' && named !== ''
+    ? `Sent in ${oneLine(named, 64)}`
+    : 'How it is sent';
 }
 
 /** What a sentence calls a server: its vendor where the host is the vendor's, else that host. */

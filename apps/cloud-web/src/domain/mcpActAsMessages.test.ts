@@ -8,6 +8,7 @@ import {
   connectionHealthLabel,
   connectionHealthWords,
   credentialsWords,
+  howSentWords,
   howToGetOf,
   maySaveAnyway,
   needLabel,
@@ -59,6 +60,14 @@ describe('where a secret goes', () => {
     expect(whereSecretGoes('auth.atlassian.com')).toBe(
       'Sealed, and sent only to auth.atlassian.com.',
     );
+  });
+});
+
+describe('how a key is sent', () => {
+  it('names the header only where it is not the usual one', () => {
+    expect(howSentWords({ header: '', scheme: 'bearer' })).toBe('How it is sent');
+    expect(howSentWords({ header: '', scheme: 'raw' })).toBe('How it is sent');
+    expect(howSentWords({ header: 'x-api-key', scheme: 'raw' })).toBe('Sent in x-api-key');
   });
 });
 

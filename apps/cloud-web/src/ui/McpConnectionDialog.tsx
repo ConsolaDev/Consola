@@ -527,10 +527,8 @@ export function McpConnectionDialog({
         />
       ) : (
         <>
-          {/* A service's own line says what it is for. */}
-          {!editing && !(folded && start === undefined) && (
-            <p className="factory-dialog-intro">{MCP_DIALOG_INTRO}</p>
-          )}
+          {/* A server known already says what it is at the top. */}
+          {!editing && !folded && <p className="factory-dialog-intro">{MCP_DIALOG_INTRO}</p>}
           {start?.notes
             // How the server is signed in to is said once, under its address, by the server itself.
             .filter((note) => note !== SIGN_IN_OR_KEY)
