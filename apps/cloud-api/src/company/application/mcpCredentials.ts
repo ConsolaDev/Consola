@@ -236,7 +236,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
 
   /** Revokes each token as far as the service answers (RFC 7009). Never throws. */
   async function revokeTokens(
-    oauth: Pick<OAuthSettings, 'revocationEndpoint'>,
+    oauth: OAuthSettings,
     client: ClientIdentity,
     tokens: readonly RevokedToken[],
   ): Promise<void> {
@@ -645,30 +645,24 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     serviceToken: tokenFor,
 
     /**
-     * Revokes the tokens of a sign-in, or a service account's credentials, the store let go of, as
-     * far as the service answers (RFC 7009, the refresh token first), but for those in `keep` (a
-     * service may hand the same token out again). Best-effort: the tokens are gone here already,
-     * and it never throws.
+     * Revokes the tokens of a sign-in the store let go of, as far as the service answers (RFC 7009,
+     * the refresh token first), but for those in `keep` (a service may hand the same token out
+     * again). Best-effort: the tokens are gone here already, and it never throws. A service
+     * account's token is left to run out: it is short-lived, and another connection of the same
+     * account, or something else of the customer's, may hold the very same one.
      */
     async revoke(signIn: ForgottenSignIn, keep: readonly string[] = []): Promise<void> {
       const { sealer } = ports;
-      const { oauth, serviceAccount } = signIn.settings;
-      const at = oauth ?? serviceAccount;
-      if (sealer === null || at === null) return;
-      const { clientSecret } = signIn.secrets;
-      const client =
-        oauth !== null
-          ? clientOf(sealer, signIn, oauth, clientSecret)
-          : serviceAccount === null
-            ? null
-            : serviceClientOf(sealer, signIn, serviceAccount, clientSecret);
+      const { oauth } = signIn.settings;
+      if (sealer === null || oauth === null) return;
+      const client = clientOf(sealer, signIn, oauth, signIn.secrets.clientSecret);
       if (client === null) return;
       const tokens = (['refresh_token', 'access_token'] as const).flatMap((tokenKind) => {
         const held = tokenKind === 'access_token' ? signIn.secrets.access : signIn.secrets.refresh;
         const token = open(sealer, signIn, held, tokenKind);
         return token === null || keep.includes(token) ? [] : [{ token, tokenKind }];
       });
-      await revokeTokens(at, client, tokens);
+      await revokeTokens(oauth, client, tokens);
     },
 
     revokeTokens,

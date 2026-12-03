@@ -38,7 +38,10 @@ export type NoClientCredentialsReason = (typeof NO_CLIENT_CREDENTIALS_REASONS)[n
 export type ClientCredentialsOffer = {
   issuer: string;
   tokenEndpoint: string;
-  /** Only one on the token address's own host: the client's secret goes to no other. */
+  /**
+   * Only one on the token address's own host. Kept, and never asked: a service account's token is
+   * left to run out, since another connection may hold the same one.
+   */
   revocationEndpoint: string | null;
   /** The resource a token is for (RFC 8707), as the server names it. */
   resource: string;

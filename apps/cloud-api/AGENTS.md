@@ -2512,8 +2512,7 @@ and `mcpCredentials.ts`.
   Nothing is sent before, and `saveAnyway` is no yes.
 - **Then it never moves.** The address is kept in the settings
   (`serviceAccount`) and every later ask uses that one, whatever the metadata
-  says. A revocation address on another host is not kept: it would get the
-  secret too.
+  says.
 - **What is kept**: two `connection_secret` rows, `client_secret` and the last
   `access_token` with its end, each sealed for its row. `granted_by` is who
   entered them. There is no refresh token.
@@ -2534,6 +2533,11 @@ and `mcpCredentials.ts`.
 - **A resolve is kept no longer than its token lives** (`until`). A token of a
   minute is renewed past half of it.
 - **Another address forgets the credentials**, as it does a sign-in.
+- **Its token is never revoked**, whatever becomes of the connection (removed,
+  switched, moved): it is short-lived, and another connection of the same
+  account, or something else of the customer's, may hold the very same token. A
+  token got for a switch whose check failed, or that lost to another change, is
+  left to run out the same way.
 
 ### Changing who a connection acts as
 
@@ -2566,8 +2570,8 @@ owners and admins may, behind the origin check.
   header or scheme has a key sent, so it comes with the address the person was
   shown (`shownUrl`), or is refused. One another admin changed since is 409
   `address_changed`, so a key is never sent to an address they did not see.
-- **What goes is deleted in the same transaction**, and its tokens are revoked
-  after the answer, as far as the service answers.
+- **What goes is deleted in the same transaction**, and a sign-in's tokens are
+  revoked after the answer, as far as the service answers.
 - **A run under way goes on with the new credentials**, within the relay's
   minute, or at once when the server refuses a service account's old token. A
   call open then ends as it would have.

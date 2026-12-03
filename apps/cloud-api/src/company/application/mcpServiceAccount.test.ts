@@ -445,6 +445,27 @@ describe('a connection that acts as a service account', () => {
     expect(await found(other)).toMatchObject({ reconnectReason: 'person_left' });
   });
 
+  it('never has its token revoked: another connection of the same account may hold the same one', async () => {
+    token = () => ({
+      kind: 'tokens',
+      accessToken: 'at-shared',
+      refreshToken: null,
+      expiresIn: 3600,
+    });
+    const id = await added(serviceInput);
+    const other = await added({ ...serviceInput, name: 'tracker-two' });
+    expect(await mcp().remove(eli(), id)).toEqual({ kind: 'removed' });
+    // Nor one a switch got and did not keep.
+    const keyed = await added({ ...base, ...workspace, name: 'keyed', apiKey: 'sk-1' });
+    probe = () => ({ kind: 'refused', message: '' });
+    expect(await mcp().replaceCredentials(dana(), keyed, service)).toMatchObject({
+      kind: 'check-failed',
+    });
+    await Promise.all(after);
+    expect(revoked()).toEqual([]);
+    expect(await carried(other)).toMatchObject({ secret: 'at-shared' });
+  });
+
   it('holds nothing at another address, until its credentials are entered again', async () => {
     const id = await added(serviceInput);
     const moved = 'https://mcp.cobalt.example/mcp';
@@ -453,7 +474,7 @@ describe('a connection that acts as a service account', () => {
       connection: { url: moved, auth: 'client_credentials', serviceAccount: null, tools: null },
     });
     await Promise.all(after);
-    expect(revoked()).toEqual(['at-1']);
+    expect(revoked()).toEqual([]);
     expect(await secrets(id)).toEqual({
       key: null,
       access: null,
@@ -627,7 +648,7 @@ describe('changing who a connection acts as', () => {
     );
     const carries = await carried(id);
     expect(carries.kind === 'secret' && carries.secret).toContain(CARRIES[to]);
-    // Nothing of what it held is kept, and what can be revoked is.
+    // Nothing of what it held is kept, and a person's sign-in is revoked.
     const left = await secrets(id);
     expect([left?.key, left?.access, left?.refresh, left?.clientSecret].map(Boolean)).toEqual(
       {
@@ -638,7 +659,7 @@ describe('changing who a connection acts as', () => {
     );
     await Promise.all(after);
     expect(revoked()).toEqual(
-      { api_key: [], client_credentials: ['at-1'], oauth: ['rt-person', 'at-person'] }[from],
+      { api_key: [], client_credentials: [], oauth: ['rt-person', 'at-person'] }[from],
     );
   });
 

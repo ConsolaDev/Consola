@@ -514,7 +514,7 @@ export const putMcpConnectionCredentials = createRoute({
   path: '/api/mcp-connections/{connectionId}/credentials',
   summary: 'Change who an MCP connection acts as: a key, or a service account',
   description:
-    'Replaces what the connection acts with, whichever it held, on the same connection: its id, name, owner, grants and plugin stay. The new credentials are checked with the server first, and a failed check changes nothing and says why; `saveAnyway` saves them all the same. What they replace is forgotten at once, and revoked as far as the service answers. Runs under way go on with the new credentials, within a minute. To act as a person instead, start a sign-in (`POST /api/mcp-connections/{connectionId}/sign-in`): the old credentials work until it finishes. Only an owner or admin may.',
+    'Replaces what the connection acts with, whichever it held, on the same connection: its id, name, owner, grants and plugin stay. The new credentials are checked with the server first, and a failed check changes nothing and says why; `saveAnyway` saves them all the same. What they replace is forgotten at once, and a person’s sign-in revoked as far as the service answers; a service account’s token runs out by itself. Runs under way go on with the new credentials, within a minute. To act as a person instead, start a sign-in (`POST /api/mcp-connections/{connectionId}/sign-in`): the old credentials work until it finishes. Only an owner or admin may.',
   request: { params: connectionParams, ...body(McpCredentials) },
   responses: {
     ...changeFailures,
