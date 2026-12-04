@@ -1530,6 +1530,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       const changes = yield* makeChangeSignal;
       const continuationRequests: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
       const commandStopWatchers: ProviderHost.AgentCommandStopWatcher[] = [];
+      const tracers: ProviderHost.AgentCommandTracer[] = [];
       const driver = yield* CodexReplay.makeReplayDriver(
         withConfigReads(transcript),
         beforeEmitInbound === undefined ? {} : { beforeEmitInbound },
@@ -1593,6 +1594,10 @@ describe('CodexAdapterV2 post-settle continuation', () => {
               continuationRequests.push(request);
             }).pipe(Effect.andThen(changes.notify)),
         },
+        traceCommands: (tracer) =>
+          Effect.sync(() => {
+            tracers.push(tracer);
+          }),
         watchCommandStops: (watcher) =>
           Effect.sync(() => {
             commandStopWatchers.push(watcher);
@@ -1657,6 +1662,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         events,
         continuationRequests,
         commandStopWatchers,
+        tracers,
         terminalEvents,
         subagentUpdates,
         hasPendingBackgroundWork,
@@ -7731,6 +7737,17 @@ describe('CodexAdapterV2 post-settle continuation', () => {
         }),
       );
       yield* harness.firstTerminal;
+      const [tracer] = harness.tracers;
+      assert.equal(tracer?.variable, 'CODEX_TOOL_CALL_ID');
+      const tracedBy = (variable: string | undefined) =>
+        tracer!.commandOf({ outputs: [], variable });
+      assert.deepInclude(yield* tracedBy(BG_COMMAND_ITEM), {
+        threadId: harness.threadId,
+        taskId: BG_COMMAND_ITEM,
+        background: true,
+      });
+      assert.isUndefined(yield* tracedBy('not-a-command-of-this-session'));
+      assert.isUndefined(yield* tracedBy(undefined));
       const [watcher] = harness.commandStopWatchers;
       assert.equal(watcher?.variable, 'CODEX_TOOL_CALL_ID');
       yield* watcher!.onStop('not-a-command-of-this-session');
@@ -7747,10 +7764,235 @@ describe('CodexAdapterV2 post-settle continuation', () => {
           ).length === 2 && harness.continuationRequests.length === woken.length,
       );
       assert.isFalse(yield* harness.hasPendingBackgroundWork);
+      // Both have ended, so no process is part of either.
+      assert.isUndefined(yield* tracedBy(BG_COMMAND_ITEM));
       assert.deepEqual(
         harness.continuationRequests.map((request) => request.detail?.trim().split('\n').at(-1)),
         [...woken],
       );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect('stops one command its turn left running, by itself, and wakes nobody for it', () =>
+    Effect.gen(function* () {
+      const requests: string[] = [];
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: 'codex-bg-stop-command',
+          entries: [
+            ...backgroundExecTranscript.entries.slice(0, -1),
+            {
+              type: 'expect_outbound',
+              label: 'list-background-terminals',
+              frame: {
+                id: 4,
+                method: 'thread/backgroundTerminals/list',
+                params: { threadId: BG_NATIVE_THREAD },
+              },
+            },
+            {
+              type: 'emit_inbound',
+              label: 'list-background-terminals',
+              frame: {
+                id: 4,
+                result: {
+                  data: [{ processId: backgroundCommandItem('inProgress').processId }],
+                  nextCursor: null,
+                },
+              },
+            },
+            {
+              type: 'expect_outbound',
+              label: 'terminate',
+              frame: {
+                id: 5,
+                method: 'thread/backgroundTerminals/terminate',
+                params: {
+                  threadId: BG_NATIVE_THREAD,
+                  processId: backgroundCommandItem('inProgress').processId,
+                },
+              },
+            },
+            {
+              type: 'emit_inbound',
+              label: 'terminate',
+              frame: { id: 5, result: { terminated: true } },
+            },
+            {
+              type: 'emit_inbound',
+              label: 'item/completed/stopped',
+              frame: {
+                method: 'item/completed',
+                params: {
+                  item: backgroundCommandItem('completed'),
+                  threadId: BG_NATIVE_THREAD,
+                  turnId: BG_NATIVE_TURN,
+                },
+              },
+            },
+          ],
+        }),
+        undefined,
+        (method) =>
+          Effect.sync(() => {
+            requests.push(method);
+          }),
+      );
+      const stopCommand = harness.runtime.stopCommand;
+      if (stopCommand === undefined) return yield* Effect.die('Codex must stop one command.');
+      const refusedOf = (taskId: string, providerThread = harness.providerThread) =>
+        stopCommand({ providerThread, taskId }).pipe(Effect.flip);
+      yield* harness.runtime.startTurn(
+        makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('attempt-codex-bg-stop-command'),
+          text: BG_PROMPT,
+        }),
+      );
+      yield* harness.firstTerminal;
+      yield* harness.until(() => requests.includes('thread/backgroundTerminals/list'));
+
+      // Not running, so there is nothing to stop.
+      yield* stopCommand({
+        providerThread: harness.providerThread,
+        taskId: 'not-a-command-of-this-session',
+      });
+      yield* refusedOf(BG_COMMAND_ITEM, {
+        ...harness.providerThread,
+        id: ProviderThreadId.make('another-provider-thread'),
+      });
+      assert.notInclude(requests, 'thread/backgroundTerminals/terminate');
+
+      yield* stopCommand({ providerThread: harness.providerThread, taskId: BG_COMMAND_ITEM });
+      yield* harness.until(() =>
+        harness.events.some(
+          (event) =>
+            event.type === 'turn_item.updated' &&
+            event.turnItem.type === 'command_execution' &&
+            event.turnItem.status === 'completed',
+        ),
+      );
+      assert.equal(
+        requests.filter((method) => method === 'thread/backgroundTerminals/terminate').length,
+        1,
+      );
+      assert.notInclude(requests, 'turn/interrupt');
+      assert.isFalse(yield* harness.hasPendingBackgroundWork);
+      assert.deepEqual(harness.continuationRequests, []);
+      // It has just ended, so there is nothing more to stop.
+      yield* stopCommand({ providerThread: harness.providerThread, taskId: BG_COMMAND_ITEM });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect.each([
+    {
+      name: 'its terminal is gone',
+      answers: [
+        { result: { terminated: false } },
+        // The list the stop asks for next.
+        { result: { data: [], nextCursor: null } },
+      ],
+    },
+    {
+      name: 'its thread is unloaded',
+      answers: [{ error: { code: -32_600, message: `thread not found: ${BG_NATIVE_THREAD}` } }],
+    },
+  ] as const)('ends a stopped command itself when $name and Codex reports no end', ({ answers }) =>
+    Effect.gen(function* () {
+      const requests: string[] = [];
+      const exchange = (
+        id: number,
+        method: string,
+        params: Record<string, unknown>,
+        answer: Record<string, unknown>,
+      ) => [
+        { type: 'expect_outbound' as const, label: method, frame: { id, method, params } },
+        { type: 'emit_inbound' as const, label: method, frame: { id, ...answer } },
+      ];
+      const { processId } = backgroundCommandItem('inProgress');
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: `codex-bg-stop-unreported-${answers.length}`,
+          entries: [
+            ...backgroundExecTranscript.entries.slice(0, -1),
+            ...exchange(
+              4,
+              'thread/backgroundTerminals/list',
+              { threadId: BG_NATIVE_THREAD },
+              { result: { data: [{ processId }], nextCursor: null } },
+            ),
+            ...exchange(
+              5,
+              'thread/backgroundTerminals/terminate',
+              { threadId: BG_NATIVE_THREAD, processId },
+              answers[0],
+            ),
+            ...answers
+              .slice(1)
+              .flatMap((answer) =>
+                exchange(
+                  6,
+                  'thread/backgroundTerminals/list',
+                  { threadId: BG_NATIVE_THREAD },
+                  answer,
+                ),
+              ),
+          ],
+        }),
+        undefined,
+        (method) =>
+          Effect.sync(() => {
+            requests.push(method);
+          }),
+      );
+      yield* harness.runtime.startTurn(
+        makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('attempt-codex-bg-stop-unreported'),
+          text: BG_PROMPT,
+        }),
+      );
+      yield* harness.firstTerminal;
+      yield* harness.until(() => requests.includes('thread/backgroundTerminals/list'));
+      assert.isTrue(yield* harness.hasPendingBackgroundWork);
+      yield* harness.runtime.stopCommand!({
+        providerThread: harness.providerThread,
+        taskId: BG_COMMAND_ITEM,
+      });
+      const statuses = () =>
+        harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' && event.turnItem.type === 'command_execution'
+            ? [event.turnItem.status]
+            : [],
+        );
+      yield* harness.until(() => statuses().length === 2);
+      assert.deepEqual(statuses(), ['running', 'interrupted']);
+      assert.isFalse(yield* harness.hasPendingBackgroundWork);
+      assert.deepEqual(harness.continuationRequests, []);
     }).pipe(
       Effect.scoped,
       Effect.provide(

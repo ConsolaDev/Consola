@@ -752,7 +752,9 @@ port does not close an idle chat.
   (`@consola/conversation/sideChats`, CON-262: the session's side chats, then
   the list again as it changes, `ThreadHandle.sideChats`; none for a session
   that offers none), which a client finds them by, since t3's client read
-  them from its shell, which the host no longer serves. Nothing else of t3's
+  them from its shell, which the host no longer serves; and
+  `running.subscribeServers`, `running.stopServer` and `running.stopCommand`
+  ("What the agent has running", below). Nothing else of t3's
   `projects.*` is served: no content search,
   listing or write. Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
@@ -1019,6 +1021,51 @@ sees them. The host runs as the same user as the agent, which is the person on
 their Mac, or the sandbox's user in a cloud session, so it opens no file that
 user could not. A file may have changed since the agent read it: what is shown
 is the file now, checked again on every chunk.
+
+### What the agent has running
+
+`ThreadHandle.running` (`runtime/running.ts`), the machine host's alone
+(`OpenPolicy.running`, `machine`), and null for a session with an addition. The
+session host composes no scanner and stops nothing: its subscription answers one
+empty list, and both stops are refused.
+
+- **The servers** (`running.subscribeServers`,
+  `@consola/conversation/running`) are the ports the session's agent has open,
+  as the port scanner reads them (`packages/orchestration/AGENTS.md`, "The port
+  scanner"). A server is the session's when the agent that started it runs the
+  session's thread or a side chat's, asked of the record each time, so no
+  session is ever sent another's. What a subagent starts carries its parent's
+  thread, since it runs in its parent's CLI. The machine is read every 3 s, and
+  only while a client follows: t3 also waited for a client to report itself in
+  front, which no client of the host's does, so `layerPortScanner` takes the
+  host's own power state in its place.
+- **A server names the command that runs it** where its harness can tell, and
+  whether a stop can end it: through that command once the agent does not wait on
+  it, else by itself, unless it shares the agent's own processes (an MCP server).
+- **A server's stop** (`running.stopServer`) names the process and the port it
+  was listed with. The host reads the machine again and refuses anything that is
+  not on its list for this session (another session's reads as `not-running`, as
+  one that ended does); when the machine cannot be read it says so. One a command
+  runs is stopped through the command, in the thread that runs it, so the agent
+  is not woken by an end it cannot explain. Only a server nobody's command runs is
+  signaled, and the scanner reads the machine once more first.
+- **A command's stop** (`running.stopCommand`) names a background task, or a
+  command's item by its native id, in the session's thread or a side chat's:
+  never a process. `runningCommandsOf` over the record says whether it runs in
+  the background now; the harness that runs it (`stopCommand` on its adapter)
+  stops it and nothing else. A command the turn waits on is refused: the
+  composer's Stop is its stop. One that has just ended needs no stop, so it is
+  no failure.
+- **A command's output past its call** is read only while a client follows it
+  with `background` (`orchestration.subscribeCommandOutput`): `alone` (the info
+  panel), or `after-result`, under the call's own result (the desktop's chat).
+  It is served for the session's thread and its side chats, so not for a
+  subagent's command, whose item is in the subagent's thread.
+  Without it, as for every client of the session host, the call's result ends
+  the stream as it always did.
+
+`machineServer.test.ts` runs the servers end to end with real processes, and
+`running.test.ts` the rules.
 
 ### The host never moves a thread's access mode
 
@@ -1350,9 +1397,11 @@ version that keeps what is built on it working.
   `config.ts` `layerEmbedded`; its paths are t3's `deriveServerPaths`).
 - `HostPowerMonitor` from t3's own `make()`, with no desktop app reporting the
   host's power state (t3's `layer` reads a desktop telemetry channel).
-- `PortScanner.layerTest`, t3's `Layer.mock`: `trackAgent` and
+- `PortScanner.layerTest`, t3's `Layer.mock`, where the composition scans no
+  ports (`CompositionOptions.ports` `none`, the session host's): `trackAgent` and
   `watchAgentCommandStops` do nothing; `scan` and `subscribe` are not
-  implemented and die if called (only t3's preview RPC calls them).
+  implemented and die if called (nothing there calls them). The machine host's
+  is the real scanner ("What the agent has running", below).
 - `ProviderEventLoggers.NoOpProviderEventLoggers`, t3's no-op value.
 
 Not composed: t3's HTTP server and routes, keybindings, legacy thread import, the settings watcher

@@ -32,6 +32,8 @@ import type {
 } from '@consola/conversation';
 import { ATTACHMENT_READ_WS_METHODS } from '@consola/conversation/attachmentRead';
 import { ATTACHMENT_UPLOAD_WS_METHODS } from '@consola/conversation/attachmentUpload';
+import { RUNNING_WS_METHODS } from '@consola/conversation/running';
+import type { RunningServer } from '@consola/conversation/running';
 import { SIDE_CHATS_WS_METHODS } from '@consola/conversation/sideChats';
 import { TURN_ITEM_IMAGE_WS_METHODS } from '@consola/conversation/turnItemImage';
 import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
@@ -53,6 +55,7 @@ import {
   connectMachineItemImages,
   connectMachineSideChats,
   connectMachineReads,
+  connectMachineRunning,
   connectMachineUploads,
   machineSocketUrl,
 } from '../../testing/hostClient.ts';
@@ -1190,6 +1193,134 @@ describe('the machine host', () => {
       );
       expect(conversationOf(reread)).toEqual(conversationOf(seen.thread));
       expect(await stopMachine(again)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "lists the servers a session's agent has open on its own socket alone, and stops one only for it",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      writeFileSync(join(own, 'calls.tsv'), '');
+      writeFakeClis(own, join(own, 'calls.tsv'), ['claude']);
+      const configDir = join(machine.home(), '.claude-personal');
+      mkdirSync(configDir, { recursive: true });
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir,
+        extraArgs: [],
+      };
+      const open = (sessionId: string) =>
+        call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd: folder('mh-run-'),
+          harness,
+          folderAnswer: 'no',
+        });
+      const withRunning = <A, E>(
+        sessionId: string,
+        use: (
+          client: Effect.Success<ReturnType<typeof connectMachineRunning>>,
+        ) => Effect.Effect<A, E, Scope.Scope>,
+      ) =>
+        Effect.runPromise(
+          Effect.scoped(
+            connectMachineRunning(socketPath, sessionId).pipe(
+              Effect.flatMap(use),
+              Effect.timeout(Duration.seconds(60)),
+            ),
+          ),
+        );
+      const serversOf = (sessionId: string) =>
+        withRunning(sessionId, (client) =>
+          client[RUNNING_WS_METHODS.subscribeServers]({}).pipe(
+            Stream.runHead,
+            Effect.map((head) => Option.getOrThrow(head).servers),
+          ),
+        );
+      // A server as an agent's command would have started it: in a group of its own, marked with
+      // the thread that the harness gives the CLI.
+      const listening = (threadId: string) =>
+        new Promise<{ readonly child: ChildProcess; readonly port: number }>((resolve, reject) => {
+          const child = spawn(
+            process.execPath,
+            [
+              '-e',
+              "const s = require('node:http').createServer().listen(0, '127.0.0.1', () => console.log(s.address().port));",
+            ],
+            {
+              env: { ...process.env, CONSOLA_THREAD_ID: threadId },
+              stdio: ['ignore', 'pipe', 'ignore'],
+              detached: true,
+            },
+          );
+          onTestFinished(() => {
+            child.kill('SIGKILL');
+          });
+          child.once('error', reject);
+          child.stdout?.once('data', (chunk: Buffer) =>
+            resolve({ child, port: Number(chunk.toString()) }),
+          );
+        });
+
+      const mine = await listening('session-sprocket-runs');
+      const theirs = await listening('session-sprocket-other');
+      // macOS keeps `lsof` in /usr/sbin, which the fakes' PATH leaves out.
+      const started = await startMachine(stateDir, socketPath, 'none', {
+        PATH: `${process.env.PATH ?? ''}:/usr/sbin`,
+      });
+      expect((await open('session-sprocket-runs')).status).toBe(201);
+      expect((await open('session-sprocket-other')).status).toBe(201);
+
+      const listed = await serversOf('session-sprocket-runs');
+      expect(listed).toEqual([
+        {
+          pid: mine.child.pid,
+          port: mine.port,
+          url: `http://localhost:${mine.port}`,
+          processName: expect.any(String),
+          // No harness here runs it, and it is in a group of its own.
+          command: null,
+          canStop: true,
+        },
+      ]);
+      const others = await serversOf('session-sprocket-other');
+      expect(others.map(({ port }) => port)).toEqual([theirs.port]);
+
+      // The other session's socket cannot stop it, even naming it as this one's list does.
+      const server = { pid: mine.child.pid ?? 0, port: mine.port };
+      const refused = await withRunning('session-sprocket-other', (client) =>
+        client[RUNNING_WS_METHODS.stopServer](server).pipe(Effect.flip),
+      );
+      expect(refused).toMatchObject({ _tag: 'RunningStopError', reason: 'not-running' });
+      expect(mine.child.exitCode).toBeNull();
+      expect(mine.child.signalCode).toBeNull();
+
+      // Its own does, and the list that is being followed says so.
+      const seen = await withRunning('session-sprocket-runs', (client) =>
+        Effect.gen(function* () {
+          const lists: RunningServer[][] = [];
+          yield* client[RUNNING_WS_METHODS.subscribeServers]({}).pipe(
+            Stream.tap(({ servers }) =>
+              Effect.gen(function* () {
+                lists.push([...servers]);
+                if (lists.length === 1) yield* client[RUNNING_WS_METHODS.stopServer](server);
+              }),
+            ),
+            Stream.takeUntil(({ servers }) => servers.length === 0),
+            Stream.runDrain,
+          );
+          return lists.map((list) => list.map(({ port }) => port));
+        }),
+      );
+      expect(seen).toEqual([[mine.port], []]);
+      expect(mine.child.signalCode).toBe('SIGTERM');
+      expect(theirs.child.exitCode).toBeNull();
+      expect(await stopMachine(started)).toBe(0);
     },
     TEST_TIMEOUT_MS,
   );

@@ -1140,6 +1140,7 @@ function makeClaudeReplayAdapter(
     readonly mcp?: ClaudeReplayMcp;
     readonly holdOpen?: boolean;
     readonly onOutbound?: (frame: unknown) => void;
+    readonly claudeTemp?: string;
   } = {},
 ): Effect.Effect<
   ProviderAdapter.ProviderAdapterV2['Service'],
@@ -1147,7 +1148,8 @@ function makeClaudeReplayAdapter(
   Scope.Scope | ProviderHost.ProviderHost | McpProviderSessions.McpProviderSessions
 > {
   return Effect.gen(function* () {
-    const tmpRoot = yield* writeReplayTaskOutputFiles(transcript).pipe(Effect.orDie);
+    const tmpRoot =
+      options.claudeTemp ?? (yield* writeReplayTaskOutputFiles(transcript).pipe(Effect.orDie));
     const replay = yield* Layer.build(
       Layer.mergeAll(
         layerClaudeAgentSdkReplay(transcript, options),
@@ -2957,6 +2959,8 @@ export const ClaudeReplayHarness = {
        * what a turn's prompt held (its image blocks) when it is not the recording's.
        */
       readonly onOutbound?: (frame: unknown) => void;
+      /** Claude's temporary folder, whose commands' output files the caller writes itself. */
+      readonly claudeTemp?: string;
     },
   ) => makeClaudeReplayAdapter(transcript, options),
 };

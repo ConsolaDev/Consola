@@ -12,6 +12,7 @@
 import { msg } from '../i18n.ts';
 import { MarkedText, translatableMessage } from '../errors/translatable.ts';
 import { EnvironmentAuthorizationError, ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
+import type { RUNNING_WS_METHODS } from '@consola/conversation/running';
 import type { SIDE_CHATS_WS_METHODS } from '@consola/conversation/sideChats';
 import * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
@@ -45,7 +46,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion
   | typeof ORCHESTRATION_V2_WS_METHODS.searchThreadStream
   | typeof HOST_WS_METHODS.subscribeServerConfig
-  | typeof SIDE_CHATS_WS_METHODS.subscribe;
+  | typeof SIDE_CHATS_WS_METHODS.subscribe
+  | typeof RUNNING_WS_METHODS.subscribeServers;
 
 export type EnvironmentStreamRpcTag = EnvironmentSubscriptionRpcTag;
 

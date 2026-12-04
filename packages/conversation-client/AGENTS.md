@@ -125,6 +125,11 @@ There is no root export; import the narrowest subpath, as in t3.
   to it. It has no runs: `./state/thread-execution`'s
   `deriveProviderSubagentStatus` says how it stands. Claude says one ended a
   moment before its answer reaches its thread.
+  over the same connection.
+- `./state/running`: what the session's agent has running. `runningServers`
+  follows its local servers (the host reads the machine only meanwhile),
+  `stopRunningServer` and `stopRunningCommand` stop one, and
+  `runningCommandsOf` is `@consola/conversation/runningCommands`'.
 - `./state/item-source`: what a row reads once the person opens it, and not
   before. `readTurnItem` reads the item whole. `followCommandOutput` follows a
   command's output as it runs and ends with its final output; on a new
@@ -344,8 +349,9 @@ connects again. It speaks `ConversationRpcGroup`:
 (`server.refreshProviders` for the session folder's snapshot,
 `projects.searchEntries` for its files: CON-262), with Consola's own upload, its
 reads of an attached image (`attachments.read`) and of an item's image
-(`turnItems.readImage`), and the session's side chats (`sideChats.subscribe`,
-CON-262) merged beside them, declared in `rpc/hostWire.ts` with
+(`turnItems.readImage`), the session's side chats (`sideChats.subscribe`,
+CON-262) and what its agent has running (`running.*`) merged beside them,
+declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
 (the host's environment and the capabilities a view reads of it, `freshContext`,
 `commandOutputStreaming`, `sideChats` and `subagentThreads`, its folder, its providers, its clock: Effect's structs ignore

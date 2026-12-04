@@ -840,7 +840,12 @@ too, or the site breaks: its Vercel build does not typecheck, so CI's
 the site from the files `.vercelignore` uploads alone, so a workspace package
 the renderer starts to bundle (or a file such a package's build reads) is
 uploaded there too; CI's Website job builds the site from that upload
-(`tools/vercel-upload.mjs`), so it fails until it is.
+(`tools/vercel-upload.mjs`), so it fails until it is. Vercel deletes the files
+`.vercelignore` leaves out but keeps their folders, and pnpm 12 refuses a
+frozen install while a workspace folder has no `package.json`, so Vercel's
+install first removes those folders (`tools/vercel-prune.mjs`). CI's copy of
+the upload keeps the folders as Vercel does, and runs vercel.json's own
+commands.
 
 The demo has no machine host, so its conversation sessions draw recorded
 threads. Its Vite config (`demoConversations`) resolves every import of the
@@ -1616,13 +1621,13 @@ Between the conversation and the side panel sits the info panel
 runs, its branch and its pull request, said at a glance. Like the side
 panel it is view state, kept in the renderer.
 
-- **It is a glance.** Four sections in a fixed order (`INFO_SECTION_IDS`),
-  where a later section joins: Environment, Branch, Pull request, Lineage.
-  Lineage, the conversation's subagents (t3's word for who started whom), is
-  there only while the session's conversation has any: a row each, which opens
-  it in the conversation's place, or, inside one, its parent first, which goes
-  back. It reads what the window holds (`useHeldSubagents`), and asks the host
-  nothing. A row with more behind it opens a tab
+- **It is a glance.** Five sections in a fixed order (`INFO_SECTION_IDS`),
+  where a later section joins: Environment, Branch, Pull request, Lineage,
+  Running. Lineage, the conversation's subagents (t3's word for who started
+  whom), is there only while the session's conversation has any: a row each,
+  which opens it in the conversation's place, or, inside one, its parent first,
+  which goes back. It reads what the window holds (`useHeldSubagents`), and asks
+  the host nothing. A row with more behind it opens a tab
   (`openKind`, or `reveal` for a place inside the tab's view, such as the
   pane's merge card, which the view acts on once per `revealRequest.seq`);
   the Folder row copies its path, and its card, on hover or focus, explains
@@ -1657,6 +1662,29 @@ panel it is view state, kept in the renderer.
   renders neither its rows nor its heading's actions (`InfoSection`), so
   whatever they read never starts. Showing, hiding or resizing the panel
   only resizes the conversation, which stays `ContentView`'s first child.
+- **Running is what the agent has running**, for a conversation on the machine
+  host alone, and only while there is something. Its commands come with the
+  thread the window follows anyway (`runningCommandsOf`,
+  `@consola/conversation/runningCommands`, the one rule, which the host checks a
+  stop by too): the ones a turn waits on and the ones left running, monitors
+  among them, never subagents. Its servers are the host's to find: a held
+  conversation follows them (`conversationRunning.ts`) while the section is open
+  and the window on screen. Folded, it looks once as it appears and then every
+  30 s, so a section with only servers can still be opened. A server one of the
+  listed commands runs is drawn under that command, with no Stop of its own:
+  the command's Stop ends both, and the agent is told. Any other server has a row
+  of its own (`runningGroups`). The heading counts commands and those rows. A
+  command's row opens in place on the whole command and what it prints (a
+  subagent's on the command alone, since the host serves no thread of its); a
+  server's opens it in the Browser tab, or with ⌘ in the person's own browser.
+  Stop shows on hover and keyboard focus: a command's only once the agent no
+  longer waits on it, where its harness can stop one alone
+  (`supportsBackgroundStop`: Claude and Codex), and a server's where the host
+  says it can end alone (`canStop`). A refusal is said in the row. A command
+  keeps one row from waited on to left running. A row that leaves with the
+  keyboard on it hands that to the conversation.
+  Attention reads none of this: a dev server left running still reads as
+  finished. `running.spec.ts` runs it in the real app.
 - **One budget per pull request.** `workItemDetailsStore` is the only way to
   an item's details. The Inbox's pane, the Pull request tab and the info
   panel share its entries (`detailsKey`: workspace, account, item). It reads

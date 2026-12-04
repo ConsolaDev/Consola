@@ -52,6 +52,7 @@ export type {
   TurnItemRef,
 } from './items/itemSource.ts';
 export { NOT_KEPT_WORDS } from './log/CommandOutput.tsx';
+export { Elapsed } from './log/Elapsed.tsx';
 export { Markdown, type MarkdownProps } from './markdown/Markdown.tsx';
 export {
   allowedSrcset,

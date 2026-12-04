@@ -13,6 +13,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2CommandOutputFrame,
   OrchestrationV2StoredEvent,
+  OrchestrationV2SubscribeCommandOutputInput,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
@@ -47,6 +48,8 @@ import { isActiveRun } from '@consola/orchestration/orchestration-v2/CommandPoli
 import { projectTurnItemForDetail } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
+import * as ProviderSessionManager from '@consola/orchestration/orchestration-v2/ProviderSessionManager.ts';
+import * as PortScanner from '@consola/orchestration/preview/PortScanner.ts';
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
@@ -79,6 +82,8 @@ import {
 } from './orchestration.ts';
 import type { layerComposition } from './orchestration.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
+import { makeCommandStop, makeRunningServers } from './running.ts';
+import type { Running } from './running.ts';
 import { OutputImages, outputImageOf, readViewedImage } from './turnItemImages.ts';
 
 /** One stored event of the thread: `{ sequence, event }`, and the command that caused it. */
@@ -201,10 +206,12 @@ export type ThreadHandle = {
    * One of the thread's commands' output, for a client that shows its row open (t3's
    * `orchestration.subscribeCommandOutput`, the orchestration's `CommandOutputHub`): the bounded
    * tail, then what the command prints as it runs, then its final output, which ends the stream.
+   * With `background` it goes on past a call that left its command running, until that ends.
    * Fails for an item that is not one of the thread's commands.
    */
   commandOutput(
     itemId: TurnItemId,
+    background?: OrchestrationV2SubscribeCommandOutputInput['background'],
   ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
   /**
    * One image of one of the thread's items from `offset` (`turnItems.readImage`,
@@ -267,6 +274,12 @@ export type ThreadHandle = {
    * host's).
    */
   readonly sideChats: SideChats | null;
+  /**
+   * What the session's agent has running on this machine (`running.ts`): the servers of its thread
+   * and its side chats, and the stop of one of their commands. Null for a session whose program
+   * does not list them (`OpenPolicy.running`), or that a program added threads to.
+   */
+  readonly running: Running | null;
   /**
    * The threads of the session's subagents, which its clients may read and never write: null for
    * a session that offers none (one a program added threads to, as for side chats).
@@ -694,6 +707,12 @@ export interface OpenPolicy {
    * itself.
    */
   readonly stop: 'composition' | 'commands';
+  /**
+   * Whether a client may see and stop what the agent has running: `machine` on the machine host,
+   * whose composition scans this machine's ports (`CompositionOptions.ports`); `none` on the
+   * session host, whose does not.
+   */
+  readonly running: 'machine' | 'none';
   /** For tests: the stream that keeps the snapshot current ends after this many stored events. */
   readonly endEventsAfter?: number;
 }
@@ -905,7 +924,12 @@ const makeItemReads = (
         Effect.map((item) => (item === null ? null : projectTurnItemForDetail(item))),
         Effect.mapError(failed('read an item')),
       ),
-    commandOutput: (itemId) => commandOutput.subscribe({ threadId, itemId }),
+    commandOutput: (itemId, background) =>
+      commandOutput.subscribe({
+        threadId,
+        itemId,
+        ...(background === undefined ? {} : { background }),
+      }),
     // Read whole, not projected for detail, which leaves an image's data out.
     turnItemImage: (itemId, image, offset) =>
       Effect.suspend(() => {
@@ -1106,6 +1130,28 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     added === null
       ? makeSubagentThreads(orchestrator, (id) => itemsOf(id, null), threadId, failed)
       : null;
+  // A server or a command is the session's when the agent of its own thread, or of one of its side
+  // chats, runs it.
+  const ownsThread = (id: ThreadId) =>
+    id === threadId || sideChats === null
+      ? Effect.succeed(id === threadId)
+      : sideChats.has(id).pipe(Effect.orElseSucceed(() => false));
+  const stopCommand = makeCommandStop(
+    orchestrator,
+    Context.get(context, ProviderSessionManager.ProviderSessionManagerV2),
+    ownsThread,
+  );
+  const running: Running | null =
+    added === null && policy.running === 'machine'
+      ? {
+          ...makeRunningServers(
+            Context.get(context, PortScanner.PortDiscovery),
+            ownsThread,
+            stopCommand,
+          ),
+          stopCommand,
+        }
+      : null;
   // A side chat's start and the removal of an unused one join the program's commands.
   const offered: ReadonlySet<string> =
     sideChats === null ? policy.commands : new Set([...policy.commands, ...SIDE_CHAT_COMMANDS]);
@@ -1293,6 +1339,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     children,
     sideChats,
     subagents,
+    running,
   };
   const opened: OpenedSession<A> = { handle, added };
   return opened;
@@ -1334,6 +1381,7 @@ const make = (
       commands: OFFERED_COMMANDS,
       textModel: 'settings',
       stop: 'composition',
+      running: 'none',
       ...(endEventsAfter === undefined ? {} : { endEventsAfter }),
     });
   });

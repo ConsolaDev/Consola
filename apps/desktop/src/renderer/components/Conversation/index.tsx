@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { Session } from '../../../shared/workspace';
 import { keepConversationsOf, keepSessionsOf } from '../../services/conversationRegistry';
 import type { SessionSubagents } from '../../hooks/useHeldSubagents';
+import type { SessionRunning } from '../../hooks/useHeldRunning';
 import type { TabFacts } from '../../sidePanel/tabKinds';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import type { Workspace } from '../../../shared/workspace';
@@ -20,6 +21,8 @@ const ConversationPane = lazy(() => import('./ConversationPane'));
 const SideChatsPane = lazy(() => import('./SideChatsPane'));
 /** The rows of the info panel's Lineage section, which draw the view's avatars. */
 const SubagentRows = lazy(() => import('./SubagentRows'));
+/** The rows of the info panel's Running section, which draw the view's clock. */
+const RunningRows = lazy(() => import('./RunningRows'));
 
 /** What the pane says when its code could not load. */
 export const PANE_NOT_LOADED_WORDS =
@@ -52,6 +55,17 @@ export function SessionSubagentRows(props: { session: Session; subagents: Sessio
     <PaneBoundary>
       <Suspense fallback={null}>
         <SubagentRows {...props} />
+      </Suspense>
+    </PaneBoundary>
+  );
+}
+
+/** The rows of the info panel's Running section. */
+export function SessionRunningRows(props: { session: Session; running: SessionRunning }) {
+  return (
+    <PaneBoundary>
+      <Suspense fallback={null}>
+        <RunningRows {...props} />
       </Suspense>
     </PaneBoundary>
   );

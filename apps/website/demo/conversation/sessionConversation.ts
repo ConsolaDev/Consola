@@ -37,6 +37,7 @@ import {
   recordedThread,
   ThreadWriter,
 } from './threads';
+import { makeConversationRunning } from '../../../desktop/src/renderer/services/conversationRunning';
 import type { TurnWriter } from './threads';
 
 export type {
@@ -292,10 +293,20 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
     follow: followRecorded,
   });
   subagents.changed(true);
+  // No machine to read servers from, and nothing in the demo to stop.
+  const running = makeConversationRunning({
+    projection: () => thread.projection,
+    itemSource: () => ({}),
+    followServers: () => () => {},
+    stopCommand: () => Promise.reject(new Error(NOT_IN_THE_DEMO)),
+    stopServer: () => Promise.reject(new Error(NOT_IN_THE_DEMO)),
+  });
+  running.changed();
   const changed = () => {
     view = viewOf(thread, itemSource);
     for (const listener of listeners) listener();
     subagents.changed();
+    running.changed();
   };
   thread.listeners.add(changed);
   return {
@@ -327,12 +338,14 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
     selectSideChat: () => {},
     sideChat: () => NO_SIDE_CHAT,
     subagents,
+    running,
     retry: () => {},
     followAgain: () => {},
     close() {
       thread.listeners.delete(changed);
       listeners.clear();
       subagents.close();
+      running.close();
     },
   };
 }

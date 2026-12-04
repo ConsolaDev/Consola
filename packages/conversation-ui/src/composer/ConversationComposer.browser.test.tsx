@@ -1058,6 +1058,52 @@ describe('what a turn waits on', () => {
     expect(onQuestionDraftsChange).toHaveBeenCalledOnce();
   });
 
+  it('draws a recommended option as a badge, and sends its label whole', async () => {
+    const runner = recordingRunner();
+    const question = {
+      id: 'scope',
+      header: 'Scope',
+      question: 'Which packages?',
+      options: [
+        { label: 'Both (Recommended)', description: 'Fix the helper too' },
+        { label: '(Recommended)', description: 'A label of nothing else is left alone' },
+      ],
+    };
+    const projection = threadWith([{ ...QUESTIONS, questions: [question] }], {
+      requests: [runtimeRequestOf(QUESTIONS.requestId)],
+    });
+    const { container } = await render(composer({ projection, runCommand: runner.run }));
+    const form = container.querySelector('[data-request-kind="questions"]') as HTMLFormElement;
+    expect(
+      [...form.querySelectorAll('.cui-composer-choice-label')].map((label) => label.textContent),
+    ).toEqual(['Both Recommended', '(Recommended)']);
+    // The row is the target, not only its mark.
+    await userEvent.click(form.querySelector('.cui-composer-choice .cui-muted') as HTMLElement);
+    await userEvent.click(buttonNamed(form, 'Send the answer') as HTMLButtonElement);
+    await expect
+      .poll(() => runner.commands[0])
+      .toMatchObject({ input: { answers: { scope: 'Both (Recommended)' } } });
+  });
+
+  it('keeps the button and the message box in view under many questions', async () => {
+    const questions = Array.from({ length: 8 }, (_, index) => ({
+      id: `question-${index}`,
+      header: `Question ${index}`,
+      question: 'Which packages?',
+      options: [
+        { label: 'One', description: 'Only this one' },
+        { label: 'All', description: 'Every one' },
+      ],
+    }));
+    const projection = threadWith([{ ...QUESTIONS, questions }], {
+      requests: [runtimeRequestOf(QUESTIONS.requestId)],
+    });
+    const { container } = await render(composer({ projection, runCommand: recordingRunner().run }));
+    const list = container.querySelector('.cui-composer-questions') as HTMLElement;
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    expect(list.clientHeight).toBeLessThanOrEqual(window.innerHeight / 2);
+  });
+
   it('answers questions the provider no longer waits on in place, a recovered one included', async () => {
     for (const projection of [
       // Asked asynchronously: the provider takes the answer as a message (Codex's questions).

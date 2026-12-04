@@ -8,6 +8,7 @@ import {
 import type { ServerConfig } from '@consola/orchestration/serverWire.ts';
 import { AttachmentReadRpcGroup } from '@consola/conversation/attachmentRead';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
+import { RunningRpcGroup } from '@consola/conversation/running';
 import { SideChatsRpcGroup } from '@consola/conversation/sideChats';
 import {
   joinSocketFrameParts,
@@ -241,3 +242,17 @@ export const connectItemImages = Effect.fn('connectItemImages')(function* (
 /** `connectItemImages` on one session of a machine host, over its Unix socket. */
 export const connectMachineItemImages = (socketPath: string, sessionId: string) =>
   connectItemImages(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);
+
+/**
+ * A raw client of the host's `running.` methods (`@consola/conversation/running`, Consola's own
+ * beside t3's group) on one session of a machine host, on a socket of its own.
+ */
+export const connectMachineRunning = Effect.fn('connectMachineRunning')(function* (
+  socketPath: string,
+  sessionId: string,
+) {
+  const context = yield* Layer.build(
+    layerProtocol(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets),
+  );
+  return yield* RpcClient.make(RunningRpcGroup).pipe(Effect.provideContext(context));
+});

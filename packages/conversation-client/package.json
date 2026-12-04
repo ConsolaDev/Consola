@@ -110,6 +110,10 @@
       "types": "./src/state/pendingUserInput.ts",
       "import": "./src/state/pendingUserInput.ts"
     },
+    "./state/running": {
+      "types": "./src/state/running.ts",
+      "import": "./src/state/running.ts"
+    },
     "./state/side-chats": {
       "types": "./src/state/sideChats.ts",
       "import": "./src/state/sideChats.ts"

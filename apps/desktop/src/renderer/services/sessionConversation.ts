@@ -24,6 +24,11 @@ import type {
   SideChatMessage,
   SideChatStart,
 } from '@consola/conversation-client/operations/side-chat';
+import {
+  runningServers,
+  stopRunningCommand,
+  stopRunningServer,
+} from '@consola/conversation-client/state/running';
 import { followSideChats } from '@consola/conversation-client/state/side-chats';
 import type { SessionSideChat } from '@consola/conversation-client/state/side-chats';
 import { followThread } from '@consola/conversation-client/state/thread';
@@ -74,6 +79,8 @@ import { conversationKey, heldConversation, holdConversation } from './conversat
 import type { HeldConversation } from './conversationRegistry';
 import { makeConversationSubagents } from './conversationSubagents';
 import type { ConversationSubagents, FollowedThread, ThreadFollow } from './conversationSubagents';
+import { makeConversationRunning } from './conversationRunning';
+import type { ConversationRunning } from './conversationRunning';
 
 export { conversationKey };
 
@@ -130,6 +137,9 @@ export { conversationKey };
  * - **Its subagents** are threads of their own on the host, which a window may read and never write
  *   to, on a host that says so (`subagentThreads`). Which are open, and what follows each, is
  *   `conversationSubagents.ts`; each is followed over the same port.
+ * - **What its agent has running** is the host's too (`running`, `conversationRunning.ts`): the
+ *   commands come with the thread, and the servers are followed over the same port only while the
+ *   info panel shows them. A stop names what was listed, and the host checks its own list first.
  * - **What a row shows once opened is read over the conversation too** (`itemSource`,
  *   `conversation-client`'s `makeItemSource`): a command's output, an edit's change, an image, by
  *   the row's own thread and item, so a side chat's rows read through it as well. It follows a
@@ -264,6 +274,8 @@ export interface SessionConversation {
   readonly sideChat: (threadId: ThreadId) => SideChatFollow;
   /** The conversation's subagents, and which of them the person has open. */
   readonly subagents: ConversationSubagents;
+  /** What the agent has running: its commands, and its local servers while they are followed. */
+  readonly running: ConversationRunning;
   /** Lets the conversation go: the port closes and the client stops. The host's runs on. */
   readonly close: () => void;
 }
@@ -490,7 +502,15 @@ export function openSessionConversation(
       closed ? Promise.reject(new Error(CLOSED_WORDS)) : runtime.runPromise(effect, options),
   };
   const itemSource = makeItemSource(itemSourceApp, { commandOutput: false });
-  const streamingItemSource = makeItemSource(itemSourceApp, { commandOutput: true });
+  const streamingItemSource = makeItemSource(itemSourceApp, {
+    commandOutput: true,
+    background: 'after-result',
+  });
+  // The info panel shows what a command prints, with no call to say the result of.
+  const runningItemSource = makeItemSource(itemSourceApp, {
+    commandOutput: true,
+    background: 'alone',
+  });
   let last: LastAnswer = { kind: 'none' };
   let supervisorState: SupervisorConnectionState | null = null;
   let answering = { busy: false, words: null as string | null };
@@ -565,6 +585,31 @@ export function openSessionConversation(
   const subagents = makeConversationSubagents({
     projection: () => view.conversation?.stream.projection ?? null,
     follow,
+  });
+  // A stop's refusal in the host's words, whatever was thrown.
+  const stopping = (stop: () => Promise<void>): Promise<void> =>
+    closed
+      ? Promise.reject(new Error(CLOSED_WORDS))
+      : stop().catch((error: unknown) => {
+          throw new Error(errorDisplayMessage(error) ?? 'It could not be stopped.');
+        });
+  const running = makeConversationRunning({
+    projection: () => view.conversation?.stream.projection ?? null,
+    itemSource: () => runningItemSource,
+    followServers(onServers) {
+      if (closed) return () => {};
+      const fiber = runtime.runFork(
+        runningServers().pipe(
+          Stream.runForEach((servers) => Effect.sync(() => onServers(servers))),
+          Effect.ignore,
+        ),
+      );
+      return () => {
+        Effect.runFork(Fiber.interrupt(fiber));
+      };
+    },
+    stopCommand: (command) => stopping(() => runtime.runPromise(stopRunningCommand(command))),
+    stopServer: (server) => stopping(() => runtime.runPromise(stopRunningServer(server))),
   });
 
   const port = portProviderOf(sessionId, ports, (answer) => {
@@ -651,6 +696,7 @@ export function openSessionConversation(
             });
             if (shown?.providerInstanceId !== before) showProvider();
             subagents.changed();
+            running.changed();
           }),
         ),
       );
@@ -763,6 +809,7 @@ export function openSessionConversation(
       return opened;
     },
     subagents,
+    running,
     retry() {
       if (last.kind === 'question') return;
       last = { kind: 'none' };
@@ -781,6 +828,7 @@ export function openSessionConversation(
       listeners.clear();
       subagents.close();
       for (const sideChat of sideChatFollows.values()) sideChat.stop();
+      running.close();
       refused(new Error(CLOSED_WORDS));
       images.clear();
       void runtime.dispose();

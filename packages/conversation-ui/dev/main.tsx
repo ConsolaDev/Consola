@@ -3,7 +3,7 @@
  * every kind from the fixtures, a kind the view does not know, an MCP app's placeholder, and the
  * hostile and allowed HTML the tests draw, in the timeline, light or dark, with the composer
  * below it: a turn running with a message queued and the fixtures' approval and questions
- * waiting, a turn running alone, or no turn. No host: the projection is the fixtures', and the
+ * waiting, a fuller question alone (two with `questions=two`), a turn running alone, or no turn. No host: the projection is the fixtures', and the
  * composer's runner takes every command after a moment, or refuses it when its text says
  * `refuse`. In the composer's bottom row, the model picker over the fixtures' Claude instance, its
  * favourites kept in the page's memory, and in its foot the permissions switcher, whose change is
@@ -184,13 +184,65 @@ const asking = {
 const answered = projectionOf(
   items.filter((item) => item.type !== 'approval_request' && item.type !== 'user_input_request'),
 );
+/** A long single choice and a multiple choice, alone, to see the questions' card at its fullest. */
+const questions = {
+  ...projectionOf(
+    ITEM_FIXTURES.user_input_request === undefined
+      ? []
+      : [
+          {
+            ...ITEM_FIXTURES.user_input_request,
+            questions: [
+              {
+                id: 'merge',
+                header: 'What to merge',
+                question:
+                  'The search filters are built on two branches that are not in `main` yet, and checks only run on pull requests into `main`. What should I merge?',
+                options: [
+                  {
+                    label: 'Helpers, then filters (Recommended)',
+                    description:
+                      'I fix the failing checks and merge the helpers, then open the filters as a pull request of their own.',
+                  },
+                  {
+                    label: 'All in one pull request',
+                    description: 'Fastest, but harder to review or undo one piece later.',
+                  },
+                  {
+                    label: 'Only open the pull request',
+                    description: 'The checks run and nothing merges. You decide the order later.',
+                  },
+                ],
+              },
+              ...(shown.get('questions') === 'two'
+                ? [
+                    {
+                      id: 'checks',
+                      header: 'Checks',
+                      question: 'Which checks should I run first?',
+                      multiSelect: true,
+                      options: [
+                        { label: 'Types', description: 'About a minute' },
+                        { label: 'Unit tests', description: 'About three minutes' },
+                        { label: 'Browser tests', description: 'About ten minutes' },
+                      ],
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ],
+  ),
+  runs: [runOf('running')],
+};
 const TURNS = {
   asking,
+  questions,
   running: { ...answered, runs: [runOf('running')] },
   idle: { ...answered, runs: [runOf('completed')] },
 } as const;
 type Turn = keyof typeof TURNS;
-const TURN_NAMES: readonly Turn[] = ['asking', 'running', 'idle'];
+const TURN_NAMES: readonly Turn[] = ['asking', 'questions', 'running', 'idle'];
 const isTurn = (name: string | null): name is Turn => name !== null && Object.hasOwn(TURNS, name);
 
 const named = shown.get('turn');

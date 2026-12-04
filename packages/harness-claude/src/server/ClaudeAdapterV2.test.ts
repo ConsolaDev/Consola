@@ -109,6 +109,7 @@ import {
   PULL_REQUEST_LINKING_INSTRUCTIONS as PULL_REQUEST_LINKING,
 } from '@consola/harness-core/server/runtimeInstructions';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import type { AgentCommandTracer } from '@consola/harness-core/server/ProviderHost';
 import type * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import {
   makeProviderFailure,
@@ -4008,12 +4009,21 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           Extract<ProviderAdapter.ProviderAdapterV2Event, { type: 'provider_thread.updated' }>
         >();
       let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
+      const tracers: AgentCommandTracer[] = [];
+      const hostOptions = yield* makeTestClaudeAdapterHost(attachmentsDir);
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: options?.settings ?? DEFAULT_CLAUDE_SETTINGS,
         ...(options?.modelCatalog === undefined ? {} : { modelCatalog: options.modelCatalog }),
         environment: options?.environment ?? {},
-        ...(yield* makeTestClaudeAdapterHost(attachmentsDir)),
+        ...hostOptions,
+        host: {
+          ...hostOptions.host,
+          traceAgentCommands: (tracer) =>
+            Effect.sync(() => {
+              tracers.push(tracer);
+            }),
+        },
         fileSystem,
         path: yield* Path.Path,
         random: yield* SecureRandom.SecureRandom,
@@ -4203,6 +4213,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         processQueues,
         offerAndWait,
         offeredMessages,
+        tracers,
         promptUuid: (index: number) => {
           const uuid = offeredMessages[index]?.uuid;
           if (uuid === undefined) throw new Error(`No prompt offered at index ${index}.`);
@@ -16644,6 +16655,523 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         ),
       ),
   );
+
+  describe('commands Claude leaves running', () => {
+    const TOOL_USE_ID = 'toolu_left_running';
+    const TASK_ID = 'left-running-task';
+
+    const bashCall = (input: { readonly background: boolean; readonly command?: string }) =>
+      claudeSdkFrame({
+        type: 'assistant',
+        message: {
+          model: 'claude-sonnet-4-6',
+          id: 'msg_left_running',
+          type: 'message',
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: TOOL_USE_ID,
+              name: 'Bash',
+              input: {
+                command: input.command ?? 'pnpm dev',
+                description: 'Start the dev server',
+                ...(input.background ? { run_in_background: true } : {}),
+              },
+            },
+          ],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+        parent_tool_use_id: null,
+        uuid: '00000000-0000-4000-8000-000000000c01',
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const taskStarted = (input: { readonly background: boolean }) =>
+      claudeSdkFrame({
+        type: 'system',
+        subtype: 'task_started',
+        task_id: TASK_ID,
+        tool_use_id: TOOL_USE_ID,
+        description: 'Start the dev server',
+        is_backgrounded: input.background,
+        task_type: 'local_bash',
+        uuid: '00000000-0000-4000-8000-000000000c02',
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const callResult = (input: { readonly leftRunning: boolean }) =>
+      claudeSdkFrame({
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: TOOL_USE_ID,
+              content: input.leftRunning
+                ? `Command running in background with ID: ${TASK_ID}.`
+                : 'ready',
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+        uuid: '00000000-0000-4000-8000-000000000c03',
+        session_id: WAKE_NATIVE_SESSION,
+        tool_use_result: {
+          stdout: '',
+          stderr: '',
+          interrupted: false,
+          ...(input.leftRunning ? { backgroundTaskId: TASK_ID } : {}),
+        },
+      });
+    const roster = (taskIds: readonly string[]) =>
+      claudeSdkFrame({
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: taskIds.map((taskId) => ({
+          task_id: taskId,
+          task_type: 'local_bash',
+          description: 'Start the dev server',
+        })),
+        uuid: '00000000-0000-4000-8000-000000000c04',
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const notification = (status: 'completed' | 'stopped') =>
+      claudeSdkFrame({
+        type: 'system',
+        subtype: 'task_notification',
+        task_id: TASK_ID,
+        tool_use_id: TOOL_USE_ID,
+        status,
+        output_file: `/tmp/claude-replay/tasks/${TASK_ID}.output`,
+        summary: `Start the dev server ${status}`,
+        uuid: '00000000-0000-4000-8000-000000000c05',
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const turnResult = makeResultFrame({
+      uuid: '00000000-0000-4000-8000-000000000c06',
+      result: 'It is up.',
+    });
+
+    /** A harness whose Claude prints to a file here, and a turn under way on it. */
+    const startedHarness = Effect.fnUntraced(function* (
+      options?: Parameters<typeof makeWakeHarnessWithOptions>[0],
+    ) {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'consola-claude-left-' });
+      const harness = yield* makeWakeHarnessWithOptions({
+        ...options,
+        environment: { TMPDIR: root },
+      });
+      const tasks = path.join(
+        root,
+        `claude-${process.getuid?.()}`,
+        'project',
+        WAKE_NATIVE_SESSION,
+        'tasks',
+      );
+      yield* fileSystem.makeDirectory(tasks, { recursive: true });
+      const outputFile = path.join(tasks, `${TASK_ID}.output`);
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('attempt-claude-left-running'),
+          text: 'Start the dev server.',
+          attachments: [],
+          runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: root },
+        }),
+      );
+      const print = (text: string) => fileSystem.writeFileString(outputFile, text, { flag: 'a' });
+      return { harness, print };
+    });
+    type StartedHarness = Effect.Success<ReturnType<typeof startedHarness>>['harness'];
+
+    /** What a client hears: the output a turn waits for, and whether a command goes on past it. */
+    const heard = (harness: StartedHarness) =>
+      harness.events.flatMap((event) =>
+        event.type === 'command_output.delta'
+          ? [event.chunk]
+          : event.type === 'command_output.background'
+            ? [event.live ? 'goes on' : 'ended']
+            : event.type === 'turn_item.updated' &&
+                event.turnItem.type === 'command_execution' &&
+                event.turnItem.status === 'completed'
+              ? ['call settled']
+              : [],
+      );
+    const untilTrue = (holds: () => boolean): Effect.Effect<void> =>
+      Effect.suspend(() =>
+        holds() ? Effect.void : Effect.sleep('20 millis').pipe(Effect.andThen(untilTrue(holds))),
+      );
+    /** Follows a command that goes on, as the host does while somebody looks at it. */
+    const following = (harness: StartedHarness) =>
+      Effect.gen(function* () {
+        const commandOutput = harness.runtime.commandOutput;
+        if (commandOutput === undefined) throw new Error('Claude must say what a command prints.');
+        const left = harness.events.findLast((event) => event.type === 'command_output.background');
+        if (left?.type !== 'command_output.background') throw new Error('No command goes on.');
+        const printed: string[] = [];
+        const fiber = yield* commandOutput({ threadId: left.threadId, itemId: left.itemId }).pipe(
+          Stream.runForEach((chunk) =>
+            Effect.sync(() => {
+              printed.push(chunk);
+            }),
+          ),
+          Effect.forkScoped,
+        );
+        return { printed, fiber, until: (line: string) => untilTrue(() => printed.includes(line)) };
+      });
+    const untilHeard = (harness: StartedHarness, line: string) =>
+      harness.until(() => heard(harness).includes(line));
+
+    const layerLeftRunning = Layer.mergeAll(
+      IdAllocator.layer,
+      McpProviderSessions.layer,
+      NodeServices.layer,
+      NodeCrypto.layer,
+    );
+    const leftRunning = <E>(
+      name: string,
+      body: () => Effect.Effect<
+        void,
+        E,
+        Layer.Success<typeof layerLeftRunning> | Effect.Services<ReturnType<typeof startedHarness>>
+      >,
+    ) =>
+      it.live.skipIf(process.getuid === undefined)(name, () =>
+        body().pipe(
+          Effect.provideService(HostProcess.Platform, 'linux'),
+          Effect.provide(layerLeftRunning),
+        ),
+      );
+
+    leftRunning(
+      'reads what a background command prints only while it is followed, past its call',
+      () =>
+        Effect.gen(function* () {
+          const { harness, print } = yield* startedHarness();
+          yield* print('starting\n');
+          yield* harness.offerAndWait(bashCall({ background: true }));
+          yield* harness.offerAndWait(taskStarted({ background: true }));
+          yield* harness.offerAndWait(roster([TASK_ID]));
+          yield* harness.offerAndWait(callResult({ leftRunning: true }));
+          yield* harness.offerAndWait(turnResult);
+          yield* harness.awaitTerminal(1);
+          yield* print('quiet\n');
+          yield* Effect.sleep('400 millis');
+          // Nobody follows it, so nothing of it was read.
+          assert.deepEqual(heard(harness), ['goes on', 'call settled']);
+
+          // The first follow reads the last part of what it printed, then the rest as it comes.
+          const first = yield* following(harness);
+          yield* first.until('starting\nquiet\n');
+          yield* print('ready\n');
+          yield* first.until('ready\n');
+          yield* Fiber.interrupt(first.fiber);
+
+          // So does the next, whose last read comes as the task ends.
+          const second = yield* following(harness);
+          yield* second.until('starting\nquiet\nready\n');
+          yield* print('bye\n');
+          yield* harness.offerAndWait(notification('completed'));
+          yield* untilHeard(harness, 'ended');
+          yield* Fiber.join(second.fiber);
+          assert.deepEqual(second.printed, ['starting\nquiet\nready\n', 'bye\n']);
+          assert.deepEqual(heard(harness), ['goes on', 'call settled', 'ended']);
+        }),
+    );
+
+    leftRunning('reads no more than the last part of a command that printed a lot', () =>
+      Effect.gen(function* () {
+        const { harness, print } = yield* startedHarness();
+        yield* print(`first\n${'x'.repeat(400 * 1024)}\nlast\n`);
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* untilHeard(harness, 'goes on');
+        const { printed } = yield* following(harness);
+        yield* untilTrue(() => printed.length > 0);
+        assert.isBelow(printed[0]!.length, 257 * 1024);
+        assert.isTrue(printed[0]!.endsWith('\nlast\n'));
+      }),
+    );
+
+    leftRunning(
+      'lists a command moved to the background before its call settles, awaited by nobody',
+      () =>
+        Effect.gen(function* () {
+          const { harness, print } = yield* startedHarness();
+          yield* print('starting\n');
+          yield* harness.offerAndWait(bashCall({ background: false, command: 'sleep 600' }));
+          yield* harness.offerAndWait(taskStarted({ background: false }));
+          // While the turn waits on it, its output comes by itself.
+          yield* untilHeard(harness, 'starting\n');
+          // Its call's own result is the first to say it goes on.
+          yield* harness.offerAndWait(callResult({ leftRunning: true }));
+          yield* untilHeard(harness, 'call settled');
+          const order = harness.events.flatMap((event) =>
+            event.type === 'provider_thread.updated' &&
+            (event.providerThread.pendingBackgroundTasks ?? []).some(
+              (task) => task.taskId === TASK_ID,
+            )
+              ? ['listed']
+              : event.type === 'turn_item.updated' &&
+                  event.turnItem.type === 'command_execution' &&
+                  event.turnItem.status === 'completed'
+                ? ['settled']
+                : [],
+          );
+          assert.deepEqual(order, ['listed', 'settled']);
+          assert.deepInclude(publishedRoster(harness)[0], {
+            taskId: TASK_ID,
+            kind: 'command',
+            command: 'sleep 600',
+            nativeItemId: TOOL_USE_ID,
+            sourceThreadId: harness.threadId,
+          });
+          assert.isUndefined(publishedRoster(harness)[0]?.awaited);
+          assert.deepEqual(heard(harness), ['starting\n', 'goes on', 'call settled']);
+
+          const { printed, until } = yield* following(harness);
+          yield* until('starting\n');
+          yield* print('ready\n');
+          yield* until('ready\n');
+          yield* harness.offerAndWait(roster([TASK_ID]));
+          assert.deepInclude(publishedRoster(harness)[0], { command: 'sleep 600' });
+          yield* harness.offerAndWait(roster([]));
+          yield* untilHeard(harness, 'ended');
+          assert.deepEqual(printed, ['starting\n', 'ready\n']);
+        }),
+    );
+
+    leftRunning('ends with its call a command the turn waited on', () =>
+      Effect.gen(function* () {
+        const { harness, print } = yield* startedHarness();
+        yield* print('one\n');
+        yield* harness.offerAndWait(bashCall({ background: false }));
+        yield* harness.offerAndWait(taskStarted({ background: false }));
+        // Another command's roster says nothing of this one.
+        yield* harness.offerAndWait(roster(['another-task']));
+        yield* harness.offerAndWait(callResult({ leftRunning: false }));
+        yield* print('never shown\n');
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        assert.deepEqual(heard(harness), ['one\n', 'call settled']);
+      }),
+    );
+
+    leftRunning('ends a background command with the Claude process that ran it', () =>
+      Effect.gen(function* () {
+        const { harness, print } = yield* startedHarness();
+        yield* print('starting\n');
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* untilHeard(harness, 'goes on');
+        const { fiber } = yield* following(harness);
+        yield* Queue.shutdown(harness.sdkMessages);
+        yield* untilHeard(harness, 'ended');
+        yield* Fiber.join(fiber);
+      }),
+    );
+
+    leftRunning('says a command that ended is over while Claude has still to be told', () =>
+      Effect.gen(function* () {
+        const { harness } = yield* startedHarness();
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        assert.deepEqual(
+          publishedRoster(harness).map((task) => [task.taskId, task.ended]),
+          [[TASK_ID, undefined]],
+        );
+        yield* harness.offerAndWait(notification('completed'));
+        yield* harness.until(() => publishedRoster(harness)[0]?.ended === true);
+        assert.deepEqual(
+          publishedRoster(harness).map((task) => task.taskId),
+          [TASK_ID],
+        );
+      }),
+    );
+
+    /** A harness that records which tasks Claude was asked to stop. */
+    const stoppingHarness = Effect.fnUntraced(function* (
+      stopTask?: NonNullable<Parameters<typeof makeWakeHarnessWithOptions>[0]>['stopTask'],
+    ) {
+      const stopped: string[] = [];
+      let interrupted = 0;
+      const { harness } = yield* startedHarness({
+        stopTask: (taskId) =>
+          Effect.sync(() => stopped.push(taskId)).pipe(
+            Effect.andThen(stopTask?.(taskId) ?? Effect.void),
+          ),
+        interrupt: Effect.sync(() => {
+          interrupted += 1;
+        }),
+      });
+      const stopCommand = harness.runtime.stopCommand;
+      if (stopCommand === undefined) throw new Error('Claude must stop one command by itself.');
+      const refusal = (
+        taskId: string,
+        providerThread: OrchestrationV2ProviderThread = harness.providerThread,
+      ) => stopCommand({ providerThread, taskId }).pipe(Effect.flip);
+      const stop = (taskId: string) =>
+        stopCommand({ providerThread: harness.providerThread, taskId });
+      return { harness, stopped, stop, refusal, interrupts: () => interrupted };
+    });
+
+    leftRunning('stops the one background command it is asked to, and wakes nobody for it', () =>
+      Effect.gen(function* () {
+        const { harness, stopped, stop, interrupts } = yield* stoppingHarness();
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+
+        yield* stop(TASK_ID);
+        assert.deepEqual(stopped, [TASK_ID]);
+        // Claude drops it from its roster, then says it was stopped, and starts no turn.
+        yield* harness.offerAndWait(roster([]));
+        yield* harness.offerAndWait(notification('stopped'));
+        yield* harness.until(() => publishedRoster(harness).length === 0);
+        assert.isFalse(yield* harness.hasPendingBackgroundWork);
+        assert.deepEqual(harness.continuationRequests, []);
+        assert.equal(interrupts(), 0);
+      }),
+    );
+
+    leftRunning('stops one while a turn runs, which goes on and is owed nothing after', () =>
+      Effect.gen(function* () {
+        const { harness, stop, interrupts } = yield* stoppingHarness();
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* stop(TASK_ID);
+        yield* harness.offerAndWait(notification('stopped'));
+        yield* harness.until(() => publishedRoster(harness).length === 0);
+        assert.equal(harness.terminalEvents().length, 0);
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        assert.equal(harness.terminalEvents()[0]?.status, 'completed');
+        assert.deepEqual(publishedRoster(harness), []);
+        assert.isFalse(yield* harness.hasPendingBackgroundWork);
+        assert.equal(interrupts(), 0);
+      }),
+    );
+
+    leftRunning('refuses a command the turn waits on, and another thread', () =>
+      Effect.gen(function* () {
+        const { harness, stopped, refusal } = yield* stoppingHarness();
+        yield* harness.offerAndWait(bashCall({ background: false }));
+        yield* harness.offerAndWait(taskStarted({ background: false }));
+        yield* refusal(TASK_ID);
+        yield* harness.offerAndWait(roster([TASK_ID]));
+        yield* refusal(TASK_ID, {
+          ...harness.providerThread,
+          nativeThreadRef: {
+            driver: harness.providerThread.driver,
+            nativeId: 'another-session',
+            strength: 'strong',
+          },
+        });
+        assert.deepEqual(stopped, []);
+      }),
+    );
+
+    leftRunning('tells which of its commands a process is part of, by the file it prints to', () =>
+      Effect.gen(function* () {
+        const { harness } = yield* startedHarness();
+        const [tracer] = harness.tracers;
+        if (tracer === undefined) throw new Error('Claude must trace its commands.');
+        const asked = (...outputs: string[]) => tracer.commandOf({ outputs, variable: undefined });
+        // As macOS spells the folder, wherever it is.
+        const file = `/private/tmp/claude-1/p/${WAKE_NATIVE_SESSION}/tasks/${TASK_ID}.output`;
+        assert.isUndefined(yield* asked(file));
+        yield* harness.offerAndWait(bashCall({ background: false }));
+        yield* harness.offerAndWait(taskStarted({ background: false }));
+        const waited = yield* asked('/some/other.log', file);
+        assert.deepInclude(waited, {
+          threadId: harness.threadId,
+          taskId: TASK_ID,
+          background: false,
+        });
+        // Another command's file, another session's, and none.
+        for (const outputs of [
+          [file.replace(TASK_ID, 'another')],
+          [file.replace(WAKE_NATIVE_SESSION, 'another-session')],
+          [],
+        ]) {
+          assert.isUndefined(yield* asked(...outputs));
+        }
+        yield* harness.offerAndWait(roster([TASK_ID]));
+        assert.equal((yield* asked(file))?.background, true);
+        assert.equal((yield* asked(file))?.itemId, waited?.itemId);
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        // It ended, and a server it started may run on: nobody's command now.
+        yield* harness.offerAndWait(notification('completed'));
+        assert.isUndefined(yield* asked(file));
+      }),
+    );
+
+    leftRunning('stops nothing, and fails at nothing, for a command that has just ended', () =>
+      Effect.gen(function* () {
+        // Claude refuses to stop a task that has ended, whose end comes as it is asked.
+        const ending = yield* Deferred.make<StartedHarness>();
+        const { harness, stopped, stop } = yield* stoppingHarness((taskId) =>
+          Effect.gen(function* () {
+            const running = yield* Deferred.await(ending);
+            yield* running.offerAndWait(notification('completed'));
+            return yield* new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+              cause: `Task ${taskId} already completed`,
+              method: 'stopTask',
+            });
+          }),
+        );
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        yield* stop('a-task-long-gone');
+        assert.deepEqual(stopped, []);
+        yield* Deferred.succeed(ending, harness);
+        yield* stop(TASK_ID);
+        assert.deepEqual(stopped, [TASK_ID]);
+      }),
+    );
+
+    leftRunning('wakes Claude as ever for a command whose stop did not work', () =>
+      Effect.gen(function* () {
+        const { harness, refusal } = yield* stoppingHarness((taskId) =>
+          Effect.fail(
+            new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+              cause: `cannot stop ${taskId}`,
+              method: 'stopTask',
+            }),
+          ),
+        );
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        yield* refusal(TASK_ID);
+        yield* harness.offerAndWait(notification('completed'));
+        yield* harness.offerAndWait(wakeAssistant);
+        assert.deepEqual(
+          harness.continuationRequests.map((request) => request.detail),
+          ['Start the dev server completed'],
+        );
+      }),
+    );
+  });
 
   it.effect('lets the native SDK acknowledge Stop before closing its own query', () =>
     Effect.gen(function* () {

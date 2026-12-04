@@ -3,6 +3,8 @@ import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
+import * as Queue from 'effect/Queue';
+import * as Stream from 'effect/Stream';
 
 /** The SDK withholds stdout until tool results; tail task_started files for live output.
  * The private Claude layout can change; failures omit live output and retain the final result. */
@@ -124,3 +126,23 @@ export const tailClaudeTaskOutput = Effect.fn('ClaudeTaskOutputTail.tail')(funct
     last = yield* pause;
   }
 });
+
+/**
+ * A task's output as it is followed: the last part of what it has printed, then the rest, until
+ * `ended` completes. The file is read only while the stream runs.
+ */
+export const followClaudeTaskOutput = (input: {
+  readonly root: string;
+  readonly sessionId: string;
+  readonly taskId: string;
+  readonly ended: Deferred.Deferred<void>;
+}): Stream.Stream<string, never, FileSystem.FileSystem | Path.Path> =>
+  Stream.callback<string, never, FileSystem.FileSystem | Path.Path>((mailbox) =>
+    tailClaudeTaskOutput({
+      root: input.root,
+      sessionId: input.sessionId,
+      taskId: input.taskId,
+      stop: input.ended,
+      onChunk: (chunk) => Queue.offer(mailbox, chunk).pipe(Effect.asVoid),
+    }).pipe(Effect.andThen(Queue.end(mailbox)), Effect.forkScoped),
+  );
