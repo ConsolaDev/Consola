@@ -42,7 +42,11 @@ function checkout(
   options: ConversationCheckoutOptions | null,
   projection: Projection | null = projectionOf(),
   pick: CheckoutPick = {},
-  read: { workspaceDefault?: 'current' | 'new-worktree'; readFailed?: boolean } = {},
+  read: {
+    workspaceDefault?: 'current' | 'new-worktree';
+    readFailed?: boolean;
+    liveBranch?: string | null;
+  } = {},
 ) {
   const changes: CheckoutPick[] = [];
   const made = checkoutFor({
@@ -53,6 +57,7 @@ function checkout(
     workspaceDefault: read.workspaceDefault ?? 'current',
     readFailed: read.readFailed ?? false,
     retry: readAgain,
+    liveBranch: read.liveBranch,
   });
   return { made, changes };
 }
@@ -189,6 +194,50 @@ describe("an empty conversation's checkout", () => {
       current: { branch: null, isWorktree: false },
     };
     expect(checkout(none).made).toBeNull();
+  });
+});
+
+describe('the current branch', () => {
+  it('follows the checkout as the window reads it now, not as main read it', () => {
+    const { made } = checkout(OPTIONS, projectionOf(), {}, { liveBranch: 'release' });
+    expect(made?.where.branch).toBe('release');
+    // The base followed the current branch, so it follows it on.
+    expect(made?.base).toBe('release');
+    // A detached checkout names no branch.
+    expect(checkout(OPTIONS, projectionOf(), {}, { liveBranch: null }).made?.where.branch).toBe(
+      null,
+    );
+    // Not read yet: main's word stands.
+    expect(checkout(OPTIONS).made?.where.branch).toBe('main');
+  });
+
+  it('keeps a base that was not the current branch, one not listed, and the person’s', () => {
+    expect(
+      checkout(
+        { ...OPTIONS, defaultBase: 'origin/main' },
+        projectionOf(),
+        {},
+        { liveBranch: 'release' },
+      ).made?.base,
+    ).toBe('origin/main');
+    // A branch made since main read the bases is not one to start from yet.
+    const fresh = checkout(OPTIONS, projectionOf(), {}, { liveBranch: 'feature/new' }).made;
+    expect(fresh?.where.branch).toBe('feature/new');
+    expect(fresh?.base).toBe('main');
+    expect(
+      checkout(OPTIONS, projectionOf(), { base: 'origin/main' }, { liveBranch: 'release' }).made
+        ?.base,
+    ).toBe('origin/main');
+  });
+
+  it("never replaces the thread's own worktree's branch", () => {
+    const { made } = checkout(
+      OPTIONS,
+      projectionOf({ worktreePath: '/w/catalog-portal-5e6f7a8b', branch: 'consola/fix', runs: 1 }),
+      {},
+      { liveBranch: 'release' },
+    );
+    expect(made?.where.branch).toBe('consola/fix');
   });
 });
 

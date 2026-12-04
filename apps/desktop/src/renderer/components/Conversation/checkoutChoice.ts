@@ -108,6 +108,8 @@ export function useHeldCheckout(sessionId: string): [HeldCheckout, (update: Chec
  *   worktree first.
  * - **The choices**: the current checkout; a new worktree, where main offers worktrees and there is
  *   a base to start from; the previous worktree, where main found one.
+ * - **The current branch** is the folder's as the window reads it now (`liveBranch`), which the
+ *   default base follows where it was the folder's branch, so neither goes stale.
  * - **The choice shown** is the person's, else the workspace's default, when offered; else the
  *   current checkout. The base is the person's, else main's default, else the first listed; the
  *   origin switch is on unless the person turned it off, and there only with a remote.
@@ -127,6 +129,11 @@ export function checkoutFor(input: {
   readonly readFailed: boolean;
   /** Reads the options again. */
   readonly retry: () => void;
+  /**
+   * The folder's branch as the window reads it now (`checkoutStore`, read again as the window
+   * regains focus): null while HEAD is detached, undefined until it has been read.
+   */
+  readonly liveBranch?: string | null | undefined;
 }): ComposerCheckout | null {
   const { options, pick, projection, change } = input;
   if (projection === null) return null;
@@ -135,20 +142,17 @@ export function checkoutFor(input: {
   if (threadWorktree === null && !options.offersWorktrees && !options.current.isWorktree) {
     return null;
   }
+  const currentBranch = input.liveBranch === undefined ? options.current.branch : input.liveBranch;
   const where =
     threadWorktree === null
-      ? {
-          folder: options.folder,
-          branch: options.current.branch,
-          worktree: options.current.isWorktree,
-        }
+      ? { folder: options.folder, branch: currentBranch, worktree: options.current.isWorktree }
       : { folder: threadWorktree, branch: projection.thread.branch, worktree: true };
   const locked =
     projection.runs.length > 0 ||
     threadWorktree !== null ||
     options.current.isWorktree ||
     !options.offersWorktrees;
-  const base = pick.base ?? options.defaultBase ?? options.bases[0] ?? null;
+  const base = pick.base ?? defaultBaseOf(options, currentBranch) ?? options.bases[0] ?? null;
   const choices: CheckoutChoice[] = ['current'];
   if (options.offersWorktrees && base !== null) choices.push('new-worktree');
   if (options.offersWorktrees && options.previous !== null) choices.push('previous-worktree');
@@ -179,6 +183,22 @@ export function checkoutFor(input: {
           previousPath: options.previous?.path ?? null,
         }),
   };
+}
+
+/**
+ * The base a new worktree starts from by default: main's, unless main's was the folder's branch
+ * then and the folder is on another listed branch now, which it follows.
+ */
+function defaultBaseOf(
+  options: ConversationCheckoutOptions,
+  currentBranch: string | null,
+): string | null {
+  const followsBranch =
+    options.defaultBase !== null && options.defaultBase === options.current.branch;
+  if (followsBranch && currentBranch !== null && options.bases.includes(currentBranch)) {
+    return currentBranch;
+  }
+  return options.defaultBase;
 }
 
 /** Where new conversations of a workspace start, as `Workspace.conversationCheckout` says it. */

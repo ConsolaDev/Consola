@@ -27,6 +27,7 @@ import type {
 } from '../../services/sessionConversation';
 import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
 import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
+import { useCheckout } from '../../stores/checkoutStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { isMac } from '../../utils/platform';
@@ -147,6 +148,15 @@ function ConversationView({
   }, [sessionId]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the workspace's choice is the cue to read again; main reads it, not the body.
   useEffect(() => readCheckout(), [readCheckout, workspaceCheckout]);
+  // The folder's branch as the window reads it now (read again as the window regains focus), so
+  // the strip never names the branch main read when the pane was first shown.
+  const folderCheckout = useCheckout(heldCheckout.options?.folder ?? null);
+  const liveBranch =
+    folderCheckout === undefined
+      ? undefined
+      : folderCheckout.kind === 'none'
+        ? null
+        : (folderCheckout.branch ?? null);
   // The harness stopped on its usage limit, as main learned it from the harness's CLI.
   const usageLimit = useComposerUsageLimit(sessionId);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
@@ -238,9 +248,10 @@ function ConversationView({
             workspaceDefault: workspaceCheckout === 'new-worktree' ? 'new-worktree' : 'current',
             readFailed: heldCheckout.readFailed,
             retry: readCheckout,
+            liveBranch,
           })
         : null,
-    [live, heldCheckout, projection, changeCheckout, workspaceCheckout, readCheckout],
+    [live, heldCheckout, projection, changeCheckout, workspaceCheckout, readCheckout, liveBranch],
   );
   const setupFailure = useMemo(() => worktreeSetupFailure(projection), [projection]);
   const snapshot = view.worktreeSetup;
