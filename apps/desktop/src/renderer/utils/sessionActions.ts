@@ -248,18 +248,20 @@ export async function createQuickSession(
  *
  * Closing is what kills the PTY; unmounting a pane does not. The conversation
  * itself stays in the harness's own session files and is still reachable with
- * `claude --resume`.
+ * `claude --resume`. `removeWorktree` is the person's answer to the delete
+ * preview's choice, when it offered one; without it the rule decides.
  */
 export async function deleteSessionCompletely(
   workspaceId: string,
   session: Session,
+  options?: { removeWorktree?: boolean },
 ): Promise<SessionDeleteOutcome | undefined> {
   // Main deletes the record first and stops the PTY only once that reached
   // disk, so a failed delete leaves the session running and listed. What it
   // did to the session's worktree, if anything, comes back for a toast.
   let outcome: SessionDeleteOutcome | undefined;
   try {
-    outcome = await useWorkspaceStore.getState().deleteSession(workspaceId, session.id);
+    outcome = await useWorkspaceStore.getState().deleteSession(workspaceId, session.id, options);
   } catch (error) {
     // The session stays in the list. That is the signal — there is no error
     // surface in this app yet, and a session that visibly did not disappear is

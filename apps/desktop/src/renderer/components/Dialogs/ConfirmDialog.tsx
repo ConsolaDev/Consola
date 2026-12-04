@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import type { ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ipcErrorMessage } from '../../utils/ipcErrorMessage';
 import './styles.css';
@@ -14,6 +15,8 @@ interface ConfirmDialogProps {
   destructive?: boolean;
   /** Exact text required before enabling the confirmation button. */
   confirmationText?: string;
+  /** What the person may choose before confirming (a checkbox), drawn under the description. */
+  children?: ReactNode;
   onConfirm: () => void | Promise<void>;
 }
 
@@ -31,6 +34,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = false,
   confirmationText,
+  children,
   onConfirm,
 }: ConfirmDialogProps) {
   const [isConfirming, setIsConfirming] = useState(false);
@@ -70,6 +74,7 @@ export function ConfirmDialog({
         <Dialog.Content className="dialog-content">
           <Dialog.Title className="dialog-title">{title}</Dialog.Title>
           <Dialog.Description className="dialog-description">{description}</Dialog.Description>
+          {children}
           {confirmationText !== undefined && (
             <div className="dialog-field">
               <label className="dialog-label" htmlFor={confirmationId}>

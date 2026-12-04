@@ -102,8 +102,12 @@ export const workspaceBridge = {
     return window.workspaceAPI.previewSessionDelete(workspaceId, sessionId);
   },
 
-  deleteSession(workspaceId: string, sessionId: string): Promise<SessionDeleteOutcome | undefined> {
-    return window.workspaceAPI.deleteSession(workspaceId, sessionId);
+  deleteSession(
+    workspaceId: string,
+    sessionId: string,
+    options?: { removeWorktree?: boolean },
+  ): Promise<SessionDeleteOutcome | undefined> {
+    return window.workspaceAPI.deleteSession(workspaceId, sessionId, options);
   },
 
   addScope(workspaceId: string, fields: NewScopeFields): Promise<Scope> {
