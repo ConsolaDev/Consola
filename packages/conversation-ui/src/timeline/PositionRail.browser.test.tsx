@@ -231,28 +231,39 @@ describe('a jump', () => {
     }
   });
 
-  it('to a message that steered a turn stays on it as the turn ends and folds above it', async () => {
-    const steered = [
-      prompt('ask-live', 'Go on', { run: runId(10), at: 1000 }),
-      ...underWay(8).slice(1),
-      prompt('steer', 'Use pnpm', { run: runId(10), at: 1030, steer: true }),
-      ...Array.from({ length: 12 }, (_, part) =>
-        answer(`after-${part}`, `Part ${part}. ${'More words. '.repeat(40)}`, {
-          run: runId(10),
-          at: 1031 + part,
-        }),
-      ),
-      answer('last', 'Words. '.repeat(400), { run: runId(10), at: 1050 }),
-    ];
-    const { container, redraw } = await draw(working(steered), { status: 'live' });
-    await jump(container, 11, 12);
-    await landsOn(container, 'Use pnpm');
-    const over = working(steered);
-    await redraw({ ...over, runs: [...over.runs.slice(0, 10), ended(10)] }, { status: 'live' });
-    await frames(12);
-    expect(container.textContent).not.toContain('Part 3 is fine.');
-    expect(Math.abs(topOf(container, 'Use pnpm') - 24)).toBeLessThan(2);
-  });
+  it.each([
+    ['a list that ends short of where the view stood', 400],
+    ['a list that still runs past it', 1600],
+  ])(
+    'to a message that steered a turn stays on it as the turn ends and folds above it, in %s',
+    async (_list, words) => {
+      const steered = [
+        prompt('ask-live', 'Go on', { run: runId(10), at: 1000 }),
+        ...underWay(8).slice(1),
+        prompt('steer', 'Use pnpm', { run: runId(10), at: 1030, steer: true }),
+        ...Array.from({ length: 12 }, (_, part) =>
+          answer(`after-${part}`, `Part ${part}. ${'More words. '.repeat(40)}`, {
+            run: runId(10),
+            at: 1031 + part,
+          }),
+        ),
+        answer('last', 'Words. '.repeat(words), { run: runId(10), at: 1050 }),
+      ];
+      const { container, redraw } = await draw(working(steered), { status: 'live' });
+      await jump(container, 11, 12);
+      await landsOn(container, 'Use pnpm');
+      // The person reads it a moment: the view stands still (the virtualizer's 150 ms), so the rows
+      // the fold draws are measured as they are drawn, not after.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      });
+      const over = working(steered);
+      await redraw({ ...over, runs: [...over.runs.slice(0, 10), ended(10)] }, { status: 'live' });
+      await frames(12);
+      expect(container.textContent).not.toContain('Part 3 is fine.');
+      expect(Math.abs(topOf(container, 'Use pnpm') - 24)).toBeLessThan(2);
+    },
+  );
 
   it('that lands just short of the end is not pulled to it either', async () => {
     // As many steps as leave the message's end of the view a little short of the end.

@@ -314,6 +314,8 @@ export function ConversationTimeline({
   /** The row the rail last went to, marked for a moment as it comes into view. */
   const [landed, setLanded] = useState<string | null>(null);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
+  /** The entries whose rows the view was last kept put over. */
+  const laidOut = useRef<readonly TimelineEntry[]>([]);
 
   // oxlint-disable-next-line react/incompatible-library -- the virtualizer's own functions change with every measure, which the React Compiler cannot memoize, so this component stays uncompiled
   const virtualizer = useVirtualizer({
@@ -327,7 +329,11 @@ export function ConversationTimeline({
   // A row wholly above the view that grows keeps the person's place, scrolling up too, which the
   // virtualizer leaves out by itself: a picture an answer embeds is as tall as it is only once
   // read. A row measured first is the virtualizer's own rule.
+  // While what shows is being kept put over entries that changed (below), neither applies: the
+  // virtualizer would write its correction over the old position, which a list that got shorter
+  // cuts off, and the place kept counts those rows as measured.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    if (!following.current && laidOut.current !== entries) return false;
     const offset = instance.scrollOffset ?? 0;
     return instance.itemSizeCache.has(item.key) ? item.end <= offset : item.start < offset;
   };
@@ -439,10 +445,14 @@ export function ConversationTimeline({
   // What the view shows stays put when entries above it come or go (a turn that ends folds its
   // steps), unless the view follows the end.
   const drawn = useRef<readonly LaidEntry[]>([]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the entries are what it runs after, not what it reads
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the virtualizer is the same one on every render
   useLayoutEffect(() => {
+    laidOut.current = entries;
     const element = scroller.current;
     if (element === null || following.current) return;
+    // Rows drawn for the first time are measured by now, if the view stood still: asking for the
+    // size lays the entries out again as measured.
+    virtualizer.getTotalSize();
     const by = movedBy(
       drawn.current,
       virtualizer.measurementsCache,
