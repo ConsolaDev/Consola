@@ -389,7 +389,7 @@ test('Clean up now removes a worktree no session names, and keeps the one a conv
     await expect(sessionRow(page, 'Catalog worktree')).toBeVisible();
     // The sweep that runs on its own once the window says what it shows finds both made within
     // the hour, so neither is an orphan yet; then both are older than that.
-    await page.waitForTimeout(3_000);
+    await page.waitForTimeout(3000);
     expect(fs.existsSync(orphan) && fs.existsSync(used)).toBe(true);
     const aged = new Date(Date.now() - 2 * HOUR);
     for (const dir of [used, orphan]) fs.utimesSync(dir, aged, aged);
