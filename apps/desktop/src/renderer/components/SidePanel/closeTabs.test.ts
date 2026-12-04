@@ -1,0 +1,230 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The stores read and write localStorage, and the side panel's listens for
+// other windows' writes; the close places the keyboard on the next frame.
+// None of that has a node equivalent, so each stands in, as in
+// sidePanelStore.test.ts.
+const { shell } = vi.hoisted(() => {
+  const data = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    get length() {
+      return data.size;
+    },
+    key: (index: number) => [...data.keys()][index] ?? null,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
+  };
+  (globalThis as { window?: unknown }).window = { addEventListener: () => {} };
+  (globalThis as { HTMLElement?: unknown }).HTMLElement = class {};
+  (globalThis as { document?: unknown }).document = {
+    activeElement: null,
+    body: {},
+    querySelector: () => null,
+  };
+  (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = (
+    callback: () => void,
+  ) => callback();
+  return {
+    shell: {
+      processes: vi.fn<(instanceId: string, terminalId: string) => Promise<ShellProcess[]>>(),
+      close:
+        vi.fn<
+          (
+            instanceId: string,
+            terminalId: string,
+            expected: readonly number[] | null,
+          ) => Promise<ShellCloseResult>
+        >(),
+    },
+  };
+});
+vi.mock('../../services/shellBridge', () => ({ shellBridge: shell }));
+
+import { createSessionRecord, createWorkspaceRecord } from '../../../shared/workspace';
+import type { ShellCloseResult, ShellProcess } from '../../../shared/shell';
+import { groupsOf } from '../../sidePanel/layout';
+import { tabFactsFor } from '../../sidePanel/tabKinds';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
+import { useTerminalCloseStore } from '../../stores/terminalCloseStore';
+import { closeSidePanelTabs } from './closeTabs';
+
+const workspace = createWorkspaceRecord('catalog-portal', '/repos/catalog-portal', true, 'default');
+const session = createSessionRecord({
+  name: 'Paginate the catalog search',
+  workspaceId: workspace.id,
+  instanceId: 'shell-i1',
+  harnessId: 'default',
+  scopeId: workspace.scopes[0].id,
+});
+const facts = tabFactsFor(workspace, session, undefined);
+const sessionId = session.id;
+
+const sleeping = (...pids: number[]): ShellProcess[] =>
+  pids.map((pid) => ({ pid, name: 'sleep', command: 'sleep 600' }));
+
+/** What each terminal runs, by terminal id; main's close compares against it. */
+let running: Record<string, ShellProcess[]>;
+const ended: string[] = [];
+
+const tabsOf = () => groupsOf(layoutOf(useSidePanelStore.getState(), sessionId)).map((g) => g.tabs);
+const question = () => useTerminalCloseStore.getState().question;
+/** Lets the close's awaits run. */
+const settle = () => new Promise((done) => setTimeout(done, 0));
+const keyboard = { handOn: null, before: null };
+
+beforeEach(() => {
+  useSidePanelStore.setState(useSidePanelStore.getInitialState(), true);
+  useTerminalCloseStore.setState({ question: null });
+  useSettingsStore.getState().setAskBeforeClosingTerminal(true);
+  running = {};
+  ended.length = 0;
+  shell.processes.mockReset();
+  shell.close.mockReset();
+  shell.processes.mockImplementation(async (_instanceId, terminalId) => running[terminalId] ?? []);
+  shell.close.mockImplementation(async (_instanceId, terminalId, expected) => {
+    const now = running[terminalId] ?? [];
+    const same =
+      expected === null ||
+      (now.length === expected.length && now.every((each) => expected.includes(each.pid)));
+    if (!same) return { closed: false, processes: now };
+    ended.push(terminalId);
+    return { closed: true };
+  });
+  const store = useSidePanelStore.getState();
+  store.openKind(sessionId, 'terminal');
+  store.openNewTab(sessionId, 'terminal');
+  store.openKind(sessionId, 'files');
+});
+
+describe('closeSidePanelTabs', () => {
+  it('closes an idle terminal at once: its shell ends, then its tab', async () => {
+    expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+    const closed = await closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
+    expect(closed).toBe(true);
+    expect(question()).toBeNull();
+    expect(shell.close).toHaveBeenCalledWith('shell-i1', '2', []);
+    expect(ended).toEqual(['2']);
+    expect(tabsOf()).toEqual([['terminal:1', 'files']]);
+  });
+
+  it('closes any other tab without a word to main', async () => {
+    expect(await closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'files', keyboard })).toBe(true);
+    expect(shell.processes).not.toHaveBeenCalled();
+    expect(shell.close).not.toHaveBeenCalled();
+    expect(tabsOf()).toEqual([['terminal:1', 'terminal:2']]);
+  });
+
+  it('asks about a busy terminal; Cancel keeps it and its shell', async () => {
+    running['2'] = sleeping(901);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
+    await settle();
+    expect(question()?.terminals).toEqual([
+      { tab: 'terminal:2', title: 'Terminal 2', processes: sleeping(901) },
+    ]);
+    question()!.answer({ close: false, dontAskAgain: true });
+    expect(await closing).toBe(false);
+    expect(shell.close).not.toHaveBeenCalled();
+    expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+    // "Don't ask again" counts only with Close.
+    expect(useSettingsStore.getState().askBeforeClosingTerminal).toBe(true);
+  });
+
+  it('Close ends it with the pids the person saw', async () => {
+    running['2'] = sleeping(901);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
+    await settle();
+    question()!.answer({ close: true, dontAskAgain: false });
+    expect(await closing).toBe(true);
+    expect(shell.close).toHaveBeenCalledWith('shell-i1', '2', [901]);
+    expect(tabsOf()).toEqual([['terminal:1', 'files']]);
+  });
+
+  it('asks again when what runs changed before main could end it', async () => {
+    running['2'] = sleeping(901);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
+    await settle();
+    running['2'] = sleeping(901, 902);
+    question()!.answer({ close: true, dontAskAgain: false });
+    await settle();
+    expect(question()?.terminals[0].processes).toEqual(sleeping(901, 902));
+    expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+    question()!.answer({ close: true, dontAskAgain: false });
+    expect(await closing).toBe(true);
+    expect(shell.close).toHaveBeenLastCalledWith('shell-i1', '2', [901, 902]);
+    expect(tabsOf()).toEqual([['terminal:1', 'files']]);
+  });
+
+  it('an idle terminal that started something since asks then', async () => {
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:1', keyboard });
+    running['1'] = sleeping(903);
+    await settle();
+    expect(question()?.terminals.map((each) => each.title)).toEqual(['Terminal']);
+    question()!.answer({ close: false, dontAskAgain: false });
+    expect(await closing).toBe(false);
+    expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+  });
+
+  it('Close group asks once for every busy terminal, and Cancel closes nothing', async () => {
+    running['1'] = sleeping(901);
+    running['2'] = sleeping(902);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'group', keyboard });
+    await settle();
+    expect(question()?.terminals.map((each) => each.tab)).toEqual(['terminal:1', 'terminal:2']);
+    question()!.answer({ close: false, dontAskAgain: false });
+    expect(await closing).toBe(false);
+    expect(ended).toEqual([]);
+    expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+  });
+
+  it('Close group with one busy terminal closes the idle one and the rest once the person says yes', async () => {
+    running['2'] = sleeping(902);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'group', keyboard });
+    await settle();
+    expect(question()?.terminals.map((each) => each.tab)).toEqual(['terminal:2']);
+    question()!.answer({ close: true, dontAskAgain: false });
+    expect(await closing).toBe(true);
+    expect(ended.sort()).toEqual(['1', '2']);
+    expect(layoutOf(useSidePanelStore.getState(), sessionId).visible).toBe(false);
+  });
+
+  it('"Don’t ask again" with Close turns the asking off, and then nothing asks', async () => {
+    running['2'] = sleeping(902);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
+    await settle();
+    question()!.answer({ close: true, dontAskAgain: true });
+    expect(await closing).toBe(true);
+    expect(useSettingsStore.getState().askBeforeClosingTerminal).toBe(false);
+
+    running['1'] = sleeping(901);
+    expect(await closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:1', keyboard })).toBe(
+      true,
+    );
+    expect(shell.processes).toHaveBeenCalledTimes(1);
+    expect(shell.close).toHaveBeenLastCalledWith('shell-i1', '1', null);
+    expect(tabsOf()).toEqual([['files']]);
+  });
+
+  it('a terminal main could not read asks, and closes whatever runs on Close', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    shell.processes.mockRejectedValueOnce(new Error('ps failed'));
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:1', keyboard });
+    await settle();
+    expect(question()?.terminals[0].processes).toBeNull();
+    question()!.answer({ close: true, dontAskAgain: false });
+    expect(await closing).toBe(true);
+    expect(shell.close).toHaveBeenCalledWith('shell-i1', '1', null);
+  });
+
+  it('places the keyboard once the tab is gone', async () => {
+    const handOn = vi.fn(() => true);
+    await closeSidePanelTabs({
+      facts,
+      groupId: 'g1',
+      tabs: 'terminal:2',
+      keyboard: { handOn, before: null },
+    });
+    expect(handOn).toHaveBeenCalledTimes(1);
+  });
+});
