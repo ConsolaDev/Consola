@@ -3,6 +3,7 @@ import { BranchPullRequestFinder } from './providers/BranchPullRequestFinder';
 import { createWorkItemAssetCache } from './providers/workItemAssets';
 import { WORK_ITEM_ASSET_SCHEME } from '../shared/workItemAssets';
 import { ShellManager } from './ShellManager';
+import { isTerminalId } from '../shared/shell';
 import type { ShellOptions } from '../shared/shell';
 import { checkoutPathForSession, scopeForSession } from '../shared/workspace';
 import type { Session, WorkspaceUpdates } from '../shared/workspace';
@@ -1347,17 +1348,50 @@ export function setupIpcHandlers(): boolean {
     if (!cwd) throw new Error('Session has no working directory.');
     return cwd;
   };
+  // Every terminal of a session is resolved as its first always was: the
+  // session by its instance id, its folder and a removed worktree's rebuild
+  // by `shellCwd`, so a second terminal starts exactly where the first would.
+  const shellOptions = (options: ShellOptions): ShellOptions => {
+    if (!isTerminalId(options?.terminalId)) throw new Error('Invalid terminal id.');
+    return options;
+  };
+  // Whether the asking window holds the workspace of the session, as a window
+  // the workspace moved to does before it has shown the session's terminal.
+  const holdsSession = (sender: Electron.WebContents, instanceId: string): boolean => {
+    const window = BrowserWindow.fromWebContents(sender);
+    const located = findSessionByInstanceId(workspaces.getAll(), instanceId);
+    return !!window && !!located && getWorkspaceFor(window) === located.workspace.id;
+  };
   ipcMain.handle(IPC_CHANNELS.SHELL_ATTACH, async (event, options: ShellOptions) =>
-    shells.attach(options, await shellCwd(options.instanceId), event.sender),
+    shells.attach(shellOptions(options), await shellCwd(options.instanceId), event.sender),
   );
   ipcMain.handle(IPC_CHANNELS.SHELL_RESTART, async (event, options: ShellOptions) =>
-    shells.restart(options, await shellCwd(options.instanceId), event.sender),
+    shells.restart(shellOptions(options), await shellCwd(options.instanceId), event.sender),
   );
-  ipcMain.on(IPC_CHANNELS.SHELL_INPUT, (event, id: string, data: string) =>
-    shells.input(id, data, event.sender),
+  ipcMain.on(IPC_CHANNELS.SHELL_INPUT, (event, id: string, terminalId: string, data: string) =>
+    shells.input(id, terminalId, data, event.sender),
   );
-  ipcMain.on(IPC_CHANNELS.SHELL_RESIZE, (event, id: string, cols: number, rows: number) =>
-    shells.resize(id, cols, rows, event.sender),
+  ipcMain.on(
+    IPC_CHANNELS.SHELL_RESIZE,
+    (event, id: string, terminalId: string, cols: number, rows: number) =>
+      shells.resize(id, terminalId, cols, rows, event.sender),
+  );
+  ipcMain.handle(IPC_CHANNELS.SHELL_PROCESSES, (event, id: string, terminalId: string) =>
+    shells.processes(id, terminalId, event.sender, holdsSession(event.sender, id)),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.SHELL_CLOSE,
+    (event, id: string, terminalId: string, expected: unknown) => {
+      // The pids the person was shown, or null for a close they asked not to be asked about.
+      const seen =
+        expected === null
+          ? null
+          : Array.isArray(expected) && expected.every((pid) => Number.isSafeInteger(pid))
+            ? (expected as number[])
+            : undefined;
+      if (seen === undefined) throw new Error('Invalid process list.');
+      return shells.close(id, terminalId, seen, event.sender, holdsSession(event.sender, id));
+    },
   );
 
   // With no windows open on macOS the app is still alive and sessions are
@@ -2020,9 +2054,8 @@ export function setupIpcHandlers(): boolean {
       const shellPids = new Set<number>();
       for (const session of sessions) {
         const agent = manager.get(session.instanceId)?.pid();
-        const shell = shells.pid(session.instanceId);
         if (agent !== undefined) agents.add(agent);
-        if (shell !== undefined) shellPids.add(shell);
+        for (const shell of shells.pids(session.instanceId)) shellPids.add(shell);
       }
       return { agents, shells: shellPids };
     },
@@ -2413,9 +2446,8 @@ export function setupIpcHandlers(): boolean {
       for (const session of allSessions()) {
         const agent = manager.get(session.instanceId);
         const pid = agent && !agent.hasClaudeExited() ? agent.pid() : undefined;
-        const shell = shells.pid(session.instanceId);
         if (pid !== undefined) agents.push(pid);
-        if (shell !== undefined) shellPids.push(shell);
+        shellPids.push(...shells.pids(session.instanceId));
       }
       return { agents, shells: shellPids };
     },
@@ -3725,6 +3757,8 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.SHELL_RESTART);
   ipcMain.removeAllListeners(IPC_CHANNELS.SHELL_INPUT);
   ipcMain.removeAllListeners(IPC_CHANNELS.SHELL_RESIZE);
+  ipcMain.removeHandler(IPC_CHANNELS.SHELL_PROCESSES);
+  ipcMain.removeHandler(IPC_CHANNELS.SHELL_CLOSE);
   shellManager?.destroyAll();
   shellManager = null;
   browserHandlers?.remove();

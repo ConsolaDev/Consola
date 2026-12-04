@@ -102,8 +102,12 @@ contextBridge.exposeInMainWorld('appUpdateAPI', {
 contextBridge.exposeInMainWorld('shellAPI', {
   attach: (options) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_ATTACH, options),
   restart: (options) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_RESTART, options),
-  input: (id, data) => ipcRenderer.send(IPC_CHANNELS.SHELL_INPUT, id, data),
-  resize: (id, cols, rows) => ipcRenderer.send(IPC_CHANNELS.SHELL_RESIZE, id, cols, rows),
+  input: (id, terminalId, data) => ipcRenderer.send(IPC_CHANNELS.SHELL_INPUT, id, terminalId, data),
+  resize: (id, terminalId, cols, rows) =>
+    ipcRenderer.send(IPC_CHANNELS.SHELL_RESIZE, id, terminalId, cols, rows),
+  processes: (id, terminalId) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_PROCESSES, id, terminalId),
+  close: (id, terminalId, expected) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SHELL_CLOSE, id, terminalId, expected),
   onData: (callback) => subscribe(IPC_CHANNELS.SHELL_DATA, callback),
   onExit: (callback) => subscribe(IPC_CHANNELS.SHELL_EXIT, callback),
 } satisfies ShellAPI);

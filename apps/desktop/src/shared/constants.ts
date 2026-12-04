@@ -10,6 +10,8 @@ export const IPC_CHANNELS = {
   SHELL_RESIZE: 'shell:resize',
   SHELL_DATA: 'shell:data',
   SHELL_EXIT: 'shell:exit',
+  SHELL_PROCESSES: 'shell:processes', // What runs in a shell besides itself
+  SHELL_CLOSE: 'shell:close', // End a shell as its tab closes, unless what runs changed
   TERMINAL_CREATE: 'terminal:create', // Start/attach a session terminal
   TERMINAL_INPUT: 'terminal:input', // User input -> PTY
   TERMINAL_PASTE: 'terminal:paste', // Bracketed-paste a block of text
