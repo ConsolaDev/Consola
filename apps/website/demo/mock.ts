@@ -19,7 +19,8 @@ import type { WorkItemRef } from '../../desktop/src/shared/workItems';
 import type { WorkItemDetails, WorkItemMutation } from '../../desktop/src/shared/workItemDetails';
 import type { GitStatusResult } from '../../desktop/src/renderer/types/electron';
 import type { BrowserSnapshotMessage } from '../../desktop/src/shared/browser';
-import { browserMock } from './mockBrowser';
+import type { Bridge } from '../../desktop/src/renderer/types/bridge';
+import { browserStandIn } from '../../desktop/src/renderer/testing/browserStandIn';
 
 /**
  * Every `window.*API` the desktop declares, optional ones included, less those
@@ -27,7 +28,7 @@ import { browserMock } from './mockBrowser';
  * it is an error page on the site. `installMock` assigns them all from one
  * object of this type.
  */
-type DemoBridge = Omit<Required<Pick<Window, Extract<keyof Window, `${string}API`>>>, Unprovided>;
+type DemoBridge = Omit<Bridge, Unprovided>;
 /** Only names `Window` declares, so one renamed or removed in the app fails here. */
 type WindowKeys<K extends keyof Window> = K;
 /**
@@ -990,12 +991,13 @@ export function installMock() {
     bind: async () => undefined,
     unbind: async () => undefined,
   };
-  const browserAPI = browserMock({
+  const browserAPI = browserStandIn({
     snapshots: browserEvents,
     workspaceOf: (sessionId) =>
       workspaces.find((w) => w.sessions.some((s) => s.id === sessionId))?.id,
     windowWorkspace: () => windowWorkspace,
-    notify,
+    onVisit: () =>
+      notify('Pages load beside the session in the desktop app. This demo keeps the tab only.'),
   });
   const bridge: DemoBridge = {
     windowAPI,
