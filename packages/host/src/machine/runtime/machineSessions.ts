@@ -42,6 +42,8 @@ import {
 } from '../../runtime/threadRuntime.ts';
 import type { Composition, CompositionLayer, ThreadHandle } from '../../runtime/threadRuntime.ts';
 import type { CompositionOptions } from '../../runtime/orchestration.ts';
+import { makeWorktreeHost } from '../../runtime/worktrees.ts';
+import type { WorktreeHost } from '../../runtime/worktrees.ts';
 import {
   argumentsIntoFolderReason,
   decideCliGate,
@@ -113,6 +115,21 @@ export interface MachineSessions {
   readonly get: (sessionId: string) => MachineSession | undefined;
   /** Closes an open session; false when none of that id is open. */
   readonly close: (sessionId: string) => Effect.Effect<boolean>;
+  /**
+   * A conversation's own worktree (`runtime/worktrees.ts`), where the host was started with a
+   * worktrees folder; null where it was not, and then no session offers one.
+   */
+  readonly worktrees: WorktreeHost | null;
+}
+
+/** How the machine host's sessions run beyond their composition. */
+export interface MachineSessionsOptions {
+  /**
+   * The folder every conversation's own worktree is made in, directly (`--worktrees-dir`, main's
+   * managed worktrees folder). Absent, the host makes no worktrees: no tools, no capability, and a
+   * message that asks for one is refused.
+   */
+  readonly worktreesDir?: string;
 }
 
 /** How long a harness instance just written has to appear in t3's provider list. */
@@ -135,6 +152,7 @@ const sameConfig = (left: unknown, right: unknown): boolean =>
  */
 const makeSessions = (
   composition: CompositionLayer,
+  options: MachineSessionsOptions,
   recordedIn?: RuntimeMode,
 ): Effect.Effect<MachineSessions, MachineStartFailed, Scope.Scope> =>
   Effect.gen(function* () {
@@ -142,6 +160,10 @@ const makeSessions = (
       composition,
       (cause) => new MachineStartFailed({ cause }),
     );
+    const worktrees =
+      options.worktreesDir === undefined
+        ? null
+        : yield* makeWorktreeHost(context, { worktreesDir: options.worktreesDir });
     const machineScope = yield* Effect.scope;
     const lock = yield* Semaphore.make(1);
     const settings = Context.get(context, ServerSettings.ServerSettingsService);
@@ -435,6 +457,7 @@ const makeSessions = (
             // (`ThreadTitleModel`), and no session's open moves the composition's text model.
             textModel: 'none',
             stop: 'commands',
+            ...(worktrees === null ? {} : { worktrees: worktrees.open }),
           }).pipe(
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),
@@ -448,6 +471,16 @@ const makeSessions = (
             handle,
           };
           open.set(request.sessionId, { session, scope });
+          // Its runs that wait on a worktree are prepared in its own scope.
+          if (worktrees !== null) {
+            yield* worktrees
+              .watch({
+                threadId: ThreadId.make(request.sessionId),
+                projectRoot: request.cwd,
+                handle,
+              })
+              .pipe(Scope.provide(scope));
+          }
           // A thread whose stream ended would show a stale conversation: the session closes.
           yield* handle.ended.pipe(
             Effect.catchCause((cause) =>
@@ -469,6 +502,7 @@ const makeSessions = (
       list: () => [...open.values()].map((entry) => entry.session),
       get: (sessionId) => open.get(sessionId)?.session,
       close,
+      worktrees,
     };
     return sessions;
   });
@@ -477,10 +511,13 @@ const makeSessions = (
  * The machine host's sessions: every new thread in the mode main asks for, the person's last
  * choice (`openingRuntimeMode`), `approval-required` until they make one.
  */
-export const makeMachineSessions = (composition: CompositionLayer) => makeSessions(composition);
+export const makeMachineSessions = (
+  composition: CompositionLayer,
+  options: MachineSessionsOptions = {},
+) => makeSessions(composition, options);
 
 /** What only a test may change: the mode a replayed fixture was recorded in. */
-export interface MachineSessionsTestSeam {
+export interface MachineSessionsTestSeam extends MachineSessionsOptions {
   readonly runtimeMode?: RuntimeMode;
 }
 
@@ -491,4 +528,9 @@ export interface MachineSessionsTestSeam {
 export const makeMachineSessionsForTests = (
   composition: CompositionLayer,
   seam: MachineSessionsTestSeam,
-) => makeSessions(composition, seam.runtimeMode);
+) =>
+  makeSessions(
+    composition,
+    seam.worktreesDir === undefined ? {} : { worktreesDir: seam.worktreesDir },
+    seam.runtimeMode,
+  );

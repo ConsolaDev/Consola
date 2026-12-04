@@ -15,7 +15,11 @@ import {
 } from '@consola/harness-claude/testing';
 import type { ClaudeReplayMcp } from '@consola/harness-claude/testing';
 import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
-import type { ThreadTitleGenerationInput } from '@consola/harness-core/server/textGeneration';
+import type {
+  BranchNameGenerationInput,
+  ThreadTitleGenerationInput,
+} from '@consola/harness-core/server/textGeneration';
+import { formatGeneratedBranchName } from '@consola/harness-core/shared/git';
 import { checkpointWorkspace } from '@consola/harness-testing/replayWorkspace';
 import {
   ORCHESTRATOR_REPLAY_FIXTURES,
@@ -35,6 +39,13 @@ export const REPLAY_TIMEOUT_MS = 60_000;
 
 /** The title the replay's text generation gives every thread. */
 export const REPLAY_TITLE = 'Sprocket replay title';
+
+/**
+ * The branch name the replay's text generation gives every worktree, formatted as a harness
+ * formats one (`formatGeneratedBranchName` with the request's naming): a conversation's worktree
+ * branch is renamed to `consola/replay-branch`.
+ */
+export const REPLAY_BRANCH = 'replay-branch';
 
 /**
  * The title an instance of `replayClaudeDriverPerInstance` gives the `asked`th thread title it is
@@ -198,6 +209,8 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
       ...instance.textGeneration,
       generateThreadTitle: (request: ThreadTitleGenerationInput) =>
         Effect.sync(() => ({ title: titled(request) })),
+      generateBranchName: (request: BranchNameGenerationInput) =>
+        Effect.sync(() => ({ branch: formatGeneratedBranchName(REPLAY_BRANCH, request.naming) })),
     },
   };
 });
