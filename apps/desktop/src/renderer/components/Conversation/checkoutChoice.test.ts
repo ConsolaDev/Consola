@@ -269,6 +269,31 @@ describe('read only', () => {
     expect(made?.start).toBeNull();
   });
 
+  it('says nothing while the first run waits on its worktree, or its making failed or stopped', () => {
+    const firstRun = (status: string, startedAt: string | null): Projection =>
+      ({
+        thread: { worktreePath: null, branch: null },
+        runs: [
+          {
+            id: 'run-1',
+            ordinal: 1,
+            status,
+            startedAt,
+            completedAt: null,
+            workspacePreparation: { type: 'worktree' },
+          },
+        ],
+      }) as unknown as Projection;
+    // The setup card says where it will work: no strip says "current checkout" meanwhile.
+    for (const status of ['preparing', 'failed', 'interrupted']) {
+      expect(checkout(OPTIONS, firstRun(status, null)).made).toBeNull();
+    }
+    // Released in the session's own folder: it started there, and the strip says so.
+    const { made } = checkout(OPTIONS, firstRun('running', '2026-12-04T08:00:00.000Z'));
+    expect(made?.locked).toBe(true);
+    expect(made?.where.worktree).toBe(false);
+  });
+
   it("names the thread's own worktree, whatever main read of the folder", () => {
     const { made } = checkout(
       OPTIONS,

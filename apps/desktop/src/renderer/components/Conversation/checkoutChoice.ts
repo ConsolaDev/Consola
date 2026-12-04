@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
+import { latestExecutedRun } from '@consola/conversation/orchestrationV2ThreadError';
 import { folderNameOf, workspaceStartFor } from '@consola/conversation-ui';
 import type { CheckoutChoice, ComposerCheckout } from '@consola/conversation-ui';
 import type { ConversationCheckoutOptions } from '../../../shared/machineConversation';
@@ -105,7 +106,8 @@ export function useHeldCheckout(sessionId: string): [HeldCheckout, (update: Chec
  *
  * - **Read only** once the thread has a run, and for a folder that is a worktree already (the New
  *   session dialog put the session there): it says where the conversation works, the thread's own
- *   worktree first.
+ *   worktree first. None while the first run waits on its worktree (`waitsOnWorktree`): the setup
+ *   card says where it will work.
  * - **The choices**: the current checkout; a new worktree, where main offers worktrees and there is
  *   a base to start from; the previous worktree, where main found one.
  * - **The current branch** is the folder's as the window reads it now (`liveBranch`), which the
@@ -143,6 +145,7 @@ export function checkoutFor(input: {
   if (threadWorktree === null && !options.offersWorktrees && !options.current.isWorktree) {
     return null;
   }
+  if (waitsOnWorktree(projection)) return null;
   const currentBranch = input.liveBranch === undefined ? options.current.branch : input.liveBranch;
   const where =
     threadWorktree === null
@@ -188,6 +191,22 @@ export function checkoutFor(input: {
           previousPath: options.previous?.path ?? null,
         }),
   };
+}
+
+/**
+ * Whether the thread's first run waits on a worktree the host is making, or whose making failed or
+ * was stopped: it has started nowhere yet, and the setup card says where it will work, so no strip
+ * says the current checkout meanwhile.
+ */
+function waitsOnWorktree(projection: Pick<OrchestrationV2ThreadProjection, 'thread' | 'runs'>) {
+  if (projection.thread.worktreePath !== null) return false;
+  const latest = latestExecutedRun(projection.runs);
+  return (
+    latest !== null &&
+    latest.startedAt === null &&
+    latest.workspacePreparation !== undefined &&
+    (latest.status === 'preparing' || latest.status === 'failed' || latest.status === 'interrupted')
+  );
 }
 
 /**
