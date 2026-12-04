@@ -125,4 +125,11 @@ export interface AttentionChange {
   removed: string[];
   /** Snooze views that changed, by session id; null when a session no longer has one. Omitted when none did. */
   snoozes?: Record<string /* sessionId */, SnoozeView | null>;
+  /**
+   * The ledger record of each session whose attention changed, as it stands at the broadcast, and
+   * null for each session removed: a window that opened before a session was made, or before its
+   * turn started, counts the turn from its start (`lastActiveAt`, written on the edge into
+   * working), not from when the session was made. Omitted when none.
+   */
+  records?: Record<string /* sessionId */, AttentionRecord | null>;
 }

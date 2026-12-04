@@ -1383,8 +1383,10 @@ export function setupIpcHandlers(): boolean {
   // One derivation of what needs the person, asked by the badge, the MCP
   // tools and (pushed, coalesced) every window. The badge counts
   // `needs-attention` only, a run waiting for approval included: a badge that
-  // counted finished work would stop meaning "come here now".
-  const attention = new AttentionService();
+  // counted finished work would stop meaning "come here now". Each broadcast
+  // carries the ledger record of the sessions it changes, so a window's
+  // "Working" counts from the turn's start, not from when the session was made.
+  const attention = new AttentionService({ recordOf: (key) => attentionLedger.get(key) });
   // What an agent CLI's own hooks say, as one more input to that derivation:
   // they never write a status. The screen heuristic runs regardless.
   const hookSignals = new HookSignals();

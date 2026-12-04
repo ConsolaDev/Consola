@@ -655,7 +655,9 @@ passes none, and draws none.
 
 `composer/WorktreeSetupCard.tsx`, with its words and data in
 `composer/worktreeSetup.ts`: the worktree a first message waits on, as a card
-attached to the top of the message box, as the usage-limit strip is. The app
+of its own just above the message box, wholly above it, so its last stage is
+never under the box (several stages make it taller than the usage-limit
+strip, which the box may overlap by its edge). The app
 hands in what the host reports and the way to act; the failure is read from
 the thread.
 
@@ -1221,9 +1223,10 @@ follows the page's theme. Status chips are Radix `Badge`s.
   short. Its base panel (`.consola-conversation.cui-checkout-popover`, a
   portal of its own) is the model picker's search row over rows a model row's
   height, 320px wide.
-- The worktree setup card (`.cui-worktree-setup`) is a tab on the box drawn as
-  the usage-limit strip is, in the box's own greys (`--gray-a2`, a
-  `--gray-a4` outline); only its marks carry a colour (the worktree and the
+- The worktree setup card (`.cui-worktree-setup`) is a card of its own above
+  the box, `--space-2` over it, outlined all round with every corner
+  `--radius-4`, never shrunk by its column (`flex: none`), in the box's own
+  greys (`--gray-a2`, a `--gray-a4` outline); only its marks carry a colour (the worktree and the
   stage under way `--accent-11`, a failure's cross `--red-11`, a warning
   `--amber-11`), the branch in the code font.
 - Six `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
@@ -1541,8 +1544,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   and Try again once the read failed; both appearances.
   The worktree setup card (`composer/WorktreeSetupCard.browser.test.tsx`):
   the stages with their states and details, the branch and the base, Cancel
-  and Work in the current checkout, attached to the box's top after its
-  entrance; no keyboard taken, announced politely; one move at a time, a
+  and Work in the current checkout, wholly above the box after its entrance,
+  its last stage inside its own outline, in both appearances; no keyboard taken, announced politely; one move at a time, a
   second press while the host has it sending nothing; a refusal in the host's
   words; a failure read from the thread with no snapshot, its words, Retry and
   the current checkout; a cancel headed as one; the keyboard to the box when

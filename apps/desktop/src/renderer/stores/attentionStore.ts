@@ -40,18 +40,33 @@ export function useSessionAttention(sessionId: string | undefined): Attention {
   );
 }
 
-/** Apply a delta, leaving every entry it does not name as it was. */
+/**
+ * Apply a delta, leaving every entry it does not name as it was. The records it carries (the
+ * ledger of each session whose attention changed) replace those held, so a row counts a turn from
+ * its start even for a session made after the window read main's snapshot.
+ */
 export function applyAttentionChange(change: AttentionChange): void {
   useAttentionStore.setState((state) => {
     const attention = { ...state.attention, ...change.changed };
     for (const key of change.removed) delete attention[key];
-    if (!change.snoozes) return { attention };
-    const snoozes = { ...state.snoozes };
-    for (const [key, view] of Object.entries(change.snoozes)) {
-      if (view === null) delete snoozes[key];
-      else snoozes[key] = view;
+    const next: Partial<AttentionStoreState> = { attention };
+    if (change.records) {
+      const records = { ...state.records };
+      for (const [key, record] of Object.entries(change.records)) {
+        if (record === null) delete records[key];
+        else records[key] = record;
+      }
+      next.records = records;
     }
-    return { attention, snoozes };
+    if (change.snoozes) {
+      const snoozes = { ...state.snoozes };
+      for (const [key, view] of Object.entries(change.snoozes)) {
+        if (view === null) delete snoozes[key];
+        else snoozes[key] = view;
+      }
+      next.snoozes = snoozes;
+    }
+    return next;
   });
 }
 

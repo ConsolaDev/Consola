@@ -47,8 +47,8 @@
  * - **A usage limit** (`usageLimit`, the app's facts): a strip attached to the top of the box says
  *   the harness stopped on its limit, when it resets and how long until then, with the app's
  *   choices (`UsageLimitBanner.tsx`), announced politely through a status region of its own.
- * - **A worktree being set up** (`worktreeSetup`, the app's): a card attached to the top of the box
- *   shows the stages of the worktree a first message waits on, with Cancel and Work in the current
+ * - **A worktree being set up** (`worktreeSetup`, the app's): a card just above the box shows the
+ *   stages of the worktree a first message waits on, with Cancel and Work in the current
  *   checkout, and a preparation that failed or was cancelled, read from the thread, with Retry and
  *   Work in the current checkout (`WorktreeSetupCard.tsx`).
  * - **Where it works** (`checkout`, where the app's host makes worktrees): a quiet row under the
@@ -202,8 +202,8 @@ export interface ConversationComposerProps {
    */
   readonly checkout?: ComposerCheckout | null | undefined;
   /**
-   * The worktree a first message waits on, as the app follows it: a card attached to the top of
-   * the box shows its stages while the host sets it up, with Cancel and Work in the current
+   * The worktree a first message waits on, as the app follows it: a card just above the box shows
+   * its stages while the host sets it up, with Cancel and Work in the current
    * checkout, and a preparation that failed or was cancelled, with Retry and Work in the current
    * checkout (`WorktreeSetupCard.tsx`). Null or left out, none.
    */
