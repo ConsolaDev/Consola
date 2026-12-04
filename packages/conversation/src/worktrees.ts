@@ -26,11 +26,11 @@ import {
   GitRefName,
   IsoDateTime,
   NonNegativeInt,
-  type RunId,
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
 } from './baseSchemas.ts';
+import type { RunId } from './baseSchemas.ts';
 import { RpcScopeAuthorization } from './rpc.ts';
 
 export const WORKTREES_WS_METHODS = {

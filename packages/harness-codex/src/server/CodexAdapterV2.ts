@@ -1756,7 +1756,7 @@ const gitLine = (cwd: string, args: readonly string[]): string | null => {
       env,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 5_000,
+      timeout: 5000,
     }).trim();
   } catch {
     return null;
