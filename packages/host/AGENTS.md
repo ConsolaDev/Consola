@@ -2336,8 +2336,11 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     (`<state>/worktrees`), which nothing is made in, and only main rebuilds a folder a session
     names, at its recorded commit. A turn in a worktree loads its project's configuration from
     the root (`projectRoot`, Claude's `projectConfigRoot`: `packages/harness-claude/AGENTS.md`),
-    never from the worktree's branch; a title is generated from the root too
-    (`packages/orchestration/AGENTS.md`).
+    never from the worktree's branch: seen with Claude Code 2.1.336, and a Claude Code that does
+    not know the option refuses it and fails the turn rather than ignoring it (read from 2.1.336's
+    parser). Codex's thread starts with the worktree and its repository untrusted, so it loads no
+    project config layer there (`packages/harness-codex/AGENTS.md`, "A thread in a worktree").
+    A title is generated from the root too (`packages/orchestration/AGENTS.md`).
   - **Main's view**: `GET /machine/worktrees` ("Main's calls", above).
 - **Settings of harnesses it does not register.** The settings file is the machine host's own, in
   its state folder, and only it writes instances there, from records of the drivers it runs: no

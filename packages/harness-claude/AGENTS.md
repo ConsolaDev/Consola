@@ -82,7 +82,14 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   `projectRoot` other than its `cwd` (a thread in a worktree of its project)
   opens with the SDK's `projectConfigRoot` set to it, so its project settings,
   hooks, `.mcp.json` and `.claude` trees come from the root the person trusts,
-  never from the worktree's branch; `CLAUDE.md` still loads from `cwd`. The
+  never from the worktree's branch; `CLAUDE.md` still loads from `cwd`. Seen
+  with Claude Code 2.1.336 (a hook only on the worktree's branch did not run;
+  the same hook on the root did). The SDK (0.3.321) hands it to the CLI as
+  `--project-config-root <path>`, and Claude Code refuses an option it does not
+  know (`error: unknown option '…'`, exit 1, before it runs anything: seen with
+  2.1.336), so a CLI from before the option fails the turn in a worktree rather
+  than ignoring it and loading the branch's settings; that was read from
+  2.1.336's parser, not from an older binary. The
   adapter's own reads follow it (`claudeSettingsFolder`: `projectRoot`, else
   `cwd`): the project's settings it reads (mode availability, model routes,
   env overrides such as tool search, the subagent cache TTL, the auto-compact
