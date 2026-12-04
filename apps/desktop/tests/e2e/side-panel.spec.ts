@@ -6,7 +6,12 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { browserChord } from './helpers/browserTab';
-import { commandPaletteChord, launchElectron, settingsChord } from './helpers/electron';
+import {
+  commandPaletteChord,
+  launchElectron,
+  newWindowChord,
+  settingsChord,
+} from './helpers/electron';
 import { infoPanelChord } from './helpers/infoPanel';
 
 /**
@@ -1519,6 +1524,44 @@ test.describe('side panel', () => {
     await openSession('Paginate the catalog search');
     await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Changes', 'Files']);
     await expect(page.locator('.side-panel-group')).toHaveCount(1);
+  });
+
+  test('another window follows a session’s side panel, so a workspace that moves keeps it', async () => {
+    // A second window, opened before anything is arranged, so it reads no
+    // layout as it starts: it can only learn of one from the first window.
+    const opened = app.waitForEvent('window');
+    await page.keyboard.press(newWindowChord());
+    const second = await opened;
+    await second.waitForLoadState('domcontentloaded');
+
+    await openSession('Paginate the catalog search');
+    await changesShortcut().click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Changes', 'Files']);
+
+    // The first window moves to another workspace, which lets Sprocket go.
+    await page.evaluate(
+      (folder) => window.workspaceAPI.createWorkspace('Field notes', folder, false),
+      path.join(root, 'notes'),
+    );
+    const rail = (target: Page) =>
+      target.getByRole('navigation', { name: 'Workspaces', exact: true });
+    await rail(page)
+      .getByRole('button', { name: /Field notes/ })
+      .click();
+
+    // The second window takes Sprocket: the session's side panel is as the
+    // first window left it.
+    await rail(second)
+      .getByRole('button', { name: /Sprocket/ })
+      .click();
+    await second
+      .locator('.session-nav-item')
+      .filter({ hasText: 'Paginate the catalog search' })
+      .click();
+    await expect(
+      second.getByRole('tablist', { name: 'Side panel tabs' }).getByRole('tab'),
+    ).toHaveText(['Changes', 'Files']);
   });
 
   test('a split survives a restart', async () => {

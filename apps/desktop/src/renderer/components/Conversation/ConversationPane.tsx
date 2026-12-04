@@ -25,12 +25,12 @@ import type {
 } from '../../services/sessionConversation';
 import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
 import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
 import { rememberedSelection, useModelPick } from './modelPicks';
 import { sendAgain } from './sendAgain';
+import { startSideChatIn } from './sideChatStart';
 import { useConversationSignIn } from './signIn';
 import { useComposerUsageLimit } from './usageLimit';
 
@@ -149,8 +149,8 @@ function ConversationView({
   const wanted = picked ?? (fresh ? rememberedSelection(threadModel, remembered) : null);
   const modelSelection = wanted === null ? undefined : conversation.modelSelection(wanted);
   // `/side` and `/btw` (CON-262): a side chat on the thread's access mode and the next message's
-  // model, shown in this session's Side chats tab once started (the keyboard stays here). The
-  // start is awaited, so the tab opens in this session even if the person has moved to another.
+  // model, shown in this session's Side chats tab once started (the keyboard stays here), even if
+  // the person has moved to another session while the host answered (`startSideChatIn`).
   const sideChatsOffered = view.sideChatsOffered;
   const threadMode = view.runtimeMode;
   const sideChat = useMemo<ComposerMenusSource['sideChat']>(
@@ -162,12 +162,11 @@ function ConversationView({
             ? null
             : 'This conversation’s host does not offer side chats.',
       start: async (message) => {
-        const started = await conversation.startSideChat({
+        const started = await startSideChatIn(sessionId, conversation, {
           message,
           runtimeMode: threadMode ?? 'approval-required',
           modelSelection,
         });
-        if (started.started) useSidePanelStore.getState().openKind(sessionId, 'side-chats');
         return started.started ? { started: true } : started;
       },
     }),
