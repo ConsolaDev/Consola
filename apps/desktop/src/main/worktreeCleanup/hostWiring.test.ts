@@ -47,6 +47,17 @@ describe("main's worktree cleanup", () => {
     expect(cleanupDeps()).toMatch(/\n {6}global: \(\) => preferences\.get\(\)\.worktreeCleanup,\n/);
   });
 
+  it('leaves an open conversation’s worktree to the sweep until a restart, and closes it on a delete', () => {
+    expect(cleanupDeps()).toMatch(
+      /\n {4}isOpenOnHost: \(session\) => conversations\?\.service\.isOpenOnHost\(session\.id\) \?\? false,\n/,
+    );
+    const from = ipc.indexOf('new SessionRemover({');
+    const remover = ipc.slice(from, ipc.indexOf('\n  });', from));
+    expect(remover).toMatch(
+      /\n {4}closeConversation: async \(sessionId\) => \{\n {6}await conversations\?\.service\.close\(sessionId\);\n/,
+    );
+  });
+
   it("rebuilds a run's own checkout from its run's record, keeping the lock, for the run's Retry too", () => {
     const from = ipc.indexOf('new WorktreeRebuilder({');
     const rebuilder = ipc.slice(from, ipc.indexOf('\n  });', from));

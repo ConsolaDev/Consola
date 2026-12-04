@@ -57,6 +57,8 @@ export interface FactSources {
   status(instanceId: string): TerminalStatus;
   /** Whether any window is showing the session, focused or not. */
   isShown(instanceId: string): boolean;
+  /** Whether the session is a conversation main has open on the machine host now. */
+  isOpenOnHost?(session: Session): boolean;
   /** Sessions an open or pending automation run holds. */
   heldSessionIds(): ReadonlySet<string>;
   /**
@@ -359,6 +361,7 @@ export class FactGatherer {
       kind: session.kind,
       status: status === 'working' || status === 'needs-attention' ? status : 'idle',
       shown: this.sources.isShown(session.instanceId),
+      ...(this.sources.isOpenOnHost?.(session) === true ? { openOnHost: true } : {}),
       held: held.has(session.id),
       lastActiveAt: this.sources.lastActiveAt(session),
       optedOut: session.autoRemoveWorktree === 'never',

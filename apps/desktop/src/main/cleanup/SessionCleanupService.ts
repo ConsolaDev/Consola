@@ -539,6 +539,7 @@ export function skipReasonFor(kind: BlockerKind): CleanupSkipReason {
   switch (kind) {
     case 'busy':
     case 'shown':
+    case 'open-on-host':
     case 'held':
     case 'recent':
     case 'recently-prepared':

@@ -123,6 +123,59 @@ describe('SessionRemover', () => {
   });
 });
 
+describe('SessionRemover and a conversation on the machine host', () => {
+  it('closes the conversation on the host as it stops the session, so no CLI is left in its folder', async () => {
+    const calls: string[] = [];
+    const remover = new SessionRemover({
+      deleteRecord: (workspaceId, sessionId) => calls.push(`record ${workspaceId}/${sessionId}`),
+      destroyTerminal: (id) => calls.push(`terminal ${id}`),
+      destroyShell: (id) => calls.push(`shell ${id}`),
+      destroyBrowser: () => undefined,
+      removeCaptures: async () => undefined,
+      releaseMcp: (id) => calls.push(`mcp ${id}`),
+      removeHandoffs: async () => undefined,
+      closeConversation: async (id) => {
+        calls.push(`conversation ${id}`);
+      },
+    });
+    remover.stop(session);
+    expect(calls).toEqual([
+      'terminal workspace-w-session-1',
+      'shell workspace-w-session-1',
+      'mcp s-1',
+      'conversation s-1',
+    ]);
+    calls.length = 0;
+    remover.remove('w', session);
+    expect(calls).toEqual([
+      'record w/s-1',
+      'terminal workspace-w-session-1',
+      'shell workspace-w-session-1',
+      'mcp s-1',
+      'conversation s-1',
+    ]);
+  });
+
+  it('logs a conversation that could not be closed, and stops the rest', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const stopped: string[] = [];
+    const remover = new SessionRemover({
+      deleteRecord: () => undefined,
+      destroyTerminal: () => undefined,
+      destroyShell: () => undefined,
+      destroyBrowser: () => undefined,
+      removeCaptures: async () => undefined,
+      releaseMcp: (id) => stopped.push(id),
+      removeHandoffs: async () => undefined,
+      closeConversation: () => Promise.reject(new Error('The machine host is starting.')),
+    });
+    remover.stop(session);
+    expect(stopped).toEqual(['s-1']);
+    await vi.waitFor(() => expect(errors).toHaveBeenCalled());
+    errors.mockRestore();
+  });
+});
+
 describe('releaseRemovedWorktree (what main hands SessionRemover)', () => {
   const removed = (kind?: 'run-owned') => ({
     removedWorktree: {

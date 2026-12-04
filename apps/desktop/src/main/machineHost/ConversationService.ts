@@ -381,6 +381,29 @@ export class ConversationService {
     }
   }
 
+  /**
+   * Closes the session's conversation on the host and in every window, and forgets it: what
+   * stopping a session does (`SessionRemover.stop`), so its CLI leaves the folder before a
+   * removal looks for processes there. Nothing for a session main has not open.
+   */
+  public async close(sessionId: string): Promise<void> {
+    this.pending.delete(sessionId);
+    this.closeRelaysOf(sessionId);
+    const open = [...this.opened].filter(([, opened]) => opened.sessionId === sessionId);
+    if (open.length === 0) return;
+    for (const [hostSessionId] of open) this.opened.delete(hostSessionId);
+    this.openedChanged();
+    const socketPath = await this.deps.host.ready().catch(() => null);
+    if (socketPath === null) return;
+    for (const [hostSessionId] of open) await this.closeOnHost(socketPath, hostSessionId);
+  }
+
+  /** Whether main has the session's conversation open on the host now (by its own id). */
+  public isOpenOnHost(sessionId: string): boolean {
+    for (const opened of this.opened.values()) if (opened.sessionId === sessionId) return true;
+    return false;
+  }
+
   /** The host ended: nothing main opened is open any more (its sockets closed with it). */
   public hostEnded(): void {
     if (this.opened.size === 0) return;

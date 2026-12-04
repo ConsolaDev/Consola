@@ -739,6 +739,25 @@ describe('ConversationService', () => {
     expect(setup.closed).toEqual(['host-two', 'host-one']);
   });
 
+  it('closes a session’s conversation on the host and in every window when asked, and forgets it', async () => {
+    const one = session({ id: 'one', claudeSessionId: 'host-one' });
+    const two = session({ id: 'two', claudeSessionId: 'host-two' });
+    const setup = setUp({ workspaces: [workspace([one, two])] });
+    await setup.service.openPort(setup.window(7), 'one', 'a');
+    await setup.service.openPort(setup.window(7), 'two', 'b');
+    const seen: string[][] = [];
+    setup.service.onOpenedChange(() => seen.push([...setup.service.openSessions().keys()]));
+
+    await setup.service.close('one');
+    expect(setup.closed).toEqual(['host-one']);
+    expect(setup.relays.map((relay) => relay.isClosed())).toEqual([true, false]);
+    expect(seen).toEqual([['host-two']]);
+    // One not open on the host is nothing to close.
+    await setup.service.close('one');
+    await setup.service.close('nobody');
+    expect(setup.closed).toEqual(['host-one']);
+  });
+
   it('tells its listeners each time what it has open changes, for main’s followers (42.38)', async () => {
     const one = session({ id: 'one', claudeSessionId: 'host-one' });
     const setup = setUp({ workspaces: [workspace([one])] });

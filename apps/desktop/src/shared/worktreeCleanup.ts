@@ -38,6 +38,11 @@ export type BlockerKind =
   | 'busy'
   /** A session on it is open in a window. */
   | 'shown'
+  /**
+   * A session on it is a conversation main has open on the machine host: the sweep waits for
+   * Consola to restart, as removing the folder would fail its next turn or have a window rebuild it.
+   */
+  | 'open-on-host'
   /** An automation run is holding a session on it, or holds it as its checkout. */
   | 'held'
   /** A session on it was active within the quiet period. */

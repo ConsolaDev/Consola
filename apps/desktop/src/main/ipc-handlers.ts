@@ -676,6 +676,10 @@ export function setupIpcHandlers(): boolean {
     // listening socket and a config file nothing can name again.
     releaseMcp: (sessionId) => mcpHost.unregister(sessionId),
     removeHandoffs: (sessionId) => handoffs.removeAll(sessionId),
+    // A conversation's CLI runs in the host, not a terminal: closing it there is its stop.
+    closeConversation: async (sessionId) => {
+      await conversations?.service.close(sessionId);
+    },
     releaseRemovedWorktree: releaseRemovedWorktreeWith({
       stillNamed: (worktreePath) =>
         workspaces
@@ -2036,6 +2040,9 @@ export function setupIpcHandlers(): boolean {
     getWorkspaces: () => workspaces.getAll(),
     status: sessionStatus,
     isShown: (instanceId) => viewing.isShown(instanceId),
+    // Main follows every conversation it opened until Consola quits, and windows reconnect to
+    // theirs: the sweep leaves an open one's worktree until a restart.
+    isOpenOnHost: (session) => conversations?.service.isOpenOnHost(session.id) ?? false,
     heldSessionIds: () => new Set(attention.holds().keys()),
     // A run parked at a gate holds its checkout with no process and settled sessions (3-A code
     // review S1). Read at call time, once the runner below exists.
