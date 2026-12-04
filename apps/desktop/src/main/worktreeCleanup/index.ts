@@ -100,6 +100,11 @@ export interface SweepOptions {
    * preview of rules being turned on, which only says what the rules would do.
    */
   leftovers?: boolean;
+  /**
+   * Clean up now: the orphans the person confirmed, by folder, which it removes with every guard
+   * still applying. No other orphan goes, and none goes in the sweep that runs on its own.
+   */
+  orphans?: ReadonlySet<string>;
   /** Ask the provider again even when its answer is still fresh. */
   refreshPullRequests?: boolean;
 }
@@ -638,7 +643,9 @@ export class WorktreeCleanupService {
         ? await this.evaluateWanted(indexed, options, snapshotOnce)
         : [];
     const orphans =
-      options.leftovers === true ? await this.evaluateOrphans(indexed, options, snapshotOnce) : [];
+      options.leftovers === true || (sweepOnly && (options.orphans?.size ?? 0) > 0)
+        ? await this.evaluateOrphans(indexed, options, snapshotOnce, sweepOnly)
+        : [];
     return [...results, ...wanted, ...orphans];
   }
 
@@ -682,19 +689,27 @@ export class WorktreeCleanupService {
   /**
    * Every orphan in scope (`orphans.ts`): a managed worktree no session names and no delete
    * wanted gone, judged as a deleted session's tree with no session on it, so every tree blocker
-   * still keeps it. Only the person removes one, from Clean up now.
+   * still keeps it. Only the person removes one, from Clean up now: a sweep (`sweepOnly`) judges
+   * only the ones they confirmed (`SweepOptions.orphans`).
    */
   private async evaluateOrphans(
     indexed: ReadonlyMap<string, TreeUser[]>,
     options: SweepOptions,
     snapshot: () => Promise<ProcessSnapshot>,
+    sweepOnly = false,
   ): Promise<Evaluated[]> {
     if (!this.deps.hostWorktrees) return [];
     const ledger = this.deps.removalsWanted;
+    const confirmed = new Set([...(options.orphans ?? [])].map(canonicalPath));
     const orphans = await this.orphansAmong(
       this.deps.worktrees
         .managedFolders()
-        .filter((folder) => !indexed.has(folder) && ledger?.has(folder) !== true),
+        .filter(
+          (folder) =>
+            !indexed.has(folder) &&
+            ledger?.has(folder) !== true &&
+            (!sweepOnly || confirmed.has(canonicalPath(folder))),
+        ),
     );
     const results: Evaluated[] = [];
     for (const tree of orphans) {

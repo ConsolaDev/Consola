@@ -2204,11 +2204,20 @@ export function setupIpcHandlers(): boolean {
       ...(asked.leftovers === true && !rulesFor ? { leftovers: true } : {}),
     });
   });
-  ipcMain.handle(IPC_CHANNELS.WORKTREE_CLEANUP_RUN, (_event, workspaceId: unknown) =>
-    worktreeCleanup.sweep({
-      refreshPullRequests: true,
-      ...(typeof workspaceId === 'string' ? { workspaceId } : {}),
-    }),
+  ipcMain.handle(
+    IPC_CHANNELS.WORKTREE_CLEANUP_RUN,
+    (_event, workspaceId: unknown, confirmed: unknown) => {
+      // The orphans the person confirmed, by folder: no other worktree no session names goes.
+      const listed = (confirmed as { orphans?: unknown } | null | undefined)?.orphans;
+      const orphans = Array.isArray(listed)
+        ? new Set(listed.filter((folder): folder is string => typeof folder === 'string'))
+        : undefined;
+      return worktreeCleanup.sweep({
+        refreshPullRequests: true,
+        ...(typeof workspaceId === 'string' ? { workspaceId } : {}),
+        ...(orphans && orphans.size > 0 ? { orphans } : {}),
+      });
+    },
   );
   ipcMain.handle(
     IPC_CHANNELS.WORKTREE_CLEANUP_IS_MANAGED,

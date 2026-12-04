@@ -26,8 +26,14 @@ export const worktreeCleanupBridge = {
   preview: async (request: CleanupPreviewRequest = {}): Promise<CleanupPreview> =>
     (await getAPI()?.preview(request)) ?? EMPTY_PREVIEW,
 
-  run: async (workspaceId?: string): Promise<CleanupReport> =>
-    (await getAPI()?.run(workspaceId)) ?? { removed: [], kept: [], failed: [], summary: '' },
+  /** Clean up now; `orphans` are the worktrees no session uses that the person confirmed. */
+  run: async (workspaceId?: string, orphans: string[] = []): Promise<CleanupReport> =>
+    (await getAPI()?.run(workspaceId, orphans.length > 0 ? { orphans } : undefined)) ?? {
+      removed: [],
+      kept: [],
+      failed: [],
+      summary: '',
+    },
 
   history: async (workspaceId?: string): Promise<CleanupHistoryEntry[]> =>
     (await getAPI()?.history(workspaceId)) ?? [],

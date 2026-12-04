@@ -582,8 +582,8 @@ contextBridge.exposeInMainWorld('usageLimitsAPI', {
 contextBridge.exposeInMainWorld('worktreeCleanupAPI', {
   preview: (request: CleanupPreviewRequest): Promise<CleanupPreview> =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_PREVIEW, request),
-  run: (workspaceId?: string): Promise<CleanupReport> =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_RUN, workspaceId),
+  run: (workspaceId?: string, confirmed?: { orphans: string[] }): Promise<CleanupReport> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_RUN, workspaceId, confirmed),
   history: (workspaceId?: string): Promise<CleanupHistoryEntry[]> =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_HISTORY, workspaceId),
   isManaged: (dir: string): Promise<boolean> =>

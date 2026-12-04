@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type {
+  CleanupEntry,
   CleanupPreview,
   CleanupPreviewRequest,
   CleanupReport,
@@ -8,7 +9,7 @@ import { worktreeCleanupBridge } from '../../services/worktreeCleanupBridge';
 import { ipcErrorMessage } from '../../utils/ipcErrorMessage';
 import { ConfirmDialog } from '../Dialogs/ConfirmDialog';
 import { CleanupEntries } from './CleanupEntries';
-import { turnOnDescription } from './cleanupConfirm';
+import { cleanUpNowDescription, cleanUpNowTitle, turnOnDescription } from './cleanupConfirm';
 
 type Shown =
   | { kind: 'none' }
@@ -30,24 +31,58 @@ interface PendingEnable {
 export function useCleanupActions(workspaceId?: string) {
   const [shown, setShown] = useState<Shown>({ kind: 'none' });
   const [pending, setPending] = useState<PendingEnable | null>(null);
+  /** The worktrees no session uses that Clean up now would remove, waiting for the person's yes. */
+  const [orphans, setOrphans] = useState<CleanupEntry[] | null>(null);
 
+  // The person's own preview lists what no session uses too (`leftovers`).
   const preview = useCallback(async () => {
     setShown({ kind: 'busy', label: 'Checking worktrees…' });
     try {
-      setShown({ kind: 'preview', preview: await worktreeCleanupBridge.preview({ workspaceId }) });
+      setShown({
+        kind: 'preview',
+        preview: await worktreeCleanupBridge.preview({ workspaceId, leftovers: true }),
+      });
     } catch (error) {
       setShown({ kind: 'error', message: ipcErrorMessage(error) });
     }
   }, [workspaceId]);
 
+  const clean = useCallback(
+    async (confirmed: string[]) => {
+      setShown({ kind: 'busy', label: 'Cleaning up…' });
+      try {
+        setShown({
+          kind: 'report',
+          report: await worktreeCleanupBridge.run(workspaceId, confirmed),
+        });
+      } catch (error) {
+        setShown({ kind: 'error', message: ipcErrorMessage(error) });
+      }
+    },
+    [workspaceId],
+  );
+
+  /**
+   * Clean up now. The rules, and what a delete wanted gone, run at once; a worktree no session
+   * uses goes only once the person confirms it, named by its folder, and only those they saw.
+   */
   const runNow = useCallback(async () => {
-    setShown({ kind: 'busy', label: 'Cleaning up…' });
+    setShown({ kind: 'busy', label: 'Checking worktrees…' });
     try {
-      setShown({ kind: 'report', report: await worktreeCleanupBridge.run(workspaceId) });
+      const looked = await worktreeCleanupBridge.preview({ workspaceId, leftovers: true });
+      const unused = looked.entries.filter(
+        (entry) => entry.leftover === 'orphan' && entry.decision === 'remove',
+      );
+      if (unused.length === 0) {
+        await clean([]);
+        return;
+      }
+      setShown({ kind: 'none' });
+      setOrphans(unused);
     } catch (error) {
       setShown({ kind: 'error', message: ipcErrorMessage(error) });
     }
-  }, [workspaceId]);
+  }, [workspaceId, clean]);
 
   /**
    * Apply a rule change, first asking when it would remove worktrees now.
@@ -91,6 +126,24 @@ export function useCleanupActions(workspaceId?: string) {
     />
   );
 
+  const confirmOrphans = (
+    <ConfirmDialog
+      open={orphans !== null}
+      onOpenChange={(open) => {
+        if (!open) setOrphans(null);
+      }}
+      title={cleanUpNowTitle(orphans ?? [])}
+      description={cleanUpNowDescription(orphans ?? [])}
+      confirmLabel="Remove"
+      destructive
+      onConfirm={async () => {
+        const confirmed = (orphans ?? []).map((entry) => entry.tree);
+        setOrphans(null);
+        await clean(confirmed);
+      }}
+    />
+  );
+
   const results =
     shown.kind === 'none' ? null : (
       <div className="worktree-cleanup-results" aria-live="polite">
@@ -127,5 +180,17 @@ export function useCleanupActions(workspaceId?: string) {
       </div>
     );
 
-  return { preview, runNow, changeRules, busy: shown.kind === 'busy', confirm, results };
+  return {
+    preview,
+    runNow,
+    changeRules,
+    busy: shown.kind === 'busy',
+    confirm: (
+      <>
+        {confirm}
+        {confirmOrphans}
+      </>
+    ),
+    results,
+  };
 }

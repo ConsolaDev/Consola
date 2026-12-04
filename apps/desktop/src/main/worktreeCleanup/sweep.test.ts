@@ -931,6 +931,56 @@ describe('a worktree no session names any more', () => {
   });
 });
 
+describe('Clean up now and a worktree no session names', () => {
+  const exists = (dir: string) => fs.existsSync(dir);
+
+  it('removes it only once the person confirmed it, by its folder', async () => {
+    rig.global = DEFAULT_WORKTREE_CLEANUP_RULES;
+    const confirmed = rig.orphan('consola/confirmed');
+    const unlisted = rig.orphan('consola/unlisted');
+    // A press with nothing confirmed applies the rules alone.
+    expect((await rig.service().sweep({ refreshPullRequests: true })).removed).toEqual([]);
+    const report = await rig.service().sweep({ orphans: new Set([confirmed]) });
+    expect(report.removed).toEqual([
+      expect.objectContaining({
+        tree: confirmed,
+        reason: 'No session uses it any more',
+        leftover: 'orphan',
+      }),
+    ]);
+    expect(report.summary).toBe('Removed 1 worktree.');
+    expect(exists(confirmed)).toBe(false);
+    expect(git(rig.clone, 'branch', '--list', 'consola/confirmed')).toBe('');
+    expect(exists(unlisted)).toBe(true);
+  });
+
+  it('keeps a confirmed one a session or a live thread took since, or the host cannot vouch for', async () => {
+    rig.global = DEFAULT_WORKTREE_CLEANUP_RULES;
+    const first = rig.orphan('consola/first');
+    const second = rig.orphan('consola/second');
+    const silent = rig.orphan('consola/silent');
+    const live = rig.session('Live', undefined, 'ws-1', { onMachineHost: true });
+    // Once the first is gone, the host binds the second to a live thread ("previous worktree").
+    rig.hostAnswer = () => ({
+      worktrees: fs.existsSync(first)
+        ? []
+        : [{ threadId: live.claudeSessionId, parentThreadId: null, worktreePath: second }],
+      preparing: [],
+    });
+    const report = await rig.service().sweep({ orphans: new Set([first, second]) });
+    expect(report.removed.map((entry) => entry.tree)).toEqual([first]);
+    expect(report.kept).toEqual([
+      expect.objectContaining({
+        tree: second,
+        reason: '"Live" works in it through its conversation',
+      }),
+    ]);
+    rig.hostAnswer = () => null;
+    expect((await rig.service().sweep({ orphans: new Set([silent]) })).removed).toEqual([]);
+    expect(exists(second) && exists(silent)).toBe(true);
+  });
+});
+
 describe("the sweep and a run's own checkout (slice 3-B Task 19)", () => {
   const rigs: RunOwnedRig[] = [];
   afterAll(() => {
