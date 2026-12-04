@@ -727,6 +727,19 @@ test.describe('side panel', () => {
       )
       .toBe(0);
 
+    // Settings open over the terminal last pressed in: ⌘W closes nothing
+    // behind it, and Settings stays.
+    await shell.locator('.terminal-surface').click();
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    await page.keyboard.press(settingsChord());
+    await expect(settings).toBeVisible();
+    await page.keyboard.press('Meta+w');
+    await expect(settings).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    await expect(right.getByRole('tab')).toHaveText(['Terminal', 'Terminal 2']);
+    await expect(left.getByRole('tab')).toHaveText(['Changes', 'Files']);
+
     // The keyboard in Terminal 2's idle shell: ⌘W closes it, asking nothing,
     // and hands the keyboard to the tab now in front of that group.
     await shell.locator('.terminal-surface').click();

@@ -14,6 +14,7 @@ function state(overrides: Partial<CloseState> = {}): CloseState {
     shownBrowserTabId: null,
     sidePanelGroups: [],
     pressedGroupId: null,
+    modalOpen: false,
     keyboard: { in: 'elsewhere' },
     ...overrides,
   };
@@ -124,6 +125,43 @@ describe('closeTarget in the side panel', () => {
       groupId: 'g1',
     });
     expect(closeTarget(state({ sidePanelGroups: [{ id: 'g1', active: null }] }))).toBeNull();
+  });
+});
+
+describe('closeTarget under a modal dialog', () => {
+  it('closes no side panel tab behind Settings, the palette or a confirmation', () => {
+    // The keyboard is in the dialog, so no group holds it; the pressed group would decide.
+    expect(
+      closeTarget(state({ sidePanelGroups: twoGroups, pressedGroupId: 'g2', modalOpen: true })),
+    ).toBeNull();
+    expect(closeTarget(state({ sidePanelGroups: twoGroups, modalOpen: true }))).toBeNull();
+  });
+
+  it('closes no preview and no page behind one, a page’s forwarded ⌘W included', () => {
+    expect(
+      closeTarget(
+        state({
+          activePreviewTabId: '/a.ts',
+          sidePanelGroups: twoGroups,
+          keyboard: inFiles,
+          modalOpen: true,
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      closeTarget(
+        state({
+          shownBrowserTabId: 'tab-b',
+          sidePanelGroups: [{ id: 'g1', active: 'browser' }],
+          keyboard: { in: 'page', tabId: 'tab-b' },
+          modalOpen: true,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('still closes the Inbox or Automations, as it always has', () => {
+    expect(closeTarget(state({ overlay: 'inbox', modalOpen: true }))).toBe('overlay');
   });
 });
 

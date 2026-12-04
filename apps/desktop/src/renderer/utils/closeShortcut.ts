@@ -49,6 +49,12 @@ export interface CloseState {
   sidePanelGroups: ReadonlyArray<{ id: GroupId; active: TabId | null }>;
   /** The group of that side panel the person last pressed in this run, if any. */
   pressedGroupId: GroupId | null;
+  /**
+   * A modal dialog is open (Settings, the palette, a confirmation, a
+   * terminal's close question), which holds the keyboard whatever lies
+   * behind it.
+   */
+  modalOpen: boolean;
   keyboard: KeyboardPlace;
 }
 
@@ -56,6 +62,9 @@ export interface CloseState {
  * What ⌘W would close right now, front to back.
  *
  * 1. The Inbox or Automations, which lies over the session pane.
+ *    Otherwise nothing while a modal dialog is open: what lies behind it is
+ *    not the nearest thing, and the dialog keeps ⌘W from reaching it, a
+ *    page's forwarded ⌘W included.
  * 2. With the keyboard in the browser, in a page or in the panel's toolbar
  *    or tab strip, the web page tab showing. The panel itself never closes
  *    this way, and with the keyboard in it and no page tab left, ⌘W closes
@@ -69,7 +78,7 @@ export interface CloseState {
  */
 export function closeTarget(state: CloseState): CloseTarget | null {
   if (state.overlay !== null) return 'overlay';
-  if (state.activeSessionId === null) return null;
+  if (state.activeSessionId === null || state.modalOpen) return null;
   const { keyboard } = state;
   if (keyboardIsOnShownTab(keyboard, state.shownBrowserTabId)) return 'browser-tab';
   if (keyboard.in === 'browser-panel') return null;

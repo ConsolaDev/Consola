@@ -294,6 +294,19 @@ function keyboardPlaceOf(focused: Element | null): KeyboardPlace {
 }
 
 /**
+ * A dialog open over the window: Radix marks each one's content while it is
+ * open (Settings, the palette, New session, every confirmation, the image
+ * viewer, a terminal's close question), and a popover's too, which holds the
+ * keyboard while open. An app's own question drawn in the conversation is
+ * an `alertdialog` with no such mark, and is no dialog over the window.
+ */
+const OPEN_DIALOG = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+
+function dialogOpen(): boolean {
+  return document.querySelector(OPEN_DIALOG) !== null;
+}
+
+/**
  * Close whatever `closeTarget` names, if anything. Nothing while a terminal's
  * close question is up: that question is the person's to answer first.
  */
@@ -314,6 +327,7 @@ function closeNearest(keyboard: KeyboardPlace): void {
     sidePanelGroups:
       sessionId === null ? [] : visibleGroups(layoutOf(useSidePanelStore.getState(), sessionId)),
     pressedGroupId: sessionId === null ? null : pressedGroupOf(sessionId),
+    modalOpen: dialogOpen(),
     keyboard,
   });
   if (target !== null && typeof target === 'object') {
