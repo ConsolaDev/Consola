@@ -193,13 +193,13 @@ export function harnessInstanceOf(
   };
 }
 
+/** Whether a setting's value is a list. */
+const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
+
 /** A copy of settings to write into an instance, its lists copied, so no two instances share one. */
 const cloneSettings = (settings: Readonly<Record<string, unknown>>): Record<string, unknown> =>
   Object.fromEntries(
-    Object.entries(settings).map(([key, value]) => [
-      key,
-      Array.isArray(value) ? [...value] : value,
-    ]),
+    Object.entries(settings).map(([key, value]) => [key, isList(value) ? [...value] : value]),
   );
 
 /** What a record's sessions on `instanceId` take of their folders, or null for another's. */

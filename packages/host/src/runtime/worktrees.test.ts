@@ -254,7 +254,7 @@ const continuationOffered = (transcript: ReplayTranscript): ReplayTranscript => 
           },
         },
       },
-    } as typeof entry;
+    };
   }),
 });
 

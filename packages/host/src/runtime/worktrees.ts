@@ -85,7 +85,6 @@ import {
   worktreeFolderName,
   withCollisionSuffix,
 } from '../core/worktrees.ts';
-import type { FolderKind } from '../core/worktrees.ts';
 import type { Composition, OpenWorktrees, ThreadHandle } from './threadRuntime.ts';
 import type { ExtraTools } from './consolaMcp.ts';
 
@@ -147,7 +146,7 @@ class WorktreeStepFailed extends Schema.TaggedError<WorktreeStepFailed>()('Workt
 }
 
 /** The longest failure a run or a tool's answer carries. */
-const WORDS_MAX = 1_000;
+const WORDS_MAX = 1000;
 
 /** What went wrong, in words, never empty. */
 const wordsOf = (cause: Cause.Cause<unknown>): string => {
@@ -267,6 +266,7 @@ export const takeBackWorktree = <E1, E2>(input: {
  * The worktree host over a built composition (its orchestrator, git driver, text generation and
  * setup tracker), making every worktree directly in `worktreesDir`.
  */
+// oxlint-disable-next-line require-yield -- an Effect.fn body with nothing to wait for
 export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
   context: Composition,
   options: { readonly worktreesDir: string },
@@ -335,11 +335,9 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
   /** What the session's folder is to git. */
   const folderKind = Effect.fn('ConsolaWorktrees.folderKind')(function* (folder: string) {
     const repository = yield* repositoryOf(folder);
-    if (repository === null) return 'not-a-repository' as FolderKind;
-    if (repository.top !== (yield* realPath(folder))) return 'below-top-level' as FolderKind;
-    return (
-      repository.gitDir === repository.commonDir ? 'top-level' : 'linked-worktree'
-    ) as FolderKind;
+    if (repository === null) return 'not-a-repository';
+    if (repository.top !== (yield* realPath(folder))) return 'below-top-level';
+    return repository.gitDir === repository.commonDir ? 'top-level' : 'linked-worktree';
   });
 
   /**
