@@ -119,6 +119,7 @@ describe("main's calls to the machine host", () => {
     expect(MACHINE_SESSIONS_PATH).toBe(hostRequests.MACHINE_SESSIONS_PATH);
     expect(SESSION_QUERY_PARAM).toBe(hostRequests.SESSION_QUERY_PARAM);
     expect(APP_DOCUMENTS_SEGMENT).toBe(hostRequests.APP_DOCUMENTS_SEGMENT);
+    expect(MACHINE_WORKTREES_PATH).toBe(hostRequests.MACHINE_WORKTREES_PATH);
   });
 
   it("holds an app document's answer to mcpAppDocumentResponse's sandbox and headers", () => {
@@ -253,9 +254,6 @@ describe("main's calls to the machine host", () => {
   });
 
   it("lists the worktrees the host's threads name, and the folders it is preparing", async () => {
-    // The host's route (`@consola/host`'s `MACHINE_WORKTREES_PATH`, lane A of "A conversation's
-    // own worktree"): compared with the host's own constant once both are on one branch.
-    expect(MACHINE_WORKTREES_PATH).toBe('/machine/worktrees');
     const answer = {
       worktrees: [
         {
