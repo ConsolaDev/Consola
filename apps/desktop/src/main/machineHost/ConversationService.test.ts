@@ -23,6 +23,7 @@ import type {
   MachineOpenRequest,
   MachineWorktrees,
 } from './machineHostClient';
+import { MachineHostAnswerTooLarge } from './machineHostClient';
 import type { Relay } from './relay';
 
 const SOCKET = '/tmp/consola-test/host.sock';
@@ -831,6 +832,20 @@ describe('ConversationService', () => {
       const { service, deps } = setUp({ worktrees: async () => listing });
       await expect(service.hostWorktrees()).resolves.toEqual(listing);
       expect(deps.calls.worktrees).toHaveBeenCalledWith(SOCKET);
+    });
+
+    it('are null past what main reads, said once in the log', async () => {
+      const lines: string[] = [];
+      const { service, deps } = setUp({
+        worktrees: async () => {
+          throw new MachineHostAnswerTooLarge('The machine host answered more than main reads.');
+        },
+      });
+      deps.log = (line) => lines.push(line);
+      await expect(service.hostWorktrees()).resolves.toBeNull();
+      await expect(service.hostWorktrees()).resolves.toBeNull();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/worktrees no session names are kept/);
     });
 
     it('are null, never a guess, while the host is not there or its answer is unreadable', async () => {

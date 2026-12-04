@@ -92,6 +92,7 @@ import { SessionCleanupService } from './cleanup/SessionCleanupService';
 import { WorktreeCleanupService } from './worktreeCleanup';
 import { WorktreeRebuilder } from './worktreeCleanup/WorktreeRebuilder';
 import { treeHeldByRun } from './worktreeCleanup/FactGatherer';
+import { sessionsNaming } from './worktreeCleanup/TreeIndex';
 import { CleanupHistory } from './worktreeCleanup/CleanupHistory';
 import {
   RUN_ENDED_DEBOUNCE_MS,
@@ -1045,13 +1046,7 @@ export function setupIpcHandlers(): boolean {
     }
   });
   const sessionNamesAt = (worktreePath: string) => {
-    const named = workspaces
-      .getAll()
-      .flatMap((workspace) => workspace.sessions.map((session) => ({ workspace, session })))
-      .filter(
-        ({ session }) =>
-          session.cwd === worktreePath || session.removedWorktree?.path === worktreePath,
-      );
+    const named = sessionsNaming(workspaces.getAll(), worktreePath);
     return {
       sessionNames: named.map(({ session }) => session.name),
       workspaceIds: [...new Set(named.map(({ workspace }) => workspace.id))],

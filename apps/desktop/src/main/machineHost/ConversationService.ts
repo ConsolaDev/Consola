@@ -18,6 +18,7 @@ import type {
   MachineOpenRequest,
   MachineWorktrees,
 } from './machineHostClient';
+import { MachineHostAnswerTooLarge } from './machineHostClient';
 import type { MachineHostState } from './MachineHostProcess';
 import type { Relay, RelayPort } from './relay';
 
@@ -218,6 +219,8 @@ export class ConversationService {
   private readonly relaysByWindow = new Map<number, Set<Relay>>();
   private readonly relaysBySession = new Map<string, Set<Relay>>();
   private readonly openedListeners = new Set<() => void>();
+  /** Whether the log already said the host's worktree listing is past what main reads. */
+  private saidListingTooLarge = false;
   /** Each session whose conversation main is closing on the host now, until it is closed. */
   private readonly closing = new Map<string, Promise<void>>();
 
@@ -512,6 +515,16 @@ export class ConversationService {
       const socketPath = await this.deps.host.ready();
       return await this.deps.calls.worktrees(socketPath);
     } catch (error) {
+      if (error instanceof MachineHostAnswerTooLarge) {
+        // Every sweep would say it again: once is enough to know why none goes.
+        if (!this.saidListingTooLarge) {
+          this.saidListingTooLarge = true;
+          this.log(
+            "The machine host's worktree listing is larger than main reads: worktrees no session names are kept, never removed.",
+          );
+        }
+        return null;
+      }
       this.log(`The machine host did not list its worktrees: ${words(error)}`);
       return null;
     }

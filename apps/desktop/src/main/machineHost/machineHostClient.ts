@@ -70,6 +70,12 @@ const CALL_TIMEOUT_MS = 15_000;
 /** The largest answer main reads. */
 const ANSWER_MAX_BYTES = 256 * 1024;
 
+/**
+ * The largest worktree listing main reads: every thread in the host's record names its folder,
+ * archived ones included, so it outgrows the other answers (about twenty thousand threads).
+ */
+export const WORKTREES_ANSWER_MAX_BYTES = 4 * 1024 * 1024;
+
 /** A harness record as the host reads it: the desktop's `Harness` launch fields. */
 export interface MachineHarnessRecord {
   id: string;
@@ -141,6 +147,14 @@ export class MachineHostCallFailed extends Error {
   }
 }
 
+/** The host answered more than main reads for that call. */
+export class MachineHostAnswerTooLarge extends MachineHostCallFailed {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MachineHostAnswerTooLarge';
+  }
+}
+
 interface Answer {
   status: number;
   body: string;
@@ -181,7 +195,9 @@ function call(
           size += chunk.length;
           if (size > maxBytes) {
             response.destroy();
-            reject(new MachineHostCallFailed('The machine host answered more than main reads.'));
+            reject(
+              new MachineHostAnswerTooLarge('The machine host answered more than main reads.'),
+            );
             return;
           }
           chunks.push(chunk);
@@ -345,7 +361,14 @@ export function readWorktreesAnswer(value: unknown): MachineWorktrees | null {
 
 /** The worktrees the host's threads name, and the folders it is preparing. */
 export async function listMachineWorktrees(socketPath: string): Promise<MachineWorktrees> {
-  const answer = await call(socketPath, 'GET', MACHINE_WORKTREES_PATH, undefined, CALL_TIMEOUT_MS);
+  const answer = await call(
+    socketPath,
+    'GET',
+    MACHINE_WORKTREES_PATH,
+    undefined,
+    CALL_TIMEOUT_MS,
+    WORKTREES_ANSWER_MAX_BYTES,
+  );
   if (answer.status !== 200) {
     throw new MachineHostCallFailed(
       `The machine host did not list its worktrees (${answer.status}).`,
