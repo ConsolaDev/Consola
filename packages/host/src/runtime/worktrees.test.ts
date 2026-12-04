@@ -48,6 +48,7 @@ import { isolateMachine } from '../testing/machine.ts';
 import type { ReplayTranscript } from '../testing/replay.ts';
 import {
   loadReplay,
+  pacedTranscript,
   REPLAY_TIMEOUT_MS,
   replayClaudeDriver,
   sendMessage,
@@ -931,7 +932,11 @@ describe('a repository with submodules', () => {
                 startFromOrigin: false,
               });
               expect(moved).toMatchObject({ isError: false });
-              const folder = (yield* session.handle.readNow(threadId)).thread.worktreePath ?? '';
+              const folder =
+                (yield* waitForSnapshot(
+                  session.handle,
+                  (current) => current.thread.worktreePath !== null,
+                )).thread.worktreePath ?? '';
               expect(existsSync(join(folder, '.gitmodules'))).toBe(true);
               expect(submoduleCheckedOut(folder)).toBe(false);
               rmSync(library, { recursive: true, force: true });
@@ -1069,6 +1074,44 @@ describe('the agent’s worktree tools', () => {
   );
 });
 
+describe('the handoff’s move', () => {
+  it(
+    'answers first, and moves the conversation only once its turn has settled',
+    () =>
+      withWorktreeSession(
+        'simple',
+        (session) =>
+          Effect.gen(function* () {
+            const { handle, threadId, worktreeSession, host } = session;
+            const tools = host.tools((id) => (id === threadId ? worktreeSession : undefined));
+            yield* handle.dispatch(
+              sendMessage(session.spec, session.messages[0] ?? '', session.modelSelection),
+            );
+            yield* waitForSnapshot(handle, (current) => runStatus(current) === 'running');
+            const moved = yield* tools.callTool(threadId, WORKTREE_HANDOFF_TOOL, {
+              branch: 'after-the-turn',
+              startFromOrigin: false,
+            });
+            expect(moved).toMatchObject({ isError: false });
+            // Answered while the turn runs: nothing has moved yet, so nothing ends the turn.
+            const answered = yield* handle.readNow(threadId);
+            expect(answered.thread.worktreePath).toBeNull();
+            expect(runStatus(answered)).not.toBe('completed');
+            const bound = yield* waitForSnapshot(
+              handle,
+              (current) => current.thread.worktreePath !== null,
+            );
+            // The turn ended as it would have, then the conversation moved.
+            expect(statuses(bound)).toEqual(['completed']);
+            expect(bound.thread.branch).toBe('consola/after-the-turn');
+            expect((yield* host.paths).preparing).toEqual([]);
+          }),
+        { rewrite: (transcript) => pacedTranscript(transcript, 200) },
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
 describe('the handoff’s refusals and its rollback', () => {
   it(
     'refuses a branch that exists, and lets one of two handoffs at once through',
@@ -1097,11 +1140,14 @@ describe('the handoff’s refusals and its rollback', () => {
             );
             expect(both.filter((answer) => !answer.isError)).toHaveLength(1);
             const refused = both.find((answer) => answer.isError);
-            expect(JSON.stringify(refused)).toMatch(/already works in the worktree/);
+            expect(JSON.stringify(refused)).toMatch(/already (works in the worktree|moving)/);
             // One worktree, one branch, the thread bound to it.
             expect(readdirSync(worktreesDir)).toHaveLength(1);
             expect(branches(cwd).filter((branch) => !before.has(branch))).toHaveLength(1);
-            expect((yield* session.handle.readNow(threadId)).thread.worktreePath).not.toBeNull();
+            yield* waitForSnapshot(
+              session.handle,
+              (current) => current.thread.worktreePath !== null,
+            );
           }),
         { cutShort: true },
       ),

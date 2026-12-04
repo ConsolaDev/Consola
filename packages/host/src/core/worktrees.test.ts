@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  handoffItemIds,
+  handoffSettled,
   BRANCH_NAME_TIMEOUT,
   BRANCH_NAMING,
   consolaBranch,
@@ -348,5 +350,60 @@ describe('the worktree tools’ answers', () => {
     expect(listed).toMatchObject({ isError: false });
     expect(JSON.stringify(listed)).toMatch(/consola\/fix/);
     expect(JSON.stringify(listed)).toMatch(/not checked out/);
+  });
+});
+
+describe('when a handoff may move its conversation', () => {
+  const item = (id: string, toolName: string | null, status: string) => ({
+    id,
+    type: 'dynamic_tool',
+    toolName,
+    status,
+  });
+  const run = (status: string) => ({ status });
+
+  it('waits while a turn runs and the handoff’s own tool call has not finished', () => {
+    const answeredWhile = {
+      runs: [run('running')],
+      turnItems: [item('handoff-1', 'mcp__t3-code__consola_worktree_handoff', 'running')],
+    };
+    const before = handoffItemIds(answeredWhile);
+    expect(handoffSettled(answeredWhile, before)).toBe(false);
+    // The CLI recorded the answer: the tool call is done, and the move may end the turn.
+    expect(
+      handoffSettled(
+        {
+          runs: [run('running')],
+          turnItems: [item('handoff-1', 'mcp__t3-code__consola_worktree_handoff', 'completed')],
+        },
+        before,
+      ),
+    ).toBe(true);
+    // Codex names an MCP tool by its server and tool alike.
+    expect(
+      handoffSettled(
+        {
+          runs: [run('running')],
+          turnItems: [item('handoff-2', 't3-code.consola_worktree_handoff', 'completed')],
+        },
+        before,
+      ),
+    ).toBe(true);
+  });
+
+  it('never takes an earlier handoff’s finished call, or another tool, for this one', () => {
+    const earlier = {
+      runs: [run('running')],
+      turnItems: [
+        item('handoff-0', 'mcp__t3-code__consola_worktree_handoff', 'completed'),
+        item('status-1', 'mcp__t3-code__consola_worktree_status', 'completed'),
+      ],
+    };
+    expect(handoffSettled(earlier, handoffItemIds(earlier))).toBe(false);
+  });
+
+  it('moves at once where no turn runs', () => {
+    expect(handoffSettled({ runs: [run('completed')], turnItems: [] }, new Set())).toBe(true);
+    expect(handoffSettled({ runs: [], turnItems: [] }, new Set())).toBe(true);
   });
 });

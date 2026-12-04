@@ -1799,11 +1799,15 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
     `performHandoff` did: refused for a thread that already has one, a session folder that is
     itself a worktree, a preparation under way, or a branch that exists; the branch under
     `consola/` (the given name, else one generated from the continuation, else a temporary one),
-    from the root's current branch, fetched from its remote by default; the folder claimed, made,
-    then bound with the continuation queued in the same commit (`continuation`, the agent's
-    message through Consola's tools), which ends the turn (the detach) and starts the next one
-    there. One per thread at a time; a failure before the binding takes the worktree and branch
-    back. Its worktree checks out no submodule, as a first message's does, which its description
+    from the root's current branch, fetched from its remote by default; the folder claimed and
+    made; then the tool answers, and only once the turn that called it has recorded the call as
+    done (or no turn runs, `handoffSettled`; `HANDOFF_SETTLE_TIMEOUT`, 15 s, at most) is the
+    thread bound, compare-and-set on none, with the continuation queued in the same commit
+    (`continuation`, the agent's message through Consola's tools), which ends the turn (the detach)
+    and starts the next one there: bound while its own call was under way, the call would read as
+    stopped (`moveWhenSettled`). One per thread at a time, a first message's worktree refused
+    meanwhile; a failure before the binding, or a move that never comes, takes the worktree and
+    branch back. Its worktree checks out no submodule, as a first message's does, which its description
     says, with `git submodule update --init` for an agent that needs them. Its description tells
     agents to use it instead of making a worktree themselves.
   - `consola_worktree_status`: where the conversation works (its folder, whether it is a worktree,

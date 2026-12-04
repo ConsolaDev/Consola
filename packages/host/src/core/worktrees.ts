@@ -348,6 +348,53 @@ export function readListArgs(
   return { ok: true, ...(trimmed === '' ? {} : { query: trimmed }), limit };
 }
 
+/** What of a thread decides when a handoff may move it (`handoffSettled`). */
+export interface HandoffWatch {
+  readonly runs: ReadonlyArray<{ readonly status: string }>;
+  readonly turnItems: ReadonlyArray<{
+    readonly id: string;
+    readonly type: string;
+    readonly status: string;
+    readonly toolName?: string | null;
+  }>;
+}
+
+/** A run that owns the thread's turn now (the orchestration's `isActiveRun`). */
+const ACTIVE_RUN: ReadonlySet<string> = new Set(['preparing', 'starting', 'running', 'waiting']);
+/** A tool call still under way. */
+const UNDER_WAY: ReadonlySet<string> = new Set(['idle', 'pending', 'running', 'waiting']);
+
+/** Whether a turn item is a call of the handoff tool, however a harness names it. */
+const isHandoffCall = (item: HandoffWatch['turnItems'][number]): boolean =>
+  item.type === 'dynamic_tool' &&
+  typeof item.toolName === 'string' &&
+  item.toolName.endsWith(WORKTREE_HANDOFF_TOOL);
+
+/** The handoff calls the thread holds that have finished: taken as the handoff answers. */
+export function handoffItemIds(thread: HandoffWatch): ReadonlySet<string> {
+  return new Set(
+    thread.turnItems
+      .filter((item) => isHandoffCall(item) && !UNDER_WAY.has(item.status))
+      .map((item) => item.id),
+  );
+}
+
+/**
+ * Whether a handoff that answered may move its conversation now: once no turn runs, or once a
+ * call of the handoff tool that had not finished as it answered (`before`) has finished. The move
+ * ends the turn it detaches from, so made while its own call is still under way it would leave the
+ * call stopped; made after, the call reads as done.
+ */
+export function handoffSettled(thread: HandoffWatch, before: ReadonlySet<string>): boolean {
+  if (!thread.runs.some((run) => ACTIVE_RUN.has(run.status))) return true;
+  return thread.turnItems.some(
+    (item) => isHandoffCall(item) && !UNDER_WAY.has(item.status) && !before.has(item.id),
+  );
+}
+
+/** How long a handoff waits for its own call to finish before it moves the conversation anyway. */
+export const HANDOFF_SETTLE_TIMEOUT = Duration.seconds(15);
+
 /** A handoff's answer: where the conversation moved, and what happens next. */
 export function handoffAnswer(moved: {
   readonly worktreePath: string;
@@ -358,8 +405,8 @@ export function handoffAnswer(moved: {
   return {
     isError: false,
     text:
-      `Moved this conversation to the worktree ${moved.worktreePath}, on branch ${moved.branch}. ` +
-      'This turn ends now. ' +
+      `This conversation moves to the worktree ${moved.worktreePath}, on branch ${moved.branch}, ` +
+      'as this call returns, which ends this turn. ' +
       (moved.continues
         ? 'The next turn starts there with the continuation message.'
         : 'The conversation waits for the person there.'),
