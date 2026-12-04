@@ -21,6 +21,7 @@ import type {
   MachineAppDocument,
   MachineOpenAnswer,
   MachineOpenRequest,
+  MachineWorktrees,
 } from './machineHostClient';
 import type { Relay } from './relay';
 
@@ -102,6 +103,7 @@ type Setup = {
   prepareFolder?: ConversationServiceDeps['prepareFolder'];
   terminalRunning?: ConversationServiceDeps['terminalRunning'];
   runtimeMode?: () => RuntimeMode;
+  worktrees?: () => Promise<MachineWorktrees>;
 };
 
 function setUp(setup: Setup = {}) {
@@ -149,6 +151,7 @@ function setUp(setup: Setup = {}) {
           policy: "sandbox allow-scripts allow-forms; default-src 'none'",
         }),
       ),
+      worktrees: vi.fn(setup.worktrees ?? (async () => ({ worktrees: [], preparing: [] }))),
     },
     locate: (sessionId) => {
       for (const candidate of workspaces) {
@@ -755,6 +758,40 @@ describe('ConversationService', () => {
     stop();
     await setup.service.openPort(setup.window(7), 'one', 'd');
     expect(seen).toHaveLength(4);
+  });
+
+  describe("the host's worktrees", () => {
+    const listing: MachineWorktrees = {
+      worktrees: [
+        {
+          threadId: 'host-one',
+          parentThreadId: null,
+          worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
+        },
+      ],
+      preparing: ['/Users/sprocket/.consola/worktrees/catalog-portal-9f8e7d6c'],
+    };
+
+    it("are the host's answer, asked on its socket", async () => {
+      const { service, deps } = setUp({ worktrees: async () => listing });
+      await expect(service.hostWorktrees()).resolves.toEqual(listing);
+      expect(deps.calls.worktrees).toHaveBeenCalledWith(SOCKET);
+    });
+
+    it('are null, never a guess, while the host is not there or its answer is unreadable', async () => {
+      const away = setUp({
+        ready: async () => {
+          throw new Error('The machine host is starting.');
+        },
+      });
+      await expect(away.service.hostWorktrees()).resolves.toBeNull();
+      const garbled = setUp({
+        worktrees: async () => {
+          throw new Error('The machine host did not list its worktrees (404).');
+        },
+      });
+      await expect(garbled.service.hostWorktrees()).resolves.toBeNull();
+    });
   });
 
   describe('a window with the session open (42.43, CON-211)', () => {

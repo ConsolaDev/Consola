@@ -64,6 +64,11 @@ export interface ConversationRecordsAccess {
   terminalRunning(instanceId: string): boolean;
   /** The access mode a new conversation opens in: the person's last choice (`Preferences`). */
   runtimeMode(): ConversationRuntimeMode;
+  /**
+   * The managed worktrees folder (`WorktreeService.worktreeRoot`): the host puts a conversation's
+   * own worktrees there, so main's rules for its worktrees hold for them.
+   */
+  worktreesDir: string;
 }
 
 export interface Conversations {
@@ -170,6 +175,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     program,
     stateDir: folders.stateDir,
     socketPath: folders.socketPath,
+    worktreesDir: records.worktreesDir,
     env: getLoginEnv,
     logFile: machineHostLogFile({
       installed: app.isPackaged && !isTest,

@@ -1133,6 +1133,8 @@ export function setupIpcHandlers(): boolean {
     terminalRunning: (instanceId) => terminalManager?.has(instanceId) ?? false,
     // A new conversation opens in the mode the person last chose in a conversation's switcher.
     runtimeMode: () => preferences.get().conversationRuntimeMode,
+    // A conversation's own worktrees go where every Consola worktree goes.
+    worktreesDir: worktrees.worktreeRoot,
   });
   conversationSignIn = setupConversationSignIn({
     workspaces,

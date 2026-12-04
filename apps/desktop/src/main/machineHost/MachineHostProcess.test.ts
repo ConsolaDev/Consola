@@ -125,6 +125,33 @@ describe('MachineHostProcess', () => {
     await expect(host.ready(1)).resolves.toBe(join(dir, 's', 'host.sock'));
   });
 
+  it('hands the host the managed worktrees folder, made first, so conversations get worktrees there', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'consola-mh-home-'));
+    made.push(home);
+    const worktreesDir = join(home, '.consola', 'worktrees');
+    const { host, starts } = setUp('serve', { worktreesDir });
+    host.start();
+    await host.ready();
+    expect(starts()[0]?.argv.slice(-3)).toEqual([
+      '--worktrees-dir',
+      worktreesDir,
+      '--end-with-stdin',
+    ]);
+    expect(statSync(worktreesDir).isDirectory()).toBe(true);
+  });
+
+  it('starts the host without worktrees when their folder cannot be made', async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'consola-mh-blocked-'));
+    made.push(elsewhere);
+    const blocked = join(elsewhere, 'a-file');
+    writeFileSync(blocked, '');
+    const { host, starts, lines } = setUp('serve', { worktreesDir: join(blocked, 'worktrees') });
+    host.start();
+    await host.ready();
+    expect(starts()[0]?.argv).not.toContain('--worktrees-dir');
+    expect(lines.join('\n')).toMatch(/without worktrees/);
+  });
+
   it('starts a host that ended unasked again, and tells main it ended', async () => {
     const { host, starts } = setUp('crash');
     let ended = 0;

@@ -16,6 +16,7 @@ import type {
   MachineHostCalls,
   MachineOpenAnswer,
   MachineOpenRequest,
+  MachineWorktrees,
 } from './machineHostClient';
 import type { MachineHostState } from './MachineHostProcess';
 import type { Relay, RelayPort } from './relay';
@@ -443,6 +444,21 @@ export class ConversationService {
     if (!located) return { status: 'none', reason: 'There is no such session.' };
     const socketPath = await this.deps.host.ready();
     return this.deps.calls.appDocument(socketPath, hostSessionIdOf(located.session), attachmentId);
+  }
+
+  /**
+   * The worktrees the host's threads name, and the folders it is preparing, or null when the host
+   * is not there or answered what main cannot read. Null finds no orphan: main removes a managed
+   * worktree no session names only on the host's whole answer.
+   */
+  public async hostWorktrees(): Promise<MachineWorktrees | null> {
+    try {
+      const socketPath = await this.deps.host.ready();
+      return await this.deps.calls.worktrees(socketPath);
+    } catch (error) {
+      this.log(`The machine host did not list its worktrees: ${words(error)}`);
+      return null;
+    }
   }
 
   private async closeFolderLoading(folder: string): Promise<void> {
