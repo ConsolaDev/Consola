@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import * as path from 'node:path';
+import { commandOf } from '../shared/shell';
 import type { ShellProcess } from '../shared/shell';
 
 /**
@@ -108,11 +109,20 @@ export async function readShellProcesses(
   });
 }
 
-/** Whether `processes` are exactly the pids in `expected`, in any order. */
-export function samePids(processes: readonly ShellProcess[], expected: readonly number[]): boolean {
-  const now = new Set(processes.map((each) => each.pid));
-  const then = new Set(expected);
-  return now.size === then.size && [...now].every((pid) => then.has(pid));
+/**
+ * Whether everything in `processes` runs one of `shown`, the commands the
+ * person was shown (`commandOf`). What runs is compared, never pids: a
+ * process that ended since does not count, and neither does a new pid
+ * running a command that was shown, so a loop's `sleep 1` replaced by the
+ * next `sleep 1` is still what the person saw. Only a command they were
+ * not shown makes a difference.
+ */
+export function runsOnlyShown(
+  processes: readonly ShellProcess[],
+  shown: readonly string[],
+): boolean {
+  const commands = new Set(shown);
+  return processes.every((each) => commands.has(commandOf(each)));
 }
 
 /**

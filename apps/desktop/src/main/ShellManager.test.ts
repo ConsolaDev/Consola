@@ -6,6 +6,7 @@ vi.mock('./LoginEnvironment', () => ({
   getLoginEnv: () => ({ SHELL: '/bin/zsh', PATH: '/usr/bin' }),
 }));
 import { ShellManager } from './ShellManager';
+import { commandOf } from '../shared/shell';
 import type { ShellProcess } from '../shared/shell';
 
 let nextPid = 4000;
@@ -112,7 +113,7 @@ describe('session shells', () => {
   });
 });
 
-/** A process list as `readShellProcesses` answers it, by pid. */
+/** A process list as `readShellProcesses` answers it, by pid, each a `sleep 600`. */
 const running = (...pids: number[]): ShellProcess[] =>
   pids.map((pid) => ({ pid, name: 'sleep', command: 'sleep 600' }));
 
@@ -185,7 +186,7 @@ describe('a session with several shells', () => {
     const view = owner();
     await manager.attach(options, '/a', view);
     await manager.attach({ ...options, terminalId: '2' }, '/a', view);
-    expect(await manager.close(options.instanceId, '1', [7001], view, false)).toEqual({
+    expect(await manager.close(options.instanceId, '1', ['sleep 600'], view, false)).toEqual({
       closed: true,
     });
     expect(one.child.kill).toHaveBeenCalledTimes(1);
@@ -194,8 +195,11 @@ describe('a session with several shells', () => {
     manager.destroyAll();
   });
 
-  it('refuses a close when what runs has changed, and says what runs now', async () => {
-    const read = vi.fn(async (_pid: number) => running(7001, 7003));
+  it('refuses a close when a command the person was not shown runs, and says what runs now', async () => {
+    const read = vi.fn(async (_pid: number) => [
+      ...running(7001),
+      { pid: 7003, name: 'node', command: 'node server.js' },
+    ]);
     const manager = new ShellManager(read);
     const one = fakePty();
     const view = owner();
@@ -203,20 +207,48 @@ describe('a session with several shells', () => {
     // Nothing ran when the person was shown nothing; something started since.
     expect(await manager.close(options.instanceId, '1', [], view, false)).toEqual({
       closed: false,
-      processes: running(7001, 7003),
+      processes: await read(0),
     });
-    // One more than the person saw, or one fewer, is a change too.
-    expect((await manager.close(options.instanceId, '1', [7001], view, false)).closed).toBe(false);
-    read.mockResolvedValueOnce(running(7003));
-    expect((await manager.close(options.instanceId, '1', [7001, 7003], view, false)).closed).toBe(
+    // The person saw the sleep, not the server.
+    expect((await manager.close(options.instanceId, '1', ['sleep 600'], view, false)).closed).toBe(
       false,
     );
     expect(one.child.kill).not.toHaveBeenCalled();
-    // The same set, in another order, closes it.
-    expect(await manager.close(options.instanceId, '1', [7003, 7001], view, false)).toEqual({
+    // Both, in another order, close it.
+    expect(
+      await manager.close(options.instanceId, '1', ['node server.js', 'sleep 600'], view, false),
+    ).toEqual({ closed: true });
+    expect(one.child.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a shell whose processes churn under commands the person saw', async () => {
+    // `sleep 600 & while true; do date; sleep 1; done`: every second a new
+    // `sleep 1`, with a new pid, and a `date` that has ended by the next read.
+    const sleep600 = { pid: 7001, name: 'sleep', command: 'sleep 600' };
+    const sleep1 = (pid: number): ShellProcess => ({ pid, name: 'sleep', command: 'sleep 1' });
+    const read = vi.fn(async (_pid: number) => [sleep600, sleep1(7002)]);
+    const manager = new ShellManager(read);
+    const one = fakePty();
+    const view = owner();
+    await manager.attach(options, '/a', view);
+    const shown = await manager.processes(options.instanceId, '1', view, false);
+    read.mockResolvedValueOnce([sleep600, sleep1(7005)]);
+    expect(await manager.close(options.instanceId, '1', shown.map(commandOf), view, false)).toEqual(
+      { closed: true },
+    );
+    expect(one.child.kill).toHaveBeenCalledTimes(1);
+
+    // What ended since does not count either: the sleep 600 alone is less
+    // than the person saw.
+    const two = fakePty();
+    await manager.attach({ ...options, terminalId: '2' }, '/a', view);
+    read.mockResolvedValueOnce([sleep600]);
+    expect(
+      await manager.close(options.instanceId, '2', ['sleep 600', 'sleep 1'], view, false),
+    ).toEqual({
       closed: true,
     });
-    expect(one.child.kill).toHaveBeenCalledTimes(1);
+    expect(two.child.kill).toHaveBeenCalledTimes(1);
   });
 
   it('closes whatever runs when the person asked not to be asked', async () => {
@@ -241,9 +273,9 @@ describe('a session with several shells', () => {
     const one = fakePty();
     const view = owner();
     await manager.attach(options, '/a', view);
-    await expect(manager.close(options.instanceId, '1', [7001], view, false)).rejects.toThrow(
-      'Consola could not see what is running in the terminal.',
-    );
+    await expect(
+      manager.close(options.instanceId, '1', ['sleep 600'], view, false),
+    ).rejects.toThrow('Consola could not see what is running in the terminal.');
     expect(one.child.kill).not.toHaveBeenCalled();
     expect(manager.pids(options.instanceId)).toEqual([one.child.pid]);
     manager.destroyAll();

@@ -1595,16 +1595,20 @@ or `Session` record.
   up, and a tab that joins the group anyway stays. Main reads what runs
   from the shell's process tree (`shellProcesses.ts`: every descendant of
   its pid, from `/bin/ps`, run by its path with an argument list) on
-  `shell:processes`, and `shell:close` takes the pids the person was shown
-  and ends the shell only while that set is unchanged, else answers what
-  runs now, and the question comes again. Both
-  are taken only from the shell's owner or a window that holds its session's
+  `shell:processes`, and `shell:close` takes the commands the person was
+  shown (`commandOf`; never pids, since a loop's `sleep 1` comes back under
+  a new pid every second) and ends the shell only while nothing else runs
+  in it; what ended since does not count. Otherwise it answers what runs
+  now, the question comes once more, listing it, and that question's Close
+  ends whatever runs (`null`): a close asks at most twice. Both are taken
+  only from the shell's owner or a window that holds its session's
   workspace. "Don't ask again" counts only with Close, and from the next
   close: the one it is ticked in still ends only what the person was shown,
-  and asks again should that have changed. Cancel and Escape close nothing
-  they asked about and give the keyboard back to where it was (the
-  terminal, for ⌘W from it). Hiding the side panel, switching sessions,
-  Maximize and dragging never come here: they only hide a terminal's view.
+  and asks once more should something new have started. Cancel and Escape
+  close nothing they asked about and give the keyboard back to where it
+  was (the terminal, for ⌘W from it). Hiding the side panel, switching
+  sessions, Maximize and dragging never come here: they only hide a
+  terminal's view.
 - **⌘W closes the nearest thing** (`closeTarget`, macOS only), front to
   back: the Inbox or Automations; with the keyboard in a page or the browser
   panel's controls, the web page tab showing ("Pages Live in One Place");

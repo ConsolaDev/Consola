@@ -1,3 +1,4 @@
+import { commandOf, SHOWN_COMMANDS_MAX } from '../../../shared/shell';
 import type { ShellCloseResult, ShellProcess } from '../../../shared/shell';
 import { shellBridge } from '../../services/shellBridge';
 import { groupOfTab, groupsOf } from '../../sidePanel/layout';
@@ -42,12 +43,14 @@ export interface CloseRequest {
  * processes" is on, a terminal running something besides its shell asks
  * first, once for every busy terminal the close takes (Close group's
  * included), listing what runs; an idle one closes at once. Main ends a
- * shell only while what runs in it is what the person was shown, so one
- * that started something since is asked about again. Cancel closes nothing
- * the person was asked about and hands the keyboard back. A shell main
- * could not end (it could not read what runs, say) keeps its tab and runs
- * on, a toast says why, and nothing tries again by itself. Every other tab
- * closes at once, before this returns.
+ * shell only while everything that runs in it runs a command the person
+ * was shown, so one that started something new since is asked about once
+ * more, and that question's Close ends whatever runs: a close asks at most
+ * twice, however fast what runs changes. Cancel closes nothing the person
+ * was asked about and hands the keyboard back. A shell main could not end
+ * (it could not read what runs, say) keeps its tab and runs on, a toast
+ * says why, and nothing tries again by itself. Every other tab closes at
+ * once, before this returns.
  *
  * Hiding the side panel, switching sessions, Maximize and dragging never
  * come here: they only hide a terminal's view, and its shell runs on.
@@ -153,9 +156,12 @@ interface ShellsEnded {
 
 /**
  * Ends the shells of `terminals`, asking first about the busy ones while the
- * setting says to, and again about any whose processes changed before main
- * could end it. Every terminal's shell ends, unless the person cancels or
- * main cannot end it; one main fails on is not tried again.
+ * setting says to. Main refuses a close when something runs that the person
+ * was not shown; every terminal it refused is asked about once more, in one
+ * question, with what runs now, and that question's Close ends whatever runs
+ * (`expected` null), so nothing is asked a third time. Every terminal's shell
+ * ends, unless the person cancels or main cannot end it; one main fails on is
+ * not tried again.
  */
 async function endShells(
   facts: TabFacts,
@@ -167,8 +173,9 @@ async function endShells(
   const failed = new Map<TabId, string>();
   let agreed = false;
   const ask = useSettingsStore.getState().askBeforeClosingTerminal;
-  // What the person was shown running in each terminal, which main must
-  // still find there to end it: none for an idle one, null when unread.
+  // What the person was shown running in each terminal, beyond which main
+  // must find nothing there to end it: none for an idle one, null when
+  // unread.
   const shown = new Map<TabId, ShellProcess[] | null>();
   if (ask) {
     await Promise.all(
@@ -176,7 +183,10 @@ async function endShells(
     );
   }
   let pending = [...terminals];
-  for (;;) {
+  // The first round closes with what each terminal was shown; the second,
+  // only for the terminals main refused, after asking once more, closes
+  // with null. There is no third.
+  for (let round = 1; ; round++) {
     const busy = ask ? pending.filter((tab) => shown.get(tab)?.length !== 0) : [];
     if (busy.length > 0) {
       const answer = await askToCloseTerminals(
@@ -191,14 +201,14 @@ async function endShells(
       );
       if (!answer.close) return { ended, failed, agreed };
       // For later closes: this one still ends only what the person was
-      // shown, and asks again should that have changed.
+      // shown, and asks once more should something new have started.
       if (answer.dontAskAgain) useSettingsStore.getState().setAskBeforeClosingTerminal(false);
     }
     agreed = true;
     const refused: TabId[] = [];
     await Promise.all(
       pending.map(async (tab) => {
-        const expected = ask ? expectedOf(shown.get(tab)) : null;
+        const expected = ask && round === 1 ? expectedOf(shown.get(tab)) : null;
         const result = await closeShell(instanceId, tab, expected);
         if ('failed' in result) failed.set(tab, result.failed);
         else if (result.closed) ended.add(tab);
@@ -209,7 +219,14 @@ async function endShells(
       }),
     );
     if (refused.length === 0) return { ended, failed, agreed };
-    pending = refused;
+    if (round === 2) {
+      // Main never refuses null, so this should not happen; should it, the
+      // tab stays and a toast says so, rather than a third question.
+      for (const tab of refused) failed.set(tab, 'What runs in it kept changing.');
+      return { ended, failed, agreed };
+    }
+    // In the order the close took them, as the first question listed them.
+    pending = pending.filter((tab) => refused.includes(tab));
   }
 }
 
@@ -223,22 +240,27 @@ async function processesOf(instanceId: string, tab: TabId): Promise<ShellProcess
   }
 }
 
-/** The pids a close must still find: those shown, or any at all when none could be read. */
-function expectedOf(processes: ShellProcess[] | null | undefined): number[] | null {
+/**
+ * The commands a close may still find running (`commandOf`): those shown,
+ * once each. Null, which ends whatever runs, when none could be read, or
+ * when more were shown than main compares: the person saw them and said yes.
+ */
+function expectedOf(processes: ShellProcess[] | null | undefined): string[] | null {
   if (processes === null) return null;
-  return (processes ?? []).map((each) => each.pid);
+  const commands = [...new Set((processes ?? []).map(commandOf))];
+  return commands.length <= SHOWN_COMMANDS_MAX ? commands : null;
 }
 
 /**
  * Ends a terminal's shell, as main answers (closed, or what runs in it now,
- * when that is no longer what the person was shown), or why main could not:
+ * when something runs that the person was not shown), or why main could not:
  * it could not read what runs, or the window no longer shows the session. A
  * session that went on the way is no failure: main answers its shell closed.
  */
 async function closeShell(
   instanceId: string,
   tab: TabId,
-  expected: number[] | null,
+  expected: string[] | null,
 ): Promise<ShellCloseResult | { failed: string }> {
   try {
     return await shellBridge.close(instanceId, terminalIdOf(tab) ?? '', expected);

@@ -42,9 +42,36 @@ export interface ShellProcess {
 
 /**
  * What closing a shell came to: it ended, or it was left running because
- * what runs in it is no longer what the person was shown, which it lists.
+ * something runs in it that the person was not shown, and it lists what
+ * runs now.
  */
 export type ShellCloseResult = { closed: true } | { closed: false; processes: ShellProcess[] };
+
+/** The most commands a close sends as what the person was shown. */
+export const SHOWN_COMMANDS_MAX = 1000;
+
+/** The longest a shown command may be: `commandOf` cuts each to this. */
+export const SHOWN_COMMAND_MAX_LENGTH = 4096;
+
+/**
+ * What a process runs, as a close compares it with what the person was
+ * shown: its command line, or its name should that be blank, cut to
+ * `SHOWN_COMMAND_MAX_LENGTH`. Pids are never compared: a loop's `sleep 1`
+ * comes back with a new pid every second, and is still what the person saw.
+ */
+export function commandOf(process: ShellProcess): string {
+  const command = process.command.trim() === '' ? process.name : process.command;
+  return command.slice(0, SHOWN_COMMAND_MAX_LENGTH);
+}
+
+/** What a close's shown commands may be: an array of at most so many strings, each at most so long. */
+export function isShownCommands(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length > SHOWN_COMMANDS_MAX) return false;
+  // `Array.from` reads a hole as undefined, which is no string; `every` alone would skip it.
+  return Array.from(value as readonly unknown[]).every(
+    (each) => typeof each === 'string' && each.length <= SHOWN_COMMAND_MAX_LENGTH,
+  );
+}
 
 /** What a terminal id may be: short, and nothing but letters, digits, `-` and `_`. */
 export function isTerminalId(value: unknown): value is string {
@@ -59,15 +86,15 @@ export interface ShellAPI {
   /** What runs in the shell besides itself; nothing for a shell not running. */
   processes(instanceId: string, terminalId: string): Promise<ShellProcess[]>;
   /**
-   * Ends the shell, whatever runs in it when `expected` is null (the person
-   * asked not to be asked), else only while what runs in it is exactly the
-   * pids in `expected`, the ones the person was shown. Otherwise it keeps
-   * running and the answer lists what runs now, to ask again.
+   * Ends the shell, whatever runs in it when `expected` is null, else only
+   * while everything that runs in it runs one of the commands in `expected`
+   * (`commandOf`), the ones the person was shown. Otherwise it keeps running
+   * and the answer lists what runs now, to ask once more.
    */
   close(
     instanceId: string,
     terminalId: string,
-    expected: readonly number[] | null,
+    expected: readonly string[] | null,
   ): Promise<ShellCloseResult>;
   onData(callback: (message: ShellData) => void): () => void;
   onExit(callback: (message: ShellExit) => void): () => void;

@@ -3,7 +3,7 @@ import { BranchPullRequestFinder } from './providers/BranchPullRequestFinder';
 import { createWorkItemAssetCache } from './providers/workItemAssets';
 import { WORK_ITEM_ASSET_SCHEME } from '../shared/workItemAssets';
 import { ShellManager } from './ShellManager';
-import { isTerminalId } from '../shared/shell';
+import { isShownCommands, isTerminalId } from '../shared/shell';
 import type { ShellOptions } from '../shared/shell';
 import { checkoutPathForSession, scopeForSession } from '../shared/workspace';
 import type { Session, WorkspaceUpdates } from '../shared/workspace';
@@ -1399,15 +1399,12 @@ export function setupIpcHandlers(): boolean {
   ipcMain.handle(
     IPC_CHANNELS.SHELL_CLOSE,
     (event, id: string, terminalId: string, expected: unknown) => {
-      // The pids the person was shown, or null for a close they asked not to be asked about.
-      const seen =
-        expected === null
-          ? null
-          : Array.isArray(expected) && expected.every((pid) => Number.isSafeInteger(pid))
-            ? (expected as number[])
-            : undefined;
-      if (seen === undefined) throw new Error('Invalid process list.');
-      return shells.close(id, terminalId, seen, event.sender, holdsSession(event.sender, id));
+      // The commands the person was shown (`commandOf`), or null for a close
+      // that ends whatever runs: a list too long, or not a list of strings
+      // each short enough, is refused before main reads anything.
+      const shown = expected === null ? null : isShownCommands(expected) ? expected : undefined;
+      if (shown === undefined) throw new Error('Invalid process list.');
+      return shells.close(id, terminalId, shown, event.sender, holdsSession(event.sender, id));
     },
   );
 

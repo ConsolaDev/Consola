@@ -33,7 +33,7 @@ const { shell } = vi.hoisted(() => {
           (
             instanceId: string,
             terminalId: string,
-            expected: readonly number[] | null,
+            expected: readonly string[] | null,
           ) => Promise<ShellCloseResult>
         >(),
     },
@@ -42,6 +42,7 @@ const { shell } = vi.hoisted(() => {
 vi.mock('../../services/shellBridge', () => ({ shellBridge: shell }));
 
 import { createSessionRecord, createWorkspaceRecord } from '../../../shared/workspace';
+import { commandOf } from '../../../shared/shell';
 import type { ShellCloseResult, ShellProcess } from '../../../shared/shell';
 import { groupsOf } from '../../sidePanel/layout';
 import { tabFactsFor } from '../../sidePanel/tabKinds';
@@ -64,6 +65,8 @@ const sessionId = session.id;
 
 const sleeping = (...pids: number[]): ShellProcess[] =>
   pids.map((pid) => ({ pid, name: 'sleep', command: 'sleep 600' }));
+/** A command the person had not been shown. */
+const serving = (pid: number): ShellProcess => ({ pid, name: 'node', command: 'node server.js' });
 
 /** What each terminal runs, by terminal id; main's close compares against it. */
 let running: Record<string, ShellProcess[]>;
@@ -85,12 +88,11 @@ beforeEach(() => {
   shell.processes.mockReset();
   shell.close.mockReset();
   shell.processes.mockImplementation(async (_instanceId, terminalId) => running[terminalId] ?? []);
+  // As main's close: refused while anything runs whose command was not shown.
   shell.close.mockImplementation(async (_instanceId, terminalId, expected) => {
     const now = running[terminalId] ?? [];
-    const same =
-      expected === null ||
-      (now.length === expected.length && now.every((each) => expected.includes(each.pid)));
-    if (!same) return { closed: false, processes: now };
+    const shownOnly = expected === null || now.every((each) => expected.includes(commandOf(each)));
+    if (!shownOnly) return { closed: false, processes: now };
     ended.push(terminalId);
     return { closed: true };
   });
@@ -133,29 +135,77 @@ describe('closeSidePanelTabs', () => {
     expect(useSettingsStore.getState().askBeforeClosingTerminal).toBe(true);
   });
 
-  it('Close ends it with the pids the person saw', async () => {
+  it('Close ends it with the commands the person saw', async () => {
     running['2'] = sleeping(901);
     const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
     await settle();
     question()!.answer({ close: true, dontAskAgain: false });
     expect(await closing).toBe(true);
-    expect(shell.close).toHaveBeenCalledWith('shell-i1', '2', [901]);
+    expect(shell.close).toHaveBeenCalledWith('shell-i1', '2', ['sleep 600']);
     expect(tabsOf()).toEqual([['terminal:1', 'files']]);
   });
 
-  it('asks again when what runs changed before main could end it', async () => {
+  it('a command shown under a pid that came and went since still closes on the first Close', async () => {
+    // A loop's `sleep 1` is a new process every second, under a new pid.
+    running['2'] = sleeping(901, 902);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
+    await settle();
+    running['2'] = sleeping(901, 950);
+    question()!.answer({ close: true, dontAskAgain: false });
+    expect(await closing).toBe(true);
+    expect(shell.close).toHaveBeenCalledTimes(1);
+    expect(shell.close).toHaveBeenCalledWith('shell-i1', '2', ['sleep 600']);
+    expect(tabsOf()).toEqual([['terminal:1', 'files']]);
+  });
+
+  it('asks once more when something new started before main could end it, and that Close ends whatever runs', async () => {
     running['2'] = sleeping(901);
     const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
     await settle();
-    running['2'] = sleeping(901, 902);
+    running['2'] = [...sleeping(901), serving(902)];
     question()!.answer({ close: true, dontAskAgain: false });
     await settle();
-    expect(question()?.terminals[0].processes).toEqual(sleeping(901, 902));
+    expect(question()?.terminals[0].processes).toEqual([...sleeping(901), serving(902)]);
     expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
     question()!.answer({ close: true, dontAskAgain: false });
     expect(await closing).toBe(true);
-    expect(shell.close).toHaveBeenLastCalledWith('shell-i1', '2', [901, 902]);
+    expect(shell.close).toHaveBeenLastCalledWith('shell-i1', '2', null);
     expect(tabsOf()).toEqual([['terminal:1', 'files']]);
+  });
+
+  it('asks at most twice, however often main refuses, and then closes with null', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    running['2'] = sleeping(901);
+    // A main that refuses every close, null included: what runs never settles.
+    let next = 9000;
+    shell.close.mockImplementation(async (_instanceId, terminalId) => {
+      next += 1;
+      return { closed: false, processes: [...(running[terminalId] ?? []), serving(next)] };
+    });
+    let questions = 0;
+    const unsubscribe = useTerminalCloseStore.subscribe((state, prior) => {
+      if (state.question && state.question !== prior.question) questions += 1;
+    });
+    try {
+      const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
+      await settle();
+      expect(questions).toBe(1);
+      question()!.answer({ close: true, dontAskAgain: true });
+      await settle();
+      expect(questions).toBe(2);
+      question()!.answer({ close: true, dontAskAgain: false });
+      expect(await closing).toBe(false);
+      expect(question()).toBeNull();
+      expect(questions).toBe(2);
+      expect(shell.close.mock.calls.map((call) => call[2])).toEqual([['sleep 600'], null]);
+      // Nothing ended, so the tab stays, and a toast says why.
+      expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+      expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
+        'Couldn’t close Terminal 2, so its shell is still running: What runs in it kept changing.',
+      ]);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('an idle terminal that started something since asks then', async () => {
@@ -166,6 +216,29 @@ describe('closeSidePanelTabs', () => {
     question()!.answer({ close: false, dontAskAgain: false });
     expect(await closing).toBe(false);
     expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+  });
+
+  it('Close group asks once more, in one question, about every terminal main refused', async () => {
+    running['1'] = sleeping(901);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'group', keyboard });
+    await settle();
+    expect(question()?.terminals.map((each) => each.tab)).toEqual(['terminal:1']);
+    // Both start something new: the busy one, and the idle one nobody asked about.
+    running['1'] = [...sleeping(901), serving(902)];
+    running['2'] = [serving(903)];
+    question()!.answer({ close: true, dontAskAgain: false });
+    await settle();
+    expect(question()?.terminals.map((each) => each.tab)).toEqual(['terminal:1', 'terminal:2']);
+    question()!.answer({ close: true, dontAskAgain: false });
+    expect(await closing).toBe(true);
+    expect(shell.close.mock.calls.map(([, id, expected]) => [id, expected])).toEqual([
+      ['1', ['sleep 600']],
+      ['2', []],
+      ['1', null],
+      ['2', null],
+    ]);
+    expect(ended.sort()).toEqual(['1', '2']);
+    expect(layoutOf(useSidePanelStore.getState(), sessionId).visible).toBe(false);
   });
 
   it('Close group asks once for every busy terminal, and Cancel closes nothing', async () => {
@@ -196,11 +269,11 @@ describe('closeSidePanelTabs', () => {
     running['2'] = sleeping(902);
     const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'group', keyboard });
     await settle();
-    running['2'] = sleeping(902, 903);
+    running['2'] = [...sleeping(902), serving(903)];
     question()!.answer({ close: true, dontAskAgain: false });
     await settle();
     expect(question()?.terminals).toEqual([
-      { tab: 'terminal:2', title: 'Terminal 2', processes: sleeping(902, 903) },
+      { tab: 'terminal:2', title: 'Terminal 2', processes: [...sleeping(902), serving(903)] },
     ]);
     question()!.answer({ close: false, dontAskAgain: false });
     expect(await closing).toBe(false);
@@ -230,7 +303,7 @@ describe('closeSidePanelTabs', () => {
     expect(await closing).toBe(true);
     expect(useSettingsStore.getState().askBeforeClosingTerminal).toBe(false);
     // This close still ends only what the person was shown.
-    expect(shell.close).toHaveBeenCalledWith('shell-i1', '2', [902]);
+    expect(shell.close).toHaveBeenCalledWith('shell-i1', '2', ['sleep 600']);
 
     running['1'] = sleeping(901);
     expect(await closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:1', keyboard })).toBe(
@@ -241,16 +314,16 @@ describe('closeSidePanelTabs', () => {
     expect(tabsOf()).toEqual([['files']]);
   });
 
-  it('"Don’t ask again" still asks this close again when what runs changed', async () => {
+  it('"Don’t ask again" still asks this close once more when something new started', async () => {
     running['2'] = sleeping(902);
     const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
     await settle();
-    running['2'] = sleeping(902, 904);
+    running['2'] = [...sleeping(902), serving(904)];
     question()!.answer({ close: true, dontAskAgain: true });
     await settle();
-    expect(shell.close).toHaveBeenLastCalledWith('shell-i1', '2', [902]);
+    expect(shell.close).toHaveBeenLastCalledWith('shell-i1', '2', ['sleep 600']);
     expect(ended).toEqual([]);
-    expect(question()?.terminals[0].processes).toEqual(sleeping(902, 904));
+    expect(question()?.terminals[0].processes).toEqual([...sleeping(902), serving(904)]);
     question()!.answer({ close: false, dontAskAgain: false });
     expect(await closing).toBe(false);
     expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);

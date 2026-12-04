@@ -34,12 +34,13 @@ export const shellBridge = {
   },
   /**
    * Ends the shell as its tab closes: whatever runs, with `expected` null,
-   * else only while what runs is exactly the pids the person was shown.
+   * else only while everything that runs is one of the commands the person
+   * was shown (`commandOf`).
    */
   close(
     instanceId: string,
     terminalId: string,
-    expected: readonly number[] | null,
+    expected: readonly string[] | null,
   ): Promise<ShellCloseResult> {
     return window.shellAPI.close(instanceId, terminalId, expected);
   },

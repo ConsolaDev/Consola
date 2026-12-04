@@ -6,7 +6,7 @@ import {
   processName,
   PS_PROGRAM,
   readShellProcesses,
-  samePids,
+  runsOnlyShown,
 } from './shellProcesses';
 
 // `ps -A -o pid=,ppid=,comm=` on macOS: right-aligned numbers, then the
@@ -154,14 +154,38 @@ describe('readShellProcesses', () => {
   });
 });
 
-describe('samePids', () => {
-  const listed = (...pids: number[]) => pids.map((pid) => ({ pid, name: 'x', command: 'x' }));
+describe('runsOnlyShown', () => {
+  const sleep1 = (pid: number) => ({ pid, name: 'sleep', command: 'sleep 1' });
+  const sleep600 = (pid: number) => ({ pid, name: 'sleep', command: 'sleep 600' });
+  const date = (pid: number) => ({ pid, name: 'date', command: 'date' });
 
-  it('is the same set of pids, in any order', () => {
-    expect(samePids(listed(), [])).toBe(true);
-    expect(samePids(listed(1, 2), [2, 1])).toBe(true);
-    expect(samePids(listed(1, 2), [1])).toBe(false);
-    expect(samePids(listed(1), [1, 2])).toBe(false);
-    expect(samePids(listed(1, 3), [1, 2])).toBe(false);
+  it('passes a loop’s next run of a command that was shown, under a new pid', () => {
+    // `sleep 600 & while true; do date; sleep 1; done`, shown with one
+    // `sleep 1` and read again a second later, with the next one.
+    expect(runsOnlyShown([sleep600(901), sleep1(1203)], ['sleep 600', 'sleep 1'])).toBe(true);
+    expect(
+      runsOnlyShown([sleep600(901), sleep1(1204), sleep1(1205)], ['sleep 600', 'sleep 1']),
+    ).toBe(true);
+  });
+
+  it('refuses a command that was not shown', () => {
+    expect(runsOnlyShown([sleep600(901), date(1206)], ['sleep 600', 'sleep 1'])).toBe(false);
+    // Nothing was shown, for an idle terminal; something started since.
+    expect(runsOnlyShown([sleep1(1207)], [])).toBe(false);
+    // The same program with other arguments is another command.
+    expect(runsOnlyShown([sleep600(901)], ['sleep 1'])).toBe(false);
+  });
+
+  it('passes what ended since: only what runs now is compared', () => {
+    expect(runsOnlyShown([sleep600(901)], ['sleep 600', 'sleep 1'])).toBe(true);
+    expect(runsOnlyShown([], ['sleep 600', 'sleep 1'])).toBe(true);
+    expect(runsOnlyShown([], [])).toBe(true);
+  });
+
+  it('compares a blank command line by the process’s name', () => {
+    const blank = { pid: 1208, name: 'zombie', command: '  ' };
+    expect(runsOnlyShown([blank], ['zombie'])).toBe(true);
+    expect(runsOnlyShown([blank], ['  '])).toBe(false);
+    expect(runsOnlyShown([blank], [])).toBe(false);
   });
 });

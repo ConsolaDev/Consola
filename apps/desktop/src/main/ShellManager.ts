@@ -2,7 +2,7 @@ import * as pty from 'node-pty';
 import type { WebContents } from 'electron';
 import { getLoginEnv } from './LoginEnvironment';
 import { ScreenModel } from './ScreenModel';
-import { readShellProcesses, samePids } from './shellProcesses';
+import { readShellProcesses, runsOnlyShown } from './shellProcesses';
 import { IPC_CHANNELS } from '../shared/constants';
 import type { ShellCloseResult, ShellOptions, ShellProcess, ShellSnapshot } from '../shared/shell';
 
@@ -150,11 +150,16 @@ export class ShellManager {
 
   /**
    * Ends a shell as its tab closes. With `expected` null it ends whatever
-   * runs in it; otherwise only while what runs in it besides itself is
-   * exactly the pids in `expected`, what the person was shown (none, for a
-   * close that asked nothing). When that has changed it keeps running, and
-   * the answer lists what runs now, so the person can be asked again. A
-   * shell that is not there, never started or already ended, is closed.
+   * runs in it; otherwise only while everything that runs in it besides
+   * itself runs one of the commands in `expected`, the ones the person was
+   * shown (none, for a close that asked nothing). Commands are compared,
+   * never pids (`runsOnlyShown`): what ended since does not count, and a
+   * loop's next `sleep 1` is the `sleep 1` the person saw. When something
+   * runs that they were not shown, the shell keeps running and the answer
+   * lists what runs now, so the person can be asked once more; their Close
+   * to that comes with null (`closeTabs.ts`), so a close is refused at most
+   * once. A shell that is not there, never started or already ended, is
+   * closed.
    * When what runs cannot be read (`ps` timed out, say), nothing is ended
    * and the close fails, in words the window shows: the tab stays.
    *
@@ -164,7 +169,7 @@ export class ShellManager {
   async close(
     instanceId: string,
     terminalId: string,
-    expected: readonly number[] | null,
+    expected: readonly string[] | null,
     caller: WebContents,
     callerHoldsSession: boolean,
   ): Promise<ShellCloseResult> {
@@ -179,7 +184,7 @@ export class ShellManager {
         console.warn('Could not read what runs in a shell:', error);
         throw new Error('Consola could not see what is running in the terminal.');
       }
-      if (!samePids(running, expected)) return { closed: false, processes: running };
+      if (!runsOnlyShown(running, expected)) return { closed: false, processes: running };
     }
     // Another close, or the session going, may have ended it while `ps` ran.
     if (this.get(instanceId, terminalId) === shell) this.end(instanceId, terminalId);
