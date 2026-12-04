@@ -66,6 +66,11 @@ const removedWorktree: RemovedWorktree = {
 const layout = () => layoutOf(useSidePanelStore.getState(), session.id);
 /** The layout of another session of the workspace, which nothing here may touch. */
 const otherLayout = () => layoutOf(useSidePanelStore.getState(), 'session-other');
+/** Gives the other session a side panel of its own, open on Changes, and answers it. */
+const arrangeOther = () => {
+  useSidePanelStore.getState().openKind('session-other', 'changes');
+  return otherLayout();
+};
 
 function show(onScreen: { overlay?: 'inbox' | null; removed?: boolean } = {}) {
   const shown = onScreen.removed ? { ...session, cwd: '/tmp/wt', removedWorktree } : session;
@@ -102,13 +107,14 @@ describe('currentTabFacts', () => {
 });
 
 describe('pressShortcutOnScreen', () => {
-  it('presses the kind’s shortcut for the session on screen', () => {
+  it('presses the kind’s shortcut for the session on screen, and no other', () => {
+    const other = arrangeOther();
     show();
     expect(pressShortcutOnScreen('files')).toBe(true);
     expect(isInFront(layout(), 'files')).toBe(true);
-    expect(otherLayout().visible).toBe(false);
     expect(pressShortcutOnScreen('files')).toBe(true);
     expect(layout().visible).toBe(false);
+    expect(otherLayout()).toBe(other);
   });
 
   it('does nothing without a session on screen or under an overlay', () => {
@@ -144,12 +150,14 @@ describe('pressShortcutOnScreen', () => {
 
 describe('toggleSidePanelOnScreen', () => {
   it('shows and hides the side panel beside the session on screen, and no other', () => {
+    const other = arrangeOther();
     show();
     expect(toggleSidePanelOnScreen()).toBe(true);
     expect(layout().visible).toBe(true);
-    expect(otherLayout().visible).toBe(false);
     expect(toggleSidePanelOnScreen()).toBe(true);
     expect(layout().visible).toBe(false);
+    expect(otherLayout()).toBe(other);
+    expect(otherLayout().visible).toBe(true);
   });
 
   it('does nothing without a session on screen or under an overlay', () => {
@@ -239,12 +247,13 @@ describe('kindOnScreen', () => {
 
 describe('openDiffInFilesTab', () => {
   it('opens the diff as a preview and brings the Files tab to the front in its session', () => {
+    const other = arrangeOther();
     show();
     openDiffInFilesTab(session.id, '/repos/catalog-portal', 'src/search.ts', false);
     const preview = usePreviewTabStore.getState();
     expect(preview.tabs.map((tab) => tab.filename)).toEqual(['search.ts']);
     expect(preview.activeTabId).toBe('diff:unstaged:/repos/catalog-portal/src/search.ts');
     expect(isInFront(layout(), 'files')).toBe(true);
-    expect(otherLayout().visible).toBe(false);
+    expect(otherLayout()).toBe(other);
   });
 });
