@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { EXIT_GRACE_MS } from '../../src/renderer/sidebar/workingExits';
 import { createBuiltInHarness } from '../../src/shared/harness';
 import { createProfileDir, launchElectron, removeProfile, settingsChord } from './helpers/electron';
 import { infoSection } from './helpers/infoPanel';
@@ -17,10 +18,11 @@ import { infoSection } from './helpers/infoPanel';
  * starts on what the workspace's setting says. A first message sent with New worktree waits behind
  * the setup card while the host makes the worktree (its checkout held back by a smudge filter of
  * the person's own git config, so the card is seen), then is answered there: a folder
- * `<repo>-<8 hex>` directly under the managed folder, on the branch the replay names. Main follows
- * the thread into it: the info panel's Folder and Branch rows and the sidebar's worktree line name
- * it, and the strip only says where the conversation works. Deleted with "Also remove its
- * worktree", the folder goes with the session.
+ * `<repo>-<8 hex>` directly under the managed folder, on the branch the replay names. Its row
+ * leaves the sidebar's Working once the turn is over, within the grace a stopped row keeps there.
+ * Main follows the thread into it: the info panel's Folder and Branch rows and the sidebar's
+ * worktree line name it, and the strip only says where the conversation works. Deleted with
+ * "Also remove its worktree", the folder goes with the session.
  *
  * The second test: a managed worktree no session names (an orphan, older than an hour) goes on
  * Clean up now under "You delete the session", and one a conversation's thread moved into stays.
@@ -220,6 +222,23 @@ test('a first message with New worktree works in a worktree of its own, which go
     const answer = pane(page).locator('.cui-assistant-message');
     await expect(answer).toHaveText(ANSWER, { timeout: 120_000 });
     await expect(card).toHaveCount(0);
+
+    // The turn is over: main reads the session ready (it is open), and the sidebar takes its row
+    // out of Working once the grace a stopped row keeps there has run (`EXIT_GRACE_MS`), never
+    // later. The slack is the push from main and a hidden window's timers, which run late.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            async (id) => (await window.attentionAPI.getSnapshot()).attention[id],
+            made.session.id,
+          ),
+        { timeout: 30_000 },
+      )
+      .toMatch(/^(ready|done)$/);
+    const workingRows = page.locator('[data-bucket="working"] .session-nav-item');
+    await expect(workingRows).toHaveCount(0, { timeout: EXIT_GRACE_MS + 3_000 });
+    await expect(page.locator('[data-bucket="waiting"] .session-nav-item')).toHaveCount(1);
 
     // One folder `<repo>-<8 hex>` directly under the managed folder, on the replay's branch.
     const folders = fs.readdirSync(root).filter((name) => !name.startsWith('.'));
