@@ -142,8 +142,10 @@ queue, which the composer shows until its turn starts, and — when the embeddin
 app passes `hideUsageLimitNotice` because the composer's usage-limit strip is
 showing — the latest run's usage-limit rows (`deriveUsageLimitNoticeRows` /
 `withoutUsageLimitNoticeRows`: the limit error, Claude's pause notices and the
-provider's own limit message), which return to history once another run starts.
-Checkpoints are drawn, and `groupTimelineRows` collapses two or more adjacent
+provider's own limit message), which return to history once another run starts,
+and — when the app passes `hideWorktreeSetup` because the composer's worktree
+setup card is showing — the line of a worktree being prepared for a run that
+has not started. Checkpoints are drawn, and `groupTimelineRows` collapses two or more adjacent
 MCP sign-in notices from the same run into one expandable row (`McpSignInGroupView`),
 so multiple unauthenticated servers do not flood the thread.
 
@@ -159,6 +161,13 @@ error, a compaction, a handoff, a fork, a thread started). Each uses
 display text, a tool call's lines, an item's output text, a compaction's
 label, a question's answer).
 
+- **A worktree being prepared** (the item the orchestration keeps on a first
+  message's run while the host makes its worktree: a `command_execution` in
+  the orchestration's own words, `turnItemIsWorkspacePreparation`, though no
+  command runs) draws as one quiet line with the worktree's mark, "Setting up
+  a worktree", then "Set up a worktree" or why it did not
+  (`items/worktreePreparation.ts`, `WorktreePreparationView`), never as a `$`
+  command, and is announced in the same words.
 - **An unknown kind** (a newer host's, or one of Consola's own before its
   view lands) draws as a plain row naming its kind and title
   (`UnknownItemView`), never as nothing.

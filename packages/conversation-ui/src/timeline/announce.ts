@@ -6,6 +6,7 @@
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
 
 import type { TurnItemKind } from '../items/TurnItemView.tsx';
+import { isWorktreePreparation, worktreePreparationWords } from '../items/worktreePreparation.ts';
 
 const SUMMARIES: Readonly<Record<TurnItemKind, string>> = {
   notification: 'A notification',
@@ -46,6 +47,8 @@ const isSummarised = (type: unknown): type is TurnItemKind =>
 
 /** One item, summarised: its kind in words, and its title when it has a short one. */
 export function itemSummary(item: OrchestrationV2TurnItem): string {
+  // The host's wait for a worktree is no command: it says what its line says.
+  if (isWorktreePreparation(item)) return worktreePreparationWords(item.status);
   // An item read off the wire can be of a kind newer than this build.
   const type: unknown = (item as { readonly type?: unknown }).type;
   const phrase = isSummarised(type) ? SUMMARIES[type] : 'A new item';

@@ -90,6 +90,11 @@ export interface ConversationTimelineProps {
    */
   readonly hideUsageLimitNotice?: boolean | undefined;
   /**
+   * Leave out the line of a worktree being prepared for a run that has not started, while the
+   * composer's worktree setup card shows it (`worktreeSetupShown`).
+   */
+  readonly hideWorktreeSetup?: boolean | undefined;
+  /**
    * How a run that failed because its agent is signed out is fixed (`items/signIn.ts`): the app's
    * sign-in, and where it stands. Left out (a cloud session, whose machine the person cannot sign
    * in), the row says what happened and offers no sign-in.
@@ -156,13 +161,14 @@ export function ConversationTimeline({
   skills,
   hostMessages,
   hideUsageLimitNotice,
+  hideWorktreeSetup,
   signIn,
   onTryAgain,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
   const rows = useMemo(
-    () => timelineRows(projection, { hideUsageLimitNotice }),
-    [projection, hideUsageLimitNotice],
+    () => timelineRows(projection, { hideUsageLimitNotice, hideWorktreeSetup }),
+    [projection, hideUsageLimitNotice, hideWorktreeSetup],
   );
   const entries = useMemo(() => groupTimelineRows(rows), [rows]);
   const marks = useMemo(() => positionMarks(rows, entries), [rows, entries]);

@@ -21,6 +21,8 @@ import { linkHostHint } from '../markdown/linkHost.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
 import type { ItemOf } from './messages.tsx';
 import { count, Disclosure, ItemHeader, ItemRow, Preformatted, Tag } from './parts.tsx';
+import { WorktreePreparationView } from './notices.tsx';
+import { isWorktreePreparation } from './worktreePreparation.ts';
 
 /**
  * An address an agent or a page named, as a link that says where it goes: only an address
@@ -39,6 +41,8 @@ function ExternalLink({ href, children }: { readonly href: string; readonly chil
 }
 
 export function CommandExecutionView({ item }: { readonly item: ItemOf<'command_execution'> }) {
+  // The host's wait for a worktree is recorded as a command, though none ran.
+  if (isWorktreePreparation(item)) return <WorktreePreparationView item={item} />;
   const output = turnItemOutputText(item);
   const failed = item.outputIndicatesFailure === true || (item.exitCode ?? 0) !== 0;
   return (

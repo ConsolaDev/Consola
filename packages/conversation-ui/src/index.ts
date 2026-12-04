@@ -95,7 +95,9 @@ export {
   WORKTREE_SETUP_LABEL,
   type WorktreeSetupFailure,
   worktreeSetupFailure,
+  worktreeSetupShown,
 } from './composer/worktreeSetup.ts';
+export { WORKTREE_SET_UP_WORDS } from './items/worktreePreparation.ts';
 export {
   ComposerMenu,
   ComposerModelPickerContext,

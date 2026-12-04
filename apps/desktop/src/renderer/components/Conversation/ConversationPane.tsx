@@ -6,6 +6,7 @@ import {
   ConversationTimeline,
   ModelPicker,
   worktreeSetupFailure,
+  worktreeSetupShown,
 } from '@consola/conversation-ui';
 import type {
   ComposerMenusSource,
@@ -324,6 +325,7 @@ function ConversationView({
           appHost={appHost}
           skills={view.composerCatalog.skills}
           hideUsageLimitNotice={live && usageLimit !== null}
+          hideWorktreeSetup={live && worktreeSetupShown(worktreeSetup) !== null}
           signIn={signIn}
           onTryAgain={live ? tryAgain : undefined}
         />

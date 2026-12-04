@@ -112,6 +112,37 @@ describe('every item kind', () => {
     expect(container.textContent).toContain('Resets at');
   });
 
+  it("draws the host's worktree preparation as one quiet line, never as a command", async () => {
+    // The orchestration records a first message's wait for its worktree as a command item of the
+    // run, in its own words, though no command ran.
+    const states = [
+      ['running', 'Preparing worktree', 'Setting up a worktree'],
+      ['completed', 'Workspace ready', 'Set up a worktree'],
+      ['failed', 'Workspace preparation failed', 'The worktree could not be set up'],
+      ['cancelled', 'Workspace preparation cancelled', 'The worktree setup was cancelled'],
+    ] as const;
+    for (const [status, title, words] of states) {
+      const preparation: OrchestrationV2TurnItem = {
+        ...itemBase(`workspace-preparation-${status}`, 1, status),
+        type: 'command_execution',
+        title,
+        input: 'Preparing workspace',
+        ...(status === 'completed' ? { exitCode: 0, outputOmitted: true } : {}),
+        ...(status === 'failed' ? { exitCode: 1, output: 'git worktree add failed' } : {}),
+      };
+      const { container } = await render(<TurnItemView item={preparation} />);
+      const row = container.querySelector('[data-item-kind="command_execution"]');
+      expect(row?.querySelector('.cui-notice'), status).not.toBeNull();
+      expect(row?.textContent, status).toBe(words);
+      expect(container.querySelector('.cui-command'), status).toBeNull();
+    }
+    // A command the agent ran is still a command.
+    const command = ITEM_FIXTURES.command_execution;
+    const { container } = await render(<TurnItemView item={command} />);
+    expect(container.querySelector('.cui-notice')).toBeNull();
+    expect(container.querySelector('.cui-command')?.textContent).toBe(`$ ${command.input}`);
+  });
+
   it('opens a link in a row apart from the page, naming its host', async () => {
     const { container } = await render(<TurnItemView item={ITEM_FIXTURES.assistant_message} />);
     const link = container.querySelector('a') as HTMLAnchorElement;

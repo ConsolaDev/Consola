@@ -77,6 +77,44 @@ describe('timelineRows', () => {
     expect(timelineRows(projectionOf([message, message]))).toHaveLength(1);
   });
 
+  it("leaves out a worktree's preparation while the setup card says it, until its run starts", () => {
+    const preparing = RunId.make('run-preparing');
+    const prompt = { ...userMessage('prompt', 0, 'Fix it.'), runId: preparing };
+    const preparation: ItemOf<'command_execution'> = {
+      ...itemBase('preparation', 1, 'running'),
+      runId: preparing,
+      type: 'command_execution',
+      title: 'Preparing worktree',
+      input: 'Preparing workspace',
+    };
+    const base = projectionOf([prompt, preparation]);
+    const runWith = (startedAt: typeof FIXTURE_AT | null, status: 'preparing' | 'running') => ({
+      ...base,
+      runs: [
+        {
+          ...({} as (typeof base.runs)[number]),
+          id: preparing,
+          threadId: FIXTURE_THREAD,
+          status,
+          startedAt,
+        },
+      ],
+    });
+    const ids = (projection: typeof base, hideWorktreeSetup?: boolean) =>
+      timelineRows(projection, { hideWorktreeSetup }).map((row) => row.item.id);
+    expect(ids(runWith(null, 'preparing'))).toEqual(['prompt', 'preparation']);
+    expect(ids(runWith(null, 'preparing'), true)).toEqual(['prompt']);
+    // Once its run started, the card is gone and the preparation is the run's first line.
+    expect(ids(runWith(FIXTURE_AT, 'running'), true)).toEqual(['prompt', 'preparation']);
+    // A command of the agent's is never left out.
+    const command = { ...ITEM_FIXTURES.command_execution, runId: preparing };
+    const withCommand = {
+      ...projectionOf([prompt, command]),
+      runs: runWith(null, 'preparing').runs,
+    };
+    expect(ids(withCommand, true)).toEqual(['prompt', command.id]);
+  });
+
   it('leaves out the active usage-limit rows when the composer strip shows the same stop', () => {
     const limitedRun = RunId.make('run-limited');
     const rootNodeId = NodeId.make('node-root');

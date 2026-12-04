@@ -17,7 +17,8 @@ import { infoSection } from './helpers/infoPanel';
  * The empty conversation's checkout strip offers the current checkout and a new worktree, and
  * starts on what the workspace's setting says. A first message sent with New worktree waits behind
  * the setup card while the host makes the worktree (its checkout held back by a smudge filter of
- * the person's own git config, so the card is seen), then is answered there: a folder
+ * the person's own git config, so the card is seen; the timeline draws no command for the wait,
+ * only a quiet "Set up a worktree" line once the run starts), then is answered there: a folder
  * `<repo>-<8 hex>` directly under the managed folder, on the branch the replay names. Its row
  * leaves the sidebar's Working once the turn is over, within the grace a stopped row keeps there.
  * Main follows the thread into it: the info panel's Folder and Branch rows and the sidebar's
@@ -216,12 +217,22 @@ test('a first message with New worktree works in a worktree of its own, which go
     await expect(strip(page)).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Work in the current checkout' })).toBeVisible();
+    // No command runs while it waits: the timeline draws none, and leaves the wait to the card.
+    const commands = pane(page).locator('.cui-command');
+    const preparationLine = (words: string) =>
+      pane(page).locator('[data-item-kind="command_execution"] .cui-notice', { hasText: words });
+    await expect(commands).toHaveCount(0);
+    await expect(preparationLine('Setting up a worktree')).toHaveCount(0);
     await shoot(page, 'setup-card');
 
     // Then the answer, in the worktree, and the card is gone.
     const answer = pane(page).locator('.cui-assistant-message');
     await expect(answer).toHaveText(ANSWER, { timeout: 120_000 });
     await expect(card).toHaveCount(0);
+    // The wait is one quiet line of the run's, never a `$` command.
+    await expect(preparationLine('Set up a worktree')).toHaveText('Set up a worktree');
+    await expect(commands).toHaveCount(0);
+    await expect(pane(page)).not.toContainText('Preparing workspace');
 
     // The turn is over: main reads the session ready (it is open), and the sidebar takes its row
     // out of Working once the grace a stopped row keeps there has run (`EXIT_GRACE_MS`), never

@@ -7,10 +7,11 @@
  * `deriveTimelineEntriesFromVisibleTurnItems`, `threadDetail.ts`, and the wire's
  * `createOrchestrationV2TurnItemVisibility`): the items of a rolled-back run, a superseded
  * stop's result, a message still waiting in the queue, which the composer shows (42.29)
- * until its turn starts, and (while the composer's usage-limit strip says the same thing)
- * the latest run's usage-limit rows (`withoutUsageLimitNoticeRows`). Everything else is drawn,
- * checkpoints included, with two or more adjacent MCP sign-in notices collapsed into one
- * expandable row (`groupTimelineRows`).
+ * until its turn starts, (while the composer's usage-limit strip says the same thing) the
+ * latest run's usage-limit rows (`withoutUsageLimitNoticeRows`), and (while the composer's
+ * worktree setup card says the same) the line of a worktree being prepared for a run that has not
+ * started (`hideWorktreeSetup`). Everything else is drawn, checkpoints included, with two or more
+ * adjacent MCP sign-in notices collapsed into one expandable row (`groupTimelineRows`).
  */
 import type {
   OrchestrationV2ThreadProjection,
@@ -21,6 +22,8 @@ import {
   deriveUsageLimitNoticeRows,
   withoutUsageLimitNoticeRows,
 } from '@consola/conversation-client/state/thread-execution';
+
+import { isWorktreePreparation } from '../items/worktreePreparation.ts';
 
 export interface TimelineRow {
   /** Stable across updates: the thread the item came from and its id there. */
@@ -35,6 +38,12 @@ export interface TimelineRowsOptions {
    * to history once another run starts or the strip goes away.
    */
   readonly hideUsageLimitNotice?: boolean | undefined;
+  /**
+   * Leave out the line of a worktree being prepared (`items/worktreePreparation.ts`) while its
+   * run has not started, because the composer's setup card is showing and says the same. Once the
+   * run starts the card goes and the line is the run's first.
+   */
+  readonly hideWorktreeSetup?: boolean | undefined;
 }
 
 export type McpSignInNoticeItem = Extract<OrchestrationV2TurnItem, { type: 'system_notice' }> & {
@@ -80,10 +89,23 @@ export function timelineRows(
     attempts: projection.attempts,
     items: rows.map((row) => row.item),
   });
+  const unstarted = new Set(
+    options?.hideWorktreeSetup === true
+      ? projection.runs.flatMap((run) => (run.startedAt === null ? [run.id] : []))
+      : [],
+  );
   const seen = new Set<string>();
   const drawn: TimelineRow[] = [];
   for (const row of rows) {
     if (!visible(row.item) || isQueuedMessage(row.item)) continue;
+    if (
+      unstarted.size > 0 &&
+      row.item.runId !== null &&
+      unstarted.has(row.item.runId) &&
+      isWorktreePreparation(row.item)
+    ) {
+      continue;
+    }
     const key = `${row.sourceThreadId}/${row.sourceItemId}`;
     // A key twice would draw one row over the other; the first committed wins.
     if (seen.has(key)) continue;
