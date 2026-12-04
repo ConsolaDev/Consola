@@ -2276,29 +2276,43 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     worktree from a base, fetched from its remote first or not, or an existing worktree). The
     handle lets it through only where `decideWorkspaceStart` says: the session's own thread, its
     first message, no worktree yet, the session's folder a repository's top folder and not a
-    worktree itself, read with git; an existing worktree must be one of the same repository
+    worktree itself, read with git, a base that is a plain name (`isSafeBaseRef`: no leading
+    dash, space or revision syntax); an existing worktree must be one of the same repository
     (`--git-common-dir`), its own top folder, directly under the worktrees folder, by real paths.
+    Every other message to the session's thread waits while one is decided, so none lands
+    between the check and the dispatch.
   - **The watcher** (`WorktreeHost.watch`, one per session, in its scope, over `snapshots()`)
-    prepares each run that turns `preparing`, once each time it does; a run the person stops
-    while it prepares has its preparation cancelled; a run found `preparing` with no preparation
+    prepares each run that turns `preparing`, once each time it does; a run found `preparing` with no preparation
     under way (after a restart) is let go where its worktree is bound and still there, else
     prepared again.
   - **A preparation** (t3's `prepareInBackground`, cut down: no task folders, setup scripts or
     t3 settings): a temporary branch, `consola/<8 hex>`; its name generated from the first message
     in parallel (the router's `generateBranchName` with `instanceOnly`, from the project's root,
     `BRANCH_NAME_TIMEOUT`, 20 s, under `consola/` whatever the settings' `branchNamePrefix` says);
-    `prepared-run.progress`; the base fetched where asked and a remote has it; the folder claimed
+    `prepared-run.progress`; the base fetched where asked and a remote has it (a base with no
+    counterpart there starts from the local one; a remote that cannot be reached, from its branch
+    as last fetched, else the local base, the card's fetch stage a warning); the folder claimed
     (`<repository>-<8 hex>`, `-2`, `-3`… on a collision) before git makes it; `createWorktree`
     with that explicit path, never `path: null` (whose default is t3's nested layout), its
     submodules recursive; the thread bound (`thread.metadata.update`, compare-and-set on no
-    worktree, uninterruptible); the branch renamed while it is still the temporary one (a second
-    compare-and-set on both); then `prepared-run.release`, the claim let go. Every git command runs
+    worktree, uninterruptible); the branch renamed while it is still the temporary one, the name
+    git took remembered as it renames (`renameTemporaryBranch`), then recorded by a second
+    compare-and-set on both, whose failure fails the preparation; then `prepared-run.release`, the
+    claim let go. Every git command runs
     with the repository's hooks off (`RepositoryHooks` `none`), so no hook of a freshly fetched
     branch runs. Whatever fails or is cancelled before the release takes back what this
-    preparation made (its worktree with `force`, since no agent ran in it, and its branch) and
+    preparation made (its worktree with `force`, since no agent ran in it, and its branch, deleted
+    even where the worktree could not be removed: `takeBackWorktree`) and
     the binding, lets the claim go, then fails the run in words, or releases it in place where the
     person chose the current checkout, or leaves it `preparing` where the session closed (the
     next open prepares it again).
+  - **A Stop** of a run that waits on its worktree (`run.interrupt`) never reaches the
+    orchestration: the handle hands it to the policy (`OpenWorktrees.stop`), which stops the
+    preparation, takes back what it made and fails the run in words. Interrupted, a run that never
+    started would hold every later message for a worktree, and `prepared-run.retry` takes a failed
+    run alone. A message sent after a failed setup waits for the card's Retry or the current
+    checkout, as the orchestration holds it. The run's failure is a validation error, not
+    retryable, which conversation-ui's failure row offers no Resend for: the card is the way on.
   - **The setup card** (`worktrees.subscribeSetup`, the orchestration's `WorktreeSetupTracker`;
     `worktrees.setupAction`): `cancel` interrupts the preparation (the tracker refuses once the run
     is being let go); `retry` is `prepared-run.retry` on the failed run, which the watcher then
