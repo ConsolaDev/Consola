@@ -132,6 +132,8 @@ export const replayClaudeDriverPerInstance = (
   onOutbound?: (frame: unknown) => void,
   /** The MCP server every instance's CLI answers for (`mcpAppReplay.ts`), when there is one. */
   mcp?: ClaudeReplayMcp,
+  /** Claude's temporary folder, whose commands' output files the test writes itself. */
+  claudeTemp?: string,
 ): AnyProviderDriver<HostDriversEnv> => {
   const asked = new Map<string, number>();
   const order: string[] = [];
@@ -158,7 +160,10 @@ export const replayClaudeDriverPerInstance = (
           return replayTitleOn(input.instanceId, count);
         },
         mcp,
-        onOutbound === undefined ? {} : { onOutbound },
+        {
+          ...(onOutbound === undefined ? {} : { onOutbound }),
+          ...(claudeTemp === undefined ? {} : { claudeTemp }),
+        },
       ),
   };
 };
@@ -174,9 +179,10 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
     /** Sees every frame the adapter sends the SDK (the replay's `onOutbound`). */
     readonly onOutbound?: (frame: unknown) => void;
     readonly replayGate?: ProviderReplayGate;
+    readonly claudeTemp?: string;
   } = {},
 ) {
-  const { cutShort = false, onOutbound, replayGate } = options;
+  const { cutShort = false, onOutbound, replayGate, claudeTemp } = options;
   const instance = yield* created;
   // A replay with an MCP app keeps its CLI's session open after the turn, as a live CLI does, so
   // the app's calls find it running. One cut short plays on a cursor its close does not check
@@ -188,6 +194,7 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
           ...(mcp === undefined ? {} : { mcp, holdOpen: true }),
           ...(onOutbound === undefined ? {} : { onOutbound }),
           ...(replayGate === undefined ? {} : { replayGate }),
+          ...(claudeTemp === undefined ? {} : { claudeTemp }),
         })
   ).pipe(Effect.orDie);
   return {

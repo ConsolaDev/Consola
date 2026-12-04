@@ -25,6 +25,7 @@ import {
   holdConversation,
 } from '../../../desktop/src/renderer/services/conversationRegistry';
 import type { HeldConversation } from '../../../desktop/src/renderer/services/conversationRegistry';
+import { makeConversationRunning } from '../../../desktop/src/renderer/services/conversationRunning';
 import { DEMO_ANSWER, PUSH_APPROVAL, recordedThread, ThreadWriter } from './threads';
 import type { TurnWriter } from './threads';
 
@@ -262,9 +263,19 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
   const itemSource = itemSourceOf(thread);
   let view = viewOf(thread, itemSource);
   const listeners = new Set<() => void>();
+  // No machine to read servers from, and nothing in the demo to stop.
+  const running = makeConversationRunning({
+    projection: () => thread.projection,
+    itemSource: () => ({}),
+    followServers: () => () => {},
+    stopCommand: () => Promise.reject(new Error(NOT_IN_THE_DEMO)),
+    stopServer: () => Promise.reject(new Error(NOT_IN_THE_DEMO)),
+  });
+  running.changed();
   const changed = () => {
     view = viewOf(thread, itemSource);
     for (const listener of listeners) listener();
+    running.changed();
   };
   thread.listeners.add(changed);
   return {
@@ -295,11 +306,13 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
     startSideChat: async () => ({ started: false, reason: NOT_IN_THE_DEMO }),
     selectSideChat: () => {},
     sideChat: () => NO_SIDE_CHAT,
+    running,
     retry: () => {},
     followAgain: () => {},
     close() {
       thread.listeners.delete(changed);
       listeners.clear();
+      running.close();
     },
   };
 }

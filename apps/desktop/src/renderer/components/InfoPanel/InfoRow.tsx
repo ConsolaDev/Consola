@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef, ReactNode } from 'react';
+import type { ComponentPropsWithRef, MouseEvent, ReactNode } from 'react';
 
 interface InfoRowProps {
   icon?: ReactNode;
@@ -11,7 +11,7 @@ interface InfoRowProps {
   ariaLabel?: string;
   tone?: 'error' | 'muted';
   /** Makes the row a button. A row never navigates: it copies, or opens a tab of the side panel. */
-  onActivate?: () => void;
+  onActivate?: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 /**
@@ -63,7 +63,7 @@ export function InfoRow({
         title={title}
         aria-label={ariaLabel}
         onClick={(event) => {
-          onActivate();
+          onActivate(event);
           onClick?.(event);
         }}
       >

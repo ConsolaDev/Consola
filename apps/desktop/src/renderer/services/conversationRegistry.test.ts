@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_HELD_CONVERSATIONS,
+  conversationKey,
   heldConversation,
   heldConversationCount,
   holdConversation,
   keepConversationsOf,
   keepSessionsOf,
+  onHeldChange,
   onSessionsExisting,
   showConversation,
 } from './conversationRegistry';
@@ -59,5 +61,27 @@ describe('the conversations a window holds while their panes are away', () => {
     keepSessionsOf(new Set(['s-2']));
     stop();
     expect(heard).toEqual([['s-2']]);
+  });
+});
+
+describe('what is drawn beside a pane', () => {
+  it('hears when a conversation is held or let go, never while the pane that did it renders', async () => {
+    const heard = vi.fn();
+    const stop = onHeldChange(heard);
+    const key = conversationKey({ id: 's-1', claudeSessionId: 'c-1' });
+    holdConversation(key, conversation('s-1'));
+    expect(heard).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(heard).toHaveBeenCalledOnce();
+
+    keepConversationsOf(new Set());
+    expect(heldConversation(key)).toBeUndefined();
+    await Promise.resolve();
+    expect(heard).toHaveBeenCalledTimes(2);
+
+    stop();
+    holdConversation(key, conversation('s-1'));
+    await Promise.resolve();
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });

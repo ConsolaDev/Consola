@@ -36,7 +36,7 @@ function useElapsed(from: number): number {
   return Math.max(0, useSyncExternalStore(subscribe, second) * 1000 - from);
 }
 
-/** How long a turn has worked. */
+/** How long a turn has worked, or what an app shows of its own has run. */
 export function Elapsed({ from }: { readonly from: number }) {
   return <span className="cui-log-elapsed">{workedFor(useElapsed(from))}</span>;
 }
