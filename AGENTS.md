@@ -69,6 +69,10 @@ installed in `/opt/homebrew/bin` or `/usr/local/bin`, or sits on the login
 shell's PATH (`/etc/paths`, `/etc/paths.d`, `/etc/profile`), no home or PATH
 hides it, so the suite refuses to run and names the file to move.
 
+Before writing or moving a desktop test, read `apps/desktop/AGENTS.md`
+("Testing"): which layer a test belongs in, and how the renderer's browser
+tests (`*.browser.test.tsx`, in Chromium over a fake bridge) run.
+
 All commands above run from the repository root. The pnpm workspace contains
 `apps/desktop` (`consola`), `apps/website` (`@consola/website`),
 `apps/cloud-api` (`@consola/cloud-api`), `apps/cloud-web`
@@ -152,8 +156,9 @@ package's job runs its typecheck, tests and build, and its `generate:check`
 when it has one (the protocol clients, whose code is checked against the
 release it is generated from, over the network, with the run's token), and
 first installs Chromium when its package
-has a `setup:browser` script (`@consola/conversation-ui`'s browser tests),
-and after its build runs its `check:browser-bundle` when it has one
+has a `setup:browser` script (`@consola/conversation-ui`'s browser tests;
+the desktop's job does the same for the renderer's, its browser folder
+cached), and after its build runs its `check:browser-bundle` when it has one
 (cloud-web's: no closed-source agent SDK in what the build wrote; the
 desktop's and the website's jobs run theirs too).
 The script also holds four rules the package graph cannot see:
@@ -873,7 +878,11 @@ whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
 `window.*API` the app declares, less the few in `Unprovided` that the renderer
 checks for before using). A new API, or a new member of one, must land there
 too, or the site breaks: its Vercel build does not typecheck, so CI's
-`pnpm --filter @consola/website typecheck` is what notices. Vercel builds
+`pnpm --filter @consola/website typecheck` is what notices. It must land in
+the renderer's browser tests' fake as well
+(`apps/desktop/src/renderer/testing/fakeBridge.ts`): both are typed by
+`Bridge` (`renderer/types/bridge.ts`), and both draw the in-app browser from
+one stand-in (`renderer/testing/browserStandIn.ts`). Vercel builds
 the site from the files `.vercelignore` uploads alone, so a workspace package
 the renderer starts to bundle (or a file such a package's build reads) is
 uploaded there too; CI's Website job builds the site from that upload
