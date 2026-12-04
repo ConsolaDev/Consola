@@ -129,17 +129,13 @@ function TabSlot({
   facts: TabFacts;
 }) {
   const content = useRef<HTMLDivElement>(null);
-  // Read when the view closes its tab, so `close` stays one function while
-  // the session's facts change under it.
-  const factsRef = useRef(facts);
-  factsRef.current = facts;
   // What a view calls to close its own tab: Changes' Escape, or a view's own
   // close button. The keyboard was in the view, which goes with the tab, so
   // it goes to the conversation once the close has rendered.
   const close = useCallback(() => {
     const fromInside = !!content.current?.contains(document.activeElement);
     void closeSidePanelTabs({
-      facts: factsRef.current,
+      facts,
       groupId,
       tabs: tab,
       keyboard: {
@@ -147,7 +143,7 @@ function TabSlot({
         before: document.activeElement,
       },
     });
-  }, [groupId, tab]);
+  }, [facts, groupId, tab]);
 
   if (tab === NEW_TAB) {
     if (!inFront) return null;

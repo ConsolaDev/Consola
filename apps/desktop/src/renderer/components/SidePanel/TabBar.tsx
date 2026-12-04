@@ -255,7 +255,7 @@ function TabBarTab({
   const marked = mark !== null && !inFront;
   const label = kind ? barLabelOfTab(kind, tab, facts) : title;
   const Icon = kind?.icon;
-  const close = (handOn: (() => unknown) | null, before: Element | null) =>
+  const close = (handOn: (() => boolean) | null, before: Element | null) =>
     void closeSidePanelTabs({ facts, groupId, tabs: tab, keyboard: { handOn, before } });
 
   // The ✕ never takes the keyboard. When it was in the tab, on it or in what

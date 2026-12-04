@@ -92,7 +92,13 @@ describe('readShellProcesses', () => {
         { pid: 906, name: 'Electron', command: 'Electron --type=gpu' },
       ]);
       expect(ps).toHaveBeenNthCalledWith(1, ['-A', '-o', 'pid=,ppid=,comm=']);
-      expect(ps).toHaveBeenNthCalledWith(2, ['-ww', '-o', 'pid=,command=', '-p', '901,903,905,906']);
+      expect(ps).toHaveBeenNthCalledWith(2, [
+        '-ww',
+        '-o',
+        'pid=,command=',
+        '-p',
+        '901,903,905,906',
+      ]);
     },
   );
 

@@ -872,7 +872,12 @@ test('scope deletion requires typing delete, stops its sessions and preserves wo
             binaryOverride: stub,
           });
         }
-        await window.shellAPI.attach({ instanceId: 'scope-ungrouped', cols: 80, rows: 24 });
+        await window.shellAPI.attach({
+          instanceId: 'scope-ungrouped',
+          terminalId: '1',
+          cols: 80,
+          rows: 24,
+        });
         return {
           workspaceId: workspace.id,
           scopePath: workspace.scopes[0].path,
@@ -885,7 +890,7 @@ test('scope deletion requires typing delete, stops its sessions and preserves wo
     );
     const pidFile = path.join(root, 'shell.pid');
     await page.evaluate((pidFile) => {
-      window.shellAPI.input('scope-ungrouped', `printf '%s' "$$" > '${pidFile}'\r`);
+      window.shellAPI.input('scope-ungrouped', '1', `printf '%s' "$$" > '${pidFile}'\r`);
     }, pidFile);
     await expect.poll(() => fs.existsSync(pidFile)).toBe(true);
     const shellPid = Number(fs.readFileSync(pidFile, 'utf8'));
@@ -943,7 +948,12 @@ test('scope deletion requires typing delete, stops its sessions and preserves wo
     expect(terminals).toHaveProperty('scope-survivor');
     await expect(
       page.evaluate(() =>
-        window.shellAPI.attach({ instanceId: 'scope-ungrouped', cols: 80, rows: 24 }),
+        window.shellAPI.attach({
+          instanceId: 'scope-ungrouped',
+          terminalId: '1',
+          cols: 80,
+          rows: 24,
+        }),
       ),
     ).rejects.toThrow('Session no longer exists');
     // Clearing the deleted active session also closes settings on navigation.

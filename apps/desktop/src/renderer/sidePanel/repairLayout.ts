@@ -83,8 +83,7 @@ export function repairLayout(
     root,
     maximized,
     lastGroupOf: rememberedGroups(raw.lastGroupOf, known, storedIds),
-    lastTabOf:
-      raw.version === 2 ? rememberedTabs(raw.lastTabOf, numbered, opened) : {},
+    lastTabOf: raw.version === 2 ? rememberedTabs(raw.lastTabOf, numbered, opened) : {},
   };
 }
 

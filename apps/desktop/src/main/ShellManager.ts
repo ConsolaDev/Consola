@@ -4,12 +4,7 @@ import { getLoginEnv } from './LoginEnvironment';
 import { ScreenModel } from './ScreenModel';
 import { readShellProcesses, samePids } from './shellProcesses';
 import { IPC_CHANNELS } from '../shared/constants';
-import type {
-  ShellCloseResult,
-  ShellOptions,
-  ShellProcess,
-  ShellSnapshot,
-} from '../shared/shell';
+import type { ShellCloseResult, ShellOptions, ShellProcess, ShellSnapshot } from '../shared/shell';
 
 interface Shell {
   process: pty.IPty | null;

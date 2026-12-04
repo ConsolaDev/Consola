@@ -47,7 +47,9 @@ describe('asking before closing a terminal', () => {
   it('reads anything but a stored boolean as asking', () => {
     const merge = useSettingsStore.persist.getOptions().merge!;
     const current = useSettingsStore.getInitialState();
-    expect(merge({ askBeforeClosingTerminal: false }, current).askBeforeClosingTerminal).toBe(false);
+    expect(merge({ askBeforeClosingTerminal: false }, current).askBeforeClosingTerminal).toBe(
+      false,
+    );
     expect(merge({ askBeforeClosingTerminal: 'no' }, current).askBeforeClosingTerminal).toBe(true);
     expect(merge(undefined, current).askBeforeClosingTerminal).toBe(true);
   });

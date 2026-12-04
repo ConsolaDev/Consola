@@ -66,9 +66,7 @@ describe('openKind', () => {
       visible: false,
     };
     expect(openKind(hidden, 'files')).toEqual(
-      shown(
-        split('stacked', group('g1', ['changes', 'files'], 'files'), group('g2', ['browser'])),
-      ),
+      shown(split('stacked', group('g1', ['changes', 'files'], 'files'), group('g2', ['browser']))),
     );
   });
 
@@ -446,9 +444,7 @@ describe('placeholder', () => {
       ),
     );
     expect(choosePlaceholder(layout, 'g1', 'files')).toEqual(
-      shown(
-        split('stacked', group('g1', ['changes']), group('g2', ['files', 'browser'], 'files')),
-      ),
+      shown(split('stacked', group('g1', ['changes']), group('g2', ['files', 'browser'], 'files'))),
     );
   });
 
@@ -565,11 +561,7 @@ describe('a numbered kind (Terminal)', () => {
     );
     const next = openNewTab(layout, 'terminal');
     expect(next.root).toEqual(
-      split(
-        'side-by-side',
-        group('g1', ['changes', t1, t3, 'files'], t3),
-        group('g2', [t2]),
-      ),
+      split('side-by-side', group('g1', ['changes', t1, t3, 'files'], t3), group('g2', [t2])),
     );
     expect(next.lastTabOf).toEqual({ terminal: t3 });
   });
@@ -627,9 +619,17 @@ describe('a numbered kind (Terminal)', () => {
   });
 
   it('lastUsedTab falls back to a front tab of it, else the last in document order', () => {
-    const tree = split('stacked', group('g1', ['changes', t2], 'changes'), group('g2', [t1, 'files'], t1));
+    const tree = split(
+      'stacked',
+      group('g1', ['changes', t2], 'changes'),
+      group('g2', [t1, 'files'], t1),
+    );
     expect(lastUsedTab(shown(tree), 'terminal')).toBe(t1);
-    const behind = split('stacked', group('g1', [t1, 'changes'], 'changes'), group('g2', [t3, 'files'], 'files'));
+    const behind = split(
+      'stacked',
+      group('g1', [t1, 'changes'], 'changes'),
+      group('g2', [t3, 'files'], 'files'),
+    );
     expect(lastUsedTab(shown(behind), 'terminal')).toBe(t3);
     expect(lastUsedTab(shown(group('g1', ['changes'])), 'terminal')).toBeUndefined();
   });

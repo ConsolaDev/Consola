@@ -706,12 +706,25 @@ test.describe('side panel', () => {
     await expect(right.getByRole('tab')).toHaveText(['Terminal', 'Terminal 2']);
     const shell = page.locator('[data-testid="session-shell"][data-terminal-id="2"]');
     // A remembered terminal tab starts a fresh shell as it is shown. Its
-    // login files can run commands for a moment; it is idle once they end.
+    // login files run commands for a moment; once it answers a command of
+    // its own, they are done, and it is idle.
     await expect(shell.locator('.shell-directory')).toHaveText(/^Started in: /);
+    await page.evaluate(() => window.shellAPI.input('side-a', '2', 'echo shell-is-$((40+2))\r'));
     await expect
-      .poll(async () => (await page.evaluate(() => window.shellAPI.processes('side-a', '2'))).length, {
-        timeout: 15_000,
-      })
+      .poll(
+        async () =>
+          (
+            await page.evaluate(() =>
+              window.shellAPI.attach({ instanceId: 'side-a', terminalId: '2', cols: 80, rows: 24 }),
+            )
+          ).replay,
+        { timeout: 20_000 },
+      )
+      .toContain('shell-is-42');
+    await expect
+      .poll(
+        async () => (await page.evaluate(() => window.shellAPI.processes('side-a', '2'))).length,
+      )
       .toBe(0);
 
     // The keyboard in Terminal 2's idle shell: ⌘W closes it, asking nothing,

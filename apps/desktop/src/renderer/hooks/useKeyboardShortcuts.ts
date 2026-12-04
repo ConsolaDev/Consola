@@ -20,10 +20,7 @@ import { visibleGroups } from '../sidePanel/layout';
 import { layoutOf, useSidePanelStore } from '../stores/sidePanelStore';
 import { closeQuestionShown } from '../stores/terminalCloseStore';
 import { closeSidePanelTabs } from '../components/SidePanel/closeTabs';
-import {
-  keyboardAfterClose,
-  keyboardInTab,
-} from '../components/SidePanel/keyboardAfterClose';
+import { keyboardAfterClose, keyboardInTab } from '../components/SidePanel/keyboardAfterClose';
 import { pressedGroupOf } from '../components/SidePanel/pressedGroup';
 import { isInfoPanelShortcut } from '../utils/infoPanelShortcut';
 import { openFolderOnScreen } from '../utils/openInActions';

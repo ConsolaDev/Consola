@@ -16,7 +16,7 @@ export interface KeyboardPlan {
    * Places the keyboard once the close has rendered, when it was in what
    * closes (`keyboardAfterClose`, `keyboardToConversation`); null leaves it.
    */
-  handOn: (() => unknown) | null;
+  handOn: (() => boolean) | null;
   /** Where the keyboard was when the person asked: a question's Cancel gives it back there. */
   before: Element | null;
 }
@@ -58,9 +58,7 @@ export async function closeSidePanelTabs(request: CloseRequest): Promise<boolean
   );
   if (!group) return false;
   const tabs =
-    request.tabs === 'group'
-      ? group.tabs
-      : group.tabs.filter((each) => each === request.tabs);
+    request.tabs === 'group' ? group.tabs : group.tabs.filter((each) => each === request.tabs);
   if (tabs.length === 0) return false;
 
   const terminals = tabs.filter((tab) => terminalIdOf(tab) !== undefined);
@@ -140,11 +138,13 @@ async function endShells(
     const busy = ask ? pending.filter((tab) => shown.get(tab)?.length !== 0) : [];
     if (busy.length > 0) {
       const answer = await askToCloseTerminals(
-        busy.map((tab): BusyTerminal => ({
-          tab,
-          title: titleOf(facts, tab),
-          processes: shown.get(tab) ?? null,
-        })),
+        busy.map(
+          (tab): BusyTerminal => ({
+            tab,
+            title: titleOf(facts, tab),
+            processes: shown.get(tab) ?? null,
+          }),
+        ),
         before,
       );
       if (!answer.close) return ended;

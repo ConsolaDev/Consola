@@ -73,7 +73,9 @@ async function seedSession(page: Page, root: string, checkout: string, instanceI
 async function shellPid(page: Page, root: string, instanceId: string, terminalId: string) {
   const file = path.join(root, `${instanceId}-${terminalId}.pid`);
   await typeIn(page, instanceId, terminalId, `printf '%s' "$$" > '${file}'\r`);
-  await expect.poll(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').length > 0).toBe(true);
+  await expect
+    .poll(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').length > 0)
+    .toBe(true);
   return Number(fs.readFileSync(file, 'utf8'));
 }
 
@@ -155,7 +157,9 @@ test('session shells retain state across hiding and switching, and restart indep
       .locator('textarea')
       .pressSequentially(String.raw`export CONSOLA_SHELL_TEST=retained; printf "<%s>\n" "$PWD"`);
     await page.keyboard.press('Enter');
-    await expect.poll(async () => (await snapshot(page, 'shell-a')).replay).toContain(`<${checkout}>`);
+    await expect
+      .poll(async () => (await snapshot(page, 'shell-a')).replay)
+      .toContain(`<${checkout}>`);
     // Start delayed output and hide the view before it completes.
     await typeIn(page, 'shell-a', '1', 'sleep 1; printf "<%s>\\n" "$CONSOLA_SHELL_TEST"\r');
     // With the Terminal tab in front, the chord hides the side panel, which
@@ -204,9 +208,9 @@ test('session shells retain state across hiding and switching, and restart indep
     expect(await shellFocuses()).toBeGreaterThan(0);
     await page.evaluate(() => window.terminalAPI.destroy('shell-a'));
     await typeIn(page, 'shell-a', '1', 'printf "still-%s\\n" "$CONSOLA_SHELL_TEST"\r');
-    await expect.poll(async () => (await snapshot(page, 'shell-a')).replay).toContain(
-      'still-retained',
-    );
+    await expect
+      .poll(async () => (await snapshot(page, 'shell-a')).replay)
+      .toContain('still-retained');
     await page.screenshot({ path: 'tests/e2e/screenshots/session-shell.png' });
     await typeIn(page, 'shell-a', '1', 'exit\r');
     await expect(shell.getByRole('button', { name: 'New shell' })).toBeVisible();
@@ -215,7 +219,9 @@ test('session shells retain state across hiding and switching, and restart indep
     // The person asked for a new shell, so it takes the keyboard.
     await expect(shell.locator('textarea')).toBeFocused();
     await typeIn(page, 'shell-a', '1', 'printf "fresh-%s\\n" "${CONSOLA_SHELL_TEST-unset}"\r');
-    await expect.poll(async () => (await snapshot(page, 'shell-a')).replay).toContain('fresh-unset');
+    await expect
+      .poll(async () => (await snapshot(page, 'shell-a')).replay)
+      .toContain('fresh-unset');
     const deletedPid = await shellPid(page, root, 'shell-a', '1');
     survivingPid = await shellPid(page, root, 'shell-b', '1');
     expect(alive(deletedPid)).toBe(true);
@@ -269,9 +275,9 @@ test('a session holds many terminals, each its own tab and shell', async () => {
     expect(first).not.toBe(second);
     await typeIn(page, 'shells-a', '2', 'export ONLY_IN_TWO=yes\r');
     await typeIn(page, 'shells-a', '1', 'printf "<%s>\\n" "${ONLY_IN_TWO-unset}"\r');
-    await expect.poll(async () => (await snapshot(page, 'shells-a', '1')).replay).toContain(
-      '<unset>',
-    );
+    await expect
+      .poll(async () => (await snapshot(page, 'shells-a', '1')).replay)
+      .toContain('<unset>');
 
     // The person used Terminal by clicking into it: ⌃` brings it forward
     // after the side panel hides, not Terminal 2.
@@ -302,7 +308,9 @@ test('a session holds many terminals, each its own tab and shell', async () => {
     await expect(shellOf('2').locator('.shell-directory')).toHaveText(`Started in: ${checkout}`);
     expect(alive(second)).toBe(true);
     await typeIn(page, 'shells-a', '2', 'printf "<%s>\\n" "$ONLY_IN_TWO"\r');
-    await expect.poll(async () => (await snapshot(page, 'shells-a', '2')).replay).toContain('<yes>');
+    await expect
+      .poll(async () => (await snapshot(page, 'shells-a', '2')).replay)
+      .toContain('<yes>');
 
     // Deleting the session ends every shell it has.
     await page.evaluate(
@@ -428,10 +436,14 @@ test('Close group asks once for every busy terminal, and "Don’t ask again" sto
     await typeIn(page, 'group-a', '3', 'sleep 601\r');
     for (const id of ['1', '3']) {
       await expect
-        .poll(async () =>
-          (
-            await page.evaluate((terminalId) => window.shellAPI.processes('group-a', terminalId), id)
-          ).length,
+        .poll(
+          async () =>
+            (
+              await page.evaluate(
+                (terminalId) => window.shellAPI.processes('group-a', terminalId),
+                id,
+              )
+            ).length,
         )
         .toBe(1);
     }
@@ -445,7 +457,9 @@ test('Close group asks once for every busy terminal, and "Don’t ask again" sto
       'sleep 600',
       'sleep 601',
     ]);
-    for (const pid of await dialog.locator('.close-terminal-dialog-process-pid').allTextContents()) {
+    for (const pid of await dialog
+      .locator('.close-terminal-dialog-process-pid')
+      .allTextContents()) {
       strays.push(Number(pid));
     }
     await dialog.getByRole('checkbox', { name: 'Don’t ask again' }).check();
@@ -454,7 +468,9 @@ test('Close group asks once for every busy terminal, and "Don’t ask again" sto
     for (const pid of strays) await expect.poll(() => alive(pid)).toBe(false);
     expect(
       await page.evaluate(
-        () => JSON.parse(localStorage.getItem('consola-settings') ?? '{}').state?.askBeforeClosingTerminal,
+        () =>
+          JSON.parse(localStorage.getItem('consola-settings') ?? '{}').state
+            ?.askBeforeClosingTerminal,
       ),
     ).toBe(false);
 
@@ -465,7 +481,9 @@ test('Close group asks once for every busy terminal, and "Don’t ask again" sto
     strays.push(shell);
     await typeIn(page, 'group-a', '1', 'sleep 602\r');
     await expect
-      .poll(async () => (await page.evaluate(() => window.shellAPI.processes('group-a', '1'))).length)
+      .poll(
+        async () => (await page.evaluate(() => window.shellAPI.processes('group-a', '1'))).length,
+      )
       .toBe(1);
     await page.getByRole('button', { name: 'Close Terminal tab', exact: true }).click();
     await expect(page.getByTestId('side-panel')).toHaveCount(0);

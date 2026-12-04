@@ -342,7 +342,11 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
       open(sessionId, Layout.addPlaceholder(layout(sessionId), groupId), Layout.NEW_TAB),
     choosePlaceholder: (sessionId, groupId, kind) => {
       const current = layout(sessionId);
-      open(sessionId, Layout.choosePlaceholder(current, groupId, kind), Layout.newTabOf(current, kind));
+      open(
+        sessionId,
+        Layout.choosePlaceholder(current, groupId, kind),
+        Layout.newTabOf(current, kind),
+      );
     },
     setVisible: show,
     toggleVisible: (sessionId) => show(sessionId, !layout(sessionId).visible),

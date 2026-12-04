@@ -225,9 +225,9 @@ export function isTabKindId(id: string): id is TabKindId {
 }
 
 /** The kinds whose tabs are numbered, which a session's side panel can hold many of. */
-export const NUMBERED_KIND_IDS: readonly TabKindId[] = TAB_KINDS.filter(
-  (kind) => kind.tabs === 'numbered',
-).map((kind) => kind.id);
+export const NUMBERED_KIND_IDS: readonly TabKindId[] = TAB_KINDS.flatMap((kind) =>
+  kind.tabs === 'numbered' ? [kind.id] : [],
+);
 
 /** Whether `kind` is a kind this build lists whose tabs are numbered. */
 export function isNumberedKind(kind: string): boolean {

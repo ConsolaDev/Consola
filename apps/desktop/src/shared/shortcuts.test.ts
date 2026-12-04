@@ -96,7 +96,9 @@ describe('sidebar and terminal chords', () => {
     expect(isNewShellShortcut(ctrl('~', { shift: true, code: 'Backquote' }))).toBe(true);
     expect(isNewShellShortcut(ctrl('ª', { shift: true, code: 'Backquote' }))).toBe(true);
     expect(isNewShellShortcut(ctrl('~', { code: 'Backquote' }))).toBe(false);
-    expect(isNewShellShortcut(ctrl('~', { shift: true, alt: true, code: 'Backquote' }))).toBe(false);
+    expect(isNewShellShortcut(ctrl('~', { shift: true, alt: true, code: 'Backquote' }))).toBe(
+      false,
+    );
     expect(isNewShellShortcut(cmd('~', { shift: true, code: 'Backquote' }))).toBe(false);
     expect(isShellShortcut(ctrl('~', { shift: true, code: 'Backquote' }))).toBe(false);
   });

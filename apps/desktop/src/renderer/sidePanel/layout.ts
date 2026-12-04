@@ -105,7 +105,8 @@ export function isInFront(layout: SidePanelLayout, tab: TabId): boolean {
 /** Whether any tab of `kind` is the front tab of a group on screen. */
 export function isKindInFront(layout: SidePanelLayout, kind: string): boolean {
   return visibleGroups(layout).some(
-    (group) => group.active !== null && group.active !== NEW_TAB && kindOfTab(group.active) === kind,
+    (group) =>
+      group.active !== null && group.active !== NEW_TAB && kindOfTab(group.active) === kind,
   );
 }
 
@@ -134,7 +135,9 @@ export function lastUsedTab(layout: SidePanelLayout, kind: string): TabId | unde
   if (tabs.length === 0) return undefined;
   const remembered = layout.lastTabOf[kind];
   if (remembered !== undefined && tabs.includes(remembered)) return remembered;
-  const front = groupsOf(layout).find((group) => group.active !== null && tabs.includes(group.active));
+  const front = groupsOf(layout).find(
+    (group) => group.active !== null && tabs.includes(group.active),
+  );
   return front?.active ?? tabs[tabs.length - 1];
 }
 
@@ -246,7 +249,11 @@ export function closeTab(layout: SidePanelLayout, groupId: GroupId, tab: TabId):
   if (left.tabs.length === 0) return withoutGroup(layout, groupId, [tab]);
   const lastGroupOf =
     tab === NEW_TAB ? layout.lastGroupOf : { ...layout.lastGroupOf, [kindOfTab(tab)]: groupId };
-  return { ...withGroup(layout, left), lastGroupOf, lastTabOf: forgetTabs(layout.lastTabOf, [tab]) };
+  return {
+    ...withGroup(layout, left),
+    lastGroupOf,
+    lastTabOf: forgetTabs(layout.lastTabOf, [tab]),
+  };
 }
 
 /** Closes every tab in the group. */
@@ -337,7 +344,10 @@ export function choosePlaceholder(
   const chosen = newTabOf(layout, kind);
   if (groupOfTab(layout, chosen)) return closeTab(openKind(layout, kind), groupId, NEW_TAB);
   const tabs = group.tabs.map((tab) => (tab === NEW_TAB ? chosen : tab));
-  return fronted(show(reveal(withGroup(layout, { ...group, tabs, active: chosen }), groupId)), chosen);
+  return fronted(
+    show(reveal(withGroup(layout, { ...group, tabs, active: chosen }), groupId)),
+    chosen,
+  );
 }
 
 /** Shows or hides the panel, keeping its tabs. Showing a panel with no tabs opens the placeholder. */
@@ -414,7 +424,10 @@ function fronted(layout: SidePanelLayout, tab: TabId): SidePanelLayout {
 }
 
 /** `lastTabOf` without the entries naming any of `tabs`. */
-function forgetTabs(lastTabOf: Record<string, TabId>, tabs: readonly TabId[]): Record<string, TabId> {
+function forgetTabs(
+  lastTabOf: Record<string, TabId>,
+  tabs: readonly TabId[],
+): Record<string, TabId> {
   if (!Object.values(lastTabOf).some((tab) => tabs.includes(tab))) return lastTabOf;
   return Object.fromEntries(Object.entries(lastTabOf).filter(([, tab]) => !tabs.includes(tab)));
 }

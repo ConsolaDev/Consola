@@ -32,13 +32,17 @@ describe('closeTarget', () => {
       closeTarget(state({ overlay: 'inbox', activePreviewTabId: '/a.ts', keyboard: inFiles })),
     ).toBe('overlay');
     expect(
-      closeTarget(state({ overlay: 'automations', activeSessionId: null, sidePanelGroups: twoGroups })),
+      closeTarget(
+        state({ overlay: 'automations', activeSessionId: null, sidePanelGroups: twoGroups }),
+      ),
     ).toBe('overlay');
   });
 
   it('closes the active preview with the keyboard in the Files tab', () => {
     expect(
-      closeTarget(state({ activePreviewTabId: '/a.ts', sidePanelGroups: twoGroups, keyboard: inFiles })),
+      closeTarget(
+        state({ activePreviewTabId: '/a.ts', sidePanelGroups: twoGroups, keyboard: inFiles }),
+      ),
     ).toBe('preview-tab');
   });
 
@@ -165,9 +169,7 @@ describe('closeTarget with the browser', () => {
     expect(closeTarget(state({ shownBrowserTabId: 'tab-b' }))).toBeNull();
     // A page that is not the one showing is not the browser beside the session.
     expect(
-      closeTarget(
-        state({ shownBrowserTabId: 'tab-b', keyboard: { in: 'page', tabId: 'tab-a' } }),
-      ),
+      closeTarget(state({ shownBrowserTabId: 'tab-b', keyboard: { in: 'page', tabId: 'tab-a' } })),
     ).toBeNull();
   });
 

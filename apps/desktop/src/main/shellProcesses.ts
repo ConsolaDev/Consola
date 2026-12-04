@@ -90,7 +90,10 @@ export async function readShellProcesses(
   ps: RunPs = runPs,
 ): Promise<ShellProcess[]> {
   if (process.platform === 'win32') return [];
-  const found = descendantsOf(parseProcessTable(await ps(['-A', '-o', 'pid=,ppid=,comm='])), shellPid);
+  const found = descendantsOf(
+    parseProcessTable(await ps(['-A', '-o', 'pid=,ppid=,comm='])),
+    shellPid,
+  );
   if (found.length === 0) return [];
   const commands = parseCommands(
     await ps(['-ww', '-o', 'pid=,command=', '-p', found.map((row) => row.pid).join(',')]),

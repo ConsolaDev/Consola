@@ -165,7 +165,13 @@ describe('repairLayout', () => {
   it('forgets lastGroupOf entries for unknown kinds or groups that are gone', () => {
     const stored = {
       ...shown(split('stacked', group('g1', ['changes']), group('g2', ['browser']))),
-      lastGroupOf: { files: 'g1', 'pull-request': 'g2', browser: 'g1', [NEW_TAB]: 'g1', changes: 7 },
+      lastGroupOf: {
+        files: 'g1',
+        'pull-request': 'g2',
+        browser: 'g1',
+        [NEW_TAB]: 'g1',
+        changes: 7,
+      },
     };
     expect(repairLayout(stored, known)).toEqual(
       shown(group('g1', ['changes']), { lastGroupOf: { files: 'g1' } }),
@@ -253,13 +259,20 @@ describe('repairLayout with a numbered kind', () => {
 
   it('reads version 1’s one Terminal tab as its first numbered tab, Terminal', () => {
     const stored = version1(
-      shown(split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal'], 'terminal')), {
-        lastGroupOf: { terminal: 'g2' },
-      }),
+      shown(
+        split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal'], 'terminal')),
+        {
+          lastGroupOf: { terminal: 'g2' },
+        },
+      ),
     );
     expect(repairLayout(stored, kinds, numbered)).toEqual(
       shown(
-        split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal:1'], 'terminal:1')),
+        split(
+          'stacked',
+          group('g1', ['changes']),
+          group('g2', ['files', 'terminal:1'], 'terminal:1'),
+        ),
         { lastGroupOf: { terminal: 'g2' } },
       ),
     );
@@ -323,13 +336,16 @@ describe('repairLayout with a numbered kind', () => {
   });
 
   it('reads no last used tab from version 1, which had none', () => {
-    const stored = { ...version1(shown(group('g1', ['terminal']))), lastTabOf: { terminal: 'terminal:1' } };
+    const stored = {
+      ...version1(shown(group('g1', ['terminal']))),
+      lastTabOf: { terminal: 'terminal:1' },
+    };
     expect(repairLayout(stored, kinds, numbered).lastTabOf).toEqual({});
   });
 
   it('reads no other version', () => {
-    expect(repairLayout({ ...shown(group('g1', ['changes'])), version: 3 }, kinds, numbered)).toEqual(
-      defaultLayout(),
-    );
+    expect(
+      repairLayout({ ...shown(group('g1', ['changes'])), version: 3 }, kinds, numbered),
+    ).toEqual(defaultLayout());
   });
 });

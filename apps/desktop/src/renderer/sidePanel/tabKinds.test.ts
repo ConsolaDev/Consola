@@ -468,7 +468,16 @@ describe('tab ids', () => {
   });
 
   it('only the canonical number counts', () => {
-    for (const id of ['terminal', 'terminal:', 'terminal:0', 'terminal:02', 'terminal:2.0', 'terminal:-2', 'terminal:x', 'terminal:99999999999999999999']) {
+    for (const id of [
+      'terminal',
+      'terminal:',
+      'terminal:0',
+      'terminal:02',
+      'terminal:2.0',
+      'terminal:-2',
+      'terminal:x',
+      'terminal:99999999999999999999',
+    ]) {
       expect(tabNumber(id), id).toBeUndefined();
     }
   });
