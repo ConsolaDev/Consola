@@ -3,7 +3,16 @@
 // Claude fixture, in a real git repository: the first message's worktree, its setup card's actions,
 // a Stop, a restart, an existing worktree, a fetch from origin, and the agent's handoff.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { CommandId, ThreadId } from '@consola/conversation';
@@ -16,6 +25,7 @@ import { withMessageSenderNote } from '@consola/conversation';
 import type { ConversationWorkspaceStart } from '@consola/conversation/worktrees';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as ServerConfig from '@consola/orchestration/config.ts';
+import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
@@ -144,11 +154,15 @@ const withWorktreeSession = <A, E>(
     readonly rewrite?: (transcript: ReplayTranscript) => ReplayTranscript;
     /** The policy the session opens with, from the host's. */
     readonly policy?: (open: OpenWorktrees) => OpenWorktrees;
+    /** The session's folder, from the fixture's repository (its own top folder by default). */
+    readonly sessionFolder?: (repository: string) => string;
   } = {},
 ) =>
   Effect.gen(function* () {
     const loaded = yield* loadReplay(name);
-    const { variant, messages, cwd } = loaded;
+    const { variant, messages } = loaded;
+    const cwd =
+      options.sessionFolder === undefined ? loaded.cwd : options.sessionFolder(loaded.cwd);
     const transcript =
       options.rewrite === undefined ? loaded.transcript : options.rewrite(loaded.transcript);
     const worktreesDir = mkdtempSync(join(tmpdir(), 'consola-worktrees-'));
@@ -853,6 +867,192 @@ describe('the agent’s worktree tools', () => {
         { rewrite: continuationOffered },
       ),
     REPLAY_TIMEOUT_MS * 2,
+  );
+});
+
+describe('the handoff’s refusals and its rollback', () => {
+  it(
+    'refuses a branch that exists, and lets one of two handoffs at once through',
+    () =>
+      withWorktreeSession(
+        'simple',
+        (session) =>
+          Effect.gen(function* () {
+            const { cwd, threadId, worktreeSession, host, worktreesDir } = session;
+            const tools = host.tools((id) => (id === threadId ? worktreeSession : undefined));
+            git(cwd, 'branch', '-q', 'consola/taken');
+            const taken = yield* tools.callTool(threadId, WORKTREE_HANDOFF_TOOL, {
+              branch: 'taken',
+              startFromOrigin: false,
+            });
+            expect(taken).toMatchObject({ isError: true });
+            expect(JSON.stringify(taken)).toMatch(/already exists/);
+            expect(readdirSync(worktreesDir)).toEqual([]);
+
+            const before = new Set(branches(cwd));
+            const both = yield* Effect.all(
+              ['first', 'second'].map((branch) =>
+                tools.callTool(threadId, WORKTREE_HANDOFF_TOOL, { branch, startFromOrigin: false }),
+              ),
+              { concurrency: 'unbounded' },
+            );
+            expect(both.filter((answer) => !answer.isError)).toHaveLength(1);
+            const refused = both.find((answer) => answer.isError);
+            expect(JSON.stringify(refused)).toMatch(/already works in the worktree/);
+            // One worktree, one branch, the thread bound to it.
+            expect(readdirSync(worktreesDir)).toHaveLength(1);
+            expect(branches(cwd).filter((branch) => !before.has(branch))).toHaveLength(1);
+            expect((yield* session.handle.readNow(threadId)).thread.worktreePath).not.toBeNull();
+          }),
+        { cutShort: true },
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'takes back its worktree and branch when the binding fails',
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        return yield* Effect.promise(() =>
+          withWorktreeSession(
+            'simple',
+            (session) =>
+              Effect.gen(function* () {
+                const { cwd, threadId, worktreeSession, host, worktreesDir } = session;
+                const tools = host.tools((id) => (id === threadId ? worktreeSession : undefined));
+                const before = new Set(branches(cwd));
+                // Named from its continuation, which waits on the gate.
+                const moving = yield* tools
+                  .callTool(threadId, WORKTREE_HANDOFF_TOOL, {
+                    startFromOrigin: false,
+                    continuationPrompt: 'Carry on.',
+                  })
+                  .pipe(Effect.forkChild);
+                yield* Effect.sleep('200 millis');
+                // Meanwhile the thread is bound elsewhere: the handoff's compare-and-set fails.
+                const elsewhere = join(worktreesDir, 'bound-elsewhere');
+                git(cwd, 'worktree', 'add', '-q', '-b', 'consola/elsewhere', elsewhere);
+                const orchestrator = Context.get(session.context, Orchestrator.OrchestratorV2);
+                yield* orchestrator.dispatch({
+                  type: 'thread.metadata.update',
+                  commandId: CommandId.make(`command:${session.spec.sessionId}:elsewhere`),
+                  threadId,
+                  worktreePath: elsewhere,
+                  branch: 'consola/elsewhere',
+                  expectedWorktreePath: null,
+                });
+                yield* Deferred.succeed(gate, undefined);
+                const answer = yield* Fiber.join(moving);
+                expect(answer).toMatchObject({ isError: true });
+                // Nothing it made is left: only the folder bound elsewhere, and its branch.
+                expect(readdirSync(worktreesDir)).toEqual(['bound-elsewhere']);
+                expect(branches(cwd).filter((branch) => !before.has(branch))).toEqual([
+                  'consola/elsewhere',
+                ]);
+                expect((yield* session.host.paths).preparing).toEqual([]);
+              }),
+            { gate, cutShort: true },
+          ),
+        );
+      }).pipe(Effect.runPromise),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'refuses a session whose folder is itself a worktree, the handoff and the first message alike',
+    () =>
+      withWorktreeSession(
+        'simple',
+        (session) =>
+          Effect.gen(function* () {
+            const { threadId, worktreeSession, host, handle } = session;
+            const tools = host.tools((id) => (id === threadId ? worktreeSession : undefined));
+            const refused = yield* tools.callTool(threadId, WORKTREE_HANDOFF_TOOL, {
+              startFromOrigin: false,
+            });
+            expect(refused).toMatchObject({ isError: true });
+            expect(JSON.stringify(refused)).toMatch(/is itself a worktree/);
+            const first = yield* handle
+              .dispatch(
+                session.firstMessage({ type: 'worktree', baseRef: 'HEAD', startFromOrigin: false }),
+              )
+              .pipe(Effect.flip);
+            expect(first.message).toMatch(/is itself a worktree/);
+            // A base that reads as an option is refused before git sees it.
+            const option = yield* handle
+              .dispatch(
+                session.firstMessage({
+                  type: 'worktree',
+                  baseRef: '--upload-pack=touch /tmp/sprocket',
+                  startFromOrigin: true,
+                }),
+              )
+              .pipe(Effect.flip);
+            expect(option._tag).toBe('WorkspaceStartRefused');
+            expect(handle.snapshot().runs).toEqual([]);
+          }),
+        {
+          cutShort: true,
+          sessionFolder: (repository) => {
+            const linked = join(mkdtempSync(join(tmpdir(), 'consola-linked-')), 'linked');
+            git(repository, 'worktree', 'add', '-q', '-b', 'linked', linked);
+            return linked;
+          },
+        },
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'runs no hook of the repository or of the base branch while it makes the worktree',
+    () =>
+      withWorktreeSession('simple', (session) =>
+        Effect.gen(function* () {
+          const { handle, cwd } = session;
+          const base = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
+          const marks = mkdtempSync(join(tmpdir(), 'consola-hook-marks-'));
+          const hook = (mark: string) => `#!/bin/sh
+echo ran > '${join(marks, mark)}'
+`;
+          // A hook of the branch's own (core.hooksPath inside the checkout), and one of the
+          // repository's own hooks folder.
+          mkdirSync(join(cwd, '.githooks'));
+          writeFileSync(join(cwd, '.githooks', 'post-checkout'), hook('branch-hook'));
+          chmodSync(join(cwd, '.githooks', 'post-checkout'), 0o755);
+          git(cwd, 'add', '.githooks');
+          git(
+            cwd,
+            '-c',
+            'user.name=Sprocket',
+            '-c',
+            'user.email=s@example.com',
+            'commit',
+            '-q',
+            '-m',
+            'hooks',
+          );
+          git(cwd, 'config', 'core.hooksPath', '.githooks');
+          // As git runs them for a person: the branch's hook runs on a checkout.
+          const probe = join(marks, 'probe');
+          git(cwd, 'worktree', 'add', '-q', '-b', 'probe', probe);
+          expect(existsSync(join(marks, 'branch-hook'))).toBe(true);
+          git(cwd, 'worktree', 'remove', '--force', probe);
+          git(cwd, 'branch', '-q', '-D', 'probe');
+          rmSync(join(marks, 'branch-hook'));
+
+          yield* handle.dispatch(
+            session.firstMessage({ type: 'worktree', baseRef: base, startFromOrigin: false }),
+          );
+          const done = yield* waitForSnapshot(handle, (current) =>
+            statuses(current).includes('completed'),
+          );
+          expect(done.thread.worktreePath).not.toBeNull();
+          expect(readdirSync(marks)).toEqual([]);
+          rmSync(marks, { recursive: true, force: true });
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
   );
 });
 
