@@ -66,6 +66,22 @@ export {
   WAKE_NOW,
 } from './composer/usageLimit.ts';
 export {
+  BASE_LABEL,
+  CHECKOUT_CHOICES,
+  CHECKOUT_LABEL,
+  type CheckoutChoice,
+  CHOOSE_A_BASE_WORDS,
+  type ComposerCheckout,
+  type ComposerCheckoutPrevious,
+  type ComposerCheckoutWhere,
+  CURRENT_CHECKOUT,
+  folderNameOf,
+  NEW_WORKTREE,
+  PREVIOUS_WORKTREE,
+  START_FROM_ORIGIN,
+  workspaceStartFor,
+} from './composer/checkout.ts';
+export {
   ComposerMenu,
   ComposerModelPickerContext,
   type ComposerModelPickerOpener,
