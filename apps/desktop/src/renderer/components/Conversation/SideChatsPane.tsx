@@ -9,6 +9,7 @@ import { conversationBridge } from '../../services/conversationBridge';
 import { sessionConversationFor } from '../../services/sessionConversation';
 import type { SideChatFollow } from '../../services/sessionConversation';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { isMac } from '../../utils/platform';
 import { useSessionFolder } from './sessionFolder';
 
 /** What a side chat's own composer says of `/side`: side chats do not nest (t3's words). */
@@ -121,6 +122,7 @@ export default function SideChatsPane({ facts }: { facts: TabFacts }) {
                 status: thread?.status ?? null,
                 runCommand: conversation.runCommand,
                 allowAttachments: true,
+                keys: isMac ? 'mac' : 'other',
                 menus: phase === 'live' ? menus : undefined,
                 'aria-label': 'Message to the side chat',
               }

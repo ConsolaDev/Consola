@@ -34,6 +34,7 @@ import {
   queuedMessage,
   RUN_ID,
   recordingRunner,
+  runningThread,
   runOf,
   runtimeRequestOf,
   threadWith,
@@ -676,6 +677,163 @@ describe('the queue behind a turn', () => {
     await frames();
     expect(runner.commands).toHaveLength(1);
     expect(queuedRows(container)[1]?.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  /** A turn that runs on a provider that takes messages in it. */
+  const joinable = runningThread([second, third]);
+  const sendNowIn = (row: HTMLElement | undefined) =>
+    [...(row?.querySelectorAll('button') ?? [])].find(
+      (candidate) => candidate.textContent === 'Send now',
+    );
+  const mod = 'Control';
+
+  it('sends a queued message into the turn under way, once', async () => {
+    const runner = recordingRunner();
+    const { container, rerender } = await render(
+      composer({ projection: joinable, runCommand: runner.run }),
+    );
+    const button = sendNowIn(queuedRows(container)[1]);
+    if (button === undefined) throw new Error('No Send now');
+    const describedBy = button.getAttribute('aria-describedby') ?? '';
+    expect(container.ownerDocument.getElementById(describedBy)?.textContent).toBe(
+      'And tag the release',
+    );
+    button.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const command = runner.commands[0];
+    if (command?.type !== 'send-queued-now') throw new Error(`Not a send: ${command?.type}`);
+    expect(command.input).toEqual({
+      threadId: FIXTURE_THREAD,
+      queuedRunId: THIRD,
+      targetRunId: RUN_ID,
+      commandId: command.input.commandId,
+    });
+    expect(command.input.commandId).toMatch(UUID);
+    // Taken: the row says so, and the keyboard goes to the box rather than the page.
+    await expect.poll(() => queuedRows(container)[1]?.textContent).toContain('Sending…');
+    expect(sendNowIn(queuedRows(container)[1])).toBeUndefined();
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+    await rerender(
+      composer({
+        projection: runningThread([second]),
+        runCommand: runner.run,
+      }),
+    );
+    expect(queuedRows(container)).toHaveLength(1);
+  });
+
+  it('says a message is on its way from the press, and offers it again once refused', async () => {
+    let refuse: (() => void) | undefined;
+    const runner = recordingRunner(
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(refusal('The current turn can take no more messages.'));
+        }),
+    );
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    sendNowIn(queuedRows(container)[0])?.click();
+    await expect.poll(() => queuedRows(container)[0]?.textContent).toContain('Sending…');
+    expect(queuedRows(container)[1]?.textContent).not.toContain('Sending…');
+    await expect.poll(() => refuse).toBeDefined();
+    refuse?.();
+    await expect.poll(() => sendNowIn(queuedRows(container)[0])).toBeDefined();
+    expect(queuedRows(container)[0]?.textContent).not.toContain('Sending…');
+  });
+
+  it("offers no Send now on a held queue, and shows the host's words when it refuses one", async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('The current turn can take no more messages.');
+    });
+    const { container, rerender } = await render(
+      composer({ projection: held, runCommand: runner.run }),
+    );
+    expect(sendNowIn(queuedRows(container)[0])).toBeUndefined();
+    await rerender(composer({ projection: joinable, runCommand: runner.run }));
+    sendNowIn(queuedRows(container)[0])?.click();
+    await expect
+      .poll(() => queuedRows(container)[0]?.querySelector('[role="alert"]')?.textContent)
+      .toBe('The current turn can take no more messages.');
+    expect(sendNowIn(queuedRows(container)[0])).toBeDefined();
+  });
+
+  it('sends what is typed with the modifier and Enter, and queues it with Enter alone', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    await userEvent.fill(boxIn(container), 'Taller, not wider');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    expect(sent(runner.commands[0]).dispatchMode).toBe('steer');
+    await userEvent.fill(boxIn(container), 'Then run the tests');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    expect(sent(runner.commands[1]).dispatchMode).toBe('queue');
+    // A slash command joins no turn.
+    await userEvent.fill(boxIn(container), '/review it');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect.poll(() => runner.commands.length).toBe(3);
+    expect(sent(runner.commands[2]).dispatchMode).toBe('queue');
+  });
+
+  it('queues with the modifier too while the turn waits on an approval', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(
+      composer({
+        projection: runningThread([second], { items: [APPROVAL] }),
+        runCommand: runner.run,
+      }),
+    );
+    expect(sendNowIn(queuedRows(container)[0])).toBeUndefined();
+    await userEvent.fill(boxIn(container), 'Taller, not wider');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    expect(sent(runner.commands[0]).dispatchMode).toBe('queue');
+  });
+
+  it.each([
+    ['with Shift, past what is typed', 'A draft', `{${mod}>}{Shift>}{Enter}{/Shift}{/${mod}}`],
+    ['from an empty box', '', `{${mod}>}{Enter}{/${mod}}`],
+  ])('sends the first queued message by its keys, %s', async (_, text, keys) => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    if (text !== '') await userEvent.fill(boxIn(container), text);
+    boxIn(container).focus();
+    await userEvent.keyboard(keys);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const command = runner.commands[0];
+    if (command?.type !== 'send-queued-now') throw new Error(`Not a send: ${command?.type}`);
+    expect(command.input.queuedRunId).toBe(second.run.id);
+    expect(boxIn(container).value).toBe(text);
+  });
+
+  it('keeps a message’s ids when a failure may have come after the host took it', async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('Failed to dispatch orchestration V2 command');
+    });
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    await userEvent.fill(boxIn(container), 'Taller, not wider');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect.poll(() => buttonNamed(container, 'Send again')).toBeDefined();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    expect(runner.commands[1]).toEqual(runner.commands[0]);
+  });
+
+  it('makes a message again once the host refused to send it into the turn', async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('The current turn can take no more messages.');
+    });
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    await userEvent.fill(boxIn(container), 'Taller, not wider');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect
+      .poll(() => container.querySelector('.cui-composer-card [role="alert"]')?.textContent)
+      .toBe('The current turn can take no more messages.');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    const [once, again] = [sent(runner.commands[0]), sent(runner.commands[1])];
+    expect(again.commandId).not.toBe(once.commandId);
+    expect(again.dispatchMode).toBe('queue');
   });
 
   it('offers no Remove on a message the host queued itself, and says who sent it', async () => {

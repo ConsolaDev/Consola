@@ -44,6 +44,15 @@ export function ArrowUpIcon() {
   );
 }
 
+/** Remove: a cross. */
+export function CrossIcon() {
+  return (
+    <Icon>
+      <path {...stroke} d="m4.75 4.75 6.5 6.5M11.25 4.75l-6.5 6.5" strokeWidth={1.5} />
+    </Icon>
+  );
+}
+
 /** Queue: lines of a list, and one more added. */
 export function QueueIcon() {
   return (
