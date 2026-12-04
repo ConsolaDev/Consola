@@ -19,6 +19,7 @@ import * as ServerConfig from '@consola/orchestration/config.ts';
 import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
@@ -48,7 +49,12 @@ import { consolaToolServer } from './consolaMcp.ts';
 import { layerCompositionForTests } from './orchestration.ts';
 import { buildComposition, NOTHING_ADDED, openSessionIn } from './threadRuntime.ts';
 import type { Composition, ThreadHandle } from './threadRuntime.ts';
-import { conversationFolder, makeWorktreeHost } from './worktrees.ts';
+import {
+  conversationFolder,
+  makeWorktreeHost,
+  renameTemporaryBranch,
+  takeBackWorktree,
+} from './worktrees.ts';
 import type { WorktreeHost, WorktreeSession } from './worktrees.ts';
 
 isolateMachine();
@@ -694,4 +700,104 @@ describe('the agent’s worktree tools', () => {
       ),
     REPLAY_TIMEOUT_MS * 2,
   );
+});
+
+describe('what a preparation remembers and takes back', () => {
+  it('remembers a renamed branch as git renames it, and fails when the thread cannot record it', () =>
+    Effect.gen(function* () {
+      const remembered: string[] = [];
+      const recorded: string[] = [];
+      const renamed = yield* renameTemporaryBranch(
+        {
+          stillBound: Effect.succeed(true),
+          rename: (to) => Effect.succeed(`${to}-2`),
+          renamed: (branch) => remembered.push(branch),
+          record: (branch) =>
+            Effect.sync(() => {
+              recorded.push(branch);
+            }),
+        },
+        'consola/fix',
+      );
+      expect(renamed).toBe('consola/fix-2');
+      expect(remembered).toEqual(['consola/fix-2']);
+      expect(recorded).toEqual(['consola/fix-2']);
+
+      // The record fails after git renamed it: the preparation knows the new name, and fails.
+      const forgotten: string[] = [];
+      const failed = yield* renameTemporaryBranch(
+        {
+          stillBound: Effect.succeed(true),
+          rename: (to) => Effect.succeed(to),
+          renamed: (branch) => forgotten.push(branch),
+          record: () => Effect.fail(new CompositionFailed({ cause: 'the record refused it' })),
+        },
+        'consola/fix',
+      ).pipe(Effect.flip);
+      expect(failed._tag).toBe('CompositionFailed');
+      expect(forgotten).toEqual(['consola/fix']);
+
+      // A cancel as git renames it still leaves the new name remembered.
+      const gate = yield* Deferred.make<void>();
+      const interruptedRemembered: string[] = [];
+      const fiber = yield* renameTemporaryBranch(
+        {
+          stillBound: Effect.succeed(true),
+          rename: (to) => Deferred.await(gate).pipe(Effect.as(to)),
+          renamed: (branch) => interruptedRemembered.push(branch),
+          record: () => Effect.never,
+        },
+        'consola/fix',
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const interrupting = yield* Fiber.interrupt(fiber).pipe(Effect.forkChild);
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(interrupting);
+      expect(interruptedRemembered).toEqual(['consola/fix']);
+
+      // A git rename that fails keeps the temporary branch, and nothing is recorded.
+      const kept = yield* renameTemporaryBranch(
+        {
+          stillBound: Effect.succeed(true),
+          rename: () => Effect.fail(new CompositionFailed({ cause: 'git refused it' })),
+          renamed: () => expect.unreachable(),
+          record: () => Effect.sync(() => expect.unreachable()),
+        },
+        'consola/fix',
+      );
+      expect(kept).toBeNull();
+      // Nor is anything renamed once the thread moved on.
+      expect(
+        yield* renameTemporaryBranch(
+          {
+            stillBound: Effect.succeed(false),
+            rename: () => Effect.sync(() => expect.unreachable()),
+            renamed: () => expect.unreachable(),
+            record: () => Effect.sync(() => expect.unreachable()),
+          },
+          'consola/fix',
+        ),
+      ).toBeNull();
+    }).pipe(Effect.scoped, Effect.runPromise));
+
+  it('deletes the branch it made even when its worktree cannot be removed', () =>
+    Effect.gen(function* () {
+      const done: string[] = [];
+      yield* takeBackWorktree({
+        removeWorktree: Effect.fail(new CompositionFailed({ cause: 'locked' })),
+        deleteBranch: Effect.sync(() => {
+          done.push('branch deleted');
+        }),
+        folder: '/w/catalog-portal-1a2b3c4d',
+      });
+      expect(done).toEqual(['branch deleted']);
+      yield* takeBackWorktree({
+        removeWorktree: Effect.sync(() => {
+          done.push('worktree removed');
+        }),
+        deleteBranch: Effect.fail(new CompositionFailed({ cause: 'checked out' })),
+        folder: '/w/catalog-portal-1a2b3c4d',
+      });
+      expect(done).toEqual(['branch deleted', 'worktree removed']);
+    }).pipe(Effect.runPromise));
 });

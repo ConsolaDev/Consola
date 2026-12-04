@@ -191,6 +191,73 @@ const NEW_WORKTREE_STAGES: readonly WorktreeSetupStageId[] = [
 ];
 
 /**
+ * Renames a new worktree's temporary branch to `named` while the thread is still bound to it on
+ * that branch (`stillBound`), then records it on the thread (`record`, a compare-and-set on both).
+ * The name git took (it picks a free one) is remembered (`renamed`) in the same uninterruptible
+ * region as the rename, so a cancel takes back the branch that exists. A rename git refuses keeps
+ * the temporary branch (null); a record that fails after it is the preparation's failure, which
+ * takes back the renamed branch.
+ */
+export const renameTemporaryBranch = <E1, E2>(
+  ports: {
+    readonly stillBound: Effect.Effect<boolean>;
+    readonly rename: (to: string) => Effect.Effect<string, E1>;
+    readonly renamed: (branch: string) => void;
+    readonly record: (branch: string) => Effect.Effect<void, E2>;
+  },
+  named: string,
+): Effect.Effect<string | null, E2> =>
+  Effect.gen(function* () {
+    if (!(yield* ports.stillBound)) return null;
+    const branch = yield* ports.rename(named).pipe(
+      Effect.tap((taken) => Effect.sync(() => ports.renamed(taken))),
+      Effect.uninterruptible,
+      Effect.map((taken): string | null => taken),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.failCause(cause as Cause.Cause<never>)
+          : Effect.logWarning(
+              `A worktree keeps its temporary branch: it could not be renamed to ${named}.`,
+              cause,
+            ).pipe(Effect.as(null)),
+      ),
+    );
+    if (branch === null) return null;
+    yield* ports.record(branch);
+    return branch;
+  });
+
+/**
+ * Takes back a worktree this host made: removes it, then deletes its branch whether or not the
+ * removal went through; each failure is logged, never thrown.
+ */
+export const takeBackWorktree = <E1, E2>(input: {
+  readonly removeWorktree: Effect.Effect<void, E1>;
+  readonly deleteBranch: Effect.Effect<void, E2> | null;
+  readonly folder: string;
+}): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    yield* input.removeWorktree.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          `The worktree ${input.folder} this host made could not be removed.`,
+          cause,
+        ),
+      ),
+    );
+    if (input.deleteBranch !== null) {
+      yield* input.deleteBranch.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            `The branch of the worktree ${input.folder} could not be deleted.`,
+            cause,
+          ),
+        ),
+      );
+    }
+  });
+
+/**
  * The worktree host over a built composition (its orchestrator, git driver, text generation and
  * setup tracker), making every worktree directly in `worktreesDir`.
  */
@@ -407,16 +474,14 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
 
   /** Removes a worktree this host made, and its branch; nothing it did not make. */
   const removeMade = (projectRoot: string, folder: string, branch: string | null) =>
-    noHooks(git.removeWorktree({ cwd: projectRoot, path: folder, force: true })).pipe(
-      Effect.andThen(
+    takeBackWorktree({
+      removeWorktree: noHooks(git.removeWorktree({ cwd: projectRoot, path: folder, force: true })),
+      deleteBranch:
         branch === null
-          ? Effect.void
+          ? null
           : noHooks(git.deleteLocalBranch({ cwd: projectRoot, refName: branch, force: true })),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logWarning(`The worktree ${folder} this host made could not be removed.`, cause),
-      ),
-    );
+      folder,
+    });
 
   /** Whether the run is still waiting on its workspace. */
   const stillPreparing = (threadId: ThreadId, runId: RunId) =>
@@ -425,56 +490,6 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
         projection.runs.some((run) => run.id === runId && run.status === 'preparing'),
       ),
       Effect.orElseSucceed(() => false),
-    );
-
-  /**
-   * Renames a new worktree's temporary branch to `named` while the thread is still bound to it on
-   * that branch, then records it (compare-and-set on both): the branch it took (git picks a free
-   * name), or null where it kept the temporary one.
-   */
-  const renameTemporary = (
-    threadId: ThreadId,
-    folder: string,
-    temporary: string,
-    named: string,
-    commandId: CommandId,
-  ) =>
-    Effect.gen(function* () {
-      const now = yield* orchestrator.getThreadSnapshot(threadId);
-      if (
-        now.projection.thread.branch !== temporary ||
-        now.projection.thread.worktreePath !== folder
-      ) {
-        return null;
-      }
-      const renamed = yield* noHooks(
-        git.renameBranch({ cwd: folder, oldBranch: temporary, newBranch: named }),
-      ).pipe(Effect.uninterruptible);
-      yield* dispatch({
-        type: 'thread.metadata.update',
-        commandId,
-        threadId,
-        branch: renamed.branch,
-        worktreePath: folder,
-        expectedBranch: temporary,
-        expectedWorktreePath: folder,
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause as Cause.Cause<never>)
-            : Effect.logWarning(`Thread ${threadId} still names ${temporary}.`, cause),
-        ),
-      );
-      return renamed.branch;
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.failCause(cause as Cause.Cause<never>)
-          : Effect.logWarning(
-              `Worktree ${folder} keeps its temporary branch: it could not be renamed.`,
-              cause,
-            ).pipe(Effect.as(null)),
-      ),
     );
 
   /** Prepares one `preparing` run of the session's thread (see the module's comment). */
@@ -687,28 +702,38 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
               // Renamed from the first message while the branch is still the temporary one.
               const named = naming === null ? null : yield* Fiber.join(naming);
               if (named !== null && named !== temporary) {
-                yield* renameTemporary(
-                  threadId,
-                  folder,
-                  temporary,
+                const renamed = yield* renameTemporaryBranch(
+                  {
+                    stillBound: orchestrator.getThreadSnapshot(threadId).pipe(
+                      Effect.map(
+                        ({ projection: now }) =>
+                          now.thread.branch === temporary && now.thread.worktreePath === folder,
+                      ),
+                      Effect.orElseSucceed(() => false),
+                    ),
+                    rename: (to) =>
+                      noHooks(
+                        git.renameBranch({ cwd: folder, oldBranch: temporary, newBranch: to }),
+                      ).pipe(Effect.map((result) => result.branch)),
+                    renamed: (taken) => {
+                      made.branch = taken;
+                    },
+                    record: (taken) =>
+                      dispatch({
+                        type: 'thread.metadata.update',
+                        commandId: commandId('rename'),
+                        threadId,
+                        branch: taken,
+                        worktreePath: folder,
+                        expectedBranch: temporary,
+                        expectedWorktreePath: folder,
+                      }).pipe(Effect.asVoid),
+                  },
                   named,
-                  commandId('rename'),
-                ).pipe(
-                  Effect.tap((renamed) =>
-                    renamed === null
-                      ? Effect.void
-                      : Effect.sync(() => {
-                          made.branch = renamed;
-                        }).pipe(
-                          Effect.andThen(
-                            tracker.update(threadId, (snapshot) => ({
-                              ...snapshot,
-                              branch: renamed,
-                            })),
-                          ),
-                        ),
-                  ),
                 );
+                if (renamed !== null) {
+                  yield* tracker.update(threadId, (snapshot) => ({ ...snapshot, branch: renamed }));
+                }
               }
               yield* letGo;
             });
