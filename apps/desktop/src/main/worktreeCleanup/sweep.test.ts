@@ -491,10 +491,9 @@ describe('deleting a session', () => {
     const dirty = rig.tree('consola/dirty');
     fs.writeFileSync(path.join(dirty, 'wip.txt'), 'unsaved');
     const dirtySession = rig.session('Dirty', dirty);
-    // Its own, so the person may still ask; it is not checked, since git would refuse it.
+    // Its own, but kept whatever the person chose: no choice is offered, and the sentence says why.
     expect(await rig.service().previewDelete(rig.workspaces[0], dirtySession)).toEqual({
       worktree: 'Its worktree stays: 1 file has uncommitted changes.',
-      choice: { path: dirty, branch: 'consola/dirty', defaultRemove: false },
     });
     const { final } = await remove(dirtySession);
     expect(final).toMatchObject({
@@ -528,7 +527,6 @@ describe('deleting a session', () => {
     rig.heldByRuns.add(dir);
     expect(await rig.service().previewDelete(rig.workspaces[0], step)).toEqual({
       worktree: 'Its worktree stays: an automation run is holding it.',
-      choice: { path: dir, branch: null, defaultRemove: false },
     });
     const { final } = await remove(step);
     expect(final).toMatchObject({ worktree: 'kept' });

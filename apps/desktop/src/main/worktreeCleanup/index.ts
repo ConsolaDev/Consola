@@ -244,12 +244,13 @@ export class WorktreeCleanupService {
   /**
    * What deleting this session would do to its worktree.
    *
-   * A session whose worktree is its own (no other live session works in it) is offered a choice:
-   * whether the worktree goes too, checked when the "you delete the session" rule is on and the
-   * worktree could go now. The sentence then says what removing it does, or why it stays. A
-   * worktree another session uses is never offered: under the rule the sentence says it stays, and
-   * without it the delete is just a delete. So is a session whose worktree a rule already removed,
-   * whose branch goes under the rule.
+   * A session whose worktree is its own (no other live session works in it) and could go now is
+   * offered a choice: whether the worktree goes too, checked when the "you delete the session"
+   * rule is on. The sentence then says what removing it does. One its own guards would keep
+   * whatever the person chose (uncommitted work, a run holding it) is offered nothing, and the
+   * sentence says why it stays. A worktree another session uses is never offered: under the rule
+   * the sentence says it stays, and without it the delete is just a delete. So is a session whose
+   * worktree a rule already removed, whose branch goes under the rule.
    */
   public async previewDelete(
     workspace: Workspace,
@@ -286,10 +287,7 @@ export class WorktreeCleanupService {
       };
     }
     if (verdict.decision === 'keep') {
-      return {
-        worktree: `Its worktree stays: ${verdict.blockers[0].detail}.`,
-        choice: { path: tree, branch, defaultRemove: false },
-      };
+      return { worktree: `Its worktree stays: ${verdict.blockers[0].detail}.` };
     }
     return {
       worktree:
