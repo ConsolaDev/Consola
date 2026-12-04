@@ -52,11 +52,17 @@ type RequestPage = { on(event: 'request', listener: (request: { url(): string })
 /**
  * Vitest's browser mode: Playwright's Chromium.
  * One object per project, as Vitest names a project's instances in place.
+ *
+ * Chromium is launched as a machine that asks for less motion, as the release's macOS runner is.
+ * Playwright's page emulates `no-preference` over it, so a test sees motion unless it asks for
+ * less (the `reduceMotion` command). A test that drops Playwright's emulation instead (clearing
+ * CDP's emulated media) leaves every later test with no motion, here and in CI alike, rather than
+ * on the release's runner alone.
  */
 const browser = () => ({
   enabled: true,
   headless: true,
-  provider: playwright(),
+  provider: playwright({ launchOptions: { args: ['--force-prefers-reduced-motion'] } }),
   instances: [{ browser: 'chromium' as const }],
   screenshotFailures: false,
   commands: {

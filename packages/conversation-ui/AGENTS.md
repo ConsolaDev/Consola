@@ -1969,6 +1969,12 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   tests' server of app documents serves what it saved there.
   The typecheck and the setup read the host's test modules, and through them
   `@consola/runner-protocol`'s build, which Turborepo builds first.
+- **Motion.** Chromium is launched as a machine that asks for less motion
+  (`--force-prefers-reduced-motion`), as the release's macOS runner is, and
+  Playwright's page emulates `no-preference` over it. A test asks for less
+  motion, and back, only with the config's `reduceMotion` command (Playwright's
+  `emulateMedia`), never by clearing CDP's emulated media, which drops
+  Playwright's emulation and leaves every later test with no motion.
 - The browser project prebundles every dependency the page loads in one pass
   (`optimizeDeps.include`): one found later is optimised on its own, with a
   React of its own, and its hooks fail.
