@@ -207,10 +207,13 @@ export function useCommandOutput(step: WorkStep): CommandOutput {
         ? LOADING
         : !view.running
           ? READY
-          : // It ended, and its last words are still to come.
-            isOrchestrationV2WorkActive(item.status)
+          : isOrchestrationV2WorkActive(item.status)
             ? FOLLOWED
-            : LOADING;
+            : // It ended, and its last words are still to come; or its call did, and the command it
+              // left running goes on, quiet or not, under the call's own result.
+              text === ''
+              ? LOADING
+              : READY;
   return { text, truncated, reading };
 }
 

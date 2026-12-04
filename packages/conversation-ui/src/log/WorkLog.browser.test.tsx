@@ -710,6 +710,20 @@ describe('what an opened row reads', () => {
     expect(followed).toEqual(['run']);
   });
 
+  it('says the result of a call whose command goes on, quiet or not, and never that it loads', async () => {
+    const { source, print } = sourceOf();
+    const { container } = await draw(rowsOf(command('run', 'pnpm dev')), { itemSource: source });
+    await press(container, 'pnpm dev');
+    // The call is over and its command goes on: its host says the result, then nothing for a while.
+    await print('run', 'Command running in background with ID: bash-1.\n');
+    const output = () => container.querySelector('.cui-log-output')?.textContent;
+    expect(output()).toContain('Command running in background');
+    expect(container.textContent).not.toContain('Loading…');
+    await print('run', 'ready\n');
+    expect(output()).toContain('ready');
+    expect(container.textContent).not.toContain('Loading…');
+  });
+
   it('is the item, once, when the app follows no output, and only after the command ended', async () => {
     const whole = { ...command('run', 'ls'), outputOmitted: false, output: 'a.ts\nb.ts' };
     const { source, asked } = sourceOf({ run: whole });

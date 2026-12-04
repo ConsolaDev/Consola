@@ -14,7 +14,12 @@
  * record, so a row names an item and never a path.
  */
 import { ORCHESTRATION_V2_WS_METHODS } from '@consola/conversation';
-import type { OrchestrationV2TurnItem, ThreadId, TurnItemId } from '@consola/conversation';
+import type {
+  OrchestrationV2SubscribeCommandOutputInput,
+  OrchestrationV2TurnItem,
+  ThreadId,
+  TurnItemId,
+} from '@consola/conversation';
 import { TURN_ITEM_IMAGE_WS_METHODS } from '@consola/conversation/turnItemImage';
 import type { TurnItemImage, TurnItemImageChunk } from '@consola/conversation/turnItemImage';
 import * as Effect from 'effect/Effect';
@@ -38,6 +43,11 @@ export interface TurnItemRef {
   readonly threadId: ThreadId;
   readonly itemId: TurnItemId;
 }
+
+/** How a command is followed past the call that left it running: alone, or after its result. */
+export type BackgroundOutput = NonNullable<
+  OrchestrationV2SubscribeCommandOutputInput['background']
+>;
 
 /** Why something of an item could not be read, in words for the person. */
 export class ItemReadError extends Schema.TaggedError<ItemReadError>()('ItemReadError', {
@@ -71,13 +81,15 @@ export const readTurnItem = Effect.fn('ItemSource.readTurnItem')(function* (ref:
 
 /**
  * A command's output as a row shows it: each view replaces the one before, and the last one is the
- * command's final output (`running` false), which ends the stream. It follows the connection: on a
+ * command's final output (`running` false), which ends the stream. With `background` it goes on past
+ * a call that left its command running, until that ends. It follows the connection: on a
  * new one the host sends what it holds again. It stops with the fiber that runs it.
  */
-export const followCommandOutput = (ref: TurnItemRef) =>
+export const followCommandOutput = (ref: TurnItemRef, background?: BackgroundOutput) =>
   subscribe(ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput, {
     threadId: ref.threadId,
     itemId: ref.itemId,
+    ...(background === undefined ? {} : { background }),
   }).pipe(
     Stream.mapAccum(
       () => EMPTY_COMMAND_OUTPUT,
@@ -168,6 +180,8 @@ export interface ItemSourceApp {
 export interface ItemSourceOptions {
   /** The host streams a command's output (`HostEnvironmentCapabilities.commandOutputStreaming`). */
   readonly commandOutput: boolean;
+  /** Follows a command past the call that left it running; absent, the call's result ends it. */
+  readonly background?: BackgroundOutput;
 }
 
 /** A command's output as it is followed: what it is now, or why it cannot be read. */
@@ -227,7 +241,7 @@ export function makeItemSource(app: ItemSourceApp, options: ItemSourceOptions): 
               if (!stopping.signal.aborted) onChange(update);
             };
             run(
-              followCommandOutput(ref).pipe(
+              followCommandOutput(ref, options.background).pipe(
                 Stream.runForEach((view) => Effect.sync(() => tell({ view }))),
               ),
               stopping.signal,
