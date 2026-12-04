@@ -489,7 +489,8 @@ test('Close group asks once for every busy terminal, and "Don’t ask again" sto
     await page.keyboard.press('Control+Shift+Backquote');
     await page.keyboard.press('Control+Backquote');
     await expect(dialog).toBeVisible();
-    await expect(page.locator('.side-panel').getByRole('tab')).toHaveText([
+    // The dialog hides the rest of the window from roles, so its tabs are found by class.
+    await expect(page.locator('.side-panel .side-panel-tab-trigger')).toHaveText([
       'Terminal',
       'Terminal 2',
       'Terminal 3',
