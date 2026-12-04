@@ -816,7 +816,7 @@ Bridge services are in `src/renderer/services/`:
 - `gitBridge.ts` - Git status
 - `browserBridge.ts` - In-app browser tabs and page actions
 - `labsBridge.ts` - Which hidden sections this computer turned on
-- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, an MCP app's document address, and a picture an answer embeds by its path
+- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, an MCP app's document address, a picture an answer embeds by its path, and where an empty conversation may start its work (`checkoutOptions`)
 
 The website's demo runs the renderer against a hand-written stand-in for the
 whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
@@ -1164,6 +1164,62 @@ socket is running any binary as the person, so:
   runs it in the real app on the real host over a replay: `/side` offered,
   the side chat started with its message in the Side chats tab, the
   conversation unchanged and the keyboard still in its composer.
+- **A conversation's own worktree.** Main starts the host with
+  `--worktrees-dir` (`WorktreeService.worktreeRoot`, made first, left out
+  when it cannot be made), and only a host started with it makes worktrees
+  (`packages/host/AGENTS.md`, "A conversation's own worktree"). A first
+  message may ask for one (`defer_start`): its run waits `preparing` while
+  the host makes it on a temporary `consola/<8 hex>` branch, renamed from the
+  first message, in a folder `<repo>-<8 hex>` directly under the managed
+  folder, every git command with the repository's hooks off, then the run
+  starts there. The host binds the thread to the folder (its `worktreePath`
+  and `branch`), and main follows that into `agentCwd` ("Git State Belongs
+  to the Checkout"); `ConversationService.sessionFolder` stays `cwd`, so the
+  host's project and the folder answer stay keyed on the session's folder.
+  The agent's tools `consola_worktree_handoff` (moves the conversation into a
+  new worktree, the next turn there), `consola_worktree_status` and
+  `consola_worktree_list` are the machine host's alone, for a session's own
+  thread, never a side chat's. Claude's own `EnterWorktree` and
+  `ExitWorktree` are off in every conversation; a `git worktree add` through
+  the shell still works, which the handoff's wording only steers agents away
+  from. A Claude thread in a worktree loads its project settings, hooks,
+  `.mcp.json` and skills from the project root (the SDK's
+  `projectConfigRoot`), never from the worktree's branch, and its title and
+  branch name are generated from the root. The host never restores a worktree
+  that went missing: main's rebuild before an open is the only way back.
+  Main reads the host's worktrees (`GET /machine/worktrees`, main's alone:
+  every thread's worktree in the record and the folders being prepared)
+  before it calls a managed folder an orphan, and stopping a session
+  (`SessionRemover.stop`) closes its conversation on the host ("Worktrees Are
+  Removed, Sessions Stay").
+- **The checkout strip and the setup card.** Under an empty conversation's
+  box, `conversation-ui`'s checkout strip offers where it works:
+  Current checkout, New worktree (a base from the repository's branches,
+  local then remote, and "Start from origin" only where there is a remote)
+  and Previous worktree (the most recently active other session's managed
+  worktree of the same repository). `ConversationPane` builds it from
+  `conversationBridge.checkoutOptions` (main's `readCheckoutOptions`, which
+  offers a worktree only for a conversation on a host started with the
+  folder, in a repository's top folder that is not itself a worktree) and
+  `components/Conversation/checkoutChoice.ts`, which holds each session's
+  choice in memory until the session goes. A folder that is no repository
+  gets no strip. It starts on the workspace's choice
+  (`Workspace.conversationCheckout`, Settings › General, "New conversations
+  start in"), and takes no keyboard. While main's options are unread where
+  that choice is New worktree, the first message waits (Try again once the
+  read failed), never going to the current checkout by default. Above the
+  box, the setup card (fed by `followWorktreeSetup` and
+  `worktreeSetupAction` in `services/sessionConversation.ts`, its failure
+  read from the thread) shows the stages, with Cancel and Work in the
+  current checkout while the worktree is made, and Retry and Work in the
+  current checkout after a failure; a Stop during the setup fails the run so
+  the card can act. Until the run has started somewhere the strip says
+  nothing (`waitsOnWorktree`); then it only says where the conversation
+  works. The website's demo draws neither. `conversation-worktree.spec.ts`
+  runs it in the real app on the real host over a replay: the strip and its
+  default, the card while the checkout is held back, the answer in a
+  `<repo>-<8 hex>` folder on the replay's branch, every view naming it, its
+  removal with the deleted session, and Clean up now removing an orphan.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
@@ -1775,6 +1831,15 @@ harness switch only clears it, since the new process reports for itself).
 Launching never does: spawns still start in `cwd`, and the CLI reports again
 from there.
 
+A conversation on the machine host reports through its thread instead: main's
+follower reads the thread's `worktreePath` (`ConversationFacts`), and
+`ConversationAttention` hands each change to `recordAgentCwd`, for a session
+main made a conversation alone. So a conversation's worktree, made for its
+first message or moved into by the handoff tool, is followed as an agent's
+move is, and its open stays in `cwd`. The pane reads the worktree's checkout
+again whenever the thread's branch changes, since the host renames a new
+worktree's branch after binding it and no window's focus follows that.
+
 Whether a folder *is* a worktree is asked of git (`readCheckout`, cached per
 folder in `checkoutStore`), not inferred from the record: a scope can itself
 be a worktree. The info panel's Folder row and the sidebar's worktree line read
@@ -1842,6 +1907,35 @@ and always delete the session.
   session can be rebuilt. Deleting a session deletes only a `consola/*`
   branch or one whose pull request is finished, compare-and-swap at the
   commit that was checked.
+- **A delete judges where the session works**: its `cwd` and its `agentCwd`.
+  When that is the session's own managed worktree and its guards would let
+  it go, the delete confirmation offers "Also remove its worktree"
+  (`SessionDeletePreview.choice`), checked when "You delete the session"
+  would remove it; the person's answer (`removeWorktree`) overrides that rule
+  either way, never a guard. Deleting a conversation waits, ten seconds at
+  most (`CONVERSATION_CLOSE_WAIT_MS`), for the host to close it, judges with
+  the host's processes excused, then waits for its CLI to leave the folder.
+- **The host's threads count.** Main and the machine host share no lock, so
+  right before removing, the executor asks the host (`GET
+  /machine/worktrees`) whether a live session's thread works in the tree
+  where main has not recorded it yet, or the host is preparing it
+  (`hostClaim`); either keeps it. A conversation's delete keeps the tree when
+  the host does not answer; a terminal session's delete and the sweep go
+  ahead.
+- **Orphans.** A managed folder no session names (its `cwd`, `agentCwd` or a
+  recorded removal) is an orphan, judged as a deleted session's tree under
+  the global "You delete the session" rule (and off where a workspace holding
+  its repository turns that off), every tree guard still applying. Each of
+  these keeps it (`orphans.ts`): no answer from the host (then there are no
+  orphans at all, and a listing over 4 MiB counts as none, said once in the
+  log), a live session's thread naming it, the host preparing it, or a
+  folder changed within the hour (its modification time). It is asked of the
+  host again under its lock right before it goes (`stillAnOrphan`).
+- **An open conversation keeps its tree from the sweep.** A conversation
+  open on the host (`openOnHost`) blocks the sweep's rules (`open-on-host`),
+  not a delete: removing the folder would fail its next turn, or a window
+  holding it would reopen and rebuild it at once. It goes after a restart,
+  before the conversation is shown again.
 
 A run's own checkout is a tree too, recognised by its run record or its git
 folder's `consola.run`, removed with its git folder by `removeRunClone`
@@ -2574,7 +2668,7 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
-- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, a picture an answer embeds by its path (`conversation:read-image`), where an MCP app's saved document is served for the window (`conversation:app-document-address`), and the CLI's own sign-in for a session's harness (`conversation:sign-in`, by the session and its failed run)
+- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, a picture an answer embeds by its path (`conversation:read-image`), where an MCP app's saved document is served for the window (`conversation:app-document-address`), where an empty conversation may start its work (`conversation:checkout-options`: the current checkout, a new worktree from a base, or the previous worktree), and the CLI's own sign-in for a session's harness (`conversation:sign-in`, by the session and its failed run)
 
 Every terminal message carries `instanceId`; there is one terminal per session.
 
