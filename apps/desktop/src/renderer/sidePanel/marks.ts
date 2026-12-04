@@ -9,8 +9,9 @@
  *
  * Pure, with no stores, so the node test environment can import it.
  */
-import { visibleGroups } from './layout';
+import { NEW_TAB, visibleGroups } from './layout';
 import type { SidePanelLayout } from './layout';
+import { kindOfTab } from './tabIds';
 
 /** Which dot draws a mark: the accent one for an agent's use, the red one for something wrong. */
 export type MarkTone = 'agent' | 'alert';
@@ -36,14 +37,19 @@ export interface MarkPlaces {
   toggle: boolean;
 }
 
-/** Where a kind's mark is drawn: its header shortcut, its tab while in a group on screen, else the side panel toggle. */
+/**
+ * Where a kind's mark is drawn: its header shortcut, its tabs while one is
+ * in a group on screen (any of a numbered kind's), else the side panel toggle.
+ */
 export function markPlaces(
   kind: string,
   input: { marked: boolean; headerKinds: readonly string[]; layout: SidePanelLayout },
 ): MarkPlaces {
   if (!input.marked) return { shortcut: false, tab: false, toggle: false };
   const shortcut = input.headerKinds.includes(kind);
-  const tab = visibleGroups(input.layout).some((group) => group.tabs.includes(kind));
+  const tab = visibleGroups(input.layout).some((group) =>
+    group.tabs.some((each) => each !== NEW_TAB && kindOfTab(each) === kind),
+  );
   return { shortcut, tab, toggle: !shortcut && !tab };
 }
 
