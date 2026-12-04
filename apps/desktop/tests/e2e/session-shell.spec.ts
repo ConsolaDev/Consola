@@ -97,8 +97,14 @@ test('session shells retain state across hiding and switching, and restart indep
     await expect(page.getByTestId('side-panel')).toHaveCount(0);
     await expect(page.getByTestId('session-shell')).toHaveCount(0);
     await expect.poll(async () => (await snapshot('shell-a')).replay).toContain('<retained>');
+    // Shown again, the Terminal tab is in front, but nobody asked for the
+    // shell, so it comes back without the keyboard.
+    await page.getByRole('button', { name: 'Show side panel', exact: true }).click();
+    await expect(page.locator('.shell-directory')).toHaveText(`Started in: ${checkout}`);
+    await expect(shell.locator('textarea')).not.toBeFocused();
     await page.locator('.session-nav-item').filter({ hasText: 'Session B' }).click();
-    // The panel is hidden, so arriving starts no shell for B.
+    // Each session has its own side panel, and B's is hidden, so arriving
+    // starts no shell for B.
     await expect(page.locator('[data-conversation-terminal]')).toBeVisible();
     await expect(page.getByTestId('session-shell')).toHaveCount(0);
     await terminalButton.click();
@@ -107,8 +113,9 @@ test('session shells retain state across hiding and switching, and restart indep
       window.shellAPI.input('shell-b', 'printf "<%s>\\n" "${CONSOLA_SHELL_TEST-unset}"\r'),
     );
     await expect.poll(async () => (await snapshot('shell-b')).replay).toContain('<unset>');
-    // The Terminal tab is still in front, so A's shell comes back by itself;
-    // nobody asked for it this time, so the keyboard stays the conversation's.
+    // A's side panel is as A left it, Terminal in front, so A's shell comes
+    // back by itself; nobody asked for it this time, so the keyboard stays
+    // the conversation's.
     // Both terminals attach on the way, in either order, so the shell taking
     // the keyboard and the conversation taking it back would end the same:
     // every focus the shell gets is recorded instead.

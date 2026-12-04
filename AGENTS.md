@@ -1468,6 +1468,20 @@ Browser, Pull request, Side chats) or the "+" list's placeholder (`NEW_TAB`). It
 view state, kept in the renderer, never on a `Workspace` or `Session`
 record.
 
+- **Each session has its own side panel.** `sidePanelStore` keeps one
+  layout per session (`layouts`, read with `layoutOf`): whether it shows,
+  its tabs and groups, which tab is in front, what is maximized. Hiding,
+  opening, closing, splitting or maximizing in one session leaves every
+  other session's panel as it was. Every action that reads or changes a
+  layout takes the session's id first, and the caller names the session it
+  acts for. The store has no "current session": a caller that awaits (a
+  side chat started from the composer, a page opened from the palette)
+  still opens the tab in the session it was started from, even if the
+  person has moved to another meanwhile. A session nothing was arranged in
+  reads one frozen default (hidden, one empty group), the same object every
+  time, so selectors over it stay stable. What stays shared by the whole
+  window: the use counts, the header's shortcuts, the remember setting,
+  whether the info panel shows, and all saved sizes.
 - **`sidePanel/tabKinds.ts` is the only list of kinds** (`TAB_KINDS`), and its
   order is canonical: the header's shortcuts, the "+" list and the palette
   iterate it, and a stored layout is repaired against it, so none of them
@@ -1497,7 +1511,15 @@ record.
   conversation on the machine host is drawn in that panel in the terminal's
   place, by the same rule.
   Each group's panel is keyed by its group's id, so a group that survives a
-  split or unsplit is not remounted either.
+  split or unsplit is not remounted either. Inside the side panel's box,
+  the groups and their drag context are keyed by the session
+  (`SidePanel`'s `SessionGroups`). Two sessions can have groups with the
+  same ids but different tabs and splits, and a `Group` left mounted
+  across a switch would carry one session's split into the other and save
+  it. The box itself stays, so the new session's groups mount at once at
+  its size. A drag still under way when the session changes (a
+  notification can switch it) drops nowhere: its context is gone, and its
+  handlers do nothing once their session is off screen.
 - **A shell mounts only through `bodyFor`**: in front, in a visible group
   (`isInFront`, `visibleGroups`), and available. A kind with `mount: 'front'`
   renders nothing anywhere else, and Terminal is one, because its view
@@ -1506,10 +1528,12 @@ record.
   for a removed worktree starts nothing. A shell takes the keyboard only on
   the person's own request (`takeFocusRequest`). `openKind`, `pressShortcut`,
   `bringToFront` and `choosePlaceholder` set a request only when the kind was
-  not in front on screen before and is after; a launch, a session switch or
-  a return from an overlay sets no request by itself, so keys meant for
-  Claude never land in a shell. The "+" list takes the keyboard by the same
-  rule. Under the Inbox or Automations the side panel's chords do nothing,
+  not in front in that session's panel before and is after; a launch, a
+  session switch or a return from an overlay sets no request by itself, so
+  keys meant for Claude never land in a shell. A request names its session,
+  and only a view of that session takes it: a shell in front in another
+  session never takes the keyboard after a switch. The "+" list takes the
+  keyboard by the same rule. Under the Inbox or Automations the side panel's chords do nothing,
   and the palette leaves out the side panel's rows, so the two agree; a row
   the person runs there (the browser's, as on main) is their own action.
 - **The side panel's own closes, and the chords that hide it, never drop
@@ -1535,10 +1559,27 @@ record.
   toggle (`markPlaces`). `.side-panel-tab` is one of `BrowserHost`'s drag
   handles, so a tab dragged across a shown page does not stall. The drop
   target and the tab menu draw above the page's layer (`--z-browser-page`).
-- **Layout, use counts and the setting live in `sidePanelStore`**, on
-  localStorage (`consola-side-panel`), never in `Preferences`. The layout is
+- **Layouts, use counts and the setting live in `sidePanelStore`**, on
+  localStorage, never in `Preferences` (`sidePanel/sidePanelStorage.ts` is
+  the only code that touches those keys). Each session's layout has a key of
+  its own (`consola-side-panel-layout:<session id>`), written only when that
+  session's layout changes. One key per session, not one map of all of
+  them, because every window shares localStorage and each window shows
+  another workspace's sessions: a window that wrote the whole map would
+  write its stale copy of another window's sessions over theirs. The
+  window's own preferences (uses, the setting, the info panel) stay under
+  `consola-side-panel`, and the last window to write them wins. A window
+  follows other windows' writes of layouts and of the setting (a `storage`
+  listener, `followStorage`) without writing anything back, so a workspace
+  that moves to another window keeps its sessions' panels. Layouts are
   written and read only while "Remember the side panel's layout" is on;
-  otherwise the panel starts as one hidden group at every launch. The
+  turning it off removes the stored layouts and keeps what is on screen, and
+  every session then starts as one hidden group at the next launch. A
+  session's layout goes with the session (`forgetSessionLocally`), and at
+  launch, once main's first snapshot is in, stored layouts of sessions in no
+  workspace are dropped (`keepOnlySessionsOf`); never from the empty list the
+  store holds before that snapshot. The one layout for every session that
+  earlier builds stored is not read: each session starts hidden once. The
   header's three shortcuts are the most used kinds, ranked once per run
   (`shortcutKinds`), so nothing moves under the pointer. Sizes live apart,
   in `useDefaultLayout`'s keys (the session pane, each orientation's groups,
@@ -1580,7 +1621,12 @@ panel it is view state, kept in the renderer.
   `PANEL_SEPARATOR_PX`), the panel steps aside
   (`infoPanelShown`, `infoPanel/stepAside.ts`) without writing `infoVisible`,
   everything that asks whether it shows reads that answer, and its toggle
-  shows it anyway until the side panel hides or the pane has room. While all
+  shows it anyway until the side panel hides or the pane has room. That
+  keep is per session (`infoPanelRoomStore.keptIn`, in memory only), like
+  the side panel it sits beside: each keep ends when its own session's side
+  panel hides, so hiding another session's side panel, or switching to a
+  session whose side panel is hidden, leaves it as it was. The pane is one,
+  so it growing past the room ends every keep. A keep goes with its session. While all
   three show on a pane with that room, the conversation's `minSize` is those
   60 columns (`CONVERSATION_ROOM_PX`, `conversationKeepsRoom`), else 20%: the
   panels give way before it, and a split saved while the person kept the

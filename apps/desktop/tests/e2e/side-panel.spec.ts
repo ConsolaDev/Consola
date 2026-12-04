@@ -13,6 +13,15 @@ import { infoPanelChord } from './helpers/infoPanel';
  * The side panel beside a session's conversation: a panel of tab groups to
  * the right of it, opened from the header's shortcuts and the palette.
  */
+/** A session's side panel layout, as the store writes it. */
+interface StoredLayout {
+  version: 1;
+  visible: boolean;
+  root: { type: string; [part: string]: unknown };
+  maximized: string | null;
+  lastGroupOf: Record<string, string>;
+}
+
 test.describe('side panel', () => {
   let app: ElectronApplication;
   let page: Page;
@@ -149,6 +158,35 @@ test.describe('side panel', () => {
     page.locator('[id^="DndLiveRegion"]').filter({ hasText: /was not moved/ });
   /** A tab's whole box in its bar, its close button included: its trigger's parent. */
   const tabBox = async (tab: Locator) => (await tab.locator('xpath=..').boundingBox())!;
+  /** The id main gave the session called `name`. */
+  const sessionIdOf = (name: string) =>
+    page.evaluate(async (wanted) => {
+      const { workspaces } = await window.workspaceAPI.getSnapshot();
+      const found = workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .find((session) => session.name === wanted);
+      if (!found) throw new Error(`no session called ${wanted}`);
+      return found.id;
+    }, name);
+  /**
+   * Stores a session's side panel layout where the next launch reads it:
+   * each session's layout has a key of its own.
+   */
+  const storeLayout = async (name: string, layout: StoredLayout) => {
+    const key = `consola-side-panel-layout:${await sessionIdOf(name)}`;
+    await page.evaluate(
+      ([storedAt, value]) => localStorage.setItem(storedAt, value),
+      [key, JSON.stringify(layout)],
+    );
+  };
+  /** What a side panel showing `tabs` in one group, the first in front, is stored as. */
+  const showingTabs = (tabs: string[], visible = true): StoredLayout => ({
+    version: 1,
+    visible,
+    root: { type: 'group', id: 'g1', tabs, active: tabs[0] },
+    maximized: null,
+    lastGroupOf: {},
+  });
 
   /**
    * Notes, from now on, each time the "+" list or a session shell takes the
@@ -818,12 +856,14 @@ test.describe('side panel', () => {
     await expect(page.getByTestId('side-panel')).toHaveCount(0);
 
     // In front it is pressed and not dimmed, though Changes still does not
-    // apply: opened on a session in git, the tab stays in front on this one,
-    // saying why, and pressing the shortcut only hides the side panel.
-    await openSession('Paginate the catalog search');
-    await changesShortcut().click();
-    await expect(changesTab()).toHaveAttribute('aria-selected', 'true');
+    // apply: a side panel stored with Changes in front, as one left from
+    // when the folder was in git would be. The tab says why, and pressing
+    // the shortcut only hides the side panel.
+    await storeLayout('Review notes', showingTabs(['changes']));
+    await app.close();
+    ({ app, page } = await launchElectron({ userDataDir }));
     await openSession('Review notes');
+    await expect(changesTab()).toHaveAttribute('aria-selected', 'true');
     await expect(changesShortcut()).toHaveAttribute('aria-pressed', 'true');
     await expect(changesShortcut()).not.toHaveAttribute('aria-disabled');
     await changesShortcut().hover();
@@ -839,7 +879,15 @@ test.describe('side panel', () => {
     // repository is gone too. So the session keeps no checkout to show.
     // `removedWorktree` is main's to write (`recordWorktreesRemoved`), so the
     // test seeds it through the profile: the record is written where main
-    // keeps it and read at the next launch.
+    // keeps it and read at the next launch. Its side panel is stored with
+    // it, hidden, as it was left before the worktree went.
+    await page.evaluate(
+      ([key, value]) => localStorage.setItem(key, value),
+      [
+        'consola-side-panel-layout:side-d',
+        JSON.stringify(showingTabs(['terminal', 'changes', 'files'], false)),
+      ],
+    );
     await app.close();
     const stateFile = path.join(`${userDataDir} Test`, 'workspaces.json');
     const saved = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as {
@@ -880,31 +928,22 @@ test.describe('side panel', () => {
     await changesShortcut().hover();
     await expect(page.getByRole('tooltip')).toHaveText(removedReason);
 
-    await sidePanelToggle().click();
-    await expect(page.getByTestId('side-panel')).toBeVisible();
-    await expect(newTabList()).toBeFocused();
-    await expect(newTabList().getByRole('option', { name: 'Files' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    await sidePanelToggle().click();
-    await expect(page.getByTestId('side-panel')).toHaveCount(0);
-
     // Terminal in front on a session with a checkout starts its shell: the
     // control, which shows the probes below see one.
     const shell = page.getByTestId('session-shell');
     await openSession('Paginate the catalog search');
-    await changesShortcut().click();
-    await page.getByRole('button', { name: 'Files', exact: true }).click();
     await page.getByRole('button', { name: 'Terminal', exact: true }).click();
     await expect(page.locator('.shell-directory')).toHaveText(/^Started in: \//);
     await expect(shell).toHaveCount(1);
 
-    // In front on the session whose worktree was removed, it starts none,
-    // not even for a moment: attaching a shell would rebuild the worktree.
+    // Its side panel kept Changes, Files and Terminal from before the
+    // worktree went, Terminal in front. Shown, Terminal starts no shell, not
+    // even for a moment: attaching a shell would rebuild the worktree.
     const shellMounts = await countShellMounts();
     await openSession('Old experiment');
     await expect(page.locator('.workspace-view-session')).toHaveText('Old experiment');
+    await expect(page.getByTestId('side-panel')).toHaveCount(0);
+    await sidePanelToggle().click();
     await expect(sidePanelTab('Terminal')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('side-panel')).toContainText(removedReason);
     await expect(shell).toHaveCount(0);
@@ -920,8 +959,17 @@ test.describe('side panel', () => {
     await expect(page.getByTestId('files-tree')).toHaveCount(0);
     expect(await shellMounts()).toBe(0);
 
+    // The "+" list says what applies there: Files does not.
+    await plusButton().click();
+    await expect(newTabList()).toBeFocused();
+    await expect(newTabList().getByRole('option', { name: 'Files' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await sidePanelToggle().click();
+    await expect(page.getByTestId('side-panel')).toHaveCount(0);
+
     // Back on the session with a checkout, the count sees its shell mount.
-    await sidePanelTab('Terminal').click();
     await openSession('Paginate the catalog search');
     await expect(shell).toHaveCount(1);
     expect(await shellMounts()).toBe(1);
@@ -984,10 +1032,14 @@ test.describe('side panel', () => {
     await expect(changesTab()).toHaveAttribute('aria-selected', 'true');
     await expect(shell).toHaveCount(0);
 
-    // Arriving on another session mounts nothing for the tab behind, not
-    // even for a moment: a mount would spawn that session's shell.
+    // Away to another session, whose side panel is its own and hidden, and
+    // back: arriving mounts nothing for the tab behind, not even for a
+    // moment, since a mount would spawn the session's shell.
     const shellMounts = await countShellMounts();
     await openSession('Fix flaky upload test');
+    await expect(page.locator('.workspace-view-session')).toHaveText('Fix flaky upload test');
+    await expect(page.getByTestId('side-panel')).toHaveCount(0);
+    await openSession('Paginate the catalog search');
     await expect(conversation()).toBeVisible();
     await expect(page.locator('.git-review-panel')).toBeVisible();
     await expect(changesTab()).toHaveAttribute('aria-selected', 'true');
@@ -1008,26 +1060,20 @@ test.describe('side panel', () => {
     // storage: a mount nobody asked for, so the keyboard stays where it was.
     await openSession('Paginate the catalog search');
     await expect(conversation()).toBeVisible();
-    await page.evaluate((key) => {
-      const layout = {
-        version: 1,
-        visible: true,
-        root: {
-          type: 'split',
-          orientation: 'stacked',
-          children: [
-            { type: 'group', id: 'g1', tabs: ['changes'], active: 'changes' },
-            { type: 'group', id: 'g2', tabs: ['terminal'], active: 'terminal' },
-          ],
-        },
-        maximized: null,
-        lastGroupOf: {},
-      };
-      localStorage.setItem(
-        key,
-        JSON.stringify({ state: { layout, uses: {}, rememberLayout: true }, version: 0 }),
-      );
-    }, 'consola-side-panel');
+    await storeLayout('Paginate the catalog search', {
+      version: 1,
+      visible: true,
+      root: {
+        type: 'split',
+        orientation: 'stacked',
+        children: [
+          { type: 'group', id: 'g1', tabs: ['changes'], active: 'changes' },
+          { type: 'group', id: 'g2', tabs: ['terminal'], active: 'terminal' },
+        ],
+      },
+      maximized: null,
+      lastGroupOf: {},
+    });
     await app.close();
     ({ app, page } = await launchElectron({ userDataDir }));
     const shell = page.getByTestId('session-shell');
@@ -1326,9 +1372,12 @@ test.describe('side panel', () => {
     await expect(tree()).toBeVisible();
     await expect.poll(kept).toBeLessThanOrEqual(1);
 
-    // Another session, whose own Files tab shows in the same place.
+    // Another session, whose own Files tab, opened there, shows at the same
+    // width: sizes are the window's, not the session's.
     await openSession('Fix flaky upload test');
     await expect(page.locator('.workspace-view-session')).toHaveText('Fix flaky upload test');
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(tree()).toBeVisible();
     await expect.poll(kept).toBeLessThanOrEqual(1);
 
     // Relaunched, at the same window size.
@@ -1391,6 +1440,87 @@ test.describe('side panel', () => {
     });
   }
 
+  test('each session keeps its own side panel, through a switch and a relaunch', async () => {
+    // Session A: Changes over Files.
+    await openSession('Paginate the catalog search');
+    await changesShortcut().click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await chooseFromTabMenu(sidePanelTab('Files'), 'Split down');
+    await expect(tabList('Top group tabs').getByRole('tab')).toHaveText(['Changes']);
+    await expect(tabList('Bottom group tabs').getByRole('tab')).toHaveText(['Files']);
+
+    // Session B has never had its side panel open, so it is hidden there.
+    await openSession('Fix flaky upload test');
+    await expect(page.locator('.workspace-view-session')).toHaveText('Fix flaky upload test');
+    await expect(page.getByTestId('side-panel')).toHaveCount(0);
+    await expect(sidePanelToggle()).toHaveAccessibleName('Show side panel');
+
+    // B opens a tab of its own, then closes its side panel.
+    await page.getByRole('button', { name: 'Terminal', exact: true }).click();
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Terminal']);
+    await sidePanelToggle().click();
+    await expect(page.getByTestId('side-panel')).toHaveCount(0);
+
+    // Back on A: nothing changed.
+    await openSession('Paginate the catalog search');
+    await expect(tabList('Top group tabs').getByRole('tab')).toHaveText(['Changes']);
+    await expect(tabList('Bottom group tabs').getByRole('tab')).toHaveText(['Files']);
+    await expect(page.locator('.git-review-panel')).toBeVisible();
+
+    // A relaunch brings back each session's own.
+    await app.close();
+    ({ app, page } = await launchElectron({ userDataDir }));
+    await openSession('Paginate the catalog search');
+    await expect(tabList('Top group tabs').getByRole('tab')).toHaveText(['Changes']);
+    await expect(tabList('Bottom group tabs').getByRole('tab')).toHaveText(['Files']);
+    await openSession('Fix flaky upload test');
+    await expect(page.locator('.workspace-view-session')).toHaveText('Fix flaky upload test');
+    await expect(page.getByTestId('side-panel')).toHaveCount(0);
+    await sidePanelToggle().click();
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Terminal']);
+  });
+
+  test('a drag still under way when the session changes is dropped nowhere', async () => {
+    // Session B: Changes alone. Session A: Changes and Files.
+    await openSession('Fix flaky upload test');
+    await changesShortcut().click();
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Changes']);
+    const other = await sessionIdOf('Fix flaky upload test');
+    await openSession('Paginate the catalog search');
+    await changesShortcut().click();
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Changes', 'Files']);
+
+    // Files dragged to the bottom edge, the button still down.
+    const area = (await page.locator('.side-panel-group-body').boundingBox())!;
+    await dragTab(sidePanelTab('Files'), {
+      x: area.x + area.width / 2,
+      y: area.y + area.height * 0.9,
+    });
+    await expect(page.locator('.side-panel-drop-target[data-edge="bottom"]')).toBeVisible();
+
+    // A notification click switches the window to B, then the button comes
+    // up over B's side panel, at the same place.
+    const appWindow = await app.browserWindow(page);
+    await appWindow.evaluate(
+      (browserWindow, sessionId) =>
+        browserWindow.webContents.send('window:activate-session', sessionId),
+      other,
+    );
+    await expect(page.locator('.workspace-view-session')).toHaveText('Fix flaky upload test');
+    await expect(page.locator('.side-panel-drop-target')).toHaveCount(0);
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height * 0.92, { steps: 2 });
+    await page.mouse.up();
+
+    // Neither session's side panel changed.
+    await waitOutDragClickGuard();
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Changes']);
+    await expect(page.locator('.side-panel-group')).toHaveCount(1);
+    await openSession('Paginate the catalog search');
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Changes', 'Files']);
+    await expect(page.locator('.side-panel-group')).toHaveCount(1);
+  });
+
   test('a split survives a restart', async () => {
     await splitChangesOverFiles();
 
@@ -1426,7 +1556,7 @@ test.describe('side panel', () => {
     await openAppearanceSettings();
     await expect(rememberLayout()).toBeChecked();
     await expect(rememberLayout()).toHaveAccessibleDescription(
-      'On: tabs and splits come back the way you left them. Off: the side panel starts as a single group every time, and a shortcut opens its tab there.',
+      'On: each session’s tabs and splits come back the way you left them. Off: each session’s side panel starts as a single group at every launch, and a shortcut opens its tab there.',
     );
     await rememberLayout().uncheck();
     await expect(rememberLayout()).not.toBeChecked();
@@ -1520,9 +1650,13 @@ test.describe('side panel', () => {
 
     await group('Top group tabs').getByRole('button', { name: 'Maximize group' }).click();
     await expect(shell).toHaveCount(0);
+    // Away to another session and back: the maximized layout mounts again,
+    // and the hidden group's Terminal with it does not.
     const shellMounts = await countShellMounts();
     await openSession('Fix flaky upload test');
     await expect(page.locator('.workspace-view-session')).toHaveText('Fix flaky upload test');
+    await openSession('Paginate the catalog search');
+    await expect(page.locator('.workspace-view-session')).toHaveText('Paginate the catalog search');
     await expect(page.locator('.git-review-panel')).toBeVisible();
     await expect(shell).toHaveCount(0);
     expect(await shellMounts()).toBe(0);
