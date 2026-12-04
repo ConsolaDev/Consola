@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Attention, AttentionChange } from '../../shared/attention';
+import type { Attention, AttentionChange, AttentionRecord } from '../../shared/attention';
 import type { AttentionSource } from './AttentionSource';
 import { AttentionService, BROADCAST_MS } from './AttentionService';
 
@@ -59,6 +59,48 @@ describe('AttentionService', () => {
     expect(changes).toEqual([]);
     vi.advanceTimersByTime(BROADCAST_MS);
     expect(changes).toEqual([{ changed: { a: 'needs-attention' }, removed: [] }]);
+  });
+
+  it("carries each changed session's ledger record, so a window counts a turn from its start", () => {
+    const records = new Map<string, AttentionRecord>([
+      ['a', { sessionId: 'a', workspaceId: 'w', lastActiveAt: 1_000 }],
+    ]);
+    const service = new AttentionService({ recordOf: (key) => records.get(key) });
+    const fake = fakeSource({ a: 'ready', b: 'ready', 'run:1': 'ready' });
+    service.register(fake.source);
+    service.flush();
+    const changes: AttentionChange[] = [];
+    service.onChange((change) => changes.push(change));
+
+    // The turn started: the ledger was touched on the edge, and the broadcast carries it.
+    records.set('a', { sessionId: 'a', workspaceId: 'w', lastActiveAt: 5_000 });
+    fake.set({ a: 'working', b: 'ready', 'run:1': 'working' });
+    vi.advanceTimersByTime(BROADCAST_MS);
+    expect(changes).toEqual([
+      {
+        changed: { a: 'working', 'run:1': 'working' },
+        removed: [],
+        // A run has no ledger record, so none is sent for it.
+        records: { a: { sessionId: 'a', workspaceId: 'w', lastActiveAt: 5_000 } },
+      },
+    ]);
+
+    // A session that goes is said gone, its record with it.
+    fake.set({ a: 'working', 'run:1': 'working' });
+    vi.advanceTimersByTime(BROADCAST_MS);
+    expect(changes[1]).toEqual({ changed: {}, removed: ['b'], records: { b: null } });
+  });
+
+  it('sends no records without a ledger to read them from', () => {
+    const service = new AttentionService();
+    const fake = fakeSource({ a: 'ready' });
+    service.register(fake.source);
+    service.flush();
+    const changes: AttentionChange[] = [];
+    service.onChange((change) => changes.push(change));
+    fake.set({ a: 'working' });
+    vi.advanceTimersByTime(BROADCAST_MS);
+    expect(changes).toEqual([{ changed: { a: 'working' }, removed: [] }]);
   });
 
   it('reports a vanished entry as removed, and stays quiet when nothing changed', () => {

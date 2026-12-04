@@ -1,4 +1,9 @@
-import type { Attention, AttentionChange, SnoozeView } from '../../shared/attention';
+import type {
+  Attention,
+  AttentionChange,
+  AttentionRecord,
+  SnoozeView,
+} from '../../shared/attention';
 import type { AttentionSource } from './AttentionSource';
 
 /** Changes inside this window go out as one broadcast. */
@@ -12,6 +17,17 @@ export const BROADCAST_MS = 100;
  * dock badge can never lag the sidebar by more than one broadcast.
  */
 export class AttentionService {
+  /**
+   * `recordOf` reads a session's ledger record by its entry key (a session's key is its id): the
+   * broadcast carries the record of each session whose attention changed, so a window's rows
+   * count a turn from its start. Without it, no records are sent.
+   */
+  constructor(
+    private readonly options: {
+      readonly recordOf?: (entryKey: string) => AttentionRecord | undefined;
+    } = {},
+  ) {}
+
   private readonly sources = new Map<AttentionSource, () => void>();
   private readonly listeners = new Set<(change: AttentionChange) => void>();
   /** What listeners were last told: the base the next diff is against. */
@@ -107,6 +123,20 @@ export class AttentionService {
     for (const key of this.toldSnoozes.keys()) if (!snoozes.has(key)) snoozeChanges[key] = null;
     this.toldSnoozes = snoozes;
     if (Object.keys(snoozeChanges).length > 0) change.snoozes = snoozeChanges;
+
+    // The ledger beside what changed: the turn's start a row counts from (`lastActiveAt`) was
+    // written on the very edge that changed the attention. An entry with no record (a run) sends
+    // none; a removed one is said gone.
+    const { recordOf } = this.options;
+    if (recordOf !== undefined) {
+      const records: Record<string, AttentionRecord | null> = {};
+      for (const key of Object.keys(change.changed)) {
+        const record = recordOf(key);
+        if (record !== undefined) records[key] = record;
+      }
+      for (const key of change.removed) records[key] = null;
+      if (Object.keys(records).length > 0) change.records = records;
+    }
 
     if (
       change.removed.length === 0 &&
