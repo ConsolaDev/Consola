@@ -11,6 +11,9 @@ import {
   WsRpcGroup,
 } from '@consola/orchestration/serverWire.ts';
 import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  EnvironmentAuthorizationError,
   EnvironmentId,
   MCP_APPS_WS_METHODS,
   McpAppRequestError,
@@ -49,6 +52,7 @@ import {
 } from '@consola/conversation/attachmentUpload';
 import { dedupeSnapshotBodies } from '@consola/conversation/orchestrationV2DedupedBodies';
 import { SIDE_CHATS_WS_METHODS, SideChatsRpcGroup } from '@consola/conversation/sideChats';
+import { WORKTREES_WS_METHODS, WorktreesRpcGroup } from '@consola/conversation/worktrees';
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
   splitLargeSocketFrames,
@@ -146,6 +150,12 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  *   session's side chats, then the list again each time it changes (conversation-client
  *   `state/sideChats.ts`), which a client finds them by: t3's client read them from its shell,
  *   which the host no longer serves (CON-222). A session that offers none lists none.
+ * - `worktrees.subscribeSetup`, `worktrees.setupAction`: Consola's own
+ *   (`@consola/conversation/worktrees`): the preparation of the worktree the session's first
+ *   message asked for, as its stages go, and the setup card's actions (conversation-client
+ *   `state/worktreeSetup.ts`, `operations/worktreeSetup.ts`), for the session's own thread alone
+ *   (`ThreadHandle.worktrees`). A session whose program makes no worktrees refuses both, as it
+ *   refuses a method it does not serve.
  *
  * t3's client called two more, which the host served until no client called them (42.55,
  * CON-223, removed it) and refuses like any other since (CON-222):
@@ -168,7 +178,13 @@ export const SERVED_METHODS = [
   WS_METHODS.serverRefreshProviders,
   WS_METHODS.projectsSearchEntries,
   SIDE_CHATS_WS_METHODS.subscribe,
+  WORKTREES_WS_METHODS.subscribeSetup,
+  WORKTREES_WS_METHODS.setupAction,
 ] as const;
+
+/** What the worktree setup's methods say of a thread that is not the session's own. */
+export const SETUP_OF_ITS_OWN_THREAD =
+  'This host serves the worktree setup of its session’s own thread alone.';
 
 /** `NotOfferedByHost`'s name, which is what a client sees of it (below). */
 export const NOT_OFFERED_BY_HOST = 'NotOfferedByHost';
@@ -330,10 +346,14 @@ export const HOST_VERSION = '0.0.0';
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
-/** t3's `WsRpcGroup`, with Consola's uploads and reads and the session's side chats beside it. */
+/**
+ * t3's `WsRpcGroup`, with Consola's uploads and reads, the session's side chats and its worktree's
+ * setup beside it.
+ */
 const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup)
   .merge(AttachmentReadRpcGroup)
-  .merge(SideChatsRpcGroup);
+  .merge(SideChatsRpcGroup)
+  .merge(WorktreesRpcGroup);
 
 type WsRpc = RpcGroup.Rpcs<typeof HostRpcGroup>;
 type ServedMethod = (typeof SERVED_METHODS)[number];
@@ -396,8 +416,9 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  * id a client checks the config against). It advertises no optional capability but the one every
  * protocol-2 server sends, `freshContext` (a message sent with `freshContext: true` starts a
  * new provider session in the same thread, which the composer's `/clear` arms: CON-262) and,
- * where the session offers them, `sideChats` (`/side` and `/btw`: `ThreadHandle.sideChats`): what
- * it does not serve, a client does not offer.
+ * where the session offers them, `sideChats` (`/side` and `/btw`: `ThreadHandle.sideChats`) and
+ * `worktrees` (a worktree its first message may ask for: `ThreadHandle.worktrees`): what it does
+ * not serve, a client does not offer.
  *
  * Anyone who reaches the port reads it, before any credential (`/.well-known/consola/environment`), so
  * a host that does not name its machine (the session host bound past loopback: a sandbox's, its
@@ -411,6 +432,8 @@ export const hostEnvironment = (options: {
   readonly namesMachine: boolean;
   /** Whether the session offers side chats (`ThreadHandle.sideChats`): `/side` and `/btw`. */
   readonly sideChats: boolean;
+  /** Whether the session makes a worktree its first message asks for (`ThreadHandle.worktrees`). */
+  readonly worktrees?: boolean;
 }): ExecutionEnvironmentDescriptor => {
   const named = options.namesMachine;
   return {
@@ -424,6 +447,7 @@ export const hostEnvironment = (options: {
       inlineMessageContext: true,
       freshContext: true,
       ...(options.sideChats ? { sideChats: true } : {}),
+      ...(options.worktrees === true ? { worktrees: true } : {}),
     },
   };
 };
@@ -860,7 +884,9 @@ const layerHandlers = (
         // t3's `ws.ts` handler, for the session's own folder alone: the composer's `@` menu.
         [WS_METHODS.projectsSearchEntries]: (input) => {
           const asked = { cwd: input.cwd, queryLength: input.query.length, limit: input.limit };
-          if (input.cwd !== server.cwd) {
+          // The folder the conversation works in now: its thread's worktree, else the session's.
+          const folder = runtime.snapshot().thread.worktreePath ?? server.cwd;
+          if (input.cwd !== server.cwd && input.cwd !== folder) {
             // t3's error has no kind for a folder a host does not serve; its message says so.
             const refusal = {
               ...asked,
@@ -869,7 +895,7 @@ const layerHandlers = (
             };
             return Effect.fail(new ProjectSearchEntriesError(refusal));
           }
-          return server.searchEntries(input).pipe(
+          return server.searchEntries({ ...input, cwd: folder }).pipe(
             Effect.mapError(
               (cause) =>
                 new ProjectSearchEntriesError({
@@ -944,6 +970,30 @@ const layerHandlers = (
           runtime.sideChats === null
             ? Stream.make({ sideChats: [] })
             : Stream.map(runtime.sideChats.changes, (sideChats) => ({ sideChats })),
+        // Consola's own: the session's own thread's worktree setup, then each change; refused for
+        // another thread, and as a method it does not serve where its program makes no worktrees.
+        [WORKTREES_WS_METHODS.subscribeSetup]: (input) =>
+          runtime.worktrees === null
+            ? Stream.die(new NotOfferedByHost({ method: WORKTREES_WS_METHODS.subscribeSetup }))
+            : input.threadId !== threadId
+              ? Stream.fail(
+                  new EnvironmentAuthorizationError({
+                    message: SETUP_OF_ITS_OWN_THREAD,
+                    requiredScope: AuthOrchestrationReadScope,
+                  }),
+                )
+              : runtime.worktrees.setup,
+        [WORKTREES_WS_METHODS.setupAction]: (input) =>
+          runtime.worktrees === null
+            ? Effect.die(new NotOfferedByHost({ method: WORKTREES_WS_METHODS.setupAction }))
+            : input.threadId !== threadId
+              ? Effect.fail(
+                  new EnvironmentAuthorizationError({
+                    message: SETUP_OF_ITS_OWN_THREAD,
+                    requiredScope: AuthOrchestrationOperateScope,
+                  }),
+                )
+              : runtime.worktrees.act(input.action),
         // t3's `ws.ts` handler: the server's time, for the client's clock.
         [WS_METHODS.serverProbe]: () =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),

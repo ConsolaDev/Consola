@@ -9,6 +9,7 @@ import type { ServerConfig } from '@consola/orchestration/serverWire.ts';
 import { AttachmentReadRpcGroup } from '@consola/conversation/attachmentRead';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
 import { SideChatsRpcGroup } from '@consola/conversation/sideChats';
+import { WorktreesRpcGroup } from '@consola/conversation/worktrees';
 import {
   joinSocketFrameParts,
   SOCKET_FRAME_PARTS_QUERY_PARAM,
@@ -224,3 +225,19 @@ export const connectSideChats = Effect.fn('connectSideChats')(function* (
 /** `connectSideChats` on one session of a machine host, over its Unix socket. */
 export const connectMachineSideChats = (socketPath: string, sessionId: string) =>
   connectSideChats(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);
+
+/**
+ * A raw client of the host's worktree setup (`@consola/conversation/worktrees`, Consola's own
+ * beside t3's group: `worktrees.subscribeSetup`, `worktrees.setupAction`), on a socket of its own.
+ */
+export const connectWorktrees = Effect.fn('connectWorktrees')(function* (
+  url: string,
+  webSockets: Layer.Layer<Socket.WebSocketConstructor> = Socket.layerWebSocketConstructorGlobal,
+) {
+  const context = yield* Layer.build(layerProtocol(url, webSockets));
+  return yield* RpcClient.make(WorktreesRpcGroup).pipe(Effect.provideContext(context));
+});
+
+/** `connectWorktrees` on one session of a machine host, over its Unix socket. */
+export const connectMachineWorktrees = (socketPath: string, sessionId: string) =>
+  connectWorktrees(machineSocketUrl(socketPath, sessionId), layerNodeWebSockets);

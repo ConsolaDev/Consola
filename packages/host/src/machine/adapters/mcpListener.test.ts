@@ -14,6 +14,7 @@ import {
   makeConsolaMcp,
   SESSION_CAPABILITIES,
 } from '../../runtime/consolaMcp.ts';
+import { statusAnswer, WORKTREE_STATUS_TOOL, WORKTREE_TOOLS } from '../../core/worktrees.ts';
 import { listenMachineMcp, MACHINE_MCP_HOST } from './mcpListener.ts';
 
 const SESSION = ThreadId.make('session-sprocket-catalog');
@@ -136,5 +137,65 @@ describe('the machine host’s MCP port', () => {
           post(listening.port, MCP_PATH, { jsonrpc: '2.0', id: 3, method: 'tools/list' }, bearer),
         )).status,
       ).toBe(401);
+    }).pipe(Effect.scoped, Effect.runPromise));
+
+  it('serves the worktree tools beside the apps, each call answered for its token’s session', () =>
+    Effect.gen(function* () {
+      const mcp = yield* makeConsolaMcp(SESSION_CAPABILITIES);
+      const callers: string[] = [];
+      // As `machine/bin.ts` hands them in: the host's worktree tools, for the calling thread.
+      const listening = yield* listenMachineMcp(
+        consolaToolServer({
+          mcp,
+          folderOf: () => null,
+          extra: {
+            tools: WORKTREE_TOOLS,
+            callTool: (caller, name) =>
+              Effect.sync(() => {
+                callers.push(`${caller} ${name}`);
+                return statusAnswer({
+                  projectRoot: '/src/catalog-portal',
+                  worktreePath: '/w/catalog-portal-1a2b3c4d',
+                  branch: 'consola/fix-the-sprocket',
+                });
+              }),
+          },
+        }),
+      );
+      yield* mcp.setPort(listening.port);
+      const registry = yield* McpSessionRegistry.McpSessionRegistry.pipe(Effect.provide(mcp.layer));
+      const issued = yield* registry.issue({
+        threadId: SESSION,
+        providerInstanceId: ProviderInstanceId.make('harness-claude'),
+      });
+      const bearer = { authorization: issued.config.authorizationHeader };
+
+      const listed = yield* Effect.promise(() =>
+        post(listening.port, MCP_PATH, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, bearer),
+      );
+      const names = (
+        JSON.parse(listed.text) as { result: { tools: Array<{ name: string }> } }
+      ).result.tools.map((tool) => tool.name);
+      expect(names).toEqual([
+        'consola_show_changes',
+        'consola_write_artifact',
+        'consola_worktree_handoff',
+        'consola_worktree_status',
+        'consola_worktree_list',
+      ]);
+      const status = yield* Effect.promise(() =>
+        post(
+          listening.port,
+          MCP_PATH,
+          { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: WORKTREE_STATUS_TOOL } },
+          bearer,
+        ),
+      );
+      expect(status.status).toBe(200);
+      expect(resultOf(status.text)).toMatchObject({
+        isError: false,
+        structuredContent: { folder: '/w/catalog-portal-1a2b3c4d', inWorktree: true },
+      });
+      expect(callers).toEqual([`${SESSION} ${WORKTREE_STATUS_TOOL}`]);
     }).pipe(Effect.scoped, Effect.runPromise));
 });

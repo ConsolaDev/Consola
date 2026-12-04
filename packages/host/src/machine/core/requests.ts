@@ -15,6 +15,14 @@ import type { HarnessRecord } from './harnessRecord.ts';
 export const MACHINE_SESSIONS_PATH = '/machine/sessions';
 
 /**
+ * `GET`: every thread's worktree in the record, archived ones included, and the folders a
+ * preparation or a handoff has claimed but not yet bound or removed (`MachineWorktrees`), which
+ * main reads before it takes a folder under its worktrees folder for an orphan. Served only by a
+ * host started with a worktrees folder.
+ */
+export const MACHINE_WORKTREES_PATH = '/machine/worktrees';
+
+/**
  * `GET <MACHINE_SESSIONS_PATH>/<session id>/<APP_DOCUMENTS_SEGMENT>/<attachment id>`: an MCP app's
  * document the orchestration saved for that open session's thread (42.43, CON-211).
  */

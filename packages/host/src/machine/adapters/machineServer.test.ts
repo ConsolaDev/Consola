@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - It starts the machine host with node and talks to it over its Unix socket.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import {
   chmodSync,
@@ -49,6 +49,7 @@ import { loadReplay, replayTitleOn, sendMessage, statuses } from '../../testing/
 import {
   connectMachineSession,
   connectMachineSideChats,
+  connectMachineWorktrees,
   connectMachineReads,
   connectMachineUploads,
   machineSocketUrl,
@@ -56,7 +57,11 @@ import {
 import type { HostClient } from '../../testing/hostClient.ts';
 import { MCP_APP_REPLAY_FIXTURE } from '../../testing/mcpAppReplay.ts';
 import { ARTIFACT_APP_HTML, CHANGES_APP_HTML } from '../../core/consolaAppDocuments.ts';
-import { APP_DOCUMENTS_SEGMENT, MACHINE_SESSIONS_PATH } from '../core/requests.ts';
+import {
+  APP_DOCUMENTS_SEGMENT,
+  MACHINE_SESSIONS_PATH,
+  MACHINE_WORKTREES_PATH,
+} from '../core/requests.ts';
 import { sessionClosedReason } from './machineServer.ts';
 
 /**
@@ -67,6 +72,10 @@ import { sessionClosedReason } from './machineServer.ts';
  * back from the record on disk.
  */
 const machine = isolateMachine();
+
+/** Runs git in `cwd`, as the test reads its repository. */
+const execGit = (cwd: string, ...args: string[]): string =>
+  execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 const REPLAY_MACHINE = join(import.meta.dirname, '..', '..', 'testing', 'replayMachine.ts');
 const TEST_TIMEOUT_MS = 240_000;
@@ -100,11 +109,21 @@ const startMachine = (
   socketPath: string,
   fixture = 'simple',
   env: Record<string, string> = {},
+  args: readonly string[] = [],
 ) =>
   new Promise<Started>((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      [REPLAY_MACHINE, fixture, 'full-access', '--state-dir', stateDir, '--socket', socketPath],
+      [
+        REPLAY_MACHINE,
+        fixture,
+        'full-access',
+        '--state-dir',
+        stateDir,
+        '--socket',
+        socketPath,
+        ...args,
+      ],
       { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     let stdout = '';
@@ -277,6 +296,121 @@ const openRawSocket = (socketPath: string, sessionId: string) =>
 
 describe('the machine host', () => {
   it(
+    "makes a conversation's own worktree from its first message, offers its setup to that session alone, and tells main of it",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const worktreesDir = folder('mh-worktrees-');
+      const own = folder('mh-clis-');
+      const record = join(own, 'personal.tsv');
+      writeFileSync(record, '');
+      writeFakeClis(own, record, ['claude']);
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir: join(machine.home(), '.claude-personal'),
+        extraArgs: [],
+      };
+      const spec: SessionSpec = {
+        sessionId: 'session-sprocket-worktree',
+        harness: 'claude',
+        cwd: replay.cwd,
+      };
+      const other = 'session-sprocket-elsewhere';
+      const modelSelection = { instanceId: 'harness-personal', model } as ModelSelection;
+      const started = await startMachine(stateDir, socketPath, 'simple', {}, [
+        '--worktrees-dir',
+        worktreesDir,
+      ]);
+      for (const sessionId of [spec.sessionId, other]) {
+        expect(
+          (
+            await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+              sessionId,
+              cwd: replay.cwd,
+              harness,
+              model,
+              folderAnswer: 'yes',
+            })
+          ).status,
+        ).toBe(201);
+      }
+      const base = execGit(replay.cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
+      const first = sendMessage(spec, replay.text, modelSelection);
+      if (first.type !== 'message.dispatch') throw new Error('not a message');
+      const projection = await withSession(socketPath, spec.sessionId, (client) =>
+        Effect.gen(function* () {
+          // The session says it makes worktrees.
+          const config = yield* client.client[WS_METHODS.subscribeServerConfig]({}).pipe(
+            Stream.runHead,
+          );
+          expect(
+            Option.isSome(config) && config.value.type === 'snapshot'
+              ? config.value.config.environment.capabilities.worktrees
+              : undefined,
+          ).toBe(true);
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+            ...first,
+            dispatchMode: {
+              type: 'defer_start',
+              workspaceStrategy: { type: 'worktree', baseRef: base, startFromOrigin: false },
+            },
+          });
+          for (;;) {
+            const now = yield* projectionOf(client, spec.sessionId);
+            if (statuses(now).includes('completed')) return now;
+            yield* Effect.sleep(Duration.millis(100));
+          }
+        }),
+      );
+      const worktreePath = projection.thread.worktreePath;
+      expect(worktreePath).not.toBeNull();
+      expect(realpathSync(join(worktreePath ?? '', '..'))).toBe(realpathSync(worktreesDir));
+      expect(projection.thread.branch).toBe('consola/replay-branch');
+      // Main reads the binding, and nothing claimed is left.
+      expect(await call(socketPath, 'GET', MACHINE_WORKTREES_PATH)).toEqual({
+        status: 200,
+        json: {
+          worktrees: [{ threadId: spec.sessionId, parentThreadId: null, worktreePath }],
+          preparing: [],
+        },
+      });
+      // Its setup is its own session's: another session's socket is refused it.
+      const seen = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const own = yield* connectMachineWorktrees(socketPath, spec.sessionId);
+            const elsewhere = yield* connectMachineWorktrees(socketPath, other);
+            const threadId = ThreadId.make(spec.sessionId);
+            const setup = yield* own['worktrees.subscribeSetup']({ threadId }).pipe(Stream.runHead);
+            const nothing = yield* own['worktrees.setupAction']({ threadId, action: 'cancel' });
+            const watched = yield* elsewhere['worktrees.subscribeSetup']({ threadId }).pipe(
+              Stream.runHead,
+              Effect.flip,
+            );
+            const acted = yield* elsewhere['worktrees.setupAction']({
+              threadId,
+              action: 'cancel',
+            }).pipe(Effect.flip);
+            return { setup, nothing, watched, acted };
+          }).pipe(Effect.timeout(Duration.seconds(30))),
+        ),
+      );
+      expect(Option.isSome(seen.setup)).toBe(true);
+      expect(seen.nothing.applied).toBe(false);
+      expect(seen.watched._tag).toBe('EnvironmentAuthorizationError');
+      expect(seen.acted._tag).toBe('EnvironmentAuthorizationError');
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'opens two sessions on two harness instances, answers each, and reads both conversations back after a restart',
     async () => {
       // The fixture's workspace lives as long as the test does.
@@ -332,6 +466,8 @@ describe('the machine host', () => {
       // Opening an open session again answers it as it is.
       const again = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, sessions[0]?.open);
       expect(again.status).toBe(201);
+      // Started with no worktrees folder, it makes none, and says nothing of any.
+      expect((await call(socketPath, 'GET', MACHINE_WORKTREES_PATH)).status).toBe(404);
       const listed = await call(socketPath, 'GET', MACHINE_SESSIONS_PATH);
       expect(listed.json).toEqual({
         sessions: sessions.map((session) => ({

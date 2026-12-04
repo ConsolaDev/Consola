@@ -2,7 +2,7 @@
 /**
  * The machine host's command over a replay, which a test starts with node:
  *
- *   node src/testing/replayMachine.ts <fixture[:part] | none> <runtime mode | default> --state-dir <dir> [--socket <path>]
+ *   node src/testing/replayMachine.ts <fixture[:part] | none> <runtime mode | default> --state-dir <dir> [--socket <path>] [--worktrees-dir <dir>]
  *
  * As `machine/bin.ts` runs it, but every harness instance's Claude driver replays the fixture's
  * recording (`replayClaudeDriverPerInstance`) in place of a CLI's turns, and its threads open in
@@ -78,9 +78,11 @@ const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
 
 runMachineProcess(
   fixture === 'none'
-    ? machineCommand(argv, (options) => makeMachineSessions(layerComposition(options)), {
-        consolaApps: false,
-      })
+    ? machineCommand(
+        argv,
+        (options, machine) => makeMachineSessions(layerComposition(options), machine),
+        { consolaApps: false },
+      )
     : Effect.scoped(
         Effect.gen(function* () {
           const { transcript } = yield* loadReplay(fixture);
@@ -93,7 +95,7 @@ runMachineProcess(
           const played = liveConsolaServer ? withConsolaServerAllowed(rewritten) : rewritten;
           return yield* machineCommand(
             argv,
-            (options) =>
+            (options, machine) =>
               makeMachineSessionsForTests(
                 layerCompositionForTests(options, [
                   replayClaudeDriverPerInstance(
@@ -106,7 +108,9 @@ runMachineProcess(
                         : replayMcpAnswers(mcpApp),
                   ),
                 ]),
-                mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },
+                // `--worktrees-dir` as the machine host takes it (the desktop's
+                // `tests/fixtures/machine-host-replay.cjs` forwards main's).
+                { ...machine, ...(mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode }) },
               ),
             { consolaApps: liveConsolaServer },
           );
