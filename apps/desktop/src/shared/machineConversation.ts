@@ -81,6 +81,34 @@ export interface ConversationImage {
   bytes: Uint8Array;
 }
 
+/**
+ * Where an empty conversation may start its work, as main reads it for the composer's checkout
+ * strip: the session's folder, whether the machine host can give the conversation a worktree of
+ * its own there, the bases a new worktree may start from, and the most recent other conversation's
+ * worktree of the same repository.
+ */
+export interface ConversationCheckoutOptions {
+  /** The session's folder (`sessionFolder`), which the host's project is rooted at. */
+  folder: string;
+  /**
+   * Whether a new worktree is offered: the session is a conversation, the host was started with a
+   * worktrees folder, and the folder is a repository's top level, not a linked worktree.
+   */
+  offersWorktrees: boolean;
+  /** The folder's checkout now. */
+  current: { branch: string | null; isWorktree: boolean };
+  /** What a new worktree may start from: local branches first, then remote ones. */
+  bases: string[];
+  /** The current branch, else what `origin/HEAD` names. */
+  defaultBase: string | null;
+  /** Whether the repository has a remote: "Start from origin" is offered only then. */
+  hasRemote: boolean;
+  /** The most recently active other conversation's worktree of the same repository, if any. */
+  previous: { path: string; branch: string | null } | null;
+  /** The workspace's choice for new conversations (`Workspace.conversationCheckout`). */
+  defaultChoice: 'current' | 'new-worktree';
+}
+
 /** What the preload exposes as `window.conversationAPI`. Reach it through `conversationBridge`. */
 export interface ConversationAPI {
   /**
@@ -107,6 +135,11 @@ export interface ConversationAPI {
    * is not a raster picture in a folder main allows.
    */
   readImage: (sessionId: string, path: string) => Promise<ConversationImage | null>;
+  /**
+   * Where the session's empty conversation may start its work, for the composer's checkout strip.
+   * Main answers only a window that holds the session's workspace; any other gets nothing offered.
+   */
+  checkoutOptions: (sessionId: string) => Promise<ConversationCheckoutOptions>;
   /**
    * Starts the CLI's own sign-in for the session's harness, from the run that failed signed out.
    * Main builds the command from its own records; how it goes comes by `onSignInChanged`.

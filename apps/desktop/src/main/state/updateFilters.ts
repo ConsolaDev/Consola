@@ -59,6 +59,17 @@ export function allowedWorkspaceUpdates(updates: WorkspaceUpdates): WorkspaceUpd
     }
     allowed.browserAgentAccess = updates.browserAgentAccess;
   }
+  // Presence: `'new-worktree'` starts new conversations in a worktree of
+  // their own, `undefined` goes back to the current checkout.
+  if ('conversationCheckout' in updates) {
+    if (
+      updates.conversationCheckout !== undefined &&
+      updates.conversationCheckout !== 'new-worktree'
+    ) {
+      throw new Error('New conversations start in the current checkout or a new worktree.');
+    }
+    allowed.conversationCheckout = updates.conversationCheckout;
+  }
   return allowed;
 }
 

@@ -325,8 +325,9 @@ contextBridge.exposeInMainWorld('workspaceAPI', {
   deleteSession: (
     workspaceId: string,
     sessionId: string,
+    options?: { removeWorktree?: boolean },
   ): Promise<SessionDeleteOutcome | undefined> =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SESSION_DELETE, workspaceId, sessionId),
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SESSION_DELETE, workspaceId, sessionId, options),
 
   forkSession: (workspaceId: string, sessionId: string): Promise<Session> =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SESSION_FORK, workspaceId, sessionId),
@@ -803,6 +804,8 @@ contextBridge.exposeInMainWorld('conversationAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS, sessionId, attachmentId),
   readImage: (sessionId, path) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_READ_IMAGE, sessionId, path),
+  checkoutOptions: (sessionId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_CHECKOUT_OPTIONS, sessionId),
   signIn: (sessionId, runId) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_SIGN_IN, sessionId, runId),
   cancelSignIn: (sessionId) =>

@@ -314,6 +314,9 @@ export interface Workspace {
   // Whether this workspace's agents may use its in-app browser: `'off'`, or
   // absent for on. Optional, so no migration.
   browserAgentAccess?: 'off';
+  // Where a new conversation starts its work: `'new-worktree'` for a worktree
+  // of its own, or absent for the current checkout. Optional, so no migration.
+  conversationCheckout?: 'new-worktree';
   createdAt: number;
   updatedAt: number;
 }
@@ -524,6 +527,7 @@ export type WorkspaceUpdates = Partial<
     | 'sessionTitles'
     | 'worktreeCleanup'
     | 'browserAgentAccess'
+    | 'conversationCheckout'
   >
 >;
 
