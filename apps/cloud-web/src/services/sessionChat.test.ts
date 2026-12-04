@@ -449,6 +449,22 @@ describe('a chat opened for real', () => {
       } as unknown as Parameters<SessionChat['runAppCommand']>[0]),
     ).rejects.toThrow('The chat was closed.');
   });
+
+  it('reads an opened row over the conversation, and nothing once it is closed', async () => {
+    const { chat } = chatAt('http://127.0.0.1:9', 'host');
+    const { itemSource, workspaceRoot } = await viewWhere(
+      chat,
+      (next) => next.connection.kind === 'retrying',
+    );
+    // The host's config has not come: no output is followed as it runs, no folder is known.
+    expect(itemSource).not.toBeNull();
+    expect(itemSource?.commandOutput).toBeUndefined();
+    expect(workspaceRoot).toBeNull();
+    const waiting = itemSource?.item(ROW);
+    chat.close();
+    await expect(waiting).rejects.toBeDefined();
+    await expect(itemSource?.item(ROW)).rejects.toHaveProperty('message', 'The chat was closed.');
+  });
 });
 
 /*
@@ -593,6 +609,11 @@ const TOOL_INFO = {
   input: { name: 'show_dashboard' },
 } as unknown as Parameters<SessionChat['runAppCommand']>[0];
 
+/** A row of the session's thread, as a view names it. */
+const ROW = { threadId: SESSION_ID, itemId: 'item-command' } as unknown as Parameters<
+  NonNullable<SessionChatView['itemSource']>['item']
+>[0];
+
 /** A minute and a half ago, in the API's epoch seconds. */
 const endedJustNow = () => Math.floor(Date.now() / 1000) - 90;
 /** A day ago, in the API's epoch seconds: the client's grace has long passed. */
@@ -621,10 +642,13 @@ describe('a session that ends while its chat is open', () => {
       });
       expect(chat.view().record).toBeNull();
       expect(reads()).toBe(0);
+      expect(chat.view().itemSource).not.toBeNull();
 
       chat.ended();
       chat.ended();
       expect(chat.view().connection).toEqual({ kind: 'none' });
+      // Its rows read nothing any more: they say their output was not kept.
+      expect(chat.view().itemSource).toBeNull();
       const passesAtTheEnd = passes();
       const view = await viewWhere(chat, stored);
       expect(view.conversation).toMatchObject({
@@ -713,6 +737,9 @@ describe("an ended session's chat, from its record alone", () => {
       expect(view.provider).toBeNull();
       expect(view.threadModel).toEqual({ instanceId: 'claude', model: 'claude-sonnet-4-5' });
       expect(view.runtimeMode).toBe('full-access');
+      // The record keeps no output, so an opened row reads nothing and says so.
+      expect(view.itemSource).toBeNull();
+      expect(view.workspaceRoot).toBeNull();
       // How the run ran is read from the record's thread, which has no turn here.
       expect(view.facts).toMatchObject({ turns: 0, ranOn: [], tokens: null });
       expect({ passes: passes(), reads: reads() }).toEqual({ passes: 0, reads: 1 });

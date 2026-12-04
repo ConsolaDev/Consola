@@ -160,14 +160,17 @@ describe('the position rail', () => {
         new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }),
       );
     });
-  /** Waits until the row is drawn where a jump leaves it. */
-  const landsOn = async (container: HTMLElement, index: number) =>
+  /** Waits until the message that says `words` is drawn where a jump leaves it. */
+  const landsOn = async (container: HTMLElement, words: string) =>
     expect
       .poll(
         async () => {
           await frames();
-          const row = container.querySelector(`[data-index="${index}"]`);
-          if (row === null) return Number.POSITIVE_INFINITY;
+          const row = [...container.querySelectorAll('.cui-timeline-row')].find(
+            (candidate) =>
+              candidate.querySelector('.cui-user-message')?.textContent?.startsWith(words) === true,
+          );
+          if (row === undefined) return Number.POSITIVE_INFINITY;
           const top = scrollerOf(container).getBoundingClientRect().top;
           return Math.abs(row.getBoundingClientRect().top - top - 24);
         },
@@ -197,7 +200,7 @@ describe('the position rail', () => {
     expect(part(container, 'preview').textContent).toContain('Question 200');
     const before = document.activeElement;
     await act(async () => void strip.dispatchEvent(at('click')));
-    await landsOn(container, 200);
+    await landsOn(container, 'Question 200');
     expect(container.querySelector('.cui-to-end')).not.toBeNull();
     expect(document.activeElement).toBe(before);
     // Every row is measured: each starts where the one before it ends, with no gap.
@@ -253,15 +256,15 @@ describe('the position rail', () => {
           new MouseEvent('click', { bubbles: true, clientY: box.top + box.height / 2 }),
         ),
     );
-    await landsOn(container, 200);
+    await landsOn(container, 'Question 200');
     // The scroll has ended: the view knows where it stands.
     await expect.poll(() => step('next').disabled).toBe(false);
     await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
     await act(async () => step('next').click());
-    await landsOn(container, 202);
+    await landsOn(container, 'Question 202');
     await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
     await act(async () => step('previous').click());
-    await landsOn(container, 200);
+    await landsOn(container, 'Question 200');
   });
 
   it('stays away until there are two messages', async () => {
@@ -294,7 +297,7 @@ describe('for a screen reader', () => {
     const list = view.container.querySelector('.cui-timeline-rows');
     expect(list?.tagName).toBe('UL');
     expect(list?.closest('[aria-live]')).toBeNull();
-    const live = view.container.querySelector('[aria-live="polite"]');
+    const live = view.container.querySelector('.cui-timeline-frame > [aria-live="polite"]');
     // What was there when the view opened is not read out.
     expect(live?.textContent).toBe('');
 

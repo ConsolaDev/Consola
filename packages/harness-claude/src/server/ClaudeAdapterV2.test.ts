@@ -1374,7 +1374,10 @@ describe('ClaudeAdapterV2 Auto-accept edits', () => {
         Stream.runCollect,
         Effect.forkScoped,
       );
-      const command = { command: "node -e 'console.log(42)'" };
+      const command = {
+        command: "node -e 'console.log(42)'",
+        description: 'Check the Node runtime',
+      };
       const decision = yield* Effect.promise(() =>
         canUseTool!('Bash', command, {
           signal: new AbortController().signal,
@@ -1396,6 +1399,8 @@ describe('ClaudeAdapterV2 Auto-accept edits', () => {
         approval?.turnItem.type === 'approval_request' ? approval.turnItem.prompt : undefined,
         command.command,
       );
+      // The approval never says what the command is for in the command's place.
+      assert.notInclude(JSON.stringify(approval), command.description);
 
       yield* runtime.respondToRuntimeRequest({
         requestId: event!.runtimeRequest.id,
@@ -15681,6 +15686,14 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           yield* Queue.offer(harness.sdkMessages, frame);
         }
         yield* harness.awaitTerminal(1);
+        assert.deepEqual(
+          harness.events.flatMap((event) =>
+            event.type === 'turn_item.updated' && event.turnItem.type === 'dynamic_tool'
+              ? [`${event.turnItem.toolName} ${event.turnItem.status}: ${event.turnItem.title}`]
+              : [],
+          ),
+          ['Monitor running: line monitor', 'Monitor completed: line monitor'],
+        );
 
         yield* harness.offerAndWait(wakeTurnInit);
         yield* harness.offerAndWait(
@@ -16610,6 +16623,15 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           event.type === 'command_output.delta' ? [event.chunk] : [],
         );
         assert.deepEqual(chunks, ['line 1\n']);
+        // Claude's description titles the command while it runs and after.
+        assert.deepEqual(
+          harness.events.flatMap((event) =>
+            event.type === 'turn_item.updated' && event.turnItem.type === 'command_execution'
+              ? [`${event.turnItem.status}: ${event.turnItem.title}: ${event.turnItem.input}`]
+              : [],
+          ),
+          ['running: Build: vp run build', 'completed: Build: vp run build'],
+        );
       }).pipe(
         Effect.provideService(HostProcess.Platform, 'linux'),
         Effect.provide(
@@ -17964,6 +17986,190 @@ describe('ClaudeAdapterV2 background wake turns', () => {
 
   it.effect.each([
     {
+      case: 'a command that failed',
+      toolName: 'Bash',
+      content: 'Exit code 1\nExpected 3 results, received 2',
+      isError: true,
+      exitCode: 1,
+    },
+    {
+      case: 'a failed command that printed nothing',
+      toolName: 'Bash',
+      content: 'Exit code 127',
+      isError: true,
+      exitCode: 127,
+    },
+    {
+      case: 'a failed command whose result is a text block',
+      toolName: 'Bash',
+      content: [{ type: 'text', text: 'Exit code 2\nusage: sprocket' }],
+      isError: true,
+      exitCode: 2,
+    },
+    {
+      case: 'a command that went well and prints the words',
+      toolName: 'Bash',
+      content: 'Exit code 1\nis what the last run ended with',
+      isError: false,
+      exitCode: undefined,
+    },
+    {
+      case: 'a failure that has the words further down',
+      toolName: 'Bash',
+      content: 'The build failed.\nExit code 1',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'a failure whose first line says more',
+      toolName: 'Bash',
+      content: 'Exit code 1 from the hook',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'an error with no failing code',
+      toolName: 'Bash',
+      content: 'Exit code 0\nok',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'a code no process ends with',
+      toolName: 'Bash',
+      content: 'Exit code 999',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'a command the person stopped',
+      toolName: 'Bash',
+      content: 'Exit code 137\n[Request interrupted by user for tool use]',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'a command Claude says was interrupted',
+      toolName: 'Bash',
+      content: 'Exit code 143\nstopped',
+      isError: true,
+      nonExecutionKind: 'interrupted',
+      exitCode: undefined,
+    },
+    {
+      case: 'a command the person refused',
+      toolName: 'Bash',
+      content: 'Exit code 1\nnot run',
+      isError: true,
+      nonExecutionKind: 'user-rejected',
+      exitCode: undefined,
+    },
+    {
+      case: 'another tool that failed',
+      toolName: 'Grep',
+      content: 'Exit code 1\nno',
+      isError: true,
+      exitCode: undefined,
+    },
+  ])('says the exit code Claude says: $case', (testCase) =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const toolUseId = 'toolu_01ExitCode';
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('attempt-claude-exit-code'),
+          text: 'Run it.',
+          attachments: [],
+        }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        claudeSdkFrame({
+          type: 'assistant',
+          message: {
+            model: 'claude-sonnet-4-6',
+            id: 'msg_exit_code',
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool_use',
+                id: toolUseId,
+                name: testCase.toolName,
+                input: { command: 'pnpm test', pattern: 'x' },
+              },
+            ],
+          },
+          parent_tool_use_id: null,
+          uuid: '00000000-0000-4000-8000-000000000796',
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        claudeSdkFrame({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: toolUseId,
+                content: testCase.content,
+                is_error: testCase.isError,
+              },
+            ],
+          },
+          parent_tool_use_id: null,
+          uuid: '00000000-0000-4000-8000-000000000797',
+          session_id: WAKE_NATIVE_SESSION,
+          // Real Claude's structured result of a failed command is its text, after "Error: ".
+          tool_use_result:
+            typeof testCase.content === 'string' ? `Error: ${testCase.content}` : undefined,
+          ...('nonExecutionKind' in testCase
+            ? {
+                tool_result_meta: [
+                  { id: toolUseId, non_execution_kind: testCase.nonExecutionKind },
+                ],
+              }
+            : {}),
+        }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: '00000000-0000-4000-8000-000000000798', result: 'Done.' }),
+      );
+      yield* harness.awaitTerminal(1);
+
+      const ended = harness.events.findLast(
+        (event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.nativeItemRef?.nativeId === toolUseId,
+      );
+      const item = ended?.type === 'turn_item.updated' ? ended.turnItem : undefined;
+      assert.equal(item?.type, testCase.toolName === 'Bash' ? 'command_execution' : 'dynamic_tool');
+      assert.equal(
+        item?.type === 'command_execution' ? item.exitCode : undefined,
+        testCase.exitCode,
+      );
+      assert.equal(item !== undefined && 'exitCode' in item, testCase.exitCode !== undefined);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect.each([
+    {
       case: 'an Edit',
       toolName: 'Edit',
       toolInput: {
@@ -17995,6 +18201,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       },
       diffStr:
         '--- /workspace/src/math.ts\n+++ /workspace/src/math.ts\n@@ -1,3 +1,3 @@\n export function add(a: number, b: number) {\n-  return a - b;\n+  return a + b;\n }\n',
+      additions: 1,
+      deletions: 1,
     },
     {
       case: 'a Write that creates a file',
@@ -18009,6 +18217,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         userModified: false,
       },
       diffStr: '--- /dev/null\n+++ /workspace/notes.md\n@@ -0,0 +1,3 @@\n+# Notes\n+\n+Ship it.\n',
+      additions: 3,
+      deletions: 0,
     },
     {
       case: 'a Write that creates an empty file',
@@ -18023,8 +18233,26 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         userModified: false,
       },
       diffStr: undefined,
+      additions: undefined,
+      deletions: undefined,
     },
-  ])('stores the diff panel patch for $case', (testCase) =>
+    {
+      case: 'a Write over a file too large to compare',
+      toolName: 'Write',
+      toolInput: { file_path: '/workspace/data.json', content: '{}\n' },
+      toolUseResult: {
+        type: 'update',
+        filePath: '/workspace/data.json',
+        content: '{}\n',
+        structuredPatch: [],
+        originalFile: null,
+        userModified: false,
+      },
+      diffStr: undefined,
+      additions: undefined,
+      deletions: undefined,
+    },
+  ])('stores the diff panel patch for $case, and the lines it counts', (testCase) =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
       const toolUseId = `toolu_01${testCase.toolName}Patch`;
@@ -18095,9 +18323,17 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       );
       assert.deepEqual(
         fileChange?.type === 'turn_item.updated' && fileChange.turnItem.type === 'file_change'
-          ? { diffStr: fileChange.turnItem.diffStr }
+          ? {
+              diffStr: fileChange.turnItem.diffStr,
+              additions: fileChange.turnItem.additions,
+              deletions: fileChange.turnItem.deletions,
+            }
           : undefined,
-        { diffStr: testCase.diffStr },
+        {
+          diffStr: testCase.diffStr,
+          additions: testCase.additions,
+          deletions: testCase.deletions,
+        },
       );
     }).pipe(
       Effect.provide(

@@ -166,6 +166,31 @@ block (`link_pull_request`, `watch_pull_request`, ...), whose tools are t3's
 too. A session with none named (t3's own server) or with `orchestration` (an
 agent run) gets them as before.
 
+### Command titles
+
+Claude says what a command is for in its tool's `description` (`Bash` and
+`Monitor`). The adapter makes it the item's title from the moment the call
+starts (harness-core's `commandDescription`: one line, no control or invisible
+characters, at most 200 characters), so a conversation's row reads "Run the
+tests" rather than the command. The command stays the item's `input`.
+The title is the agent's own words: a label to show, never a reason to trust
+the command. An approval always shows the command itself.
+
+### What an edit changed, and how a command failed
+
+- **An edit's lines** (`additions` and `deletions`, `server/claudeEditCounts.ts`)
+  are set on an edit that went well, and only when its count is sure. They come
+  from the patch in Claude's structured result. A new file's come from its
+  content, and a notebook cell's from its source before and after. A subagent's
+  edit has no structured result: its two texts are counted only where nothing
+  around them could change the count. Everything else (an edit held for review,
+  a file too large for Claude to compare, several edits with no patch) has none.
+  The work is bounded.
+- **A failed command's `exitCode`** is read from Claude's own form alone: a Bash
+  result that is an error and whose first line is `Exit code N`, from 1 to 255.
+  A command that was stopped or refused has none. Readers trust it over the
+  output's text (`commandIndicatesFailure`), so nothing else sets it.
+
 ### The Claude Agent SDK
 
 `@anthropic-ai/claude-agent-sdk` is closed source: an ordinary npm dependency

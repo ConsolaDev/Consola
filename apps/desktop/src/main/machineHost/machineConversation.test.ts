@@ -89,6 +89,91 @@ interface ReplayKit {
 }
 const TEST_TIMEOUT_MS = 240_000;
 
+/**
+ * The renderer's conversation (`services/sessionConversation.ts`), loaded as Vitest runs the test:
+ * its types reach the window's, which main's typecheck does not read, so the test names only what
+ * it uses of it.
+ */
+const WINDOW_CONVERSATION = '../../renderer/services/sessionConversation';
+/** How long each recorded frame waits, so the command runs for a while. */
+const ROW_PACE_MS = 400;
+
+interface CommandRef {
+  readonly threadId: ThreadId;
+  readonly itemId: string;
+}
+interface CommandItem {
+  readonly id: string;
+  readonly type: string;
+  readonly status: string;
+  readonly output?: string;
+}
+type CommandOutputUpdate =
+  | {
+      readonly view: { readonly running: boolean; readonly output: { readonly text: string } };
+    }
+  | { readonly error: string };
+interface WindowConversationView {
+  readonly access: { readonly kind: string };
+  readonly threadModel: { readonly instanceId: string } | null;
+  readonly conversation: {
+    readonly stream: {
+      readonly projection: {
+        readonly turnItems: readonly CommandItem[];
+        readonly runs: ReadonlyArray<{ readonly status: string }>;
+      } | null;
+    };
+  } | null;
+  readonly itemSource: {
+    readonly item: (ref: CommandRef) => Promise<CommandItem | null>;
+    readonly image: (ref: CommandRef, image: { readonly kind: 'viewed' }) => Promise<unknown>;
+    readonly commandOutput?: (
+      ref: CommandRef,
+      onChange: (update: CommandOutputUpdate) => void,
+    ) => () => void;
+  };
+}
+interface WindowConversation {
+  readonly view: () => WindowConversationView;
+  readonly subscribe: (onChange: () => void) => () => void;
+  readonly runCommand: (command: unknown) => Promise<unknown>;
+  readonly answerFolder: (answer: ConversationFolderAnswer) => Promise<void>;
+  readonly close: () => void;
+}
+interface WindowConversationModule {
+  readonly CLOSED_WORDS: string;
+  readonly openSessionConversation: (
+    session: Pick<Session, 'id' | 'claudeSessionId'>,
+    ports: {
+      readonly openPort: () => Promise<unknown>;
+      readonly answerFolder: (
+        sessionId: string,
+        answer: ConversationFolderAnswer,
+      ) => Promise<unknown>;
+      readonly appDocumentAddress: () => Promise<undefined>;
+    },
+  ) => WindowConversation;
+}
+
+const commandOf = (view: WindowConversationView): CommandItem | undefined =>
+  view.conversation?.stream.projection?.turnItems.find((item) => item.type === 'command_execution');
+
+/** Waits until the conversation's view is what `ready` asks for. */
+const until = (
+  conversation: WindowConversation,
+  ready: (view: WindowConversationView) => boolean,
+): Promise<WindowConversationView> =>
+  new Promise((resolve) => {
+    let stop: () => void = () => {};
+    const settle = () => {
+      if (!ready(conversation.view())) return;
+      stop();
+      resolve(conversation.view());
+    };
+    stop = conversation.subscribe(settle);
+    settle();
+  });
+
 const made: string[] = [];
 const hosts: MachineHostProcess[] = [];
 afterEach(async () => {
@@ -131,115 +216,129 @@ const relayPortOf = (port: MessagePort): RelayPort => ({
 /** What the client asked on each port it was handed: its thread subscriptions. */
 type Subscription = { port: number; afterSequence: number | undefined };
 
+/**
+ * The machine host over a replay of `fixture`, started and opened as main does, with the one
+ * session of a test workspace, and a test window that takes the ports main hands it.
+ */
+const startSprocket = async (
+  scope: Scope.Scope,
+  fixture: string,
+  env: Readonly<Record<string, string>> = {},
+) => {
+  const { loadReplay } = (await import(REPLAY_KIT)) as ReplayKit;
+  const replay = await Effect.runPromise(loadReplay(fixture).pipe(Scope.provide(scope)));
+  const bin = folder('consola-mc-bin-');
+  const harness: Harness = {
+    id: 'sprocket',
+    driverId: 'claude',
+    name: 'Sprocket',
+    accentColor: '#000',
+    enabled: true,
+    archived: false,
+    isBuiltIn: false,
+    binaryPath: fakeClaude(bin),
+    configDir: join(folder('consola-mc-config-'), '.claude-sprocket'),
+    extraArgs: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const session: Session = {
+    id: 'session-sprocket',
+    name: 'New Session',
+    workspaceId: 'ws-sprocket',
+    instanceId: 'workspace-ws-sprocket-session-sprocket',
+    claudeSessionId: 'session-sprocket-desktop',
+    hasStarted: false,
+    onMachineHost: true,
+    harnessId: 'sprocket',
+    scopeId: 'scope-1',
+    cwd: replay.cwd,
+    kind: 'interactive',
+    createdAt: 1,
+    lastActiveAt: 1,
+  };
+  const workspace: Workspace = {
+    id: 'ws-sprocket',
+    name: 'sprocket',
+    defaultHarnessId: 'sprocket',
+    scopes: [
+      {
+        id: 'scope-1',
+        name: 'catalog-portal',
+        path: replay.cwd,
+        isGitRepo: true,
+        createdAt: 1,
+      },
+    ],
+    groups: [],
+    labels: [],
+    actions: [],
+    sectionDefaults: {},
+    sessions: [session],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  const { stateDir, socketPath } = machineHostFolders({
+    userData: folder('consola-mc-profile-'),
+    tmpdir: tmpdir(),
+    uid: process.getuid?.() ?? 0,
+  });
+  const host = new MachineHostProcess({
+    program: () => ({
+      program: {
+        command: process.execPath,
+        args: [REPLAY_MACHINE, fixture, 'full-access'],
+        cwd: bin,
+      },
+    }),
+    stateDir,
+    socketPath,
+    env: () => ({ ...process.env, ...env }),
+    log: () => undefined,
+    restartDelaysMs: [100],
+  });
+  hosts.push(host);
+  const answers = new Map<string, ConversationFolderAnswer>();
+  const service = new ConversationService({
+    host,
+    calls: machineHostCalls,
+    locate: (id) => (id === session.id ? { workspace, session } : undefined),
+    harness: (id) => (id === harness.id ? harness : undefined),
+    answers: {
+      get: (path) => answers.get(path),
+      set: (path, answer) => answers.set(path, answer),
+    },
+    realpath: (path) => promises.realpath(path),
+    prepareFolder: async () => undefined,
+    channel: () => {
+      const { port1, port2 } = new MessageChannel();
+      return { local: relayPortOf(port1), remote: port2 };
+    },
+    relay: openRelay,
+    log: () => undefined,
+  });
+  host.onExit(() => service.hostEnded());
+  host.start();
+
+  // The test window: it holds the session's workspace, and takes the ports main hands it.
+  const delivered = new Map<string, MessagePort>();
+  const window: ConversationWindow = {
+    id: 1,
+    workspaceId: () => workspace.id,
+    deliver: (requestId, port) => delivered.set(requestId, port as MessagePort),
+  };
+  return { replay, session, host, service, window, delivered, socketPath };
+};
+
 describe('a conversation from a window, through main, on the machine host', () => {
   it(
     'asks about the folder, answers the message, follows on after the host restarts, and stops at quit',
     async () => {
       const scope = await Effect.runPromise(Scope.make());
       try {
-        const { loadReplay } = (await import(REPLAY_KIT)) as ReplayKit;
-        const replay = await Effect.runPromise(loadReplay('simple').pipe(Scope.provide(scope)));
-        const bin = folder('consola-mc-bin-');
-        const harness: Harness = {
-          id: 'sprocket',
-          driverId: 'claude',
-          name: 'Sprocket',
-          accentColor: '#000',
-          enabled: true,
-          archived: false,
-          isBuiltIn: false,
-          binaryPath: fakeClaude(bin),
-          configDir: join(folder('consola-mc-config-'), '.claude-sprocket'),
-          extraArgs: [],
-          createdAt: 1,
-          updatedAt: 1,
-        };
-        const session: Session = {
-          id: 'session-sprocket',
-          name: 'New Session',
-          workspaceId: 'ws-sprocket',
-          instanceId: 'workspace-ws-sprocket-session-sprocket',
-          claudeSessionId: 'session-sprocket-desktop',
-          hasStarted: false,
-          onMachineHost: true,
-          harnessId: 'sprocket',
-          scopeId: 'scope-1',
-          cwd: replay.cwd,
-          kind: 'interactive',
-          createdAt: 1,
-          lastActiveAt: 1,
-        };
-        const workspace: Workspace = {
-          id: 'ws-sprocket',
-          name: 'sprocket',
-          defaultHarnessId: 'sprocket',
-          scopes: [
-            {
-              id: 'scope-1',
-              name: 'catalog-portal',
-              path: replay.cwd,
-              isGitRepo: true,
-              createdAt: 1,
-            },
-          ],
-          groups: [],
-          labels: [],
-          actions: [],
-          sectionDefaults: {},
-          sessions: [session],
-          createdAt: 1,
-          updatedAt: 1,
-        };
-
-        const { stateDir, socketPath } = machineHostFolders({
-          userData: folder('consola-mc-profile-'),
-          tmpdir: tmpdir(),
-          uid: process.getuid?.() ?? 0,
-        });
-        const host = new MachineHostProcess({
-          program: () => ({
-            program: {
-              command: process.execPath,
-              args: [REPLAY_MACHINE, 'simple', 'full-access'],
-              cwd: bin,
-            },
-          }),
-          stateDir,
-          socketPath,
-          env: () => process.env,
-          log: () => undefined,
-          restartDelaysMs: [100],
-        });
-        hosts.push(host);
-        const answers = new Map<string, ConversationFolderAnswer>();
-        const service = new ConversationService({
-          host,
-          calls: machineHostCalls,
-          locate: (id) => (id === session.id ? { workspace, session } : undefined),
-          harness: (id) => (id === harness.id ? harness : undefined),
-          answers: {
-            get: (path) => answers.get(path),
-            set: (path, answer) => answers.set(path, answer),
-          },
-          realpath: (path) => promises.realpath(path),
-          prepareFolder: async () => undefined,
-          channel: () => {
-            const { port1, port2 } = new MessageChannel();
-            return { local: relayPortOf(port1), remote: port2 };
-          },
-          relay: openRelay,
-          log: () => undefined,
-        });
-        host.onExit(() => service.hostEnded());
-        host.start();
-
-        // The test window: it holds the session's workspace, and takes the ports main hands it.
-        const delivered = new Map<string, MessagePort>();
-        const window: ConversationWindow = {
-          id: 1,
-          workspaceId: () => workspace.id,
-          deliver: (requestId, port) => delivered.set(requestId, port as MessagePort),
-        };
+        const { replay, session, host, service, window, delivered, socketPath } =
+          await startSprocket(scope, 'simple');
 
         // The fixture's folder is one no CLI trusts: the first open asks, and the person says yes.
         const first = await service.openPort(window, session.id, randomUUID());
@@ -387,6 +486,123 @@ describe('a conversation from a window, through main, on the machine host', () =
         expect(() => process.kill(pid, 0)).toThrow();
         expect(existsSync(socketPath)).toBe(false);
       } finally {
+        await Effect.runPromise(Scope.close(scope, Exit.void));
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "reads an opened row over the window's own conversation, and no more once it is let go",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      const opened: WindowConversation[] = [];
+      try {
+        const { openSessionConversation, CLOSED_WORDS } = (await import(
+          WINDOW_CONVERSATION
+        )) as WindowConversationModule;
+        const { replay, session, service, window, delivered } = await startSprocket(
+          scope,
+          'command_output_streaming',
+          { CONSOLA_TEST_REPLAY_PACE_MS: String(ROW_PACE_MS) },
+        );
+        const open = () => {
+          const conversation = openSessionConversation(session, {
+            openPort: async () => {
+              const requestId = randomUUID();
+              const answer = await service.openPort(window, session.id, requestId);
+              return answer.status === 'port'
+                ? { status: 'port', port: delivered.get(requestId) as MessagePort }
+                : answer;
+            },
+            answerFolder: (sessionId, answer) => service.answerFolder(window, sessionId, answer),
+            appDocumentAddress: async () => undefined,
+          });
+          opened.push(conversation);
+          return conversation;
+        };
+
+        const conversation = open();
+        // Before the host's config has come, a row waits for its command to end.
+        expect(conversation.view().itemSource.commandOutput).toBeUndefined();
+        await until(conversation, (view) => view.access.kind === 'question');
+        await conversation.answerFolder('yes');
+        // The host's config says it streams a command's output, so its rows follow it.
+        const { threadModel } = await until(
+          conversation,
+          (view) => view.itemSource.commandOutput !== undefined && view.threadModel !== null,
+        );
+        const threadId = ThreadId.make(session.claudeSessionId);
+        await conversation.runCommand({
+          type: 'send-message',
+          input: {
+            threadId,
+            message: {
+              messageId: MessageId.make(`message:${threadId}:1`),
+              role: 'user',
+              text: replay.text,
+              attachments: [],
+            },
+            modelSelection: {
+              ...replay.variant.modelSelection,
+              instanceId: threadModel?.instanceId,
+            },
+          },
+        });
+        const running = await until(conversation, (view) => commandOf(view)?.status === 'running');
+        const item = commandOf(running);
+        if (item === undefined) throw new Error('The turn ran no command.');
+        const ref = { threadId, itemId: item.id };
+
+        // Followed while it runs, and let go: the follow ends, and nothing is read any more.
+        const told: CommandOutputUpdate[] = [];
+        const source = conversation.view().itemSource;
+        const hearsOutput = new Promise<void>((resolve) => {
+          source.commandOutput?.(ref, (update) => {
+            told.push(update);
+            resolve();
+          });
+        });
+        await hearsOutput;
+        expect(told[0]).toMatchObject({ view: { running: true } });
+        conversation.close();
+        const toldByThen = told.filter((update) => 'view' in update).length;
+        await expect(source.item(ref)).rejects.toHaveProperty('message', CLOSED_WORDS);
+        await expect(source.image(ref, { kind: 'viewed' })).rejects.toHaveProperty(
+          'message',
+          CLOSED_WORDS,
+        );
+        const refused = await new Promise<CommandOutputUpdate>((resolve) => {
+          source.commandOutput?.(ref, resolve);
+        });
+        expect(refused).toHaveProperty('error');
+
+        // The host's own turn ran on: the conversation opened again follows it to its end.
+        const again = open();
+        await until(again, (view) => view.itemSource.commandOutput !== undefined);
+        await until(again, (view) => commandOf(view) !== undefined);
+        const last = await new Promise<CommandOutputUpdate>((resolve) => {
+          again.view().itemSource.commandOutput?.(ref, (update) => {
+            if ('error' in update || !update.view.running) resolve(update);
+          });
+        });
+        expect(last).toMatchObject({ view: { running: false } });
+        expect('view' in last ? last.view.output.text : '').toContain('progress 100%');
+        expect(told.filter((update) => 'view' in update)).toHaveLength(toldByThen);
+
+        // The thread's own copy leaves the output out; the item read whole holds it.
+        const ended = await until(again, (view) => commandOf(view)?.status === 'completed');
+        expect(commandOf(ended)?.output).toBeUndefined();
+        const whole = await again.view().itemSource.item(ref);
+        expect(whole).toMatchObject({ id: ref.itemId });
+        expect(whole?.output).toContain('progress 100%');
+        await until(again, (view) =>
+          (view.conversation?.stream.projection?.runs ?? []).some(
+            (run) => run.status === 'completed',
+          ),
+        );
+      } finally {
+        for (const conversation of opened) conversation.close();
         await Effect.runPromise(Scope.close(scope, Exit.void));
       }
     },

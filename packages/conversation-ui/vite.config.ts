@@ -6,6 +6,7 @@ import { defineConfig } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
 import { registerAppDocument } from './src/testing/appDocumentRegistry.ts';
 import type { AppDocument } from './src/testing/appDocumentRegistry.ts';
+import { sendAppMessage } from './src/testing/appMessage.ts';
 
 /** A one-pixel PNG, what the tests' image server answers every request with. */
 const PIXEL = Buffer.from(
@@ -73,6 +74,8 @@ const browser = () => ({
      * address that server chose for it (`src/testing/appDocuments.ts`).
      */
     appDocument: (_context: unknown, document: AppDocument) => registerAppDocument(document),
+    /** Sends the MCP app host's fixture message, once (`src/testing/appMessage.ts`). */
+    sendAppMessage: () => sendAppMessage(),
   },
 });
 
@@ -108,7 +111,11 @@ export default defineConfig({
             'remark-gfm',
             'rehype-raw',
             'rehype-sanitize',
+            '@shikijs/primitive',
+            '@shikijs/engine-javascript',
           ],
+          // Each grammar is a module of its own with no dependency, loaded as it is asked for.
+          exclude: ['@shikijs/langs'],
         },
         test: {
           name: 'browser',

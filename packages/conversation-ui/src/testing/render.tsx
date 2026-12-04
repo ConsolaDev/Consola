@@ -12,6 +12,8 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach } from 'vite-plus/test';
 
+import { forgetLogStates } from '../log/logState.ts';
+
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
@@ -26,6 +28,8 @@ afterEach(() => {
     act(() => root.unmount());
     container.remove();
   }
+  // The fixtures share one thread: what one test opened is not open in the next.
+  forgetLogStates();
 });
 
 export interface Rendered {

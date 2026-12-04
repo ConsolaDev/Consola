@@ -19,6 +19,7 @@ import {
   isInfoSectionOpen,
   isShelfOpen,
   isSidebarDensity,
+  isToolCallVisibility,
   sanitizeShelfOpen,
   sanitizeInboxFilters,
   useSettingsStore,
@@ -47,6 +48,33 @@ describe('sidebar density', () => {
     useSettingsStore.getState().setSidebarDensity('compact');
     expect(useSettingsStore.getState().sidebarDensity).toBe('compact');
     useSettingsStore.getState().setSidebarDensity('detailed');
+  });
+});
+
+describe('which steps conversations list', () => {
+  it('lists every one by default', () => {
+    expect(useSettingsStore.getInitialState().toolCallVisibility).toBe('showAll');
+  });
+
+  it('is written by its setter, and kept', () => {
+    useSettingsStore.getState().setToolCallVisibility('zen');
+    expect(useSettingsStore.getState().toolCallVisibility).toBe('zen');
+    expect(useSettingsStore.persist.getOptions().partialize?.(useSettingsStore.getState())).toEqual(
+      expect.objectContaining({ toolCallVisibility: 'zen' }),
+    );
+    useSettingsStore.getState().setToolCallVisibility('showAll');
+  });
+
+  it('falls back to every one for a value of another build', () => {
+    expect(isToolCallVisibility('hideSuccessful')).toBe(true);
+    expect(isToolCallVisibility('hideAll')).toBe(true);
+    expect(isToolCallVisibility('hideSome')).toBe(false);
+    const { merge } = useSettingsStore.persist.getOptions();
+    const merged = (toolCallVisibility: unknown) =>
+      merge?.({ toolCallVisibility }, useSettingsStore.getInitialState()).toolCallVisibility;
+    expect(merged('hideAll')).toBe('hideAll');
+    expect(merged('hideSome')).toBe('showAll');
+    expect(merged(undefined)).toBe('showAll');
   });
 });
 

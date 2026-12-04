@@ -16,6 +16,7 @@ import {
 import type { ClaudeReplayMcp } from '@consola/harness-claude/testing';
 import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import type { ThreadTitleGenerationInput } from '@consola/harness-core/server/textGeneration';
+import type { ProviderReplayGate } from '@consola/harness-testing/replayGate';
 import { checkpointWorkspace } from '@consola/harness-testing/replayWorkspace';
 import {
   ORCHESTRATOR_REPLAY_FIXTURES,
@@ -100,6 +101,8 @@ export const replayClaudeDriver = (
   titleRequests: ModelSelection[] = [],
   mcp?: ClaudeReplayMcp,
   cutShort = false,
+  /** Holds the frames it names until a test lets them go. */
+  replayGate?: ProviderReplayGate,
 ): AnyProviderDriver<HostDriversEnv> => ({
   ...hostClaudeDriver,
   create: (input) =>
@@ -111,7 +114,7 @@ export const replayClaudeDriver = (
         return REPLAY_TITLE;
       },
       mcp,
-      { cutShort },
+      { cutShort, ...(replayGate === undefined ? {} : { replayGate }) },
     ),
 });
 
@@ -170,9 +173,10 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
     readonly cutShort?: boolean;
     /** Sees every frame the adapter sends the SDK (the replay's `onOutbound`). */
     readonly onOutbound?: (frame: unknown) => void;
+    readonly replayGate?: ProviderReplayGate;
   } = {},
 ) {
-  const { cutShort = false, onOutbound } = options;
+  const { cutShort = false, onOutbound, replayGate } = options;
   const instance = yield* created;
   // A replay with an MCP app keeps its CLI's session open after the turn, as a live CLI does, so
   // the app's calls find it running. One cut short plays on a cursor its close does not check
@@ -183,6 +187,7 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
       : ClaudeReplayHarness.makeAdapter(transcript, {
           ...(mcp === undefined ? {} : { mcp, holdOpen: true }),
           ...(onOutbound === undefined ? {} : { onOutbound }),
+          ...(replayGate === undefined ? {} : { replayGate }),
         })
   ).pipe(Effect.orDie);
   return {

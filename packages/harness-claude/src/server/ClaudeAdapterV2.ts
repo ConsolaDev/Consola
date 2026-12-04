@@ -4,8 +4,10 @@ import {
   toolOutputImages,
 } from '@consola/harness-core/shared/toolOutput';
 import { makeProviderTextDeltaCoalescer } from '@consola/harness-core/server/ProviderTextDeltaCoalescer';
+import { claudeEditLineCounts, decodeClaudeFileEditResult } from './claudeEditCounts.ts';
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from './ClaudeTaskOutputTail.ts';
 import {
+  commandDescription,
   dynamicToolTitle,
   formatReadToolLabel,
   formatSearchToolLabel,
@@ -4557,25 +4559,6 @@ function claudeNativeToolOutputText(output: ClaudeNativeToolOutput): string {
   return typeof value === 'string' ? value : value === undefined ? '' : jsonStringifyForTool(value);
 }
 
-const decodeClaudeFileEditResult = Schema.decodeUnknownOption(
-  Schema.Struct({
-    type: Schema.optional(Schema.String),
-    filePath: Schema.String,
-    content: Schema.optional(Schema.String),
-    structuredPatch: Schema.mutable(
-      Schema.Array(
-        Schema.Struct({
-          oldStart: Schema.Number,
-          oldLines: Schema.Number,
-          newStart: Schema.Number,
-          newLines: Schema.Number,
-          lines: Schema.mutable(Schema.Array(Schema.String)),
-        }),
-      ),
-    ),
-  }),
-);
-
 function claudeFileChangeText(output: ClaudeNativeToolOutput): string {
   const result =
     output.type === 'structured_tool_use_result'
@@ -4613,6 +4596,24 @@ function claudeCommandOutputText(output: ClaudeNativeToolOutput): string {
     }
   }
   return claudeNativeToolOutputText(output);
+}
+
+// The first line of a failed Bash result. A command that was stopped has the line too, with
+// Claude's note of it under it: that is the signal it was stopped with, not how it ended.
+const CLAUDE_EXIT_CODE_LINE = /^Exit code ([1-9]\d{0,2})(?:\r?\n(?<rest>[\s\S]*))?$/;
+const CLAUDE_INTERRUPTED_NOTE = /^\[Request interrupted by user/m;
+
+/** The exit code of a failed command, where Claude says one in its own form. */
+function claudeFailedCommandExitCode(toolResult: ClaudeToolResultContentBlock): number | undefined {
+  if (toolResult.type !== 'tool_result' || toolResult.is_error !== true) return undefined;
+  const { content } = toolResult;
+  const first = Array.isArray(content) ? content[0] : undefined;
+  const text =
+    typeof content === 'string' ? content : first?.type === 'text' ? first.text : undefined;
+  const match = text === undefined ? null : CLAUDE_EXIT_CODE_LINE.exec(text);
+  if (match === null || CLAUDE_INTERRUPTED_NOTE.test(match.groups?.rest ?? '')) return undefined;
+  const code = Number(match[1]);
+  return code <= 255 ? code : undefined;
 }
 
 // Claude Code wraps a foreground Agent result in notes for the parent model, not the report: the
@@ -8009,6 +8010,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           readonly updatedAt: DateTime.Utc;
           readonly presentation: ClaudeToolPresentation | undefined;
           readonly toolNonExecutionKind?: string;
+          readonly exitCode?: number | undefined;
         }) => {
           const completedAt = input.status === 'running' ? null : input.updatedAt;
           const nodeId = idAllocator.derive.nodeFromProviderItem({
@@ -8056,6 +8058,13 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                     : undefined,
               })
             : undefined;
+          // Claude says what a command is for (`description`): its row's title while it runs and
+          // after. An approval of the command still shows the command itself.
+          const commandTitle =
+            input.classification.itemType === 'command_execution' ||
+            input.classification.normalizedName === 'monitor'
+              ? commandDescription(nativeToolInput)
+              : undefined;
           const itemBase = {
             ...(input.toolNonExecutionKind === undefined
               ? {}
@@ -8075,6 +8084,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               readPath !== undefined
                 ? formatReadToolLabel(readPath)
                 : (searchTitle ??
+                  commandTitle ??
                   dynamicToolTitle(input.toolName, nativeToolInput) ??
                   input.presentation?.title ??
                   null),
@@ -8126,6 +8136,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                   type: 'command_execution',
                   input: commandInputFromClaudeTool(input.toolName, input.toolInput),
                   ...(outputText.length === 0 ? {} : { output: outputText }),
+                  ...(input.exitCode === undefined ? {} : { exitCode: input.exitCode }),
                 }
               : itemType === 'file_change'
                 ? {
@@ -8133,6 +8144,16 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                     type: 'file_change',
                     fileName: fileNameFromClaudeTool(input.toolName, input.toolInput),
                     ...(outputText.length === 0 ? {} : { diffStr: outputText }),
+                    ...(input.status === 'completed'
+                      ? claudeEditLineCounts({
+                          tool: input.classification.normalizedName,
+                          input: nativeToolInput,
+                          result:
+                            input.output.type === 'structured_tool_use_result'
+                              ? input.output.value
+                              : undefined,
+                        })
+                      : {}),
                   }
                 : itemType === 'web_search'
                   ? {
@@ -9760,6 +9781,14 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             (toolNonExecutionKind === 'user-rejected' &&
               input.context !== null &&
               (yield* Ref.get(interruptedTurns)).has(input.context.providerTurnId));
+          const status =
+            toolNonExecutionKind === 'cancelled' || toolNonExecutionKind === 'interrupted'
+              ? toolNonExecutionKind
+              : isClaudeToolResultError(input.toolResult)
+                ? stopped
+                  ? 'interrupted'
+                  : 'failed'
+                : 'completed';
           yield* stopTaskOutputTail(toolCall.nativeItemId);
           yield* emitToolCallArtifacts(
             buildToolCallArtifacts({
@@ -9774,14 +9803,12 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               parentNodeId: toolCall.parentNodeId,
               ordinal: toolCall.ordinal,
               output: input.output,
-              status:
-                toolNonExecutionKind === 'cancelled' || toolNonExecutionKind === 'interrupted'
-                  ? toolNonExecutionKind
-                  : isClaudeToolResultError(input.toolResult)
-                    ? stopped
-                      ? 'interrupted'
-                      : 'failed'
-                    : 'completed',
+              status,
+              // A call that never ran, or was stopped, has no exit code of its own.
+              exitCode:
+                status === 'failed' && toolNonExecutionKind === undefined
+                  ? claudeFailedCommandExitCode(input.toolResult)
+                  : undefined,
               ...(toolNonExecutionKind === undefined ? {} : { toolNonExecutionKind }),
               startedAt: toolCall.startedAt,
               updatedAt: input.completedAt,

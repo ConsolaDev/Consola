@@ -1,11 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off - A session's project is named after its folder, and its saved MCP app documents are read from where the orchestration saved them.
 import { constants, open } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { CommandId, ProjectId, ThreadId } from '@consola/conversation';
+import {
+  CommandId,
+  OrchestrationV2CommandOutputError,
+  ProjectId,
+  ThreadId,
+} from '@consola/conversation';
 import type {
   ChatImageAttachment,
   ModelSelection,
   OrchestrationV2Command,
+  OrchestrationV2CommandOutputFrame,
   OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
@@ -15,6 +21,7 @@ import type {
 } from '@consola/conversation';
 import type { AttachmentReadChunk } from '@consola/conversation/attachmentRead';
 import type { SessionSideChat } from '@consola/conversation/sideChats';
+import type { TurnItemImage, TurnItemImageChunk } from '@consola/conversation/turnItemImage';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -37,6 +44,7 @@ import * as ServerConfig from '@consola/orchestration/config.ts';
 import * as McpAppRequests from '@consola/orchestration/mcpApps/McpAppRequests.ts';
 import { isActiveRun } from '@consola/orchestration/orchestration-v2/CommandPolicy.ts';
 import { projectTurnItemForDetail } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
+import * as CommandOutputHub from '@consola/orchestration/orchestration-v2/CommandOutputHub.ts';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
@@ -69,6 +77,7 @@ import {
 } from './orchestration.ts';
 import type { layerComposition } from './orchestration.ts';
 import type { OrchestrationOptions } from './orchestration.ts';
+import { OutputImages, outputImageOf, readViewedImage } from './turnItemImages.ts';
 
 /** One stored event of the thread: `{ sequence, event }`, and the command that caused it. */
 export type ThreadEvent = OrchestrationV2StoredEvent;
@@ -187,6 +196,25 @@ export type ThreadHandle = {
    */
   turnItem(itemId: TurnItemId): Effect.Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>;
   /**
+   * One of the thread's commands' output, for a client that shows its row open (t3's
+   * `orchestration.subscribeCommandOutput`, the orchestration's `CommandOutputHub`): the bounded
+   * tail, then what the command prints as it runs, then its final output, which ends the stream.
+   * Fails for an item that is not one of the thread's commands.
+   */
+  commandOutput(
+    itemId: TurnItemId,
+  ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  /**
+   * One image of one of the thread's items from `offset` (`turnItems.readImage`,
+   * `turnItemImages.ts`): the file its tool opened, at the path the item's own record names, or one
+   * of its result's images. Null when there is none to read, whatever the reason.
+   */
+  turnItemImage(
+    itemId: TurnItemId,
+    image: TurnItemImage,
+    offset: number,
+  ): Effect.Effect<TurnItemImageChunk | null, ThreadRuntimeError>;
+  /**
    * An MCP app's document as the orchestration saved it (`McpAppSnapshot`, which the tool's item
    * then names by its attachment id), read from where it saved it: its bytes, or null when no
    * document is saved under that id (one that names none, or one removed since), and when the file
@@ -263,6 +291,42 @@ export type SideChats = {
     threadId: ThreadId,
     itemId: TurnItemId,
   ): Effect.Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>;
+  /**
+   * One of a side chat's commands' output (`ThreadHandle.commandOutput`'s, for the side chat).
+   * Fails for a thread that is not one of them.
+   */
+  commandOutput(
+    threadId: ThreadId,
+    itemId: TurnItemId,
+  ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  /**
+   * One image of a side chat's item (`ThreadHandle.turnItemImage`'s, for the side chat), or null
+   * for an item it has not, or a thread that is not one of them.
+   */
+  turnItemImage(
+    threadId: ThreadId,
+    itemId: TurnItemId,
+    image: TurnItemImage,
+    offset: number,
+  ): Effect.Effect<TurnItemImageChunk | null, ThreadRuntimeError>;
+};
+
+/** What a client reads of one thread's items, whichever thread it is (`makeItemReads`). */
+type ItemReads = {
+  item(
+    threadId: ThreadId,
+    itemId: TurnItemId,
+  ): Effect.Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>;
+  commandOutput(
+    threadId: ThreadId,
+    itemId: TurnItemId,
+  ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
+  image(
+    threadId: ThreadId,
+    itemId: TurnItemId,
+    image: TurnItemImage,
+    offset: number,
+  ): Effect.Effect<TurnItemImageChunk | null, ThreadRuntimeError>;
 };
 
 /**
@@ -400,6 +464,7 @@ export class ThreadRuntimeError extends Schema.TaggedError<ThreadRuntimeError>()
       'events',
       'read an item',
       'read an attachment',
+      'read an image',
       'read its side chats',
       'stop',
     ]),
@@ -668,6 +733,7 @@ const SIDE_CHAT_LIST_EVENTS: ReadonlySet<string> = new Set([
  */
 const followSideChats = Effect.fn('ThreadRuntime.followSideChats')(function* (
   orchestrator: Orchestrator.OrchestratorV2['Service'],
+  reads: ItemReads,
   threadId: ThreadId,
   failed: (operation: ThreadRuntimeError['operation']) => (cause: unknown) => ThreadRuntimeError,
 ) {
@@ -766,17 +832,77 @@ const followSideChats = Effect.fn('ThreadRuntime.followSideChats')(function* (
       return readable;
     }),
     turnItem: Effect.fn('SideChats.turnItem')(function* (id, itemId) {
-      if ((yield* sideChatOf(id)) === null) return null;
-      const item = yield* orchestrator
-        .getTurnItem({ threadId: id, itemId })
-        .pipe(Effect.mapError(failed('read an item')));
-      return item === null ? null : projectTurnItemForDetail(item);
+      return (yield* sideChatOf(id)) === null ? null : yield* reads.item(id, itemId);
+    }),
+    commandOutput: (id, itemId) =>
+      Stream.unwrap(
+        sideChatOf(id).pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.map((shell) =>
+            shell === null
+              ? Stream.fail(commandOutputRefused(id))
+              : reads.commandOutput(id, itemId),
+          ),
+        ),
+      ),
+    turnItemImage: Effect.fn('SideChats.turnItemImage')(function* (id, itemId, image, offset) {
+      return (yield* sideChatOf(id)) === null
+        ? null
+        : yield* reads.image(id, itemId, image, offset);
     }),
   };
   return sideChats;
 });
 
 const byId = (chat: SessionSideChat): string => chat.threadId;
+
+/**
+ * Reads of a thread's items for a client, over the session's folder (`cwd`). Whether the client may
+ * read the thread is the caller's to ask first.
+ */
+const makeItemReads = (
+  orchestrator: Orchestrator.OrchestratorV2['Service'],
+  commandOutput: CommandOutputHub.CommandOutputHub['Service'],
+  cwd: string,
+  failed: (operation: ThreadRuntimeError['operation']) => (cause: unknown) => ThreadRuntimeError,
+  images: OutputImages = new OutputImages(),
+): ItemReads => ({
+  item: (threadId, itemId) =>
+    orchestrator.getTurnItem({ threadId, itemId }).pipe(
+      Effect.map((item) => (item === null ? null : projectTurnItemForDetail(item))),
+      Effect.mapError(failed('read an item')),
+    ),
+  commandOutput: (threadId, itemId) => commandOutput.subscribe({ threadId, itemId }),
+  // Read whole, not projected for detail, which leaves an image's data out.
+  image: (threadId, itemId, image, offset) =>
+    Effect.suspend(() => {
+      const output = image.kind === 'output' ? image : null;
+      const key = `${threadId}/${itemId}/${output?.index ?? ''}`;
+      const kept = output === null ? null : images.kept(key, offset);
+      if (kept !== null) return Effect.succeed(images.chunk(key, kept, offset));
+      return orchestrator.getTurnItem({ threadId, itemId }).pipe(
+        Effect.mapError(failed('read an image')),
+        Effect.flatMap((item) => {
+          if (item === null) return Effect.succeed(null);
+          if (output === null) {
+            return Effect.tryPromise({
+              try: () => readViewedImage(item, offset, cwd),
+              catch: failed('read an image'),
+            });
+          }
+          const whole = outputImageOf(item, output.index);
+          return Effect.succeed(whole === null ? null : images.chunk(key, whole, offset));
+        }),
+      );
+    }),
+});
+
+/** What a client asking for another thread's command is told. */
+export const commandOutputRefused = (threadId: ThreadId): OrchestrationV2CommandOutputError =>
+  new OrchestrationV2CommandOutputError({
+    threadId,
+    message: `This host serves one thread, not ${threadId}.`,
+  });
 
 /**
  * Opens a session on a built composition in the caller's scope: points the composition's text
@@ -932,7 +1058,14 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
 
   // The session's side chats (CON-262), for a session nothing was added to: an agent run's threads
   // are the host's, and its children read-only.
-  const sideChats = added === null ? yield* followSideChats(orchestrator, threadId, failed) : null;
+  const reads = makeItemReads(
+    orchestrator,
+    Context.get(context, CommandOutputHub.CommandOutputHub),
+    spec.cwd,
+    failed,
+  );
+  const sideChats =
+    added === null ? yield* followSideChats(orchestrator, reads, threadId, failed) : null;
   // A side chat's start and the removal of an unused one join the program's commands.
   const offered: ReadonlySet<string> =
     sideChats === null ? policy.commands : new Set([...policy.commands, ...SIDE_CHAT_COMMANDS]);
@@ -1091,11 +1224,9 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
           })
         : Effect.succeed(null),
     mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
-    turnItem: (itemId) =>
-      orchestrator.getTurnItem({ threadId, itemId }).pipe(
-        Effect.map((item) => (item === null ? null : projectTurnItemForDetail(item))),
-        Effect.mapError(failed('read an item')),
-      ),
+    turnItem: (itemId) => reads.item(threadId, itemId),
+    commandOutput: (itemId) => reads.commandOutput(threadId, itemId),
+    turnItemImage: (itemId, image, offset) => reads.image(threadId, itemId, image, offset),
     appDocument: (attachmentId) => {
       const path = resolveAttachmentPathById({
         attachmentsDir: config.attachmentsDir,

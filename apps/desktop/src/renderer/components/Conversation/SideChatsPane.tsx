@@ -4,10 +4,12 @@ import { SideChatView } from '@consola/conversation-ui';
 import type { ComposerMenusSource } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
+import type { TabFacts } from '../../sidePanel/tabKinds';
 import { conversationBridge } from '../../services/conversationBridge';
-import type { Session } from '../../../shared/workspace';
 import { sessionConversationFor } from '../../services/sessionConversation';
 import type { SideChatFollow } from '../../services/sessionConversation';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { useSessionFolder } from './sessionFolder';
 
 /** What a side chat's own composer says of `/side`: side chats do not nest (t3's words). */
 export const SIDE_CHATS_DO_NOT_NEST = 'Side chats cannot start side chats.';
@@ -31,16 +33,15 @@ const NOT_FOLLOWED: SideChatFollow = {
  *
  * Its composer runs its commands through the conversation, as the pane's do (each names the side
  * chat's thread, which the host serves to this session alone), with the same menus but `/side`,
- * which a side chat refuses, and attachments, which the host stores for a side chat too. An MCP
- * app in a side chat draws as its tool's plain row: main serves an app's document for the
- * session's own thread alone.
+ * which a side chat refuses, and attachments, which the host stores for a side chat too. Its
+ * timeline reads an opened row, shortens its paths and opens an edited file as the pane's does:
+ * a side chat works in the session's own folder. An MCP app in a side chat draws as its tool's
+ * plain row: main serves an app's document for the session's own thread alone.
  */
-export default function SideChatsPane({
-  session,
-}: {
-  session: Pick<Session, 'id' | 'claudeSessionId'>;
-}) {
-  const { id, claudeSessionId } = session;
+export default function SideChatsPane({ facts }: { facts: TabFacts }) {
+  const { id, claudeSessionId } = facts.session;
+  const folder = useSessionFolder(facts);
+  const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
   const conversation = useMemo(
     () => sessionConversationFor({ id, claudeSessionId }),
     [id, claudeSessionId],
@@ -104,6 +105,9 @@ export default function SideChatsPane({
                 loadLocalImage,
                 loadAttachmentImage,
                 skills: view.composerCatalog.skills,
+                itemSource: view.itemSource,
+                toolCallVisibility,
+                ...folder,
                 'aria-label': 'Side chat',
               }
         }

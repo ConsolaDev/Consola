@@ -60,6 +60,12 @@ takes as an input. The host creates every driver with usage access refused
 behind that gate. Keep it there: a read of a CLI's login that no seam can turn
 off is the host's to refuse, and it can refuse only what asks.
 
+**A command's title is what the agent says it is for.** OpenCode's `bash` tool
+takes a `description`, which the row shows from the moment the call starts
+(`openCodeToolTurnItem`, through harness-core's `commandDescription`). With
+none, the title is OpenCode's own. It is the agent's own words, so an approval
+shows the command itself.
+
 ## Where each file came from
 
 Every file of `provider-opencode`, moved whole (`git mv`, its history
