@@ -266,7 +266,7 @@ describe('ThreadRuntime', () => {
 
   // A message that defers its start for a worktree would wait in `preparing` for good where
   // nothing makes worktrees: the session host (and a machine host with no worktrees folder) has no
-  // `OpenPolicy.worktrees`, so it is refused before t3 sees it.
+  // `OpenPolicy.worktrees`, so it is refused before the orchestration sees it.
   it(
     'refuses a message that defers its start for a worktree where nothing makes worktrees',
     () =>
