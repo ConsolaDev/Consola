@@ -418,7 +418,10 @@ run that carries it (`QueuedMessage`).
   four (`DEFAULT_APPROVAL_OPTIONS`), whose `cancel` reads "Decline and stop",
   since it also stops the turn (Claude's adapter answers it with
   `interrupt: true`). Questions are a form (a radio or a checkbox per option,
-  the person's own words where the question takes them). A request the
+  the person's own words where the question takes them, as the last row). An
+  option is its whole row; a label's closing "(Recommended)" is drawn as a
+  badge, and what is sent stays the option's own value. The questions scroll
+  past half the window's height, so the card's button stays in view. A request the
   provider no longer waits on (an asynchronous question, such as Codex's, or
   any request still pending when the host restarted, which recovery turns into
   one) is answered the same way, and the orchestrator sends the answer on as
