@@ -42,17 +42,20 @@ import type { UsageLog } from '../sidePanel/usage';
  *
  * Three things are decided here so that nothing happens without the person:
  *
- * - **Only the person bringing a kind on screen counts, and only it asks for
- *   focus.** `openKind`, `pressShortcut`, `bringToFront` and
+ * - **Only the person bringing a kind to the front counts, and only it asks
+ *   for focus.** `openKind`, `pressShortcut`, `bringToFront` and
  *   `choosePlaceholder` share one rule: a use is recorded and `focusRequest`
  *   set only when the kind was not in front in the session's panel before
  *   the action and is after it (`isInFront`). A kind already in front mounts
  *   nothing new, so a request then would sit unconsumed until some later
- *   mount took it. A request names its session, and only a view of that
- *   session takes it, so a shell in front in another session never takes the
- *   keyboard after a switch. Restoring layouts at launch, switching sessions
- *   and following another window's write call no action, so a view they
- *   mount counts nothing and finds no request.
+ *   mount took it. What the person asked for can land in a session that is
+ *   no longer on screen (a side chat the host started after they moved on):
+ *   it counts and asks the same, and the request names its session, so only
+ *   a view of that session can take it, within `FOCUS_REQUEST_TTL_MS`. A
+ *   shell in front in another session never takes the keyboard after a
+ *   switch. Restoring layouts at launch, switching sessions and following
+ *   another window's write call no action, so a view they mount counts
+ *   nothing and finds no request.
  * - **The "+" list asks for focus by the same rule, and counts nothing.**
  *   The placeholder is not a kind, so no use is recorded for it, but when
  *   the person's own action brings it on screen in front where it was not
