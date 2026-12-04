@@ -99,7 +99,28 @@ describe('conversationFacts', () => {
       generatedTitle: null,
       lastPersonActAt: null,
       hasRuns: false,
+      worktreePath: null,
+      branch: null,
     });
+  });
+
+  it('reads the folder the thread works in: its worktree and branch, or none', () => {
+    expect(
+      conversationFacts(
+        projection({
+          thread: {
+            worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
+            branch: 'consola/fix-search',
+          },
+        }),
+      ),
+    ).toMatchObject({
+      worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
+      branch: 'consola/fix-search',
+    });
+    expect(
+      conversationFacts(projection({ thread: { worktreePath: null, branch: 'main' } })),
+    ).toMatchObject({ worktreePath: null, branch: 'main' });
   });
 
   it('reads a turn under way as working, and one waiting on the person as needs-attention', () => {
@@ -256,6 +277,11 @@ describe('conversationFacts', () => {
     expect(failed.limitStop).toBeNull();
     expect(sameFacts(failed, { ...failed })).toBe(true);
     expect(sameFacts(failed, { ...failed, failure: null })).toBe(false);
+    // A move to a worktree, or a renamed branch, is news too.
+    expect(sameFacts(failed, { ...failed, worktreePath: '/wt/catalog-portal-1a2b3c4d' })).toBe(
+      false,
+    );
+    expect(sameFacts(failed, { ...failed, branch: 'consola/fix-search' })).toBe(false);
   });
 });
 
@@ -269,6 +295,8 @@ describe("a session's side chats (CON-262)", () => {
     generatedTitle: 'Flaky search test',
     lastPersonActAt: 1000,
     hasRuns: true,
+    worktreePath: null,
+    branch: 'main',
     ...changes,
   });
 
@@ -302,6 +330,8 @@ describe("a session's side chats (CON-262)", () => {
         firstMessage: 'Which file holds the parser?',
         generatedTitle: 'Parser question',
         limitStop: { runId: 'run-side', at: 4000 },
+        worktreePath: '/wt/catalog-portal-side',
+        branch: 'consola/side',
       }),
     ]);
     expect(combined).toMatchObject({
@@ -309,6 +339,9 @@ describe("a session's side chats (CON-262)", () => {
       firstMessage: 'Fix the flaky search test',
       generatedTitle: 'Flaky search test',
       limitStop: null,
+      // Where the session works is its thread's: a side chat never moves it.
+      worktreePath: null,
+      branch: 'main',
     });
   });
 });

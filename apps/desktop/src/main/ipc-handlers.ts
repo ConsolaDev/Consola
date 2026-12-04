@@ -279,6 +279,7 @@ import { automationsShown, labs } from './labs';
 import { noticeTarget } from './automations/noticeTarget';
 import { setupConversationSignIn } from './harnessSignIn/signInIpc';
 import { setupConversations } from './machineHost/conversationIpc';
+import { sessionFolder } from './machineHost/ConversationService';
 import type { Conversations } from './machineHost/conversationIpc';
 
 // One terminal per session tab, kept alive while the session is open
@@ -1401,6 +1402,22 @@ export function setupIpcHandlers(): boolean {
     },
     namer: {
       conversationChanged: (sessionId, facts) => sessionNamer.conversationChanged(sessionId, facts),
+    },
+    // Git state belongs to the checkout the thread edits: its own worktree, or the session's
+    // folder, which clears the record (`recordAgentCwd`, still its one writer).
+    folder: {
+      moved: (sessionId, worktreePath) => {
+        const located = findSessionById(workspaces.getAll(), sessionId);
+        if (!located?.session.onMachineHost) return;
+        const reported = worktreePath ?? sessionFolder(located.workspace, located.session);
+        if (!reported) return;
+        try {
+          workspaces.recordAgentCwd(located.workspace.id, sessionId, reported);
+        } catch (error) {
+          // Runs from a follower's reading, where a throw would be uncaught.
+          console.error('Could not record where a conversation works:', error);
+        }
+      },
     },
   });
   const attentionSessions = new SessionSource({

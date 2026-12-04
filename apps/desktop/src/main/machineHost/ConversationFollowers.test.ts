@@ -12,6 +12,8 @@ const FACTS: ConversationFacts = {
   generatedTitle: null,
   lastPersonActAt: 1000,
   hasRuns: true,
+  worktreePath: null,
+  branch: null,
 };
 
 /** A relay that records its socket's session, and closes when told. */

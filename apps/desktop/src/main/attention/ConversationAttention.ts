@@ -30,6 +30,11 @@ import type { ConversationFacts, ConversationStop } from '../machineHost/followe
  *   `askedAt` says when it was asked, and the snoozer wakes only for one asked after the snooze.
  * - **Names.** The first message and the host's generated title go to the namer, which writes
  *   them by compare-and-set.
+ * - **The folder.** Where the session's thread works (its own worktree, or null for the session's
+ *   folder) goes to `folder.moved` on the first reading and on every change, for a conversation on
+ *   the machine host alone: main records it as the session's `agentCwd`
+ *   (`WorkspaceService.recordAgentCwd`, still its one writer), so every git view follows the
+ *   thread. A follower that stops says nothing of it: the record keeps where it last worked.
  */
 
 export interface ConversationAttentionDeps {
@@ -49,6 +54,10 @@ export interface ConversationAttentionDeps {
       sessionId: string,
       facts: Pick<ConversationFacts, 'firstMessage' | 'generatedTitle'>,
     ): void;
+  };
+  folder: {
+    /** The conversation's thread works in `worktreePath` now, or (null) in the session's folder. */
+    moved(sessionId: string, worktreePath: string | null): void;
   };
 }
 
@@ -116,6 +125,12 @@ export class ConversationAttention {
     }
     if (failure && added(failure, previous?.failure)) {
       this.deps.snoozer.turnFailed(sessionId, { at: failure.at });
+    }
+    if (
+      located.session.onMachineHost === true &&
+      (previous === undefined || previous.worktreePath !== next.worktreePath)
+    ) {
+      this.deps.folder.moved(sessionId, next.worktreePath);
     }
     if (
       next.firstMessage !== (previous?.firstMessage ?? null) ||

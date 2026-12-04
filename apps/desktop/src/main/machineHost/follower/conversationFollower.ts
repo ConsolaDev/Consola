@@ -215,6 +215,8 @@ export function readConversation(
       generatedTitle: generatedTitleOf(projection),
       lastPersonActAt: lastPersonActAtOf(projection),
       hasRuns: projection.runs.length > 0,
+      worktreePath: projection.thread.worktreePath ?? null,
+      branch: projection.thread.branch ?? null,
     },
     readAgainAt: owesWake ? wakeDue : null,
   };
@@ -236,8 +238,9 @@ const URGENCY = { 'needs-attention': 2, working: 1, ready: 0 } as const;
  * approval or a question in one waits on the person as one in its thread does, so the session
  * needs attention while any of them asks (since the newest question), and is working while any
  * of them runs. The person's act in a side chat (a message, an answer) is theirs too. Everything
- * else (a usage-limit stop, a failure, the first message, the title, whether it ran) is the
- * session's thread's alone: a side chat's turn neither names nor stops the session.
+ * else (a usage-limit stop, a failure, the first message, the title, whether it ran, the folder it
+ * works in) is the session's thread's alone: a side chat's turn neither names, stops nor moves the
+ * session.
  */
 export function withSideChats(
   session: ConversationFacts,
@@ -277,7 +280,9 @@ export function sameFacts(a: ConversationFacts, b: ConversationFacts): boolean {
     a.firstMessage === b.firstMessage &&
     a.generatedTitle === b.generatedTitle &&
     a.lastPersonActAt === b.lastPersonActAt &&
-    a.hasRuns === b.hasRuns
+    a.hasRuns === b.hasRuns &&
+    a.worktreePath === b.worktreePath &&
+    a.branch === b.branch
   );
 }
 

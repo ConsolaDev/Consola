@@ -14,6 +14,8 @@ const FACTS: ConversationFacts = {
   generatedTitle: null,
   lastPersonActAt: null,
   hasRuns: false,
+  worktreePath: null,
+  branch: null,
 };
 const facts = (overrides: Partial<ConversationFacts> = {}): ConversationFacts => ({
   ...FACTS,
@@ -22,6 +24,8 @@ const facts = (overrides: Partial<ConversationFacts> = {}): ConversationFacts =>
 
 let workspace: Workspace;
 let calls: string[];
+/** Each move of a session's folder the attention reported, apart from `calls`. */
+let moves: string[];
 let attention: ConversationAttention;
 
 beforeEach(() => {
@@ -37,6 +41,7 @@ beforeEach(() => {
     ],
   });
   calls = [];
+  moves = [];
   attention = new ConversationAttention({
     getWorkspaces: () => [workspace],
     emit: (instanceId, status: TerminalStatus) => calls.push(`emit ${instanceId} ${status}`),
@@ -52,6 +57,9 @@ beforeEach(() => {
     namer: {
       conversationChanged: (sessionId, named) =>
         calls.push(`name ${sessionId} ${named.firstMessage} / ${named.generatedTitle}`),
+    },
+    folder: {
+      moved: (sessionId, worktreePath) => moves.push(`${sessionId} ${worktreePath}`),
     },
   });
 });
@@ -70,6 +78,7 @@ describe('ConversationAttention', () => {
       usageLimits: { threadStopped: () => undefined, threadCleared: () => undefined },
       snoozer: { turnFailed: () => undefined, personActed: () => undefined },
       namer: { conversationChanged: () => undefined },
+      folder: { moved: () => undefined },
     });
     attention.facts('c', facts({ status: 'needs-attention', askedAt: 500 }));
     attention.facts('c', facts({ status: 'working' }));
@@ -154,6 +163,31 @@ describe('ConversationAttention', () => {
     attention.facts('c', facts());
     attention.facts('c', facts({ lastPersonActAt: 1000, status: 'working' }));
     expect(calls.filter((call) => call.startsWith('person'))).toEqual(['person inst-c']);
+  });
+
+  it('reports where the thread works as it moves, from its first reading on', () => {
+    const tree = '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d';
+    // The first reading says where it works, even in the session's own folder: a record left
+    // naming a worktree the thread no longer works in is cleared.
+    attention.facts('c', facts());
+    attention.facts('c', facts({ status: 'working' }));
+    attention.facts('c', facts({ worktreePath: tree, branch: 'consola/1a2b3c4d' }));
+    // A renamed branch in the same folder moves nothing.
+    attention.facts('c', facts({ worktreePath: tree, branch: 'consola/fix-search' }));
+    // Back to the session's folder: null, which clears the record through the launch folder.
+    attention.facts('c', facts({ worktreePath: null, branch: 'main' }));
+    expect(moves).toEqual(['c null', `c ${tree}`, 'c null']);
+    // A follower that stops says nothing of the folder: the record keeps it.
+    attention.facts('c', null);
+    expect(moves).toHaveLength(3);
+  });
+
+  it('reports a folder only for a conversation on the machine host', () => {
+    workspace = makeWorkspace({
+      sessions: [makeSession({ id: 't', instanceId: 'inst-t', kind: 'interactive' })],
+    });
+    attention.facts('t', facts({ worktreePath: '/wt/catalog-portal-1a2b3c4d' }));
+    expect(moves).toEqual([]);
   });
 
   it('tells the namer the first message and the generated title as they change', () => {
