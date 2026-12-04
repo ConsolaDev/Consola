@@ -75,6 +75,13 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterV2RuntimeWorkspace),
+  /**
+   * The project's root, when the turn runs elsewhere (`cwd` is a worktree of it). The checkout the
+   * person trusts is the root, not the worktree, whose branch may hold commits they never saw, so
+   * an adapter whose CLI can load a project's configuration from another folder than `cwd` loads
+   * it from here (Claude's `projectConfigRoot`). Absent while the turn runs in the root itself.
+   */
+  projectRoot: Schema.optional(Schema.String),
 });
 export type ProviderAdapterV2RuntimePolicy = typeof ProviderAdapterV2RuntimePolicy.Type;
 

@@ -12,6 +12,8 @@ import { exhaustedUsageWindow } from '@consola/harness-core/shared/usageLimits';
 import { fallbackTextGenerationModelSelection } from '../shared/serverSettings.ts';
 import * as ServerSettings from '../serverSettings.ts';
 import type {
+  BranchNameGenerationInput,
+  BranchNameGenerationResult,
   ProviderTextGeneration,
   ThreadTitleGenerationInput,
   ThreadTitleGenerationResult,
@@ -50,8 +52,21 @@ export interface ThreadTitleRequest extends ThreadTitleGenerationInput {
   readonly instanceOnly?: boolean | undefined;
 }
 
+/**
+ * A branch name asked of the router, kept to its selection's instance by `instanceOnly` as a
+ * title is (`ThreadTitleRequest`): a conversation's worktree branch is named on the thread's own
+ * instance, never another account's. The harness never sees it.
+ */
+export interface BranchNameRequest extends BranchNameGenerationInput {
+  readonly instanceOnly?: boolean | undefined;
+}
+
 /** The harnesses' text generation, each request routed to the instance its selection names. */
-export interface TextGenerationShape extends Omit<ProviderTextGeneration, 'generateThreadTitle'> {
+export interface TextGenerationShape
+  extends Omit<ProviderTextGeneration, 'generateThreadTitle' | 'generateBranchName'> {
+  readonly generateBranchName: (
+    input: BranchNameRequest,
+  ) => Effect.Effect<BranchNameGenerationResult, TextGenerationError>;
   readonly generateThreadTitle: (
     input: ThreadTitleRequest,
   ) => Effect.Effect<ThreadTitleGenerationResult, TextGenerationError>;
@@ -214,14 +229,17 @@ export const make = Effect.gen(function* () {
         (service, modelSelection) => service.generatePrContent({ ...input, modelSelection }),
       );
     }),
-    generateBranchName: Effect.fn('TextGeneration.generateBranchName')((input) => {
-      return generate(
-        'generateBranchName',
-        input.modelSelection,
-        input.projectId,
-        (service, modelSelection) => service.generateBranchName({ ...input, modelSelection }),
-      );
-    }),
+    generateBranchName: Effect.fn('TextGeneration.generateBranchName')(
+      ({ instanceOnly, ...input }) => {
+        return generate(
+          'generateBranchName',
+          input.modelSelection,
+          input.projectId,
+          (service, modelSelection) => service.generateBranchName({ ...input, modelSelection }),
+          instanceOnly === true,
+        );
+      },
+    ),
     generateReviewGuide: Effect.fn('TextGeneration.generateReviewGuide')((input) => {
       return generate(
         'generateReviewGuide',

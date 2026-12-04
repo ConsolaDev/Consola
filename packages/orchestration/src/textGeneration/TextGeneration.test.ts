@@ -302,7 +302,7 @@ it.effect(
 // A thread's own title model (`ThreadTitleModel`) keeps to its instance: another instance may be
 // another account's, maybe another vendor's.
 it.effect.each(['not installed', 'model cannot generate text'] as const)(
-  'a title kept to its instance never falls back to another one: %s',
+  'a title or branch name kept to its instance never falls back to another one: %s',
   (primaryState) =>
     Effect.gen(function* () {
       const primary = ProviderInstanceId.make('codex');
@@ -351,7 +351,13 @@ it.effect.each(['not installed', 'model cannot generate text'] as const)(
           textGeneration: TextGeneration.TextGeneration.of({
             generateCommitMessage: () => Effect.die('unused'),
             generatePrContent: () => Effect.die('unused'),
-            generateBranchName: () => Effect.die('unused'),
+            generateBranchName: (input) =>
+              Effect.sync(() => {
+                // The harness is asked for a branch name, never told how it was routed.
+                expect(input).not.toHaveProperty('instanceOnly');
+                calls.push(input.modelSelection);
+                return { branch: 'generated-branch' };
+              }),
             generateReviewGuide: () => Effect.die('unused'),
             generateTranscriptionPostProcessing: () => Effect.die('unused'),
             generateThreadTitle: (input) =>
@@ -400,13 +406,27 @@ it.effect.each(['not installed', 'model cannot generate text'] as const)(
       // Kept to its instance: that instance's text model, where it can run one, else the
       // instance as asked.
       yield* title(true);
-      expect(calls).toEqual([
+      const keptToItsInstance =
         primaryState === 'model cannot generate text'
           ? {
               instanceId: primary,
               model: DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[ProviderDriverKind.make('codex')],
             }
-          : selection,
-      ]);
+          : selection;
+      expect(calls).toEqual([keptToItsInstance]);
+      calls.length = 0;
+      // A conversation's worktree branch is named the same way: kept to the thread's instance.
+      const branch = (instanceOnly: boolean) =>
+        service.generateBranchName({
+          cwd: '/tmp',
+          message: 'hello',
+          modelSelection: selection,
+          instanceOnly,
+        });
+      yield* branch(false);
+      expect(calls.map((call) => call.instanceId)).toEqual([other]);
+      calls.length = 0;
+      yield* branch(true);
+      expect(calls).toEqual([keptToItsInstance]);
     }),
 );
