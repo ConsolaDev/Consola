@@ -82,6 +82,23 @@ export default defineConfig({
             commands: {
               keyDown: async ({ page }, key: string) => page.keyboard.down(key),
               keyUp: async ({ page }, key: string) => page.keyboard.up(key),
+              /**
+               * What this server's plugins say to the renderer importing
+               * `specifier` (or loading a file by path): the bundle guard's
+               * refusal, or null when they let it through. A browser test
+               * proves the guard runs here as it does in the build.
+               */
+              importRefusal: async ({ project }, specifier: string) => {
+                const server = project.browser?.vite ?? project.vite;
+                const importer = path.resolve(__dirname, 'src/renderer/main.tsx');
+                try {
+                  if (path.isAbsolute(specifier)) await server.pluginContainer.load(specifier);
+                  else await server.pluginContainer.resolveId(specifier, importer);
+                  return null;
+                } catch (error) {
+                  return error instanceof Error ? error.message : String(error);
+                }
+              },
             },
           },
         },
