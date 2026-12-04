@@ -445,6 +445,47 @@ describe('ClaudeAdapterV2 runtime query policy', () => {
     assert.deepEqual(query({ ...DEFAULT_CLAUDE_SETTINGS, settingSources: [] }).settingSources, []);
   });
 
+  it("refuses the instance's own disallowed tools beside the turn's", () => {
+    const query = (settings: typeof DEFAULT_CLAUDE_SETTINGS, disallowedTools?: string[]) =>
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: 'disallowed-tools',
+        resume: false,
+        cwd: '/workspace',
+        settings,
+        ...(disallowedTools === undefined ? {} : { disallowedTools }),
+      });
+    assert.isUndefined(query(DEFAULT_CLAUDE_SETTINGS).disallowedTools);
+    const host = { ...DEFAULT_CLAUDE_SETTINGS, disallowedTools: ['EnterWorktree', 'ExitWorktree'] };
+    assert.deepEqual(query(host).disallowedTools, ['EnterWorktree', 'ExitWorktree']);
+    assert.deepEqual(query(host, ['WebFetch', 'EnterWorktree']).disallowedTools, [
+      'WebFetch',
+      'EnterWorktree',
+      'ExitWorktree',
+    ]);
+    assert.deepEqual(query(DEFAULT_CLAUDE_SETTINGS, ['WebFetch']).disallowedTools, ['WebFetch']);
+  });
+
+  it('loads project configuration from the root a worktree belongs to, and only then', () => {
+    const query = (cwd: string | null, projectRoot?: string) =>
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: 'project-config-root',
+        resume: false,
+        cwd,
+        settings: DEFAULT_CLAUDE_SETTINGS,
+        ...(projectRoot === undefined ? {} : { projectRoot }),
+      });
+    const inWorktree = query('/worktrees/catalog-portal-1a2b3c4d', '/workspace/catalog-portal');
+    assert.equal(inWorktree.cwd, '/worktrees/catalog-portal-1a2b3c4d');
+    assert.equal(inWorktree.projectConfigRoot, '/workspace/catalog-portal');
+    assert.isUndefined(query('/workspace/catalog-portal').projectConfigRoot);
+    assert.isUndefined(
+      query('/workspace/catalog-portal', '/workspace/catalog-portal').projectConfigRoot,
+    );
+    assert.isUndefined(query(null, '/workspace/catalog-portal').projectConfigRoot);
+  });
+
   it("passes the thread's other folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
@@ -5828,6 +5869,49 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           for (const [options] of resolveSettings.mock.calls) {
             assert.deepEqual(options?.settingSources, ['user']);
           }
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+    );
+
+    // A conversation's own worktree: the turn runs there, on its project's configuration, with
+    // the instance's refused tools refused.
+    it.effect(
+      "runs a turn in a worktree on its project root's configuration, with the instance's refused tools",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* makeWakeHarnessWithOptions({
+            settings: {
+              ...DEFAULT_CLAUDE_SETTINGS,
+              disallowedTools: ['EnterWorktree', 'ExitWorktree'],
+            },
+          });
+          yield* harness.runtime.startTurn(
+            makeClaudeTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now: yield* DateTime.now,
+              attemptId: RunAttemptId.make('attempt-worktree'),
+              text: 'Run git status.',
+              attachments: [],
+              runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                ...CLAUDE_TEST_RUNTIME_POLICY,
+                cwd: '/worktrees/workspace-1a2b3c4d',
+                projectRoot: '/workspace',
+              }),
+            }),
+          );
+          const opened = harness.getOpenedOptions();
+          assert.equal(opened?.cwd, '/worktrees/workspace-1a2b3c4d');
+          assert.equal(opened?.projectConfigRoot, '/workspace');
+          assert.deepEqual(opened?.disallowedTools, ['EnterWorktree', 'ExitWorktree']);
         }).pipe(
           Effect.provide(
             Layer.mergeAll(

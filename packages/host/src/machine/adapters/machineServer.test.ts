@@ -560,6 +560,8 @@ describe('the machine host', () => {
         binaryPath: harness.binaryPath,
         homePath: configDir,
         settingSources: ['user'],
+        // Claude Code's own worktree tools are off on every instance (`CLAUDE_DISALLOWED_TOOLS`).
+        disallowedTools: ['EnterWorktree', 'ExitWorktree'],
       });
       expect(settings.providerInstances['harness-personal']).toBeUndefined();
       // A session of the same record the person answered yes for, before their no, keeps the

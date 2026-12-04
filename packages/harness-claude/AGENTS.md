@@ -72,7 +72,21 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   `discoverClaudeSkills`, none of the folder's on an instance that loads
   neither `project` nor `local`) read those alone. The machine host sets `["user"]` on an
   instance for folders the person said no to, which then loads nothing from
-  the folder (`packages/host/AGENTS.md`, "Folder trust").
+  the folder (`packages/host/AGENTS.md`, "Folder trust"). Its hidden
+  `disallowedTools` names Claude Code tools the instance's sessions never
+  offer, beside any a turn names (`makeClaudeQueryOptions` joins the two into
+  the SDK's `disallowedTools`): the machine host turns off `EnterWorktree` and
+  `ExitWorktree` on every Claude instance, so a conversation moves to a
+  worktree only through the host's own tool (`packages/host/AGENTS.md`, "A
+  conversation's own worktree"). A turn whose runtime policy names a
+  `projectRoot` other than its `cwd` (a thread in a worktree of its project)
+  opens with the SDK's `projectConfigRoot` set to it, so its project settings,
+  hooks, `.mcp.json` and `.claude` trees come from the root the person trusts,
+  never from the worktree's branch; `CLAUDE.md` still loads from `cwd`. The
+  adapter's own reads of settings (model routes, env overrides, the subagent
+  cache TTL) still read `cwd`'s. A replay sees neither from a host's instance:
+  the kit's adapter runs on `DEFAULT_CLAUDE_SETTINGS`, and its `query.open`
+  comparison (`stableClaudeQueryOptions`) leaves `projectConfigRoot` out.
 - `./client` (`src/client.ts`): what a view reads of Claude, browser-safe (no
   Node module, no SDK, nothing of `server/` or `testing`): `claudeClient`, its
   label, model families and settings form (`defineProviderClient`; t3's entry

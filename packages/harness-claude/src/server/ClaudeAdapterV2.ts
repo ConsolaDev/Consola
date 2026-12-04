@@ -2632,6 +2632,12 @@ export function makeClaudeQueryOptions(input: {
   readonly resume: boolean;
   readonly resumeSessionAt?: string;
   readonly cwd: string | null;
+  /**
+   * The project's root, when `cwd` is a worktree of it (the runtime policy's `projectRoot`): the
+   * session loads its project configuration from there (`projectConfigRoot`), never from the
+   * worktree's branch.
+   */
+  readonly projectRoot?: string;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy['workspace'];
   readonly attachmentsDir?: string;
@@ -2764,6 +2770,22 @@ export function makeClaudeQueryOptions(input: {
   const t3ToolsServed =
     input.mcpServers !== undefined && input.orchestrationToolsAvailable !== false;
   const agentFeedback = t3ToolsServed ? (input.agentFeedback ?? 'off') : 'off';
+  // The instance's own refusals (a host's: `EnterWorktree`, `ExitWorktree`) join the turn's.
+  const disallowedTools =
+    input.disallowedTools === undefined && input.settings?.disallowedTools === undefined
+      ? undefined
+      : [
+          ...new Set([
+            ...(input.disallowedTools ?? []),
+            ...(input.settings?.disallowedTools ?? []),
+          ]),
+        ];
+  // A worktree's branch may carry settings, hooks and MCP servers the person never saw: the
+  // session loads its project's from the root it is a worktree of.
+  const projectConfigRoot =
+    input.projectRoot !== undefined && input.cwd !== null && input.projectRoot !== input.cwd
+      ? input.projectRoot
+      : undefined;
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // Consola names threads; a supplied title skips Claude's redundant naming request.
@@ -2784,7 +2806,8 @@ export function makeClaudeQueryOptions(input: {
     ...threadIdentity,
     ...(input.resumeSessionAt === undefined ? {} : { resumeSessionAt: input.resumeSessionAt }),
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
-    ...(input.disallowedTools === undefined ? {} : { disallowedTools: [...input.disallowedTools] }),
+    ...(disallowedTools === undefined ? {} : { disallowedTools }),
+    ...(projectConfigRoot === undefined ? {} : { projectConfigRoot }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
     ...(input.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
@@ -14468,6 +14491,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             resume: shouldResume,
             ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
             cwd: turnInput.runtimePolicy.cwd,
+            ...(turnInput.runtimePolicy.projectRoot === undefined
+              ? {}
+              : { projectRoot: turnInput.runtimePolicy.projectRoot }),
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
