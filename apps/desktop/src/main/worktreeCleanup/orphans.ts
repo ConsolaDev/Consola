@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Workspace } from '../../shared/workspace';
+import type { Session, Workspace } from '../../shared/workspace';
+import type { Blocker } from '../../shared/worktreeCleanup';
 import type { MachineWorktrees } from '../machineHost/machineHostClient';
 
 /**
@@ -90,6 +91,49 @@ export function findOrphans(facts: OrphanFacts): string[] {
     const changed = facts.changedAt(folder);
     return changed !== null && facts.now - changed >= ORPHAN_MIN_AGE_MS;
   });
+}
+
+/** Why a tree stays while the host cannot say who works in it. */
+export const HOST_SILENT = 'the machine host could not say whether a conversation works in it';
+
+/**
+ * Whether the machine host holds `tree` for someone main's records do not name there: a folder it
+ * is preparing, or one a live session's thread (or a side chat of it) works in, that session not
+ * among `ignore` (the tree's recorded users and the sessions being deleted). Main follows a
+ * thread's move only once its follower reads it, so the host's answer is the only one in between.
+ */
+export function hostClaim(
+  tree: string,
+  listing: MachineWorktrees,
+  workspaces: readonly Workspace[],
+  ignore: ReadonlySet<string>,
+  treeOf: (dir: string) => string | null,
+): Blocker | null {
+  const key = canonicalPath(tree);
+  if (listing.preparing.some((folder) => canonicalPath(folder) === key)) {
+    return {
+      kind: 'recently-prepared',
+      detail: 'the machine host is preparing it for a conversation',
+    };
+  }
+  const byThread = new Map<string, Session>();
+  for (const workspace of workspaces) {
+    for (const session of workspace.sessions) byThread.set(session.claudeSessionId, session);
+  }
+  for (const entry of listing.worktrees) {
+    if (canonicalPath(treeOf(entry.worktreePath) ?? entry.worktreePath) !== key) continue;
+    for (const thread of [entry.threadId, entry.parentThreadId]) {
+      const owner = thread === null ? undefined : byThread.get(thread);
+      if (owner && !ignore.has(owner.id)) {
+        return {
+          kind: 'shared',
+          detail: `"${owner.name}" works in it through its conversation`,
+          sessionId: owner.id,
+        };
+      }
+    }
+  }
+  return null;
 }
 
 /**

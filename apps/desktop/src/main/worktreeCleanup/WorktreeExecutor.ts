@@ -122,6 +122,8 @@ export class WorktreeExecutor {
     const now = this.deps.usersNow(tree, options);
     const verdict = judge({ ...gathered.facts, users: now.users }, options.request);
     if (verdict.decision === 'keep') return { kind: 'kept', verdict };
+    const claimed = await options.claim?.(tree, now.sessions);
+    if (claimed) return { kind: 'kept', verdict: { ...keep(verdict), blockers: [claimed] } };
     const sessions = now.sessions;
     for (const session of sessions) this.deps.stop(session);
     const left = await this.processesLeft(tree, options.exitWaitMs ?? PROCESS_EXIT_WAIT_MS);

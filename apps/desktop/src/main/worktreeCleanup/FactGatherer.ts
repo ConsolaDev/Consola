@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { gitFolderProblem } from '@consola/automation-engine';
 import type { TerminalStatus } from '../../shared/terminalStatus';
 import type { Session, Workspace } from '../../shared/workspace';
-import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
+import type { Blocker, WorktreeCleanupRules } from '../../shared/worktreeCleanup';
 import type { PullRequestState } from '../providers/pullRequests';
 import type { WorktreeInspection, WorktreeService } from '../WorktreeService';
 import type { PathLock } from './PathLock';
@@ -130,6 +130,12 @@ export interface GatherOptions {
   excuseHost?: boolean;
   /** How long the executor waits for stopped sessions' processes to leave the folder. */
   exitWaitMs?: number;
+  /**
+   * Asked by the executor under the folder's lock, right before it stops anything: whether
+   * something main's records do not show holds the tree (the machine host's threads), given the
+   * sessions on it now. A blocker keeps it.
+   */
+  claim?(tree: string, users: readonly Session[]): Promise<Blocker | null>;
 }
 
 export interface Gathered {

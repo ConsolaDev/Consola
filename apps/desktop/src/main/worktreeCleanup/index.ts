@@ -16,7 +16,14 @@ import type { WorktreeInspection } from '../WorktreeService';
 import { FactGatherer } from './FactGatherer';
 import type { FactSources, GatherOptions, ResolvedPullRequest } from './FactGatherer';
 import type { PathLock } from './PathLock';
-import { findOrphans, folderChangedAt, ORPHAN_REASON, workspacesOfRepository } from './orphans';
+import {
+  findOrphans,
+  folderChangedAt,
+  HOST_SILENT,
+  hostClaim,
+  ORPHAN_REASON,
+  workspacesOfRepository,
+} from './orphans';
 import { judge, userBlockers } from './policy';
 import type { JudgeRequest, TreeFacts } from './policy';
 import type { ProcessSnapshot } from './ProcessCwdIndex';
@@ -193,7 +200,43 @@ export class WorktreeCleanupService {
 
   /** Remove one tree, if it still qualifies under the folder's lock. */
   public remove(tree: string, options: GatherOptions): Promise<Execution> {
-    return this.executor.remove(tree, options);
+    const { targets } = options.request;
+    return this.executor.remove(tree, {
+      ...options,
+      claim: options.claim ?? this.claimFor(this.anyConversation(targets), targets),
+    });
+  }
+
+  /**
+   * What the executor asks right before it stops anything (`GatherOptions.claim`): whether the
+   * machine host holds the tree for a live session main's records do not name there yet
+   * (`hostClaim`), not counting `deleting` or the sessions on it. When the host does not answer,
+   * a conversation's delete keeps the tree (`failClosed`): only the host knows where its threads
+   * work. Anything else goes on, since a host thread binds a worktree only for a conversation,
+   * which main records within moments. No host to ask, no claim.
+   */
+  private claimFor(
+    failClosed: boolean,
+    deleting: ReadonlySet<string> = new Set(),
+  ): GatherOptions['claim'] {
+    if (!this.deps.hostWorktrees) return undefined;
+    return async (tree, users) => {
+      const listing = await this.deps.hostWorktrees?.();
+      if (!listing) return failClosed ? { kind: 'unknown', detail: HOST_SILENT } : null;
+      const ignore = new Set([...deleting, ...users.map((user) => user.id)]);
+      return hostClaim(tree, listing, this.deps.getWorkspaces(), ignore, (dir) => this.treeOf(dir));
+    };
+  }
+
+  /** Whether any of these sessions is a conversation on the machine host. */
+  private anyConversation(sessionIds: ReadonlySet<string>): boolean {
+    return this.deps
+      .getWorkspaces()
+      .some((workspace) =>
+        workspace.sessions.some(
+          (session) => sessionIds.has(session.id) && session.onMachineHost === true,
+        ),
+      );
   }
 
   /** Preview: what the rules would remove now, and why everything else stays. */
@@ -253,6 +296,7 @@ export class WorktreeCleanupService {
           pullRequests,
           env,
           ...(options.rulesFor ? { rulesFor: options.rulesFor } : {}),
+          claim: this.claimFor(false),
         });
         if (execution.kind === 'removed') {
           report.removed.push(entryFor(tree, users, execution.verdict, orphan));
@@ -320,6 +364,11 @@ export class WorktreeCleanupService {
     if (verdict.decision === 'keep') {
       return { worktree: `Its worktree stays: ${verdict.blockers[0].detail}.` };
     }
+    const claimed = await this.claimFor(session.onMachineHost === true, new Set([session.id]))?.(
+      tree,
+      this.users(tree).map((user) => user.session),
+    );
+    if (claimed) return { worktree: `Its worktree stays: ${claimed.detail}.` };
     return {
       worktree:
         verdict.branch === 'delete-at-head' && branch
@@ -414,6 +463,7 @@ export class WorktreeCleanupService {
               pullRequests,
               env,
               ...(conversation ? { excuseHost: true, exitWaitMs: CONVERSATION_EXIT_WAIT_MS } : {}),
+              claim: this.claimFor(conversation, new Set([session.id])),
             }),
           );
         }
