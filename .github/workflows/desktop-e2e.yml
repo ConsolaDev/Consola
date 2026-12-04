@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   desktop-e2e:
-    name: Desktop E2E (${{ matrix.shard }}/2)
+    name: Desktop E2E (${{ matrix.shard }}/4)
     # A push or a manual run always runs. A pull request runs when the `e2e`
     # label is the one just added, or, for any other event, when it carries it.
     if: >-
@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -55,7 +55,7 @@ jobs:
       - name: Test
         env:
           SHARD: ${{ matrix.shard }}
-        run: pnpm --filter consola exec playwright test --shard="$SHARD/2"
+        run: pnpm --filter consola exec playwright test --shard="$SHARD/4"
       - name: Save the report
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
