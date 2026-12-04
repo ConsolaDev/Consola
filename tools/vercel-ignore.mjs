@@ -29,6 +29,7 @@ export const OWN_FILES = [
   'apps/website/',
   '.vercelignore',
   'tools/vercel-ignore.mjs',
+  'tools/vercel-prune.mjs',
   'vercel.json',
 ];
 
