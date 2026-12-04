@@ -194,18 +194,23 @@ describe('the person’s keep belongs to the session it was made in', () => {
     expect(kept(B)).toBe(false);
   });
 
-  it('hiding the info panel in another session ends only that session’s keep', () => {
+  it('hiding the info panel, from any session, ends every session’s keep', () => {
     keepInA();
     sidePanel().setVisible(B, true);
     toggleInfoPanel(B);
+    expect(kept(B)).toBe(true);
+
+    // The person does not want the panel: one setting for the whole window.
     toggleInfoPanel(B);
     expect(sidePanel().infoVisible).toBe(false);
+    expect(kept(A)).toBe(false);
     expect(kept(B)).toBe(false);
-    expect(kept(A)).toBe(true);
-    // Shown again from B, where it steps aside, B keeps it too.
+
+    // Shown again from B, it is kept there, and steps aside beside A's side panel.
     toggleInfoPanel(B);
     expect(sidePanel().infoVisible).toBe(true);
-    expect(infoPanelShownNow(A)).toBe(true);
+    expect(infoPanelShownNow(B)).toBe(true);
+    expect(infoPanelShownNow(A)).toBe(false);
   });
 
   it('is forgotten with its session', () => {

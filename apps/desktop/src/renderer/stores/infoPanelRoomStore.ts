@@ -21,8 +21,9 @@ import { layoutOf, useSidePanelStore } from './sidePanelStore';
  * the panel beside one session's side panel. Each keep is judged by its own
  * session's side panel, so hiding another session's side panel, or switching
  * to a session whose side panel is hidden, leaves it as it was. The pane is
- * one, so it growing past the room ends every keep. A keep goes with its
- * session (`forgetInfoPanelKeep`).
+ * one, so it growing past the room ends every keep, and so is the person's
+ * setting, so hiding the info panel ends every keep too. A keep goes with
+ * its session (`forgetInfoPanelKeep`).
  */
 interface InfoPanelRoomState {
   /** The width of `ContentView`'s `Group`, or null before it is measured. */
@@ -130,13 +131,17 @@ export function useConversationKeepsRoom(sessionId: string): boolean {
  * and the palette: hides a panel on screen, and shows one that is not, the
  * person keeping it in that session when it had stepped aside
  * (`toggledInfoPanel`). Hiding it hides it in every session, as the person's
- * setting is the window's, and ends this session's keep alone. The setting is
- * written only when it changes, so showing a panel that only stepped aside
- * saves nothing.
+ * setting is the window's, and ends every session's keep: the person does
+ * not want the panel, so showing it later brings back none of the keeps made
+ * before. The setting is written only when it changes, so showing a panel
+ * that only stepped aside saves nothing.
  */
 export function toggleInfoPanel(sessionId: string): void {
   const { infoVisible, keptByPerson } = toggledInfoPanel(roomNow(sessionId));
-  setKept(sessionId, keptByPerson);
+  if (infoVisible) setKept(sessionId, keptByPerson);
+  else if (useInfoPanelRoomStore.getState().keptIn.size > 0) {
+    useInfoPanelRoomStore.setState({ keptIn: NO_KEEPS });
+  }
   useSidePanelStore.getState().setInfoVisible(infoVisible);
 }
 

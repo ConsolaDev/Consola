@@ -1631,7 +1631,9 @@ panel it is view state, kept in the renderer.
   the side panel it sits beside: each keep ends when its own session's side
   panel hides, so hiding another session's side panel, or switching to a
   session whose side panel is hidden, leaves it as it was. The pane is one,
-  so it growing past the room ends every keep. A keep goes with its session. While all
+  so it growing past the room ends every keep; and whether the person wants
+  the panel is one setting, so hiding it, from any session, ends every keep
+  too. A keep goes with its session. While all
   three show on a pane with that room, the conversation's `minSize` is those
   60 columns (`CONVERSATION_ROOM_PX`, `conversationKeepsRoom`), else 20%: the
   panels give way before it, and a split saved while the person kept the
