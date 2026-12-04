@@ -8,6 +8,7 @@ import { worktreeCleanupBridge } from '../../services/worktreeCleanupBridge';
 import { ipcErrorMessage } from '../../utils/ipcErrorMessage';
 import { ConfirmDialog } from '../Dialogs/ConfirmDialog';
 import { CleanupEntries } from './CleanupEntries';
+import { turnOnDescription } from './cleanupConfirm';
 
 type Shown =
   | { kind: 'none' }
@@ -80,13 +81,7 @@ export function useCleanupActions(workspaceId?: string) {
         if (!open) setPending(null);
       }}
       title={`Remove ${going.length === 1 ? '1 worktree' : `${going.length} worktrees`} now?`}
-      description={`Turning this on removes ${
-        going.length === 1 ? 'the worktree of' : 'the worktrees of'
-      } ${going
-        .map((entry) => entry.sessions.map((session) => `“${session.name}”`).join(' and '))
-        .join(
-          ', ',
-        )} right away. Their sessions stay, and a worktree is rebuilt when its session is opened. Dependencies and build output are not restored.`}
+      description={turnOnDescription(going)}
       confirmLabel="Turn on"
       destructive
       onConfirm={async () => {
