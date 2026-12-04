@@ -840,7 +840,12 @@ too, or the site breaks: its Vercel build does not typecheck, so CI's
 the site from the files `.vercelignore` uploads alone, so a workspace package
 the renderer starts to bundle (or a file such a package's build reads) is
 uploaded there too; CI's Website job builds the site from that upload
-(`tools/vercel-upload.mjs`), so it fails until it is.
+(`tools/vercel-upload.mjs`), so it fails until it is. Vercel deletes the files
+`.vercelignore` leaves out but keeps their folders, and pnpm 12 refuses a
+frozen install while a workspace folder has no `package.json`, so Vercel's
+install first removes those folders (`tools/vercel-prune.mjs`). CI's copy of
+the upload keeps the folders as Vercel does, and runs vercel.json's own
+commands.
 
 The demo has no machine host, so its conversation sessions draw recorded
 threads. Its Vite config (`demoConversations`) resolves every import of the

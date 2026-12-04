@@ -45,10 +45,16 @@ export const SDK_RULES = ['tools/closed-source-sdks.mjs', 'tools/closed-source-s
 export const SDK_RULES_READERS = [CLOUD_WEB, DESKTOP, WEBSITE, CONVERSATION_UI];
 
 /**
- * Files only the website's deploy reads, and the Website job's copy of what it
- * uploads, which belong to no package.
+ * Files only the website's deploy reads (vercel-prune.mjs is the first half of
+ * its install), and the Website job's copy of what it uploads, which belong to
+ * no package.
  */
-const WEBSITE_DEPLOY = new Set(['vercel.json', '.vercelignore', 'tools/vercel-upload.mjs']);
+const WEBSITE_DEPLOY = new Set([
+  'vercel.json',
+  '.vercelignore',
+  'tools/vercel-prune.mjs',
+  'tools/vercel-upload.mjs',
+]);
 
 const matches = (file, pattern) =>
   pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern;

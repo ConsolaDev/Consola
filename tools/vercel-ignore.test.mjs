@@ -56,6 +56,8 @@ test('the real .vercelignore names the website, the renderer it bundles and this
     // The compiler options their tsconfig.json extends.
     'tsconfig.base.json',
     'tools/vercel-ignore.mjs',
+    // The first half of vercel.json's installCommand.
+    'tools/vercel-prune.mjs',
     // The guard the site's Vite config runs (apps/website/vite.config.mjs).
     'tools/closed-source-sdks.mjs',
   ]) {
@@ -71,6 +73,7 @@ test("a preview's inputs are the website's uploaded files and the deployment's c
   assert.ok(inputs.includes('apps/website/src'));
   assert.ok(inputs.includes('vercel.json'));
   assert.ok(inputs.includes('tools/vercel-ignore.mjs'));
+  assert.ok(inputs.includes('tools/vercel-prune.mjs'));
   assert.ok(!inputs.includes('apps/desktop/src/renderer'));
   assert.ok(!inputs.includes('pnpm-lock.yaml'));
 });
@@ -102,6 +105,7 @@ test("a preview deploys for the website's own files, and names them", () => {
   assert.match(reason, /apps\/website\/src\/main\.tsx/);
   assert.doesNotMatch(reason, /renderer/);
   assert.equal(pushing(preview, ['vercel.json']).deploy, true);
+  assert.equal(pushing(preview, ['tools/vercel-prune.mjs']).deploy, true);
 });
 
 test('neither deploys for a change to nothing the site uploads', () => {
