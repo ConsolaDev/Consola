@@ -50,7 +50,7 @@ import { WorktreeCleanupControl } from '../WorktreeCleanup/WorktreeCleanupContro
 import { WorktreeCleanupPanel } from '../WorktreeCleanup/WorktreeCleanupPanel';
 import { ProviderBindingPanel } from '../Provider';
 import { ManifestHeader } from '../WorkspaceSettings/ManifestHeader';
-import { HarnessPanel } from '../WorkspaceSettings/HarnessPanel';
+import { ConversationCheckoutPanel, HarnessPanel } from '../WorkspaceSettings/HarnessPanel';
 import { SessionTitlesPanel } from '../WorkspaceSettings/SessionTitlesPanel';
 import { ScopesPanel } from '../WorkspaceSettings/ScopesPanel';
 import { LabelsPanel } from '../WorkspaceSettings/LabelsPanel';
@@ -254,6 +254,7 @@ function WorkspaceSection({
         <>
           <ManifestHeader workspace={workspace} />
           <HarnessPanel workspace={workspace} />
+          <ConversationCheckoutPanel workspace={workspace} />
         </>
       )}
       {section === 'titles' && <SessionTitlesPanel workspace={workspace} />}
