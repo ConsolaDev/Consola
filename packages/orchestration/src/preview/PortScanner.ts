@@ -8,7 +8,10 @@ import { ThreadId } from '@consola/conversation';
 import { signalProcessGroup } from '@consola/harness-core/server/processGroup';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { AGENT_THREAD_ENV } from '@consola/harness-core/server/ProviderHost';
-import type { AgentCommandStopWatcher } from '@consola/harness-core/server/ProviderHost';
+import type {
+  AgentCommandStopWatcher,
+  AgentCommandTracer,
+} from '@consola/harness-core/server/ProviderHost';
 import { windowsSystem32Path } from '@consola/harness-core/shared/windowsSystem';
 import { isLoopbackHost, LSOF_LOCAL_HOST_TOKENS } from '../shared/preview.ts';
 import * as Cause from 'effect/Cause';
@@ -34,9 +37,15 @@ import * as ProcessRunner from '@consola/harness-core/server/processRunner';
 export class PortDiscovery extends Context.Service<
   PortDiscovery,
   {
+    /**
+     * The servers now. While the machine cannot be read, the last ones known, for as long as
+     * `STALE_LIST_MS`: what cannot be read is unknown, not gone.
+     */
     readonly scan: (
       configuredUrls?: readonly string[],
     ) => Effect.Effect<readonly DiscoveredLocalServer[]>;
+    /** The servers as the machine says they are now, or a failure (`unchecked`) when it says nothing. */
+    readonly check: Effect.Effect<readonly DiscoveredLocalServer[], PreviewStopLocalServerError>;
     readonly subscribe: (
       input: {
         readonly configuredUrls: readonly string[];
@@ -67,7 +76,15 @@ export class PortDiscovery extends Context.Service<
     readonly watchAgentCommandStops: (
       watcher: AgentCommandStopWatcher,
     ) => Effect.Effect<void, never, Scope.Scope>;
-    /** Stops a listed server's process group, never this server, an agent CLI, or a shell. */
+    /** Asks an agent CLI's adapter which of its commands runs a server. */
+    readonly traceAgentCommands: (
+      tracer: AgentCommandTracer,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    /**
+     * Stops a listed server's process group, never this server, an agent CLI, or a shell, and never
+     * a server one of an agent's commands runs: that is stopped through its command, so the agent
+     * is told.
+     */
     readonly stopServer: (
       input: PreviewStopLocalServerInput,
     ) => Effect.Effect<void, PreviewStopLocalServerError>;
@@ -82,6 +99,8 @@ export { AGENT_THREAD_ENV, type AgentCommandStopWatcher };
 const PORT_DISCOVERY_ENV = 'CONSOLA_PORT_DISCOVERY';
 
 const POLL_INTERVAL = Duration.seconds(3);
+/** How long the last known servers stand in for ones that cannot be read. */
+const STALE_LIST_MS = 30_000;
 const LSOF_TIMEOUT_MS = 5000;
 const PROC_FD_WALK_LIMIT = 50_000;
 const SOCKET_OWNER_ATTEMPTS = 3;
@@ -387,7 +406,17 @@ const parseProcEnvironThread = (raw: string): ThreadId | null => {
 interface AgentListener {
   readonly threadId: ThreadId;
   readonly isAgentCli: boolean;
+  /** What an agent's adapter can tell its command by (`AgentCommandTracer`). */
+  readonly trace: ProcessTrace;
+  readonly stoppable: boolean;
 }
+
+interface ProcessTrace {
+  readonly outputs: readonly string[];
+  readonly variables: ReadonlyMap<string, string>;
+}
+
+const NO_VARIABLES: ReadonlyMap<string, string> = new Map();
 
 const isServerSpawnedChild = (
   parentPid: number | null,
@@ -408,32 +437,86 @@ const parseProcStatParent = (raw: string): number | null => {
   return Number.isInteger(parent) ? parent : null;
 };
 
+/** One process of `ps -E -o pid=,ppid=,command=`. */
+interface PsEnvironmentRow {
+  readonly ppid: number;
+  readonly threadId: ThreadId | null;
+  /** A browser an agent's tool drives (`DEVTOOLS_PORT_ARGUMENT`), never a server to list. */
+  readonly isDevTools: boolean;
+  readonly variables: ReadonlyMap<string, string>;
+}
+
 /**
  * Reads macOS `ps -E -o pid=,ppid=,command=`, which appends each process's launch environment
  * to its argv with spaces, so an argument that spells the assignment out also matches.
  */
-const parsePsEnvironmentThreads = (
+const parsePsEnvironment = (
   raw: string,
-  serverPid: number,
-  launcherPid?: number,
-): ReadonlyMap<number, AgentListener | null> => {
-  const threads = new Map<number, AgentListener | null>();
+  names: readonly string[],
+): ReadonlyMap<number, PsEnvironmentRow> => {
+  const rows = new Map<number, PsEnvironmentRow>();
   for (const line of raw.split('\n')) {
     const match = /^\s*(\d+)\s+(\d+)\s(.*)$/.exec(line);
     if (!match) continue;
     const value = AGENT_THREAD_ASSIGNMENT.exec(match[3]!)?.[1];
-    threads.set(
-      Number(match[1]),
-      value && !DEVTOOLS_PORT_ARGUMENT.test(match[3]!)
-        ? {
-            threadId: ThreadId.make(value),
-            isAgentCli: isServerSpawnedChild(Number(match[2]), serverPid, launcherPid),
-          }
-        : null,
-    );
+    rows.set(Number(match[1]), {
+      ppid: Number(match[2]),
+      threadId: value ? ThreadId.make(value) : null,
+      isDevTools: DEVTOOLS_PORT_ARGUMENT.test(match[3]!),
+      variables:
+        names.length === 0 ? NO_VARIABLES : parseEnvironmentVariables(match[3]!, /\s+/, names),
+    });
   }
-  return threads;
+  return rows;
 };
+
+/** How far above an unmarked listener its mark is looked for. */
+const MAX_PARENTS = 32;
+
+/**
+ * The processes above `pid`, nearest first, as far as the search for a mark goes: never this
+ * server or its process launcher (what they start directly is an agent CLI itself, and what is
+ * above them is not an agent's), never launchd, and never further than `MAX_PARENTS`. Empty for a
+ * process one of those started.
+ */
+export const searchedParents = (
+  table: ReadonlyMap<number, Pick<ProcessTableRow, 'ppid'>>,
+  pid: number,
+  serverPid: number,
+  launcherPid?: number,
+): readonly number[] => {
+  const searched: number[] = [];
+  const seen = new Set([pid]);
+  for (
+    let parent = table.get(pid)?.ppid;
+    parent !== undefined && parent > 1 && !seen.has(parent) && searched.length < MAX_PARENTS;
+    parent = table.get(parent)?.ppid
+  ) {
+    if (parent === serverPid || parent === launcherPid) break;
+    seen.add(parent);
+    searched.push(parent);
+  }
+  return searched;
+};
+
+/** The files each process prints to, read from `lsof -d 1,2 -F pfn`. */
+const parseOutputFiles = (raw: string): ReadonlyMap<number, readonly string[]> => {
+  const files = new Map<number, string[]>();
+  let pid: number | null = null;
+  for (const line of raw.split('\n')) {
+    const value = line.slice(1);
+    if (line.startsWith('p')) {
+      const parsed = Number.parseInt(value, 10);
+      pid = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    } else if (line.startsWith('n') && pid !== null && isOutputFile(value)) {
+      files.set(pid, [...(files.get(pid) ?? []), value]);
+    }
+  }
+  return files;
+};
+
+/** A file on disk: not a pipe, a socket or a device. */
+const isOutputFile = (path: string): boolean => path.startsWith('/') && !path.startsWith('/dev/');
 
 const parsePsCommandLines = (raw: string): ReadonlyMap<number, string> => {
   const lines = new Map<number, string>();
@@ -542,7 +625,11 @@ const serversEqual = (
       a.pid !== b.pid ||
       a.terminal?.threadId !== b.terminal?.threadId ||
       a.terminal?.terminalId !== b.terminal?.terminalId ||
-      a.agent?.threadId !== b.agent?.threadId
+      a.agent?.threadId !== b.agent?.threadId ||
+      a.agent?.stoppable !== b.agent?.stoppable ||
+      a.agent?.command?.itemId !== b.agent?.command?.itemId ||
+      a.agent?.command?.taskId !== b.agent?.command?.taskId ||
+      a.agent?.command?.background !== b.agent?.command?.background
     ) {
       return false;
     }
@@ -584,23 +671,205 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   // environment, so a pid is read once while it listens. Cleared while no client retains the
   // scanner, since unscanned pids can be reused.
   const agentThreadsRef = yield* Ref.make<ReadonlyMap<number, AgentListener | null>>(new Map());
+  // What the last scan that could read the machine found, and when.
+  const lastKnownRef = yield* Ref.make<{
+    readonly servers: readonly DiscoveredLocalServer[];
+    readonly atMillis: number;
+  } | null>(null);
   const agentCommandStopWatchers = new Set<AgentCommandStopWatcher>();
+  const agentCommandTracers = new Set<AgentCommandTracer>();
+  // A listener read before a tracer joined was read without what that tracer tells its command by.
+  let tracerJoined = false;
   let runningAgents = 0;
   // An agent that exited, or a cache cleared with a marked listener, owes one listener read: the
   // servers it left may still run. So does startup, for agents that ran before a restart.
   let agentScanPending = true;
 
+  const tracedVariables = () => [
+    ...new Set(
+      [...agentCommandTracers].flatMap(({ variable }) =>
+        variable === undefined ? [] : [variable],
+      ),
+    ),
+  ];
+
+  const readPsEnvironment = (pids: readonly number[]) =>
+    processRunner
+      .run({
+        command: 'ps',
+        args: ['-E', '-ww', '-o', 'pid=,ppid=,command=', '-p', pids.join(',')],
+        timeout: Duration.millis(PS_TIMEOUT_MS),
+        maxOutputBytes: PS_MAX_OUTPUT_BYTES,
+      })
+      .pipe(Effect.map((result) => parsePsEnvironment(result.stdout, tracedVariables())));
+
+  /** Every process, its parent and its group. Fails when `ps` does, so it never reads as empty. */
+  const readTable = Effect.suspend(() =>
+    processRunner.run({
+      command: 'ps',
+      args: ['-A', '-o', 'pid=,ppid=,pgid='],
+      timeout: Duration.millis(PS_TIMEOUT_MS),
+      maxOutputBytes: PS_MAX_OUTPUT_BYTES,
+    }),
+  ).pipe(
+    Effect.filterOrFail(
+      (result) => !exitedWithError(result),
+      (result) =>
+        new ProcessRunner.ProcessReadError({
+          command: 'ps',
+          argumentCount: 3,
+          stream: 'exitCode',
+          cause: `ps exited with ${String(result.code)}`,
+        }),
+    ),
+    Effect.map((result) => parseProcessTable(result.stdout)),
+  );
+  type ReadTable = typeof readTable;
+
+  /** The agent listeners among `pids`, before what they are part of is read. */
+  type FoundListener = Omit<AgentListener, 'trace' | 'stoppable'> & {
+    readonly variables: ReadonlyMap<string, string>;
+  };
+
+  /**
+   * Whose each listener is, where there is no `/proc`. macOS hides the environment of Apple's own
+   * programs (`/usr/bin/ruby`, `/usr/bin/nc`), so one without the mark takes it from the nearest
+   * process above it that carries it. Claude's and the other CLIs started for one thread do. Codex's
+   * does not: one `codex app-server` runs every thread and marks only the shells it starts, whose
+   * environment macOS hides too, so an Apple program Codex runs stays missed. So does any whose
+   * parents have all exited (reparented to launchd), which leaves nothing to tell whose it is.
+   */
+  const readPsListeners = Effect.fn('PortDiscovery.readPsListeners')(function* (
+    pids: readonly number[],
+    launcherPid: number | undefined,
+    processTable: ReadTable,
+  ) {
+    const rows = yield* readPsEnvironment(pids);
+    const isUnmarked = (row: PsEnvironmentRow) => row.threadId === null && !row.isDevTools;
+    const unmarked = [...rows].flatMap(([pid, row]) =>
+      isUnmarked(row) && row.ppid > 1 && row.ppid !== process.pid && row.ppid !== launcherPid
+        ? [pid]
+        : [],
+    );
+    const table = unmarked.length === 0 ? new Map<number, ProcessTableRow>() : yield* processTable;
+    const above = new Map(
+      unmarked.map((pid) => [pid, searchedParents(table, pid, process.pid, launcherPid)]),
+    );
+    const unreadParents = new Set([...above.values()].flat());
+    for (const pid of rows.keys()) unreadParents.delete(pid);
+    const parentRows =
+      unreadParents.size === 0
+        ? new Map<number, PsEnvironmentRow>()
+        : yield* readPsEnvironment([...unreadParents]);
+    const markOf = (pid: number) => (rows.get(pid) ?? parentRows.get(pid))?.threadId ?? null;
+
+    return new Map(
+      [...rows].map(([pid, row]): readonly [number, FoundListener | null] => {
+        const threadId = isUnmarked(row)
+          ? (above
+              .get(pid)
+              ?.map(markOf)
+              .find((mark) => mark !== null) ?? null)
+          : row.threadId;
+        return [
+          pid,
+          threadId === null || row.isDevTools
+            ? null
+            : {
+                threadId,
+                isAgentCli: isServerSpawnedChild(row.ppid, process.pid, launcherPid),
+                variables: row.variables,
+              },
+        ];
+      }),
+    );
+  });
+
+  /** The files each of `pids` prints to, where this machine says. */
+  const readOutputFiles = Effect.fn('PortDiscovery.readOutputFiles')(function* (
+    pids: readonly number[],
+  ) {
+    if (pids.length === 0) return new Map<number, readonly string[]>();
+    if (hostPlatform === 'linux') {
+      const read = yield* Effect.forEach(
+        pids,
+        (pid) =>
+          Effect.forEach([1, 2], (fd) =>
+            fileSystem.readLink(`/proc/${pid}/fd/${fd}`).pipe(Effect.orElseSucceed(() => '')),
+          ).pipe(Effect.map((files) => [pid, files.filter(isOutputFile)] as const)),
+        { concurrency: 16 },
+      );
+      return new Map<number, readonly string[]>(read);
+    }
+    const result = yield* processRunner.run({
+      command: 'lsof',
+      args: ['-a', '-p', pids.join(','), '-d', '1,2', '-F', 'pfn'],
+      timeout: Duration.millis(LSOF_TIMEOUT_MS),
+      maxOutputBytes: 1024 * 1024,
+    });
+    return parseOutputFiles(result.stdout);
+  });
+
+  /** What new agent listeners are part of: their commands' traces, and their process groups. */
+  const describeListeners = Effect.fn('PortDiscovery.describeListeners')(function* (
+    found: ReadonlyMap<number, FoundListener | null>,
+    launcherPid: number | undefined,
+    processTable: ReadTable,
+  ) {
+    const servers = [...found].flatMap(([pid, listener]) =>
+      listener === null || listener.isAgentCli ? [] : [pid],
+    );
+    const table = servers.length === 0 ? new Map<number, ProcessTableRow>() : yield* processTable;
+    // The server, then what started it, up to the agent CLI, which prints to its adapter.
+    const chains = new Map(
+      servers.map((pid) => [
+        pid,
+        [pid, ...searchedParents(table, pid, process.pid, launcherPid)].filter(
+          (each) => !isServerSpawnedChild(table.get(each)?.ppid ?? null, process.pid, launcherPid),
+        ),
+      ]),
+    );
+    const files =
+      agentCommandTracers.size === 0
+        ? new Map<number, readonly string[]>()
+        : yield* readOutputFiles([...new Set([...chains.values()].flat())]);
+    return new Map(
+      [...found].map(([pid, listener]): readonly [number, AgentListener | null] => {
+        if (listener === null) return [pid, null];
+        const { variables, ...rest } = listener;
+        return [
+          pid,
+          {
+            ...rest,
+            trace: {
+              outputs: [
+                ...new Set((chains.get(pid) ?? []).flatMap((each) => files.get(each) ?? [])),
+              ],
+              variables,
+            },
+            stoppable: stoppableProcessGroup(table, pid, process.pid, launcherPid) !== null,
+          },
+        ];
+      }),
+    );
+  });
+
   const readAgentThreads = Effect.fn('PortDiscovery.readAgentThreads')(function* (
     pids: readonly number[],
   ) {
-    const cached = yield* Ref.get(agentThreadsRef);
+    const readAgain = tracerJoined;
+    tracerJoined = false;
+    const cached = readAgain
+      ? new Map<number, AgentListener | null>()
+      : yield* Ref.get(agentThreadsRef);
     const unread = pids.filter((pid) => !cached.has(pid));
     const launcherPid = unread.length === 0 ? undefined : yield* processLauncher.currentPid;
+    const processTable = yield* Effect.cached(readTable);
     const readProcListener = Effect.fnUntraced(function* (pid: number) {
-      const threadId = yield* fileSystem.readFileString(`/proc/${pid}/environ`).pipe(
-        Effect.map(parseProcEnvironThread),
-        Effect.orElseSucceed(() => null),
-      );
+      const environment = yield* fileSystem
+        .readFileString(`/proc/${pid}/environ`)
+        .pipe(Effect.orElseSucceed(() => ''));
+      const threadId = parseProcEnvironThread(environment);
       if (threadId === null) return [pid, null] as const;
       const isDevTools = yield* fileSystem.readFileString(`/proc/${pid}/cmdline`).pipe(
         Effect.map((cmdline) => DEVTOOLS_PORT_ARGUMENT.test(cmdline)),
@@ -613,30 +882,33 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       );
       return [
         pid,
-        { threadId, isAgentCli: isServerSpawnedChild(parent, process.pid, launcherPid) },
+        {
+          threadId,
+          isAgentCli: isServerSpawnedChild(parent, process.pid, launcherPid),
+          variables: parseEnvironmentVariables(environment, '\0', tracedVariables()),
+        },
       ] as const;
     });
-    const read: ReadonlyMap<number, AgentListener | null> =
-      unread.length === 0
-        ? new Map()
-        : hostPlatform === 'linux'
-          ? new Map(yield* Effect.forEach(unread, readProcListener, { concurrency: 16 }))
-          : yield* processRunner
-              .run({
-                command: 'ps',
-                args: ['-E', '-ww', '-o', 'pid=,ppid=,command=', '-p', unread.join(',')],
-                timeout: Duration.millis(PS_TIMEOUT_MS),
-                maxOutputBytes: PS_MAX_OUTPUT_BYTES,
-              })
-              .pipe(
-                Effect.map((result) =>
-                  parsePsEnvironmentThreads(result.stdout, process.pid, launcherPid),
-                ),
-                Effect.orElseSucceed(() => {
-                  agentScanPending = true;
-                  return new Map();
-                }),
-              );
+    const found: Effect.Effect<
+      ReadonlyMap<number, FoundListener | null>,
+      ProcessRunner.ProcessRunError
+    > = unread.length === 0
+      ? Effect.succeed(new Map())
+      : hostPlatform === 'linux'
+        ? Effect.map(
+            Effect.forEach(unread, readProcListener, { concurrency: 16 }),
+            (rows) => new Map<number, FoundListener | null>(rows),
+          )
+        : readPsListeners(unread, launcherPid, processTable);
+    const read = yield* found.pipe(
+      Effect.flatMap((listeners) => describeListeners(listeners, launcherPid, processTable)),
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          agentScanPending = true;
+          if (readAgain) tracerJoined = true;
+        }),
+      ),
+    );
     const next = new Map<number, AgentListener | null>();
     for (const pid of pids) {
       const listener = cached.has(pid) ? cached.get(pid) : read.get(pid);
@@ -655,11 +927,30 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     const threads = yield* readAgentThreads(pids.filter((pid) => !terminalOwners.has(pid)));
     const owners = new Map(terminalOwners);
     for (const [pid, listener] of threads) {
-      if (listener !== null && !listener.isAgentCli) {
-        owners.set(pid, { terminal: null, agent: { threadId: listener.threadId } });
-      }
+      if (listener === null || listener.isAgentCli) continue;
+      const command = yield* commandOf(listener.trace);
+      owners.set(pid, {
+        terminal: null,
+        agent: {
+          threadId: listener.threadId,
+          stoppable: listener.stoppable,
+          ...(command === undefined ? {} : { command }),
+        },
+      });
     }
     return owners;
+  });
+
+  /** The command that runs a listener now, asked anew each time: a command can end before its server. */
+  const commandOf = Effect.fnUntraced(function* (trace: ProcessTrace) {
+    for (const { variable, commandOf: ask } of agentCommandTracers) {
+      const command = yield* ask({
+        outputs: trace.outputs,
+        variable: variable === undefined ? undefined : trace.variables.get(variable),
+      });
+      if (command !== undefined) return command;
+    }
+    return undefined;
   });
 
   const findSocketOwners = Effect.fn('PortDiscovery.findSocketOwners')(function* (
@@ -697,7 +988,9 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   });
 
   const scanProcListeners = Effect.fn('PortDiscovery.scanProcListeners')(function* (
-    resolveOwners: (pids: readonly number[]) => Effect.Effect<ReadonlyMap<number, ServerOwner>>,
+    resolveOwners: (
+      pids: readonly number[],
+    ) => Effect.Effect<ReadonlyMap<number, ServerOwner>, ProcessRunner.ProcessRunError>,
   ) {
     if (hostPlatform !== 'linux') return null;
     const tables = yield* Effect.forEach(['/proc/net/tcp', '/proc/net/tcp6'], (path) =>
@@ -915,7 +1208,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
   });
 
   const recoverProcessProbeFailure =
-    (probe: 'lsof' | 'windows-listeners') => (error: ProcessRunner.ProcessRunError) =>
+    (probe: 'lsof' | 'ps' | 'windows-listeners') => (error: ProcessRunner.ProcessRunError) =>
       Effect.logDebug('preview port process probe failed; probing configured URLs only', {
         cause: error,
         probe,
@@ -923,8 +1216,10 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       }).pipe(Effect.as(null));
 
   // Routine polling helpers share operation/probe spans instead of tracing every tick.
-  const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: readonly string[]) {
-    if (!listenerDiscovery) return yield* probeWebServers([], configuredUrls);
+  /** The listeners, or null when the machine could not be read. */
+  const readListeners = Effect.fnUntraced(function* (configuredUrls: readonly string[]) {
+    const nothing: readonly DiscoveredLocalServer[] = [];
+    if (!listenerDiscovery) return nothing;
     const state = yield* Ref.get(stateRef);
     const terminalOwners = new Map<number, ServerOwner>();
     for (const registration of state.terminalProcesses.values()) {
@@ -939,17 +1234,12 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       (runningAgents > 0 ||
         agentScanPending ||
         [...(yield* Ref.get(agentThreadsRef)).values()].some((threadId) => threadId !== null));
-    if (terminalOwners.size === 0 && configuredUrls.length === 0 && !agentsPossible) {
-      return { discovered: [], configured: new Map() } satisfies WebProbeSnapshot;
-    }
+    if (terminalOwners.size === 0 && configuredUrls.length === 0 && !agentsPossible) return nothing;
     const resolveOwners = (pids: readonly number[]) =>
       agentsPossible ? withAgentOwners(terminalOwners, pids) : Effect.succeed(terminalOwners);
     if (hostPlatform === 'win32') {
       const recoverWindowsProbeFailure = recoverProcessProbeFailure('windows-listeners');
-      const listeners = yield* WindowsTcpListeners.queryWindowsTcpListeners(
-        processRunner,
-        'netstat.exe',
-      ).pipe(
+      return yield* WindowsTcpListeners.queryWindowsTcpListeners(processRunner, 'netstat.exe').pipe(
         Effect.map((snapshot) =>
           snapshot === null ? null : discoveredWindowsListeners(snapshot, terminalOwners),
         ),
@@ -961,15 +1251,19 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
           ProcessTimeoutError: recoverWindowsProbeFailure,
         }),
       );
-      return yield* withWindowsProcessNames(
-        yield* probeWebServers(listeners ?? [], configuredUrls),
-      );
     }
-    const fromProc = yield* scanProcListeners(resolveOwners);
-    if (fromProc !== null) return yield* probeWebServers(fromProc, configuredUrls);
     const recoverLsofProbeFailure = recoverProcessProbeFailure('lsof');
-    if (yield* Ref.get(lsofMissingRef)) return yield* probeWebServers([], configuredUrls);
-    const lsofResult = yield* processRunner
+    const fromProc = yield* scanProcListeners(resolveOwners).pipe(
+      Effect.map((servers) => ({ servers })),
+      Effect.catch((error) =>
+        recoverProcessProbeFailure('ps')(error).pipe(Effect.as({ servers: 'unread' as const })),
+      ),
+    );
+    if (fromProc.servers === 'unread') return null;
+    if (fromProc.servers !== null) return fromProc.servers;
+    // Without lsof there is nothing more to read, so nothing is what is known.
+    if (yield* Ref.get(lsofMissingRef)) return nothing;
+    const listed = yield* processRunner
       .run({
         command: 'lsof',
         args: ['-iTCP', '-sTCP:LISTEN', '-P', '-n', '-F', 'pcn'],
@@ -978,32 +1272,48 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         maxOutputBytes: 1024 * 1024,
       })
       .pipe(
-        Effect.flatMap((result) =>
-          resolveOwners(lsofProcessIds(result.stdout)).pipe(
-            Effect.map((owners) => parseLsofOutput(result.stdout, owners)),
-          ),
+        Effect.map((result) => result.stdout),
+        Effect.catch((error) =>
+          (error._tag === 'ProcessSpawnError' && isCommandNotFound(error)
+            ? Ref.set(lsofMissingRef, true)
+            : Effect.void
+          ).pipe(Effect.andThen(recoverLsofProbeFailure(error))),
         ),
-        Effect.catchTags({
-          ProcessSpawnError: (error) =>
-            (isCommandNotFound(error) ? Ref.set(lsofMissingRef, true) : Effect.void).pipe(
-              Effect.andThen(recoverLsofProbeFailure(error)),
-            ),
-          ProcessStdinError: recoverLsofProbeFailure,
-          ProcessOutputLimitError: recoverLsofProbeFailure,
-          ProcessReadError: recoverLsofProbeFailure,
-          ProcessTimeoutError: recoverLsofProbeFailure,
-        }),
       );
-    if (lsofResult !== null) return yield* probeWebServers(lsofResult, configuredUrls);
+    if (listed !== null) {
+      return yield* resolveOwners(lsofProcessIds(listed)).pipe(
+        Effect.map((owners) => parseLsofOutput(listed, owners)),
+        Effect.catch(recoverProcessProbeFailure('ps')),
+      );
+    }
+    if (!(yield* Ref.get(lsofMissingRef))) return null;
     // A missing lsof makes a bounded, partial /proc owner walk the only available discovery.
-    const withoutLsof = (yield* Ref.get(lsofMissingRef))
-      ? yield* scanProcListeners(resolveOwners)
-      : null;
-    return yield* probeWebServers(withoutLsof ?? [], configuredUrls);
+    const withoutLsof = yield* scanProcListeners(resolveOwners).pipe(
+      Effect.catch(recoverProcessProbeFailure('ps')),
+    );
+    return withoutLsof ?? nothing;
   });
 
-  const scanSnapshot = (configuredUrls: readonly string[]) =>
+  const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: readonly string[]) {
+    const read = yield* readListeners(configuredUrls);
+    const nowMillis = yield* Clock.currentTimeMillis;
+    if (read !== null) yield* Ref.set(lastKnownRef, { servers: read, atMillis: nowMillis });
+    const lastKnown = yield* Ref.get(lastKnownRef);
+    const servers =
+      lastKnown !== null && nowMillis - lastKnown.atMillis <= STALE_LIST_MS
+        ? lastKnown.servers
+        : [];
+    const probed = yield* probeWebServers(servers, configuredUrls);
+    return {
+      known: read !== null,
+      snapshot: hostPlatform === 'win32' ? yield* withWindowsProcessNames(probed) : probed,
+    };
+  });
+
+  const scanLocked = (configuredUrls: readonly string[]) =>
     scanSemaphore.withPermits(1)(scanUnlocked(configuredUrls));
+  const scanSnapshot = (configuredUrls: readonly string[]) =>
+    Effect.map(scanLocked(configuredUrls), ({ snapshot }) => snapshot);
 
   const scanOnce: PortDiscovery['Service']['scan'] = (configuredUrls = []) => {
     const normalized = normalizeConfiguredUrls(configuredUrls);
@@ -1012,6 +1322,15 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       Effect.withSpan('PortDiscovery.scan'),
     );
   };
+
+  const check: PortDiscovery['Service']['check'] = Effect.suspend(() => scanLocked([])).pipe(
+    Effect.flatMap(({ known, snapshot }) =>
+      known
+        ? Effect.succeed(projectWebProbeSnapshot(snapshot, []))
+        : Effect.fail(new PreviewStopLocalServerError({ reason: 'unchecked' })),
+    ),
+    Effect.withSpan('PortDiscovery.check'),
+  );
 
   const pollTick = Effect.fnUntraced(
     function* () {
@@ -1071,6 +1390,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       Effect.gen(function* () {
         yield* Ref.set(socketOwnersRef, new Map());
         yield* Ref.set(socketOwnerMissesRef, new Map());
+        yield* Ref.set(lastKnownRef, null);
         const threads = yield* Ref.getAndSet(agentThreadsRef, new Map());
         if ([...threads.values()].some((threadId) => threadId !== null)) agentScanPending = true;
       }),
@@ -1152,6 +1472,15 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       () => Effect.sync(() => agentCommandStopWatchers.delete(watcher)),
     );
 
+  const traceAgentCommands: PortDiscovery['Service']['traceAgentCommands'] = (tracer) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        agentCommandTracers.add(tracer);
+        tracerJoined = true;
+      }),
+      () => Effect.sync(() => agentCommandTracers.delete(tracer)),
+    );
+
   /** Each process's launch values for `names`; a process that cannot be read is left out. */
   const readEnvironmentVariables = Effect.fn('PortDiscovery.readEnvironmentVariables')(function* (
     pids: readonly number[],
@@ -1217,21 +1546,8 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     });
   });
 
-  // Fails when `ps` does, so an empty table never reads as every process having exited.
-  const readProcessTable = Effect.suspend(() =>
-    processRunner.run({
-      command: 'ps',
-      args: ['-A', '-o', 'pid=,ppid=,pgid='],
-      timeout: Duration.millis(PS_TIMEOUT_MS),
-      maxOutputBytes: PS_MAX_OUTPUT_BYTES,
-    }),
-  ).pipe(
+  const readProcessTable = readTable.pipe(
     Effect.mapError((cause) => new PreviewStopLocalServerError({ reason: 'signal-failed', cause })),
-    Effect.filterOrFail(
-      (result) => !exitedWithError(result),
-      () => new PreviewStopLocalServerError({ reason: 'signal-failed' }),
-    ),
-    Effect.map((result) => parseProcessTable(result.stdout)),
   );
 
   const signalUntilStopped = Effect.fn('PortDiscovery.signalUntilStopped')(function* (
@@ -1256,10 +1572,15 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
       return next;
     });
     agentScanPending = true;
-    const listed = (yield* scanOnce()).some(
+    const listed = (yield* check).find(
       (server) => server.pid === input.pid && server.port === input.port && isOwned(server),
     );
-    if (!listed) return yield* new PreviewStopLocalServerError({ reason: 'not-found' });
+    if (listed === undefined) {
+      return yield* new PreviewStopLocalServerError({ reason: 'not-found' });
+    }
+    if (listed.agent?.command !== undefined) {
+      return yield* new PreviewStopLocalServerError({ reason: 'agent-command' });
+    }
     const table = yield* readProcessTable;
     // It exited after the scan, so there is nothing left to stop.
     if (!table.has(input.pid)) return;
@@ -1316,12 +1637,14 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
 
   return PortDiscovery.of({
     scan: scanOnce,
+    check,
     subscribe,
     retain,
     registerTerminalProcesses,
     unregisterTerminal,
     trackAgent,
     watchAgentCommandStops,
+    traceAgentCommands,
     stopServer,
   });
 }).pipe(Effect.withSpan('PortDiscovery.make'));
@@ -1332,4 +1655,5 @@ export const layer = Layer.effect(PortDiscovery, make);
 export const layerTest = Layer.mock(PortDiscovery)({
   trackAgent: () => () => undefined,
   watchAgentCommandStops: () => Effect.void,
+  traceAgentCommands: () => Effect.void,
 });
