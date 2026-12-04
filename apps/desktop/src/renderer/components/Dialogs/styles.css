@@ -781,7 +781,8 @@
 }
 
 .close-terminal-dialog-disclosure {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
   align-items: center;
   gap: var(--space-1);
   margin: 0 0 var(--space-2) calc(-1 * var(--space-1));
@@ -880,7 +881,8 @@
 }
 
 .close-terminal-dialog-dont-ask {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
   align-items: center;
   gap: var(--space-2);
   font-size: var(--font-size-sm);

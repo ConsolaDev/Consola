@@ -18,13 +18,17 @@ import { infoPanelChord } from './helpers/infoPanel';
  * The side panel beside a session's conversation: a panel of tab groups to
  * the right of it, opened from the header's shortcuts and the palette.
  */
-/** A session's side panel layout, as the store writes it. */
+/**
+ * A session's side panel layout, as an earlier build wrote it (version 1,
+ * whose `terminal` reads as Terminal's first tab), or as this one writes it.
+ */
 interface StoredLayout {
-  version: 1;
+  version: 1 | 2;
   visible: boolean;
   root: { type: string; [part: string]: unknown };
   maximized: string | null;
   lastGroupOf: Record<string, string>;
+  lastTabOf?: Record<string, string>;
 }
 
 test.describe('side panel', () => {
@@ -640,7 +644,7 @@ test.describe('side panel', () => {
     await expect(page.getByTestId('side-panel')).toHaveCount(0);
   });
 
-  test('⌘W closes a file preview only while the Files tab is on screen', async () => {
+  test('⌘W closes a file preview only with the keyboard in the Files tab', async () => {
     test.skip(process.platform !== 'darwin', '⌘W is a macOS chord; Ctrl+W is a byte');
     await openSession('Paginate the catalog search');
     await page.getByRole('button', { name: 'Files', exact: true }).click();
@@ -649,22 +653,99 @@ test.describe('side panel', () => {
     await tree.getByText('search.ts', { exact: true }).click();
     const previews = page.locator('.preview-tab');
     await expect(previews).toHaveCount(1);
-
-    // Behind Changes the preview is out of sight, so ⌘W from the
-    // conversation leaves it open.
     await changesShortcut().click();
-    await expect(changesTab()).toHaveAttribute('aria-selected', 'true');
+    await sidePanelTab('Files').click();
+
+    // From the conversation, the side panel's front tab is the nearest
+    // thing: the Files tab goes, preview and all, and Changes is left.
     await conversation().focus();
     await page.keyboard.press('Meta+w');
-    // Give a close every chance to land before saying none did.
-    await page.waitForTimeout(500);
-    await sidePanelTab('Files').click();
-    await expect(previews).toHaveCount(1);
+    await expect(sidePanelTab('Files')).toHaveCount(0);
+    await expect(sidePanelTab('Changes')).toHaveAttribute('aria-selected', 'true');
+    await expect(conversation()).toBeFocused();
 
-    // In front, the control: the same ⌘W closes it.
-    await conversation().focus();
+    // With the keyboard in the Files tab, the preview goes and the tab stays.
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(previews).toHaveCount(1);
+    // A click on the file's text leaves the keyboard on its scroller.
+    await page.locator('.code-file-content pre').click({ position: { x: 60, y: 10 } });
+    await expect
+      .poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-tab-kind="files"]')))
+      .toBe(true);
     await page.keyboard.press('Meta+w');
     await expect(previews).toHaveCount(0);
+    await expect(sidePanelTab('Files')).toHaveAttribute('aria-selected', 'true');
+    // With no preview left, the next ⌘W closes the Files tab itself.
+    await page.keyboard.press('Meta+w');
+    await expect(sidePanelTab('Files')).toHaveCount(0);
+  });
+
+  test('⌘W closes the front tab of the group the keyboard is in, else of the group last pressed in', async () => {
+    test.skip(process.platform !== 'darwin', '⌘W is a macOS chord; Ctrl+W is a byte');
+    await storeLayout('Paginate the catalog search', {
+      version: 2,
+      visible: true,
+      root: {
+        type: 'split',
+        orientation: 'side-by-side',
+        children: [
+          { type: 'group', id: 'g1', tabs: ['changes', 'files'], active: 'files' },
+          { type: 'group', id: 'g2', tabs: ['terminal:1', 'terminal:2'], active: 'terminal:2' },
+        ],
+      },
+      maximized: null,
+      lastGroupOf: {},
+      lastTabOf: { terminal: 'terminal:2' },
+    });
+    await app.close();
+    ({ app, page } = await launchElectron({ userDataDir }));
+    await openSession('Paginate the catalog search');
+    const left = tabList('Left group tabs');
+    const right = tabList('Right group tabs');
+    await expect(left.getByRole('tab')).toHaveText(['Changes', 'Files']);
+    await expect(right.getByRole('tab')).toHaveText(['Terminal', 'Terminal 2']);
+    const shell = page.locator('[data-testid="session-shell"][data-terminal-id="2"]');
+    // A remembered terminal tab starts a fresh shell as it is shown. Its
+    // login files can run commands for a moment; it is idle once they end.
+    await expect(shell.locator('.shell-directory')).toHaveText(/^Started in: /);
+    await expect
+      .poll(async () => (await page.evaluate(() => window.shellAPI.processes('side-a', '2'))).length, {
+        timeout: 15_000,
+      })
+      .toBe(0);
+
+    // The keyboard in Terminal 2's idle shell: ⌘W closes it, asking nothing,
+    // and hands the keyboard to the tab now in front of that group.
+    await shell.locator('.terminal-surface').click();
+    await expect(shell.locator('textarea')).toBeFocused();
+    await page.keyboard.press('Meta+w');
+    await expect(right.getByRole('tab')).toHaveText(['Terminal']);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(right.getByRole('tab', { name: 'Terminal', exact: true })).toBeFocused();
+
+    // From the conversation, the group last pressed in (the right one).
+    await conversation().focus();
+    await page.keyboard.press('Meta+w');
+    await expect(right).toHaveCount(0);
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Changes', 'Files']);
+    await expect(conversation()).toBeFocused();
+
+    // That group is gone: the first group on screen is next.
+    await page.keyboard.press('Meta+w');
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Changes']);
+    await expect(conversation()).toBeFocused();
+    // A press in a group makes it the one, even with the keyboard elsewhere.
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await chooseFromTabMenu(sidePanelTab('Files'), 'Split down');
+    await tabList('Top group tabs').getByRole('tab', { name: 'Changes' }).click();
+    await conversation().focus();
+    await page.keyboard.press('Meta+w');
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Files']);
+    // With the side panel hidden, ⌘W closes nothing.
+    await sidePanelToggle().click();
+    await page.keyboard.press('Meta+w');
+    await sidePanelToggle().click();
+    await expect(sidePanelTabs().getByRole('tab')).toHaveText(['Files']);
   });
 
   test('a changed file chosen in the palette opens in the Files tab', async () => {
@@ -834,11 +915,14 @@ test.describe('side panel', () => {
 
     // Terminal opened ten times through the "+" list: ten uses today, which
     // would rank it above Files. The header keeps what launch worked out.
+    // Each makes a new terminal, Terminal to Terminal 10, every one counted
+    // as Terminal.
     await sidePanelToggle().click();
     for (let opened = 0; opened < 10; opened += 1) {
       if (opened > 0) await plusButton().click();
       await newTabList().getByRole('option', { name: 'Terminal' }).click();
-      await expect(sidePanelTab('Terminal')).toHaveAttribute('aria-selected', 'true');
+      const title = opened === 0 ? 'Terminal' : `Terminal ${opened + 1}`;
+      await expect(sidePanelTab(title)).toHaveAttribute('aria-selected', 'true');
     }
     await expect.poll(async () => (await storedUses()).terminal?.length).toBe(10);
     // On this window the info panel has stepped aside for the side panel,
