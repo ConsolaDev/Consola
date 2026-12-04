@@ -20,7 +20,8 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * working, and once it is over as finished, never exited; and the session, still called New
  * Session, takes the title the host generated for its thread. Its row's menu offers no harness
  * switch and no regenerated title, which need a terminal and the CLI's transcript (42.40). Settled
- * by hand, the conversation is shelved, never deleted as empty.
+ * by hand, the conversation is shelved, never deleted as empty. Its folder is no repository, so
+ * the composer offers no checkout strip.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
@@ -128,6 +129,14 @@ test('a new session is a conversation on the machine host, which runs on while i
     await expect(composer).toBeVisible({ timeout: 90_000 });
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
     expect(await portsGiven(app, made.first.id)).toBe(1);
+    // The folder is no repository: main offers no worktree there, and the composer draws no
+    // checkout strip.
+    const options = await page.evaluate(
+      (id) => window.conversationAPI.checkoutOptions(id),
+      made.first.id,
+    );
+    expect(options.offersWorktrees).toBe(false);
+    await expect(pane(page).getByRole('region', { name: 'Where it works' })).toHaveCount(0);
     // Main reads a picture an answer embeds by its path, for a conversation it knows alone.
     const shot = path.join(folder, 'shot.png');
     fs.writeFileSync(
