@@ -2062,6 +2062,8 @@ export function setupIpcHandlers(): boolean {
     recordRunCheckoutRemoved: (runId, removed) => automations.recordCheckoutRemoved(runId, removed),
     rules: {
       rulesFor: cleanupRulesFor,
+      // An orphan (a worktree no session names) is in no workspace: the global rule decides it.
+      global: () => preferences.get().worktreeCleanup,
       // The shelf's own clock: when it went there, if it reads settled now.
       settledAt: (session) =>
         attention.get(session.id) === 'settled'
@@ -2122,6 +2124,9 @@ export function setupIpcHandlers(): boolean {
               : ''
         }`,
       }),
+    // What the machine host's threads hold, so an orphan is never one a thread works in or the
+    // host is preparing; with no host, or no answer, there are no orphans.
+    hostWorktrees: async () => (await conversations?.service.hostWorktrees()) ?? null,
     now: () => Date.now(),
   });
 
@@ -2177,6 +2182,8 @@ export function setupIpcHandlers(): boolean {
     return worktreeCleanup.scan({
       ...(typeof asked.workspaceId === 'string' ? { workspaceId: asked.workspaceId } : {}),
       ...(rulesFor ? { rulesFor } : {}),
+      // Orphans are judged by the global rules, the proposed ones when the person is choosing.
+      ...(asked.global ? { globalRules: normalizeRules(asked.global) } : {}),
     });
   });
   ipcMain.handle(IPC_CHANNELS.WORKTREE_CLEANUP_RUN, (_event, workspaceId: unknown) =>

@@ -40,6 +40,13 @@ describe("main's worktree cleanup", () => {
     );
   });
 
+  it('finds orphans only on the machine host’s answer, and judges them by the global rule', () => {
+    expect(cleanupDeps()).toMatch(
+      /\n {4}hostWorktrees: async \(\) => \(await conversations\?\.service\.hostWorktrees\(\)\) \?\? null,\n/,
+    );
+    expect(cleanupDeps()).toMatch(/\n {6}global: \(\) => preferences\.get\(\)\.worktreeCleanup,\n/);
+  });
+
   it("rebuilds a run's own checkout from its run's record, keeping the lock, for the run's Retry too", () => {
     const from = ipc.indexOf('new WorktreeRebuilder({');
     const rebuilder = ipc.slice(from, ipc.indexOf('\n  });', from));
