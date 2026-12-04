@@ -1,6 +1,7 @@
 import type { Session, Workspace } from '../../shared/workspace';
 import { anySweepRuleOn, describeTrigger } from '../../shared/worktreeCleanup';
 import type {
+  Blocker,
   CleanupEntry,
   CleanupPreview,
   CleanupReport,
@@ -269,22 +270,9 @@ export class WorktreeCleanupService {
     return this.exclusive(async () => {
       const evaluations = await this.evaluateAll(options, true);
       const report: CleanupReport = { removed: [], kept: [], failed: [], summary: '' };
-      const stillOrphans = await this.stillOrphans(
-        evaluations.filter((entry) => entry.orphan && entry.verdict.decision === 'remove'),
-      );
       for (const { tree, users, verdict, pullRequests, env, orphan } of evaluations) {
         if (verdict.decision === 'keep') {
           report.kept.push(entryFor(tree, users, verdict, orphan));
-          continue;
-        }
-        if (orphan && !stillOrphans.has(tree)) {
-          // Taken up since it was judged: a session named it, or the host bound or claimed it.
-          report.kept.push({
-            tree,
-            sessions: [],
-            decision: 'keep',
-            reason: 'A session or the machine host uses it again',
-          });
           continue;
         }
         const execution = await this.executor.remove(tree, {
@@ -296,7 +284,8 @@ export class WorktreeCleanupService {
           pullRequests,
           env,
           ...(options.rulesFor ? { rulesFor: options.rulesFor } : {}),
-          claim: this.claimFor(false),
+          // An orphan is asked of the host again, under its lock, right before it goes.
+          claim: orphan ? (candidate) => this.stillAnOrphan(candidate) : this.claimFor(false),
         });
         if (execution.kind === 'removed') {
           report.removed.push(entryFor(tree, users, execution.verdict, orphan));
@@ -687,11 +676,24 @@ export class WorktreeCleanupService {
   }
 
   /**
-   * The orphans a sweep is about to remove that are orphans still, asked of the host again right
-   * before: it shares no lock with main, and may have bound or claimed one since it was judged.
+   * Why an orphan a sweep is about to remove is one no longer, asked of the host again right
+   * before: it shares no lock with main, and may have bound or claimed it since it was judged. A
+   * host that does not answer keeps it; null while every orphan's guard still holds.
    */
-  private async stillOrphans(evaluated: readonly Evaluated[]): Promise<Set<string>> {
-    return new Set(await this.orphansAmong(evaluated.map((entry) => entry.tree)));
+  private async stillAnOrphan(tree: string): Promise<Blocker | null> {
+    const host = (await this.deps.hostWorktrees?.()) ?? null;
+    if (host === null) return { kind: 'unknown', detail: HOST_SILENT };
+    const still = findOrphans({
+      folders: [tree],
+      workspaces: this.deps.getWorkspaces(),
+      treeOf: (dir) => this.treeOf(dir),
+      host,
+      changedAt: folderChangedAt,
+      now: this.deps.now(),
+    });
+    return still.length > 0
+      ? null
+      : { kind: 'shared', detail: 'a session or the machine host uses it again' };
   }
 
   /**

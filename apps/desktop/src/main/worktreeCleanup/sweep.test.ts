@@ -64,6 +64,8 @@ class Rig {
   lookups = 0;
   /** What the machine host answers for its worktrees; null when it does not answer. */
   host: MachineWorktrees | null = { worktrees: [], preparing: [] };
+  /** Answers the host's listing at each ask, in place of `host`. */
+  hostAnswer: (() => MachineWorktrees | null) | undefined = undefined;
   /** The processes `lsof` would list, read at each snapshot. */
   processes: () => ProcessEntry[] = () => [];
   /** The machine host's process id. */
@@ -199,7 +201,10 @@ class Rig {
         settledAt: (session) => this.settledAt.get(session.id) ?? null,
         runEndedAt: () => undefined,
       },
-      hostWorktrees: async () => (this.host ? structuredClone(this.host) : null),
+      hostWorktrees: async () => {
+        const answer = this.hostAnswer ? this.hostAnswer() : this.host;
+        return answer ? structuredClone(answer) : null;
+      },
       pullRequests: {
         driverFor: () => driver,
         composeEnv: async () => process.env,
@@ -771,6 +776,29 @@ describe('a worktree no session names any more', () => {
     expect(report.removed.map((entry) => entry.tree)).toEqual([deleted]);
     for (const kept of [preparing, bound, sideChat]) expect(exists(kept)).toBe(true);
     expect(exists(deleted)).toBe(false);
+  });
+
+  it('asks the host again right before each one goes, so one bound meanwhile stays', async () => {
+    rig.global = ON;
+    const first = rig.orphan('consola/first');
+    const second = rig.orphan('consola/second');
+    const live = rig.session('Live', undefined, 'ws-1', { onMachineHost: true });
+    // Once the first is gone, the host binds the second to a live thread ("previous worktree").
+    rig.hostAnswer = () => ({
+      worktrees: fs.existsSync(first)
+        ? []
+        : [{ threadId: live.claudeSessionId, parentThreadId: null, worktreePath: second }],
+      preparing: [],
+    });
+    const report = await rig.service().sweep();
+    expect(report.removed.map((entry) => entry.tree)).toEqual([first]);
+    expect(report.kept).toEqual([
+      expect.objectContaining({
+        tree: second,
+        reason: 'A session or the machine host uses it again',
+      }),
+    ]);
+    expect(exists(second)).toBe(true);
   });
 
   it('keeps every one while the host does not answer, and one made within the hour', async () => {
