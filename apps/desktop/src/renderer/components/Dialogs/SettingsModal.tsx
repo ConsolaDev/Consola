@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { AppUpdatesSection } from '../AppUpdates';
-import { SHELL_SHORTCUT_LABEL } from '../../utils/shellShortcut';
+import { NEW_SHELL_SHORTCUT_LABEL, SHELL_SHORTCUT_LABEL } from '../../utils/shellShortcut';
 import { INFO_PANEL_SHORTCUT_LABEL } from '../../utils/infoPanelShortcut';
 import { OPEN_IN_SHORTCUT_LABEL } from '../../utils/openInShortcut';
 import { SIDE_PANEL_SHORTCUT_LABEL } from '../../utils/sidePanelShortcut';
@@ -65,6 +65,7 @@ import type { SettingsSection, WorkspaceSectionId } from './settingsSections';
 import { SnoozeOptions } from '../Settings/SnoozeOptions';
 import { SessionRowsOption } from '../Settings/SessionRowsOption';
 import { RememberLayoutOption } from '../Settings/RememberLayoutOption';
+import { AskBeforeClosingTerminalOption } from '../Settings/AskBeforeClosingTerminalOption';
 import { ToolStepsOption } from '../Settings/ToolStepsOption';
 import './styles.css';
 // The workspace panels' own rules (ws-*) live with the panels.
@@ -374,6 +375,7 @@ function SessionsSection() {
         </div>
         <WorktreeCleanupControl />
       </div>
+      <AskBeforeClosingTerminalOption />
       <SnoozeOptions />
     </div>
   );
@@ -411,6 +413,7 @@ function ShortcutsSection() {
     { label: 'Files tab', key: FILES_SHORTCUT_LABEL },
     { label: 'Browser tab', key: BROWSER_SHORTCUT_LABEL },
     { label: 'Terminal tab', key: SHELL_SHORTCUT_LABEL },
+    { label: 'New terminal', key: NEW_SHELL_SHORTCUT_LABEL },
     { label: 'Show or hide the side panel', key: SIDE_PANEL_SHORTCUT_LABEL },
     { label: 'Show or hide the info panel', key: INFO_PANEL_SHORTCUT_LABEL },
     { label: 'Open the session’s folder in the app last picked', key: OPEN_IN_SHORTCUT_LABEL },

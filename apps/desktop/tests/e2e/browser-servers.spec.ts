@@ -245,8 +245,10 @@ test.describe('an empty tab lists only its own session’s servers', () => {
     await expect(rows.first()).toContainText(`localhost:${mine.port}`);
 
     // While the second session's scan runs, the first one's list is not shown for it.
+    // Each session has its own side panel, so the second opens its Browser tab itself.
     fs.writeFileSync(gate(), '');
     await openSession(page, 'Other session 1');
+    await showBrowser(page);
     await expect(emptyTab).toBeVisible();
     await expect(rows).toHaveCount(0);
     fs.rmSync(gate());

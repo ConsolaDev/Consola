@@ -12,14 +12,20 @@ import {
   groupPosition,
   groupsOf,
   isInFront,
+  isKindInFront,
+  lastUsedTab,
   moveTab,
   NEW_TAB,
+  nextNumberedTab,
+  noteUsed,
   openKind,
+  openNewTab,
   otherGroup,
   pressShortcut,
   setVisible,
   splitWithTab,
   tabMenuItems,
+  tabsOfKind,
   toggleMaximize,
   visibleGroups,
 } from './layout';
@@ -39,11 +45,12 @@ const shown = (root: LayoutNode, extra: Partial<SidePanelLayout> = {}): SidePane
 describe('defaultLayout', () => {
   it('is hidden with one empty group', () => {
     expect(defaultLayout()).toEqual({
-      version: 1,
+      version: 2,
       visible: false,
       root: group('g1', [], null),
       maximized: null,
       lastGroupOf: {},
+      lastTabOf: {},
     });
   });
 });
@@ -55,31 +62,29 @@ describe('openKind', () => {
 
   it('brings an open kind to the front where it is', () => {
     const hidden = {
-      ...shown(split('stacked', group('g1', ['changes', 'files']), group('g2', ['terminal']))),
+      ...shown(split('stacked', group('g1', ['changes', 'files']), group('g2', ['browser']))),
       visible: false,
     };
     expect(openKind(hidden, 'files')).toEqual(
-      shown(
-        split('stacked', group('g1', ['changes', 'files'], 'files'), group('g2', ['terminal'])),
-      ),
+      shown(split('stacked', group('g1', ['changes', 'files'], 'files'), group('g2', ['browser']))),
     );
   });
 
   it('returns a kind to the group it was last closed in', () => {
-    const layout = shown(split('stacked', group('g1', ['changes']), group('g2', ['terminal'])), {
+    const layout = shown(split('stacked', group('g1', ['changes']), group('g2', ['browser'])), {
       lastGroupOf: { files: 'g2' },
     });
     expect(openKind(layout, 'files').root).toEqual(
-      split('stacked', group('g1', ['changes']), group('g2', ['terminal', 'files'], 'files')),
+      split('stacked', group('g1', ['changes']), group('g2', ['browser', 'files'], 'files')),
     );
   });
 
   it('falls back to the first group', () => {
-    const layout = shown(split('stacked', group('g1', ['changes']), group('g2', ['terminal'])), {
+    const layout = shown(split('stacked', group('g1', ['changes']), group('g2', ['browser'])), {
       lastGroupOf: { files: 'g9' },
     });
     expect(openKind(layout, 'files').root).toEqual(
-      split('stacked', group('g1', ['changes', 'files'], 'files'), group('g2', ['terminal'])),
+      split('stacked', group('g1', ['changes', 'files'], 'files'), group('g2', ['browser'])),
     );
   });
 
@@ -97,12 +102,12 @@ describe('openKind', () => {
 
   it('restores the split to show a kind in the hidden group', () => {
     const layout = shown(
-      split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal'])),
+      split('stacked', group('g1', ['changes']), group('g2', ['files', 'browser'])),
       { maximized: 'g1' },
     );
-    const next = openKind(layout, 'terminal');
+    const next = openKind(layout, 'browser');
     expect(next.maximized).toBeNull();
-    expect(groupOfTab(next, 'terminal')).toEqual(group('g2', ['files', 'terminal'], 'terminal'));
+    expect(groupOfTab(next, 'browser')).toEqual(group('g2', ['files', 'browser'], 'browser'));
   });
 });
 
@@ -116,30 +121,30 @@ describe('bringToFront', () => {
 
   it('restores the split to front a tab in the hidden group', () => {
     const layout = shown(
-      split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal'])),
+      split('stacked', group('g1', ['changes']), group('g2', ['files', 'browser'])),
       { maximized: 'g1' },
     );
-    const next = bringToFront(layout, 'g2', 'terminal');
+    const next = bringToFront(layout, 'g2', 'browser');
     expect(next.maximized).toBeNull();
-    expect(groupOfTab(next, 'terminal')?.active).toBe('terminal');
+    expect(groupOfTab(next, 'browser')?.active).toBe('browser');
   });
 });
 
 describe('closeTab', () => {
   it('hands the front to the tab before, else after', () => {
-    const tabs = ['changes', 'files', 'terminal'];
+    const tabs = ['changes', 'files', 'browser'];
     expect(closeTab(shown(group('g1', tabs, 'files')), 'g1', 'files').root).toEqual(
-      group('g1', ['changes', 'terminal'], 'changes'),
+      group('g1', ['changes', 'browser'], 'changes'),
     );
     expect(closeTab(shown(group('g1', tabs, 'changes')), 'g1', 'changes').root).toEqual(
-      group('g1', ['files', 'terminal'], 'files'),
+      group('g1', ['files', 'browser'], 'files'),
     );
   });
 
   it('leaves the front alone when closing a tab behind it', () => {
-    const layout = shown(group('g1', ['changes', 'files', 'terminal'], 'terminal'));
+    const layout = shown(group('g1', ['changes', 'files', 'browser'], 'browser'));
     expect(closeTab(layout, 'g1', 'changes').root).toEqual(
-      group('g1', ['files', 'terminal'], 'terminal'),
+      group('g1', ['files', 'browser'], 'browser'),
     );
   });
 
@@ -161,7 +166,7 @@ describe('closeTab', () => {
 
   it('remembers the group a closed kind was in', () => {
     const layout = shown(
-      split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal'])),
+      split('stacked', group('g1', ['changes']), group('g2', ['files', 'browser'])),
     );
     expect(closeTab(layout, 'g2', 'files').lastGroupOf).toEqual({ files: 'g2' });
   });
@@ -204,7 +209,7 @@ describe('closeTab', () => {
 describe('closeGroup', () => {
   it('closes every tab in the group and the other fills the panel', () => {
     const layout = shown(
-      split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal'])),
+      split('stacked', group('g1', ['changes']), group('g2', ['files', 'browser'])),
     );
     expect(closeGroup(layout, 'g2')).toEqual(shown(group('g1', ['changes'])));
   });
@@ -215,8 +220,8 @@ describe('closeGroup', () => {
 
   it('forgets where the kinds it closes were closed before', () => {
     const layout = shown(
-      split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal'])),
-      { lastGroupOf: { files: 'g1', terminal: 'g1', 'pull-request': 'g1' } },
+      split('stacked', group('g1', ['changes']), group('g2', ['files', 'browser'])),
+      { lastGroupOf: { files: 'g1', browser: 'g1', 'pull-request': 'g1' } },
     );
     expect(closeGroup(layout, 'g2').lastGroupOf).toEqual({ 'pull-request': 'g1' });
   });
@@ -231,45 +236,45 @@ describe('closeGroup', () => {
 
 describe('moveTab', () => {
   it('reorders within a group', () => {
-    const layout = shown(group('g1', ['changes', 'files', 'terminal']));
-    expect(moveTab(layout, 'terminal', 'g1', 0).root).toEqual(
-      group('g1', ['terminal', 'changes', 'files'], 'terminal'),
+    const layout = shown(group('g1', ['changes', 'files', 'browser']));
+    expect(moveTab(layout, 'browser', 'g1', 0).root).toEqual(
+      group('g1', ['browser', 'changes', 'files'], 'browser'),
     );
   });
 
   it('counts the index after the tab has left its place', () => {
-    const layout = shown(group('g1', ['changes', 'files', 'terminal']));
+    const layout = shown(group('g1', ['changes', 'files', 'browser']));
     expect(moveTab(layout, 'changes', 'g1', 1).root).toEqual(
-      group('g1', ['files', 'changes', 'terminal'], 'changes'),
+      group('g1', ['files', 'changes', 'browser'], 'changes'),
     );
     expect(moveTab(layout, 'changes', 'g1', 2).root).toEqual(
-      group('g1', ['files', 'terminal', 'changes'], 'changes'),
+      group('g1', ['files', 'browser', 'changes'], 'changes'),
     );
   });
 
   it('moves to the other group at an index and fronts it there', () => {
     const layout = shown(
-      split('stacked', group('g1', ['changes', 'files'], 'files'), group('g2', ['terminal'])),
+      split('stacked', group('g1', ['changes', 'files'], 'files'), group('g2', ['browser'])),
     );
     expect(moveTab(layout, 'files', 'g2', 0).root).toEqual(
       split(
         'stacked',
         group('g1', ['changes'], 'changes'),
-        group('g2', ['files', 'terminal'], 'files'),
+        group('g2', ['files', 'browser'], 'files'),
       ),
     );
   });
 
   it("moving a group's only tab away removes the group", () => {
-    const layout = shown(split('stacked', group('g1', ['changes']), group('g2', ['terminal'])));
+    const layout = shown(split('stacked', group('g1', ['changes']), group('g2', ['browser'])));
     expect(moveTab(layout, 'changes', 'g2', 1)).toEqual(
-      shown(group('g2', ['terminal', 'changes'], 'changes')),
+      shown(group('g2', ['browser', 'changes'], 'changes')),
     );
   });
 
   it('restores the split when a tab moves into the hidden group', () => {
     const layout = shown(
-      split('stacked', group('g1', ['changes', 'files']), group('g2', ['terminal'])),
+      split('stacked', group('g1', ['changes', 'files']), group('g2', ['browser'])),
       { maximized: 'g1' },
     );
     expect(moveTab(layout, 'files', 'g2', 1).maximized).toBeNull();
@@ -278,7 +283,7 @@ describe('moveTab', () => {
   it('returns the same layout when there is nothing to move', () => {
     const layout = shown(group('g1', ['changes', 'files', NEW_TAB], 'files'));
     expect(moveTab(layout, 'files', 'g1', 1)).toBe(layout);
-    expect(moveTab(layout, 'terminal', 'g1', 0)).toBe(layout);
+    expect(moveTab(layout, 'browser', 'g1', 0)).toBe(layout);
     expect(moveTab(layout, 'files', 'g2', 0)).toBe(layout);
     expect(moveTab(layout, NEW_TAB, 'g1', 0)).toBe(layout);
   });
@@ -287,7 +292,7 @@ describe('moveTab', () => {
 describe('split', () => {
   it('canSplit needs room for a group, a tab with company, and never the placeholder', () => {
     const two = shown(
-      split('stacked', group('g1', ['changes', 'files']), group('g2', ['terminal'])),
+      split('stacked', group('g1', ['changes', 'files']), group('g2', ['browser'])),
     );
     expect(canSplit(two, 'g1', 'files')).toBe(false);
     expect(canSplit(shown(group('g1', ['changes'])), 'g1', 'changes')).toBe(false);
@@ -311,7 +316,7 @@ describe('split', () => {
 
   it('refuses a third group', () => {
     const layout = shown(
-      split('stacked', group('g1', ['changes', 'files']), group('g2', ['terminal'])),
+      split('stacked', group('g1', ['changes', 'files']), group('g2', ['browser'])),
     );
     expect(splitWithTab(layout, 'g1', 'files', 'bottom')).toBe(layout);
   });
@@ -377,7 +382,7 @@ describe('visibility', () => {
   const tree = split(
     'stacked',
     group('g1', ['changes']),
-    group('g2', ['files', 'terminal'], 'terminal'),
+    group('g2', ['files', 'browser'], 'browser'),
   );
 
   it('visibleGroups is empty while hidden and only the maximized group while maximized', () => {
@@ -387,11 +392,11 @@ describe('visibility', () => {
   });
 
   it('isInFront only for the front tab of a group on screen', () => {
-    expect(isInFront(shown(tree, { maximized: 'g1' }), 'terminal')).toBe(false);
-    expect(isInFront({ ...shown(tree), visible: false }, 'terminal')).toBe(false);
+    expect(isInFront(shown(tree, { maximized: 'g1' }), 'browser')).toBe(false);
+    expect(isInFront({ ...shown(tree), visible: false }, 'browser')).toBe(false);
     expect(isInFront(shown(tree), 'files')).toBe(false);
-    expect(isInFront(shown(tree), 'terminal')).toBe(true);
-    expect(isInFront(shown(tree, { maximized: 'g2' }), 'terminal')).toBe(true);
+    expect(isInFront(shown(tree), 'browser')).toBe(true);
+    expect(isInFront(shown(tree, { maximized: 'g2' }), 'browser')).toBe(true);
   });
 
   it('groupPosition names where a group sits', () => {
@@ -424,9 +429,9 @@ describe('placeholder', () => {
   });
 
   it('choosePlaceholder turns it into the kind in place', () => {
-    const layout = shown(group('g1', ['changes', NEW_TAB, 'terminal'], NEW_TAB));
+    const layout = shown(group('g1', ['changes', NEW_TAB, 'browser'], NEW_TAB));
     expect(choosePlaceholder(layout, 'g1', 'files')).toEqual(
-      shown(group('g1', ['changes', 'files', 'terminal'], 'files')),
+      shown(group('g1', ['changes', 'files', 'browser'], 'files')),
     );
   });
 
@@ -435,13 +440,11 @@ describe('placeholder', () => {
       split(
         'stacked',
         group('g1', ['changes', NEW_TAB], NEW_TAB),
-        group('g2', ['files', 'terminal'], 'terminal'),
+        group('g2', ['files', 'browser'], 'browser'),
       ),
     );
     expect(choosePlaceholder(layout, 'g1', 'files')).toEqual(
-      shown(
-        split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal'], 'files')),
-      ),
+      shown(split('stacked', group('g1', ['changes']), group('g2', ['files', 'browser'], 'files'))),
     );
   });
 
@@ -495,13 +498,13 @@ describe('pressShortcut', () => {
     const tree = split(
       'stacked',
       group('g1', ['changes', 'files'], 'files'),
-      group('g2', ['terminal']),
+      group('g2', ['browser']),
     );
     const cases: Array<[SidePanelLayout, string]> = [
       [shown(tree), 'changes'],
       [{ ...shown(tree), visible: false }, 'files'],
       [shown(tree), 'pull-request'],
-      [shown(tree, { maximized: 'g1' }), 'terminal'],
+      [shown(tree, { maximized: 'g1' }), 'browser'],
     ];
     for (const [layout, kind] of cases) {
       expect(pressShortcut(layout, kind)).toEqual(openKind(layout, kind));
@@ -511,7 +514,7 @@ describe('pressShortcut', () => {
 
 describe('returns its input when the action does not apply', () => {
   const layout = shown(
-    split('stacked', group('g1', ['changes', 'files']), group('g2', ['terminal'])),
+    split('stacked', group('g1', ['changes', 'files']), group('g2', ['browser'])),
   );
 
   it.each<[string, (l: SidePanelLayout) => SidePanelLayout]>([
@@ -524,5 +527,135 @@ describe('returns its input when the action does not apply', () => {
     ['choosing a placeholder in a group that is not there', (l) => choosePlaceholder(l, 'g3', 'x')],
   ])('%s', (_, act) => {
     expect(act(layout)).toBe(layout);
+  });
+});
+
+describe('a numbered kind (Terminal)', () => {
+  const t1 = 'terminal:1';
+  const t2 = 'terminal:2';
+  const t3 = 'terminal:3';
+
+  it('opening it with none open makes its first tab, Terminal', () => {
+    expect(openKind(defaultLayout(), 'terminal')).toEqual(
+      shown(group('g1', [t1]), { lastTabOf: { terminal: t1 } }),
+    );
+  });
+
+  it('opening it fronts the tab of it last used, and makes none', () => {
+    const layout = shown(group('g1', [t1, 'files', t2], 'files'), {
+      lastTabOf: { terminal: t1 },
+    });
+    expect(openKind(layout, 'terminal').root).toEqual(group('g1', [t1, 'files', t2], t1));
+  });
+
+  it('a new tab takes the lowest number its layout does not use', () => {
+    expect(nextNumberedTab(defaultLayout(), 'terminal')).toBe(t1);
+    expect(nextNumberedTab(shown(group('g1', [t1, t3])), 'terminal')).toBe(t2);
+    expect(nextNumberedTab(shown(group('g1', [t2, t3])), 'terminal')).toBe(t1);
+  });
+
+  it('openNewTab makes one beside the last used, in its group, and fronts it', () => {
+    const layout = shown(
+      split('side-by-side', group('g1', ['changes', t1, 'files'], 'changes'), group('g2', [t2])),
+      { lastTabOf: { terminal: t1 } },
+    );
+    const next = openNewTab(layout, 'terminal');
+    expect(next.root).toEqual(
+      split('side-by-side', group('g1', ['changes', t1, t3, 'files'], t3), group('g2', [t2])),
+    );
+    expect(next.lastTabOf).toEqual({ terminal: t3 });
+  });
+
+  it('openNewTab with none open opens where openKind would, replacing a placeholder in front', () => {
+    const layout = shown(split('stacked', group('g1', ['changes']), group('g2', [NEW_TAB])), {
+      lastGroupOf: { terminal: 'g2' },
+    });
+    expect(openNewTab(layout, 'terminal').root).toEqual(
+      split('stacked', group('g1', ['changes']), group('g2', [t1])),
+    );
+  });
+
+  it('openNewTab of a one-tab kind opens it as openKind does', () => {
+    const layout = shown(group('g1', ['changes']));
+    expect(openNewTab(layout, 'files')).toEqual(openKind(layout, 'files'));
+  });
+
+  it('choosing it in the "+" list always makes a new tab, in place', () => {
+    const layout = shown(group('g1', [t1, NEW_TAB, 'files'], NEW_TAB));
+    expect(choosePlaceholder(layout, 'g1', 'terminal')).toEqual(
+      shown(group('g1', [t1, t2, 'files'], t2), { lastTabOf: { terminal: t2 } }),
+    );
+  });
+
+  it('bringing a tab of it in front, moving or splitting it, makes it the last used', () => {
+    const layout = shown(group('g1', [t1, t2, 'files'], t1), { lastTabOf: { terminal: t1 } });
+    expect(bringToFront(layout, 'g1', t2).lastTabOf).toEqual({ terminal: t2 });
+    expect(moveTab(layout, t2, 'g1', 0).lastTabOf).toEqual({ terminal: t2 });
+    expect(splitWithTab(layout, 'g1', t2, 'right').lastTabOf).toEqual({ terminal: t2 });
+    // A one-tab kind is never remembered: there is only the one.
+    expect(bringToFront(layout, 'g1', 'files').lastTabOf).toEqual({ terminal: t1 });
+  });
+
+  it('noteUsed remembers a tab the person used, and nothing for a tab not there', () => {
+    const layout = shown(group('g1', [t1, t2], t1), { lastTabOf: { terminal: t1 } });
+    expect(noteUsed(layout, t2).lastTabOf).toEqual({ terminal: t2 });
+    expect(noteUsed(layout, t1)).toBe(layout);
+    expect(noteUsed(layout, t3)).toBe(layout);
+  });
+
+  it('closing the last used forgets it; the front tab of it stands in', () => {
+    const layout = shown(group('g1', [t1, 'files', t2], t2), { lastTabOf: { terminal: t2 } });
+    const closed = closeTab(layout, 'g1', t2);
+    expect(closed.lastTabOf).toEqual({});
+    expect(closed.lastGroupOf).toEqual({ terminal: 'g1' });
+    expect(lastUsedTab(closed, 'terminal')).toBe(t1);
+  });
+
+  it('closing a group forgets the last used among its tabs', () => {
+    const layout = shown(split('stacked', group('g1', ['changes']), group('g2', [t1, t2])), {
+      lastTabOf: { terminal: t2 },
+    });
+    expect(closeGroup(layout, 'g2').lastTabOf).toEqual({});
+  });
+
+  it('lastUsedTab falls back to a front tab of it, else the last in document order', () => {
+    const tree = split(
+      'stacked',
+      group('g1', ['changes', t2], 'changes'),
+      group('g2', [t1, 'files'], t1),
+    );
+    expect(lastUsedTab(shown(tree), 'terminal')).toBe(t1);
+    const behind = split(
+      'stacked',
+      group('g1', [t1, 'changes'], 'changes'),
+      group('g2', [t3, 'files'], 'files'),
+    );
+    expect(lastUsedTab(shown(behind), 'terminal')).toBe(t3);
+    expect(lastUsedTab(shown(group('g1', ['changes'])), 'terminal')).toBeUndefined();
+  });
+
+  it('tabsOfKind lists its tabs in document order, and isKindInFront sees any of them', () => {
+    const layout = shown(
+      split('stacked', group('g1', [t2, 'changes'], 'changes'), group('g2', [t1, NEW_TAB], t1)),
+    );
+    expect(tabsOfKind(layout, 'terminal')).toEqual([t2, t1]);
+    expect(isKindInFront(layout, 'terminal')).toBe(true);
+    expect(isInFront(layout, t2)).toBe(false);
+    expect(isKindInFront({ ...layout, visible: false }, 'terminal')).toBe(false);
+    expect(isKindInFront(layout, 'files')).toBe(false);
+  });
+
+  it('its shortcut hides the panel while any tab of it is in front, else opens the last used', () => {
+    const layout = shown(group('g1', [t1, t2, 'files'], t2), { lastTabOf: { terminal: t1 } });
+    expect(pressShortcut(layout, 'terminal')).toEqual({ ...layout, visible: false });
+    const behind = bringToFront(layout, 'g1', 'files');
+    expect(pressShortcut(behind, 'terminal').root).toEqual(group('g1', [t1, t2, 'files'], t1));
+  });
+
+  it('each of its tabs drags, splits and moves like any tab', () => {
+    const layout = shown(group('g1', [t1, t2], t1));
+    const split2 = splitWithTab(layout, 'g1', t2, 'bottom');
+    expect(split2.root).toEqual(split('stacked', group('g1', [t1]), group('g2', [t2])));
+    expect(moveTab(split2, t2, 'g1', 0).root).toEqual(group('g1', [t2, t1], t2));
   });
 });

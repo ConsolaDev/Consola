@@ -823,6 +823,7 @@ const result = await window.dialogAPI.selectFolder();
 
 Bridge services are in `src/renderer/services/`:
 - `terminalBridge.ts` - Session terminals
+- `shellBridge.ts` - A session's shells, one per Terminal tab: attach, input, what runs in one, and closing it
 - `harnessBridge.ts` - Harness health probes and capabilities
 - `dialogBridge.ts` - Native dialogs
 - `fileBridge.ts` - File system reads
@@ -896,6 +897,16 @@ keeps running so background work continues. Only closing a session destroys it.
 A conversation on the machine host outlives its pane the same way: the window
 keeps its client connected, and the conversation runs on in the host ("Conversations
 Run on the Machine Host").
+
+A session's shells (the side panel's Terminal tabs) are PTYs of main's too,
+one per tab, keyed by `instanceId` and the tab's terminal id, its number
+(`ShellManager`, `terminal:2` is `'2'`). They outlive their views the same
+way: hiding the side panel, switching sessions, Maximize, moving or dragging
+a tab, and a window closing tear down only the view. Unlike the agent's PTY,
+a shell also ends with its tab: closing the tab ends it (`shell:close`,
+"The Side Panel Holds Tabs"), and deleting the session ends all of them. A
+shell does not survive quitting: a remembered layout brings its Terminal
+tabs back, and each starts a fresh shell when it is first shown.
 
 Remounting repaints from `ScreenModel.snapshot()`, escape sequences that
 reconstruct the current screen exactly. Do not try to reason about a TUI from
@@ -1422,10 +1433,13 @@ leave a macOS guest blank for good. DevTools open in a window of their own
   with its tab, and the window's own counts when focus is in the panel, over
   a page or in the toolbar's menu (`keyboardPlaceOf`). After a close the
   keyboard stays in the panel (`browserPanelFocusStore.ts`), so the next ⌘W
-  closes the next tab, and with no tab left it closes nothing. A new
-  window-level shortcut must join the forwarded set, or be attached to pages
-  and popups, or it is dead in a page. A key taken for the app is still the
-  person's input on the tab.
+  closes the next tab, and with no tab left it closes nothing, not the
+  side panel's Browser tab either. With the keyboard anywhere else, ⌘W
+  closes no page: it closes the side panel's front tab ("The Side Panel
+  Holds Tabs"), which may be the Browser tab, and its pages stay. Under a
+  modal dialog it closes neither. A new window-level shortcut must join the
+  forwarded set, or be attached to pages and popups, or it is dead in a
+  page. A key taken for the app is still the person's input on the tab.
 
 ### Agents Use Pages Without Taking Them
 
@@ -1529,11 +1543,25 @@ a harness switch leaves them alone.
 Beside each session's conversation sits its side panel: one group of tabs,
 or two, stacked or side by side. It is not the Automations overlay's own
 side panel (`components/Automations/SidePanel.tsx`,
-`.automations-side-panel`). Each tab is a kind (Changes, Files, Terminal,
-Browser, Pull request, Side chats) or the "+" list's placeholder (`NEW_TAB`). It is
-view state, kept in the renderer, never on a `Workspace` or `Session`
-record.
+`.automations-side-panel`). Each tab is a tab of a kind (Changes, Files,
+Terminal, Browser, Pull request, Side chats) or the "+" list's placeholder
+(`NEW_TAB`). It is view state, kept in the renderer, never on a `Workspace`
+or `Session` record.
 
+- **Each session has its own side panel.** `sidePanelStore` keeps one
+  layout per session (`layouts`, read with `layoutOf`): whether it shows,
+  its tabs and groups, which tab is in front, what is maximized. Hiding,
+  opening, closing, splitting or maximizing in one session leaves every
+  other session's panel as it was. Every action that reads or changes a
+  layout takes the session's id first, and the caller names the session it
+  acts for. The store has no "current session": a caller that awaits (a
+  side chat started from the composer, a page opened from the palette)
+  still opens the tab in the session it was started from, even if the
+  person has moved to another meanwhile. A session nothing was arranged in
+  reads one frozen default (hidden, one empty group), the same object every
+  time, so selectors over it stay stable. What stays shared by the whole
+  window: the use counts, the header's shortcuts, the remember setting,
+  whether the info panel shows, and all saved sizes.
 - **`sidePanel/tabKinds.ts` is the only list of kinds** (`TAB_KINDS`), and its
   order is canonical: the header's shortcuts, the "+" list and the palette
   iterate it, and a stored layout is repaired against it, so none of them
@@ -1545,6 +1573,26 @@ record.
   its own `availability`, read from `TabFacts`, whose `checkoutPath` is
   `checkoutPathForSession`'s: Changes, Files and Terminal are unavailable
   while the worktree is removed, and say why in their tab.
+- **A kind holds one tab or many** (`TabKind.tabs`). A one-tab kind's tab
+  is named by the kind's id (`files`). A numbered kind (Terminal, so far)
+  holds any number, each `<kind>:<n>` (`sidePanel/tabIds.ts`), titled by its
+  number after the first (Terminal, Terminal 2), and a new one takes the
+  lowest number its session's layout does not use. Code reads a tab's kind
+  with `tabKindOf` and its title with `titleOfTab`. A one-tab kind's tab is
+  named by its kind's id, so asking for it by that id is right
+  (`isInFront(layout, 'pull-request')`); a numbered kind's tab never is, so
+  nothing compares one to its kind's id. Browser and Side chats hold one
+  tab each until they become kinds of many tabs of their own; that is a new
+  value of `tabs`, not a new place to look. Use counts, the header's
+  shortcuts and `TAB_MARKS` stay per kind: a second terminal counts as
+  Terminal. Opening a numbered kind
+  (`openKind`: its chord, header button, palette row) fronts the tab of it
+  the person last used (`lastTabOf`: last brought in front, or last given
+  the keyboard, `noteUsed`), else makes one; its chord hides the side panel
+  while any tab of the kind is in front on screen (`isKindInFront`).
+  `openNewTab` (Ctrl+Shift+backtick for Terminal, from the window, a shell,
+  the conversation's terminal or a page) always makes one, beside the last
+  used, in its group; the "+" list's choice makes one where the "+" was.
 - **Every arrangement change goes through `sidePanel/layout.ts`.** Its
   functions are pure and return their input when an action does not apply;
   the store wraps each function that changes the layout in an action of the
@@ -1553,8 +1601,10 @@ record.
   splits is a change of rule, not of format: `canSplit` is the one place a
   change checks the two-group cap (`MAX_GROUPS`). A stored layout from
   another build goes through `repairLayout`, which applies the cap to what
-  storage holds, drops what it cannot keep (an unknown kind, a kind twice, a
-  third group) and never throws.
+  storage holds, drops what it cannot keep (an unknown kind, a tab twice, a
+  malformed id, a third group) and never throws. `SidePanelLayout` is
+  version 2, which names a numbered kind's tabs; version 1 is read too, its
+  one `terminal` as `terminal:1`.
 - **The conversation's panel stays the unconditional first child of
   `ContentView`'s `Group`**, with the same key and no wrapper that differs
   between layouts. Opening, closing, splitting, maximizing or dragging in the
@@ -1563,28 +1613,86 @@ record.
   conversation on the machine host is drawn in that panel in the terminal's
   place, by the same rule.
   Each group's panel is keyed by its group's id, so a group that survives a
-  split or unsplit is not remounted either.
+  split or unsplit is not remounted either. Inside the side panel's box,
+  the groups and their drag context are keyed by the session
+  (`SidePanel`'s `SessionGroups`). Two sessions can have groups with the
+  same ids but different tabs and splits, and a `Group` left mounted
+  across a switch would carry one session's split into the other and save
+  it. The box itself stays, so the new session's groups mount at once at
+  its size. A drag still under way when the session changes (a
+  notification can switch it) drops nowhere: its context is gone, and its
+  handlers do nothing once their session is off screen.
 - **A shell mounts only through `bodyFor`**: in front, in a visible group
   (`isInFront`, `visibleGroups`), and available. A kind with `mount: 'front'`
   renders nothing anywhere else, and Terminal is one, because its view
-  attaching spawns the shell and main rebuilds a removed worktree first: a
-  tab behind another, in a group Maximize hides, in a hidden side panel or
-  for a removed worktree starts nothing. A shell takes the keyboard only on
-  the person's own request (`takeFocusRequest`). `openKind`, `pressShortcut`,
-  `bringToFront` and `choosePlaceholder` set a request only when the kind was
-  not in front on screen before and is after; a launch, a session switch or
-  a return from an overlay sets no request by itself, so keys meant for
-  Claude never land in a shell. The "+" list takes the keyboard by the same
-  rule. Under the Inbox or Automations the side panel's chords do nothing,
+  attaching spawns its tab's shell and main rebuilds a removed worktree
+  first: a tab behind another, in a group Maximize hides, in a hidden side
+  panel or for a removed worktree starts nothing. Every terminal of a
+  session attaches through the same `shell:attach`, which resolves the
+  session, its folder and a removed worktree's rebuild in main, never from
+  the renderer. Attaching makes the window the shell's owner, which alone
+  types into it and gets its output, so `shell:attach` and `shell:restart`
+  are taken only from a window that holds the session's workspace. A shell
+  takes the keyboard only on the person's own request (`takeFocusRequest`).
+  `openKind`, `openNewTab`, `pressShortcut`, `bringToFront` and
+  `choosePlaceholder` set a request only when the tab was not in front in
+  that session's panel before and is after; a launch, a session switch or a
+  return from an overlay sets no request by itself, so keys meant for
+  Claude never land in a shell. A request names its session
+  and its tab, and only that tab's view in that session takes it: a shell in
+  front in another session never takes the keyboard after a switch. The "+" list takes the
+  keyboard by the same rule. Under the Inbox or Automations the side panel's chords do nothing,
   and the palette leaves out the side panel's rows, so the two agree; a row
   the person runs there (the browser's, as on main) is their own action.
+- **Every close of a side panel tab goes through `closeSidePanelTabs`**
+  (`components/SidePanel/closeTabs.ts`): the tab's ✕ and Delete, its menu's
+  Close, Close group, a view's own close, the "+" list's Escape and ⌘W.
+  Closing a terminal's tab ends its shell, and the tab goes once main has
+  ended it: a close main could not finish (it could not read what runs, or
+  the window does not hold the session) keeps the tab and its shell, a
+  toast says why, and nothing tries again by itself. While "Ask before
+  closing a terminal with running processes" is on (Settings › Sessions,
+  `settingsStore.askBeforeClosingTerminal`, on by default), a terminal with
+  something running besides its shell, in the foreground or the background,
+  asks first (`CloseTerminalDialog`, drawn from `terminalCloseStore`); an
+  idle one closes at once. A close that takes several busy terminals (Close
+  group) asks once, listing them all, and closes only the tabs it took as
+  it began: the side panel's chords do nothing while a close question is
+  up, and a tab that joins the group anyway stays. Main reads what runs
+  from the shell's process tree (`shellProcesses.ts`: every descendant of
+  its pid, from `/bin/ps`, run by its path with an argument list) on
+  `shell:processes`, and `shell:close` takes the commands the person was
+  shown (`commandOf`; never pids, since a loop's `sleep 1` comes back under
+  a new pid every second) and ends the shell only while nothing else runs
+  in it; what ended since does not count. Otherwise it answers what runs
+  now, the question comes once more, listing it, and that question's Close
+  ends whatever runs (`null`): a close asks at most twice. Both are taken
+  only from the shell's owner or a window that holds its session's
+  workspace. "Don't ask again" counts only with Close, and from the next
+  close: the one it is ticked in still ends only what the person was shown,
+  and asks once more should something new have started. Cancel and Escape
+  close nothing they asked about and give the keyboard back to where it
+  was (the terminal, for ⌘W from it). Hiding the side panel, switching
+  sessions, Maximize and dragging never come here: they only hide a
+  terminal's view.
+- **⌘W closes the nearest thing** (`closeTarget`, macOS only), front to
+  back: the Inbox or Automations; with the keyboard in a page or the browser
+  panel's controls, the web page tab showing ("Pages Live in One Place");
+  with the keyboard in the Files tab and a preview open, the preview; with
+  the session's side panel open, the front tab of the group the keyboard is
+  in, else of the group last pressed in (`pressedGroup.ts`, kept for the
+  run and never stored), else of the first group on screen; otherwise
+  nothing. While a modal dialog is open (Settings, the palette, a
+  confirmation, a terminal's close question), it closes nothing behind it
+  but the Inbox or Automations (`closeTarget`'s `modalOpen`), a page's
+  forwarded ⌘W included.
 - **The side panel's own closes, and the chords that hide it, never drop
   the keyboard to the body** (`keyboardAfterClose.ts`). The palette's
   "Hide side panel" row is not one of them: run with the keyboard in a
   shell or a page, it leaves the keyboard on the body, and that is
-  accepted. A close from the tab bar, with the keyboard on
-  the tab or in what it shows, hands it to the tab now in front, else to the
-  conversation (`keyboardAfterClose`). A tab closed from inside its own view
+  accepted. A close from the tab bar or by ⌘W, with the keyboard
+  on the tab or in what it shows, hands it to the tab now in front, else to
+  the conversation (`keyboardAfterClose`), once the close is done. A tab closed from inside its own view
   (Changes' Escape, a view's own close button) or with the keyboard in its
   page, and a chord that hides the side panel with the keyboard in it or in
   a page, send it to the conversation's terminal (`keyboardToConversation`).
@@ -1601,10 +1709,33 @@ record.
   toggle (`markPlaces`). `.side-panel-tab` is one of `BrowserHost`'s drag
   handles, so a tab dragged across a shown page does not stall. The drop
   target and the tab menu draw above the page's layer (`--z-browser-page`).
-- **Layout, use counts and the setting live in `sidePanelStore`**, on
-  localStorage (`consola-side-panel`), never in `Preferences`. The layout is
-  written and read only while "Remember the side panel's layout" is on;
-  otherwise the panel starts as one hidden group at every launch. The
+- **Layouts, use counts and the setting live in `sidePanelStore`**, on
+  localStorage, never in `Preferences` (`sidePanel/sidePanelStorage.ts` is
+  the only code that touches those keys). Each session's layout has a key of
+  its own (`consola-side-panel-layout:<session id>`). One key per session,
+  not one map of all of them, because every window shares localStorage and
+  each window shows another workspace's sessions. For the same reason a
+  window writes a session's layout only for a session of the workspace it
+  shows (`writeLayoutsOnlyFor`, given `sessionShownHere` by
+  `hydrateWorkspaceStore`): when that session's layout changes, and when
+  remembering is turned on, by this window or another, which writes the
+  layouts of the sessions it shows and never every layout it holds. A copy
+  of another window's session, perhaps one read at launch, written from
+  here would change that window's panel with nothing done there. A layout
+  is written at version 2 (`SidePanelLayout`), under the same key. The
+  window's own preferences (uses, the setting, the info panel) stay under
+  `consola-side-panel`, and the last window to write them wins. A window
+  follows other windows' writes of layouts and of the setting (a `storage`
+  listener, `followStorage`) without writing them back, so a workspace that
+  moves to another window keeps its sessions' panels. Layouts are written
+  and read only while "Remember the side panel's layout" is on; turning it
+  off removes every stored layout and keeps what is on screen, and every
+  session then starts as one hidden group at the next launch. A
+  session's layout goes with the session (`forgetSessionLocally`), and at
+  launch, once main's first snapshot is in, stored layouts of sessions in no
+  workspace are dropped (`keepOnlySessionsOf`); never from the empty list the
+  store holds before that snapshot. The one layout for every session that
+  earlier builds stored is not read: each session starts hidden once. The
   header's three shortcuts are the most used kinds, ranked once per run
   (`shortcutKinds`), so nothing moves under the pointer. Sizes live apart,
   in `useDefaultLayout`'s keys (the session pane, each orientation's groups,
@@ -1651,7 +1782,14 @@ panel it is view state, kept in the renderer.
   `PANEL_SEPARATOR_PX`), the panel steps aside
   (`infoPanelShown`, `infoPanel/stepAside.ts`) without writing `infoVisible`,
   everything that asks whether it shows reads that answer, and its toggle
-  shows it anyway until the side panel hides or the pane has room. While all
+  shows it anyway until the side panel hides or the pane has room. That
+  keep is per session (`infoPanelRoomStore.keptIn`, in memory only), like
+  the side panel it sits beside: each keep ends when its own session's side
+  panel hides, so hiding another session's side panel, or switching to a
+  session whose side panel is hidden, leaves it as it was. The pane is one,
+  so it growing past the room ends every keep; and whether the person wants
+  the panel is one setting, so hiding it, from any session, ends every keep
+  too. A keep goes with its session. While all
   three show on a pane with that room, the conversation's `minSize` is those
   60 columns (`CONVERSATION_ROOM_PX`, `conversationKeepsRoom`), else 20%: the
   panels give way before it, and a split saved while the person kept the
@@ -2656,6 +2794,7 @@ only through the host.
 
 All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `terminal:*` - Session terminal lifecycle and events
+- `shell:*` - A session's shells, one per Terminal tab: attach, input, resize, what runs in one (`shell:processes`), and ending it as its tab closes (`shell:close`)
 - `attention:*` - Derived attention, settle, snooze and wake (batches are one write, one memento)
 - `usage-limits:*` - Which sessions stopped on a usage limit, pushed whole
 - `harness:*` - Harness health probes and capabilities, dispatched by driver

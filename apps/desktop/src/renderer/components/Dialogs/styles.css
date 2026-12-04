@@ -758,3 +758,139 @@
 .auto-settle-select {
   width: auto;
 }
+
+/* Close terminal question (CloseTerminalDialog): the app's icon over the
+   title, the count, a list of what runs that opens in place, and the box
+   that stops the asking. */
+.close-terminal-dialog {
+  max-width: 400px;
+}
+
+.close-terminal-dialog-icon {
+  display: block;
+  margin-bottom: var(--space-3);
+}
+
+.close-terminal-dialog-title {
+  margin-bottom: var(--space-2);
+}
+
+.close-terminal-dialog-description {
+  margin-bottom: var(--space-3);
+  color: var(--color-text-secondary);
+}
+
+.close-terminal-dialog-disclosure {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2) calc(-1 * var(--space-1));
+  padding: var(--space-1);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.close-terminal-dialog-disclosure:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.close-terminal-dialog-chevron {
+  transition: transform var(--transition-fast);
+}
+
+.close-terminal-dialog-chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .close-terminal-dialog-chevron {
+    transition: none;
+  }
+}
+
+.close-terminal-dialog-processes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 200px;
+  margin-bottom: var(--space-3);
+  overflow-y: auto;
+}
+
+.close-terminal-dialog-terminal-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.close-terminal-dialog-terminal-count {
+  font-weight: var(--font-weight-normal);
+  color: var(--color-text-tertiary);
+}
+
+.close-terminal-dialog-process-list {
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.close-terminal-dialog-process {
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  font-size: var(--font-size-xs);
+}
+
+.close-terminal-dialog-process-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+}
+
+.close-terminal-dialog-process-pid {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-tertiary);
+}
+
+.close-terminal-dialog-process-command {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  color: var(--color-text-secondary);
+}
+
+.close-terminal-dialog-dont-ask {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.close-terminal-dialog-dont-ask input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--color-accent);
+}

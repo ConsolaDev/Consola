@@ -8,88 +8,141 @@ import {
   toggledInfoPanel,
 } from '../infoPanel/stepAside';
 import type { InfoPanelRoom } from '../infoPanel/stepAside';
-import { useSidePanelStore } from './sidePanelStore';
+import { layoutOf, useSidePanelStore } from './sidePanelStore';
 
 /**
  * What decides, beside the person's own setting, whether the info panel is on
  * screen (`infoPanel/stepAside.ts`): the session pane's width and whether
  * the person kept the panel while it had stepped aside. Held in memory only,
- * apart from `sidePanelStore`, which writes its whole state to localStorage
- * on every change, and must never hear of a resize.
+ * apart from `sidePanelStore`, which stores what it holds, and must never
+ * hear of a resize.
+ *
+ * The keep is per session, as the side panel's layout is: the person keeps
+ * the panel beside one session's side panel. Each keep is judged by its own
+ * session's side panel, so hiding another session's side panel, or switching
+ * to a session whose side panel is hidden, leaves it as it was. The pane is
+ * one, so it growing past the room ends every keep, and so is the person's
+ * setting, so hiding the info panel ends every keep too. A keep goes with
+ * its session (`forgetInfoPanelKeep`).
  */
 interface InfoPanelRoomState {
   /** The width of `ContentView`'s `Group`, or null before it is measured. */
   contentWidth: number | null;
-  keptByPerson: boolean;
+  /** The sessions whose info panel the person kept while it would step aside. */
+  keptIn: ReadonlySet<string>;
   setContentWidth(width: number): void;
 }
 
-function roomNow(): InfoPanelRoom {
-  const { infoVisible, layout } = useSidePanelStore.getState();
-  const { contentWidth, keptByPerson } = useInfoPanelRoomStore.getState();
-  return { infoVisible, sidePanelVisible: layout.visible, contentWidth, keptByPerson };
+const NO_KEEPS: ReadonlySet<string> = new Set();
+
+function roomNow(sessionId: string): InfoPanelRoom {
+  const sidePanel = useSidePanelStore.getState();
+  const { contentWidth, keptIn } = useInfoPanelRoomStore.getState();
+  return {
+    infoVisible: sidePanel.infoVisible,
+    sidePanelVisible: layoutOf(sidePanel, sessionId).visible,
+    contentWidth,
+    keptByPerson: keptIn.has(sessionId),
+  };
+}
+
+/** The keeps that last once the room has changed, as `keepAfter` judges each by its own session. */
+function keepsAfter(contentWidth: number | null): ReadonlySet<string> {
+  const { keptIn } = useInfoPanelRoomStore.getState();
+  const kept = [...keptIn].filter((sessionId) =>
+    keepAfter({ ...roomNow(sessionId), contentWidth }),
+  );
+  return kept.length === keptIn.size ? keptIn : new Set(kept);
+}
+
+/** Keeps the info panel in `sessionId`, or ends its keep, writing nothing when that is so already. */
+function setKept(sessionId: string, kept: boolean): void {
+  const { keptIn } = useInfoPanelRoomStore.getState();
+  if (keptIn.has(sessionId) === kept) return;
+  const next = new Set(keptIn);
+  if (kept) next.add(sessionId);
+  else next.delete(sessionId);
+  useInfoPanelRoomStore.setState({ keptIn: next });
 }
 
 export const useInfoPanelRoomStore = create<InfoPanelRoomState>()((set, get) => ({
   contentWidth: null,
-  keptByPerson: false,
+  keptIn: NO_KEEPS,
   setContentWidth: (contentWidth) => {
     if (contentWidth === get().contentWidth) return;
-    set({ contentWidth, keptByPerson: keepAfter({ ...roomNow(), contentWidth }) });
+    set({ contentWidth, keptIn: keepsAfter(contentWidth) });
   },
 }));
 
-// The side panel hiding ends the person's keep, as the pane growing past the
-// room does (`setContentWidth`): the next squeeze steps aside again.
+// A session's side panel hiding ends the keep made there, as the pane
+// growing past the room does (`setContentWidth`): the next squeeze steps
+// aside again. Every other session's keep stays.
 useSidePanelStore.subscribe((state, previous) => {
-  if (state.layout.visible === previous.layout.visible) return;
-  const keptByPerson = keepAfter(roomNow());
-  if (keptByPerson !== useInfoPanelRoomStore.getState().keptByPerson) {
-    useInfoPanelRoomStore.setState({ keptByPerson });
+  if (state.layouts === previous.layouts) return;
+  const keptIn = keepsAfter(useInfoPanelRoomStore.getState().contentWidth);
+  if (keptIn !== useInfoPanelRoomStore.getState().keptIn) {
+    useInfoPanelRoomStore.setState({ keptIn });
   }
 });
 
-/** Whether the info panel is on screen, for callers outside a component. */
-export function infoPanelShownNow(): boolean {
-  return infoPanelShown(roomNow());
+/** Whether the info panel is on screen beside a session, for callers outside a component. */
+export function infoPanelShownNow(sessionId: string): boolean {
+  return infoPanelShown(roomNow(sessionId));
 }
 
-/** One answer about the room; renders again only when the answer changes, never per resize. */
-function useRoomAnswer(answer: (room: InfoPanelRoom) => boolean): boolean {
+/** Forgets the keep made in a session that no longer exists. */
+export function forgetInfoPanelKeep(sessionId: string): void {
+  setKept(sessionId, false);
+}
+
+/**
+ * One answer about the room beside a session, or beside none (a session's
+ * side panel is hidden when there is no session). Renders again only when
+ * the answer changes, never per resize.
+ */
+function useRoomAnswer(
+  sessionId: string | null,
+  answer: (room: InfoPanelRoom) => boolean,
+): boolean {
   const infoVisible = useSidePanelStore((state) => state.infoVisible);
-  const sidePanelVisible = useSidePanelStore((state) => state.layout.visible);
+  const sidePanelVisible = useSidePanelStore((state) => layoutOf(state, sessionId).visible);
   return useInfoPanelRoomStore((state) =>
     answer({
       infoVisible,
       sidePanelVisible,
       contentWidth: state.contentWidth,
-      keptByPerson: state.keptByPerson,
+      keptByPerson: sessionId !== null && state.keptIn.has(sessionId),
     }),
   );
 }
 
-/** Whether the info panel is on screen; renders again only when that changes. */
-export function useInfoPanelShown(): boolean {
-  return useRoomAnswer(infoPanelShown);
+/** Whether the info panel is on screen beside a session; renders again only when that changes. */
+export function useInfoPanelShown(sessionId: string | null): boolean {
+  return useRoomAnswer(sessionId, infoPanelShown);
 }
 
 /** Whether the conversation keeps 60 columns beside both panels (`conversationKeepsRoom`). */
-export function useConversationKeepsRoom(): boolean {
-  return useRoomAnswer(conversationKeepsRoom);
+export function useConversationKeepsRoom(sessionId: string): boolean {
+  return useRoomAnswer(sessionId, conversationKeepsRoom);
 }
 
 /**
- * What the info panel's toggle does, from its button, its chord and the
- * palette: hides a panel on screen, and shows one that is not, the person
- * keeping it when it had stepped aside (`toggledInfoPanel`). The person's
- * setting is written only when it changes, so showing a panel that only
- * stepped aside saves nothing.
+ * What the info panel's toggle does in a session, from its button, its chord
+ * and the palette: hides a panel on screen, and shows one that is not, the
+ * person keeping it in that session when it had stepped aside
+ * (`toggledInfoPanel`). Hiding it hides it in every session, as the person's
+ * setting is the window's, and ends every session's keep: the person does
+ * not want the panel, so showing it later brings back none of the keeps made
+ * before. The setting is written only when it changes, so showing a panel
+ * that only stepped aside saves nothing.
  */
-export function toggleInfoPanel(): void {
-  const { infoVisible, keptByPerson } = toggledInfoPanel(roomNow());
-  useInfoPanelRoomStore.setState({ keptByPerson });
-  const sidePanel = useSidePanelStore.getState();
-  if (sidePanel.infoVisible !== infoVisible) sidePanel.setInfoVisible(infoVisible);
+export function toggleInfoPanel(sessionId: string): void {
+  const { infoVisible, keptByPerson } = toggledInfoPanel(roomNow(sessionId));
+  if (infoVisible) setKept(sessionId, keptByPerson);
+  else if (useInfoPanelRoomStore.getState().keptIn.size > 0) {
+    useInfoPanelRoomStore.setState({ keptIn: NO_KEEPS });
+  }
+  useSidePanelStore.getState().setInfoVisible(infoVisible);
 }
 
 /**

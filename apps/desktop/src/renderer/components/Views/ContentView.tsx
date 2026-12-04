@@ -6,7 +6,7 @@ import { useHarnessStore } from '../../stores/harnessStore';
 import { useAttentionStore } from '../../stores/attentionStore';
 import { useGitStatusAutoRefresh } from '../../stores/gitStatusStore';
 import { useCheckout } from '../../stores/checkoutStore';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import {
   useContentWidth,
   useConversationKeepsRoom,
@@ -40,18 +40,21 @@ interface ContentViewProps {
 }
 
 export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
-  const isSidePanelVisible = useSidePanelStore((state) => state.layout.visible);
+  // Whether this session's own side panel is open: each session has its own.
+  const isSidePanelVisible = useSidePanelStore((state) => layoutOf(state, sessionId).visible);
   // Whether the info panel is on screen: the person's setting, unless it has
   // stepped aside for a narrow pane (`infoPanel/stepAside.ts`), measured on
   // the Group below. A panel that stepped aside reads nothing.
-  const infoShown = useInfoPanelShown();
+  const infoShown = useInfoPanelShown(sessionId);
   // The conversation's floor: 60 columns while all three are on screen on a
   // pane that holds them, so the panels give way first; else 20%. The
   // library re-registers a Panel whose `minSize` changes and re-validates its
   // remembered layout, and a saved one as it restores, so a split saved while
   // the person kept the info panel on a narrow pane comes back with those
   // columns.
-  const conversationMinSize = useConversationKeepsRoom() ? `${CONVERSATION_ROOM_PX}px` : '20%';
+  const conversationMinSize = useConversationKeepsRoom(sessionId)
+    ? `${CONVERSATION_ROOM_PX}px`
+    : '20%';
   const groupRef = useRef<HTMLDivElement | null>(null);
 
   const getWorkspace = useWorkspaceStore((state) => state.getWorkspace);
@@ -90,7 +93,7 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
     isInfoSectionOpen(state.infoSectionOpen, 'pull-request'),
   );
   const lookingAtPullRequest = useSidePanelStore((state) =>
-    looksAtPullRequest(infoShown && pullRequestSectionOpen, state.layout),
+    looksAtPullRequest(infoShown && pullRequestSectionOpen, layoutOf(state, sessionId)),
   );
   useBranchPullRequestLookup(workspace, session, checkout, lookingAtPullRequest);
 

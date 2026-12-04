@@ -283,7 +283,11 @@ test.describe('Home scopes and groups', () => {
     await expect(sidePanel()).toHaveCount(0);
     await files().click();
     await expect.poll(width).toBeCloseTo(preferred, 0);
+    // Another session has its own side panel, hidden until it is opened
+    // there. Its width is the same, since sizes are shared by all sessions.
     await page.locator('.session-nav-item').filter({ hasText: 'Fix flaky test' }).click();
+    await expect(sidePanel()).toHaveCount(0);
+    await files().click();
     await expect.poll(width).toBeCloseTo(preferred, 0);
 
     // Relaunch while hidden: the conversation-only layout must not erase the width.

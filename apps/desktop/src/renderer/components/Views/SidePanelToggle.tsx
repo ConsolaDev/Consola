@@ -2,15 +2,15 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import { PanelRight } from 'lucide-react';
 import { labelWithMarks, markDots, marksOnToggle } from '../../sidePanel/marks';
 import type { TabFacts, TabKindId } from '../../sidePanel/tabKinds';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
 import { SIDE_PANEL_SHORTCUT_LABEL } from '../../utils/sidePanelShortcut';
 import { useTabMarks } from '../SidePanel/tabMarks';
 
 /**
- * Shows or hides the side panel, as its chord does. The header's last
- * button, and one that needs no checkout: a side panel with nothing open
- * shows the "+" list, which says what applies to the session.
+ * Shows or hides the session's side panel, as its chord does. The header's
+ * last button, and one that needs no checkout: a side panel with nothing
+ * open shows the "+" list, which says what applies to the session.
  *
  * It also carries the marks of the kinds the person cannot see anywhere
  * else: each one that has no header shortcut (not in `headerKinds`) and no
@@ -25,7 +25,8 @@ export function SidePanelToggle({
   facts: TabFacts;
   headerKinds: readonly TabKindId[];
 }) {
-  const layout = useSidePanelStore((state) => state.layout);
+  const sessionId = facts.session.id;
+  const layout = useSidePanelStore((state) => layoutOf(state, sessionId));
   const toggleVisible = useSidePanelStore((state) => state.toggleVisible);
   const marks = marksOnToggle(useTabMarks(facts), { headerKinds, layout });
   const visible = layout.visible;
@@ -45,7 +46,7 @@ export function SidePanelToggle({
             aria-pressed={visible}
             aria-keyshortcuts={isMac ? 'Alt+Meta+B' : 'Control+Alt+B'}
             {...markDots(marks)}
-            onClick={toggleVisible}
+            onClick={() => toggleVisible(sessionId)}
           >
             <PanelRight size={14} aria-hidden="true" />
           </button>

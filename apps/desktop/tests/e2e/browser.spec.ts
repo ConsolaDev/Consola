@@ -273,8 +273,9 @@ test.describe('in-app browser', () => {
 
     await expect.poll(() => cookiesIn(ids.alpha.workspaceId)).toContain('fixture=signed-in');
 
+    // Beta's session has its own side panel, so its Browser tab is opened there.
     await openSession(page, 'Beta');
-    await expect(panel(page)).toBeVisible();
+    await showBrowser(page);
     await typeAddress(page, `${fixtures.host}/a.html`);
     await expect.poll(() => guestUrls(app)).toEqual([fixtures.url('/a.html')]);
 
@@ -500,8 +501,9 @@ test.describe('in-app browser', () => {
     await expect.poll(presence).toBe('shown');
     await untouched();
 
-    // Another session of the same workspace, whose own Browser tab takes the
-    // slot, and back: the page is hidden meanwhile, never ended.
+    // Another session of the same workspace, whose own Browser tab, opened
+    // there in its own side panel, takes the slot, and back: the page is
+    // hidden meanwhile, never ended.
     await page.evaluate(
       async ({ workspaceId }) => {
         const { workspaces } = await window.workspaceAPI.getSnapshot();
@@ -518,7 +520,8 @@ test.describe('in-app browser', () => {
       { workspaceId: ids.alpha.workspaceId },
     );
     await page.locator('.session-nav-item').filter({ hasText: 'Alpha second' }).click();
-    await expect(panel(page)).toBeVisible();
+    await expect(page.getByTestId('side-panel')).toHaveCount(0);
+    await showBrowser(page);
     await expect.poll(presence).toBe('hidden');
     await untouched();
     await openSession(page, 'Alpha');

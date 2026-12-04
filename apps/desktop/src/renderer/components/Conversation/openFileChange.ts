@@ -83,7 +83,7 @@ export async function openFileInChanges(ask: {
   }
   const wasInSidePanel = keyboardInSidePanel();
   // The tab first: the list scrolls to the file as it draws, and a hidden one has nowhere to go.
-  useSidePanelStore.getState().openKind('changes');
+  useSidePanelStore.getState().openKind(sessionId, 'changes');
   const review = useGitReviewStore.getState();
   review.setFileExpanded(file, true);
   review.setScrollToFile(file);

@@ -31,7 +31,7 @@ import { useCheckoutStore } from '../../stores/checkoutStore';
 import { useGitReviewStore } from '../../stores/gitReviewStore';
 import { useGitStatusStore } from '../../stores/gitStatusStore';
 import { useNavigationStore } from '../../stores/navigationStore';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { useToastStore } from '../../stores/toastStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import {
@@ -99,14 +99,12 @@ describe('an edited file shown in Changes', () => {
   });
   const open = (path: string) => openFileInChanges({ sessionId: session.id, root: ROOT, path });
   const said = () => useToastStore.getState().toasts.map((toast) => toast.message);
-  const changesShown = () => isInFront(useSidePanelStore.getState().layout, 'changes');
+  const changesShown = () =>
+    isInFront(layoutOf(useSidePanelStore.getState(), session.id), 'changes');
   const scrolledTo = () => useGitReviewStore.getState().scrollToFile;
 
   beforeEach(() => {
-    useSidePanelStore.setState({
-      layout: useSidePanelStore.getInitialState().layout,
-      focusRequest: null,
-    });
+    useSidePanelStore.setState(useSidePanelStore.getInitialState(), true);
     useGitReviewStore.getState().reset();
     useGitStatusStore.getState().clear();
     useToastStore.setState({ toasts: [] });

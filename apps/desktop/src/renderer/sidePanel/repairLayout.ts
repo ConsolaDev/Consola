@@ -4,8 +4,15 @@
  * one does not or allowed more groups, or be junk: nothing in it is trusted.
  * What cannot be kept is dropped, what cannot be read at all is the default,
  * and nothing found there throws.
+ *
+ * Two versions are read. Version 1 named every tab by its kind, one tab per
+ * kind; a kind numbered since then (Terminal) reads as its first tab,
+ * `terminal:1`. Version 2 names a numbered kind's tabs `<kind>:<n>`, and
+ * keeps each of them once; a numbered kind's bare id, or a one-tab kind's
+ * numbered one, is dropped there. Every layout comes out as version 2.
  */
 import { defaultLayout, firstFreeId, MAX_GROUPS, NEW_TAB } from './layout';
+import { kindOfTab, numberedTab, tabNumber } from './tabIds';
 import type {
   GroupId,
   LayoutNode,
@@ -17,17 +24,27 @@ import type {
 
 type Stored = Record<string, unknown>;
 
-/** `raw` is what JSON parsing gave back, so it holds no cycles. */
-export function repairLayout(raw: unknown, knownKinds: readonly string[]): SidePanelLayout {
-  if (!isRecord(raw) || raw.version !== 1) return defaultLayout();
+/**
+ * `raw` is what JSON parsing gave back, so it holds no cycles. `knownKinds`
+ * are the kinds this build lists, and `numberedKinds` those of them whose
+ * tabs are numbered.
+ */
+export function repairLayout(
+  raw: unknown,
+  knownKinds: readonly string[],
+  numberedKinds: readonly string[] = [],
+): SidePanelLayout {
+  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2)) return defaultLayout();
   const known = new Set(knownKinds);
+  const numbered = new Set(numberedKinds);
+  const readTab = raw.version === 1 ? fromVersion1(known, numbered) : fromVersion2(known, numbered);
 
-  // Kinds are deduplicated before empty groups go, and empty groups go before
+  // Tabs are deduplicated before empty groups go, and empty groups go before
   // the cap, so a group emptied by the repair does not cost a later one its place.
   const opened = new Set<string>();
   const kept: Array<{ stored: Stored; tabs: TabId[] }> = [];
   for (const stored of storedGroups(raw.root)) {
-    const tabs = keptTabs(stored.tabs, known, opened);
+    const tabs = keptTabs(stored.tabs, readTab, opened);
     if (tabs.length > 0) kept.push({ stored, tabs });
     if (kept.length === MAX_GROUPS) break;
   }
@@ -47,8 +64,8 @@ export function repairLayout(raw: unknown, knownKinds: readonly string[]): SideP
   const groups = kept.map(({ stored, tabs }, index): TabGroupNode => {
     const id = ownIds[index] ?? firstFreeId(taken);
     taken.add(id);
-    const active =
-      typeof stored.active === 'string' && tabs.includes(stored.active) ? stored.active : tabs[0];
+    const read = readTab(stored.active);
+    const active = read !== undefined && tabs.includes(read) ? read : tabs[0];
     return { type: 'group', id, tabs, active };
   });
 
@@ -61,11 +78,36 @@ export function repairLayout(raw: unknown, knownKinds: readonly string[]): SideP
       ? raw.maximized
       : null;
   return {
-    version: 1,
+    version: 2,
     visible: raw.visible === true,
     root,
     maximized,
     lastGroupOf: rememberedGroups(raw.lastGroupOf, known, storedIds),
+    lastTabOf: raw.version === 2 ? rememberedTabs(raw.lastTabOf, numbered, opened) : {},
+  };
+}
+
+/** What a stored tab is in this build, or undefined when it cannot be kept. */
+type TabReader = (stored: unknown) => TabId | undefined;
+
+/** Version 1's tabs are kind ids; a kind that is numbered now reads as its first tab. */
+function fromVersion1(known: ReadonlySet<string>, numbered: ReadonlySet<string>): TabReader {
+  return (stored) => {
+    if (stored === NEW_TAB) return NEW_TAB;
+    if (typeof stored !== 'string' || !known.has(stored)) return undefined;
+    return numbered.has(stored) ? numberedTab(stored, 1) : stored;
+  };
+}
+
+/** Version 2's: a one-tab kind's own id, or a numbered kind's `<kind>:<n>`. */
+function fromVersion2(known: ReadonlySet<string>, numbered: ReadonlySet<string>): TabReader {
+  return (stored) => {
+    if (stored === NEW_TAB) return NEW_TAB;
+    if (typeof stored !== 'string') return undefined;
+    const kind = kindOfTab(stored);
+    if (!known.has(kind)) return undefined;
+    if (numbered.has(kind)) return tabNumber(stored) === undefined ? undefined : stored;
+    return stored === kind ? stored : undefined;
   };
 }
 
@@ -88,14 +130,15 @@ function* storedGroups(root: unknown): Generator<Stored> {
   }
 }
 
-/** The tabs this build can show: known kinds no earlier group opened, and one placeholder. */
-function keptTabs(stored: unknown, known: ReadonlySet<string>, opened: Set<string>): TabId[] {
+/** The tabs this build can show: each one no earlier group opened, and one placeholder. */
+function keptTabs(stored: unknown, readTab: TabReader, opened: Set<string>): TabId[] {
   if (!Array.isArray(stored)) return [];
   const tabs: TabId[] = [];
-  for (const tab of stored) {
+  for (const each of stored) {
+    const tab = readTab(each);
     if (tab === NEW_TAB) {
       if (!tabs.includes(NEW_TAB)) tabs.push(NEW_TAB);
-    } else if (typeof tab === 'string' && known.has(tab) && !opened.has(tab)) {
+    } else if (tab !== undefined && !opened.has(tab)) {
       opened.add(tab);
       tabs.push(tab);
     }
@@ -118,6 +161,24 @@ function rememberedGroups(
     Object.entries(stored).filter(
       (entry): entry is [string, GroupId] =>
         known.has(entry[0]) && typeof entry[1] === 'string' && storedIds.has(entry[1]),
+    ),
+  );
+}
+
+/** Each numbered kind's last used tab, kept only while that tab is in the repaired layout. */
+function rememberedTabs(
+  stored: unknown,
+  numbered: ReadonlySet<string>,
+  kept: ReadonlySet<TabId>,
+): Record<string, TabId> {
+  if (!isRecord(stored)) return {};
+  return Object.fromEntries(
+    Object.entries(stored).filter(
+      (entry): entry is [string, TabId] =>
+        numbered.has(entry[0]) &&
+        typeof entry[1] === 'string' &&
+        kindOfTab(entry[1]) === entry[0] &&
+        kept.has(entry[1]),
     ),
   );
 }
