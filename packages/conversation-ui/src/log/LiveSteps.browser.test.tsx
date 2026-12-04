@@ -12,7 +12,7 @@ import {
 } from '@consola/conversation-client/state/command-output';
 import { act } from 'react';
 import type { ComponentProps } from 'react';
-import { cdp, page, userEvent } from 'vite-plus/test/browser';
+import { commands as pageCommands, page, userEvent } from 'vite-plus/test/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import type { CommandOutputUpdate, ConversationItemSource } from '../items/itemSource.ts';
@@ -67,15 +67,15 @@ const declinedTurn = turn(
   requestOf('may-find', 'decline', 60),
 );
 
-/** Asks the page for reduced motion, or no longer. */
-const reducedMotion = async (reduced: boolean) => {
-  const session = cdp() as unknown as {
-    readonly send: (method: string, params: object) => Promise<unknown>;
-  };
-  await session.send('Emulation.setEmulatedMedia', {
-    features: reduced ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : [],
-  });
-};
+const commands = pageCommands as unknown as { reduceMotion(reduce: boolean): Promise<void> };
+
+/**
+ * Asks the page for reduced motion, or for none, through Playwright (the config's `reduceMotion`).
+ * Never by clearing CDP's emulated media: that drops Playwright's `no-preference` too, and the page
+ * then follows the machine's own setting, which on a Mac that asks for less motion (the release's
+ * runner) takes every animation out of the tests that follow.
+ */
+const reducedMotion = (reduced: boolean) => commands.reduceMotion(reduced);
 
 /** The page's clock, so many seconds after the fixtures' time. */
 const clock = (seconds: number) => vi.setSystemTime(new Date(at(seconds).epochMilliseconds));
