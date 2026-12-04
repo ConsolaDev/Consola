@@ -82,6 +82,18 @@ export {
   workspaceStartFor,
 } from './composer/checkout.ts';
 export {
+  CANCEL_SETUP_WORDS,
+  type ComposerWorktreeSetup,
+  RETRY_SETUP_WORDS,
+  SETTING_UP_WORDS,
+  SETUP_CANCELLED_WORDS,
+  SETUP_FAILED_WORDS,
+  WORK_IN_CURRENT_CHECKOUT,
+  WORKTREE_SETUP_LABEL,
+  type WorktreeSetupFailure,
+  worktreeSetupFailure,
+} from './composer/worktreeSetup.ts';
+export {
   ComposerMenu,
   ComposerModelPickerContext,
   type ComposerModelPickerOpener,

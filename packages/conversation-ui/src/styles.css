@@ -1432,6 +1432,179 @@
   }
 }
 
+/*
+ * The worktree a first message waits on (`WorktreeSetupCard`): a tab on the message box, as the
+ * usage-limit strip is, in the box's own greys. Only a mark carries a colour: the setup's
+ * worktree and the stage under way in the accent, a failure's cross in red.
+ */
+.consola-conversation .cui-worktree-setup {
+  position: relative;
+  margin: 0 var(--space-4) -1px;
+  padding: var(--space-1) var(--space-2) calc(var(--space-2) + 1px) var(--space-3);
+  border: 1px solid var(--gray-a4);
+  border-bottom: 0;
+  border-radius: var(--radius-5) var(--radius-5) 0 0;
+  background: var(--gray-a2);
+  background-clip: padding-box;
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+.consola-conversation .cui-worktree-setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--space-6);
+}
+
+.consola-conversation .cui-worktree-setup-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent-11);
+}
+
+.consola-conversation .cui-worktree-setup[data-phase="failed"] .cui-worktree-setup-mark {
+  color: var(--red-11);
+}
+
+.consola-conversation .cui-worktree-setup-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.consola-conversation .cui-worktree-setup-title {
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.consola-conversation .cui-worktree-setup-place {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray-11);
+  font-family: var(--code-font-family);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-worktree-setup-moves {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.consola-conversation .cui-worktree-setup-move {
+  display: contents;
+}
+
+/* Radix's ghost button reaches past its box by its padding; here it keeps to the card. */
+.consola-conversation .cui-worktree-setup-choice {
+  margin: 0;
+}
+
+.consola-conversation .cui-worktree-setup-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 calc(16px + var(--space-2));
+  list-style: none;
+}
+
+.consola-conversation .cui-worktree-setup-stage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 20px;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-worktree-setup-stage[data-status="pending"] {
+  color: var(--gray-9);
+}
+
+.consola-conversation .cui-worktree-setup-stage-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--gray-10);
+}
+
+.consola-conversation .cui-worktree-setup-stage-mark > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.consola-conversation
+  .cui-worktree-setup-stage[data-status="running"]
+  .cui-worktree-setup-stage-mark {
+  color: var(--accent-11);
+}
+
+.consola-conversation
+  .cui-worktree-setup-stage[data-status="failed"]
+  .cui-worktree-setup-stage-mark {
+  color: var(--red-11);
+}
+
+.consola-conversation
+  .cui-worktree-setup-stage[data-status="warning"]
+  .cui-worktree-setup-stage-mark {
+  color: var(--amber-11);
+}
+
+.consola-conversation .cui-worktree-setup-stage-name {
+  min-width: 0;
+}
+
+.consola-conversation .cui-worktree-setup-stage-detail {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--gray-10);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-worktree-setup-reason {
+  margin: var(--space-1) 0 0;
+  padding-left: calc(16px + var(--space-2));
+  color: var(--gray-11);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.consola-conversation .cui-worktree-setup-refusal {
+  padding: var(--space-1) 0 0 calc(16px + var(--space-2));
+  color: var(--red-11);
+}
+
+/* It comes in once, as the usage-limit strip does, and the stage under way turns its ring. */
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-worktree-setup {
+    animation: cui-limit-in 220ms ease-out both;
+  }
+
+  .consola-conversation .cui-worktree-setup .cui-spinner-arc {
+    transform-box: view-box;
+    transform-origin: 8px 8px;
+    animation: cui-spin 900ms linear infinite;
+  }
+}
+
+@keyframes cui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* The files attached to a message, at the card's top, above the text. */
 .consola-conversation .cui-composer-attachments {
   margin: 0;

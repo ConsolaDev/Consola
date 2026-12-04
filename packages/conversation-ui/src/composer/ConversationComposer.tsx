@@ -47,6 +47,10 @@
  * - **A usage limit** (`usageLimit`, the app's facts): a strip attached to the top of the box says
  *   the harness stopped on its limit, when it resets and how long until then, with the app's
  *   choices (`UsageLimitBanner.tsx`), announced politely through a status region of its own.
+ * - **A worktree being set up** (`worktreeSetup`, the app's): a card attached to the top of the box
+ *   shows the stages of the worktree a first message waits on, with Cancel and Work in the current
+ *   checkout, and a preparation that failed or was cancelled, read from the thread, with Retry and
+ *   Work in the current checkout (`WorktreeSetupCard.tsx`).
  * - **Where it works** (`checkout`, where the app's host makes worktrees): a quiet row under the
  *   box offers the empty conversation the current checkout, a new worktree from a base, or the
  *   previous worktree (`CheckoutStrip.tsx`); the first message carries the choice, and once the
@@ -115,6 +119,9 @@ import { composerPlaceholder } from './placeholder.ts';
 import { UsageLimitBanner } from './UsageLimitBanner.tsx';
 import { usageLimitAnnouncement } from './usageLimit.ts';
 import type { ComposerUsageLimit } from './usageLimit.ts';
+import { WorktreeSetupCard } from './WorktreeSetupCard.tsx';
+import { worktreeSetupAnnouncement, worktreeSetupShown } from './worktreeSetup.ts';
+import type { ComposerWorktreeSetup } from './worktreeSetup.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
@@ -193,6 +200,13 @@ export interface ConversationComposerProps {
    * out, none (cloud-web passes none).
    */
   readonly checkout?: ComposerCheckout | null | undefined;
+  /**
+   * The worktree a first message waits on, as the app follows it: a card attached to the top of
+   * the box shows its stages while the host sets it up, with Cancel and Work in the current
+   * checkout, and a preparation that failed or was cancelled, with Retry and Work in the current
+   * checkout (`WorktreeSetupCard.tsx`). Null or left out, none.
+   */
+  readonly worktreeSetup?: ComposerWorktreeSetup | null | undefined;
   /** The message box's name for a screen reader. */
   readonly 'aria-label'?: string | undefined;
 }
@@ -361,6 +375,7 @@ export function ConversationComposer({
   menus: menusSource,
   usageLimit = null,
   checkout = null,
+  worktreeSetup = null,
   'aria-label': ariaLabel = 'Message',
 }: ConversationComposerProps) {
   const facts = useMemo(() => composerFacts(projection), [projection]);
@@ -737,6 +752,9 @@ export function ConversationComposer({
         onSubmit={onSubmit}
         ref={form}
       >
+        {worktreeSetup === null || worktreeSetupShown(worktreeSetup) === null ? null : (
+          <WorktreeSetupCard onGoneWithFocus={focusBox} setup={worktreeSetup} />
+        )}
         {usageLimit === null ? null : (
           <UsageLimitBanner limit={usageLimit} onGoneWithFocus={focusBox} />
         )}
@@ -804,6 +822,10 @@ export function ConversationComposer({
           {/* Always on the page while live, so what the usage-limit strip says is announced. */}
           <span className="cui-visually-hidden" role="status">
             {usageLimit === null ? '' : usageLimitAnnouncement(usageLimit, mountedAt)}
+          </span>
+          {/* Always on the page while live, so what the worktree setup card says is announced. */}
+          <span className="cui-visually-hidden" role="status">
+            {worktreeSetupAnnouncement(worktreeSetup)}
           </span>
           {refusal === null && lengthProblem === null && placeProblem === null ? null : (
             <div className="cui-composer-error" role="alert">
