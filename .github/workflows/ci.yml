@@ -112,6 +112,22 @@ jobs:
       # workspace packages it loads, so they must not run side by side.
       - name: Typecheck
         run: pnpm --filter consola typecheck
+      # The renderer's browser tests (`*.browser.test.tsx`) run in
+      # Playwright's Chromium, which `setup:browser` installs. Cached by
+      # Playwright's version, which names the browser build it drives, so a
+      # hit leaves the install only a check.
+      - name: Playwright's version
+        id: playwright
+        run: echo "version=$(node -p "require('./apps/desktop/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright's browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Browser for the tests
+        run: pnpm --filter consola run setup:browser
+      # Both of the desktop's Vitest projects: `unit` (Node) and `browser`
+      # (the renderer in Chromium, which the tests run as macOS).
       - name: Test
         run: pnpm --filter consola test
       - name: Build
