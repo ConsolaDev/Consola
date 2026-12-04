@@ -442,6 +442,69 @@ test('closing a terminal with something running asks first; an idle one closes a
   }
 });
 
+test('one Close ends a terminal whose loop starts a new process every second', async () => {
+  test.setTimeout(90_000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-shell-loop-'));
+  const checkout = path.join(root, 'checkout');
+  fs.mkdirSync(checkout);
+  const { app, page } = await launchElectron();
+  const strays: number[] = [];
+  try {
+    await seedSession(page, root, checkout, 'loop-a');
+    const conversation = page.locator('[data-conversation-terminal] .terminal-surface textarea');
+    const shellOf = (terminalId: string) =>
+      page.locator(`[data-testid="session-shell"][data-terminal-id="${terminalId}"]`);
+    const dialog = page.getByRole('dialog', { name: 'Close terminal?' });
+    await conversation.focus();
+    await page.keyboard.press('Control+Backquote');
+    await expect(shellOf('1').locator('.shell-directory')).toHaveText(`Started in: ${checkout}`);
+    const shell = await shellPid(page, root, 'loop-a', '1');
+    strays.push(shell);
+
+    // A sleep in the background, and a loop in the foreground whose
+    // `date` and `sleep 1` are new processes, with new pids, every second.
+    await typeIn(page, 'loop-a', '1', 'sleep 600 & while true; do date; sleep 1; done\r');
+    const commands = async () =>
+      (await page.evaluate(() => window.shellAPI.processes('loop-a', '1')))
+        .map((each) => each.command)
+        .sort();
+    await expect.poll(commands, { timeout: 15_000 }).toEqual(['sleep 1', 'sleep 600']);
+
+    await shellOf('1').locator('.terminal-surface').click();
+    await page.getByRole('button', { name: 'Close Terminal tab', exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('2 processes are running in this terminal.');
+    await dialog.getByRole('button', { name: 'Show running processes' }).click();
+    const rows = dialog.locator('.close-terminal-dialog-process');
+    await expect(rows.locator('.close-terminal-dialog-process-command')).toHaveText([
+      'sleep 600',
+      'sleep 1',
+    ]);
+    const listed = (await rows.locator('.close-terminal-dialog-process-pid').allTextContents()).map(
+      Number,
+    );
+    strays.push(...listed);
+    const [, shortSleep] = listed;
+    // The `sleep 1` the dialog lists ends before the person answers, and
+    // the next one runs under a new pid: still what they saw.
+    await ended(shortSleep);
+    await expect.poll(commands, { timeout: 15_000 }).toEqual(['sleep 1', 'sleep 600']);
+    for (const each of await page.evaluate(() => window.shellAPI.processes('loop-a', '1'))) {
+      strays.push(each.pid);
+    }
+
+    // One press ends the shell and what runs in it, and the tab goes: no question comes again.
+    await dialog.getByRole('button', { name: 'Close terminal', exact: true }).click();
+    await expect(page.getByTestId('side-panel')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    for (const pid of strays) await ended(pid);
+  } finally {
+    await app.close();
+    for (const pid of strays) if (alive(pid)) process.kill(pid, 'SIGKILL');
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('Close group asks once for every busy terminal, and "Don’t ask again" stops the asking', async () => {
   test.setTimeout(90_000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-shell-group-'));
