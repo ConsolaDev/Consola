@@ -430,6 +430,20 @@ describe('a conversation’s own worktree', () => {
                   statuses(current).includes('failed'),
                 );
                 expect(failed.thread.worktreePath).toBeNull();
+                // One way on: the card's. The run's failure is the workspace's, which no client
+                // offers to resend (not retryable, no transport error, nobody signed out).
+                expect(
+                  failed.turnItems.flatMap((item) =>
+                    item.type === 'error' && item.status === 'failed' ? [item.failure] : [],
+                  ),
+                ).toEqual([
+                  expect.objectContaining({
+                    class: 'validation_error',
+                    code: 'workspace_preparation_failed',
+                    retryable: false,
+                    message: 'The worktree was cancelled.',
+                  }),
+                ]);
                 expect(existsSync(folder)).toBe(false);
                 expect(branches(cwd).filter((branch) => !before.has(branch))).toEqual([]);
                 expect(readdirSync(worktreesDir)).toEqual([]);
