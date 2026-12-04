@@ -51,6 +51,10 @@ describe("main's worktree cleanup", () => {
     expect(cleanupDeps()).toMatch(
       /\n {4}isOpenOnHost: \(session\) => conversations\?\.service\.isOpenOnHost\(session\.id\) \?\? false,\n/,
     );
+    expect(cleanupDeps()).toMatch(/\n {4}hostPid: \(\) => conversations\?\.host\.pid,\n/);
+    expect(cleanupDeps()).toMatch(
+      /\n {4}conversationClosed: \(sessionId\) =>\n {6}conversations\?\.service\.whenClosed\(sessionId\) \?\? Promise\.resolve\(\),\n/,
+    );
     const from = ipc.indexOf('new SessionRemover({');
     const remover = ipc.slice(from, ipc.indexOf('\n  });', from));
     expect(remover).toMatch(

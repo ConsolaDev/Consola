@@ -124,7 +124,7 @@ export class WorktreeExecutor {
     if (verdict.decision === 'keep') return { kind: 'kept', verdict };
     const sessions = now.sessions;
     for (const session of sessions) this.deps.stop(session);
-    const left = await this.processesLeft(tree);
+    const left = await this.processesLeft(tree, options.exitWaitMs ?? PROCESS_EXIT_WAIT_MS);
     if (left) return { kind: 'kept', verdict: { ...keep(verdict), blockers: [left] } };
 
     const stays = SESSION_STAYS.has(verdict.trigger);
@@ -271,9 +271,9 @@ export class WorktreeExecutor {
   }
 
   /** What still runs in the folder once its sessions were told to stop. Null when nothing does. */
-  private async processesLeft(tree: string) {
+  private async processesLeft(tree: string, waitMs: number) {
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
-    const deadline = this.deps.now() + PROCESS_EXIT_WAIT_MS;
+    const deadline = this.deps.now() + waitMs;
     let snapshot: ProcessSnapshot;
     let found: ReturnType<typeof ProcessCwdIndex.inTree>;
     for (;;) {

@@ -218,6 +218,8 @@ export class ConversationService {
   private readonly relaysByWindow = new Map<number, Set<Relay>>();
   private readonly relaysBySession = new Map<string, Set<Relay>>();
   private readonly openedListeners = new Set<() => void>();
+  /** Each session whose conversation main is closing on the host now, until it is closed. */
+  private readonly closing = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: ConversationServiceDeps) {}
 
@@ -372,13 +374,17 @@ export class ConversationService {
       if (!live.has(sessionId)) this.closeRelaysOf(sessionId);
     }
     if (gone.length === 0) return;
-    const socketPath = await this.deps.host.ready().catch(() => null);
-    for (const [hostSessionId, opened] of gone) {
-      this.opened.delete(hostSessionId);
-      this.closeRelaysOf(opened.sessionId);
-      this.openedChanged();
-      if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
-    }
+    const done = (async () => {
+      const socketPath = await this.deps.host.ready().catch(() => null);
+      for (const [hostSessionId, opened] of gone) {
+        this.opened.delete(hostSessionId);
+        this.closeRelaysOf(opened.sessionId);
+        this.openedChanged();
+        if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
+      }
+    })();
+    for (const [, opened] of gone) this.trackClosing(opened.sessionId, done);
+    await done;
   }
 
   /**
@@ -386,16 +392,43 @@ export class ConversationService {
    * stopping a session does (`SessionRemover.stop`), so its CLI leaves the folder before a
    * removal looks for processes there. Nothing for a session main has not open.
    */
-  public async close(sessionId: string): Promise<void> {
+  public close(sessionId: string): Promise<void> {
     this.pending.delete(sessionId);
     this.closeRelaysOf(sessionId);
     const open = [...this.opened].filter(([, opened]) => opened.sessionId === sessionId);
-    if (open.length === 0) return;
+    if (open.length === 0) return this.whenClosed(sessionId);
     for (const [hostSessionId] of open) this.opened.delete(hostSessionId);
     this.openedChanged();
-    const socketPath = await this.deps.host.ready().catch(() => null);
-    if (socketPath === null) return;
-    for (const [hostSessionId] of open) await this.closeOnHost(socketPath, hostSessionId);
+    return this.trackClosing(
+      sessionId,
+      (async () => {
+        const socketPath = await this.deps.host.ready().catch(() => null);
+        if (socketPath === null) return;
+        for (const [hostSessionId] of open) await this.closeOnHost(socketPath, hostSessionId);
+      })(),
+    );
+  }
+
+  /**
+   * Settles once the session's conversation, if main is closing it on the host now (`close`, or a
+   * deleted record's `prune`), is closed there; at once otherwise. Never rejects.
+   */
+  public whenClosed(sessionId: string): Promise<void> {
+    return this.closing.get(sessionId) ?? Promise.resolve();
+  }
+
+  /** Keeps `work` as the session's closing until it settles, with any closing already under way. */
+  private trackClosing(sessionId: string, work: Promise<void>): Promise<void> {
+    const before = this.closing.get(sessionId);
+    const done: Promise<void> = Promise.all([before, work]).then(
+      () => undefined,
+      () => undefined,
+    );
+    this.closing.set(sessionId, done);
+    void done.then(() => {
+      if (this.closing.get(sessionId) === done) this.closing.delete(sessionId);
+    });
+    return done;
   }
 
   /** Whether main has the session's conversation open on the host now (by its own id). */

@@ -90,6 +90,8 @@ export interface FactSources {
   processes: Pick<ProcessCwdIndex, 'snapshot'>;
   lock: Pick<PathLock, 'recentlyPrepared'>;
   rules?: RuleSources;
+  /** The machine host's process id, while it runs: every conversation's CLI is its descendant. */
+  hostPid?(): number | undefined;
 }
 
 /** A pull request a caller already resolved for a session. */
@@ -120,6 +122,14 @@ export interface GatherOptions {
    * own CLI and shell are expected to be there.
    */
   countOwnProcesses?: boolean;
+  /**
+   * Excuse the machine host's processes, with every descendant: a deleted conversation's CLI,
+   * which the delete closes on the host before the folder is checked again with nothing excused
+   * (`exitWaitMs`). Only a delete of a conversation sets it.
+   */
+  excuseHost?: boolean;
+  /** How long the executor waits for stopped sessions' processes to leave the folder. */
+  exitWaitMs?: number;
 }
 
 export interface Gathered {
@@ -235,6 +245,9 @@ export class FactGatherer {
     const own = options.countOwnProcesses
       ? { agents: new Set<number>(), shells: new Set<number>() }
       : this.sources.ownProcessIds(users.map((user) => user.session));
+    const hostPid =
+      options.excuseHost && !options.countOwnProcesses ? this.sources.hostPid?.() : undefined;
+    if (hostPid !== undefined) own.agents = new Set([...own.agents, hostPid]);
     // A clone has no lock of `git worktree lock`'s kind: nothing to read there.
     disk.locked = runOwned
       ? false

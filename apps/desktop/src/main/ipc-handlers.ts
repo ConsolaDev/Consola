@@ -2134,6 +2134,10 @@ export function setupIpcHandlers(): boolean {
     // What the machine host's threads hold, so an orphan is never one a thread works in or the
     // host is preparing; with no host, or no answer, there are no orphans.
     hostWorktrees: async () => (await conversations?.service.hostWorktrees()) ?? null,
+    // A deleted conversation's CLI runs under the host: excused while judging, waited for after.
+    hostPid: () => conversations?.host.pid,
+    conversationClosed: (sessionId) =>
+      conversations?.service.whenClosed(sessionId) ?? Promise.resolve(),
     now: () => Date.now(),
   });
 

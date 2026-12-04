@@ -16,6 +16,7 @@ import { WorktreeService } from '../WorktreeService';
 import { WorktreeCleanupService } from '.';
 import { treeHeldByRun } from './FactGatherer';
 import { PathLock } from './PathLock';
+import type { ProcessEntry } from './ProcessCwdIndex';
 import { KEEP_REF, RunOwnedRig } from './runOwned.test-helpers';
 
 /**
@@ -63,6 +64,14 @@ class Rig {
   lookups = 0;
   /** What the machine host answers for its worktrees; null when it does not answer. */
   host: MachineWorktrees | null = { worktrees: [], preparing: [] };
+  /** The processes `lsof` would list, read at each snapshot. */
+  processes: () => ProcessEntry[] = () => [];
+  /** The machine host's process id. */
+  hostPid: number | undefined = undefined;
+  /** What waiting for a session's conversation to close on the host does. */
+  conversationClosed: (sessionId: string) => Promise<void> = async () => undefined;
+  /** Time the cleanup waited, on its own clock (its sleeps add to it). */
+  elapsed = 0;
   readonly workspaces: Workspace[] = [];
   private sequence = 0;
 
@@ -173,7 +182,9 @@ class Rig {
       lastActiveAt: (session) => session.lastActiveAt,
       ownProcessIds: () => ({ agents: new Set(), shells: new Set() }),
       worktrees: this.worktrees,
-      processes: { snapshot: async () => ({ kind: 'ok', entries: [] }) },
+      processes: { snapshot: async () => ({ kind: 'ok', entries: this.processes() }) },
+      hostPid: () => this.hostPid,
+      conversationClosed: (sessionId) => this.conversationClosed(sessionId),
       lock: new PathLock(),
       stop: () => {},
       recordRemoved: (entries) => {
@@ -193,8 +204,10 @@ class Rig {
         driverFor: () => driver,
         composeEnv: async () => process.env,
       },
-      now: () => NOW,
-      sleep: async () => {},
+      now: () => NOW + this.elapsed,
+      sleep: async (ms) => {
+        this.elapsed += ms;
+      },
     });
   }
 }
@@ -402,6 +415,74 @@ describe('deleting a session', () => {
     const { final } = await remove(session);
     expect(final).toMatchObject({ worktree: 'removed' });
     expect(fs.existsSync(dir)).toBe(false);
+  });
+
+  describe('a conversation open on the machine host', () => {
+    const HOST = 900;
+    const CLI = 901;
+    /** The conversation's CLI, the host's child, in `dir` until it has been polled `after` more times once closed. */
+    function cliIn(dir: string, after: number) {
+      let closed = false;
+      let polls = 0;
+      rig.hostPid = HOST;
+      rig.conversationClosed = async () => {
+        closed = true;
+      };
+      rig.processes = () => {
+        if (closed) polls += 1;
+        const host = { pid: HOST, ppid: 1, command: 'Electron', cwd: '/' };
+        return closed && polls > after
+          ? [host]
+          : [host, { pid: CLI, ppid: HOST, command: 'claude', cwd: dir }];
+      };
+    }
+
+    it('offers its worktree though its CLI runs there, and removes it once the CLI has left', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/open-cli');
+      const session = rig.session('Open', undefined, 'ws-1', {
+        onMachineHost: true,
+        agentCwd: dir,
+      });
+      rig.openOnHost.add(session.id);
+      cliIn(dir, 3);
+      // The delete closes the conversation first, so its own CLI is no reason to keep it.
+      expect(await rig.service().previewDelete(rig.workspaces[0], session)).toEqual({
+        worktree: 'Removing its worktree also deletes branch consola/open-cli.',
+        choice: { path: dir, branch: 'consola/open-cli', defaultRemove: true },
+      });
+      const { final } = await remove(session, { removeWorktree: true });
+      expect(final).toMatchObject({ worktree: 'removed', branch: 'deleted' });
+      expect(fs.existsSync(dir)).toBe(false);
+    });
+
+    it('keeps its worktree, and says so, when the CLI never leaves', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/stuck-cli');
+      const session = rig.session('Stuck', undefined, 'ws-1', {
+        onMachineHost: true,
+        agentCwd: dir,
+      });
+      cliIn(dir, Number.POSITIVE_INFINITY);
+      const { final } = await remove(session, { removeWorktree: true });
+      expect(final).toMatchObject({
+        worktree: 'kept',
+        message: 'Deleted “Stuck”. Its worktree stays: claude is still running in it.',
+      });
+      expect(fs.existsSync(dir)).toBe(true);
+      // It waited, on its own clock, but not for ever.
+      expect(rig.elapsed).toBeGreaterThan(3000);
+    });
+
+    it('never excuses the host’s processes for a terminal session', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/terminal-cli');
+      const session = rig.session('Terminal', dir);
+      cliIn(dir, Number.POSITIVE_INFINITY);
+      expect(await rig.service().previewDelete(rig.workspaces[0], session)).toEqual({
+        worktree: 'Its worktree stays: claude is still running in it.',
+      });
+    });
   });
 
   it('removes the worktree when the person asks, the rule off', async () => {

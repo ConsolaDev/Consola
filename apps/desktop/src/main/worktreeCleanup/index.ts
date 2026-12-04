@@ -42,6 +42,12 @@ export interface WorktreeCleanupDeps extends Omit<FactSources, 'lock' | 'worktre
    * answer; absent, there are none.
    */
   hostWorktrees?(): Promise<MachineWorktrees | null>;
+  /**
+   * Settles once the session's conversation is closed on the machine host, as stopping it asked
+   * (`ConversationService.whenClosed`); at once for one not closing. A delete waits for it, so
+   * the folder is checked after the conversation's CLI was told to go.
+   */
+  conversationClosed?(sessionId: string): Promise<void>;
   stop(session: Pick<Session, 'id' | 'instanceId'>): void;
   recordRemoved(entries: Array<{ sessionId: string; removed: RemovedWorktree }>): void;
   clearRemoved(worktreePath: string): void;
@@ -87,6 +93,29 @@ interface Evaluated {
   env?: NodeJS.ProcessEnv;
   /** A worktree no session names (`orphans.ts`), judged as a deleted session's. */
   orphan?: true;
+}
+
+/** How long a delete waits for the host to close a deleted conversation. */
+export const CONVERSATION_CLOSE_WAIT_MS = 10_000;
+/** How long a deleted conversation's CLI gets to leave its folder once closed. */
+export const CONVERSATION_EXIT_WAIT_MS = 10_000;
+
+/** Waits for `work`, but no longer than `ms`; a rejection counts as done. */
+function within(work: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+    work.then(
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+    );
+  });
 }
 
 /** Why an orphan stays while the rule that would remove it is off. */
@@ -276,6 +305,8 @@ export class WorktreeCleanupService {
       request: { trigger: 'session-deleted', targets: new Set([session.id]), now: this.deps.now() },
       pullRequests,
       env,
+      // A conversation's CLI runs under the host, in its folder: the delete closes it first.
+      excuseHost: session.onMachineHost === true,
     });
     const branch = facts.disk.branch ?? null;
     if (own.length === 0) {
@@ -363,9 +394,16 @@ export class WorktreeCleanupService {
       };
     }
 
+    const conversation = session.onMachineHost === true;
     void (async () => {
       let outcome: SessionDeleteOutcome;
       try {
+        // Stopping it asked the host to close its conversation: its CLI leaves the folder once
+        // closed, so the folder is judged with the host's processes excused, then checked again
+        // with nothing excused, for a while, before anything is removed.
+        if (conversation && this.deps.conversationClosed) {
+          await within(this.deps.conversationClosed(session.id), CONVERSATION_CLOSE_WAIT_MS);
+        }
         const { pullRequests, env } = await this.pullRequestOf(workspace, session);
         const finished = pullRequests.get(session.id)?.fact.kind === 'finished';
         const executions: Execution[] = [];
@@ -375,6 +413,7 @@ export class WorktreeCleanupService {
               request: { ...request, targets: new Set(), finishedPullRequest: finished },
               pullRequests,
               env,
+              ...(conversation ? { excuseHost: true, exitWaitMs: CONVERSATION_EXIT_WAIT_MS } : {}),
             }),
           );
         }

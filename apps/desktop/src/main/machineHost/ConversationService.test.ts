@@ -758,6 +758,42 @@ describe('ConversationService', () => {
     expect(setup.closed).toEqual(['host-one']);
   });
 
+  it('says when a closing conversation is closed on the host, whichever way it was asked', async () => {
+    const one = session({ id: 'one', claudeSessionId: 'host-one' });
+    const two = session({ id: 'two', claudeSessionId: 'host-two' });
+    const setup = setUp({ workspaces: [workspace([one, two])] });
+    await setup.service.openPort(setup.window(7), 'one', 'a');
+    await setup.service.openPort(setup.window(7), 'two', 'b');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(setup.deps.calls.close).mockImplementation(async (_socket, id: string) => {
+      await held;
+      setup.closed.push(id);
+      return true;
+    });
+    let closedOne = false;
+    void setup.service.close('one');
+    void setup.service.whenClosed('one').then(() => {
+      closedOne = true;
+    });
+    // A deleted record's prune closes `two`, and is waited for the same way.
+    void setup.service.prune(new Map([['one', 'host-one']]));
+    let closedTwo = false;
+    void setup.service.whenClosed('two').then(() => {
+      closedTwo = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect([closedOne, closedTwo]).toEqual([false, false]);
+    release();
+    await setup.service.whenClosed('one');
+    await setup.service.whenClosed('two');
+    expect(setup.closed).toEqual(expect.arrayContaining(['host-one', 'host-two']));
+    // Nothing closing: settled at once.
+    await expect(setup.service.whenClosed('nobody')).resolves.toBeUndefined();
+  });
+
   it('tells its listeners each time what it has open changes, for main’s followers (42.38)', async () => {
     const one = session({ id: 'one', claudeSessionId: 'host-one' });
     const setup = setUp({ workspaces: [workspace([one])] });
