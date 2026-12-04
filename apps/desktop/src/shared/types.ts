@@ -385,9 +385,15 @@ export interface WorkspaceAPI {
   updateSession: (workspaceId: string, sessionId: string, updates: SessionUpdates) => Promise<void>;
   /** What deleting a session would do to its worktree, before the person confirms. */
   previewSessionDelete: (workspaceId: string, sessionId: string) => Promise<SessionDeletePreview>;
+  /**
+   * Deletes the session. `removeWorktree` is the person's answer to the preview's `choice`: it
+   * decides whether the session's own worktree goes too, over the "you delete the session" rule,
+   * either way; absent, the rule decides.
+   */
   deleteSession: (
     workspaceId: string,
     sessionId: string,
+    options?: { removeWorktree?: boolean },
   ) => Promise<SessionDeleteOutcome | undefined>;
   /** A new session of the person's own that continues this read-only one's conversation. */
   forkSession: (workspaceId: string, sessionId: string) => Promise<Session>;

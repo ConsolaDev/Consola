@@ -10,6 +10,7 @@ import { IPC_CHANNELS } from '../../shared/constants';
 import type { Harness } from '../../shared/harness';
 import { CONVERSATION_REQUEST_ID, MCP_APP_DOCUMENT_SCHEME } from '../../shared/machineConversation';
 import type {
+  ConversationCheckoutOptions,
   ConversationFolderAnswerResult,
   ConversationImage,
   ConversationPortAnswer,
@@ -21,8 +22,14 @@ import { JsonStateFile } from '../state/JsonStateFile';
 import { exposeToTests, isTest } from '../test-mode';
 import { getWorkspaceFor } from '../window-manager';
 import { AppDocuments } from './appDocuments';
+import { currentCheckoutOnly, defaultCheckoutChoice } from './checkoutOptions';
 import { ConversationFollowers } from './ConversationFollowers';
-import { ConversationService, hostSessionIdOf, startsAsConversation } from './ConversationService';
+import {
+  ConversationService,
+  hostSessionIdOf,
+  sessionFolder,
+  startsAsConversation,
+} from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
 import { FolderAnswerStore } from './FolderAnswerStore';
 import { loadFollowerModule } from './followerModule';
@@ -309,6 +316,24 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     },
   );
 
+  guardedIpc.handle(
+    IPC_CHANNELS.CONVERSATION_CHECKOUT_OPTIONS,
+    async (event, sessionId: unknown): Promise<ConversationCheckoutOptions> => {
+      if (typeof sessionId !== 'string' || sessionId.length > SESSION_ID_MAX) {
+        return currentCheckoutOnly('');
+      }
+      const located = locate(sessionId);
+      const window = windowOf(event.sender, event.senderFrame);
+      // Only a window that holds the session's workspace is told anything of its folder.
+      if (!located || window.workspaceId() !== located.workspace.id) return currentCheckoutOnly('');
+      const { workspace, session } = located;
+      return currentCheckoutOnly(
+        sessionFolder(workspace, session) ?? '',
+        defaultCheckoutChoice(workspace),
+      );
+    },
+  );
+
   host.start();
   // Quitting stops the host: SIGTERM now, and its stdin pipe closes as Consola's process ends.
   const stopHost = () => void host.stop();
@@ -344,6 +369,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_ANSWER_FOLDER);
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_READ_IMAGE);
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS);
+      guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_CHECKOUT_OPTIONS);
       if (protocol.isProtocolHandled(MCP_APP_DOCUMENT_SCHEME)) {
         protocol.unhandle(MCP_APP_DOCUMENT_SCHEME);
       }

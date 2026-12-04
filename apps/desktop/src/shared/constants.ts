@@ -175,6 +175,7 @@ export const IPC_CHANNELS = {
   CONVERSATION_SIGN_IN_CHANGED: 'conversation:sign-in-changed', // Main → a window with a session on that harness
   CONVERSATION_APP_DOCUMENT_ADDRESS: 'conversation:app-document-address', // Where an MCP app's saved document is served for this window, by session and attachment id
   CONVERSATION_READ_IMAGE: 'conversation:read-image', // A picture on this computer that an answer embeds by its path, for a window that holds the session's workspace
+  CONVERSATION_CHECKOUT_OPTIONS: 'conversation:checkout-options', // Where an empty conversation may start its work (current checkout, a new worktree, the previous one), for a window that holds its workspace
 
   // Window identity (main -> one renderer)
   WINDOW_WORKSPACE_CHANGED: 'window:workspace-changed',

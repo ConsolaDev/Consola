@@ -318,6 +318,13 @@ export interface CleanupPreviewRequest {
 /** What deleting a session will do to its worktree, as main's sentence; null when nothing beyond today's delete. */
 export interface SessionDeletePreview {
   worktree: string | null;
+  /**
+   * Offered when the session works in a managed worktree no other session uses: the person may
+   * choose whether it goes with the session ("Also remove its worktree"), checked by default when
+   * the "you delete the session" rule would remove it. Their answer is `deleteSession`'s
+   * `removeWorktree`.
+   */
+  choice?: { path: string; branch: string | null; defaultRemove: boolean };
 }
 
 /**
