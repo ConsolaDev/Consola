@@ -396,8 +396,12 @@ const appEnvironment = (
   PUBLIC_URL: WEB_ORIGIN,
   GOOGLE_CLIENT_ID: 'sprocket-e2e.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: 'sprocket-e2e-google-client-secret',
+  GITHUB_SIGN_IN_CLIENT_ID: '',
+  GITHUB_SIGN_IN_CLIENT_SECRET: '',
   REGION: 'eu',
+  API_HOST: '127.0.0.1',
   PORT: String(port),
+  TRUSTED_PROXIES: '',
   GITHUB_APP_CLIENT_ID: '',
   GITHUB_APP_CLIENT_SECRET: '',
   GITHUB_APP_SLUG: '',
@@ -414,6 +418,15 @@ const appEnvironment = (
   SESSION_GATEWAY_URL: gateway === null ? '' : gatewayTemplate(gateway),
   APP_DOCUMENTS_URL: gateway === null ? '' : appDocumentsTemplate(gateway),
   SANDBOX_LINKS_URL: gateway === null ? '' : linksTemplate(gateway),
+  // No relay, no email and no connections.
+  RELAY_SECRET: '',
+  RELAY_URL: '',
+  RELAY_INTERNAL_URL: '',
+  RELAY_ALLOW_LOOPBACK: '',
+  RESEND_API_KEY: '',
+  EMAIL_FROM: '',
+  CONNECTION_SECRETS_KEY: '',
+  SLACK_PUBLIC_URL: '',
 });
 
 /** Starts the app on `port` (a free one when not named), once it listens. */

@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Log } from '../../application/ports.js';
+import { CannotListen } from '../../domain/doors.js';
+import type { DoorName } from '../../domain/doors.js';
 
 /**
  * The relay's two listeners on Node's HTTP server (`AGENTS.md`, "Two doors"): the run door, for
@@ -17,6 +19,8 @@ import type { Log } from '../../application/ports.js';
  * - **A caller that hangs up** aborts its request's `signal`, and lets its answer go.
  * - **A handler that fails** is a 500, and the log names the error's kind alone: its message can
  *   quote what a server sent.
+ * - **A door that cannot listen** stops the other, and the error says which one it was
+ *   (`CannotListen`).
  *
  * Nothing here logs a header, a body or an answer.
  */
@@ -25,9 +29,16 @@ import type { Log } from '../../application/ports.js';
 export type Handler = (request: Request) => Promise<Response>;
 
 /** One listener: where it listens, what answers it, and the most of a body it reads. */
-export type Door = { port: number; handle: Handler; maxBytes: number };
+export type Door = { host: string; port: number; handle: Handler; maxBytes: number };
 
-export type Served = { runPort: number; internalPort: number; close(): Promise<void> };
+/** The address each door really listens on (`localhost` becomes one), and how to stop both. */
+export type Served = {
+  runHost: string;
+  runPort: number;
+  internalHost: string;
+  internalPort: number;
+  close(): Promise<void>;
+};
 
 /** Where requests are said to arrive: a door reads a request's path and headers, never its host. */
 const ORIGIN = 'http://relay.invalid';
@@ -186,7 +197,7 @@ async function answer(
 }
 
 /** A listener for one door. */
-function listenerFor(door: Door, name: string, log: Log): Server {
+function listenerFor(door: Door, name: DoorName, log: Log): Server {
   return createServer((incoming, outgoing) => {
     const declared = Number(incoming.headers['content-length'] ?? Number.NaN);
     if (Number.isFinite(declared) && declared > door.maxBytes) {
@@ -225,15 +236,35 @@ function listenerFor(door: Door, name: string, log: Log): Server {
   });
 }
 
-const listen = (server: Server, port: number, host: string): Promise<number> =>
-  new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, host, () => {
-      server.off('error', reject);
-      const address = server.address();
-      resolve(typeof address === 'object' && address !== null ? address.port : port);
+/** An error's code (`EADDRINUSE`…), when it has one. */
+const codeOf = (error: unknown): string | null =>
+  typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : null;
+
+/** Listens for a door, and answers the address it really has. */
+async function listen(
+  server: Server,
+  name: DoorName,
+  { host, port }: Door,
+): Promise<{ host: string; port: number }> {
+  try {
+    return await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        server.off('error', reject);
+        const address = server.address();
+        resolve(
+          typeof address === 'object' && address !== null
+            ? { host: address.address, port: address.port }
+            : { host, port },
+        );
+      });
     });
-  });
+  } catch (error) {
+    throw new CannotListen(name, host, port, codeOf(error));
+  }
+}
 
 const stop = (server: Server): Promise<void> =>
   new Promise((resolve) => {
@@ -242,28 +273,30 @@ const stop = (server: Server): Promise<void> =>
   });
 
 /**
- * Both doors, listening on `host`: the run door and the internal door on their own ports. Closing
- * stops both and ends every connection still open (the caller ends its sessions first).
+ * Both doors, each listening on its own host and port: the run door and the internal door.
+ * Closing stops both and ends every connection still open (the caller ends its sessions first).
+ * When one cannot listen, neither is left listening, and the error is that door's `CannotListen`.
  */
 export async function serveRelay(options: {
-  host: string;
   run: Door;
   internal: Door;
   log: Log;
 }): Promise<Served> {
   const run = listenerFor(options.run, 'run door', options.log);
   const internal = listenerFor(options.internal, 'internal door', options.log);
-  const runPort = await listen(run, options.run.port, options.host);
-  let internalPort: number;
+  const runAt = await listen(run, 'run door', options.run);
+  let internalAt: { host: string; port: number };
   try {
-    internalPort = await listen(internal, options.internal.port, options.host);
+    internalAt = await listen(internal, 'internal door', options.internal);
   } catch (error) {
     await stop(run);
     throw error;
   }
   return {
-    runPort,
-    internalPort,
+    runHost: runAt.host,
+    runPort: runAt.port,
+    internalHost: internalAt.host,
+    internalPort: internalAt.port,
     close: async () => {
       await Promise.all([stop(run), stop(internal)]);
     },

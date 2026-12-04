@@ -84,7 +84,9 @@ whatever it carries, and no lookup is ever made for it. The session's id is
 In order (`application/gateway.ts`):
 
 1. **The address.** A host name that is no session's address, or whose tag
-   is not the API's, is 404, and nothing is asked of anyone.
+   is not the API's, is 404, and nothing is asked of anyone. One answer comes
+   before it: `GET /healthz` on a host under no gateway suffix (below, "Health
+   check").
 2. **A preflight** (`OPTIONS`) is answered by the gateway, with what the host
    allows (t3's browser API CORS: any origin, no cookies), and never forwarded.
 3. **The pass.** Every request but the descriptor
@@ -401,6 +403,20 @@ gateway's cookie is `Secure` on `http://`, which Chrome and Firefox take on
 `localhost` and its subdomains; Safari does not, so a link opened in Safari in
 development is sent to the web app for a grant again and again. Use another
 browser locally.
+
+## Health check
+
+`GET /healthz` on any host not under a configured gateway suffix
+(`SESSION_GATEWAY_URL`, `APP_DOCUMENTS_URL`, `SANDBOX_LINKS_URL`) — a pod IP,
+loopback (`127.0.0.1`, `localhost`, `[::1]`) or Kubernetes service name — is
+answered `200` `{"ok":true}` (`content-type: application/json`,
+`cache-control: no-store`) by the web-standard core (`domain/requests.ts`'s
+`isHealthProbe`, `domain/answers.ts`'s `healthy`), with no auth, no API call
+and nothing logged, for Kubernetes probes and AWS ALB target group health
+checks. Requests to `/healthz` on any gateway host (valid or not) are never
+intercepted, so session, app-document and sandbox-link origins keep their own
+routing and auth (a sandbox dev server can serve its own `/healthz`). Non-`GET`
+methods and WebSocket upgrades to `/healthz` return `404`.
 
 ## What is never logged or forwarded
 

@@ -93,10 +93,29 @@ into the main checkout's file.
 
 Open `http://localhost:5175`. `pnpm dev:cloud` starts the API and the web app
 together. The API listens on `127.0.0.1:3100`, where the web app's proxy and
-the runner expect it, so leave `PORT` unset or at 3100 unless you also change
-`apps/cloud-web/vite.config.ts` and the runner's `--cell-url`. `.env.example`
-documents every variable. The API refuses to start, naming each bad variable,
-if one is missing or wrong.
+the runner expect it, so leave `API_HOST` and `PORT` unset unless you also
+change `apps/cloud-web/vite.config.ts` and the runner's `--cell-url`.
+`.env.example` documents every variable. The API refuses to start, naming each
+bad variable, if one is missing or wrong.
+
+In a container, set `API_HOST=0.0.0.0`, and name the proxies in front of the
+API in `TRUSTED_PROXIES` (addresses and ranges, separated by commas). Sign-in
+is limited per client address, which the API reads from `x-forwarded-for`,
+taking a proxy's word for it only from this machine or from those:
+
+- **Name every proxy** a request passes through. Everybody behind one left out
+  shares one limit.
+- **Name proxies alone**, in ranges as narrow as you can, such as
+  `10.0.4.7,fd00:4::/124`. Never name an address a proxy sees callers from: a
+  VPN's, or a cluster's pods or nodes. A caller at a named address can write
+  whatever client address it likes.
+- **Each proxy must see callers' real addresses.** In Kubernetes, that is
+  `externalTrafficPolicy: Local` on the ingress's Service, or the load
+  balancer's own equivalent; otherwise the ingress sees a node's address.
+- **Each must add its caller's address** to `x-forwarded-for`, or set the
+  header to it, never pass the caller's own on.
+- **No way around them.** Nothing but those proxies may be able to reach the
+  API's port, or a proxy past the one before it.
 
 `GET /api/health` answers 200 `{"ok":true}` when the API reaches its
 database, and 503 `{"ok":false}` when it does not.
@@ -210,9 +229,9 @@ teams fire (`AGENTS.md`, "Agent runs").
    pnpm --filter @consola/cloud-api webhooks:tunnel
    ```
 
-   It runs `cloudflared` (`brew install cloudflared`) to the API's port and
-   prints the webhook URL to set: the tunnel's address plus
-   `/api/github/webhooks`. By default it is a quick tunnel, which needs no
+   It runs `cloudflared` (`brew install cloudflared`) to where the API listens
+   (`API_HOST`, `PORT`) and prints the webhook URL to set: the tunnel's address
+   plus `/api/github/webhooks`. By default it is a quick tunnel, which needs no
    Cloudflare account and gets a new `*.trycloudflare.com` address each time
    it starts, so the URL is set again after every start. For an address that
    stays put, make a named tunnel on a domain of yours (`cloudflared tunnel
@@ -422,7 +441,8 @@ pnpm --filter @consola/cloud-api db:seed
 ```
 
 It writes only to a local PGlite folder (`DATABASE_URL=pglite:<folder>`) and
-refuses while the API answers on `PORT`. Each team gets a demo factory
+refuses while anything listens on `PORT` on this machine's loopback or on
+`API_HOST`. Each team gets a demo factory
 (`Demo · <team>`), and its runs cover every status, a request with several
 runs, background runs and each member's own. Each workspace's first team also
 gets the code review team's factory, with one finished agent run. Seeding

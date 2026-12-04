@@ -11,6 +11,8 @@
  * by the gateway itself and never reaches the host.
  */
 
+/** The gateway's own liveness probe, answered only on hosts outside every configured suffix. */
+export const HEALTH_PATH = '/healthz';
 /** The environment's descriptor, which t3 serves to anyone. */
 export const DESCRIPTOR_PATH = '/.well-known/consola/environment';
 /** The host's socket, opened with a ticket in `TICKET_PARAM`. */
@@ -35,4 +37,22 @@ export function kindOf(method: string, pathname: string): RequestKind {
   if (method === 'OPTIONS') return 'preflight';
   if (method === 'GET' && pathname === DESCRIPTOR_PATH) return 'descriptor';
   return 'with-pass';
+}
+
+/**
+ * Whether a request is the gateway's own liveness probe (`GET /healthz`), on a host that is not
+ * under any configured gateway suffix (sessions, app documents or sandbox links): probes hit a pod
+ * IP, loopback or service name, while every gateway origin keeps its own routing and auth so a
+ * sandbox link's dev server can serve its own `/healthz`.
+ */
+export function isHealthProbe(
+  method: string,
+  pathname: string,
+  hostname: string,
+  gatewaySuffixes: readonly string[],
+): boolean {
+  if (method !== 'GET' || pathname !== HEALTH_PATH) return false;
+  const normalized = hostname.toLowerCase().replace(/\.+$/, '');
+  if (normalized === '') return false;
+  return !gatewaySuffixes.some((suffix) => `.${normalized}`.endsWith(suffix));
 }

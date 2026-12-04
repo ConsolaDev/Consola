@@ -7,13 +7,14 @@
 // By default it starts a quick tunnel (no Cloudflare account), whose address is new each time it
 // starts, so the App's webhook URL has to be set again after every start. With
 // CLOUDFLARE_TUNNEL_NAME and CLOUDFLARE_TUNNEL_HOSTNAME set, it runs that named tunnel instead,
-// whose address stays put. It reads apps/cloud-api/.env, as the API does, for PORT, to say
-// whether GITHUB_WEBHOOK_SECRET and CONNECTION_SECRETS_KEY are set, and whether SLACK_PUBLIC_URL
-// is the tunnel's address; it never prints a secret. README.md, "Receive GitHub's webhooks" and
-// "Connect a factory to Slack", has the whole set-up.
+// whose address stays put. It reads apps/cloud-api/.env, as the API does, for API_HOST and PORT, to
+// say whether GITHUB_WEBHOOK_SECRET and CONNECTION_SECRETS_KEY are set, and whether
+// SLACK_PUBLIC_URL is the tunnel's address; it never prints a secret. README.md, "Receive GitHub's
+// webhooks" and "Connect a factory to Slack", has the whole set-up.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { apiOrigin } from './api-origin.mjs';
 
 const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
@@ -25,8 +26,7 @@ const WEBHOOK_PATH = '/api/github/webhooks';
 // `SLACK_OAUTH_CALLBACK_PATH`, in src/company/domain/slack.ts).
 const SLACK_EVENTS_PATH = '/api/slack/events/<factory id>';
 const SLACK_CALLBACK_PATH = '/api/slack/oauth/callback';
-const port = process.env.PORT || '3100';
-const origin = `http://127.0.0.1:${port}`;
+const origin = apiOrigin(process.env);
 const named = process.env.CLOUDFLARE_TUNNEL_NAME?.trim() ?? '';
 const hostname = process.env.CLOUDFLARE_TUNNEL_HOSTNAME?.trim() ?? '';
 const cloudflared = process.env.CLOUDFLARED ?? 'cloudflared';

@@ -1,5 +1,13 @@
+import { isIP } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, seedRefusal } from './config.js';
+import {
+  ConfigError,
+  DEFAULT_HOST,
+  hostInUrl,
+  loadConfig,
+  seedProbeHosts,
+  seedRefusal,
+} from './config.js';
 
 const valid = {
   DATABASE_URL: 'pglite:memory',
@@ -25,7 +33,9 @@ describe('loadConfig', () => {
       databaseUrl: 'pglite:memory',
       authSecret: 'x'.repeat(32),
       publicUrl: 'http://localhost:5175',
+      host: DEFAULT_HOST,
       port: 3100,
+      trustedProxies: [],
       region: 'eu',
       google: { clientId: 'id.apps.googleusercontent.com', clientSecret: 's' },
       githubSignIn: null,
@@ -191,6 +201,168 @@ describe('loadConfig', () => {
     it('never quote the client secret', () => {
       const failure = failureOf({ ...valid, GITHUB_APP_CLIENT_SECRET: 'sprocket-secret-value' });
       expect(failure.message).not.toContain('sprocket-secret-value');
+    });
+  });
+
+  describe('API_HOST', () => {
+    it('is 127.0.0.1 when unset, empty or whitespace-only', () => {
+      expect(loadConfig(valid).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, API_HOST: '' }).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, API_HOST: '   \t ' }).host).toBe('127.0.0.1');
+    });
+
+    it('is the only setting read: a HOST, which some shells export, changes nothing', () => {
+      expect(loadConfig({ ...valid, HOST: '0.0.0.0' }).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, HOST: 'not a host' }).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, HOST: '0.0.0.0', API_HOST: '::1' }).host).toBe('::1');
+    });
+
+    const addresses = [
+      '0.0.0.0',
+      '127.0.0.1',
+      '10.1.2.3',
+      '::',
+      '::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      '::ffff:10.0.0.1',
+      '2001:db8:0:0:0:0:0:7',
+    ];
+
+    it.each(addresses)('reads the address %s as it is', (host) => {
+      expect(isIP(host)).not.toBe(0);
+      expect(loadConfig({ ...valid, API_HOST: host }).host).toBe(host);
+    });
+
+    it.each([
+      [' 0.0.0.0 ', '0.0.0.0'],
+      ['localhost', 'localhost'],
+      ['api.internal', 'api.internal'],
+      ['api_1.consola_default', 'api_1.consola_default'],
+      ['api.internal.', 'api.internal.'],
+      ['3com.internal', '3com.internal'],
+      ['10.internal', '10.internal'],
+    ])('reads %s as %s', (raw, expected) => {
+      expect(loadConfig({ ...valid, API_HOST: raw }).host).toBe(expected);
+    });
+
+    it.each([
+      ['inner whitespace', '127.0.0.1 0.0.0.0'],
+      ['a tab inside', '0.0.0.0\t1'],
+      ['a scheme', 'http://0.0.0.0'],
+      ['a port', '0.0.0.0:3100'],
+      ['a hostname with a port', 'localhost:3100'],
+      ['a path', 'localhost/api'],
+      ['a query', 'localhost?x=1'],
+      ['brackets around IPv6', '[::1]'],
+      ['an out-of-range IPv4', '999.999.999.999'],
+      ['an empty label', 'foo..bar'],
+      ['two trailing dots', 'foo..'],
+      ['only a dot', '.'],
+      ['a label that starts with a dash', '-foo.bar'],
+      ['a bare zero, which binds 0.0.0.0', '0'],
+      ['a bare number', '3100'],
+      ['a leading zero in an IPv4', '010.0.0.1'],
+      ['a hex IPv4', '0x7f.1'],
+      ['a hex last label', 'foo.0x7f'],
+      ['an empty hex last label', 'foo.0x'],
+      ['a short IPv4', '127.1'],
+      ['a numeric last label', 'foo.1'],
+      ['a trailing dot after an IPv4', '127.0.0.1.'],
+      ['an IPv6 with two gaps', '1::2::3'],
+      ['an empty zone', 'fe80::1%'],
+      ['a zone with a path', 'fe80::1%eth0/x'],
+      ['a zone on an IPv4', '10.0.0.1%eth0'],
+      ['a zone on a name', 'localhost%eth0'],
+    ])('refuses an API_HOST with %s', (_what, host) => {
+      const failure = failureOf({ ...valid, API_HOST: host });
+      expect(failure.problems).toEqual([
+        'API_HOST: must be a host name or IP address with no scheme, port or spaces',
+      ]);
+    });
+
+    it.each([
+      ['127.0.0.1', '127.0.0.1'],
+      ['localhost', 'localhost'],
+      ['::1', '[::1]'],
+      ['fe80::1%eth0', '[fe80::1%25eth0]'],
+    ])('%s is written in an address as %s', (host, expected) => {
+      expect(hostInUrl(host)).toBe(expected);
+    });
+  });
+
+  describe('TRUSTED_PROXIES', () => {
+    it('is none when unset, empty or only commas and spaces', () => {
+      expect(loadConfig(valid).trustedProxies).toEqual([]);
+      expect(loadConfig({ ...valid, TRUSTED_PROXIES: '' }).trustedProxies).toEqual([]);
+      expect(loadConfig({ ...valid, TRUSTED_PROXIES: ' , ' }).trustedProxies).toEqual([]);
+    });
+
+    it('reads addresses and ranges separated by commas', () => {
+      expect(
+        loadConfig({
+          ...valid,
+          TRUSTED_PROXIES: ' 10.0.0.0/8,192.0.2.7 , 2001:db8::1,fd00::/8, ',
+        }).trustedProxies,
+      ).toEqual(['10.0.0.0/8', '192.0.2.7', '2001:db8::1', 'fd00::/8']);
+    });
+
+    it.each([
+      'proxy.internal',
+      '10.0.0.0/33',
+      '10.0.0.0/',
+      '10.0.0.0/8/8',
+      '10.0.0/8',
+      '010.0.0.1',
+      '10.0.0.1:443',
+      'fd00::/129',
+      '[fd00::1]',
+      'fe80::1%eth0',
+      '10.0.0.1 10.0.0.2',
+    ])('refuses %s, naming it', (entry) => {
+      const failure = failureOf({ ...valid, TRUSTED_PROXIES: `192.0.2.7,${entry}` });
+      expect(failure.problems).toEqual([
+        `TRUSTED_PROXIES: "${entry}" is not an IP address or a range of them (such as 10.0.4.0/28)`,
+      ]);
+    });
+
+    it.each(['0.0.0.0/0', '10.0.0.0/0', '::/0', 'fd00::/0', '::ffff:0.0.0.0/0'])(
+      'refuses %s, which trusts everybody',
+      (entry) => {
+        const failure = failureOf({ ...valid, TRUSTED_PROXIES: entry });
+        expect(failure.problems).toEqual([
+          `TRUSTED_PROXIES: "${entry}" trusts every address: name your own proxies alone`,
+        ]);
+      },
+    );
+
+    it.each(['::ffff:10.0.0.1', '::ffff:a00:1', '::ffff:10.0.0.0/104', '::ffff:0a00:0000/8'])(
+      'refuses %s, an IPv4 address written as IPv6',
+      (entry) => {
+        const failure = failureOf({ ...valid, TRUSTED_PROXIES: entry });
+        expect(failure.problems).toEqual([
+          `TRUSTED_PROXIES: "${entry}" is an IPv4 address written as IPv6: write it as IPv4`,
+        ]);
+      },
+    );
+
+    it.each([
+      ['64:ff9b::10.0.0.1', '64:ff9b::a00:1'],
+      ['64:ff9b::10.0.0.0/120', '64:ff9b::a00:0/120'],
+      ['::10.0.0.1', '::a00:1'],
+      ['2001:DB8:0:0:0:0:0:1', '2001:db8::1'],
+      // Better Auth reads this one, as written, as the IPv4 address 1.2.3.4.
+      ['2001:db8:0:0:0:ffff:1.2.3.4', '2001:db8::ffff:102:304'],
+    ])('reads the IPv6 %s in its one spelling, %s', (entry, expected) => {
+      const config = loadConfig({ ...valid, TRUSTED_PROXIES: entry });
+      expect(config.trustedProxies).toEqual([expected]);
+    });
+
+    it('names every entry that is wrong', () => {
+      expect(failureOf({ ...valid, TRUSTED_PROXIES: 'a,10.0.0.0/8,::/0' }).problems).toEqual([
+        'TRUSTED_PROXIES: "a" is not an IP address or a range of them (such as 10.0.4.0/28)',
+        'TRUSTED_PROXIES: "::/0" trusts every address: name your own proxies alone',
+      ]);
     });
   });
 
@@ -681,6 +853,24 @@ describe('seedRefusal', () => {
     ]) {
       expect([url, seedRefusal(url)]).toEqual([url, expect.any(String)]);
     }
+  });
+});
+
+describe('seedProbeHosts', () => {
+  it('asks both loopbacks, whatever the configured host is', () => {
+    expect(seedProbeHosts('10.1.2.3')).toEqual(['127.0.0.1', '::1', '10.1.2.3']);
+    expect(seedProbeHosts('localhost')).toEqual(['127.0.0.1', '::1', 'localhost']);
+    expect(seedProbeHosts('fe80::1%eth0')).toEqual(['127.0.0.1', '::1', 'fe80::1%eth0']);
+  });
+
+  it('asks each host once', () => {
+    expect(seedProbeHosts('127.0.0.1')).toEqual(['127.0.0.1', '::1']);
+    expect(seedProbeHosts('::1')).toEqual(['127.0.0.1', '::1']);
+  });
+
+  it('asks loopback for a host that means every address', () => {
+    expect(seedProbeHosts('0.0.0.0')).toEqual(['127.0.0.1', '::1']);
+    expect(seedProbeHosts('::')).toEqual(['127.0.0.1', '::1']);
   });
 });
 
