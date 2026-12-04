@@ -118,13 +118,13 @@ describe('while it is set up', () => {
       'Start agent, to come',
     ]);
     expect(moves(container)).toEqual([CANCEL_SETUP_WORDS, WORK_IN_CURRENT_CHECKOUT]);
-    // Attached to the top of the box, as the usage-limit strip is, once it has come in (the
-    // spinner turns for good, so only the card's own entrance is waited for).
+    // Wholly above the box, none of it under it, once it has come in (the spinner turns for
+    // good, so only the card's own entrance is waited for).
     await Promise.all(card!.getAnimations().map((animation) => animation.finished));
     const box = container.querySelector('.cui-composer-card') as HTMLElement;
-    expect(
-      Math.abs(card!.getBoundingClientRect().bottom - box.getBoundingClientRect().top),
-    ).toBeLessThanOrEqual(1);
+    expect(card!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      box.getBoundingClientRect().top,
+    );
   });
 
   it('takes no keyboard as it comes, and says itself politely', async () => {
@@ -261,10 +261,20 @@ describe('the look', () => {
       const { container } = await render(composer({ worktreeSetup: setup }), { appearance });
       const card = cardIn(container) as HTMLElement;
       const style = getComputedStyle(card);
-      // A tab on the box: its top corners round, no bottom border.
-      expect(style.borderBottomWidth).toBe('0px');
+      // A card of its own above the box: outlined all round, every corner round, and none of it
+      // under the box, so its last stage is never hidden.
+      expect(style.borderBottomWidth).toBe('1px');
       expect(Number.parseFloat(style.borderTopLeftRadius)).toBeGreaterThan(0);
-      expect(style.borderBottomLeftRadius).toBe('0px');
+      expect(Number.parseFloat(style.borderBottomLeftRadius)).toBeGreaterThan(0);
+      await Promise.all(card.getAnimations().map((animation) => animation.finished));
+      const box = container.querySelector('.cui-composer-card') as HTMLElement;
+      const cardBox = card.getBoundingClientRect();
+      const boxBox = box.getBoundingClientRect();
+      expect(cardBox.bottom).toBeLessThanOrEqual(boxBox.top);
+      // Its last stage is inside its own outline, above the box.
+      const stages = card.querySelectorAll('.cui-worktree-setup-stage');
+      const last = stages[stages.length - 1]?.getBoundingClientRect();
+      expect(last?.bottom).toBeLessThanOrEqual(cardBox.bottom);
       // Its title reads stronger than its stages.
       const title = card.querySelector('.cui-worktree-setup-title') as HTMLElement;
       const stage = card.querySelector('.cui-worktree-setup-stage') as HTMLElement;

@@ -1433,17 +1433,18 @@
 }
 
 /*
- * The worktree a first message waits on (`WorktreeSetupCard`): a tab on the message box, as the
- * usage-limit strip is, in the box's own greys. Only a mark carries a colour: the setup's
- * worktree and the stage under way in the accent, a failure's cross in red.
+ * The worktree a first message waits on (`WorktreeSetupCard`): a card of its own above the message
+ * box, outlined all round and wholly above it, so its last stage is never under the box, in the
+ * box's own greys. Only a mark carries a colour: the setup's worktree and the stage under way in
+ * the accent, a failure's cross in red.
  */
 .consola-conversation .cui-worktree-setup {
   position: relative;
-  margin: 0 var(--space-4) -1px;
-  padding: var(--space-1) var(--space-2) calc(var(--space-2) + 1px) var(--space-3);
+  flex: none;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid var(--gray-a4);
-  border-bottom: 0;
-  border-radius: var(--radius-5) var(--radius-5) 0 0;
+  border-radius: var(--radius-4);
   background: var(--gray-a2);
   background-clip: padding-box;
   font-size: var(--font-size-1);

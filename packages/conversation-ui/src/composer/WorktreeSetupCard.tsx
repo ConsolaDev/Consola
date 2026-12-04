@@ -1,6 +1,7 @@
 /**
- * The worktree a first message waits on, as a card attached to the top of the message box (as the
- * usage-limit strip is): its heading, the branch and the base, the stages as the host reports them
+ * The worktree a first message waits on, as a card of its own just above the message box, wholly
+ * above it so its last stage is never under the box: its heading, the branch and the base, the
+ * stages as the host reports them
  * (fetching the base, checking out the files, starting the agent), each with a mark of how it
  * stands, and the person's moves.
  *
