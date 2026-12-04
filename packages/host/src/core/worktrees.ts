@@ -114,6 +114,17 @@ export const withCollisionSuffix = (name: string, attempt: number): string =>
 /** What the session's folder is to git. */
 export type FolderKind = 'top-level' | 'linked-worktree' | 'below-top-level' | 'not-a-repository';
 
+/** A git ref as a base: no space or control character, nothing that reads as an option. */
+const BASE_REF = /^[^\s\p{Cc}~^:?*[\\-][^\s\p{Cc}~^:?*[\\]{0,254}$/u;
+
+/**
+ * Whether `ref` may name a worktree's base: a branch or commit name with no space, control
+ * character or revision syntax (`~`, `^`, `:`, `..`, `@{`…), and nothing that reads as an option,
+ * so no base reaches git as anything but a name.
+ */
+export const isSafeBaseRef = (ref: string): boolean =>
+  BASE_REF.test(ref) && !ref.includes('..') && !ref.includes('@{');
+
 /** What decides whether a message may start its conversation in a worktree. */
 export interface WorkspaceStartFacts {
   /** The host was started with a worktrees folder. */
@@ -139,8 +150,12 @@ export interface WorkspaceStartFacts {
 export function decideWorkspaceStart(facts: WorkspaceStartFacts): 'run' | string {
   if (!facts.offersWorktrees) return 'This host makes no worktrees for its conversations.';
   if (!facts.ownThread) return 'A worktree is made for the session’s own thread alone.';
-  if (readConversationWorkspaceStart(facts.strategy) === null) {
+  const start = readConversationWorkspaceStart(facts.strategy);
+  if (start === null) {
     return 'A conversation may ask only for a new worktree from a base, or an existing worktree.';
+  }
+  if (start.type === 'worktree' && !isSafeBaseRef(start.baseRef)) {
+    return 'A worktree’s base must be a branch or commit name, with no spaces or revision syntax.';
   }
   if (facts.hasMessages || facts.hasRuns) {
     return 'Only a conversation’s first message may ask for a worktree.';
@@ -262,9 +277,6 @@ export const isWorktreeTool = (name: string): boolean => WORKTREE_TOOL_NAMES.has
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** A git ref as a base: no space or control character, nothing that reads as an option. */
-const BASE_REF = /^[^\s\p{Cc}~^:?*[\\-][^\s\p{Cc}~^:?*[\\]{0,254}$/u;
-
 /** What a handoff asked for, read from its arguments. */
 export type HandoffArgs = {
   readonly ok: true;
@@ -284,7 +296,7 @@ export function readHandoffArgs(
   if (branch !== undefined && (typeof branch !== 'string' || branch.length > 200)) {
     return { ok: false, error: '`branch` must be a branch name, as text.' };
   }
-  if (baseRef !== undefined && (typeof baseRef !== 'string' || !BASE_REF.test(baseRef))) {
+  if (baseRef !== undefined && (typeof baseRef !== 'string' || !isSafeBaseRef(baseRef))) {
     return { ok: false, error: '`baseRef` must be a branch or commit name, with no spaces.' };
   }
   if (startFromOrigin !== undefined && typeof startFromOrigin !== 'boolean') {

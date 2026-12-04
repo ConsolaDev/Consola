@@ -166,6 +166,27 @@ describe('decideWorkspaceStart', () => {
     ['a folder that is a linked worktree', { folder: 'linked-worktree' }, /is itself a worktree/],
     ['a folder below its repository’s top', { folder: 'below-top-level' }, /top folder/],
     ['a folder that is no repository', { folder: 'not-a-repository' }, /not a git repository/],
+    [
+      'a base that reads as an option',
+      {
+        strategy: {
+          type: 'worktree',
+          baseRef: '--upload-pack=touch /tmp/x',
+          startFromOrigin: true,
+        },
+      },
+      /base/,
+    ],
+    [
+      'a base that climbs out with ..',
+      { strategy: { type: 'worktree', baseRef: 'main..other', startFromOrigin: true } },
+      /base/,
+    ],
+    [
+      'a base with a reflog selector',
+      { strategy: { type: 'worktree', baseRef: 'main@{1}', startFromOrigin: true } },
+      /base/,
+    ],
   ])('refuses %s, in words', (_name, change, words) => {
     const decision = decideWorkspaceStart({ ...facts, ...change });
     expect(decision).not.toBe('run');
@@ -239,6 +260,8 @@ describe('readHandoffArgs', () => {
     ['a base that is not text', { baseRef: 3 }, /baseRef/],
     ['a base that reads as an option', { baseRef: '--upload-pack=x' }, /baseRef/],
     ['a base with a space', { baseRef: 'main branch' }, /baseRef/],
+    ['a base with ..', { baseRef: 'main..other' }, /baseRef/],
+    ['a base with a reflog selector', { baseRef: 'main@{1}' }, /baseRef/],
     ['startFromOrigin that is not true or false', { startFromOrigin: 'yes' }, /startFromOrigin/],
     ['an empty continuation', { continuationPrompt: '  ' }, /continuationPrompt/],
     [
