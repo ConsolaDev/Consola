@@ -824,6 +824,8 @@ test('scope deletion requires typing delete, stops its sessions and preserves wo
     }
   };
   try {
+    // Only a window that holds a session's workspace may attach to its shell.
+    await holdWorkspace(page);
     const seeded = await page.evaluate(
       async ({ root, stub }) => {
         const workspace = (await window.workspaceAPI.getSnapshot()).workspaces[0];

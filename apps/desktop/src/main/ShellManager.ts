@@ -23,7 +23,8 @@ interface Shell {
  * its tab closes (`close`) or its session goes (`destroy`).
  *
  * Input and resizes are taken only from the window that last attached, its
- * owner, which is the window its output is sent to. Listing what runs in a
+ * owner, which is the window its output is sent to; the caller lets only a
+ * window that holds the session's workspace attach. Listing what runs in a
  * shell and closing it are taken from the owner, or from a window the caller
  * says holds the session's workspace, so a window the workspace moved to can
  * close a tab it has not shown yet.

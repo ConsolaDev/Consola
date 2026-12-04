@@ -290,6 +290,27 @@ test('a session holds many terminals, each its own tab and shell', async () => {
       .poll(async () => (await snapshot(page, 'shells-a', '1')).replay)
       .toContain('<unset>');
 
+    // A window that does not hold the session's workspace can neither attach
+    // to its shell nor restart it, so it never takes the shell's keys.
+    const opened = app.waitForEvent('window');
+    await page.evaluate(() => window.windowAPI.openWindow(null));
+    const other = await opened;
+    await other.waitForLoadState('domcontentloaded');
+    for (const call of ['attach', 'restart'] as const) {
+      await expect(
+        other.evaluate(
+          (call) =>
+            window.shellAPI[call]({ instanceId: 'shells-a', terminalId: '1', cols: 80, rows: 24 }),
+          call,
+        ),
+      ).rejects.toThrow('This window does not show that session.');
+    }
+    await other.close();
+    await typeIn(page, 'shells-a', '1', 'echo still-$((6*7))\r');
+    await expect
+      .poll(async () => (await snapshot(page, 'shells-a', '1')).replay)
+      .toContain('still-42');
+
     // The person used Terminal by clicking into it: ⌃` brings it forward
     // after the side panel hides, not Terminal 2.
     await tab('Terminal').click();

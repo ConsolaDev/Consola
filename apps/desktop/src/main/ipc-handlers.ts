@@ -1329,15 +1329,31 @@ export function setupIpcHandlers(): boolean {
   const manager = terminalManager;
   shellManager = new ShellManager();
   const shells = shellManager;
-  const shellCwd = async (instanceId: string): Promise<string> => {
-    let located = findSessionByInstanceId(workspaces.getAll(), instanceId);
-    if (!located) throw new Error('Session no longer exists.');
+  // Whether the asking window holds the workspace, as a window the workspace
+  // moved to does before it has shown the session's terminal.
+  const windowHolds = (sender: Electron.WebContents, workspaceId: string): boolean => {
+    const window = BrowserWindow.fromWebContents(sender);
+    return !!window && getWorkspaceFor(window) === workspaceId;
+  };
+  // Attaching or restarting makes the window the shell's owner, the one
+  // whose input it takes and to which it sends its output, so only a window
+  // that holds the session's workspace may: never another, by instance id.
+  // Checked before a removed worktree is rebuilt, and again after.
+  const shellCwd = async (sender: Electron.WebContents, instanceId: string): Promise<string> => {
+    const held = () => {
+      const found = findSessionByInstanceId(workspaces.getAll(), instanceId);
+      if (!found) throw new Error('Session no longer exists.');
+      if (!windowHolds(sender, found.workspace.id)) {
+        throw new Error('This window does not show that session.');
+      }
+      return found;
+    };
+    let located = held();
     // A shell opened beside a session whose worktree was removed puts it
     // back first, as opening the session does.
     if (located.session.removedWorktree) {
       await rebuilder.ensureCheckout(located.workspace, located.session);
-      located = findSessionByInstanceId(workspaces.getAll(), instanceId);
-      if (!located) throw new Error('Session no longer exists.');
+      located = held();
     }
     // Nothing starts in a run's own checkout whose git folder changed (slice 3-B, review NB1).
     const refused = runCheckoutSpawnRefusal(located.session, worktrees.worktreeRoot);
@@ -1355,19 +1371,20 @@ export function setupIpcHandlers(): boolean {
     if (!isTerminalId(options?.terminalId)) throw new Error('Invalid terminal id.');
     return options;
   };
-  // Whether the asking window holds the workspace of the session, as a window
-  // the workspace moved to does before it has shown the session's terminal.
+  // Listing what runs in a shell and closing it are taken from a window that
+  // holds the session's workspace, or from the shell's owner (`ShellManager`).
   const holdsSession = (sender: Electron.WebContents, instanceId: string): boolean => {
-    const window = BrowserWindow.fromWebContents(sender);
     const located = findSessionByInstanceId(workspaces.getAll(), instanceId);
-    return !!window && !!located && getWorkspaceFor(window) === located.workspace.id;
+    return !!located && windowHolds(sender, located.workspace.id);
   };
-  ipcMain.handle(IPC_CHANNELS.SHELL_ATTACH, async (event, options: ShellOptions) =>
-    shells.attach(shellOptions(options), await shellCwd(options.instanceId), event.sender),
-  );
-  ipcMain.handle(IPC_CHANNELS.SHELL_RESTART, async (event, options: ShellOptions) =>
-    shells.restart(shellOptions(options), await shellCwd(options.instanceId), event.sender),
-  );
+  ipcMain.handle(IPC_CHANNELS.SHELL_ATTACH, async (event, options: ShellOptions) => {
+    const checked = shellOptions(options);
+    return shells.attach(checked, await shellCwd(event.sender, checked.instanceId), event.sender);
+  });
+  ipcMain.handle(IPC_CHANNELS.SHELL_RESTART, async (event, options: ShellOptions) => {
+    const checked = shellOptions(options);
+    return shells.restart(checked, await shellCwd(event.sender, checked.instanceId), event.sender);
+  });
   ipcMain.on(IPC_CHANNELS.SHELL_INPUT, (event, id: string, terminalId: string, data: string) =>
     shells.input(id, terminalId, data, event.sender),
   );
