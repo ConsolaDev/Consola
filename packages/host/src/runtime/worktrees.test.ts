@@ -31,6 +31,7 @@ import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
@@ -121,6 +122,30 @@ const gatedDriver = (
     ),
 });
 
+/**
+ * A branch name generation that, as Claude's does, reads the file system from the context it runs
+ * in (its type says it needs nothing): only a caller that runs it with the composition's services
+ * gets a name.
+ */
+const contextReadingDriver = (
+  driver: AnyProviderDriver<HostDriversEnv>,
+): AnyProviderDriver<HostDriversEnv> => ({
+  ...driver,
+  create: (input) =>
+    driver.create(input).pipe(
+      Effect.map((instance) => ({
+        ...instance,
+        textGeneration: {
+          ...instance.textGeneration,
+          generateBranchName: (request) =>
+            FileSystem.FileSystem.pipe(
+              Effect.andThen(instance.textGeneration.generateBranchName(request)),
+            ) as unknown as ReturnType<typeof instance.textGeneration.generateBranchName>,
+        },
+      })),
+    ),
+});
+
 type Session = {
   readonly spec: SessionSpec;
   readonly threadId: ThreadId;
@@ -149,6 +174,10 @@ const withWorktreeSession = <A, E>(
   body: (session: Session) => Effect.Effect<A, E, Scope.Scope>,
   options: {
     readonly gate?: Deferred.Deferred<void>;
+    /** The driver the replay runs on, from the replay's. */
+    readonly driver?: (
+      driver: AnyProviderDriver<HostDriversEnv>,
+    ) => AnyProviderDriver<HostDriversEnv>;
     readonly watch?: boolean;
     /** The recording is not played to its end: no turn runs. */
     readonly cutShort?: boolean;
@@ -176,7 +205,11 @@ const withWorktreeSession = <A, E>(
         const context = yield* buildComposition(
           layerCompositionForTests(
             { stateDir, instances: { harness: 'claude' }, record: 'memory' },
-            [options.gate === undefined ? driver : gatedDriver(driver, options.gate)],
+            [
+              (options.driver ?? ((given) => given))(
+                options.gate === undefined ? driver : gatedDriver(driver, options.gate),
+              ),
+            ],
           ),
           (cause) => new CompositionFailed({ cause }),
         ).pipe(Effect.orDie);
@@ -819,6 +852,30 @@ const withLocalSubmodules = <A>(test: () => Promise<A>): Promise<A> => {
 const submoduleCheckedOut = (worktree: string): boolean =>
   !git(worktree, 'submodule', 'status', 'catalog').startsWith('-') &&
   existsSync(join(worktree, 'catalog', '.git'));
+
+describe('a branch name', () => {
+  it(
+    'is generated with the services the composition provides, as a harness’s text generation reads them',
+    () =>
+      withWorktreeSession(
+        'simple',
+        (session) =>
+          Effect.gen(function* () {
+            const { handle, cwd } = session;
+            const base = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
+            yield* handle.dispatch(
+              session.firstMessage({ type: 'worktree', baseRef: base, startFromOrigin: false }),
+            );
+            const done = yield* waitForSnapshot(handle, (current) =>
+              statuses(current).includes('completed'),
+            );
+            expect(done.thread.branch).toBe('consola/replay-branch');
+          }),
+        { driver: contextReadingDriver },
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
 
 describe('a repository with submodules', () => {
   it(

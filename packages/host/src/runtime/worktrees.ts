@@ -419,6 +419,9 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
         instanceOnly: true,
       })
       .pipe(
+        // With the composition's services, as the orchestration's own workers run text
+        // generation: a harness's may read them from where it runs (Claude's read the file system).
+        Effect.provideContext(context),
         Effect.timeoutOption(BRANCH_NAME_TIMEOUT),
         Effect.map((named) => (Option.isSome(named) ? consolaBranch(named.value.branch) : null)),
         Effect.catchCause((cause) =>
