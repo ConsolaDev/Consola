@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { MOVED_ROW_PRESS_MS } from '../../src/renderer/sidebar/shiftGuard';
 import { EXIT_GRACE_MS } from '../../src/renderer/sidebar/workingExits';
 import { createBuiltInHarness } from '../../src/shared/harness';
 import { createProfileDir, launchElectron, removeProfile, settingsChord } from './helpers/electron';
@@ -90,6 +91,30 @@ function repository(base: string, files: Record<string, string> = {}): string {
   git(repo, 'commit', '-q', '-m', 'initial');
   git(repo, 'push', '-q', 'origin', 'main');
   return repo;
+}
+
+/**
+ * Right-clicks a sidebar row once the list has left it where it is for longer than the sidebar's
+ * shift guard holds a row it moved (`MOVED_ROW_PRESS_MS`): out of Working, its worktree line and
+ * its title each move it.
+ */
+async function rightClickWhenSettled(row: Locator): Promise<void> {
+  let last = '';
+  let since = Date.now();
+  await expect
+    .poll(
+      async () => {
+        const box = JSON.stringify(await row.boundingBox());
+        if (box !== last) {
+          last = box;
+          since = Date.now();
+        }
+        return Date.now() - since;
+      },
+      { intervals: [100], timeout: 15_000 },
+    )
+    .toBeGreaterThan(MOVED_ROW_PRESS_MS + 100);
+  await row.click({ button: 'right' });
 }
 
 const sessionRow = (page: Page, name: string) =>
@@ -285,7 +310,7 @@ test('a first message with New worktree works in a worktree of its own, which go
     await shoot(page, 'after');
 
     // Deleted with "Also remove its worktree": the folder and its branch go with the session.
-    await sessionRow(page, TITLE).click({ button: 'right' });
+    await rightClickWhenSettled(sessionRow(page, TITLE));
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Delete session' });
     const removeTree = dialog.getByRole('checkbox', { name: 'Also remove its worktree' });
