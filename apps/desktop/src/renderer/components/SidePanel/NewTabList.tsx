@@ -5,6 +5,7 @@ import type { GroupId } from '../../sidePanel/layout';
 import { newTabOptions } from '../../sidePanel/tabKinds';
 import type { TabFacts, TabKindId } from '../../sidePanel/tabKinds';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { closeSidePanelTabs } from './closeTabs';
 import { keyboardAfterClose } from './keyboardAfterClose';
 
 /**
@@ -18,7 +19,6 @@ import { keyboardAfterClose } from './keyboardAfterClose';
  */
 export function NewTabList({ groupId, facts }: { groupId: GroupId; facts: TabFacts }) {
   const choosePlaceholder = useSidePanelStore((state) => state.choosePlaceholder);
-  const closeTab = useSidePanelStore((state) => state.closeTab);
   const listRef = useRef<HTMLDivElement>(null);
   const idPrefix = useId();
   const [highlighted, setHighlighted] = useState<TabKindId | null>(null);
@@ -75,10 +75,17 @@ export function NewTabList({ groupId, facts }: { groupId: GroupId; facts: TabFac
         return;
       case 'Escape': {
         event.preventDefault();
-        const handOn = keyboardAfterClose(event.currentTarget);
-        closeTab(sessionId, groupId, NEW_TAB);
-        // The list took the keyboard with it: hand it on once the close has rendered.
-        requestAnimationFrame(() => handOn());
+        // Closed as any tab is. The list took the keyboard with it: the close
+        // hands it on once it has rendered.
+        void closeSidePanelTabs({
+          facts,
+          groupId,
+          tabs: NEW_TAB,
+          keyboard: {
+            handOn: keyboardAfterClose(event.currentTarget),
+            before: event.currentTarget,
+          },
+        });
         return;
       }
     }
