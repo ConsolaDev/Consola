@@ -137,20 +137,6 @@ function keyboardIfSidePanelHides(sessionId: string): () => void {
 }
 
 /**
- * Whether the kind's view is on screen: a session is showing, a tab of the
- * kind is in front in a group on screen, and it applies to that session. A
- * kind in front that does not apply shows only why, with its view unmounted.
- */
-export function kindOnScreen(kind: TabKindId): boolean {
-  const facts = currentTabFacts();
-  return (
-    facts !== null &&
-    isKindInFront(layoutOf(useSidePanelStore.getState(), facts.session.id), kind) &&
-    appliesTo(kind, facts)
-  );
-}
-
-/**
  * Opens a changed file's diff as a preview, and brings the Files tab, where
  * previews show, to the front in the session the file was chosen for.
  */

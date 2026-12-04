@@ -30,7 +30,7 @@ vi.hoisted(() => {
 import { createSessionRecord, createWorkspaceRecord } from '../../shared/workspace';
 import type { RemovedWorktree } from '../../shared/worktreeCleanup';
 import { INFO_PANEL_ROOM_PX } from '../infoPanel/stepAside';
-import { isInFront } from '../sidePanel/layout';
+import { groupsOf, isInFront } from '../sidePanel/layout';
 import { infoPanelShownNow, useInfoPanelRoomStore } from '../stores/infoPanelRoomStore';
 import { useNavigationStore } from '../stores/navigationStore';
 import { usePreviewTabStore } from '../stores/previewTabStore';
@@ -38,8 +38,8 @@ import { layoutOf, useSidePanelStore } from '../stores/sidePanelStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import {
   currentTabFacts,
-  kindOnScreen,
   openDiffInFilesTab,
+  openNewTabOnScreen,
   pressShortcutOnScreen,
   toggleInfoPanelOnScreen,
   toggleSidePanelOnScreen,
@@ -204,44 +204,26 @@ describe('toggleInfoPanelOnScreen', () => {
   });
 });
 
-describe('kindOnScreen', () => {
-  it('is true while the kind is in front on screen for a session it applies to', () => {
-    useSidePanelStore.getState().openKind(session.id, 'files');
+describe('openNewTabOnScreen', () => {
+  const tabs = () =>
+    groupsOf(layoutOf(useSidePanelStore.getState(), session.id)).map((g) => g.tabs);
+
+  it('makes a new terminal beside the last used, in the session on screen', () => {
     show();
-    expect(kindOnScreen('files')).toBe(true);
-  });
-
-  it('is false while the kind is in front but does not apply, so its view is not mounted', () => {
+    useSidePanelStore.getState().openKind(session.id, 'terminal');
     useSidePanelStore.getState().openKind(session.id, 'files');
-    show({ removed: true });
-    expect(kindOnScreen('files')).toBe(false);
+    expect(openNewTabOnScreen('terminal')).toBe(true);
+    expect(tabs()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+    expect(isInFront(layoutOf(useSidePanelStore.getState(), session.id), 'terminal:2')).toBe(true);
   });
 
-  it('is false behind another tab', () => {
-    useSidePanelStore.getState().openKind(session.id, 'files');
-    useSidePanelStore.getState().openKind(session.id, 'changes');
-    show();
-    expect(kindOnScreen('files')).toBe(false);
-  });
-
-  it('is false while the side panel is hidden', () => {
-    useSidePanelStore.getState().openKind(session.id, 'files');
-    useSidePanelStore.getState().setVisible(session.id, false);
-    show();
-    expect(kindOnScreen('files')).toBe(false);
-  });
-
-  it('is false while the kind is in front in another session only', () => {
-    useSidePanelStore.getState().openKind('session-other', 'files');
-    show();
-    expect(kindOnScreen('files')).toBe(false);
-  });
-
-  it('is false under the Inbox or Automations, and with no session', () => {
-    useSidePanelStore.getState().openKind(session.id, 'files');
-    expect(kindOnScreen('files')).toBe(false);
+  it('does nothing for a kind that does not apply, under the Inbox, or with no session', () => {
+    expect(openNewTabOnScreen('terminal')).toBe(false);
     show({ overlay: 'inbox' });
-    expect(kindOnScreen('files')).toBe(false);
+    expect(openNewTabOnScreen('terminal')).toBe(false);
+    show({ removed: true });
+    expect(openNewTabOnScreen('terminal')).toBe(false);
+    expect(tabs()).toEqual([[]]);
   });
 });
 

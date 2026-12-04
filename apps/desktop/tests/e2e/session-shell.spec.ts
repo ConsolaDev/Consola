@@ -69,15 +69,26 @@ async function seedSession(page: Page, root: string, checkout: string, instanceI
   return seeded;
 }
 
-/** The pid of the shell a terminal runs, which it writes to a file of the test's. */
+/**
+ * The pid of the shell a terminal runs now, which it writes to a file of the
+ * test's: a fresh one each time, so a shell started since is never read as
+ * the one before it.
+ */
+let pidFiles = 0;
 async function shellPid(page: Page, root: string, instanceId: string, terminalId: string) {
-  const file = path.join(root, `${instanceId}-${terminalId}.pid`);
+  pidFiles += 1;
+  const file = path.join(root, `${instanceId}-${terminalId}-${pidFiles}.pid`);
   await typeIn(page, instanceId, terminalId, `printf '%s' "$$" > '${file}'\r`);
   await expect
-    .poll(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').length > 0)
+    .poll(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').length > 0, {
+      timeout: 15_000,
+    })
     .toBe(true);
   return Number(fs.readFileSync(file, 'utf8'));
 }
+
+/** Waits for a process to end, with room for a loaded machine. */
+const ended = (pid: number) => expect.poll(() => alive(pid), { timeout: 15_000 }).toBe(false);
 
 test('session shells retain state across hiding and switching, and restart independently', async () => {
   test.setTimeout(90_000);
@@ -148,7 +159,7 @@ test('session shells retain state across hiding and switching, and restart indep
     await expect(shell).toHaveCount(0);
     await expect(page.getByTestId('side-panel')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect.poll(() => alive(firstPid)).toBe(false);
+    await ended(firstPid);
     // The shortcut makes a new one, with a fresh shell.
     await terminalButton.click();
     await expect(page.locator('.shell-directory')).toHaveText(`Started in: ${checkout}`);
@@ -230,11 +241,11 @@ test('session shells retain state across hiding and switching, and restart indep
       seeded,
     );
     await expect(snapshot(page, 'shell-a')).rejects.toThrow('Session no longer exists');
-    await expect.poll(() => alive(deletedPid)).toBe(false);
+    await ended(deletedPid);
     expect(alive(survivingPid)).toBe(true);
   } finally {
     await app.close();
-    if (survivingPid) await expect.poll(() => alive(survivingPid!)).toBe(false);
+    if (survivingPid) await ended(survivingPid);
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
@@ -317,8 +328,8 @@ test('a session holds many terminals, each its own tab and shell', async () => {
       ({ workspaceId, sessionId }) => window.workspaceAPI.deleteSession(workspaceId, sessionId),
       seeded,
     );
-    await expect.poll(() => alive(first)).toBe(false);
-    await expect.poll(() => alive(second)).toBe(false);
+    await ended(first);
+    await ended(second);
   } finally {
     await app.close();
     for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL');
@@ -391,8 +402,8 @@ test('closing a terminal with something running asks first; an idle one closes a
     await dialog.getByRole('button', { name: 'Close terminal', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(tab('Terminal 2')).toHaveCount(0);
-    await expect.poll(() => alive(shellTwo)).toBe(false);
-    await expect.poll(() => alive(sleeper)).toBe(false);
+    await ended(shellTwo);
+    await ended(sleeper);
     // The keyboard was in the closed terminal, so it goes to the tab now in front.
     await expect(tab('Terminal')).toBeFocused();
 
@@ -402,7 +413,7 @@ test('closing a terminal with something running asks first; an idle one closes a
     await page.getByRole('button', { name: 'Close Terminal tab', exact: true }).click();
     await expect(page.getByTestId('side-panel')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect.poll(() => alive(shellOne)).toBe(false);
+    await ended(shellOne);
   } finally {
     await app.close();
     for (const pid of strays) if (alive(pid)) process.kill(pid, 'SIGKILL');
@@ -465,7 +476,7 @@ test('Close group asks once for every busy terminal, and "Don’t ask again" sto
     await dialog.getByRole('checkbox', { name: 'Don’t ask again' }).check();
     await dialog.getByRole('button', { name: 'Close terminals', exact: true }).click();
     await expect(page.getByTestId('side-panel')).toHaveCount(0);
-    for (const pid of strays) await expect.poll(() => alive(pid)).toBe(false);
+    for (const pid of strays) await ended(pid);
     expect(
       await page.evaluate(
         () =>
@@ -488,7 +499,7 @@ test('Close group asks once for every busy terminal, and "Don’t ask again" sto
     await page.getByRole('button', { name: 'Close Terminal tab', exact: true }).click();
     await expect(page.getByTestId('side-panel')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect.poll(() => alive(shell)).toBe(false);
+    await ended(shell);
   } finally {
     await app.close();
     for (const pid of strays) if (alive(pid)) process.kill(pid, 'SIGKILL');
