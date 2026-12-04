@@ -702,12 +702,12 @@ function outcomeOfAll(name: string, executions: Execution[]): SessionDeleteOutco
   if (executions.length === 1) return outcomeOf(name, executions[0]);
   const stayed = executions.find((execution) => execution.kind !== 'removed');
   if (stayed) return outcomeOf(name, stayed);
-  const branches = executions.map((execution) =>
-    execution.kind === 'removed' ? execution.branch : 'none',
+  const branches = new Set(
+    executions.map((execution) => (execution.kind === 'removed' ? execution.branch : 'none')),
   );
   return {
     worktree: 'removed',
-    branch: branches.includes('deleted') ? 'deleted' : branches.includes('kept') ? 'kept' : 'none',
+    branch: branches.has('deleted') ? 'deleted' : branches.has('kept') ? 'kept' : 'none',
     message: `Deleted ${name} and its ${executions.length} worktrees.`,
   };
 }
