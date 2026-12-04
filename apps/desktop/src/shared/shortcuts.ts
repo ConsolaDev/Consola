@@ -124,11 +124,20 @@ export function isShellShortcut(chord: KeyChord): boolean {
 
 /**
  * Ctrl+Shift+` makes a new terminal in the session's side panel, on every
- * platform. Matched on the physical key, since Shift turns `key` into `~` on
- * a US layout and into something else on others.
+ * platform. Matched as Ctrl+` is: by the physical key, or by what the
+ * backtick key types, which with Shift is `~` wherever the two share a key
+ * (a US or UK layout on an ISO Mac keyboard, whose backtick key is not
+ * `Backquote`). Never by a `key` of `` ` `` with Shift: a layout that types
+ * the backtick with Shift (German) makes that the person's Ctrl+`.
  */
 export function isNewShellShortcut(chord: KeyChord): boolean {
-  return chord.ctrl && !chord.meta && !chord.alt && chord.shift && chord.code === 'Backquote';
+  return (
+    chord.ctrl &&
+    !chord.meta &&
+    !chord.alt &&
+    chord.shift &&
+    (chord.code === 'Backquote' || chord.key === '~')
+  );
 }
 
 /**

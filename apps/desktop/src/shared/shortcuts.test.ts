@@ -92,7 +92,7 @@ describe('sidebar and terminal chords', () => {
     expect(isShellShortcut(cmd('`'))).toBe(false);
   });
 
-  it('makes a new terminal on Ctrl+Shift+backtick, by the physical key alone', () => {
+  it('makes a new terminal on Ctrl+Shift+backtick, by the physical key', () => {
     expect(isNewShellShortcut(ctrl('~', { shift: true, code: 'Backquote' }))).toBe(true);
     expect(isNewShellShortcut(ctrl('ª', { shift: true, code: 'Backquote' }))).toBe(true);
     expect(isNewShellShortcut(ctrl('~', { code: 'Backquote' }))).toBe(false);
@@ -101,6 +101,23 @@ describe('sidebar and terminal chords', () => {
     );
     expect(isNewShellShortcut(cmd('~', { shift: true, code: 'Backquote' }))).toBe(false);
     expect(isShellShortcut(ctrl('~', { shift: true, code: 'Backquote' }))).toBe(false);
+  });
+
+  it('makes a new terminal from the backtick key wherever it sits, as Ctrl+backtick does', () => {
+    // A US or UK layout on an ISO Mac keyboard: the backtick key is not Backquote.
+    expect(isNewShellShortcut(ctrl('~', { shift: true, code: 'IntlBackslash' }))).toBe(true);
+    expect(isNewShellShortcut(ctrl('~', { shift: true }))).toBe(true);
+    expect(isShellShortcut(ctrl('`', { code: 'IntlBackslash' }))).toBe(true);
+    expect(isShellShortcut(ctrl('~', { shift: true, code: 'IntlBackslash' }))).toBe(false);
+  });
+
+  it('never takes a chord that means something else for Ctrl+Shift+backtick', () => {
+    // German types the backtick with Shift: that is the person's Ctrl+backtick.
+    expect(isNewShellShortcut(ctrl('`', { shift: true, code: 'Equal' }))).toBe(false);
+    // Without Shift, with Option (which types ~ on some layouts), or with Cmd.
+    expect(isNewShellShortcut(ctrl('~', { code: 'IntlBackslash' }))).toBe(false);
+    expect(isNewShellShortcut(ctrl('~', { shift: true, alt: true, code: 'KeyN' }))).toBe(false);
+    expect(isNewShellShortcut(cmd('~', { shift: true, code: 'IntlBackslash' }))).toBe(false);
   });
 });
 
