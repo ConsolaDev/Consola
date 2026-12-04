@@ -1476,7 +1476,11 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   opened row into sight (`reveal.ts` listens on the frame that holds both).
   What the view shows stays put when entries above it come or go, as a turn
   that ends folds its steps (`timeline/stay.ts`), unless the view follows the
-  end.
+  end. For that one update the virtualizer's own correction for rows measured
+  as they are drawn is off, and the place is kept from the entries as measured:
+  a view that stood still for 150 ms has its new rows measured as they are
+  drawn, and the virtualizer would write its correction over the old position,
+  which a list that got shorter cuts off.
 - The virtualizer's functions change with every measure, so the React
   Compiler would skip the component (`react/incompatible-library`, disabled
   there with that reason).
@@ -1637,7 +1641,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   The position rail over the work log (`timeline/PositionRail.browser.test.tsx`):
   a jump lands on its message with the turns above folded, open and never
   measured, or hidden by the person's setting; it stays there through new
-  steps, short of the end too, and as a turn ends and folds above it; an opened
+  steps, short of the end too, and as a turn ends and folds above it once the
+  view has stood still (a list that ends short of where it stood, and one that
+  runs past it); an opened
   row and a jump do not fight; the running bar between steps, after a steer and
   in a stored record; and the rail clear of the rows from 360 to 1400px.
   A failed turn in the work log (`timeline/FailedTurn.browser.test.tsx`): its
@@ -1806,8 +1812,12 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   an MCP app (`@consola/host`'s `testing/mcpAppReplay.ts`: t3's
   `claude_mcp_tool_presentation` fixture, the stand-in server `replayApp.ts`'
   `REPLAY_APP`, in Node's program only, written to the file `CONSOLA_TEST_MCP_APP` names, its state
-  folder the setup's, `CONSOLA_TEST_STATE_DIR`), and is sent its fixture's
-  message; the tests' server of app documents serves what it saved there.
+  folder the setup's, `CONSOLA_TEST_STATE_DIR`), whose fixture's message
+  `McpAppReplay.browser.test.tsx` has sent as it starts (the config's
+  `sendAppMessage` command, `testing/appMessage.ts`), never the setup: the host
+  lets Claude's session go two minutes after its turn ends, and the app's call
+  needs it, so a message sent with the setup fails a suite that runs long; the
+  tests' server of app documents serves what it saved there.
   The typecheck and the setup read the host's test modules, and through them
   `@consola/runner-protocol`'s build, which Turborepo builds first.
 - The browser project prebundles every dependency the page loads in one pass

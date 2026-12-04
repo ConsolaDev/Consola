@@ -6,7 +6,9 @@
  * its policy, the tests' server of app documents serves the saved copy on an origin of its own, and
  * the page follows the thread with `conversation-client`, as an app's services do, running the
  * frame's commands with `mcpAppCommand` through the conversation. The app's read-only call goes
- * through the host to its own server and back; a tool hidden from it is refused.
+ * through the host to its own server and back; a tool hidden from it is refused. The fixture's
+ * message is sent as the test starts (`testing/appMessage.ts`): the call needs Claude's session,
+ * which the host lets go two minutes after the turn ends.
  */
 import { EnvironmentId, ThreadId } from '@consola/conversation';
 import {
@@ -30,7 +32,7 @@ import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Socket from 'effect/socket/Socket';
 import { useEffect, useState } from 'react';
 import { describe, expect, inject, it } from 'vite-plus/test';
-import { page } from 'vite-plus/test/browser';
+import { page, server } from 'vite-plus/test/browser';
 
 import { APP_HOST_KEY } from '../testing/hostSessionKey.ts';
 import type { ProvidedAppHost } from '../testing/hostSessionKey.ts';
@@ -40,6 +42,9 @@ import type { ConversationAppHost, McpAppCommandRunner } from './appHost.ts';
 
 const provided = inject as unknown as <A>(key: string) => A;
 const host = provided<ProvidedAppHost>(APP_HOST_KEY);
+
+type AppMessageCommands = { sendAppMessage(): Promise<void> };
+const appMessageCommands = server.commands as unknown as AppMessageCommands;
 
 const clientLayer = EnvironmentSupervisor.layer(
   new HostConnectionTarget({
@@ -114,6 +119,7 @@ function ConversationWithApps() {
 
 describe("a Claude tool's ui:// document, replayed", () => {
   it('is captured, saved, drawn, and its call goes through its own server and back', async () => {
+    await appMessageCommands.sendAppMessage();
     const { container } = await render(<ConversationWithApps />, { height: 1600 });
     const drawn = page.getByTitle('The claude.ai Firecrawl app');
     await expect.element(drawn, { timeout: 60_000 }).toBeInTheDocument();
