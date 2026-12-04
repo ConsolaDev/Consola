@@ -757,6 +757,135 @@ describe('a conversation’s own worktree', () => {
   );
 });
 
+/**
+ * Gives the repository at `cwd` a submodule (a repository of its own beside it, committed as
+ * `catalog`), and answers that repository's folder.
+ */
+const addSubmodule = (cwd: string): string => {
+  const library = mkdtempSync(join(tmpdir(), 'consola-submodule-'));
+  git(library, 'init', '-q');
+  git(
+    library,
+    '-c',
+    'user.name=Sprocket',
+    '-c',
+    'user.email=s@example.com',
+    'commit',
+    '-q',
+    '--allow-empty',
+    '-m',
+    'library',
+  );
+  git(cwd, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', library, 'catalog');
+  git(
+    cwd,
+    '-c',
+    'user.name=Sprocket',
+    '-c',
+    'user.email=s@example.com',
+    'commit',
+    '-q',
+    '-m',
+    'a submodule',
+  );
+  return library;
+};
+
+/**
+ * Runs `test` with git allowed to clone a submodule from a local path (`protocol.file.allow`),
+ * which it refuses by default: a submodule a worktree checked out would be checked out here.
+ */
+const withLocalSubmodules = <A>(test: () => Promise<A>): Promise<A> => {
+  const before = {
+    count: process.env.GIT_CONFIG_COUNT,
+    key: process.env.GIT_CONFIG_KEY_0,
+    value: process.env.GIT_CONFIG_VALUE_0,
+  };
+  process.env.GIT_CONFIG_COUNT = '1';
+  process.env.GIT_CONFIG_KEY_0 = 'protocol.file.allow';
+  process.env.GIT_CONFIG_VALUE_0 = 'always';
+  const restore = (name: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  };
+  return test().finally(() => {
+    restore('GIT_CONFIG_COUNT', before.count);
+    restore('GIT_CONFIG_KEY_0', before.key);
+    restore('GIT_CONFIG_VALUE_0', before.value);
+  });
+};
+
+/** Whether `worktree`'s submodule `catalog` was checked out (git marks one not initialised `-`). */
+const submoduleCheckedOut = (worktree: string): boolean =>
+  !git(worktree, 'submodule', 'status', 'catalog').startsWith('-') &&
+  existsSync(join(worktree, 'catalog', '.git'));
+
+describe('a repository with submodules', () => {
+  it(
+    'gets a worktree whose submodules are left for the agent to check out, and a card with no stage for them',
+    () =>
+      withLocalSubmodules(() =>
+        withWorktreeSession('simple', (session) =>
+          Effect.gen(function* () {
+            const { handle, cwd, threadId } = session;
+            const library = addSubmodule(cwd);
+            expect(submoduleCheckedOut(cwd)).toBe(true);
+            const base = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
+            const stages: string[][] = [];
+            yield* session.host.open.setup(threadId).pipe(
+              Stream.runForEach((snapshot) =>
+                Effect.sync(() => {
+                  if (snapshot !== null) stages.push(snapshot.stages.map((stage) => stage.id));
+                }),
+              ),
+              Effect.forkScoped,
+            );
+            yield* handle.dispatch(
+              session.firstMessage({ type: 'worktree', baseRef: base, startFromOrigin: false }),
+            );
+            const done = yield* waitForSnapshot(handle, (current) =>
+              statuses(current).includes('completed'),
+            );
+            const folder = done.thread.worktreePath ?? '';
+            expect(existsSync(join(folder, '.gitmodules'))).toBe(true);
+            expect(submoduleCheckedOut(folder)).toBe(false);
+            expect(stages.length).toBeGreaterThan(0);
+            for (const shown of stages) expect(shown).toEqual(['fetch', 'checkout', 'agent']);
+            rmSync(library, { recursive: true, force: true });
+          }),
+        ),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'gets a handoff’s worktree whose submodules are left for the agent too',
+    () =>
+      withLocalSubmodules(() =>
+        withWorktreeSession(
+          'simple',
+          (session) =>
+            Effect.gen(function* () {
+              const { cwd, threadId, worktreeSession, host } = session;
+              const library = addSubmodule(cwd);
+              const tools = host.tools((id) => (id === threadId ? worktreeSession : undefined));
+              const moved = yield* tools.callTool(threadId, WORKTREE_HANDOFF_TOOL, {
+                branch: 'with-submodule',
+                startFromOrigin: false,
+              });
+              expect(moved).toMatchObject({ isError: false });
+              const folder = (yield* session.handle.readNow(threadId)).thread.worktreePath ?? '';
+              expect(existsSync(join(folder, '.gitmodules'))).toBe(true);
+              expect(submoduleCheckedOut(folder)).toBe(false);
+              rmSync(library, { recursive: true, force: true });
+            }),
+          { cutShort: true },
+        ),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
 describe('a message while a worktree start is decided', () => {
   it(
     'waits: no first message slips in between the check and the dispatch',

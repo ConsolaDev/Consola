@@ -193,7 +193,8 @@ export const WORKTREE_TOOLS: readonly ToolListing[] = [
       'worktree tool, because only a worktree made here is one the person sees, follows and can ' +
       'clean up. Call it last in your turn: the move ends this turn. With `continuationPrompt`, ' +
       'the next turn starts in the worktree with that message; without it, the conversation waits ' +
-      'for the person there. The branch is named under `consola/`; with no `branch`, it is named ' +
+      'for the person there. Submodules are not checked out in it: run `git submodule update ' +
+      '--init` there if the work needs them. The branch is named under `consola/`; with no `branch`, it is named ' +
       'from the continuation. It fails if this conversation already works in a worktree, or the ' +
       'branch exists. Check consola_worktree_status first.',
     inputSchema: {

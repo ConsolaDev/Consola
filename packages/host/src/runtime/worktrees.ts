@@ -187,13 +187,20 @@ const failedPreparation = (
     .sort((left, right) => left.ordinal - right.ordinal)
     .at(-1);
 
-/** The stages a new worktree's card shows. */
-const NEW_WORKTREE_STAGES: readonly WorktreeSetupStageId[] = [
-  'fetch',
-  'checkout',
-  'submodules',
-  'agent',
-];
+/**
+ * The stages a new worktree's card shows: never `submodules`, which no worktree here runs
+ * (`NO_SUBMODULES`).
+ */
+const NEW_WORKTREE_STAGES: readonly WorktreeSetupStageId[] = ['fetch', 'checkout', 'agent'];
+
+/**
+ * A worktree the host makes checks out no submodule. Main keeps a tree with a repository nested
+ * in it, and never forces a removal git refuses for a submodule, so a checked-out submodule would
+ * keep every such tree for good; nor does a freshly fetched `.gitmodules` choose what is cloned
+ * from where. An agent that needs them runs `git submodule update --init` itself (and main then
+ * keeps that tree, as any with a nested repository).
+ */
+const NO_SUBMODULES = 'none';
 
 /**
  * Renames a new worktree's temporary branch to `named` while the thread is still bound to it on
@@ -694,7 +701,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                   },
                   {
                     // Named here, never read from a project file.
-                    submodules: 'recursive',
+                    submodules: NO_SUBMODULES,
                     progress: {
                       onWorktreeClaimed: (claimed) =>
                         Effect.sync(() => {
@@ -703,19 +710,6 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                         }),
                       onCheckoutProgress: (progress) =>
                         tracker.stage(threadId, 'checkout', { percent: progress.percent }),
-                      onSubmodulesStarted: () =>
-                        tracker
-                          .stageStatus(threadId, 'checkout', 'done')
-                          .pipe(
-                            Effect.andThen(tracker.stageStatus(threadId, 'submodules', 'running')),
-                          ),
-                      onSubmodulesFinished: ({ ok, detail }) =>
-                        tracker.stageStatus(
-                          threadId,
-                          'submodules',
-                          ok ? 'done' : 'warning',
-                          ok ? undefined : (detail ?? 'Not every submodule was checked out.'),
-                        ),
                     },
                   },
                 ),
@@ -726,11 +720,6 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                 ...snapshot,
                 worktreePath: folder,
                 branch: temporary,
-                stages: snapshot.stages.map((stage) =>
-                  stage.id === 'submodules' && stage.status === 'pending'
-                    ? { ...stage, status: 'skipped', detail: 'none' }
-                    : stage,
-                ),
               }));
               yield* tracker.stageStatus(threadId, 'checkout', 'done');
               yield* bind(folder, temporary);
@@ -1135,7 +1124,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                       path: folder,
                     },
                     {
-                      submodules: 'recursive',
+                      submodules: NO_SUBMODULES,
                       progress: {
                         onWorktreeClaimed: (claimed) =>
                           Effect.sync(() => {

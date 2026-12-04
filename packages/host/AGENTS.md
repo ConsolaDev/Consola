@@ -1803,7 +1803,9 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
     then bound with the continuation queued in the same commit (`continuation`, the agent's
     message through Consola's tools), which ends the turn (the detach) and starts the next one
     there. One per thread at a time; a failure before the binding takes the worktree and branch
-    back. Its description tells agents to use it instead of making a worktree themselves.
+    back. Its worktree checks out no submodule, as a first message's does, which its description
+    says, with `git submodule update --init` for an agent that needs them. Its description tells
+    agents to use it instead of making a worktree themselves.
   - `consola_worktree_status`: where the conversation works (its folder, whether it is a worktree,
     its branch, the project's root). `consola_worktree_list`: the repository's branches and where
     each is checked out (`query`, `limit`). Both read only.
@@ -2293,8 +2295,13 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     counterpart there starts from the local one; a remote that cannot be reached, from its branch
     as last fetched, else the local base, the card's fetch stage a warning); the folder claimed
     (`<repository>-<8 hex>`, `-2`, `-3`… on a collision) before git makes it; `createWorktree`
-    with that explicit path, never `path: null` (whose default is t3's nested layout), its
-    submodules recursive; the thread bound (`thread.metadata.update`, compare-and-set on no
+    with that explicit path, never `path: null` (whose default is t3's nested layout), and no
+    submodule checked out (`submodules: 'none'`, so the card shows no submodule stage: fetch,
+    checkout, agent): main keeps a tree with a nested repository and never forces the removal git
+    refuses for a submodule, so one checked out would keep the tree for good, and a freshly
+    fetched `.gitmodules` chooses nothing to clone; an agent that needs them runs
+    `git submodule update --init` itself, and main then keeps that tree, as any with a nested
+    repository; the thread bound (`thread.metadata.update`, compare-and-set on no
     worktree, uninterruptible); the branch renamed while it is still the temporary one, the name
     git took remembered as it renames (`renameTemporaryBranch`), then recorded by a second
     compare-and-set on both, whose failure fails the preparation; then `prepared-run.release`, the

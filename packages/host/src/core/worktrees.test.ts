@@ -212,6 +212,8 @@ describe('the worktree tools', () => {
     const handoff = WORKTREE_TOOLS.find((tool) => tool.name === WORKTREE_HANDOFF_TOOL);
     expect(handoff?.description).toMatch(/git worktree add/);
     expect(handoff?.description).toMatch(/instead/);
+    // Its worktree checks out no submodule, which the agent may do itself.
+    expect(handoff?.description).toMatch(/git submodule update --init/);
     expect(handoff?.annotations?.readOnlyHint).toBe(false);
     expect(Object.keys(handoff?.inputSchema.properties ?? {}).sort()).toEqual([
       'baseRef',
