@@ -90,7 +90,7 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_TERMINAL_LINKS: 'preferences:set-terminal-links',
   PREFERENCES_SET_CONVERSATION_RUNTIME_MODE: 'preferences:set-conversation-runtime-mode', // the person's last choice in a conversation's permissions switcher
   WORKTREE_CLEANUP_PREVIEW: 'worktree-cleanup:preview', // renderer -> main: what the rules would remove now, and why the rest stays
-  WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now"; answers the report
+  WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now", with the worktrees no session uses that the person confirmed; answers the report
   WORKTREE_CLEANUP_HISTORY: 'worktree-cleanup:history', // renderer -> main: what was removed and rebuilt, newest first
   WORKTREE_CLEANUP_CHANGED: 'worktree-cleanup:changed', // main -> renderer: the history changed
   WORKTREE_CLEANUP_IS_MANAGED: 'worktree-cleanup:is-managed', // renderer -> main: whether a folder is one of Consola's own worktrees

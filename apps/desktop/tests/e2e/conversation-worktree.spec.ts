@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,8 +26,11 @@ import { infoSection } from './helpers/infoPanel';
  * worktree line name it, and the strip only says where the conversation works. Deleted with
  * "Also remove its worktree", the folder goes with the session.
  *
- * The second test: a managed worktree no session names (an orphan, older than an hour) goes on
- * Clean up now under "You delete the session", and one a conversation's thread moved into stays.
+ * The second test: a managed worktree no session names (an orphan, older than an hour) survives
+ * the sweep that runs on its own, though "You delete the session" is on, and goes only on Clean up
+ * now once the person confirms it by its folder; one a conversation's thread moved into stays.
+ * A session deleted under the rule while a process runs in its worktree leaves the worktree
+ * wanted gone, and a later sweep takes it once the process has left.
  *
  * The repository has a remote (a bare one beside it), because the cleanup's guards keep a worktree
  * whose commits exist only locally, and with no remote every commit does.
@@ -273,7 +276,7 @@ test('a first message with New worktree works in a worktree of its own, which go
       )
       .toMatch(/^(ready|done)$/);
     const workingRows = page.locator('[data-bucket="working"] .session-nav-item');
-    await expect(workingRows).toHaveCount(0, { timeout: EXIT_GRACE_MS + 3_000 });
+    await expect(workingRows).toHaveCount(0, { timeout: EXIT_GRACE_MS + 3000 });
     await expect(page.locator('[data-bucket="waiting"] .session-nav-item')).toHaveCount(1);
 
     // One folder `<repo>-<8 hex>` directly under the managed folder, on the replay's branch.
@@ -331,17 +334,24 @@ test('a first message with New worktree works in a worktree of its own, which go
   }
 });
 
-test('Clean up now removes a worktree no session names, and keeps the one a conversation moved into', async () => {
+test('a worktree no session uses goes only on Clean up now, once confirmed; one a delete wanted gone goes on its own', async () => {
   test.setTimeout(180_000);
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consola-orphan-wt-')));
   const repo = repository(base);
   const root = path.join(base, 'worktrees');
   fs.mkdirSync(root);
-  // Both made from `main` and pushed already: nothing in either keeps it but who uses it.
+  // Each made from `main` and pushed already: nothing in any keeps it but who uses it.
   const used = path.join(root, 'catalog-portal-1a2b3c4d');
   const orphan = path.join(root, 'catalog-portal-9f8e7d6c');
+  const held = path.join(root, 'catalog-portal-5e6f7a8b');
   git(repo, 'worktree', 'add', '-q', '-b', 'consola/used', used, 'main');
   git(repo, 'worktree', 'add', '-q', '-b', 'consola/orphan', orphan, 'main');
+  git(repo, 'worktree', 'add', '-q', '-b', 'consola/held', held, 'main');
+  // Left behind long ago: an orphan as the old sweep would have taken it under the rule.
+  const aged = new Date(Date.now() - 2 * HOUR);
+  fs.utimesSync(orphan, aged, aged);
+  // Something of the person's still runs in the held one, so a delete cannot take it yet.
+  const busy = spawn('sleep', ['600'], { cwd: held, stdio: 'ignore' });
   const stub = path.join(base, 'claude');
   fs.writeFileSync(stub, FAKE_CLAUDE, { mode: 0o755 });
 
@@ -366,7 +376,17 @@ test('Clean up now removes a worktree no session names, and keeps the one a conv
       ],
     }),
   );
-  // A conversation whose thread moved into `used`: main recorded it as the agent's folder.
+  const session = (fields: Record<string, unknown>) => ({
+    workspaceId: 'ws-orphans',
+    hasStarted: false,
+    harnessId: 'sprocket',
+    scopeId: 'scope-app',
+    kind: 'interactive',
+    createdAt: old,
+    lastActiveAt: old,
+    ...fields,
+  });
+  // A conversation whose thread moved into `used`, and a session in `held`.
   fs.writeFileSync(
     path.join(effective, 'workspaces.json'),
     JSON.stringify({
@@ -390,21 +410,21 @@ test('Clean up now removes a worktree no session names, and keeps the one a conv
           actions: [],
           sectionDefaults: {},
           sessions: [
-            {
+            session({
               id: 's-moved',
               name: 'Catalog worktree',
-              workspaceId: 'ws-orphans',
               instanceId: 'inst-moved',
               claudeSessionId: 'thread-moved',
-              hasStarted: false,
-              harnessId: 'sprocket',
-              scopeId: 'scope-app',
-              kind: 'interactive',
               onMachineHost: true,
               agentCwd: used,
-              createdAt: old,
-              lastActiveAt: old,
-            },
+            }),
+            session({
+              id: 's-held',
+              name: 'Held branch',
+              instanceId: 'inst-held',
+              claudeSessionId: 'thread-held',
+              cwd: held,
+            }),
           ],
           createdAt: old,
           updatedAt: old,
@@ -442,12 +462,27 @@ test('Clean up now removes a worktree no session names, and keeps the one a conv
     await button.click();
     await expect(button).toHaveAttribute('aria-current', 'true');
     await expect(sessionRow(page, 'Catalog worktree')).toBeVisible();
-    // The sweep that runs on its own once the window says what it shows finds both made within
-    // the hour, so neither is an orphan yet; then both are older than that.
+    // The sweep that runs on its own once the window says what it shows takes no orphan, though
+    // "You delete the session" is on.
     await page.waitForTimeout(3000);
-    expect(fs.existsSync(orphan) && fs.existsSync(used)).toBe(true);
-    const aged = new Date(Date.now() - 2 * HOUR);
-    for (const dir of [used, orphan]) fs.utimesSync(dir, aged, aged);
+    expect(fs.existsSync(orphan) && fs.existsSync(used) && fs.existsSync(held)).toBe(true);
+
+    // Deleted under the rule, with a process in its worktree: the session goes, its worktree
+    // waits, and a later sweep takes it once the process has left.
+    await rightClickWhenSettled(sessionRow(page, 'Held branch'));
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete session' });
+    await expect(dialog).toContainText('still running in it', { timeout: 30_000 });
+    await expect(dialog.getByRole('checkbox', { name: 'Also remove its worktree' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(sessionRow(page, 'Held branch')).toHaveCount(0);
+    await page.waitForTimeout(2000);
+    expect(fs.existsSync(held)).toBe(true);
+    busy.kill('SIGKILL');
+    await expect.poll(() => fs.existsSync(held), { timeout: 90_000 }).toBe(false);
+    expect(git(repo, 'branch', '--list', 'consola/held')).toBe('');
+    // The orphan is still the person's to remove.
+    expect(fs.existsSync(orphan)).toBe(true);
 
     await page.keyboard.press(settingsChord());
     const modal = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -455,8 +490,18 @@ test('Clean up now removes a worktree no session names, and keeps the one a conv
       .getByRole('group', { name: 'App', exact: true })
       .getByRole('button', { name: 'Sessions', exact: true })
       .click();
-    await modal.getByRole('button', { name: 'Clean up now', exact: true }).click();
     const results = modal.locator('.worktree-cleanup-results');
+    await modal.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(
+      results.locator('.worktree-cleanup-item').filter({ hasText: 'catalog-portal-9f8e7d6c' }),
+    ).toContainText('Goes: no session uses it any more', { timeout: 60_000 });
+
+    // Clean up now asks first, counting it and naming its folder; only then does it go.
+    await modal.getByRole('button', { name: 'Clean up now', exact: true }).click();
+    const asked = page.getByRole('dialog', { name: 'Remove 1 worktree no session uses?' });
+    await expect(asked).toContainText('catalog-portal-9f8e7d6c', { timeout: 60_000 });
+    expect(fs.existsSync(orphan)).toBe(true);
+    await asked.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(
       results.locator('.worktree-cleanup-item').filter({ hasText: 'catalog-portal-9f8e7d6c' }),
     ).toContainText('Removed: no session uses it any more', { timeout: 60_000 });
@@ -468,6 +513,7 @@ test('Clean up now removes a worktree no session names, and keeps the one a conv
       results.locator('.worktree-cleanup-item--going').filter({ hasText: 'Catalog worktree' }),
     ).toHaveCount(0);
   } finally {
+    busy.kill('SIGKILL');
     await app.close().catch(() => undefined);
     removeProfile(userDataDir);
     fs.rmSync(base, { recursive: true, force: true });

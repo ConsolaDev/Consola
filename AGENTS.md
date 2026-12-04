@@ -1189,7 +1189,7 @@ socket is running any binary as the person, so:
   that went missing: main's rebuild before an open is the only way back.
   Main reads the host's worktrees (`GET /machine/worktrees`, main's alone:
   every thread's worktree in the record and the folders being prepared)
-  before it calls a managed folder an orphan, and stopping a session
+  before it removes a worktree, and stopping a session
   (`SessionRemover.stop`) closes its conversation on the host ("Worktrees Are
   Removed, Sessions Stay").
 - **The checkout strip and the setup card.** Under an empty conversation's
@@ -1219,7 +1219,10 @@ socket is running any binary as the person, so:
   runs it in the real app on the real host over a replay: the strip and its
   default, the card while the checkout is held back, the answer in a
   `<repo>-<8 hex>` folder on the replay's branch, every view naming it, its
-  removal with the deleted session, and Clean up now removing an orphan.
+  removal with the deleted session; then a worktree no session uses that
+  the sweep leaves, though "You delete the session" is on, until Clean up
+  now removes it once confirmed, and one a delete wanted gone, kept by a
+  process, that a later sweep takes once the process has left.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
@@ -1915,6 +1918,17 @@ and always delete the session.
   either way, never a guard. Deleting a conversation waits, ten seconds at
   most (`CONVERSATION_CLOSE_WAIT_MS`), for the host to close it, judges with
   the host's processes excused, then waits for its CLI to leave the folder.
+- **A removal a delete wanted is tried again.** When a delete asked for its
+  worktree (the box ticked, or the rule with no box) and only something
+  passing kept it (its session busy or held, a process in it, the host not
+  done closing its conversation: `RemovalsWanted.passes`), main records the
+  folder in `worktree-removals-wanted.json` (`RemovalsWanted`) and sweeps
+  again fifteen seconds later (`REMOVAL_RETRY_MS`), then at every sweep,
+  which runs while any is recorded. Each is judged as a deleted session's
+  tree, every guard applying, the host asked again under its lock; it is
+  forgotten once it is gone, a session or a live thread names it again, or
+  work in it keeps it (left to the person). An unticked box records
+  nothing, so that folder stays.
 - **The host's threads count.** Main and the machine host share no lock, so
   right before removing, the executor asks the host (`GET
   /machine/worktrees`) whether a live session's thread works in the tree
@@ -1922,20 +1936,27 @@ and always delete the session.
   (`hostClaim`); either keeps it. A conversation's delete keeps the tree when
   the host does not answer; a terminal session's delete and the sweep go
   ahead.
-- **Orphans.** A managed folder no session names (its `cwd`, `agentCwd` or a
-  recorded removal) is an orphan, judged as a deleted session's tree under
-  the global "You delete the session" rule (and off where a workspace holding
-  its repository turns that off), every tree guard still applying. Each of
-  these keeps it (`orphans.ts`): no answer from the host (then there are no
-  orphans at all, and a listing over 4 MiB counts as none, said once in the
-  log), a live session's thread naming it, the host preparing it, or a
-  folder changed within the hour (its modification time). It is asked of the
-  host again under its lock right before it goes (`stillAnOrphan`).
+- **Orphans are the person's.** A managed folder no session names (its
+  `cwd`, `agentCwd` or a recorded removal) and no delete wanted gone is an
+  orphan: an older leftover, or a worktree the person kept on purpose. No
+  sweep and no rule removes one, so turning a rule on never does
+  (`removesMore` leaves "You delete the session" out, and a preview of
+  proposed rules lists no orphan). The person's own Preview lists them
+  ("No session uses it any more", `CleanupEntry.leftover`), and Clean up now
+  removes them only after asking (counted, each named by its folder), and
+  only those confirmed (`run`'s `orphans`), judged as a deleted session's
+  tree. Each of these keeps it (`orphans.ts`): no answer from the host (then
+  there are none at all, and a listing over 4 MiB counts as none, said once
+  in the log), a live session's thread naming it, the host preparing it, or
+  a folder changed within the hour (its modification time). It is asked of
+  the host again under its lock right before it goes (`leftoverClaim`).
 - **An open conversation keeps its tree from the sweep.** A conversation
   open on the host (`openOnHost`) blocks the sweep's rules (`open-on-host`),
   not a delete: removing the folder would fail its next turn, or a window
-  holding it would reopen and rebuild it at once. It goes after a restart,
-  before the conversation is shown again.
+  holding it would reopen and rebuild it at once. A restart of the host
+  does not end it: one open when the host ended still counts until its
+  window opens it again, it is closed, or its record goes. It goes after
+  Consola restarts, before the conversation is shown again.
 
 A run's own checkout is a tree too, recognised by its run record or its git
 folder's `consola.run`, removed with its git folder by `removeRunClone`
@@ -2664,7 +2685,7 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `dialog:*` - Native dialogs
 - `app:*` - The machine Consola runs on: its name (`app:get-computer-name`), read once per run
 - `open-in:*` - "Open in" a session's folder: the apps main found (`open-in:list`), and opening one (`open-in:open`), which main checks first
-- `worktree-cleanup:*` - Cleanup preview, "Clean up now", history, and a deleted session's outcome
+- `worktree-cleanup:*` - Cleanup preview (with what no session uses, when the person asks), "Clean up now" (with the orphans the person confirmed), history, and a deleted session's outcome
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
