@@ -17,6 +17,7 @@ export type ToolListing = {
       Record<
         string,
         | { readonly type: 'string'; readonly description: string }
+        | { readonly type: 'boolean'; readonly description: string }
         | {
             readonly type: 'integer';
             readonly description: string;
