@@ -252,7 +252,7 @@ export function buildActionItems(ctx: PaletteContext): ActionPaletteItem[] {
       label: ctx.isInfoPanelVisible ? 'Hide info panel' : 'Show info panel',
       icon: List,
       shortcutHint: INFO_PANEL_SHORTCUT_LABEL,
-      run: toggleInfoPanel,
+      run: () => toggleInfoPanel(activeSession.id),
     });
     items.push({
       kind: 'action',
@@ -261,7 +261,7 @@ export function buildActionItems(ctx: PaletteContext): ActionPaletteItem[] {
       label: ctx.isSidePanelVisible ? 'Hide side panel' : 'Show side panel',
       icon: PanelRight,
       shortcutHint: SIDE_PANEL_SHORTCUT_LABEL,
-      run: () => useSidePanelStore.getState().toggleVisible(),
+      run: () => useSidePanelStore.getState().toggleVisible(activeSession.id),
     });
   }
 
@@ -287,12 +287,12 @@ export function buildActionItems(ctx: PaletteContext): ActionPaletteItem[] {
     }
   }
 
-  // One row per tab kind that applies to the active session. The side panel
-  // only exists beside one, on screen, so without a session, or under an
-  // overlay, `tabKinds` is empty.
+  // One row per tab kind that applies to the active session, which opens it
+  // in that session's side panel. The side panel only exists beside one, on
+  // screen, so without a session, or under an overlay, `tabKinds` is empty.
   for (const kind of TAB_KINDS) {
     const entry = ctx.tabKinds.find((candidate) => candidate.id === kind.id);
-    if (!entry?.available) continue;
+    if (!activeSession || !entry?.available) continue;
     items.push({
       kind: 'action',
       section: 'actions',
@@ -300,7 +300,7 @@ export function buildActionItems(ctx: PaletteContext): ActionPaletteItem[] {
       label: `Open ${entry.title}`,
       icon: kind.icon,
       shortcutHint: kind.chord,
-      run: () => useSidePanelStore.getState().openKind(kind.id),
+      run: () => useSidePanelStore.getState().openKind(activeSession.id, kind.id),
     });
   }
 
@@ -381,8 +381,9 @@ export function buildActionItems(ctx: PaletteContext): ActionPaletteItem[] {
         context: `${ctx.stagedCount} staged`,
         icon: Sparkles,
         run: () => {
-          // The Changes tab is where the draft and any error surface.
-          useSidePanelStore.getState().openKind('changes');
+          // The Changes tab is where the draft and any error surface, in the
+          // active session's side panel when there is one.
+          if (activeSession) useSidePanelStore.getState().openKind(activeSession.id, 'changes');
           return useGitReviewStore.getState().generateCommitMessage(rootPath);
         },
       });
@@ -396,7 +397,7 @@ export function buildActionItems(ctx: PaletteContext): ActionPaletteItem[] {
           context: `${ctx.stagedCount} staged`,
           icon: GitCommit,
           run: () => {
-            useSidePanelStore.getState().openKind('changes');
+            if (activeSession) useSidePanelStore.getState().openKind(activeSession.id, 'changes');
             return useGitReviewStore.getState().commitStaged(rootPath);
           },
         });
@@ -489,6 +490,7 @@ export function buildWorkspaceItems(
 export function buildFileItems(ctx: PaletteContext): FilePaletteItem[] {
   const rootPath = activeGitRoot(ctx);
   if (!ctx.activeSession || !hasFreshGitStatus(ctx) || !rootPath) return [];
+  const sessionId = ctx.activeSession.id;
 
   const items: FilePaletteItem[] = [];
 
@@ -499,6 +501,7 @@ export function buildFileItems(ctx: PaletteContext): FilePaletteItem[] {
       id: `file:${relativePath}`,
       label: relativePath.split('/').pop() ?? relativePath,
       context: relativePath,
+      sessionId,
       rootPath,
       relativePath,
       status,

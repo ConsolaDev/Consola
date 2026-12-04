@@ -8,7 +8,7 @@ import { NEW_TAB } from '../../sidePanel/layout';
 import type { Edge, GroupId, GroupPosition, TabGroupNode, TabId } from '../../sidePanel/layout';
 import { bodyFor, tabKind } from '../../sidePanel/tabKinds';
 import type { TabFacts } from '../../sidePanel/tabKinds';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { dragPointer } from './dragPointer';
 import { keyboardToConversation } from './keyboardAfterClose';
 import { NewTabList } from './NewTabList';
@@ -24,10 +24,12 @@ interface TabGroupProps {
 }
 
 /**
- * One group on screen: its tab bar, and under it a slot for every tab it
- * holds. Only a group on screen is rendered at all, so a tab in front here is
- * a tab in front on screen. Activation is manual: arrow keys move the focus
- * along the bar, and Enter, Space or a click brings a tab to the front.
+ * One group on screen, of the session's own layout (`facts.session`): its
+ * tab bar, and under it a slot for every tab it holds. Only a group on
+ * screen is rendered at all, so a tab in front here is a tab in front on
+ * screen. Activation is manual: arrow keys move the focus along the bar, and
+ * Enter, Space or a click brings a tab to the front. Every change made here
+ * is made to that session's layout and no other.
  */
 export function TabGroup({ group, position, facts, canMaximize, isMaximized }: TabGroupProps) {
   const bringToFront = useSidePanelStore((state) => state.bringToFront);
@@ -36,7 +38,7 @@ export function TabGroup({ group, position, facts, canMaximize, isMaximized }: T
     <Tabs.Root
       className="side-panel-group"
       value={group.active ?? ''}
-      onValueChange={(tab) => bringToFront(group.id, tab)}
+      onValueChange={(tab) => bringToFront(facts.session.id, group.id, tab)}
       activationMode="manual"
     >
       <TabBar
@@ -56,7 +58,7 @@ export function TabGroup({ group, position, facts, canMaximize, isMaximized }: T
             facts={facts}
           />
         ))}
-        <ContentDropZone groupId={group.id} />
+        <ContentDropZone sessionId={facts.session.id} groupId={group.id} />
       </div>
     </Tabs.Root>
   );
@@ -69,7 +71,7 @@ export function TabGroup({ group, position, facts, canMaximize, isMaximized }: T
  * re-rendering as the pointer moves, so the views under it never do. The
  * target draws over a page, which sits above the layout over its slot.
  */
-function ContentDropZone({ groupId }: { groupId: GroupId }) {
+function ContentDropZone({ sessionId, groupId }: { sessionId: string; groupId: GroupId }) {
   const zone: DropZone = { part: 'content', groupId };
   const { setNodeRef } = useDroppable({ id: `content:${groupId}`, data: zone });
   const [edge, setEdge] = useState<Edge | null>(null);
@@ -77,7 +79,7 @@ function ContentDropZone({ groupId }: { groupId: GroupId }) {
     const target = over?.data.current as DropZone | undefined;
     const dragged = draggedTabOf(active);
     const pointer = dragPointer();
-    const layout = useSidePanelStore.getState().layout;
+    const layout = layoutOf(useSidePanelStore.getState(), sessionId);
     setEdge(
       over &&
         target?.part === 'content' &&
@@ -126,9 +128,9 @@ function TabSlot({
   // it goes to the conversation once the close has rendered.
   const close = useCallback(() => {
     const fromInside = !!content.current?.contains(document.activeElement);
-    closeTab(groupId, tab);
+    closeTab(facts.session.id, groupId, tab);
     if (fromInside) requestAnimationFrame(() => keyboardToConversation());
-  }, [closeTab, groupId, tab]);
+  }, [closeTab, facts.session.id, groupId, tab]);
 
   if (tab === NEW_TAB) {
     if (!inFront) return null;

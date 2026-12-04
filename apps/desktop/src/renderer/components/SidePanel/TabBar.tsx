@@ -48,6 +48,7 @@ interface TabBarProps {
  * "+" included: a tab dropped past the last one goes at the end.
  */
 export function TabBar({ group, position, facts, canMaximize, isMaximized }: TabBarProps) {
+  const sessionId = facts.session.id;
   const toggleMaximize = useSidePanelStore((state) => state.toggleMaximize);
   const closeGroup = useSidePanelStore((state) => state.closeGroup);
   const addPlaceholder = useSidePanelStore((state) => state.addPlaceholder);
@@ -80,7 +81,7 @@ export function TabBar({ group, position, facts, canMaximize, isMaximized }: Tab
     const handOn = groupElement?.contains(document.activeElement)
       ? keyboardAfterClose(event.currentTarget)
       : null;
-    closeGroup(group.id);
+    closeGroup(sessionId, group.id);
     if (handOn) requestAnimationFrame(() => handOn());
   };
 
@@ -88,7 +89,7 @@ export function TabBar({ group, position, facts, canMaximize, isMaximized }: Tab
   // appear again, so it is handed the keyboard here.
   const openNewTab = (event: MouseEvent<HTMLButtonElement>) => {
     const groupElement = event.currentTarget.closest('.side-panel-group');
-    addPlaceholder(group.id);
+    addPlaceholder(sessionId, group.id);
     requestAnimationFrame(() =>
       groupElement?.querySelector<HTMLElement>('[role="listbox"]')?.focus(),
     );
@@ -115,7 +116,7 @@ export function TabBar({ group, position, facts, canMaximize, isMaximized }: Tab
           {canMaximize && (
             <BarButton
               label={isMaximized ? 'Restore group' : 'Maximize group'}
-              onClick={() => toggleMaximize(group.id)}
+              onClick={() => toggleMaximize(sessionId, group.id)}
             >
               {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </BarButton>
@@ -248,7 +249,7 @@ function TabBarTab({
   const marked = mark !== null && !inFront;
   const label = kind?.tabTitle?.(facts) ?? title;
   const Icon = kind?.icon;
-  const close = () => closeTab(groupId, tab);
+  const close = () => closeTab(facts.session.id, groupId, tab);
 
   // The ✕ never takes the keyboard. When it was in the tab, on it or in what
   // it shows, it is handed on as from a close by Delete; in the page the tab
@@ -274,7 +275,7 @@ function TabBarTab({
   };
 
   return (
-    <TabMenu groupId={groupId} tab={tab}>
+    <TabMenu sessionId={facts.session.id} groupId={groupId} tab={tab}>
       <div
         ref={setNodeRef}
         {...listeners}

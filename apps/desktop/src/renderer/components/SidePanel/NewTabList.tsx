@@ -34,21 +34,22 @@ export function NewTabList({ groupId, facts }: { groupId: GroupId; facts: TabFac
   const optionId = (kind: TabKindId) => `${idPrefix}-${kind}`;
 
   // The list takes the keyboard only when the person's own action just
-  // brought it in front on screen (`focusRequest`): "+", a click on its tab,
-  // or showing the panel. One that appears at launch, on a session switch,
+  // brought it in front on screen, in this session (`focusRequest`): "+", a
+  // click on its tab, or showing the panel. One that appears at launch, on a session switch,
   // back from an overlay or because the tab before it closed leaves the
   // keyboard where it was: the letters typed for the conversation must stay
   // there. It takes the keyboard at once, and again once the press that
   // asked is over: a press on its tab fronts the tab, and the browser then
   // focuses the tab.
+  const sessionId = facts.session.id;
   useEffect(() => {
-    if (!useSidePanelStore.getState().takeFocusRequest(NEW_TAB)) return;
+    if (!useSidePanelStore.getState().takeFocusRequest(sessionId, NEW_TAB)) return;
     const take = () => listRef.current?.focus();
     take();
     requestAnimationFrame(take);
-  }, []);
+  }, [sessionId]);
 
-  const choose = (kind: TabKindId) => choosePlaceholder(groupId, kind);
+  const choose = (kind: TabKindId) => choosePlaceholder(sessionId, groupId, kind);
 
   const move = (step: 1 | -1) => {
     if (available.length === 0) return;
@@ -75,7 +76,7 @@ export function NewTabList({ groupId, facts }: { groupId: GroupId; facts: TabFac
       case 'Escape': {
         event.preventDefault();
         const handOn = keyboardAfterClose(event.currentTarget);
-        closeTab(groupId, NEW_TAB);
+        closeTab(sessionId, groupId, NEW_TAB);
         // The list took the keyboard with it: hand it on once the close has rendered.
         requestAnimationFrame(() => handOn());
         return;

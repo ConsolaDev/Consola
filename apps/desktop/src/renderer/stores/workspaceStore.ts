@@ -2,7 +2,7 @@ import type { SessionDeleteOutcome } from '../../shared/worktreeCleanup';
 import type { SessionCheckout } from '../../shared/sessionCheckout';
 import { create } from 'zustand';
 import { workspaceBridge } from '../services/workspaceBridge';
-import { forgetSessionLocally } from '../utils/forgetSession';
+import { forgetSessionLocally, keepOnlySessionsOf } from '../utils/forgetSession';
 import { vanishedSessions } from '../utils/vanishedSessions';
 import type { InboxSection } from '../../shared/inboxSections';
 import type { WorkItemAction } from '../../shared/workItemActions';
@@ -190,6 +190,8 @@ function readLegacyState(): { workspaces: Workspace[]; version: number } | null 
  * Called before the first render so no component ever sees an empty list it
  * would mistake for "no workspaces yet". The localStorage copy is deliberately
  * left in place after a successful import — it is the fallback for one release.
+ * Once main's snapshot is in, the side panel layouts stored for sessions in
+ * none of its workspaces are dropped.
  */
 export async function hydrateWorkspaceStore(): Promise<void> {
   let snapshot = await workspaceBridge.getSnapshot();
@@ -203,6 +205,7 @@ export async function hydrateWorkspaceStore(): Promise<void> {
   }
 
   useWorkspaceStore.setState({ workspaces: snapshot.workspaces });
+  keepOnlySessionsOf(snapshot.workspaces);
 
   workspaceBridge.onChanged((workspaces) => {
     const gone = vanishedSessions(useWorkspaceStore.getState().workspaces, workspaces);

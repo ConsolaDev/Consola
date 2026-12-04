@@ -241,8 +241,8 @@ function ItemRows({
     if (!opens) return undefined;
     const place = line?.reveal;
     return place
-      ? () => reveal('pull-request', facts.session.id, place)
-      : () => openKind('pull-request');
+      ? () => reveal(facts.session.id, 'pull-request', place)
+      : () => openKind(facts.session.id, 'pull-request');
   };
 
   // The Inbox's copy names the item until the details do.

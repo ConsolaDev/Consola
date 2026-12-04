@@ -3,7 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import { otherGroup, tabMenuItems } from '../../sidePanel/layout';
 import type { GroupId, TabId, TabMenuItem } from '../../sidePanel/layout';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import {
   focusTrigger,
   keyboardAfterClose,
@@ -20,7 +20,8 @@ const ITEM_LABELS: Record<TabMenuItem, string> = {
 };
 
 /**
- * A tab's menu: what `tabMenuItems` offers, from a right-click on the tab, or
+ * A tab's menu, in its session's layout: what `tabMenuItems` offers, from a
+ * right-click on the tab, or
  * from Shift+F10 or the menu key while its trigger has the keyboard. Those
  * keys send the tab a `contextmenu` at the trigger's bottom-left, so the menu
  * opens under the tab rather than at the pointer.
@@ -38,15 +39,17 @@ const ITEM_LABELS: Record<TabMenuItem, string> = {
  * drawn beneath it.
  */
 export function TabMenu({
+  sessionId,
   groupId,
   tab,
   children,
 }: {
+  sessionId: string;
   groupId: GroupId;
   tab: TabId;
   children: ReactNode;
 }) {
-  const layout = useSidePanelStore((state) => state.layout);
+  const layout = useSidePanelStore((state) => layoutOf(state, sessionId));
   const tabRef = useRef<HTMLElement>(null);
   // Set when the menu opens with the keyboard in the tab: where it goes should the tab close.
   const keyboardOnTab = useRef<(() => boolean) | null>(null);
@@ -55,14 +58,16 @@ export function TabMenu({
   const chosen = useRef<TabMenuItem | null>(null);
 
   const act: Record<TabMenuItem, () => void> = {
-    close: () => useSidePanelStore.getState().closeTab(groupId, tab),
+    close: () => useSidePanelStore.getState().closeTab(sessionId, groupId, tab),
     move: () => {
-      const { layout: current, moveTab } = useSidePanelStore.getState();
-      const other = otherGroup(current, groupId);
-      if (other) moveTab(tab, other.id, other.tabs.length);
+      const store = useSidePanelStore.getState();
+      const other = otherGroup(layoutOf(store, sessionId), groupId);
+      if (other) store.moveTab(sessionId, tab, other.id, other.tabs.length);
     },
-    'split-down': () => useSidePanelStore.getState().splitWithTab(groupId, tab, 'bottom'),
-    'split-right': () => useSidePanelStore.getState().splitWithTab(groupId, tab, 'right'),
+    'split-down': () =>
+      useSidePanelStore.getState().splitWithTab(sessionId, groupId, tab, 'bottom'),
+    'split-right': () =>
+      useSidePanelStore.getState().splitWithTab(sessionId, groupId, tab, 'right'),
   };
 
   const onOpenChange = (open: boolean) => {

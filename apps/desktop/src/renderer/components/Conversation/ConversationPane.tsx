@@ -74,7 +74,7 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  *
  * `/side` and `/btw` (CON-262) start a side chat of the thread through the conversation
  * (`startSideChat`), in the thread's access mode and on the next message's model, and bring the
- * side panel's Side chats tab forward on it; the keyboard stays in this composer.
+ * Side chats tab forward on it in this session's side panel; the keyboard stays in this composer.
  */
 export default function ConversationPane({
   session,
@@ -149,7 +149,8 @@ function ConversationView({
   const wanted = picked ?? (fresh ? rememberedSelection(threadModel, remembered) : null);
   const modelSelection = wanted === null ? undefined : conversation.modelSelection(wanted);
   // `/side` and `/btw` (CON-262): a side chat on the thread's access mode and the next message's
-  // model, shown in the side panel's Side chats tab once started (the keyboard stays here).
+  // model, shown in this session's Side chats tab once started (the keyboard stays here). The
+  // start is awaited, so the tab opens in this session even if the person has moved to another.
   const sideChatsOffered = view.sideChatsOffered;
   const threadMode = view.runtimeMode;
   const sideChat = useMemo<ComposerMenusSource['sideChat']>(
@@ -166,11 +167,11 @@ function ConversationView({
           runtimeMode: threadMode ?? 'approval-required',
           modelSelection,
         });
-        if (started.started) useSidePanelStore.getState().openKind('side-chats');
+        if (started.started) useSidePanelStore.getState().openKind(sessionId, 'side-chats');
         return started.started ? { started: true } : started;
       },
     }),
-    [conversation, sideChatsOffered, threadMode, modelSelection],
+    [conversation, sessionId, sideChatsOffered, threadMode, modelSelection],
   );
   const composerMenus = useMemo(
     () => (menus === undefined ? undefined : { ...menus, sideChat }),

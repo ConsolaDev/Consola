@@ -221,7 +221,10 @@ function submit(instanceId: string, input: string) {
       instanceId,
       `${green('✓')} Added the retry guard and regression test.\r\n${green('✓')} 8 tests passed.\r\n\r\nThe sample changes are ready in Git Changes.\r\n`,
     );
-    document.dispatchEvent(new CustomEvent('demo:changes', { detail: cwd }));
+    // The session the message was typed in, whose side panel shows the changes.
+    const sessionId =
+      workspaces.flatMap((w) => w.sessions).find((s) => s.instanceId === instanceId)?.id ?? null;
+    document.dispatchEvent(new CustomEvent('demo:changes', { detail: { cwd, sessionId } }));
   } else if (/test/i.test(message)) {
     write(
       instanceId,

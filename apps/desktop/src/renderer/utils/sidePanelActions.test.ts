@@ -34,7 +34,7 @@ import { isInFront } from '../sidePanel/layout';
 import { infoPanelShownNow, useInfoPanelRoomStore } from '../stores/infoPanelRoomStore';
 import { useNavigationStore } from '../stores/navigationStore';
 import { usePreviewTabStore } from '../stores/previewTabStore';
-import { useSidePanelStore } from '../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../stores/sidePanelStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import {
   currentTabFacts,
@@ -63,7 +63,9 @@ const removedWorktree: RemovedWorktree = {
   removedAt: 0,
 };
 
-const layout = () => useSidePanelStore.getState().layout;
+const layout = () => layoutOf(useSidePanelStore.getState(), session.id);
+/** The layout of another session of the workspace, which nothing here may touch. */
+const otherLayout = () => layoutOf(useSidePanelStore.getState(), 'session-other');
 
 function show(onScreen: { overlay?: 'inbox' | null; removed?: boolean } = {}) {
   const shown = onScreen.removed ? { ...session, cwd: '/tmp/wt', removedWorktree } : session;
@@ -104,6 +106,7 @@ describe('pressShortcutOnScreen', () => {
     show();
     expect(pressShortcutOnScreen('files')).toBe(true);
     expect(isInFront(layout(), 'files')).toBe(true);
+    expect(otherLayout().visible).toBe(false);
     expect(pressShortcutOnScreen('files')).toBe(true);
     expect(layout().visible).toBe(false);
   });
@@ -112,27 +115,27 @@ describe('pressShortcutOnScreen', () => {
     expect(pressShortcutOnScreen('files')).toBe(false);
     show({ overlay: 'inbox' });
     expect(pressShortcutOnScreen('files')).toBe(false);
-    expect(layout()).toEqual(useSidePanelStore.getInitialState().layout);
+    expect(useSidePanelStore.getState().layouts).toEqual({});
   });
 
   it('refuses a kind that does not apply to the session while it is not in front', () => {
     show({ removed: true });
     expect(pressShortcutOnScreen('files')).toBe(false);
-    expect(layout()).toEqual(useSidePanelStore.getInitialState().layout);
+    expect(useSidePanelStore.getState().layouts).toEqual({});
 
     // Behind another tab is not in front either.
-    useSidePanelStore.getState().openKind('files');
-    useSidePanelStore.getState().openKind('changes');
+    useSidePanelStore.getState().openKind(session.id, 'files');
+    useSidePanelStore.getState().openKind(session.id, 'changes');
     const before = layout();
     expect(pressShortcutOnScreen('files')).toBe(false);
     expect(layout()).toBe(before);
   });
 
   it('presses a kind in front even when it does not apply, which hides the side panel', () => {
-    // Files was opened on another session; this one's worktree is removed,
-    // so the tab shows only why. The chord still hides the panel, as the
-    // header button does.
-    useSidePanelStore.getState().openKind('files');
+    // Files was opened while the session had its worktree; now it is
+    // removed, so the tab shows only why. The chord still hides the panel,
+    // as the header button does.
+    useSidePanelStore.getState().openKind(session.id, 'files');
     show({ removed: true });
     expect(pressShortcutOnScreen('files')).toBe(true);
     expect(layout().visible).toBe(false);
@@ -140,10 +143,11 @@ describe('pressShortcutOnScreen', () => {
 });
 
 describe('toggleSidePanelOnScreen', () => {
-  it('shows and hides the side panel beside the session on screen', () => {
+  it('shows and hides the side panel beside the session on screen, and no other', () => {
     show();
     expect(toggleSidePanelOnScreen()).toBe(true);
     expect(layout().visible).toBe(true);
+    expect(otherLayout().visible).toBe(false);
     expect(toggleSidePanelOnScreen()).toBe(true);
     expect(layout().visible).toBe(false);
   });
@@ -152,7 +156,7 @@ describe('toggleSidePanelOnScreen', () => {
     expect(toggleSidePanelOnScreen()).toBe(false);
     show({ overlay: 'inbox' });
     expect(toggleSidePanelOnScreen()).toBe(false);
-    expect(layout()).toEqual(useSidePanelStore.getInitialState().layout);
+    expect(useSidePanelStore.getState().layouts).toEqual({});
   });
 });
 
@@ -165,22 +169,22 @@ describe('toggleInfoPanelOnScreen', () => {
     expect(infoVisible()).toBe(false);
     expect(toggleInfoPanelOnScreen()).toBe(true);
     expect(infoVisible()).toBe(true);
-    expect(layout()).toEqual(useSidePanelStore.getInitialState().layout);
+    expect(useSidePanelStore.getState().layouts).toEqual({});
     expect(useSidePanelStore.getState().focusRequest).toBeNull();
   });
 
   it('shows a panel that stepped aside for a narrow pane, without touching the setting', () => {
     show();
     useInfoPanelRoomStore.getState().setContentWidth(INFO_PANEL_ROOM_PX - 300);
-    useSidePanelStore.getState().openKind('changes');
-    expect(infoPanelShownNow()).toBe(false);
+    useSidePanelStore.getState().openKind(session.id, 'changes');
+    expect(infoPanelShownNow(session.id)).toBe(false);
 
     expect(toggleInfoPanelOnScreen()).toBe(true);
-    expect(infoPanelShownNow()).toBe(true);
+    expect(infoPanelShownNow(session.id)).toBe(true);
     expect(infoVisible()).toBe(true);
     // Pressed again, it hides as ever.
     expect(toggleInfoPanelOnScreen()).toBe(true);
-    expect(infoPanelShownNow()).toBe(false);
+    expect(infoPanelShownNow(session.id)).toBe(false);
     expect(infoVisible()).toBe(false);
   });
 
@@ -194,33 +198,39 @@ describe('toggleInfoPanelOnScreen', () => {
 
 describe('kindOnScreen', () => {
   it('is true while the kind is in front on screen for a session it applies to', () => {
-    useSidePanelStore.getState().openKind('files');
+    useSidePanelStore.getState().openKind(session.id, 'files');
     show();
     expect(kindOnScreen('files')).toBe(true);
   });
 
   it('is false while the kind is in front but does not apply, so its view is not mounted', () => {
-    useSidePanelStore.getState().openKind('files');
+    useSidePanelStore.getState().openKind(session.id, 'files');
     show({ removed: true });
     expect(kindOnScreen('files')).toBe(false);
   });
 
   it('is false behind another tab', () => {
-    useSidePanelStore.getState().openKind('files');
-    useSidePanelStore.getState().openKind('changes');
+    useSidePanelStore.getState().openKind(session.id, 'files');
+    useSidePanelStore.getState().openKind(session.id, 'changes');
     show();
     expect(kindOnScreen('files')).toBe(false);
   });
 
   it('is false while the side panel is hidden', () => {
-    useSidePanelStore.getState().openKind('files');
-    useSidePanelStore.getState().setVisible(false);
+    useSidePanelStore.getState().openKind(session.id, 'files');
+    useSidePanelStore.getState().setVisible(session.id, false);
+    show();
+    expect(kindOnScreen('files')).toBe(false);
+  });
+
+  it('is false while the kind is in front in another session only', () => {
+    useSidePanelStore.getState().openKind('session-other', 'files');
     show();
     expect(kindOnScreen('files')).toBe(false);
   });
 
   it('is false under the Inbox or Automations, and with no session', () => {
-    useSidePanelStore.getState().openKind('files');
+    useSidePanelStore.getState().openKind(session.id, 'files');
     expect(kindOnScreen('files')).toBe(false);
     show({ overlay: 'inbox' });
     expect(kindOnScreen('files')).toBe(false);
@@ -228,12 +238,13 @@ describe('kindOnScreen', () => {
 });
 
 describe('openDiffInFilesTab', () => {
-  it('opens the diff as a preview and brings the Files tab to the front', () => {
+  it('opens the diff as a preview and brings the Files tab to the front in its session', () => {
     show();
-    openDiffInFilesTab('/repos/catalog-portal', 'src/search.ts', false);
+    openDiffInFilesTab(session.id, '/repos/catalog-portal', 'src/search.ts', false);
     const preview = usePreviewTabStore.getState();
     expect(preview.tabs.map((tab) => tab.filename)).toEqual(['search.ts']);
     expect(preview.activeTabId).toBe('diff:unstaged:/repos/catalog-portal/src/search.ts');
     expect(isInFront(layout(), 'files')).toBe(true);
+    expect(otherLayout().visible).toBe(false);
   });
 });

@@ -28,9 +28,10 @@ export function openTerminalLink(sessionId: string, event: MouseEvent, uri: stri
     window.open(uri, '_blank');
     return;
   }
-  // The Browser tab opens at once: the page tab is main's to create, and a
-  // refused address simply leaves the browser as it was, empty or not.
-  useSidePanelStore.getState().openKind('browser');
+  // The Browser tab opens at once, in this terminal's session: the page tab
+  // is main's to create, and a refused address simply leaves the browser as
+  // it was, empty or not.
+  useSidePanelStore.getState().openKind(sessionId, 'browser');
   browserBridge.open(sessionId, uri).catch((error: unknown) => {
     console.error('Could not open a terminal link in the browser.', error);
   });

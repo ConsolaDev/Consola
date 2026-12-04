@@ -1,32 +1,58 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
 import * as Layout from '../sidePanel/layout';
 import type { Edge, GroupId, SidePanelLayout, TabId } from '../sidePanel/layout';
-import { repairLayout } from '../sidePanel/repairLayout';
+import {
+  readLayout,
+  readLayouts,
+  readPreferences,
+  removeLayout,
+  removeLayouts,
+  SIDE_PANEL_STORAGE_KEY,
+  sessionOfLayoutKey,
+  writeLayout,
+  writePreferences,
+} from '../sidePanel/sidePanelStorage';
+import type { StoredPreferences } from '../sidePanel/sidePanelStorage';
 import { isTabKindId, TAB_KIND_IDS } from '../sidePanel/tabKinds';
 import type { TabKindId } from '../sidePanel/tabKinds';
 import { rankShortcutKinds, recordUse, sanitizeUsage } from '../sidePanel/usage';
 import type { UsageLog } from '../sidePanel/usage';
 
 /**
- * The side panel's arrangement, how often the person opens each kind of tab,
- * and whether the arrangement is remembered between launches. Components read
- * this store and call its actions; every change to the arrangement is made by
- * a function of `sidePanel/layout.ts`, most of them wrapped in an action of
- * the same name, and an action that does not apply writes nothing.
+ * Each session's side panel arrangement, how often the person opens each
+ * kind of tab, and whether the arrangements are remembered between launches.
+ * Components read this store and call its actions; every change to an
+ * arrangement is made by a function of `sidePanel/layout.ts`, most of them
+ * wrapped in an action of the same name, and an action that does not apply
+ * writes nothing.
  *
- * Two things are decided here so that nothing happens without the person:
+ * **Each session has its own layout.** Hiding, opening, closing, splitting or
+ * maximizing in one session leaves every other session's panel as it was.
+ * Every action that reads or changes an arrangement names its session first,
+ * and `layoutOf` reads one. A session nothing was arranged in has no entry:
+ * it reads `UNTOUCHED`, the default (hidden, one empty group), which is one
+ * frozen object, so a selector over it always gets the same one back. The
+ * store never decides which session is meant: there is no current session in
+ * here, and callers name the one they act for, even after an await, when the
+ * person may have moved to another.
+ *
+ * What stays the window's: the uses and the header's shortcuts, the remember
+ * setting, and whether the info panel shows. Sizes are react-resizable-panels'
+ * and live apart, window-wide too.
+ *
+ * Three things are decided here so that nothing happens without the person:
  *
  * - **Only the person bringing a kind on screen counts, and only it asks for
  *   focus.** `openKind`, `pressShortcut`, `bringToFront` and
  *   `choosePlaceholder` share one rule: a use is recorded and `focusRequest`
- *   set only when the kind was not in front on screen before the action and
- *   is after it (`isInFront`). A kind already in front mounts nothing new, so
- *   a request then would sit unconsumed until some later mount took it, such
- *   as another session's shell after a switch. Restoring a layout at launch
- *   and switching sessions call no action, so a view they mount counts
- *   nothing and finds no request: a shell that mounts that way never takes
- *   the keyboard from the conversation.
+ *   set only when the kind was not in front in the session's panel before
+ *   the action and is after it (`isInFront`). A kind already in front mounts
+ *   nothing new, so a request then would sit unconsumed until some later
+ *   mount took it. A request names its session, and only a view of that
+ *   session takes it, so a shell in front in another session never takes the
+ *   keyboard after a switch. Restoring layouts at launch, switching sessions
+ *   and following another window's write call no action, so a view they
+ *   mount counts nothing and finds no request.
  * - **The "+" list asks for focus by the same rule, and counts nothing.**
  *   The placeholder is not a kind, so no use is recorded for it, but when
  *   the person's own action brings it on screen in front where it was not
@@ -36,17 +62,16 @@ import type { UsageLog } from '../sidePanel/usage';
  *   showing adds the placeholder or finds it already in front. Showing does
  *   this for the placeholder alone: a kind that comes back on screen with
  *   the panel was already in front of its group, and counts and asks
- *   nothing, as before. Closing, moving, splitting and maximizing ask for
- *   neither. A list that mounts at launch, on a session switch or on the
- *   way back from an overlay meets no action, so it leaves the keyboard
- *   where it was, and the letters typed for the conversation never choose
- *   a kind.
+ *   nothing. Closing, moving, splitting and maximizing ask for neither. A
+ *   list that mounts at launch, on a session switch or on the way back from
+ *   an overlay meets no action, so it leaves the keyboard where it was, and
+ *   the letters typed for the conversation never choose a kind.
  * - **The header's shortcut set is fixed for the run.** `shortcutKinds` is
  *   ranked once, when the stored uses are read, and no action touches it, so
  *   nothing moves under the pointer however the counts change.
  *
- * Whether the person wants the info panel sits here too, beside the layout
- * rather than in it (`layout.ts` is the side panel's arrangement only), and
+ * Whether the person wants the info panel sits here too, beside the layouts
+ * rather than in them (`layout.ts` is the side panel's arrangement only), and
  * follows the same remember setting. Whether it is on screen also depends on
  * the room (`infoPanelRoomStore`), which is never written here. Showing or
  * hiding it counts nothing and asks for no focus: the panel never takes the
@@ -57,16 +82,31 @@ import type { UsageLog } from '../sidePanel/usage';
  * exactly as `openKind` does, counting and asking for focus by the same
  * rule, and leaves a `revealRequest` the kind's view acts on once.
  *
- * Persisted to localStorage, which every window shares: each window holds its
- * own copy and the last write wins, as for the other renderer preferences.
+ * **What is stored** (`sidePanel/sidePanelStorage.ts`). Each window shares
+ * localStorage with every other window, and each window shows its own
+ * workspace's sessions, so each session's layout has a key of its own,
+ * written only when that session's layout changes and only while
+ * remembering. The window's preferences have one key, written when they
+ * change, and the last window to write them wins. A window follows other
+ * windows' writes of layouts and of the remember setting (`followStorage`)
+ * without writing anything back, so a workspace that moves to another window
+ * keeps its sessions' panels. A session's layout goes with the session
+ * (`forgetSession`, and `keepSessions` at launch), so the keys do not pile
+ * up.
  */
 
-export const SIDE_PANEL_STORAGE_KEY = 'consola-side-panel';
 /** How long a focus request waits for its view to mount and take it. */
 export const FOCUS_REQUEST_TTL_MS = 5000;
 
 /** What a focus request names: a kind, or the placeholder, whose "+" list takes the keyboard. */
 export type FocusTarget = TabKindId | typeof Layout.NEW_TAB;
+
+/** The kind, or the "+" list, the person just asked for in a session, which its view may focus once. */
+export interface FocusRequest {
+  sessionId: string;
+  kind: FocusTarget;
+  at: number;
+}
 
 /**
  * A place inside a kind's view that the person asked to see (the info
@@ -81,177 +121,271 @@ export interface RevealRequest {
   seq: number;
 }
 
-export interface PersistedSidePanel {
-  layout?: SidePanelLayout;
-  /** Written exactly when `layout` is. */
-  infoVisible?: boolean;
-  uses: UsageLog;
-  rememberLayout: boolean;
-}
+type Preferences = Pick<
+  SidePanelState,
+  'infoVisible' | 'uses' | 'shortcutKinds' | 'rememberLayout'
+>;
 
 export interface SidePanelState {
-  layout: SidePanelLayout;
-  /** Whether the info panel shows beside the conversation. */
+  /** Each session's layout, for the sessions something was arranged in. Read it with `layoutOf`. */
+  layouts: Readonly<Record<string, SidePanelLayout>>;
+  /** Whether the info panel shows beside the conversation, in every session. */
   infoVisible: boolean;
   uses: UsageLog;
   /** The header's kinds, worked out once when this window's store is created and never again while it runs. */
   shortcutKinds: readonly TabKindId[];
   rememberLayout: boolean;
-  /** Not persisted: the kind, or the "+" list, the person just asked for, which its view may focus once. */
-  focusRequest: { kind: FocusTarget; at: number } | null;
-  /** Not persisted: the last place asked for inside a kind's view. */
+  /** Not stored: the last focus request. */
+  focusRequest: FocusRequest | null;
+  /** Not stored: the last place asked for inside a kind's view. */
   revealRequest: RevealRequest | null;
-  openKind(kind: TabKindId): void;
-  /** openKind(kind), then, with a target, a new request the kind's view acts on once. */
-  reveal(kind: TabKindId, sessionId: string, target?: string): void;
-  pressShortcut(kind: TabKindId): void;
-  bringToFront(groupId: GroupId, tab: TabId): void;
-  closeTab(groupId: GroupId, tab: TabId): void;
-  closeGroup(groupId: GroupId): void;
-  moveTab(tab: TabId, toGroupId: GroupId, index: number): void;
-  splitWithTab(groupId: GroupId, tab: TabId, edge: Edge): void;
-  toggleMaximize(groupId: GroupId): void;
-  addPlaceholder(groupId: GroupId): void;
-  choosePlaceholder(groupId: GroupId, kind: TabKindId): void;
-  setVisible(visible: boolean): void;
-  toggleVisible(): void;
+  openKind(sessionId: string, kind: TabKindId): void;
+  /** openKind(sessionId, kind), then, with a target, a new request the kind's view acts on once. */
+  reveal(sessionId: string, kind: TabKindId, target?: string): void;
+  pressShortcut(sessionId: string, kind: TabKindId): void;
+  bringToFront(sessionId: string, groupId: GroupId, tab: TabId): void;
+  closeTab(sessionId: string, groupId: GroupId, tab: TabId): void;
+  closeGroup(sessionId: string, groupId: GroupId): void;
+  moveTab(sessionId: string, tab: TabId, toGroupId: GroupId, index: number): void;
+  splitWithTab(sessionId: string, groupId: GroupId, tab: TabId, edge: Edge): void;
+  toggleMaximize(sessionId: string, groupId: GroupId): void;
+  addPlaceholder(sessionId: string, groupId: GroupId): void;
+  choosePlaceholder(sessionId: string, groupId: GroupId, kind: TabKindId): void;
+  setVisible(sessionId: string, visible: boolean): void;
+  toggleVisible(sessionId: string): void;
   /** The person's own show or hide. The toggles go through `toggleInfoPanel`, which knows what is on screen. */
   setInfoVisible(visible: boolean): void;
+  /** Off removes every stored layout and keeps what is on screen; on writes the layouts in memory. */
   setRememberLayout(remember: boolean): void;
-  /** True once, and clears it, when `kind` was requested within the TTL. */
-  takeFocusRequest(kind: FocusTarget): boolean;
+  /** True once, and clears it, when `kind` was requested for this session within the TTL. */
+  takeFocusRequest(sessionId: string, kind: FocusTarget): boolean;
+  /** Drops a session's layout, from memory and storage: for a session that no longer exists. */
+  forgetSession(sessionId: string): void;
+  /** Drops the layout of every session not in `sessionIds`, from memory and storage. */
+  keepSessions(sessionIds: ReadonlySet<string>): void;
+}
+
+/** What a session nothing was arranged in shows: the default, one object for all of them. */
+const UNTOUCHED: SidePanelLayout = frozen(Layout.defaultLayout());
+
+/** A session's layout, or the default for a session with none, or for no session. */
+export function layoutOf(
+  state: Pick<SidePanelState, 'layouts'>,
+  sessionId: string | null,
+): SidePanelLayout {
+  if (sessionId === null || !Object.hasOwn(state.layouts, sessionId)) return UNTOUCHED;
+  return state.layouts[sessionId];
+}
+
+/** What `SIDE_PANEL_STORAGE_KEY` is given: the info panel only while remembering. */
+export function partializeSidePanel(state: SidePanelState): StoredPreferences {
+  const { infoVisible, uses, rememberLayout } = state;
+  return rememberLayout ? { infoVisible, uses, rememberLayout } : { uses, rememberLayout };
 }
 
 /**
- * What is written: the arrangement, and whether the info panel shows, only
- * while they are remembered; the uses and the setting always.
+ * Reads the window's preferences from what `SIDE_PANEL_STORAGE_KEY` holds.
+ * The profile can come from another build or be junk, so each field is read,
+ * repaired or defaulted on its own, and nothing found there throws. The info
+ * panel shows unless a remembered profile says it was hidden, so a new
+ * install and a profile from before it existed both show it. A `layout`
+ * there, the one layout for every session an earlier build wrote, is not
+ * read: each session starts hidden once.
  */
-export function partializeSidePanel(state: SidePanelState): PersistedSidePanel {
-  const { layout, infoVisible, uses, rememberLayout } = state;
-  return rememberLayout ? { layout, infoVisible, uses, rememberLayout } : { uses, rememberLayout };
-}
-
-/**
- * Folds what storage holds into fresh state. The profile can come from
- * another build or be junk, so nothing in it is spread over `current`: each
- * field is read, repaired or defaulted on its own, and nothing found there
- * throws. A layout is read only while remembering; otherwise the panel starts
- * as the default, a single hidden group. The info panel shows unless a
- * remembered profile says it was hidden, so a new install and a profile from
- * before it existed both show it.
- */
-export function mergeSidePanelState(
-  persisted: unknown,
-  current: SidePanelState,
-  now: number,
-): SidePanelState {
-  const saved: Record<string, unknown> =
-    typeof persisted === 'object' && persisted !== null && !Array.isArray(persisted)
-      ? (persisted as Record<string, unknown>)
+export function preferencesFrom(saved: unknown, now: number): Preferences {
+  const stored: Record<string, unknown> =
+    typeof saved === 'object' && saved !== null && !Array.isArray(saved)
+      ? (saved as Record<string, unknown>)
       : {};
-  const rememberLayout = typeof saved.rememberLayout === 'boolean' ? saved.rememberLayout : true;
-  const uses = sanitizeUsage(saved.uses, TAB_KIND_IDS, now);
+  const rememberLayout = typeof stored.rememberLayout === 'boolean' ? stored.rememberLayout : true;
+  const uses = sanitizeUsage(stored.uses, TAB_KIND_IDS, now);
   return {
-    ...current,
-    layout: rememberLayout ? repairLayout(saved.layout, TAB_KIND_IDS) : Layout.defaultLayout(),
     infoVisible:
-      rememberLayout && typeof saved.infoVisible === 'boolean' ? saved.infoVisible : true,
+      rememberLayout && typeof stored.infoVisible === 'boolean' ? stored.infoVisible : true,
     uses,
     shortcutKinds: rankShortcutKinds(uses, TAB_KIND_IDS, now),
     rememberLayout,
   };
 }
 
-export const useSidePanelStore = create<SidePanelState>()(
-  persist(
-    (set, get) => {
-      /** Applies a change to the arrangement, and writes nothing when it did not apply. */
-      const arrange = (next: SidePanelLayout) => {
-        if (next !== get().layout) set({ layout: next });
-      };
-      /**
-       * The person asked for `target`, a kind or the "+" list. Only when that
-       * brings it on screen in front is its view asked to take focus, and a
-       * kind's use counted (the placeholder is not a kind, so it counts
-       * nothing); otherwise this is any other change to the arrangement.
-       */
-      const open = (next: SidePanelLayout, target: FocusTarget) => {
-        if (Layout.isInFront(get().layout, target) || !Layout.isInFront(next, target)) {
-          arrange(next);
-          return;
+/**
+ * The sessions this window arranged while nothing was written. Another
+ * window turning remembering back on writes the layouts it holds, which for
+ * these are older than this window's, so this window writes these again
+ * first (`followStorage`).
+ */
+const unsaved = new Set<string>();
+
+export const useSidePanelStore = create<SidePanelState>()((set, get) => {
+  const savePreferences = () => writePreferences(partializeSidePanel(get()));
+  const saveLayout = (sessionId: string, layout: SidePanelLayout) => {
+    if (get().rememberLayout) writeLayout(sessionId, layout);
+    else unsaved.add(sessionId);
+  };
+  const withLayout = (sessionId: string, layout: SidePanelLayout) => ({
+    ...get().layouts,
+    [sessionId]: layout,
+  });
+  /** Applies a change to a session's arrangement, and writes nothing when it did not apply. */
+  const arrange = (sessionId: string, next: SidePanelLayout) => {
+    if (next === layoutOf(get(), sessionId)) return;
+    set({ layouts: withLayout(sessionId, next) });
+    saveLayout(sessionId, next);
+  };
+  /**
+   * The person asked for `target`, a kind or the "+" list, in a session. Only
+   * when that brings it on screen in front there is its view asked to take
+   * focus, and a kind's use counted (the placeholder is not a kind, so it
+   * counts nothing); otherwise this is any other change to the arrangement.
+   */
+  const open = (sessionId: string, next: SidePanelLayout, target: FocusTarget) => {
+    if (Layout.isInFront(layoutOf(get(), sessionId), target) || !Layout.isInFront(next, target)) {
+      arrange(sessionId, next);
+      return;
+    }
+    const now = Date.now();
+    const counted = target !== Layout.NEW_TAB;
+    set((state) => ({
+      layouts: withLayout(sessionId, next),
+      uses: counted ? recordUse(state.uses, target, now) : state.uses,
+      focusRequest: { sessionId, kind: target, at: now },
+    }));
+    saveLayout(sessionId, next);
+    if (counted) savePreferences();
+  };
+  /**
+   * Showing the panel asks on behalf of the "+" list alone: a kind that
+   * comes back on screen this way was already its group's front tab, and
+   * showing counts and asks nothing for it.
+   */
+  const show = (sessionId: string, visible: boolean) =>
+    open(sessionId, Layout.setVisible(layoutOf(get(), sessionId), visible), Layout.NEW_TAB);
+  const layout = (sessionId: string) => layoutOf(get(), sessionId);
+
+  return {
+    ...launched(),
+    focusRequest: null,
+    revealRequest: null,
+
+    openKind: (sessionId, kind) => open(sessionId, Layout.openKind(layout(sessionId), kind), kind),
+    reveal: (sessionId, kind, target) => {
+      get().openKind(sessionId, kind);
+      if (target === undefined) return;
+      set((state) => ({
+        revealRequest: { kind, sessionId, target, seq: (state.revealRequest?.seq ?? 0) + 1 },
+      }));
+    },
+    pressShortcut: (sessionId, kind) =>
+      open(sessionId, Layout.pressShortcut(layout(sessionId), kind), kind),
+    bringToFront: (sessionId, groupId, tab) => {
+      const next = Layout.bringToFront(layout(sessionId), groupId, tab);
+      if (tab === Layout.NEW_TAB || isTabKindId(tab)) open(sessionId, next, tab);
+      else arrange(sessionId, next);
+    },
+    closeTab: (sessionId, groupId, tab) =>
+      arrange(sessionId, Layout.closeTab(layout(sessionId), groupId, tab)),
+    closeGroup: (sessionId, groupId) =>
+      arrange(sessionId, Layout.closeGroup(layout(sessionId), groupId)),
+    moveTab: (sessionId, tab, toGroupId, index) =>
+      arrange(sessionId, Layout.moveTab(layout(sessionId), tab, toGroupId, index)),
+    splitWithTab: (sessionId, groupId, tab, edge) =>
+      arrange(sessionId, Layout.splitWithTab(layout(sessionId), groupId, tab, edge)),
+    toggleMaximize: (sessionId, groupId) =>
+      arrange(sessionId, Layout.toggleMaximize(layout(sessionId), groupId)),
+    addPlaceholder: (sessionId, groupId) =>
+      open(sessionId, Layout.addPlaceholder(layout(sessionId), groupId), Layout.NEW_TAB),
+    choosePlaceholder: (sessionId, groupId, kind) =>
+      open(sessionId, Layout.choosePlaceholder(layout(sessionId), groupId, kind), kind),
+    setVisible: show,
+    toggleVisible: (sessionId) => show(sessionId, !layout(sessionId).visible),
+    setInfoVisible: (infoVisible) => {
+      if (infoVisible === get().infoVisible) return;
+      set({ infoVisible });
+      savePreferences();
+    },
+    setRememberLayout: (rememberLayout) => {
+      if (rememberLayout === get().rememberLayout) return;
+      set({ rememberLayout });
+      // The setting first: another window hears of it before the layouts,
+      // so it neither drops what it shows nor writes over what comes next.
+      savePreferences();
+      if (rememberLayout) {
+        for (const [sessionId, arranged] of Object.entries(get().layouts)) {
+          writeLayout(sessionId, arranged);
         }
-        const now = Date.now();
-        set((state) => ({
-          layout: next,
-          uses: target === Layout.NEW_TAB ? state.uses : recordUse(state.uses, target, now),
-          focusRequest: { kind: target, at: now },
-        }));
-      };
-      /**
-       * Showing the panel asks on behalf of the "+" list alone: a kind that
-       * comes back on screen this way was already its group's front tab, and
-       * showing counts and asks nothing for it.
-       */
-      const show = (visible: boolean) =>
-        open(Layout.setVisible(get().layout, visible), Layout.NEW_TAB);
-
-      return {
-        layout: Layout.defaultLayout(),
-        infoVisible: true,
-        uses: {},
-        shortcutKinds: rankShortcutKinds({}, TAB_KIND_IDS, Date.now()),
-        rememberLayout: true,
-        focusRequest: null,
-        revealRequest: null,
-
-        openKind: (kind) => open(Layout.openKind(get().layout, kind), kind),
-        reveal: (kind, sessionId, target) => {
-          get().openKind(kind);
-          if (target === undefined) return;
-          set((state) => ({
-            revealRequest: {
-              kind,
-              sessionId,
-              target,
-              seq: (state.revealRequest?.seq ?? 0) + 1,
-            },
-          }));
-        },
-        pressShortcut: (kind) => open(Layout.pressShortcut(get().layout, kind), kind),
-        bringToFront: (groupId, tab) => {
-          const next = Layout.bringToFront(get().layout, groupId, tab);
-          if (tab === Layout.NEW_TAB || isTabKindId(tab)) open(next, tab);
-          else arrange(next);
-        },
-        closeTab: (groupId, tab) => arrange(Layout.closeTab(get().layout, groupId, tab)),
-        closeGroup: (groupId) => arrange(Layout.closeGroup(get().layout, groupId)),
-        moveTab: (tab, toGroupId, index) =>
-          arrange(Layout.moveTab(get().layout, tab, toGroupId, index)),
-        splitWithTab: (groupId, tab, edge) =>
-          arrange(Layout.splitWithTab(get().layout, groupId, tab, edge)),
-        toggleMaximize: (groupId) => arrange(Layout.toggleMaximize(get().layout, groupId)),
-        addPlaceholder: (groupId) =>
-          open(Layout.addPlaceholder(get().layout, groupId), Layout.NEW_TAB),
-        choosePlaceholder: (groupId, kind) =>
-          open(Layout.choosePlaceholder(get().layout, groupId, kind), kind),
-        setVisible: show,
-        toggleVisible: () => show(!get().layout.visible),
-        setInfoVisible: (infoVisible) => set({ infoVisible }),
-        // Off keeps the arrangement on screen; it only stops being written.
-        setRememberLayout: (rememberLayout) => set({ rememberLayout }),
-        takeFocusRequest: (kind) => {
-          const request = get().focusRequest;
-          if (request?.kind !== kind) return false;
-          set({ focusRequest: null });
-          return Date.now() - request.at < FOCUS_REQUEST_TTL_MS;
-        },
-      };
+        unsaved.clear();
+      } else {
+        removeLayouts(() => true);
+      }
     },
-    {
-      name: SIDE_PANEL_STORAGE_KEY,
-      storage: createJSONStorage(() => localStorage),
-      partialize: partializeSidePanel,
-      merge: (persisted, current) => mergeSidePanelState(persisted, current, Date.now()),
+    takeFocusRequest: (sessionId, kind) => {
+      const request = get().focusRequest;
+      if (request?.sessionId !== sessionId || request.kind !== kind) return false;
+      set({ focusRequest: null });
+      return Date.now() - request.at < FOCUS_REQUEST_TTL_MS;
     },
-  ),
-);
+    forgetSession: (sessionId) => {
+      unsaved.delete(sessionId);
+      removeLayout(sessionId);
+      if (!Object.hasOwn(get().layouts, sessionId)) return;
+      const { [sessionId]: _gone, ...rest } = get().layouts;
+      set({ layouts: rest });
+    },
+    keepSessions: (sessionIds) => {
+      removeLayouts((sessionId) => !sessionIds.has(sessionId));
+      const layouts = get().layouts;
+      const kept = Object.entries(layouts).filter(([sessionId]) => sessionIds.has(sessionId));
+      if (kept.length < Object.keys(layouts).length) set({ layouts: Object.fromEntries(kept) });
+    },
+  };
+});
+
+/** What a launch reads: the preferences, and each session's layout while remembering. */
+function launched(): Preferences & Pick<SidePanelState, 'layouts'> {
+  const preferences = preferencesFrom(readPreferences(), Date.now());
+  return { ...preferences, layouts: preferences.rememberLayout ? readLayouts() : {} };
+}
+
+/**
+ * Another window wrote `key`. A session's layout is read again from storage,
+ * which holds the latest write by now, and dropped when it is gone; the
+ * remember setting is followed. Nothing is written back, except, when
+ * remembering comes back on, the layouts this window arranged while it was
+ * off (`unsaved`), so another window's older copy of them does not win.
+ * Uses and whether the info panel shows stay this window's own.
+ */
+export function followStorage({ key }: { key: string | null }): void {
+  const store = useSidePanelStore;
+  if (key === SIDE_PANEL_STORAGE_KEY) {
+    const { rememberLayout } = preferencesFrom(readPreferences(), Date.now());
+    if (rememberLayout === store.getState().rememberLayout) return;
+    store.setState({ rememberLayout });
+    if (!rememberLayout) return;
+    for (const sessionId of unsaved) writeLayout(sessionId, layoutOf(store.getState(), sessionId));
+    unsaved.clear();
+    return;
+  }
+  const sessionId = sessionOfLayoutKey(key);
+  // While not remembering, nothing is shared: a removal then is another
+  // window turning remembering off, and what this window shows stays.
+  if (sessionId === null || !store.getState().rememberLayout) return;
+  const layout = readLayout(sessionId);
+  const { layouts } = store.getState();
+  if (layout) {
+    store.setState({ layouts: { ...layouts, [sessionId]: layout } });
+  } else if (Object.hasOwn(layouts, sessionId)) {
+    const { [sessionId]: _gone, ...rest } = layouts;
+    store.setState({ layouts: rest });
+  }
+}
+
+if (typeof window !== 'undefined') window.addEventListener('storage', followStorage);
+
+/** `value`, with every object and array in it frozen, so no change can reach it. */
+function frozen<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) {
+    for (const inner of Object.values(value)) frozen(inner);
+    Object.freeze(value);
+  }
+  return value;
+}

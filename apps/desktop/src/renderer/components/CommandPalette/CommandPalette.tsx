@@ -258,7 +258,12 @@ export function CommandPalette({ open, onOpenChange, initialScope }: CommandPale
         // expanded and scrolled to in the Changes tab for when that is on screen.
         useGitReviewStore.getState().setFileExpanded(item.relativePath, true);
         useGitReviewStore.getState().setScrollToFile(item.relativePath);
-        openDiffInFilesTab(item.rootPath, item.relativePath, item.status === 'staged');
+        openDiffInFilesTab(
+          item.sessionId,
+          item.rootPath,
+          item.relativePath,
+          item.status === 'staged',
+        );
         close();
       }
     },
