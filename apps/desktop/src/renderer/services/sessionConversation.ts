@@ -20,6 +20,8 @@ import { composerCommand } from '@consola/conversation-client/operations';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
 import { readAttachmentImage } from '@consola/conversation-client/operations/attachment-read';
 import { makeSideChatStarter } from '@consola/conversation-client/operations/side-chat';
+import { worktreeSetupAction } from '@consola/conversation-client/operations/worktree-setup';
+import type { WorktreeSetupAction } from '@consola/conversation-client/operations/worktree-setup';
 import type {
   SideChatMessage,
   SideChatStart,
@@ -27,6 +29,8 @@ import type {
 import { followSideChats } from '@consola/conversation-client/state/side-chats';
 import type { SessionSideChat } from '@consola/conversation-client/state/side-chats';
 import { followThread } from '@consola/conversation-client/state/thread';
+import { followWorktreeSetup } from '@consola/conversation-client/state/worktree-setup';
+import type { WorktreeSetupSnapshot } from '@consola/conversation-client/state/worktree-setup';
 import type { ConversationThreadState } from '@consola/conversation-client/state/thread';
 import { HOST_WS_METHODS, subscribe } from '@consola/conversation-client/rpc';
 import type { HostConfigStreamEvent } from '@consola/conversation-client/rpc';
@@ -121,6 +125,11 @@ import type { HeldConversation } from './conversationRegistry';
  *   shows is followed over the same port too (`sideChat`), for as long as the conversation is
  *   held. Which one the side panel shows is kept here (`selectedSideChat`), so it outlives the
  *   tab's view.
+ * - **A first message's worktree is the host's to make.** The composer sends the place the person
+ *   chose with the first message; while the host prepares the worktree, its stages are followed
+ *   over the same port (`worktreeSetup`, `conversation-client`'s `followWorktreeSetup`, only while
+ *   the host offers worktrees and a run prepares), and the setup card's moves go to the host
+ *   (`worktreeSetupAction`), which says in words why one did not apply.
  */
 
 /** How the client names the host in its sentences ("This conversation did not respond…"). */
@@ -170,6 +179,11 @@ export interface SessionConversationView {
   readonly sideChats: readonly SessionSideChat[];
   /** The side chat the side panel shows, or null for none chosen. */
   readonly selectedSideChat: ThreadId | null;
+  /**
+   * The worktree the thread's first message waits on, as the host reports its setup now, or null:
+   * none asked for, none reported yet, or none any more.
+   */
+  readonly worktreeSetup: WorktreeSetupSnapshot | null;
 }
 
 /** One side chat's thread as the window follows it (`SessionConversation.sideChat`). */
@@ -244,6 +258,12 @@ export interface SessionConversation {
   readonly selectSideChat: (threadId: ThreadId) => void;
   /** One side chat's thread, followed over the conversation's port from the first ask on. */
   readonly sideChat: (threadId: ThreadId) => SideChatFollow;
+  /**
+   * One of the worktree setup card's moves (cancel, retry, or work in the current checkout), sent
+   * to the host for the session's thread. Settles once the host applied it; rejects with the
+   * host's words when it did not, or could not be asked.
+   */
+  readonly worktreeSetupAction: (action: WorktreeSetupAction) => Promise<void>;
   /** Lets the conversation go: the port closes and the client stops. The host's runs on. */
   readonly close: () => void;
 }
@@ -474,6 +494,7 @@ export function openSessionConversation(
     sideChatsOffered: null,
     sideChats: [],
     selectedSideChat: null,
+    worktreeSetup: null,
   };
   let providers: HostProviders = [];
   const sideChatStarter = makeSideChatStarter();
@@ -571,6 +592,16 @@ export function openSessionConversation(
         source: NO_RECORD,
       });
       opened(live);
+      // The worktree a first message waits on, followed only while the host can say something.
+      const setup = yield* followWorktreeSetup(live.threadId, live.projections);
+      yield* SubscriptionRef.changes(setup.worktreeSetup).pipe(
+        Stream.runForEach((worktreeSetup) =>
+          Effect.sync(() => {
+            if (worktreeSetup !== view.worktreeSetup) show({ worktreeSetup });
+          }),
+        ),
+        Effect.forkScoped,
+      );
       yield* SubscriptionRef.changes(live.state).pipe(
         Stream.runForEach((state) =>
           Effect.sync(() => {
@@ -681,6 +712,15 @@ export function openSessionConversation(
         }));
       if (started.started) show({ selectedSideChat: started.threadId });
       return started;
+    },
+    async worktreeSetupAction(action) {
+      if (closed) throw new Error('The conversation was closed.');
+      const result = await runtime
+        .runPromise(worktreeSetupAction(ThreadId.make(session.claudeSessionId), action))
+        .catch((error: unknown) => {
+          throw new Error(errorDisplayMessage(error) ?? 'The host could not be asked.');
+        });
+      if (!result.applied) throw new Error(result.reason ?? 'The host did not do that.');
     },
     selectSideChat(threadId) {
       if (threadId !== view.selectedSideChat) show({ selectedSideChat: threadId });

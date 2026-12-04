@@ -432,6 +432,33 @@
   font-weight: var(--font-weight-medium);
 }
 
+/* A choice row that is a native radio: the input hidden, its keyboard ring on the row. */
+.ws-choice-row:has(> input[type="radio"]) {
+  position: relative;
+}
+
+.ws-choice-row > input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ws-choice-row:has(> input[type="radio"]:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.ws-choice-hint {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal);
+}
+
 /* Default harness: choice rows whose accent dot is the radio. Every colour
    here derives from the row's own --harness-accent, so a selection reads in
    the harness's colour and never in a second, unrelated highlight. */

@@ -59,6 +59,8 @@ import '@consola/conversation-ui/styles.css';
       controls={<ModelPicker … />}      // optional: in the box's bottom row ("The model picker")
       menus={menus}                     // optional: the `/`, `$` and `@` menus ("The menus")
       usageLimit={limit}                // optional: the harness stopped on its limit ("The usage limit")
+      checkout={checkout}               // optional: where it works, chosen before the first message ("The checkout strip")
+      worktreeSetup={setup}             // optional: the worktree a first message waits on ("Worktree setup")
       autoFocus={personAskedForIt}      // default false
     />
   </ConversationDropArea>
@@ -559,6 +561,131 @@ attached to the top of the message box says so, as t3's chat drew one
   keyboard in it, the keyboard goes to the box (its layout cleanup, as the
   composer's other parts that go).
 - An ended or stored conversation draws no strip.
+
+## The checkout strip
+
+`composer/CheckoutStrip.tsx`, with its words and data in `composer/checkout.ts`:
+where a conversation works, in a quiet row under the message box, where the
+app's host makes worktrees for its conversations (the desktop's machine host
+started with a worktrees folder). The app knows the checkout and keeps the
+person's choice; the view decides nothing about the repository. Cloud-web
+passes none, and draws none.
+
+```tsx
+<ConversationComposer
+  checkout={{
+    locked: projection.runs.length > 0,     // read only: says `where`, offers nothing
+    where: { folder, branch, worktree },    // where it works now
+    choices: ['current', 'new-worktree', 'previous-worktree'],
+    chosen,                                 // the person's choice, else the workspace's default
+    previous: { folderName, branch },       // the worktree another conversation worked in last, or null
+    bases, base,                            // the branches a new worktree may start from, local then remote
+    startFromOrigin,                        // null where there is no remote: no switch drawn
+    choose, chooseBase, setStartFromOrigin, // the app keeps each
+    start: workspaceStartFor({ chosen, base, startFromOrigin, previousPath }),
+  }}
+  …
+/>
+```
+
+- **The choice** is a chip naming it (a folder for the current checkout, a
+  folder with a branch in it for a worktree) that opens Radix Themes'
+  `DropdownMenu` above it: the choices as radio items in their order
+  (`CHECKOUT_CHOICES`), each with what it works on beside it (the current
+  branch; the previous worktree's folder). The previous worktree is offered
+  only when there is one, and one choice alone is said, not offered
+  (`offeredChoices`). Beside the chip, the current checkout's branch, or the
+  previous worktree's folder and branch.
+- **A new worktree** adds its base, a chip ("From main", `fromBaseWords`;
+  "Choose a base" with none) that opens a panel above it, as the model
+  picker's list is: a search box that keeps the keyboard (`role="combobox"`,
+  the rows its `aria-activedescendant`) over the app's branches, matched word
+  by word in any case (`matchingBases`), at most `BASES_SHOWN` with the rest
+  counted. Up and Down move, Enter or a press picks, Escape closes; each
+  opening starts on the base chosen, its search empty, and the panel gives the
+  keyboard back to its chip as it closes. Where there is a remote
+  (`startFromOrigin` not null) a small Radix `Switch` beside it, labelled
+  "Start from origin" and described by what it does, says whether the base is
+  fetched from origin first.
+- **What the first message carries.** `workspaceStartFor` turns the choice
+  into `@consola/conversation/worktrees`' `ConversationWorkspaceStart`:
+  nothing for the current checkout, `worktree` with the base and
+  `startFromOrigin`, `existing_worktree` with the previous worktree's path.
+  The composer adds it to the thread's first message alone
+  (`firstMessageWorkspace`: `facts.firstMessage`, never once locked), and
+  `conversation-client` sends that message as a deferred start, whose run
+  waits while the host prepares the worktree ("Worktree setup"). A choice the
+  app could not describe (`start` null: a new worktree with no base) is
+  refused before anything is sent, in words (`checkoutProblem`), never sent as
+  the current checkout. A first message the host did not confirm, sent again
+  with another choice, is a new message (`sameWorkspace`); once the thread has
+  a run, only its text and files count, as for any message.
+- **Not read yet** (`pending`, `ComposerCheckoutPending`): while the app has
+  not read where the conversation may work, the first message is never sent
+  to the current checkout by default. The strip says so
+  (`CHECKOUT_NOT_READY_WORDS`), and a first message is refused in the same
+  words (`checkoutProblem`) and stays in the box; once the read failed
+  (`retry` given) it says so (`CHECKOUT_READ_FAILED_WORDS`) with Try again.
+  The app hands in what it read, and the message is sent. The desktop holds
+  the message only where new conversations get a worktree; where the
+  workspace's default is the current checkout it hands none, and the message
+  goes as it always did.
+- **Read only** (`locked`: the app sets it once the thread has a run, and for
+  a folder that is a worktree already): a worktree by its folder's name, else
+  "Current checkout", and its branch, the full path as the title, said whole
+  for a screen reader (`lockedWords`: "Works in the worktree <name>, on
+  <branch>"), with nothing to press.
+- **The keyboard.** The strip takes none as it mounts, nor as the choice
+  changes: the composer keeps it. A menu or panel the person opened hands it
+  back to its chip as it closes.
+
+## Worktree setup
+
+`composer/WorktreeSetupCard.tsx`, with its words and data in
+`composer/worktreeSetup.ts`: the worktree a first message waits on, as a card
+attached to the top of the message box, as the usage-limit strip is. The app
+hands in what the host reports and the way to act; the failure is read from
+the thread.
+
+```tsx
+<ConversationComposer
+  worktreeSetup={{
+    snapshot,                                  // conversation-client's followWorktreeSetup, or null
+    failed: worktreeSetupFailure(projection),  // a preparation that failed or was cancelled
+    act: (action) => run(worktreeSetupAction(threadId, action)), // rejects with the host's words
+  }}
+  …
+/>
+```
+
+- **While it is set up** (the snapshot's phase `running`): "Setting up a
+  worktree", the branch and the base, the stages as the host reports them, but
+  a setup script's, which Consola never runs (`shownStages`: fetching the
+  base, checking out the files with how far, submodules, starting the agent),
+  each with a mark of how it stands and that state in words for a screen
+  reader; and Cancel and "Work in the current checkout".
+- **After a failure or a cancel**, read from the thread
+  (`worktreeSetupFailure`: the latest executed run failed with a workspace to
+  prepare, never started, and the host's failure item with
+  `ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE`, the one item
+  `prepared-run.retry` takes), so it is said after a restart, when no snapshot
+  is held: what the host said, then Retry and "Work in the current checkout".
+  A cancel the snapshot still holds is headed as one. A failure goes once the
+  run prepares again, or a later run has run past it.
+- **Nothing else**: a setup that finished, or one cancelled to work in the
+  current checkout (its run goes on), draws no card; the timeline shows the
+  run.
+- **One move at a time**, as the usage-limit strip's choices: the pressed
+  move `aria-disabled` (never `disabled`) until the host answered, a refusal
+  said in the host's words under the card (`role="alert"`).
+- **The keyboard.** The card takes none as it comes. A move that goes with
+  the keyboard on it (Retry once it prepares again) hands it to the box, and
+  so does the card when it goes. **A screen reader** is told what it says
+  through a polite status region of the composer's own
+  (`worktreeSetupAnnouncement`), never each stage's progress; the card is a
+  labelled `section` ("Worktree setup").
+- **Calm.** It rises in once (`cui-limit-in`); the stage under way turns its
+  ring (`cui-spin`); with reduced motion nothing moves.
 
 ## The menus
 
@@ -1075,10 +1202,23 @@ follows the page's theme. Status chips are Radix `Badge`s.
   which follows the page's `color-scheme`: Radix Themes sets that on the root
   from its root theme's appearance, so the rule names no element outside the
   view (a theme nested in another appearance would get the page's tint).
-- Five `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
+- The checkout strip (`.cui-checkout`) sits under the box in its inset, at
+  `--font-size-1` in `--gray-11`, what a choice works on in `--gray-10`; its
+  chips are drawn as the access mode's chip is (ghost, 26px, `--gray-a3` under
+  the pointer or while open), and it wraps on a narrow pane, a long name cut
+  short. Its base panel (`.consola-conversation.cui-checkout-popover`, a
+  portal of its own) is the model picker's search row over rows a model row's
+  height, 320px wide.
+- The worktree setup card (`.cui-worktree-setup`) is a tab on the box drawn as
+  the usage-limit strip is, in the box's own greys (`--gray-a2`, a
+  `--gray-a4` outline); only its marks carry a colour (the worktree and the
+  stage under way `--accent-11`, a failure's cross `--red-11`, a warning
+  `--amber-11`), the branch in the code font.
+- Six `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
   bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
-  the lightbox opening, and `cui-limit-in` and `cui-gauge-settle`, the
-  usage-limit strip coming in) are page-global, as every keyframe is; they are
+  the lightbox opening, `cui-limit-in` and `cui-gauge-settle`, the
+  usage-limit strip coming in, and `cui-spin`, a worktree setup's stage under
+  way) are page-global, as every keyframe is; they are
   prefixed so no page's own collides.
 - Attachments, in the composer's card and in a message, are 64px tall
   (`--cui-attachment-size`), in pixels, never rems: a thumbnail cover-fitted
@@ -1238,7 +1378,15 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image
   policy (origins, addresses not written out in full, only a simple `srcset`,
   with parenthesis tricks, commas in URLs and odd spaces refused, attachment
-  previews), a link's host, the usage limit's words (`composer/usageLimit.test.ts`:
+  previews), a link's host, the checkout strip's words and choices
+  (`composer/checkout.test.ts`: the choices in order, the previous worktree
+  only when there is one, the choice shown, what a read-only strip says, the
+  base search, what a first message carries for each choice and when it is
+  refused, the same place told from another), a worktree setup's facts
+  (`composer/worktreeSetup.test.ts`: a failure read from the thread only for
+  the latest run, before it started, with the host's failure item, none once
+  retried or run past; which card shows, its heading, what a screen reader is
+  told, a stage's words), the usage limit's words (`composer/usageLimit.test.ts`:
   how long until a reset, when it is in the page's words, the line once a
   choice is on, what a screen reader is told, when the countdown reads again),
   the rows and the composer's facts (a running turn,
@@ -1364,6 +1512,30 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   drawn alone (the page's `color-scheme` is its root theme's), a warm grey
   with no yellow over a light page as the eye sees it, the dark page's very
   `--amber-a2` and `--amber-a4`, the gauge amber in both.
+  The checkout strip (`composer/CheckoutStrip.browser.test.tsx`): none
+  without `checkout`; under the box, naming the choice and the branch, taking
+  no keyboard; the choices in a menu, a pick handed to the app and the
+  keyboard back on the chip; one choice said with nothing to press; the
+  previous worktree by its folder and branch; a new worktree's base picker
+  (the search keeping the keyboard, opening on the base chosen, Up, Down, a
+  search and Enter, a press) and "No branch matches."; the origin switch only
+  with a remote, its words toggling it; the first message carrying the
+  worktree and the second not, the current checkout nothing and the previous
+  worktree its path; a worktree with no base refused in words before anything
+  is sent; a refused first message sent with another choice a new message;
+  read only, a worktree named by its folder and branch, said whole, and the
+  current checkout; before the app has read where it may work, no first
+  message sent and the words said, then sent with the worktree once it has,
+  and Try again once the read failed; both appearances.
+  The worktree setup card (`composer/WorktreeSetupCard.browser.test.tsx`):
+  the stages with their states and details, the branch and the base, Cancel
+  and Work in the current checkout, attached to the box's top after its
+  entrance; no keyboard taken, announced politely; one move at a time, a
+  second press while the host has it sending nothing; a refusal in the host's
+  words; a failure read from the thread with no snapshot, its words, Retry and
+  the current checkout; a cancel headed as one; the keyboard to the box when
+  Retry goes with it, and when the card goes; none once finished or without a
+  setup; both appearances.
   The menus (`composer/menus.browser.test.tsx`): the placeholder names the
   menus that open in t3's words, `@` only with a file search, none without
   `menus`, the queue's words first while a turn runs; `/` lists t3's own commands,
