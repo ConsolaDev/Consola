@@ -40,8 +40,6 @@ const FAKE_CLAUDE = [
 
 /** How long each recorded frame of the first test's replay waits before it is emitted. */
 const PACE_MS = 1500;
-/** The `simple` recording's six frames, paced, and some room for a loaded machine. */
-const TURN_MS = 6 * PACE_MS + 4000;
 
 /** How many ports main handed a window for a session (`conversationIpc.ts`, in a test run). */
 const portsGiven = (app: ElectronApplication, sessionId: string) =>
@@ -153,7 +151,6 @@ test('a new session is a conversation on the machine host, which runs on while i
     await expect(pane(page).locator('.cui-user-message')).toContainText(MESSAGE);
     // The turn is running, and its answer has not come: the replay paces each recorded frame.
     await expect(pane(page).getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 30_000 });
-    const sent = Date.now();
     expect(await answer.count()).toBe(0);
     // Main follows the turn itself: the session is working, as a terminal's would be.
     const attentionOf = (sessionId: string) =>
@@ -169,11 +166,10 @@ test('a new session is a conversation on the machine host, which runs on while i
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
     await expect(answer).toHaveCount(0);
     await pane(page).locator('.cui-composer textarea').fill('A draft for later');
-    // Away until the turn has played to its end in the host.
-    await page.waitForTimeout(Math.max(0, sent + TURN_MS - Date.now()));
 
-    // Main named the session from its thread meanwhile, and its turn is over: finished (seen or
-    // not, as the test window's focus has it), never exited.
+    // Still away, until the turn has played to its end in the host: main names the session from
+    // its thread meanwhile, and reads its turn as over, finished (seen or not, as the test
+    // window's focus has it), never exited.
     await expect(sessionRow(page, TITLE)).toBeVisible({ timeout: 60_000 });
     await expect
       .poll(() => attentionOf(made.first.id), { timeout: 30_000 })
