@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off - A worktree's folders, as git and the disk name them, in Codex's project trust.
+import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { pipe } from 'effect/Function';
 import { brokenRuntimeError } from '@consola/harness-core/server/compatibility';
 import {
@@ -1731,7 +1735,91 @@ function codexStdioMcpServerNames(mcpServers: unknown): readonly string[] {
     .map(([name]) => name);
 }
 
-function codexThreadRuntimeParams(input: {
+/** What a folder is to git: its top folder, its git folder and its common git folder. */
+export interface CodexGitDirs {
+  readonly top: string;
+  readonly gitDir: string;
+  readonly commonDir: string;
+}
+
+/** How the folders of a thread are read (`codexWorktreeProjectTrust`): the disk and git. */
+export interface CodexFolderProbe {
+  readonly realPath: (path: string) => string;
+  readonly gitDirs: (cwd: string) => CodexGitDirs | null;
+}
+
+const gitLine = (cwd: string, args: readonly string[]): string | null => {
+  try {
+    const { GIT_DIR: _dir, GIT_WORK_TREE: _tree, GIT_COMMON_DIR: _common, ...env } = process.env;
+    return execFileSync('git', ['rev-parse', '--path-format=absolute', ...args], {
+      cwd,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5_000,
+    }).trim();
+  } catch {
+    return null;
+  }
+};
+
+/** The folders as the disk and git say them; any it cannot read is none. */
+const CODEX_FOLDER_PROBE: CodexFolderProbe = {
+  realPath: (path) => {
+    try {
+      return realpathSync.native(path);
+    } catch {
+      return path;
+    }
+  },
+  gitDirs: (cwd) => {
+    const lines = gitLine(cwd, ['--show-toplevel', '--git-dir', '--git-common-dir'])?.split('\n');
+    const [top, gitDir, commonDir] = lines ?? [];
+    return top === undefined || gitDir === undefined || commonDir === undefined
+      ? null
+      : { top, gitDir, commonDir };
+  },
+};
+
+/**
+ * The project trust a thread whose folder is in a linked worktree starts with: the folder, the
+ * worktree, its main repository (the parent of git's common folder, which Codex resolves a linked
+ * worktree's trust through) and the project's root where the policy names another, each as given
+ * and by its real path, untrusted, for that thread alone. Where the person trusts the repository,
+ * a worktree made from any branch would otherwise load that branch's `.codex` config layer (its
+ * instructions, MCP servers and hooks); untrusted, it loads none, which is less than the main
+ * checkout would, never more (seen with codex-cli 0.172.0). It only ever says `untrusted`. A
+ * thread in the main checkout, or in a folder git does not know, changes nothing (undefined).
+ */
+export function codexWorktreeProjectTrust(
+  runtimePolicy:
+    | Pick<ProviderAdapter.ProviderAdapterV2RuntimePolicy, 'cwd' | 'projectRoot'>
+    | undefined,
+  probe: CodexFolderProbe = CODEX_FOLDER_PROBE,
+):
+  | { readonly projects: Readonly<Record<string, { readonly trust_level: 'untrusted' }>> }
+  | undefined {
+  const cwd = runtimePolicy?.cwd;
+  if (cwd == null) return undefined;
+  const root = runtimePolicy?.projectRoot;
+  const dirs = probe.gitDirs(cwd);
+  const linked = dirs !== null && probe.realPath(dirs.gitDir) !== probe.realPath(dirs.commonDir);
+  const elsewhere = root !== undefined && root !== cwd;
+  if (!linked && !elsewhere) return undefined;
+  const given = [
+    cwd,
+    ...(linked ? [dirs.top, dirname(dirs.commonDir)] : []),
+    ...(elsewhere ? [root] : []),
+  ];
+  const names = [...new Set(given.flatMap((name) => [name, probe.realPath(name)]))];
+  return {
+    projects: Object.fromEntries(
+      names.map((name) => [name, { trust_level: 'untrusted' as const }]),
+    ),
+  };
+}
+
+export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly stdioMcpServers?: readonly string[];
@@ -1756,6 +1844,8 @@ function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      // A thread in a worktree loads no project config layer from it (`codexWorktreeProjectTrust`).
+      ...codexWorktreeProjectTrust(input.runtimePolicy),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}

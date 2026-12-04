@@ -71,7 +71,10 @@ import {
   BRANCH_NAMING,
   consolaBranch,
   decideWorkspaceStart,
+  HANDOFF_SETTLE_TIMEOUT,
   handoffAnswer,
+  handoffItemIds,
+  handoffSettled,
   listAnswer,
   readHandoffArgs,
   readListArgs,
@@ -187,13 +190,20 @@ const failedPreparation = (
     .sort((left, right) => left.ordinal - right.ordinal)
     .at(-1);
 
-/** The stages a new worktree's card shows. */
-const NEW_WORKTREE_STAGES: readonly WorktreeSetupStageId[] = [
-  'fetch',
-  'checkout',
-  'submodules',
-  'agent',
-];
+/**
+ * The stages a new worktree's card shows: never `submodules`, which no worktree here runs
+ * (`NO_SUBMODULES`).
+ */
+const NEW_WORKTREE_STAGES: readonly WorktreeSetupStageId[] = ['fetch', 'checkout', 'agent'];
+
+/**
+ * A worktree the host makes checks out no submodule. Main keeps a tree with a repository nested
+ * in it, and never forces a removal git refuses for a submodule, so a checked-out submodule would
+ * keep every such tree for good; nor does a freshly fetched `.gitmodules` choose what is cloned
+ * from where. An agent that needs them runs `git submodule update --init` itself (and main then
+ * keeps that tree, as any with a nested repository).
+ */
+const NO_SUBMODULES = 'none';
 
 /**
  * Renames a new worktree's temporary branch to `named` while the thread is still bound to it on
@@ -288,6 +298,10 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
   const releaseInPlace = new Set<RunId>();
   /** One handoff per thread at a time. */
   const handoffLocks = new Map<ThreadId, Semaphore.Semaphore>();
+  /** Threads a handoff answered for and has not yet moved (or taken back). */
+  const pendingHandoffs = new Set<ThreadId>();
+  /** Where a handoff's move waits for its call to finish: the host's own lifetime. */
+  const hostScope = yield* Effect.scope;
 
   // Every git command here runs with the repository's hooks off.
   const noHooks = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -412,6 +426,9 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
         instanceOnly: true,
       })
       .pipe(
+        // With the composition's services, as the orchestration's own workers run text
+        // generation: a harness's may read them from where it runs (Claude's read the file system).
+        Effect.provideContext(context),
         Effect.timeoutOption(BRANCH_NAME_TIMEOUT),
         Effect.map((named) => (Option.isSome(named) ? consolaBranch(named.value.branch) : null)),
         Effect.catchCause((cause) =>
@@ -694,7 +711,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                   },
                   {
                     // Named here, never read from a project file.
-                    submodules: 'recursive',
+                    submodules: NO_SUBMODULES,
                     progress: {
                       onWorktreeClaimed: (claimed) =>
                         Effect.sync(() => {
@@ -703,19 +720,6 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                         }),
                       onCheckoutProgress: (progress) =>
                         tracker.stage(threadId, 'checkout', { percent: progress.percent }),
-                      onSubmodulesStarted: () =>
-                        tracker
-                          .stageStatus(threadId, 'checkout', 'done')
-                          .pipe(
-                            Effect.andThen(tracker.stageStatus(threadId, 'submodules', 'running')),
-                          ),
-                      onSubmodulesFinished: ({ ok, detail }) =>
-                        tracker.stageStatus(
-                          threadId,
-                          'submodules',
-                          ok ? 'done' : 'warning',
-                          ok ? undefined : (detail ?? 'Not every submodule was checked out.'),
-                        ),
                     },
                   },
                 ),
@@ -726,11 +730,6 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                 ...snapshot,
                 worktreePath: folder,
                 branch: temporary,
-                stages: snapshot.stages.map((stage) =>
-                  stage.id === 'submodules' && stage.status === 'pending'
-                    ? { ...stage, status: 'skipped', detail: 'none' }
-                    : stage,
-                ),
               }));
               yield* tracker.stageStatus(threadId, 'checkout', 'done');
               yield* bind(folder, temporary);
@@ -996,7 +995,9 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
       folder: yield* folderKind(input.projectRoot),
     });
     if (decision !== 'run') return decision;
-    if (live.has(input.threadId)) return 'This conversation’s worktree is being made now.';
+    if (live.has(input.threadId) || pendingHandoffs.has(input.threadId)) {
+      return 'This conversation’s worktree is being made now.';
+    }
     const start = readConversationWorkspaceStart(strategy);
     if (start?.type === 'existing_worktree') {
       const existing = yield* existingWorktree(input.projectRoot, start.worktreePath);
@@ -1058,6 +1059,72 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
     return made;
   };
 
+  /**
+   * A handoff's move, once it answered: waits for the turn that called it to record the call as
+   * done (or for no turn to run, `handoffSettled`; `HANDOFF_SETTLE_TIMEOUT` at most), then binds
+   * the thread to the worktree, compare-and-set on none, its continuation queued in the same
+   * commit, which detaches the session and so ends that turn. Moved before the call was recorded,
+   * the call would read as stopped. A move that fails, or never comes, takes back the worktree
+   * and its branch; the claim and the pending mark go either way.
+   */
+  const moveWhenSettled = (input: {
+    readonly session: WorktreeSession;
+    readonly folder: string;
+    readonly branch: string;
+    readonly continuation?: string;
+    readonly before: ReadonlySet<string>;
+  }) => {
+    const { session, folder, branch } = input;
+    const { threadId, projectRoot } = session;
+    let bound = false;
+    return Effect.gen(function* () {
+      yield* session.handle.snapshots().pipe(
+        Stream.filter((thread) => handoffSettled(thread, input.before)),
+        Stream.runHead,
+        Effect.timeoutOption(HANDOFF_SETTLE_TIMEOUT),
+      );
+      const handoffId = randomUUID();
+      yield* dispatch({
+        type: 'thread.metadata.update',
+        commandId: CommandId.make(hostCommandId(threadId, `worktree-handoff:${handoffId}`)),
+        threadId,
+        worktreePath: folder,
+        branch,
+        expectedWorktreePath: null,
+        ...(input.continuation === undefined
+          ? {}
+          : {
+              continuation: {
+                messageId: MessageId.make(
+                  hostMessageId(threadId, `worktree-continuation:${handoffId}`),
+                ),
+                text: input.continuation,
+              },
+            }),
+      }).pipe(Effect.uninterruptible);
+      bound = true;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning(
+              `Thread ${threadId} did not move to the worktree ${folder}; it is taken back.`,
+              cause,
+            ),
+      ),
+      Effect.onExit(() =>
+        (bound ? Effect.void : removeMade(projectRoot, folder, branch)).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              claims.delete(folder);
+              pendingHandoffs.delete(threadId);
+            }),
+          ),
+        ),
+      ),
+    );
+  };
+
   const handoff = Effect.fn('ConsolaWorktrees.handoff')(
     function* (session: WorktreeSession, args: unknown) {
       const read = readHandoffArgs(args);
@@ -1069,6 +1136,9 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
           Effect.gen(function* () {
             if (live.has(threadId)) {
               return yield* refusal('This conversation’s worktree is being made now.');
+            }
+            if (pendingHandoffs.has(threadId)) {
+              return yield* refusal('This conversation is already moving to a worktree.');
             }
             const projection = yield* whereNow(threadId);
             if (projection.thread.worktreePath !== null) {
@@ -1122,7 +1192,10 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
               startPoint(projectRoot, baseRef, read.startFromOrigin ?? true),
             );
             const folder = yield* claimFolder(projectRoot, branch);
-            const made: { folder: string | null; bound: boolean } = { folder: null, bound: false };
+            const made: { folder: string | null; handedOver: boolean } = {
+              folder: null,
+              handedOver: false,
+            };
             const moved = yield* Effect.gen(function* () {
               yield* restore(
                 noHooks(
@@ -1135,7 +1208,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                       path: folder,
                     },
                     {
-                      submodules: 'recursive',
+                      submodules: NO_SUBMODULES,
                       progress: {
                         onWorktreeClaimed: (claimed) =>
                           Effect.sync(() => {
@@ -1147,28 +1220,25 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                 ),
               );
               made.folder = folder;
-              // Bound, compare-and-set on no worktree; a continuation queued in the same commit,
-              // so the detach that ends this turn cannot settle the thread first.
-              const handoffId = randomUUID();
-              yield* dispatch({
-                type: 'thread.metadata.update',
-                commandId: CommandId.make(hostCommandId(threadId, `worktree-handoff:${handoffId}`)),
-                threadId,
-                worktreePath: folder,
+              // Bound elsewhere while git made it: nothing moves, and what was made goes.
+              const now = yield* whereNow(threadId);
+              if (now.thread.worktreePath !== null) {
+                return yield* refusal(
+                  `This conversation already works in the worktree ${now.thread.worktreePath}.`,
+                );
+              }
+              // The answer goes first; the move waits for this call to finish (`moveWhenSettled`).
+              pendingHandoffs.add(threadId);
+              made.handedOver = true;
+              yield* moveWhenSettled({
+                session,
+                folder,
                 branch,
-                expectedWorktreePath: null,
                 ...(read.continuationPrompt === undefined
                   ? {}
-                  : {
-                      continuation: {
-                        messageId: MessageId.make(
-                          hostMessageId(threadId, `worktree-continuation:${handoffId}`),
-                        ),
-                        text: read.continuationPrompt,
-                      },
-                    }),
-              });
-              made.bound = true;
+                  : { continuation: read.continuationPrompt }),
+                before: handoffItemIds(session.handle.snapshot()),
+              }).pipe(Effect.forkIn(hostScope));
               return handoffAnswer({
                 worktreePath: folder,
                 branch,
@@ -1176,11 +1246,15 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
               });
             }).pipe(
               Effect.onError(() =>
-                made.bound || made.folder === null
+                made.handedOver || made.folder === null
                   ? Effect.void
                   : removeMade(projectRoot, made.folder, branch),
               ),
-              Effect.ensuring(Effect.sync(() => claims.delete(folder))),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  if (!made.handedOver) claims.delete(folder);
+                }),
+              ),
             );
             return moved;
           }),

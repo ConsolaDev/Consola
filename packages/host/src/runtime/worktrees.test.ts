@@ -31,6 +31,7 @@ import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as FileSystem from 'effect/FileSystem';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
@@ -47,6 +48,7 @@ import { isolateMachine } from '../testing/machine.ts';
 import type { ReplayTranscript } from '../testing/replay.ts';
 import {
   loadReplay,
+  pacedTranscript,
   REPLAY_TIMEOUT_MS,
   replayClaudeDriver,
   sendMessage,
@@ -121,6 +123,30 @@ const gatedDriver = (
     ),
 });
 
+/**
+ * A branch name generation that, as Claude's does, reads the file system from the context it runs
+ * in (its type says it needs nothing): only a caller that runs it with the composition's services
+ * gets a name.
+ */
+const contextReadingDriver = (
+  driver: AnyProviderDriver<HostDriversEnv>,
+): AnyProviderDriver<HostDriversEnv> => ({
+  ...driver,
+  create: (input) =>
+    driver.create(input).pipe(
+      Effect.map((instance) => ({
+        ...instance,
+        textGeneration: {
+          ...instance.textGeneration,
+          generateBranchName: (request) =>
+            FileSystem.FileSystem.pipe(
+              Effect.andThen(instance.textGeneration.generateBranchName(request)),
+            ) as unknown as ReturnType<typeof instance.textGeneration.generateBranchName>,
+        },
+      })),
+    ),
+});
+
 type Session = {
   readonly spec: SessionSpec;
   readonly threadId: ThreadId;
@@ -149,6 +175,10 @@ const withWorktreeSession = <A, E>(
   body: (session: Session) => Effect.Effect<A, E, Scope.Scope>,
   options: {
     readonly gate?: Deferred.Deferred<void>;
+    /** The driver the replay runs on, from the replay's. */
+    readonly driver?: (
+      driver: AnyProviderDriver<HostDriversEnv>,
+    ) => AnyProviderDriver<HostDriversEnv>;
     readonly watch?: boolean;
     /** The recording is not played to its end: no turn runs. */
     readonly cutShort?: boolean;
@@ -176,7 +206,11 @@ const withWorktreeSession = <A, E>(
         const context = yield* buildComposition(
           layerCompositionForTests(
             { stateDir, instances: { harness: 'claude' }, record: 'memory' },
-            [options.gate === undefined ? driver : gatedDriver(driver, options.gate)],
+            [
+              (options.driver ?? ((given) => given))(
+                options.gate === undefined ? driver : gatedDriver(driver, options.gate),
+              ),
+            ],
           ),
           (cause) => new CompositionFailed({ cause }),
         ).pipe(Effect.orDie);
@@ -757,6 +791,163 @@ describe('a conversation’s own worktree', () => {
   );
 });
 
+/**
+ * Gives the repository at `cwd` a submodule (a repository of its own beside it, committed as
+ * `catalog`), and answers that repository's folder.
+ */
+const addSubmodule = (cwd: string): string => {
+  const library = mkdtempSync(join(tmpdir(), 'consola-submodule-'));
+  git(library, 'init', '-q');
+  git(
+    library,
+    '-c',
+    'user.name=Sprocket',
+    '-c',
+    'user.email=s@example.com',
+    'commit',
+    '-q',
+    '--allow-empty',
+    '-m',
+    'library',
+  );
+  git(cwd, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', library, 'catalog');
+  git(
+    cwd,
+    '-c',
+    'user.name=Sprocket',
+    '-c',
+    'user.email=s@example.com',
+    'commit',
+    '-q',
+    '-m',
+    'a submodule',
+  );
+  return library;
+};
+
+/**
+ * Runs `test` with git allowed to clone a submodule from a local path (`protocol.file.allow`),
+ * which it refuses by default: a submodule a worktree checked out would be checked out here.
+ */
+const withLocalSubmodules = <A>(test: () => Promise<A>): Promise<A> => {
+  const before = {
+    count: process.env.GIT_CONFIG_COUNT,
+    key: process.env.GIT_CONFIG_KEY_0,
+    value: process.env.GIT_CONFIG_VALUE_0,
+  };
+  process.env.GIT_CONFIG_COUNT = '1';
+  process.env.GIT_CONFIG_KEY_0 = 'protocol.file.allow';
+  process.env.GIT_CONFIG_VALUE_0 = 'always';
+  const restore = (name: string, value: string | undefined) => {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  };
+  return test().finally(() => {
+    restore('GIT_CONFIG_COUNT', before.count);
+    restore('GIT_CONFIG_KEY_0', before.key);
+    restore('GIT_CONFIG_VALUE_0', before.value);
+  });
+};
+
+/** Whether `worktree`'s submodule `catalog` was checked out (git marks one not initialised `-`). */
+const submoduleCheckedOut = (worktree: string): boolean =>
+  !git(worktree, 'submodule', 'status', 'catalog').startsWith('-') &&
+  existsSync(join(worktree, 'catalog', '.git'));
+
+describe('a branch name', () => {
+  it(
+    'is generated with the services the composition provides, as a harness’s text generation reads them',
+    () =>
+      withWorktreeSession(
+        'simple',
+        (session) =>
+          Effect.gen(function* () {
+            const { handle, cwd } = session;
+            const base = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
+            yield* handle.dispatch(
+              session.firstMessage({ type: 'worktree', baseRef: base, startFromOrigin: false }),
+            );
+            const done = yield* waitForSnapshot(handle, (current) =>
+              statuses(current).includes('completed'),
+            );
+            expect(done.thread.branch).toBe('consola/replay-branch');
+          }),
+        { driver: contextReadingDriver },
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
+describe('a repository with submodules', () => {
+  it(
+    'gets a worktree whose submodules are left for the agent to check out, and a card with no stage for them',
+    () =>
+      withLocalSubmodules(() =>
+        withWorktreeSession('simple', (session) =>
+          Effect.gen(function* () {
+            const { handle, cwd, threadId } = session;
+            const library = addSubmodule(cwd);
+            expect(submoduleCheckedOut(cwd)).toBe(true);
+            const base = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
+            const stages: string[][] = [];
+            yield* session.host.open.setup(threadId).pipe(
+              Stream.runForEach((snapshot) =>
+                Effect.sync(() => {
+                  if (snapshot !== null) stages.push(snapshot.stages.map((stage) => stage.id));
+                }),
+              ),
+              Effect.forkScoped,
+            );
+            yield* handle.dispatch(
+              session.firstMessage({ type: 'worktree', baseRef: base, startFromOrigin: false }),
+            );
+            const done = yield* waitForSnapshot(handle, (current) =>
+              statuses(current).includes('completed'),
+            );
+            const folder = done.thread.worktreePath ?? '';
+            expect(existsSync(join(folder, '.gitmodules'))).toBe(true);
+            expect(submoduleCheckedOut(folder)).toBe(false);
+            expect(stages.length).toBeGreaterThan(0);
+            for (const shown of stages) expect(shown).toEqual(['fetch', 'checkout', 'agent']);
+            rmSync(library, { recursive: true, force: true });
+          }),
+        ),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'gets a handoff’s worktree whose submodules are left for the agent too',
+    () =>
+      withLocalSubmodules(() =>
+        withWorktreeSession(
+          'simple',
+          (session) =>
+            Effect.gen(function* () {
+              const { cwd, threadId, worktreeSession, host } = session;
+              const library = addSubmodule(cwd);
+              const tools = host.tools((id) => (id === threadId ? worktreeSession : undefined));
+              const moved = yield* tools.callTool(threadId, WORKTREE_HANDOFF_TOOL, {
+                branch: 'with-submodule',
+                startFromOrigin: false,
+              });
+              expect(moved).toMatchObject({ isError: false });
+              const folder =
+                (yield* waitForSnapshot(
+                  session.handle,
+                  (current) => current.thread.worktreePath !== null,
+                )).thread.worktreePath ?? '';
+              expect(existsSync(join(folder, '.gitmodules'))).toBe(true);
+              expect(submoduleCheckedOut(folder)).toBe(false);
+              rmSync(library, { recursive: true, force: true });
+            }),
+          { cutShort: true },
+        ),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
 describe('a message while a worktree start is decided', () => {
   it(
     'waits: no first message slips in between the check and the dispatch',
@@ -883,6 +1074,44 @@ describe('the agent’s worktree tools', () => {
   );
 });
 
+describe('the handoff’s move', () => {
+  it(
+    'answers first, and moves the conversation only once its turn has settled',
+    () =>
+      withWorktreeSession(
+        'simple',
+        (session) =>
+          Effect.gen(function* () {
+            const { handle, threadId, worktreeSession, host } = session;
+            const tools = host.tools((id) => (id === threadId ? worktreeSession : undefined));
+            yield* handle.dispatch(
+              sendMessage(session.spec, session.messages[0] ?? '', session.modelSelection),
+            );
+            yield* waitForSnapshot(handle, (current) => runStatus(current) === 'running');
+            const moved = yield* tools.callTool(threadId, WORKTREE_HANDOFF_TOOL, {
+              branch: 'after-the-turn',
+              startFromOrigin: false,
+            });
+            expect(moved).toMatchObject({ isError: false });
+            // Answered while the turn runs: nothing has moved yet, so nothing ends the turn.
+            const answered = yield* handle.readNow(threadId);
+            expect(answered.thread.worktreePath).toBeNull();
+            expect(runStatus(answered)).not.toBe('completed');
+            const bound = yield* waitForSnapshot(
+              handle,
+              (current) => current.thread.worktreePath !== null,
+            );
+            // The turn ended as it would have, then the conversation moved.
+            expect(statuses(bound)).toEqual(['completed']);
+            expect(bound.thread.branch).toBe('consola/after-the-turn');
+            expect((yield* host.paths).preparing).toEqual([]);
+          }),
+        { rewrite: (transcript) => pacedTranscript(transcript, 200) },
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
 describe('the handoff’s refusals and its rollback', () => {
   it(
     'refuses a branch that exists, and lets one of two handoffs at once through',
@@ -911,11 +1140,14 @@ describe('the handoff’s refusals and its rollback', () => {
             );
             expect(both.filter((answer) => !answer.isError)).toHaveLength(1);
             const refused = both.find((answer) => answer.isError);
-            expect(JSON.stringify(refused)).toMatch(/already works in the worktree/);
+            expect(JSON.stringify(refused)).toMatch(/already (works in the worktree|moving)/);
             // One worktree, one branch, the thread bound to it.
             expect(readdirSync(worktreesDir)).toHaveLength(1);
             expect(branches(cwd).filter((branch) => !before.has(branch))).toHaveLength(1);
-            expect((yield* session.handle.readNow(threadId)).thread.worktreePath).not.toBeNull();
+            yield* waitForSnapshot(
+              session.handle,
+              (current) => current.thread.worktreePath !== null,
+            );
           }),
         { cutShort: true },
       ),

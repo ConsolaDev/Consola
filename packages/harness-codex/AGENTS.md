@@ -98,6 +98,33 @@ Consola host):
 - `ProviderAnalytics` (`@consola/harness-core/server/ProviderAnalytics`),
   read optionally: the sign-in's product events. No Consola host fills it.
 
+## A thread in a worktree
+
+Codex resolves a linked worktree's trust through its main repository: where
+the person trusts the repository in Codex, a worktree made from any branch
+would load that branch's `.codex` config layer (its developer instructions, MCP
+servers, hooks), seen with codex-cli 0.172.0 (`codex debug prompt-input` in
+such a worktree shows the branch's instructions). So a thread whose folder is
+in a linked worktree (git's folder is not its common folder: a conversation's
+own worktree, `packages/host/AGENTS.md`, or a session opened in a worktree), or
+whose runtime policy names a `projectRoot` other than its `cwd`, starts and
+resumes with its folder, the worktree, its main repository (the parent of git's
+common folder, which Codex resolves the worktree's trust through) and the
+project's root untrusted in its own config (`codexWorktreeProjectTrust`:
+`projects`, each as given and by its real path), which Codex merges into its
+project trust for that thread alone: it loads no project config layer there,
+which is less than the main checkout would, never more. It only ever says
+`untrusted`, and a thread in the main checkout, or in a folder git does not
+know, gets none. A `-c` override would not do
+it: one app-server serves every thread of an instance, and a dotted key splits
+a path on its dots. Checked through `codex app-server` with a stand-in model
+provider recording the request (the branch's instructions there without it,
+absent with it, a worktree under a dotted folder included), and with
+`codex debug prompt-input` under the same overrides as `-c projects={…}`
+(a worktree reached through a symlinked path, alone and with its root; the
+main checkout through the same link still loading its own layer); recheck on a
+Codex upgrade. The branch's skills still load, as an untrusted folder's do.
+
 ## MCP apps
 
 The adapter keeps t3's capture (Codex's `mcpAppUi`): when a tool's call names
